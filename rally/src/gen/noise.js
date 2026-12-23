@@ -2,11 +2,10 @@
 import { hash } from './rng.js';
 
 const fade = t => t * t * t * (t * (t * 6 - 15) + 10);
-function grad(seed, ix, iz, x, z) {
-  const h = hash(seed, ix, iz) ;
-  const a = (h & 1023) / 1024 * Math.PI * 2;
-  return Math.cos(a) * x + Math.sin(a) * z;
-}
+// the 1024 directions a lattice point can have: looked up, their cosines and sines were 40 % of the time a chunk takes
+const GX = new Float64Array(1024), GZ = new Float64Array(1024);
+for (let i = 0; i < 1024; i++) { const a = i / 1024 * Math.PI * 2; GX[i] = Math.cos(a); GZ[i] = Math.sin(a); }
+function grad(seed, ix, iz, x, z) { const h = hash(seed, ix, iz) & 1023; return GX[h] * x + GZ[h] * z; }
 // Perlin-style gradient noise, range about [-0.7, 0.7].
 export function noise2(seed, x, z) {
   const ix = Math.floor(x), iz = Math.floor(z), fx = x - ix, fz = z - iz;

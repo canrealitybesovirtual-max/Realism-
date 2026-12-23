@@ -49,7 +49,7 @@ export class Chunks {
     this.near = []; this.nearX = this.nearZ = 1e9;   // the ones around the car (obstacles())
     this.felled = new Map(); this.falling = []; this.fallT = 0;   // stems the car has flattened: position key -> { dx, dz, a }
     this.blocks = new Map(); this.blockOf = new Map(); this.blockPool = []; this.stageQ = [];   // far blocks, staged near chunks
-    this.cone = new ViewCone(q); this.liveN = new Map(); this.frameN = 0;   // view-direction budget (src/world/viewcone.js)
+    this.cone = new ViewCone(q); this.liveN = new Map(); this.frameN = this.scanN = this.scanT = 0; this.scanAt = new THREE.Vector3(); this.rescan = true;   // view-direction budget (src/world/viewcone.js)
     this.veg = new VegPool(scene, lib, q, o => this.onAdd?.(o), this.cone);   // vegetation: global instancing, per-instance LOD bands
     // far forest handover: impostors sink away over a band 240 .. 60 m inside the radius actually streamed in that
     // direction (viewcone.js VIEWU.uViewR, viewBand) while the horizon canopy rises over the same band, so trees of
@@ -219,43 +219,50 @@ export class Chunks {
     // view budget (src/world/viewcone.js): the wanted radius and the LOD distance depend on the angle to the view
     // direction (long and fine ahead, short and coarse beside, the near ring behind); a live chunk is kept to 1.12 x
     // the radius (hysteresis)
-    const V = this.cone, f = this.focus, cr = Math.ceil((V.R.f * 1.12 + CHUNK) / CHUNK), fcx = Math.floor(f.x / CHUNK), fcz = Math.floor(f.z / CHUNK);
-    const want = [], fr = this.frameN = (this.frameN + 1) | 0;
-    for (let a = -cr; a <= cr; a++) for (let b = -cr; b <= cr; b++) {
-      const cx = fcx + a, cz = fcz + b, mx = (cx + 0.5) * CHUNK, mz = (cz + 0.5) * CHUNK;
-      const d = Math.max(0, Math.hypot(mx - f.x, mz - f.z) - CHUNK * 0.5), dx = mx - pos.x, dz = mz - pos.z, live = this.live.get(this.key(cx, cz));
-      if (d > V.radius(dx, dz) * (live ? 1.12 : 1)) continue;
-      // lead the ring a little ahead of the car so LOD0 arrives before you do
-      const de = Math.max(0, Math.hypot(dx, dz) - CHUNK * 0.7) * V.lodK(dx, dz);
-      want.push({ cx, cz, d: d * V.lodK(dx, dz), lod: this.lodAt(de, live?.lod), live });
-    }
-    want.sort((a, b) => a.d - b.d);
-    const now = performance.now(); const wanted = new Set();
-    for (const c of want) {
-      const k = this.key(c.cx, c.cz); wanted.add(k);
-      const live = c.live; if (live) { live.seen = now; live.want = fr; }
-      if (live && live.lod === c.lod) continue;
-      const pk = k + ':' + c.lod; if (this.pending.has(pk)) continue;
-      const cached = this.cache.get(pk); if (cached) { this.inbox.push(cached); this.pending.set(pk, 1); continue; }
-      const w = this.workers.reduce((a, b) => (a.busy <= b.busy ? a : b));
-      if (w.busy >= 2) continue;
-      w.busy++; this.pending.set(pk, 1); w.postMessage({ type: 'chunk', cx: c.cx, cz: c.cz, lod: c.lod, key: pk, gen: this.gen });
-    }
-    for (const [k, c] of this.live) if (!wanted.has(k) && now - c.seen > 4000) this.drop(k);
+    // The scan of the wanted chunks (a few hundred cells, sorted) runs when something it looks at has changed enough: the car
+    // 6 m on, another view budget, a worker free again; the rest of the frames only hand over and build what arrived.
+    const V = this.cone, now = performance.now(), S = this.scanAt, sx = this.focus.x - S.x, sz = this.focus.z - S.z;
+    if (this.rescan || V.ver !== this.scanV || sx * sx + sz * sz > 36 || now - this.scanT > 500) this.scan(pos, now);
     // radius streamed per direction, for the far-band handover and the horizon mesh (every 2nd frame)
-    if (this.eye && (fr & 1) === 0) {
+    if (this.eye && ((this.frameN = (this.frameN + 1) | 0) & 1) === 0) {
       const dt = Math.min(0.25, (now - (this.measT || now)) / 1000); this.measT = now;
-      V.measure(this.eye, (cx, cz) => { const c = this.liveN.get(this.nkey(cx, cz)); return !c || !(c.group || c.slot) ? 0 : c.want === fr ? 2 : 1; }, CHUNK, dt, V.R.f * 1.12 + CHUNK);
+      V.measure(this.eye, this.drawnAt || (this.drawnAt = (cx, cz) => { const c = this.liveN.get(this.nkey(cx, cz)); return !c || !(c.group || c.slot) ? 0 : c.want === this.scanN ? 2 : 1; }), CHUNK, dt, V.R.f * 1.12 + CHUNK);
     }
     // build what arrived, within budget
     // once the start area is in, at most one chunk per frame: each build's buffers upload to the GPU on the
     // next render, so several in one frame stacked into a hitch (the ms budget only sees the CPU side)
     const t0 = performance.now(); let nb = 0;
     while (this.inbox.length && performance.now() - t0 < budgetMs && (nb < 1 || !this.streaming)) { this.build(this.inbox.shift()); nb++; }
-    if (!this.streaming && this.live.size > 12 && this.pending.size === 0) this.streaming = true;
+    if (!this.streaming && this.live.size > 12 && this.pending.size === 0) { this.streaming = true; this.veg.reserve(); }
     this.stats.buildMs = performance.now() - t0; this.stats.live = this.live.size; this.stats.queued = this.pending.size; this.stats.staged = this.stageQ.length;
   }
-  onChunk(w, d) { w.busy--; this.stats.gen++; this.stats.genMs = this.stats.genMs * 0.9 + d.ms * 0.1; this.cache.set(d.key, d); if (this.cache.size > 160) this.cache.delete(this.cache.keys().next().value); this.inbox.push(d); }
+  scan(pos, now) {
+    this.rescan = false; this.scanV = this.cone.ver; this.scanAt.copy(this.focus); this.scanT = now;
+    const V = this.cone, f = this.focus, cr = Math.ceil((V.R.f * 1.12 + CHUNK) / CHUNK), fcx = Math.floor(f.x / CHUNK), fcz = Math.floor(f.z / CHUNK);
+    const want = [], fr = ++this.scanN;
+    for (let a = -cr; a <= cr; a++) for (let b = -cr; b <= cr; b++) {
+      const cx = fcx + a, cz = fcz + b, mx = (cx + 0.5) * CHUNK, mz = (cz + 0.5) * CHUNK;
+      const ex = mx - f.x, ez = mz - f.z, d = Math.max(0, Math.sqrt(ex * ex + ez * ez) - CHUNK * 0.5), dx = mx - pos.x, dz = mz - pos.z, live = this.live.get(this.key(cx, cz));
+      if (d > V.radius(dx, dz) * (live ? 1.12 : 1)) continue;
+      // lead the ring a little ahead of the car so LOD0 arrives before you do
+      const de = Math.max(0, Math.sqrt(dx * dx + dz * dz) - CHUNK * 0.7) * V.lodK(dx, dz);
+      want.push({ cx, cz, d: d * V.lodK(dx, dz), lod: this.lodAt(de, live?.lod), live });
+    }
+    want.sort((a, b) => a.d - b.d);
+    const wanted = new Set();
+    for (const c of want) {
+      const k = this.key(c.cx, c.cz); wanted.add(k);
+      const live = c.live; if (live) { live.seen = now; live.want = fr; }
+      if (live && live.lod === c.lod) continue;
+      const pk = k + ':' + c.lod; if (this.pending.has(pk)) continue;
+      const cached = this.cache.get(pk); if (cached) { this.inbox.push(cached); this.pending.set(pk, 1); this.rescan = true; continue; }
+      const w = this.workers.reduce((a, b) => (a.busy <= b.busy ? a : b));
+      if (w.busy >= 2) continue;
+      w.busy++; this.pending.set(pk, 1); w.postMessage({ type: 'chunk', cx: c.cx, cz: c.cz, lod: c.lod, key: pk, gen: this.gen });
+    }
+    for (const [k, c] of this.live) if (!wanted.has(k) && now - c.seen > 4000) this.drop(k);
+  }
+  onChunk(w, d) { w.busy--; this.rescan = true; this.stats.gen++; this.stats.genMs = this.stats.genMs * 0.9 + d.ms * 0.1; this.cache.set(d.key, d); if (this.cache.size > 160) this.cache.delete(this.cache.keys().next().value); this.inbox.push(d); }
   build(d) {
     this.pending.delete(d.key);
     const k = this.key(d.cx, d.cz), old = this.live.get(k);
@@ -291,7 +298,7 @@ export class Chunks {
     // what is drawn for this chunk: c.group (own meshes) or c.slot (a far block slot); c.pend: a near chunk
     // still uploading (the old drawing stays until it is all on the GPU)
     const c = old || { group: null, slot: false, pend: null };
-    Object.assign(c, { lod: d.lod, seen: performance.now(), inst });
+    Object.assign(c, { lod: d.lod, seen: performance.now(), inst, want: this.scanN });
     this.cancel(c);
     if (far) { this.unshow(k, c, true); this.blockPut(k, d); c.slot = true; }
     else {

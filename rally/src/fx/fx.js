@@ -185,7 +185,8 @@ export class Fx {
       const drag = k === 2 ? 0.6 : k === 0 ? 1.6 : 0.2, grav = k === 1 ? GRAV : k === 0 ? 0.6 : -0.15;
       V[i * 3] *= 1 - drag * dt; V[i * 3 + 2] *= 1 - drag * dt; V[i * 3 + 1] = V[i * 3 + 1] * (1 - drag * dt) - grav * dt;
       P[i * 3] += V[i * 3] * dt; P[i * 3 + 1] += V[i * 3 + 1] * dt; P[i * 3 + 2] += V[i * 3 + 2] * dt;
-      if (k === 1 && V[i * 3 + 1] < 0 && (i & 7) === 0) { const gy = height(this.world, this.road, P[i * 3], P[i * 3 + 2]); if (P[i * 3 + 1] < gy) { P[i * 3 + 1] = gy; V[i * 3 + 1] *= -0.25; V[i * 3] *= 0.5; V[i * 3 + 2] *= 0.5; } }
+      if (k === 1 && V[i * 3 + 1] < 0 && (i & 7) === 0) { const gy = veh.gc.node(Math.round(P[i * 3] * veh.gc.inv), Math.round(P[i * 3 + 2] * veh.gc.inv));   // the car's 0.5 m height grid: a full terrain query per falling clump took 0.4 ms a frame
+        if (P[i * 3 + 1] < gy) { P[i * 3 + 1] = gy; V[i * 3 + 1] *= -0.25; V[i * 3] *= 0.5; V[i * 3 + 2] *= 0.5; } }
       sz[i] = this.size[i] * (k === 2 ? 1 + (1 - t) * 2.5 : k === 0 ? 1 + (1 - t) * 1.5 : 1);
       if (k !== 1) col[i * 4 + 3] = Math.min(col[i * 4 + 3], t * (k === 2 ? 0.3 : 0.5));
     }
@@ -266,9 +267,17 @@ function prof(P, u, v, hw) {   // = materials.js PROFILE prof()
 }
 // the relief as the ribbon draws it: linear over the mesh's triangles (a row per road sample, COLS columns, gen/chunk.js
 // roadRibbon LOD 0), so nothing laid on the road hovers or sinks between two rows
+// (its corners are kept, 32 rows of the road round the car: the stones of one row and the tyre tracks ask for the same few dozen over and over)
+const RR = { P: null, r: null, n: new Int32Array(32), h: Array.from({ length: 32 }, () => new Float64Array(41)) };
+function corner(P, r, k, i) {
+  if (RR.P !== P || RR.r !== r) { RR.P = P; RR.r = r; RR.n.fill(-1); }
+  const s = i & 31, H = RR.h[s]; if (RR.n[s] !== i) { RR.n[s] = i; H.fill(NaN); }
+  const h = H[k + 20]; if (h === h) return h;
+  const hw = r.width[i] * 0.5; return (H[k + 20] = prof(P, k * (hw + 0.9) / 20, i * DS, hw).h);
+}
 function relief(P, r, n, t, u) {
   const m = Math.min(r.N - 1, n + 1), hw = r.width[n] * 0.5, W = (hw + 0.9) / 20, f = Math.min(19.999, Math.max(-20, u / W)), c = Math.floor(f), x = f - c;
-  const a = (k, i) => prof(P, k * W, i * DS, r.width[i] * 0.5).h, h1 = a(c + 1, n), h2 = a(c, m);
+  const a = (k, i) => corner(P, r, k, i), h1 = a(c + 1, n), h2 = a(c, m);
   if (x + t <= 1) { const h0 = a(c, n); return h0 + (h1 - h0) * x + (h2 - h0) * t; }
   const h3 = a(c + 1, m); return h3 + (h2 - h3) * (1 - x) + (h1 - h3) * (1 - t);
 }

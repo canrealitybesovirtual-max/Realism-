@@ -2,8 +2,13 @@
 //  - every chunk registers its instance lists (world matrices precomputed once)
 //  - per KIND and distance band one InstancedMesh per part, shared instance buffers, drawn once
 //    for the whole world (draw calls = kinds x bands x parts, independent of chunk count)
-//  - near-band membership is recomputed when the camera has moved 3 m or a chunk came / went; near
-//    bands are frustum-culled every frame (widened frustum, so head turns in VR never show holes)
+//  - ground cover (K.direct: what neither crossfades nor casts a shadow) is sorted into its bands every frame by its
+//    distance now, and changes size with it: toward the end of a band the plants the next one leaves out shrink away and
+//    the others take on its size, so nothing appears or vanishes in a ring that runs ahead of the car
+//  - everything else is sorted in a pass spread over PASS frames (all of it in one frame was the longest frame of the
+//    drive), begun when the camera has moved 3 m or a chunk came / went, for the place it will be at when the pass is
+//    done; the drawn lists change all at once at its end. Rocks and logs grow in over the last fifth of their range
+//  - near bands are frustum-culled every frame (widened frustum, so head turns in VR never show holes)
 //  - impostors: ONE far band for every tree kind (src/render/veg.js texture-array impostor, layer per kind), in
 //    per-chunk blocks: a chunk arriving writes (and uploads) only its block, a chunk leaving frees its block.
 //    Per instance aInst = (layer, visibility): 1 drawn, 0.5 drawn by a near band (the model), 0 hidden behind
@@ -15,9 +20,10 @@
 //    first rows seen from the road, whatever their distance to it); tau up to occ.cull -> impostor; beyond
 //    (Quest) -> not drawn at all. Clearings, gaps, downhill views and ridges have no cover on the ray (or the
 //    ray passes over the canopy top), so the trees there stay. Far impostors are re-tested in a time-sliced
-//    sweep (occ.ms per frame) out to occ.R; near ones on every reclassification.
+//    sweep (occ.ms per frame) out to occ.R; near ones in every sorting pass.
 //  - band distances scale with the tree's height (screen size): a 25 m spruce keeps its model further out
 //    than a 5 m pole.
+//  - bushes and saplings crossfade between their bands and with nothing in the same way as the trees below
 //  - near trees never visibly switch (owner, Quest): within occ.keep (15 m) a tree always draws its model
 //    (no occlusion impostor / cull). Every other change of representation (model band <-> next band <-> impostor <->
 //    hidden) is a short screen-door crossfade in time (FADE_T), started when the tree is reclassified: a camera that
@@ -43,6 +49,9 @@ import { treeTint } from '../render/treelook.js';
 
 const _m = new THREE.Matrix4(), _q = new THREE.Quaternion(), _e = new THREE.Euler(), _v = new THREE.Vector3(), _s = new THREE.Vector3();
 const _f = new THREE.Frustum(), _pm = new THREE.Matrix4(), _sph = new THREE.Sphere(), _pos = new THREE.Vector3(), _pc = new THREE.Matrix4();
+// numbers in and out of the forest rays (eye, target, own crown, limit, result, good enough): a double handed to or from a
+// function is a heap object, 10,000 of them a frame
+const R = new Float64Array(10);
 const OC = 4, ON = CHUNK / OC;                         // occlusion grid: 4 m cells, 32 x 32 per chunk
 const gkey = (cx, cz) => (cx + 4096) * 8192 + (cz + 4096);
 const HREF = 14;                                       // m: tree height the band distances are tuned for
@@ -50,6 +59,7 @@ const IMP = 100, HID = 101;                             // tree bands past the m
 const HYS = 1.025;                                       // a tree leaves a band this factor past its distance and enters it this factor inside
 const CONE = 6;                                          // m: crowns are cones: a ray this far under the canopy top meets the full cover
 const pkey = (x, z) => (Math.round(x * 8) + 5e6) * 1e7 + (Math.round(z * 8) + 5e6);   // a tree's identity across chunk LODs
+const PASS = 4;                                          // frames a sorting pass is spread over
 const THIN_H = 13.6;                                     // m: trees lower than this may be thinned in the distance (half of them)
 const spOf = k => (/^pine|^sapPine/.test(k) ? 'pine' : /^lpBirch/.test(k) ? 'birch' : /^lpFir/.test(k) ? 'fir' : /^sapFir|^fir/.test(k) ? 'sapFir' : k === 'snag' ? 'snag' : null);   // tint family (treelook.js)
 // near-band tree materials: per instance aInst.y = 0 (drawn), +(1000 + t0) (fading out since t0), -(1000 + t0) (fading
@@ -74,11 +84,34 @@ function lodFade(m) {
   m.customProgramCacheKey = () => (key ? key.call(m) : '') + '|lodt';
   m.needsUpdate = true;
 }
+const SOFT = /^(sap|deadTree|brush|shrub|scrub|desertBush|lpFir[789]$)/;   // crossfade like the trees; their far end is nothing instead of an impostor
+const smooth01 = t => (t <= 0 ? 0 : t >= 1 ? 1 : t * t * (3 - 2 * t));
+const newList = () => ({ n: 0, e: [], i: [], c: [] });     // instances of a band: chunk entry, index in it, crossfade code (> 0: leaving). Grows only: a cleared array gives its memory back, which is garbage every pass
+const add = (L, e, i, c) => { const n = L.n++; L.e[n] = e; L.i[n] = i; L.c[n] = c; };
+// The ground cover of a chunk, thousands of plants, is kept by 16 m cells (ord: indices cell by cell, at: where a cell starts), and
+// a cell's matrices are only written when it first comes within reach: done with the chunk, they held up its frame for milliseconds.
+const CG = 16, CN = CHUNK / CG, cellOf = v => Math.min(CN - 1, Math.max(0, Math.floor(v / CG)));
+function cells(e) {
+  const { P, n, ox, oz } = e, at = e.at = new Uint32Array(CN * CN + 1), ord = e.ord = new Uint32Array(n), c = new Uint8Array(n);
+  for (let i = 0; i < n; i++) at[(c[i] = cellOf(P[i * 3 + 2] - oz) * CN + cellOf(P[i * 3] - ox)) + 1]++;
+  for (let k = 0; k < CN * CN; k++) at[k + 1] += at[k];
+  const to = at.slice(); for (let i = 0; i < n; i++) ord[to[c[i]]++] = i;
+  e.done = new Uint8Array(CN * CN); const lo = e.lo = new Float32Array(CN * CN).fill(1e9), hi = e.hi = new Float32Array(CN * CN).fill(-1e9);   // height range of a cell
+  for (let i = 0; i < n; i++) { const k = c[i], y = P[i * 3 + 1]; if (y < lo[k]) lo[k] = y; if (y > hi[k]) hi[k] = y; }
+}
+// matrix and tint of instance i, from its record (src/gen/chunk.js)
+function write(e, i, sp) {
+  const { arr, M, C, P } = e, o = i * IREC, sc = arr[o + 4], t = arr[o + 7];
+  _v.set(P[i * 3], P[i * 3 + 1], P[i * 3 + 2]); _e.set(arr[o + 5], arr[o + 3], arr[o + 6]); _q.setFromEuler(_e); _s.set(sc, sc, sc); _m.compose(_v, _q, _s).toArray(M, i * 16);
+  if (sp) { treeTint(sp, _v.x, _v.z, t, C, i * 3); return; }
+  const hue = (((i * 2654435761) >>> 0) % 1000) / 1000 - 0.5;   // per-instance tint: brightness + a little hue
+  C[i * 3] = t * (1 + hue * 0.08); C[i * 3 + 1] = t * (1 + Math.abs(hue) * 0.02); C[i * 3 + 2] = t * (1 - hue * 0.1);
+}
 const GROUND = /^(grass|grass2|grass3|fern|fern2|weed|twigs|roadStone|branches)$/;
 export class VegPool {
   constructor(scene, lib, q, onAdd, cone = null) {
     Object.assign(this, { scene, lib, q, onAdd, cone });   // cone: the view budget (src/world/viewcone.js): tree bands shorter beside / behind the view
-    this.chunks = new Map(); this.ref = new THREE.Vector3(1e9, 0, 0); this.refT = 0; this.dirty = true;
+    this.chunks = new Map(); this.ref = new THREE.Vector3(1e9, 0, 0); this.from = this.ref.clone(); this.refT = 0; this.dirty = true;
     const o = q.occ || {};
     this.occ = { full: o.full ?? 2.6, cull: o.cull ?? 0, R: o.R ?? 0, ms: o.ms ?? 0, size: o.size || [0.6, 1.6], keep: o.keep ?? 15 };
     this.grid = new Map(); this.dirtyBlocks = new Set(); this.sw = null;
@@ -86,26 +119,33 @@ export class VegPool {
     KIND.forEach((k, ki) => {
       const L = lib[k]; if (!L || !L.bands.length) return;
       const r = Math.max(L.size.x, L.size.z, L.size.y) * 0.6;
-      const bands = L.bands.map((b, bi) => ({ ...b, last: bi === L.bands.length - 1, near: b.d !== Infinity, cap: 0, n: 0, meshes: [], cand: [], mat: null, col: null, inst: null }));
+      const bands = L.bands.map((b, bi) => ({ ...b, last: bi === L.bands.length - 1, near: b.d !== Infinity, cap: 0, n: 0, meshes: [], mat: null, col: null, inst: null, cand: null, back: null, thin: b.thin || 0, thinS: 1 }));
       const K = { k, ki, sp: spOf(k), r, cy: L.size.y * 0.5, H: L.size.y, D: Math.max(L.size.x, L.size.z), bands, layer: -1 };
       // Quest: ground cover past its first band thinned (q.groundThin of the instances dropped, the rest drawn a
       // little bigger so the cover reads the same at that distance); grass tufts are the biggest triangle share
-      if (q.groundThin > 0 && GROUND.test(k) && bands.length > 1) { K.thin = Math.round(q.groundThin * 1000); for (const b of bands.slice(1)) b.thinS = 1 / Math.sqrt(1 - q.groundThin * 0.5); }
+      if (q.groundThin > 0 && GROUND.test(k) && bands.length > 1) for (const b of bands.slice(1)) { b.thin = Math.round(q.groundThin * 1000); b.thinS = 1 / Math.sqrt(1 - q.groundThin * 0.5); }
       const fb = bands[bands.length - 1], ip = !fb.near && fb.parts.find(p => p.imp && p.layer >= 0);
       if (!fb.near) bands.pop();   // the far band of every tree kind is the shared impostor band below
       if (ip) {
         K.layer = ip.layer; K.nearD = bands.length ? bands[bands.length - 1].d : 0;
         K.op = /snag/i.test(k) ? 0.2 : /birch/i.test(k) ? 0.55 : 0.85;   // crown opacity: dead / leafy / spruce
-        if (!imp) imp = { k: 'impostors', ki: -1, r: 0, cy: 0, H: 0, D: 0, layer: -1, bands: [{ d: Infinity, last: true, near: false, parts: [ip], cap: 0, n: 0, meshes: [], cand: [], mat: null, col: null, inst: null, blocks: new Map(), free: [], fill: 0, dead: 0 }] };
+        if (!imp) imp = { k: 'impostors', ki: -1, r: 0, cy: 0, H: 0, D: 0, layer: -1, bands: [{ d: Infinity, last: true, near: false, parts: [ip], cap: 0, n: 0, meshes: [], mat: null, col: null, inst: null, blocks: new Map(), free: [], fill: 0, dead: 0 }] };
         imp.r = Math.max(imp.r, r);
       }
       if (!bands.length && K.layer < 0) return;
-      for (const b of bands) { b.code = []; b.xcand = []; b.xcode = []; if (K.layer >= 0) for (const p of b.parts) lodFade(p.mat); }   // trees: LOD crossfade per instance
+      K.fade = K.layer >= 0 || SOFT.test(k); K.direct = !K.fade && !bands.some(b => b.parts.some(p => p.shadow));
+      if (K.fade) for (const b of bands) for (const p of b.parts) lodFade(p.mat);
+      if (!K.direct) for (const b of bands) { b.cand = newList(); b.back = newList(); }   // the drawn list, and the one the running pass fills
+      // farthest any instance is drawn by these bands; z0: from here to the end of a band its plants turn into the next band's
+      K.reach = !bands.length ? -1 : K.layer >= 0 ? K.nearD / this.occ.size[0] * HYS : bands[bands.length - 1].d * (K.fade ? HYS : 1);
+      K.sinks = k === 'cover' || k === 'litter' || !!bands[bands.length - 1]?.parts[0].ground;   // its shader takes it away at the end of the range
+      bands.forEach((b, i) => { b.z0 = b.d * (i < bands.length - 1 ? 0.65 : 0.8); });
       this.kinds.push(K); this.byKi[ki] = K;
     });
     if (imp) { this.kinds.push(imp); this.impK = imp; this.far = imp.bands[0]; }
-    this.maxD = Math.max(...this.kinds.map(K => K.bands.reduce((a, b) => (b.near ? Math.max(a, b.d / (K.layer >= 0 ? this.occ.size[0] : 1)) : a), 0)));
-    this.stats = { instances: 0, drawn: 0, full: 0, imp: 0, hidden: 0, sweepMs: 0, classMs: 0 };
+    this.cover = this.kinds.filter(K => K.direct); this.coverD = Math.max(0, ...this.cover.map(K => K.reach));
+    this.pass = { on: false, list: [], i: 0, w: 0, done: 0, pos: new THREE.Vector3() }; this.last = new THREE.Vector3(1e9, 0, 0); this.lastT = 0;
+    this.stats = { drawn: 0, sweepMs: 0, classMs: 0 }; this.ver = 0; this.cast = false;
     // warm-up: every band's meshes exist from the start (main.js's compileAsync sees them) and draw (count 0)
     // in the first 4 rendered frames (loading draws only every 16th frame: counted by onBeforeRender)
     this.warmFrames = 4; this.warmSeen = 0; this.warmAt = 0; this.warmCalls = 0;
@@ -117,18 +157,13 @@ export class VegPool {
     const per = [];
     veg.forEach((arr, ki) => {
       const K = this.byKi[ki];
-      if (!arr) return; const n = arr.length / IREC, M = new Float32Array(n * 16), C = new Float32Array(n * 3), G = new Float32Array(n * 2), P = new Float32Array(n * 3);
-      for (let i = 0; i < n; i++) {
-        const o = i * IREC; _v.set(arr[o] + ox, arr[o + 1] - 0.05, arr[o + 2] + oz); _e.set(arr[o + 5], arr[o + 3], arr[o + 6]); _q.setFromEuler(_e);
-        const sc = arr[o + 4]; _s.set(sc, sc, sc); _m.compose(_v, _q, _s).toArray(M, i * 16);
-        const t = arr[o + 7], hue = (((i * 2654435761) >>> 0) % 1000) / 1000 - 0.5;   // per-instance tint: brightness + a little hue
-        if (K?.sp) treeTint(K.sp, _v.x, _v.z, t, C, i * 3);
-        else { C[i * 3] = t * (1 + hue * 0.08); C[i * 3 + 1] = t * (1 + Math.abs(hue) * 0.02); C[i * 3 + 2] = t * (1 - hue * 0.1); }
-        G[i * 2] = arr[o + 8] ?? 0.5; G[i * 2 + 1] = sc; P[i * 3] = _v.x; P[i * 3 + 1] = _v.y; P[i * 3 + 2] = _v.z;
-      }
-      const e = { ki, n, M, C, G, P };
+      if (!arr) return; const n = arr.length / IREC, e = { ki, n, arr, ox, oz, M: new Float32Array(n * 16), C: new Float32Array(n * 3), G: new Float32Array(n * 2), P: new Float32Array(n * 3) }, { G, P } = e;
+      for (let i = 0; i < n; i++) { const o = i * IREC; G[i * 2] = arr[o + 8] ?? 0.5; G[i * 2 + 1] = arr[o + 4]; P[i * 3] = arr[o] + ox; P[i * 3 + 1] = arr[o + 1] - 0.05; P[i * 3 + 2] = arr[o + 2] + oz; }
+      if (K?.direct) cells(e); else for (let i = 0; i < n; i++) write(e, i, K?.sp);
+      if (K?.direct && K.bands.some(b => b.thin)) { e.h = new Uint16Array(n); for (let i = 0; i < n; i++) e.h[i] = ((i * 2654435761) >>> 0) % 1000; }   // which ones a thinned band leaves out (h < thin)
+      if (K?.fade) { const b0 = K.layer >= 0 ? IMP : HID; e.bd = new Uint8Array(n).fill(b0); e.pb = new Uint8Array(n).fill(b0); e.ts = new Float32Array(n); }   // band, band before, time of the switch (0: long ago)
       if (K?.layer >= 0) {
-        e.tau = new Float32Array(n); e.bd = new Uint8Array(n).fill(IMP); e.pb = new Uint8Array(n).fill(IMP); e.ts = new Float32Array(n);   // occlusion depth, band, band before, time of the switch (0: long ago)
+        e.tau = new Float32Array(n);   // occlusion depth
         e.th = new Float32Array(n);   // impostor layer fraction: 0 kept at every distance, 0.05..0.45 thinned (per-tree distance, veg.js FARFADE)
         for (let i = 0; i < n; i++) if (K.H * G[i * 2 + 1] < THIN_H) {
           const h = Math.imul(Math.round(P[i * 3] * 4) ^ 0x2f6b, 73856093) ^ Math.imul(Math.round(P[i * 3 + 2] * 4) ^ 0x51ad, 19349663);
@@ -143,15 +178,19 @@ export class VegPool {
       for (const e of old.per) if (e.bd) for (let i = 0; i < e.n; i++) was.set(pkey(e.P[i * 3], e.P[i * 3 + 2]) * 64 + e.ki, [e, i]);
       for (const e of per) if (e.bd) for (let i = 0; i < e.n; i++) {
         const w = was.get(pkey(e.P[i * 3], e.P[i * 3 + 2]) * 64 + e.ki); if (!w) continue; const [o, j] = w;
-        e.bd[i] = o.bd[j]; e.pb[i] = o.pb[j]; e.tau[i] = o.tau[j]; e.ts[i] = o.ts[j];
+        e.bd[i] = o.bd[j]; e.pb[i] = o.pb[j]; if (e.tau) e.tau[i] = o.tau[j]; e.ts[i] = o.ts[j]; if (e.bd[i] < IMP) e.near = true;
       }
+      for (const e of old.per) e.next = per.find(x => x.ki === e.ki);   // a running pass goes on with the new one
       this.remove(key);
     }
     const cx = Math.round(ox / CHUNK), cz = Math.round(oz / CHUNK);
-    this.chunks.set(key, { cx: ox + 64, cz: oz + 64, per, gk: gkey(cx, cz) }); this.dirty = true; this.ver = (this.ver || 0) + 1;
+    this.chunks.set(key, { cx: ox + 64, cz: oz + 64, per, gk: gkey(cx, cz) }); this.dirty = true; this.casters(ox + 64, oz + 64);
     this.gridAdd(gkey(cx, cz), ox, oz, per);
     if (this.far) this.farAdd(key, per);
   }
+  // look.js CasterSets rebuilds when ver changes: once the plants of a chunk near enough to cast into the shadow maps are
+  // in the drawn lists, at the end of the next pass (a row of chunks arriving 600 m away changes nothing there)
+  casters(x, z) { if ((x - this.ref.x) ** 2 + (z - this.ref.z) ** 2 < 320 * 320) this.cast = true; }
   // Tilt instance id { k: chunk, ki: kind, i } by angle a (rad) about its foot, falling toward (dx, dz); a = 0 stands it up.
   lean({ k, ki, i }, dx, dz, a) {
     const e = this.chunks.get(k)?.per.find(p => p.ki === ki); if (!e || i >= e.n) return;
@@ -164,8 +203,8 @@ export class VegPool {
   }
   remove(key) {
     const c = this.chunks.get(key); if (!c) return;
-    this.chunks.delete(key); this.grid.delete(c.gk);
-    this.dirty = true; this.ver = (this.ver || 0) + 1;   // look.js CasterSets: the caster set changed
+    this.chunks.delete(key); this.grid.delete(c.gk); for (const e of c.per) e.gone = true;
+    this.dirty = true; this.casters(c.cx, c.cz);
     if (this.far) this.farRemove(key);
   }
   // ---- occlusion grid: crown cover and canopy top of the tall trees, per 4 m cell
@@ -182,31 +221,32 @@ export class VegPool {
     }
     if (g) this.grid.set(gk, g);
   }
-  // optical depth of the forest along the segment eye -> (tx, ty, tz), stopping `skip` m short of the target
-  // (its own crown) and as soon as it reaches tMax
-  ray(px, py, pz, tx, ty, tz, skip, tMax, cone = false) {
-    const dx = tx - px, dy = ty - py, dz = tz - pz, L = Math.sqrt(dx * dx + dz * dz), end = L - skip;
+  // optical depth of the forest along the segment from the eye R[0..2] to R[3..5], stopping R[6] m short of the target
+  // (its own crown) and as soon as it reaches R[7]. The least of it and R[8] so far stays in R[8]
+  ray(cone) {
+    const px = R[0], py = R[1], pz = R[2], dx = R[3] - px, dy = R[4] - py, dz = R[5] - pz, L = Math.sqrt(dx * dx + dz * dz), end = L - R[6], tMax = Math.min(R[7], R[8]);
     let tau = 0, s = 3, lk = -1, g = null;
-    while (s < end) {
+    while (s < end && tau < tMax) {
       const st = s < 40 ? 2 : 4, f = s / L, x = px + dx * f, z = pz + dz * f;
       const gx = Math.floor(x / OC), gz = Math.floor(z / OC), k = gkey(gx >> 5, gz >> 5);
       if (k !== lk) { g = this.grid.get(k); lk = k; }
-      if (g) { const c = (gz & 31) * ON + (gx & 31), dn = g.dens[c], u = g.top[c] - py - dy * f; if (dn > 0 && u > 0) { tau += cone ? dn * st * Math.min(1, u / CONE) : dn * st; if (tau >= tMax) return tau; } }
+      if (g) { const c = (gz & 31) * ON + (gx & 31), dn = g.dens[c], u = g.top[c] - py - dy * f; if (dn > 0 && u > 0) tau += cone ? dn * st * Math.min(1, u / CONE) : dn * st; }
       s += st;
     }
-    return tau;
+    if (tau < R[8]) R[8] = tau;
   }
-  // smallest optical depth over four rays to the tree (crown middle, near its top, both crown edges): a tree is
-  // hidden only if no part of it is seen; cheap first ray for the common case (front rows: nothing in the way)
+  // smallest optical depth over four rays to the tree (crown middle, near its top, both crown edges), into R[8]: a tree
+  // is hidden only if no part of it is seen. Done as soon as it is under R[9] (the common case, front rows: the first ray)
   //  tip: also the ray to the very top (for culling: a tip seen over the trees in front keeps the tree)
-  occTau(pos, e, i, K, lo, tMax, tip = false) {
-    const tx = e.P[i * 3], ty = e.P[i * 3 + 1], tz = e.P[i * 3 + 2], sc = e.G[i * 2 + 1], H = K.H * sc, rc = K.D * 0.4 * sc, skip = rc + 1.5;
-    let t = tip ? this.ray(pos.x, pos.y, pos.z, tx, ty + H * 0.97, tz, skip, tMax, true) : tMax; if (t < lo) return t;   // culling: crowns as cones
-    t = Math.min(t, this.ray(pos.x, pos.y, pos.z, tx, ty + H * 0.5, tz, skip, Math.min(t, tMax), tip)); if (t < lo) return t;
-    t = Math.min(t, this.ray(pos.x, pos.y, pos.z, tx, ty + H * 0.85, tz, skip, Math.min(t, tMax), tip)); if (t < lo) return t;
-    const dx = tx - pos.x, dz = tz - pos.z, l = Math.hypot(dx, dz) || 1, ox = -dz / l * rc, oz = dx / l * rc;
-    t = Math.min(t, this.ray(pos.x, pos.y, pos.z, tx + ox, ty + H * 0.5, tz + oz, skip, Math.min(t, tMax), tip)); if (t < lo) return t;
-    return Math.min(t, this.ray(pos.x, pos.y, pos.z, tx - ox, ty + H * 0.5, tz - oz, skip, Math.min(t, tMax), tip));
+  occTau(pos, e, i, K, tip) {
+    const tx = e.P[i * 3], ty = e.P[i * 3 + 1], tz = e.P[i * 3 + 2], sc = e.G[i * 2 + 1], H = K.H * sc, rc = K.D * 0.4 * sc;
+    R[0] = pos.x; R[1] = pos.y; R[2] = pos.z; R[3] = tx; R[5] = tz; R[6] = rc + 1.5; R[8] = tip ? 1e9 : R[7];
+    if (tip) { R[4] = ty + H * 0.97; this.ray(true); if (R[8] < R[9]) return; }   // culling: crowns as cones
+    R[4] = ty + H * 0.5; this.ray(tip); if (R[8] < R[9]) return;
+    R[4] = ty + H * 0.85; this.ray(tip); if (R[8] < R[9]) return;
+    const dx = tx - pos.x, dz = tz - pos.z, l = Math.sqrt(dx * dx + dz * dz) || 1, ox = -dz / l * rc, oz = dx / l * rc;
+    R[4] = ty + H * 0.5; R[3] = tx + ox; R[5] = tz + oz; this.ray(tip); if (R[8] < R[9]) return;
+    R[3] = tx - ox; R[5] = tz - oz; this.ray(tip);
   }
   // culling threshold for a tree: hysteresis (enter at 1.1 x occ.cull, leave at 0.8 x); 1.5 x when its tip is above
   // the eye (it would stand against the sky or a far slope if the forest in front were thinner than estimated)
@@ -214,8 +254,8 @@ export class VegPool {
   // move a tree to band b, crossfading from the one it is in; a fade in progress is finished first (false)
   setBand(e, i, b) {
     if (e.bd[i] === b) return true;
-    if (this.fading(e, i)) { this.again = true; return false; }
-    e.pb[i] = e.bd[i]; e.bd[i] = b; e.ts[i] = this.jump ? 0 : this.now;
+    if (!this.jump && this.fading(e, i)) { this.again = true; return false; }
+    e.pb[i] = e.bd[i]; e.bd[i] = b; e.ts[i] = this.jump ? 0 : this.tsw;
     const B = e.blk; if (!B) return true;
     const k = B.o + e.fo + i; this.far.inst.array[k * 2 + 1] = this.farCode(e, i);
     if (k < B.d0) B.d0 = k; if (k > B.d1) B.d1 = k; this.dirtyBlocks.add(B); return true;
@@ -289,39 +329,55 @@ export class VegPool {
       im.castShadow = !!p.shadow && this.q.shadows > 0; im.receiveShadow = true; if (p.depthMat) im.customDepthMaterial = p.depthMat;
       im.matrixAutoUpdate = false; this.scene.add(im); this.onAdd?.(im); return im;
     });
-    Object.assign(b, { cap, mat, col, inst });
+    Object.assign(b, { cap, mat, col, inst }); this.meshVer = (this.meshVer || 0) + 1;
     if (b === this.far) this.dirtyBlocks.clear();   // the new attribute uploads whole
   }
-  // near-band candidate lists by distance from `pos`; tree kinds also by forest occlusion (see the top)
-  classify(pos) {
-    this.again = false;
-    for (const K of this.kinds) for (const b of K.bands) if (b.near) { b.cand.length = 0; b.code.length = 0; b.xcand.length = 0; b.xcode.length = 0; }
-    const R = this.maxD + 100, O = this.occ, cull = O.cull > 0 ? O.cull : Infinity, tMax = cull < Infinity ? cull : O.full;
-    let total = 0, full = 0, imp = 0, hid = 0;
+  // The stage is loaded: room for what the drive will need, so no buffer has to grow (a new one goes to the GPU whole, megabytes in one frame)
+  reserve() { for (const K of this.kinds) for (const b of K.bands) this.ensure(K, b, b === this.far ? b.fill * 1.4 : Math.max(48, b.n * 2)); }
+  // Sorting pass over what is not ground cover: the chunk entries within reach of their kind's bands, a share of the work
+  // per frame. A switch it finds starts its crossfade when the pass ends and the lists are drawn (tsw), not before.
+  begin(pos) {
+    const P = this.pass, L = P.list; P.on = true; P.i = P.done = P.w = L.length = 0; P.pos.copy(pos); this.again = false; P.cast = this.cast; this.cast = false;
+    for (const K of this.kinds) for (const b of K.bands) if (b.back) b.back.n = 0;
     for (const c of this.chunks.values()) {
-      const dc = Math.hypot(c.cx - pos.x, c.cz - pos.z) - 91;
+      const dx = Math.max(0, Math.abs(c.cx - pos.x) - 64), dz = Math.max(0, Math.abs(c.cz - pos.z) - 64), d = Math.sqrt(dx * dx + dz * dz);
       for (const e of c.per) {
-        const K = this.byKi[e.ki]; if (!K) continue; total += e.n;
-        const B = K.bands, nb = B.length, tree = K.layer >= 0;
-        if (dc > R) {   // whole chunk beyond every near band: trees it had near go back to the sweep's state
-          if (tree) for (let i = 0; i < e.n; i++) if (e.bd[i] < IMP) this.setBand(e, i, IMP);
+        const K = this.byKi[e.ki]; if (!K || K.direct) continue;
+        if (d > K.reach + 12) {   // all of it past its near bands: what is still in one (after a jump) goes back to the far state
+          if (e.near) { e.near = false; for (let i = 0; i < e.n; i++) if (e.bd[i] < IMP && !this.setBand(e, i, K.layer >= 0 ? IMP : HID)) e.near = true; }   // one still in a crossfade: next pass
           continue;
         }
-        for (let i = 0; i < e.n; i++) {
-          const dx = e.P[i * 3] - pos.x, dz = e.P[i * 3 + 2] - pos.z; let d = Math.sqrt(dx * dx + dz * dz);
-          if (tree) { if (this.tree(pos, e, i, K, d, nb, cull, tMax, this.cone ? this.cone.vegK(dx, dz) : 1)) full++; else if (e.bd[i] === HID) hid++; else imp++; continue; }
-          let bi = 0; while (bi < nb && d > B[bi].d) bi++;
-          if (bi > 0 && bi < nb && (B[bi].thin ?? K.thin) && ((i * 2654435761) >>> 0) % 1000 < (B[bi].thin ?? K.thin)) continue;
-          if (bi < nb && B[bi].near) { B[bi].cand.push(e, i); B[bi].code.push(0); }
-        }
+        L.push(e); P.w += e.w = e.n * (K.layer >= 0 && d < 60 ? 8 : 1);   // near trees: rays through the forest
       }
     }
-    IMPREF.value.copy(pos);   // the impostor shader hides what the near bands now draw
-    Object.assign(this.stats, { instances: total, full, imp, hidden: hid });
   }
-  // one tree: model band / impostor / hidden by distance and occlusion. Returns true when a model draws it.
+  step(share) {
+    const P = this.pass, L = P.list, stop = P.done + P.w * share;
+    while (P.i < L.length && P.done < stop) { let e = L[P.i++]; P.done += e.w; while (e.next) e = e.next; if (!e.gone) this.sort(P.pos, e); }
+    if (P.i < L.length) return;
+    P.on = false; L.length = 0; IMPREF.value.copy(P.pos);   // the impostor shader hides what the near bands now draw
+    for (const K of this.kinds) for (const b of K.bands) if (b.back) { const c = b.cand; b.cand = b.back; b.back = c; }
+    if (P.cast) this.ver++;
+  }
+  sort(pos, e) {
+    const K = this.byKi[e.ki], B = K.bands, nb = B.length, tree = K.layer >= 0, O = this.occ, cull = O.cull > 0 ? O.cull : Infinity, tMax = cull < Infinity ? cull : O.full, P = e.P;
+    if (K.fade) e.near = true;
+    for (let i = 0; i < e.n; i++) {
+      const dx = P[i * 3] - pos.x, dz = P[i * 3 + 2] - pos.z, d = Math.sqrt(dx * dx + dz * dz);
+      if (tree) { this.tree(pos, e, i, K, d, nb, cull, tMax, this.cone ? this.cone.vegK(dx, dz) : 1); continue; }
+      let w = 0;
+      if (K.fade) { const cur = e.bd[i]; while (w < nb && d > B[w].d * (cur <= w ? HYS : 1 / HYS)) w++; this.setBand(e, i, w < nb ? w : HID); this.list(e, i, B); }
+      else { while (w < nb && d > B[w].d) w++; if (w < nb) add(B[w].back, e, i, 0); }
+    }
+  }
+  // the band that draws instance i (also the shadow casters, look.js), and, while the crossfade runs, the one it is leaving (drawn only)
+  list(e, i, B) {
+    const b = e.bd[i], p = e.pb[i], f = this.fading(e, i);
+    if (b < IMP) add(B[b].back, e, i, f ? -(1000 + e.ts[i]) : 0);
+    if (f && p < IMP) add(B[p].back, e, i, 1000 + e.ts[i]);
+  }
+  // one tree: model band / impostor / hidden by distance and occlusion
   //  - within occ.keep m: always the model, never occlusion-tested (near trees must not switch)
-  //  - only its own band lists it in cand (also the shadow casters, look.js); the band it is leaving in xcand (drawn only)
   //  - vk: view budget (1 ahead, up to 1.6 beside / 2 behind): every band distance of the tree is divided by it
   tree(pos, e, i, K, d, nb, cull, tMax, vk = 1) {
     const O = this.occ, B = K.bands, k = vk * Math.min(O.size[1], Math.max(O.size[0], HREF / (K.H * e.G[i * 2 + 1])));   // screen size: tall trees keep their model further out
@@ -331,17 +387,14 @@ export class VegPool {
       want = 0; e.tau[i] = 0;
       if (d > O.keep * hys) {   // occluded (behind the first rows)?
         const thr = isM ? O.full * 1.3 : O.full, cl = cull < Infinity ? this.cullLim(pos, e, i, K, cur === HID) : Infinity;
-        let t = e.tau[i] = this.occTau(pos, e, i, K, thr, Math.max(cl < Infinity ? cl : tMax, thr));
-        if (t >= cl) t = e.tau[i] = this.occTau(pos, e, i, K, cl, cl, true);   // culled only if the tip is hidden too
-        if (t >= thr) want = t >= cl ? HID : IMP;
+        R[9] = thr; R[7] = Math.max(cl < Infinity ? cl : tMax, thr); this.occTau(pos, e, i, K, false);
+        if (R[8] >= cl) { R[9] = R[7] = cl; this.occTau(pos, e, i, K, true); }   // culled only if the tip is hidden too
+        e.tau[i] = R[8]; if (R[8] >= thr) want = R[8] >= cl ? HID : IMP;
       }
       if (want < IMP) while (want < nb - 1 && d > B[want].d / k * (cur <= want ? HYS : 1 / HYS)) want++;
     }
     this.setBand(e, i, want);
-    const b = e.bd[i], p = e.pb[i], f = this.fading(e, i);
-    if (b < IMP) { B[b].cand.push(e, i); B[b].code.push(f ? -(1000 + e.ts[i]) : 0); }
-    if (f && p < IMP) { B[p].xcand.push(e, i); B[p].xcode.push(1000 + e.ts[i]); }
-    return b < IMP;
+    this.list(e, i, B);
   }
   // far impostors: forest occlusion re-tested a slice at a time (occ.ms per frame); near trees belong to classify()
   sweep(pos) {
@@ -358,8 +411,8 @@ export class VegPool {
         const i = sw.i, b = e.bd[i]; if (b < IMP) continue;
         const dx = e.P[i * 3] - pos.x, dz = e.P[i * 3 + 2] - pos.z, d2 = dx * dx + dz * dz;
         if (d2 > R2) { this.setBand(e, i, IMP); continue; }   // past the sweep radius: drawn (faded in, never popped)
-        const lim = this.cullLim(pos, e, i, K, b === HID), t = e.tau[i] = this.occTau(pos, e, i, K, lim, lim, true);
-        this.setBand(e, i, t >= lim ? HID : IMP);
+        const lim = this.cullLim(pos, e, i, K, b === HID); R[9] = R[7] = lim; this.occTau(pos, e, i, K, true);
+        e.tau[i] = R[8]; this.setBand(e, i, R[8] >= lim ? HID : IMP);
         if ((++sw.n & 7) === 0 && performance.now() - t0 > O.ms) { sw.i++; this.stats.sweepMs = performance.now() - t0; return; }
       }
       sw.k++; sw.i = 0;
@@ -377,32 +430,74 @@ export class VegPool {
     for (const m of b.meshes) { m.count = n; m.visible = n > 0 || this.warmFrames > 0; }
     for (const [a, sz] of [[b.mat, 16], [b.col, 3], [b.inst, 2]]) { a.clearUpdateRanges(); if (n) a.addUpdateRange(0, n * sz); a.needsUpdate = true; }
   }
+  // for the profile panel (main.js, F3): trees drawn as a model, as an impostor, not at all
+  counts() { const n = [0, 0, 0]; for (const c of this.chunks.values()) for (const e of c.per) if (e.tau) for (const b of e.bd) n[b === HID ? 2 : b === IMP ? 1 : 0]++; return n; }
+  // one instance into the draw list of band b, at size s
+  put(K, b, e, i, s, code) {
+    if (b.n >= b.cap) this.ensure(K, b, b.n + 1);
+    const n = b.n++, M = b.mat.array, C = b.col.array, I = b.inst.array, S = e.M, o = i * 16, m = n * 16;   // plain copies: subarray() views here were ~1k short-lived objects per frame
+    for (let k = 0; k < 16; k++) M[m + k] = S[o + k];
+    if (s !== 1) for (let k = 0; k < 11; k++) if ((k & 3) !== 3) M[m + k] *= s;
+    C[n * 3] = e.C[i * 3]; C[n * 3 + 1] = e.C[i * 3 + 1]; C[n * 3 + 2] = e.C[i * 3 + 2]; I[n * 2] = e.G[i * 2]; I[n * 2 + 1] = code;   // aInst.y: LOD crossfade code (0: plain)
+  }
+  inView(e, i, K, pos) {
+    const P = e.P, sc = e.G[i * 2 + 1], c = _sph.center; c.x = P[i * 3]; c.y = P[i * 3 + 1] + K.cy * sc; c.z = P[i * 3 + 2]; _sph.radius = K.r * sc + 2;
+    return c.distanceToSquared(pos) <= 64 || _f.intersectsSphere(_sph);
+  }
+  // ground cover of one chunk entry, by its distance now
+  gather(e, K, pos) {
+    const B = K.bands, last = B.length - 1, P = e.P, x = pos.x, z = pos.z, R2 = K.reach * K.reach, h = e.h;
+    for (let k = 0; k < CN * CN; k++) {
+      const j0 = e.at[k], j1 = e.at[k + 1]; if (j0 === j1) continue;
+      const mx = e.ox + ((k % CN) + 0.5) * CG, mz = e.oz + (Math.floor(k / CN) + 0.5) * CG, cx = Math.max(0, Math.abs(mx - x) - CG / 2), cz = Math.max(0, Math.abs(mz - z) - CG / 2), c2 = cx * cx + cz * cz; if (c2 >= R2) continue;
+      if (!e.done[k]) { e.done[k] = 1; for (let j = j0; j < j1; j++) write(e, e.ord[j], null); }
+      _sph.center.set(mx, (e.lo[k] + e.hi[k]) / 2, mz); _sph.radius = CG * 0.71 + (e.hi[k] - e.lo[k]) / 2 + K.r * 2 + 2; if (c2 > 64 && !_f.intersectsSphere(_sph)) continue;
+      for (let j = j0; j < j1; j++) {
+        const i = e.ord[j], dx = P[i * 3] - x, dz = P[i * 3 + 2] - z, d2 = dx * dx + dz * dz; if (d2 >= R2) continue;
+        const d = Math.sqrt(d2); let bi = 0; while (bi < last && d > B[bi].d) bi++;
+        const b = B[bi]; if (h && h[i] < b.thin) continue;
+        let s = b.thinS;   // a thinned band draws what it keeps a little bigger
+        if (d > b.z0 && !(bi === last && K.sinks)) {
+          const t = smooth01((d - b.z0) / (b.d - b.z0)), nx = B[bi + 1];
+          s = nx && !(h && h[i] < nx.thin) ? s + (nx.thinS - s) * t : s * (1 - t); if (s < 0.04) continue;
+        }
+        if (this.inView(e, i, K, pos)) this.put(K, b, e, i, s, 0);
+      }
+    }
+  }
   update(camera) {
-    camera.updateMatrixWorld(); const pos = _pos.setFromMatrixPosition(camera.matrixWorld), now = performance.now();
-    this.now = LODT.value = now / 1000;
-    const moved = pos.distanceToSquared(this.ref); this.jump = moved > 900;   // another place (start, reset, camera change): no crossfades
-    if (this.dirty || moved > 9 || (this.again && now - this.refT > FADE_T * 1000)) { this.classify(pos); this.ref.copy(pos); this.refT = now; this.dirty = false; this.stats.classMs = performance.now() - now; }
-    else this.sweep(pos);
+    camera.updateMatrixWorld(); const pos = _pos.setFromMatrixPosition(camera.matrixWorld), now = performance.now(), P = this.pass;
+    this.now = this.tsw = LODT.value = now / 1000;
+    const moved = pos.distanceToSquared(this.from); this.jump = moved > 900;   // another place (start, reset, camera change): no crossfades
+    const go = _v.subVectors(pos, this.last), dt = Math.min(0.05, (now - this.lastT) / 1000); if (go.lengthSq() > 25) go.set(0, 0, 0); this.last.copy(pos); this.lastT = now;
+    if (this.jump || (!P.on && (this.dirty || moved > 9 || (this.again && now - this.refT > FADE_T * 1000)))) {
+      // sorted for where the car will be when the pass ends; the next one is due 3 m from where this one began (measured from the
+      // place ahead it came twice as late, and twice as many trees changed, drawn double for the crossfade, in one frame)
+      this.from.copy(pos); this.ref.copy(pos).addScaledVector(go, this.jump ? 0 : PASS); this.refT = now; this.dirty = false; P.left = this.jump ? 1 : PASS; this.begin(this.ref);
+    }
+    if (P.on) { this.tsw = this.now + --P.left * dt; this.step(P.left > 0 ? 1 / PASS : 1); this.stats.classMs = performance.now() - now; this.tsw = this.now; }
+    if (!this.jump) this.sweep(pos);
     this.flushVis();
     // widened frustum (fov x1.35 + 8 m behind) for the near bands
     const pc = _pc.copy(camera.projectionMatrix); pc.elements[0] /= 1.45; pc.elements[5] /= 1.45;
     _f.setFromProjectionMatrix(_pm.multiplyMatrices(pc, camera.matrixWorldInverse));
     let drawn = 0;
+    for (const K of this.kinds) for (const b of K.bands) if (b.near) b.n = 0;
+    for (const c of this.chunks.values()) {
+      const dx = Math.max(0, Math.abs(c.cx - pos.x) - 64), dz = Math.max(0, Math.abs(c.cz - pos.z) - 64), d2 = dx * dx + dz * dz; if (d2 > this.coverD * this.coverD) continue;
+      for (const e of c.per) { const K = this.byKi[e.ki]; if (K?.direct && d2 < K.reach * K.reach) this.gather(e, K, pos); }
+    }
     for (const K of this.kinds) for (const b of K.bands) {
       if (!b.near) { drawn += b.meshes[0]?.count || 0; continue; }
-      const c = b.cand, x = b.xcand, nc = c.length, n0 = (nc + x.length) / 2; this.ensure(K, b, n0); let n = 0;
-      for (let jj = 0; jj < nc + x.length; jj += 2) {
-        const own = jj < nc, j = own ? jj : jj - nc, L = own ? c : x;
-        const e = L[j], i = L[j + 1], sc = e.G[i * 2 + 1]; let code = (own ? b.code : b.xcode)[j >> 1];
+      const L = b.cand, end = !K.fade && b.last;
+      if (L) for (let j = 0; j < L.n; j++) {
+        const e = L.e[j], i = L.i[j]; let code = L.c[j], s = 1;
         if (code !== 0 && this.now - (Math.abs(code) - 1000) >= FADE_T) { if (code > 0) continue; code = 0; }   // the crossfade is over: the old copy is not drawn
-        _sph.center.set(e.P[i * 3], e.P[i * 3 + 1] + K.cy * sc, e.P[i * 3 + 2]); _sph.radius = K.r * sc + 2;
-        if (_sph.center.distanceToSquared(pos) > 64 && !_f.intersectsSphere(_sph)) continue;
-        const M = b.mat.array, C = b.col.array, I = b.inst.array;   // plain copies: subarray() views here were ~1k short-lived objects per frame
-        for (let k = 0; k < 16; k++) M[n * 16 + k] = e.M[i * 16 + k];
-        if (b.thinS) for (let k = 0; k < 11; k++) if ((k & 3) !== 3) M[n * 16 + k] *= b.thinS;   // thinned band: the kept instances a little bigger
-        C[n * 3] = e.C[i * 3]; C[n * 3 + 1] = e.C[i * 3 + 1]; C[n * 3 + 2] = e.C[i * 3 + 2]; I[n * 2] = e.G[i * 2]; I[n * 2 + 1] = code; n++;   // aInst.y: LOD crossfade code (0: plain)
+        if (!this.inView(e, i, K, pos)) continue;
+        if (end) { const dx = e.P[i * 3] - pos.x, dz = e.P[i * 3 + 2] - pos.z, d = Math.sqrt(dx * dx + dz * dz); if (d > b.z0) { s = 1 - smooth01((d - b.z0) / (b.d * 0.96 - b.z0)); if (s < 0.04) continue; } }
+        this.put(K, b, e, i, s, code);
       }
-      if (b.mat) this.upload(b, n); drawn += n;
+      if (b.mat) this.upload(b, b.n); drawn += b.n;
     }
     this.stats.drawn = drawn;
     if (this.warmFrames > 0 && (this.warmSeen > this.warmAt || ++this.warmCalls > 600)) {
