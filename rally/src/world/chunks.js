@@ -78,7 +78,7 @@ export class Chunks {
     // eye buffer composites as a light speckle in the headset).
     // no polygon offset: at grazing angles it pushed the raised canopy behind the real terrain (bare ground sinks 6 m instead)
     const m = new THREE.MeshStandardMaterial({ roughness: 1 }), biome = this.world.biome;
-    const raise = fringe ? '1.1' : '.92';
+    const raise = fringe ? 'mix(1.1, .99, smoothstep(500., 900., d))' : '.92';   // far crowns settle onto the sheet: a gap over a pixel high showed the sky under them, a dashed rim along the crests
     // conifer green, a little lighter in the deciduous / young patches; snow biome: with the snow the near trees carry
     const canopy = `mix(mix(vec3(.030, .046, .029), vec3(.045, .062, .033), smoothstep(.55, .8, m1)), vec3(.42, .45, .47), ${biome === 'snow' ? '.62 + .25 * m2' : '0.'})`;
     m.onBeforeCompile = s => {
@@ -139,7 +139,7 @@ export class Chunks {
           { float cf = clamp(vCan * 2., 0., 1.); reflectedLight.directSpecular *= .05; reflectedLight.indirectSpecular *= .05;
             reflectedLight.directDiffuse *= 1. - .45 * cf; reflectedLight.indirectDiffuse *= 1. - .45 * cf; }   // crowns shade each other (the impostors' darkness)`);
     };
-    m.customProgramCacheKey = () => (fringe ? 'far16f' : 'far16') + (biome === 'snow' || biome === 'desert' ? biome : '');
+    m.customProgramCacheKey = () => (fringe ? 'far18f' : 'far18') + (biome === 'snow' || biome === 'desert' ? biome : '');
     return m;
   }
   onFar(d) {

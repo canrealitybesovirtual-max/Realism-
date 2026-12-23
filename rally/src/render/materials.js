@@ -238,11 +238,12 @@ ${desert ? '' : '          alb *= mix(vec3(1.), vec3(1.09, 1., .84), rockW);   /
           // bare slopes: rain rills down the fall line, coarse grain
           float sb = (1. - gs) * smoothstep(.06, .22, 1. - Ng.y); if (sb > .02) { float ri = vnoise(vec2(pr.x * 1.7, vW.y * .22)) * .65 + vnoise(vec2(pr.x * 4.3, vW.y * .5)) * .35, rf = 1. - smoothstep(.12, .6, px); alb *= mix(1., (.62 + .7 * ri), sb * rf); }
           alb *= mix(.62 + .76 * gr, 1., gs);
-          if (gs > .02) {
+${desert ? '' : `          // worn and eroded ground away from the road is thin grass with soil showing, not a clean brown patch
+          alb = mix(alb, tone * .85, smoothstep(.48, .72, gr) * .6 * (1. - gs) * (1. - rockW) * smoothstep(1.5, 5., vAux.x));\n`}          if (gs > .02) {
             float t1 = vnoise(p * .43), f1 = 1. - smoothstep(.3, 1.1, px);
             float tu = .5 + (t1 - .5) * .5 * f1 + (gr - .5) * 1.8 * smoothstep(.002, .012, pg), graz = 1. - max(dot(Ng, normalize(cameraPosition - vW)), 0.);
             alb *= mix(1., mix(.62, 1.38, tu) * mix(.94, 1.06, graz), gs);
-${lo ? '' : '            nT += (vec2(vnoise(p * .43 + vec2(.3, 0.)), vnoise(p * .43 + vec2(0., .3))) - t1) * -.8 * f1 * f1 * gs;\n'}            float bare = smoothstep(.60, .74, vnoise(p / 5.3 + 21.) * .6 + vnoise(p / 1.9 + 8.) * .28 + (1. - Ng.y) * .9 + (vAux.y - .85) * .35) * gs;
+${lo ? '' : '            nT += (vec2(vnoise(p * .43 + vec2(.3, 0.)), vnoise(p * .43 + vec2(0., .3))) - t1) * -.8 * f1 * f1 * gs;\n'}            float bare = smoothstep(.60, .74, vnoise(p / 5.3 + 21.) * .6 + vnoise(p / 1.9 + 8.) * .28 + (1. - Ng.y) * .9 + (vAux.y - .85) * .35 + (gr - .5) * .3) * gs;   // grain: a ragged edge
             alb = mix(alb, uSwSoil * (.55 + .9 * hgt), bare * .75); gLeaf *= 1. - bare; }
           #ifdef DESERT
           { // ochre / red field (170, 37, 8 m), gravel lag, washes with pale sand, clay pans, scrub
@@ -308,7 +309,7 @@ ${lo ? '' : '            nT += (vec2(vnoise(p * .43 + vec2(.3, 0.)), vnoise(p * 
       },
     });
   };
-  m.customProgramCacheKey = () => 'terrain16' + (lo ? 'q' : 'p') + (desert ? 'd' : '');
+  m.customProgramCacheKey = () => 'terrain17' + (lo ? 'q' : 'p') + (desert ? 'd' : '');
   return m;
 }
 
