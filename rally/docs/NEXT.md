@@ -780,3 +780,18 @@ not looking". In the shot the far ridge was flat grey, its top a white speckled 
 - The dressing still takes the random draws the people used (dressing.js skip()), so every prop, tape post and
   parked car stays exactly where it was for a seed (planStage output compared item by item on four stage codes);
   GEN_VERSION unchanged.
+
+## Physics and logic pass (Dec 23)
+- Car: 0-100 tarmac 5.75 -> 4.65 s (clutch holds the launch rpm, shorter 1st; top speed still 235 mph stock); holds
+  on slopes and on brake + handbrake; aids and the multiplayer check follow the car's real top speed. Every damaged
+  zone changes grip / drag / toe, impact damage grows with speed, brakes heat (fade from 600 C). The road weathers
+  from GO, not while waiting (`veh.stageT`, `veh.hold`), and every run starts with fresh tyres and brakes (`fresh()`).
+- World: src/world/solids.js holds the collision circles measured from the meshes. Thin stems and bushes give way for
+  their energy and fall, trunks / logs / rocks / every dressing prop stop the car, low stumps are ridden over.
+- Water: puddles drag per wheel and splash; dust, spray and powder follow the live water and snow the tyres feel.
+- Stage: src/stage/course.js (cuts cost the missed metres at 12 m/s in 5 s steps, wrong way, resets go back to where
+  the car left the road, splits and finish wait until the position can be believed). Caution boards stand before the
+  corner they warn of.
+- Tests: `solids.mjs`, `course.mjs` new; `physics.mjs` has a `damage` suite.
+- Left open: a multiplayer run in which the stage position jumps to another leg is refused by the host as "jumped";
+  FINISH_BACK leaves a gravel car about 240 m to stop, too short above ~240 km/h (changing it voids saved times).

@@ -214,11 +214,12 @@ async function start(vr, override, xrReq) {
     const C = course.step(s1, !veh.offRoad, veh.speed, wall);
     if (C.cut) { st.pen = (st.pen || 0) + C.cut; if (!net) st.t += C.cut; note(`Cut the stage: ${C.missed} m missed, +${C.cut} s`, 4000); }
     if (C.wrong) note('WRONG WAY', 2500);
+    if (!C.there) return;
     const ds = s1 - s0, at = x => st.t - wall * (1 - Math.min(1, Math.max(0, (x - s0) / Math.max(1e-6, ds))));
     while (st.split.length < splits.length && s1 >= splits[st.split.length]) { const x = splits[st.split.length]; onSplit(x, s0 < x && ds < 40 ? at(x) : st.t); }
     if (net) return;   // multiplayer: src/net/net.js times the finish (the host verifies it)
     if (s0 < st.finish && s1 >= st.finish && ds < 40) onFinish(at(st.finish));
-    else if (s1 >= st.finish && s1 < st.finish + 80 && Math.abs(veh.d) < 30) onFinish(st.t);
+    else if (s1 >= st.finish && (C.cut || s1 < st.finish + 80) && Math.abs(veh.d) < 30) onFinish(st.t);
   };
   // after the line: the auto-brake to the stop control; the results once the car stands (or after 9 s)
   const results = {
