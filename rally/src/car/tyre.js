@@ -17,7 +17,8 @@ export function tyreGeometry(R, W) {
   };
   const crown = x => R - 0.0045 * (x / H) ** 2;
   // ---- carcass: outside bead -> sidewall -> groove floor -> inside bead, [x, r]
-  const half = [[0.88, 0.238], [0.955, 0.2475], [0.972, 0.2535], [1.0, 0.268], [1.004, 0.283], [0.985, 0.296], [0.93, 0.3045 - 0.0006]].map(([x, r]) => [x * H, r]);
+  // (the bead starts under the rim's lip: a slit between the two flickers light and dark at a distance)
+  const half = [[0.86, 0.2275], [0.955, 0.2475], [0.972, 0.2535], [1.0, 0.268], [1.004, 0.283], [0.985, 0.296], [0.93, 0.3045 - 0.0006]].map(([x, r]) => [x * H, r]);
   const floor = [0.62, 0].map(k => [k * H, crown(k * H) - DEPTH]);
   const sec = [...half, ...floor, floor[0], ...half.slice().reverse()].map(([x, r], i, a) => [i >= half.length + 2 ? -x : x, r]);
   const nrm = sec.map((p, i) => { const a = sec[Math.max(0, i - 1)], b = sec[Math.min(sec.length - 1, i + 1)]; return [-(b[1] - a[1]) * -1, (b[0] - a[0]) * -1]; });   // outward: the section runs from +x over the top to -x
