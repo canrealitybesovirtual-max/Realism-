@@ -5,7 +5,7 @@ import { nearest, at, DS } from './road.js';
 import { fbm, noise2 } from './noise.js';
 import { rand, rngAt, STREAM, hash } from './rng.js';
 import { BIOMES } from './world.js';
-import { SCRUB, SCRUB_KIND, scrubAt, scrubDensity, scrubPale } from './scrub.js';
+import { SCRUB, scrubAt, scrubDensity, scrubOwn } from './scrub.js';
 
 export const CHUNK = 128;
 export const LOD_STEP = [2, 4, 8, 16];            // terrain grid spacing per LOD (m)
@@ -364,7 +364,7 @@ function veg(w, road, ox, oz, lod, TF, HG) {
     const edge = fm > 0.15 && fm < 0.75 ? 1 : 0, verge = rd < 12 ? 1 : 0, rockiness = 0.5 + fbm(w.seed + 121, x / 140, z / 140, 2), st = steep(x, z);
     const p = r.next(), rot = r.next() * 6.283, cov = canopy(x, z), light = 1 - cov;
     if (desert) {
-      if (p < 0.18) put(K.scrub, x, z, rot, 0.8 + r.next() * 1.0, r, 0.9 + r.next() * 0.2, 0.1, 0);
+      if (p < 0.18) put(K.scrub, x, z, rot, 0.8 + r.next() * 1.0, r, 0.9 + r.next() * 0.2, 0.1, scrubOwn(rot));
       else if (p < 0.24 * rockiness) put(K.boulder, x, z, rot, 0.5 + r.next() * r.next() * 1.8, r, 0.85 + r.next() * 0.3, 0.3, 0);
       else if (p < 0.30) put(K.quiver, x, z, rot, 1 + r.next() * 1.5, r, 1, 1.2, 0);
       continue;
@@ -437,8 +437,7 @@ function veg(w, road, ox, oz, lod, TF, HG) {
       scrubAt(i, j, 1, S); const x = (i + S[0]) * C, z = (j + S[1]) * C; if (!inside(x, z)) continue;
       const [hx, hz] = grad(x, z, GR), l = Math.hypot(hx, 1, hz);
       const sz = scrubAt(i, j, scrubDensity(x, z) * sm(3, 6, roadD(x, z)) * (1 - sm(0.12, 0.3, 1 - 1 / l)), S)[2]; if (sz < 0.1) continue;
-      const kind = SCRUB_KIND.findIndex(k => S[3] < k[0]), y = height(w, road, x, z, info), v = S[3] * 9.7 % 1;
-      lists[K.desertBush].push(x - ox, y, z - oz, S[3] * 57, sz * SCRUB.r, 0, 0, 0.85 + 0.3 * v, kind + 0.4 * scrubPale(S[3]));
+      lists[K.desertBush].push(x - ox, height(w, road, x, z, info), z - oz, S[3] * 570, sz, 0, 0, 1, S[3]);   // the rest follows from its number (veg.js)
     }
   }
   if (lod > 0) return pack(lists);
@@ -484,8 +483,8 @@ function veg(w, road, ox, oz, lod, TF, HG) {
     if (desert) {   // bunch grass in loose colonies, stones between
       if (sl > 0.75) continue;
       const col = 0.03 + 0.42 * sm(0.0, 0.5, clumpN);
-      if (p < col) for (let m = r.next() < 0.6 ? 3 : 1; m > 0; m--) { const s = r.next(), a = r.next() * 6.283, d = m > 1 ? 0.35 + r.next() * 0.6 : 0, xs = x + Math.cos(a) * d, zs = z + Math.sin(a) * d; cover(r, xs, zs, roadD(xs, zs), CV.bunch, s * 0.75, 0.26 + s * 0.24, tint); }   // tussocks, each one patch
-      else if (p > 0.89 && p < 0.898 && rd > 2.5) put(K.scrub, x, z, rot, 0.6 + r.next() * r.next() * 1.4, r, tint, 0.1, 0);
+      if (p < col) for (let m = r.next() < 0.6 ? 3 : 1; m > 0; m--) { const s = r.next(), a = r.next() * 6.283, d = m > 1 ? 0.35 + r.next() * 0.6 : 0, xs = x + Math.cos(a) * d, zs = z + Math.sin(a) * d; cover(r, xs, zs, roadD(xs, zs), CV.bunch, s * 0.75, 0.26 + s * 0.24, tint * 0.8); }   // tussocks, each one patch
+      else if (p > 0.89 && p < 0.898 && rd > 2.5) put(K.scrub, x, z, rot, 0.6 + r.next() * r.next() * 1.4, r, tint, 0.1, scrubOwn(rot));
       else if (p > 0.80 && p < 0.86) put(K.roadStone, x, z, rot, 0.08 + r.next() * r.next() * 0.6, r, tint, 1.5, fm);
       continue;
     }

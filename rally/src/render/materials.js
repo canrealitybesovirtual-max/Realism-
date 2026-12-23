@@ -176,8 +176,8 @@ export function terrainMaterial(biome) {
       vert: 'attribute vec4 aMat, aMat2; attribute vec3 aAux; varying vec4 vMat, vMat2; varying vec3 vAux; varying vec3 vW; varying vec3 vWN;' + (lo ? 'varying vec3 vTone;' + SWARD_GLSL : ''),
       vMain: 'vMat = aMat; vMat2 = aMat2; vAux = aAux; vW = (modelMatrix * vec4(transformed, 1.)).xyz; vWN = normalize(mat3(modelMatrix) * objectNormal);' + (lo ? 'vTone = swardTone(vW.xz, vWN.y);' : ''),   // Quest: the tone's patches are much wider than the vertex spacing
       fPars: `#define GK ${lo ? 2 : 3}
-        #define CLN ${desert ? (lo ? 4 : 6) : lo ? 2 : 3}   // cells followed at most (desert: only at a low angle, a steep ray leaves the plants after two)
-        const vec4 CLM = vec4(${desert ? `${SCRUB.cell}, ${SCRUB.r}, 1.` : '1.05, .42, .75'}, ${desert ? (lo ? SCRUB.far[0] : SCRUB.far[1]) * 0.72 : lo ? '11.' : '34.'});   // upright growth: cell m, radius m, height / radius, distance it takes over from the drawn plants
+        #define CLN ${desert || !lo ? 3 : 2}   // cells followed at most
+        const vec4 CLM = vec4(${desert ? `${SCRUB.cell}, .8, 1.` : '1.05, .42, .75'}, ${desert ? (lo ? SCRUB.far[0] : SCRUB.far[1]) * 0.84 : lo ? '11.' : '34.'});   // upright growth: cell m, radius m, height / radius, distance it takes over from the drawn plants
         ${desert ? '#define DESERT' : ''}
         #define GRN ${desert ? '0.' : '1.'}   // turf and moss grow here
         ${lo ? 'varying vec3 vTone;' : ''}
@@ -196,31 +196,32 @@ export function terrainMaterial(biome) {
         // their height at a low angle where a flat texture would shorten to streaks. r: ray in x / height over the slope / z
         // per horizontal metre. Nothing is taller than the ray climbs within the cells it visits (else its top is cut flat).
         ${desert ? `
-        // desert shrubs: the cell's plant (scrub.js) as an upright card of the atlas its near model is made of, leaning back
-        // a little for an eye above it. Out: colour x cover, cover; hn: outside of the crown
+        // desert shrubs past the drawn ones: the cell's plant (scrub.js) as the same card, leaning back a little for an eye
+        // above it. Out: colour x cover, cover; hn: outside of the crown
         vec4 bushes(vec2 p, vec3 r, float dens, float px, out vec3 hn) {
-          vec4 o = vec4(0.); hn = vec3(0.); vec2 q = p / CLM.x, i = floor(q), sg = vec2(r.x < 0. ? -1. : 1., r.z < 0. ? -1. : 1.);
+          vec4 o = vec4(0.), kd; hn = vec3(0.); vec2 sz, q = p / CLM.x, i = floor(q), sg = vec2(r.x < 0. ? -1. : 1., r.z < 0. ? -1. : 1.);
           vec2 inv = 1. / max(abs(r.xz), vec2(1e-4)), tm = (.5 + sg * (.5 - fract(q))) * inv * CLM.x;   // m along the ray to the next x / z wall
           float k1 = .5 * r.y, kh = r.y * sqrt(1. + k1 * k1) / (1. + k1 * r.y), top = r.y * CLM.x * float(CLN - 1) * .75;
           for (int k = 0; k < CLN; k++) {
-            vec4 b = scrubBush(i, dens);
-            if (b.z > .1) { vec2 sz = scrubSize(b.w) * b.z * CLM.y * vec2(1.15, 1.05), d = p - (i + b.xy) * CLM.x; sz.y = min(sz.y, max(top, .3 * sz.y));
+            vec4 b = scrubBush(i, dens, kd, sz);
+            if (b.z > .1) { vec2 d = p - (i + b.xy) * CLM.x; sz *= b.z * vec2(1.08, 1.06); sz.y = min(sz.y, max(top, .3 * sz.y));
               float x = (d.x * r.z - d.y * r.x) / sz.x, y = -dot(d, r.xz) * kh / sz.y;
               if (abs(x) < 1. && y > -.03 && y < 1.) {
-                vec4 c = textureLod(uBushT, vec2((scrubKind(b.w) + .5 + (fract(b.w * 31.7) > .5 ? .49 : -.49) * x) * .25, 1. - max(y, .002)), log2(max(px / sz.x * 256., 1.)) - .5);
-                float a = clamp((c.a - .04) * 2.4, 0., 1.);   // the near model is several cards deep
-                o = mix(o, vec4(scrubFade(c.rgb, scrubPale(b.w)) * (.85 + .3 * fract(b.w * 9.7)) * mix(.5, 1.12, smoothstep(0., .75, y)), 1.), a);
-                hn = mix(hn, vec3(x * r.z + r.x * .5, .35 + .6 * y, r.z * .5 - x * r.x), a); } }
+                vec4 c = textureLod(uBushT, scrubFar(kd.x, b.w, vec2(.5 + .5 * x, y)), log2(max(px / sz.x * 128., 1.)) - .5);
+                float a = clamp((c.a - .1) * 2., 0., 1.);
+                o = mix(o, vec4(scrubTone(c.rgb, kd.x, b.w) * .65, 1.), a);
+                hn = mix(hn, vec3(.8 * x * r.z + r.x * .15, .55 + .45 * y, r.z * .15 - .8 * x * r.x), a); } }
             if (min(tm.x, tm.y) * r.y > 1.8) break;   // over the tallest
             if (tm.x < tm.y) { i.x += sg.x; tm.x += inv.x * CLM.x; } else { i.y += sg.y; tm.y += inv.y * CLM.x; } }
           return o; }
-        // the shade they throw: from the foot away from the sun, narrower and paler toward its end (L: toward the sun, m per m of height)
-        float bushShade(vec2 p, vec2 L, float dens) {
-          float s = 0.; vec2 q = p / CLM.x, i = floor(q), sg = vec2(L.x < 0. ? -1. : 1., L.y < 0. ? -1. : 1.), inv = 1. / max(abs(L), vec2(1e-3)), tm = (.5 + sg * (.5 - fract(q))) * inv;
+        // the shade they throw: from the foot away from the sun, narrower and paler toward its end (L: toward the sun, m per
+        // m of height); ft: way from the foot of the plant in this cell in its radii, z: how much of it stands there
+        float bushShade(vec2 p, vec2 L, float dens, out vec3 ft) {
+          float s = 0.; ft = vec3(9., 9., 0.); vec4 kd; vec2 sz, q = p / CLM.x, i = floor(q), sg = vec2(L.x < 0. ? -1. : 1., L.y < 0. ? -1. : 1.), inv = 1. / max(abs(L), vec2(1e-3)), tm = (.5 + sg * (.5 - fract(q))) * inv;
           for (int k = 0; k < 2; k++) {
-            vec4 b = scrubBush(i, dens);
-            if (b.z > .1) { vec2 sz = scrubSize(b.w) * b.z * CLM.y, d = p - (i + b.xy) * CLM.x; float t = clamp(-dot(d, L) / (dot(L, L) * sz.y + 1e-4), 0., 1.);
-              s = max(s, (1. - .5 * t) * smoothstep(1.1, .4, length(d + L * sz.y * t) / (sz.x * (1. - .4 * t)))); }
+            vec4 b = scrubBush(i, dens, kd, sz);
+            if (b.z > .1) { sz *= b.z; vec2 d = p - (i + b.xy) * CLM.x; float t = clamp(-dot(d, L) / (dot(L, L) * sz.y + 1e-4), 0., 1.); if (k == 0) ft = vec3(d / sz.x, b.z);
+              s = max(s, (1. - .5 * t) * (kd.x < 1.5 ? kd.x < .5 ? .7 : .3 : 1.) * smoothstep(1.1, .4, length(d + L * sz.y * t) / (sz.x * (1. - .4 * t)))); }   // creosote and dead twigs let more light through
             if (tm.x < tm.y) { i.x += sg.x; tm.x += inv.x; } else { i.y += sg.y; tm.y += inv.y; } }
           return s; }` : ''}
         // tussocks, and the stones in a cut bank: a dome in each cell (Donnelly-style relief tracing with a dome per cell instead of a height
@@ -250,7 +251,7 @@ export function terrainMaterial(biome) {
           float dist = length(vW - cameraPosition);
           vec3 Ng = normalize(vWN); vec2 p = vec2(vW.x, -vW.z);   // (u, v) = (+x, -z): right-handed with +y up
           // derivatives up front (uniform control flow)
-          vec2 pdx = dFdx(p), pdy = dFdy(p); float px = length(pdx) + length(pdy);   // m per pixel: every noise below fades out before it gets smaller than a pixel
+          vec2 pdx = dFdx(p), pdy = dFdy(p); float px = length(pdx) + length(pdy), pw = min(length(pdx), length(pdy));   // m per pixel: every noise below fades out before it gets smaller than a pixel
           // noise of the place: one tap holds four independent fields with mips, so each fades to its mean by itself where
           // it would get smaller than a pixel. nA: 15-30 m, nB: 1-3 m, nC: 15-50 cm, nD: 5-16 cm (all with their finer octaves)
           vec4 nA = texture2D(tNz, p / 143. + vnoise(p / 190.) * .5), nB = texture2D(tNz, vec2(p.x * .8 + p.y * .6, p.y * .8 - p.x * .6) / 13.7), nC, nD;
@@ -276,8 +277,11 @@ export function terrainMaterial(biome) {
           float lip = smoothstep(.93, .97, vAux.y), foot = smoothstep(.92, .87, vAux.y) * smoothstep(17., 9., vAux.x) * smoothstep(.04, .1, st) * offR;
           float e0 = st + .07 * smoothstep(17., 5., vAux.x) + (nB.g - .5) * .14 + (nA.g - .5) * .20 - .16 * smoothstep(.55, .72, nB.b * .55 + nA.a * .45) - .17;   // (islands of turf hold on)
           float raw = smoothstep(-.02, .025, e0 + fr) * offR * smoothstep(.02, .07, st), soilB = smoothstep(-.02, .05, e0) * offR * (1. - crag);
-          { float veg = (1. - raw * .92) * (1. - scree * .7) * (1. - crag); W[0] *= veg; W[1] *= veg; W[2] *= veg; W[3] = (W[3] + raw * (1. - scree * .6)) * (1. - crag); W[5] = (W[5] + scree * (.5 + nB.b) + foot * raw * nB.a) * (1. - crag); W[4] *= 1. - crag; W[6] = max(W[6], crag);
-            W[4] *= .3 + 1.4 * (nB.r * .5 + nC.b * .5); W[5] *= .3 + 1.4 * (nB.a * .5 + nC.r * .5);   // ditch silt and stones lie in patches: the baked weights alone meet along a straight line
+${desert ? `          vec3 gnd = scrubGround(vW.xz); float away = smoothstep(5.8, 10., vAux.x);   // pans and washes ask for near level ground and end before the verge ribbon (chunk.js VERGE_R): its normals differ from the grid's by a few degrees, and a pan broke off along that line
+          gnd.x = away * smoothstep(1., .35, (gnd.x + (nB.g - .5) * .03) / .026) * smoothstep(.38, .6, nA.r) * (1. - smoothstep(.012, .04, st));   // the bed of a wash, its banks, room for plants; frayed, only where the ground is near level, and broken off along its way: whole contour lines of the noise close into loops
+          float lag = smoothstep(.42, .66, nA.a * .7 + nB.r * .3) * (1. - gnd.x);   // desert pavement: what the wind left of the soil, stones
+` : ''}          { float veg = (1. - raw * .92) * (1. - scree * .7) * (1. - crag); W[0] *= veg; W[1] *= veg; W[2] *= veg; W[3] = (W[3] + raw * (1. - scree * .6)) * (1. - crag); W[5] = (W[5] + scree * (.5 + nB.b) + foot * raw * nB.a) * (1. - crag); W[4] *= 1. - crag; W[6] = max(W[6], crag);
+            ${desert ? 'W[5] += .5 * lag * (1. - gnd.x); W[0] += 1.2 * gnd.x; W[2] *= 1. - .8 * gnd.x;\n            ' : ''}W[4] *= .3 + 1.4 * (nB.r * .5 + nC.b * .5); W[5] *= .3 + 1.4 * (nB.a * .5 + nC.r * .5);   // ditch silt and stones lie in patches: the baked weights alone meet along a straight line
             float ed = (1. - smoothstep(.7, 2.3, vAux.x + (nB.g - .5) * 1.5 + (nC.r - .5) * .7)) * ${desert ? '0.' : '1.'}; W[2] *= 1. - .72 * ed; W[3] += .55 * ed * (1. - uSnowB); W[5] += .22 * ed; }   // turf breaks up into soil and grit toward the road
           // the K heaviest of the 8 layer weights
           vec3 tone = ${lo ? 'vTone' : 'swardTone(vW.xz, Ng.y)'};
@@ -355,22 +359,33 @@ ${desert ? '' : `          // forest floor: where trees stand over the ground (t
 ${desert ? '' : `          if (duff > .02) { float li = nD.g * .5 + nC.b * .3 + hgt * .2; alb *= mix(1., mix(.5, 1.5, li), duff * (1. - gs) * (1. - rockW)); nT += (nD.ba - .5) * .4 * duff * (1. - gs); }   // needles, cones and twigs: light bits over dark holes
 `}
           #ifdef DESERT
-          { // ochre / red field (170, 37, 8 m), gravel lag, clay pans
-            float L = dot(alb, vec3(.3, .59, .11)) / max(dot(mix(uGM[id[0]], mW, farT), vec3(.3, .59, .11)), .01), lag = smoothstep(.45, .7, nA.a * .7 + nB.r * .3);
-            vec3 fl = tone * clamp(L, .45, 1.8); fl = mix(fl, fl * vec3(.70, .74, .80), lag * .6);
-            float pf = 1. - smoothstep(.03, .10, px); if (pf * lag > .01) fl *= mix(1., mix(1.10, .42, smoothstep(.34, .46, vnoise(p * 9.) * vnoise(p * 23. + 5.))), pf * lag);   // desert pavement: dark varnished pebbles
-            float pan = smoothstep(.62, .76, nA.b) * smoothstep(.985, .996, Ng.y) * (1. - lag); fl = mix(fl, vec3(.36, .245, .16) * clamp(L, .45, 1.5), pan * .8);   // pale clay pans
+          { // ochre / red field (170, 37, 8 m), gravel lag, clay pans, washes
+            float L = dot(alb, vec3(.3, .59, .11)) / max(dot(mix(uGM[id[0]], mW, farT), vec3(.3, .59, .11)), .01);
+            vec3 fl = tone * clamp(L, .45, 1.8); fl = mix(fl, fl * mix(vec3(.88, .88, .90), vec3(.60, .57, .59), smoothstep(.44, .70, nD.b * .6 + nC.g * .4)), lag * .7);   // pavement: dark varnished gravel, closer in some spots than in others
+            float pan = smoothstep(.60, .80, nA.b + (nC.g - .5) * .16) * smoothstep(.98, .997, Ng.y) * away * (1. - lag); fl = mix(fl, vec3(.36, .245, .16) * clamp(L, .45, 1.5), pan * .8);   // pale clay pans
+            fl = mix(fl, vec3(.37, .265, .175) * clamp(L, .7, 1.4) * (.86 + .28 * nC.r), gnd.x * .7); fl *= 1. - .12 * gnd.y * smoothstep(.4, .6, nB.g);   // washed sand, coarser banks
+            // stones of 4-9 cm on it, at most one in 45 cm, the way low domes show from the side: one behind the other, not flat streaks
+            float se = pw / .45, son = 1. - smoothstep(.05, .13, se);
+            if (son > 0.) { vec2 g = vW.xz / .45, gi = floor(g); uint sh = cellHash(ivec2(gi) + 4711); vec4 r = vec4(sh & 255u, (sh >> 8) & 255u, (sh >> 16) & 255u, sh >> 24) / 255.;
+              if (r.z < (.10 + .42 * lag + .2 * gnd.y + .12 * smoothstep(.02, .08, st)) * offR) {
+                vec3 V = normalize(cameraPosition - vW); vec2 v = normalize(V.xz + 1e-4), e = g - gi - .5 - (r.xy - .5) * .5; float rr = mix(.05, .19, r.w * r.w * r.w), hid = min(.2, rr * .5 * length(V.xz) / max(dot(V, Ng), .05)), hl = rr + hid * .5;
+                float a = dot(e, vec2(v.y, -v.x)) / rr, b = -(dot(e, v) + hid * .5) / hl, t = fract(r.w * 13.3) * 1.05; vec2 f = vec2(abs(a * cos(t) + b * sin(t)), abs(b * cos(t) - a * sin(t))); f.y = f.x * .5 + f.y * .87; float k = max(f.x, f.y) * 1.08 + (nD.r - .5) * .4, c = (1. - smoothstep(1. - 1.5 * se / rr, 1., k)) * son;   // broken, six-sided
+                vec2 sc = (e + normalize(uSunW.xz + 1e-4) * rr * .5) / rr; fl *= 1. - .5 * son * (1. - c) * smoothstep(1.3, .5, dot(sc, sc));   // its shade
+                fl = mix(fl, mix(mix(tone * .45, vec3(.12, .085, .066), lag), vec3(.30, .23, .165), step(.78, fract(r.w * 7.7))) * (f.x > f.y ? 1.12 : .86) * (.75 + .5 * nD.b), c);
+                nT *= 1. - c; nW += (vec3(v.y * a - v.x * b * .7, 0., -v.x * a - v.y * b * .7) + vec3(0., .3, 0.)) * c * .8; } }
             fl = mix(fl, textureLod(uRoadT, p * .37, 5.).rgb * vec3(${dirtOf(biome).far}) * clamp(L, .6, 1.5), .9 * smoothstep(3.4, .1, vAux.x + (nB.g - .5) * 1.7 + (nC.r - .5) * .8 - hgt * .5));   // the road's own sand, in the tone the road has, thrown over the shoulder: thins out between the stones
             alb = mix(alb, fl, (1. - rockW) * .88);
             vec3 rk = mix(vec3(.150, .082, .050), vec3(.215, .128, .080), smoothstep(.35, .65, fract(vW.y / 3.1 + nA.g * 1.4)));   // sandstone beds
             alb = mix(alb, rk * clamp(L, .5, 1.6), rockW * .7); }
           #endif
           // upright growth past the drawn plants
-          float cAO = 1., pw = min(length(pdx), length(pdy)); gSun = 1.;
+          float cAO = 1.; gSun = 1.;
           { vec3 V = normalize(cameraPosition - vW), hn, rv = vec3(V.x, max(dot(V, Ng), .02) / Ng.y, V.z) / max(length(V.xz), .05); vec2 Ls = uSunW.xz / max(uSunW.y, .25); Ls *= min(1., 1.8 / max(length(Ls), .01));
-${desert ? `            float fo = 1. - smoothstep(.35, 1.1, pw / CLM.y), dn = scrubDensity(vW.xz) * (1. - crag) * smoothstep(3., 6., vAux.x) * (1. - smoothstep(.12, .3, st)), cf = smoothstep(CLM.w, CLM.w * 1.35, dist) * fo;
-            alb *= 1. - .12 * dn * (1. - fo);
-            if (dn * fo > .02) { float sh = bushShade(vW.xz, Ls, dn) * fo; gSun = 1. - .62 * sh; cAO = 1. - .35 * sh;
+${desert ? `            float fo = 1. - smoothstep(.35, 1.1, pw / CLM.y), dn = gnd.z * (1. - crag) * smoothstep(3., 6., vAux.x) * (1. - smoothstep(.12, .3, st)), cf = smoothstep(CLM.w, CLM.w * 1.19, dist) * fo;
+            alb *= 1. - .12 * min(dn, 1.) * (1. - fo);
+            if (dn * fo > .02) { vec3 ft; float sh = bushShade(vW.xz, Ls, dn, ft) * fo, fd = length(ft.xy); gSun = 1. - .68 * sh; cAO = 1. - .35 * sh;
+              if (ft.z > 0. && fd < 1.6) {   // at the foot: litter and the little mound of sand it has caught
+                alb = mix(alb, dot(alb, vec3(.3, .59, .11)) * vec3(1.0, .78, .56), ft.z * smoothstep(1.2, .3, fd + (nD.g - .5) * .8) * .8 * fo); nW.xz += ft.xy * ft.z * smoothstep(1.6, .9, fd) * .35 * fo; cAO *= 1. - .3 * ft.z * fo * smoothstep(.9, .2, fd); }
               if (cf > .01) { vec4 c = bushes(vW.xz, rv, dn, pw, hn); float cv = c.a * cf;
                 if (cv > .004) { alb = mix(alb, c.rgb / c.a, cv); nT *= 1. - cv; nW = mix(nW, (normalize(hn) - Ng) * .7, cv); hgt = mix(hgt, .6, cv); gLeaf = mix(gLeaf, .5, cv); gSun = mix(gSun, 1., cv); cAO = mix(cAO, 1., cv); } } }`
 : `            // tussocks on the sward (on a slope only while the eye looks into it: along it they merge into strokes)
@@ -445,7 +460,7 @@ ${desert ? '' : `              else { cv = smoothstep(0., .5, c.x - tw3 * mix(.3
       },
     });
   };
-  m.customProgramCacheKey = () => 'terrain25' + (lo ? 'q' : 'p') + (desert ? 'd' : '');
+  m.customProgramCacheKey = () => 'terrain31' + (lo ? 'q' : 'p') + (desert ? 'd' : '');
   return m;
 }
 

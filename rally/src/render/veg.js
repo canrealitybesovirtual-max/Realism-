@@ -18,7 +18,7 @@ import { LOOK } from './look.js';
 import { KIND } from '../gen/chunk.js';
 import { loadLolipopLibrary } from './lolipop.js';
 import { BIOMES } from '../gen/world.js';
-import { SCRUB, SCRUB_KIND, FADE_GLSL } from '../gen/scrub.js';
+import { SCRUB, SCRUB_LOOK } from '../gen/scrub.js';
 import { VIEWU, VIEW_GLSL } from '../world/viewcone.js';
 import { LEAF, leafLook, leafLight, barkGLSL, depthGLSL, treeSnow, skyLoad, SHAPE_GLSL, SHAPE_VERT } from './treelook.js';
 import { SWU, SWARD_GLSL, setSward } from './sward.js';
@@ -395,51 +395,80 @@ function coverMaterial(map, fadeEnd, ms, B) {
   return m;
 }
 
-// ---------- desert bushes: a fan of stems per card ----------
-// n cards rise from one root, the inner ones upright, the outer ones leaning out and arching over; radius and height 1
+// ---------- desert plants ----------
+// One instance is a plant of src/gen/scrub.js, aInst.x its own number w: species, size, colour and the lengths of its cards
+// all follow from it in the shader, so one geometry and one draw per band serve six species. Two stands of the same n
+// cards: branches on every side from one foot, upright to leaning well out, each turned about its own stem (position:
+// creosote, dead shrub), and slices through a low cushion, some across its middle, the others off it and leaning out (aLow:
+// the rest). Radius and height 1; aLow.w: the card's random number.
 function bushGeo(n, seg) {
-  const pos = [], nor = [], uv = [], idx = []; let u = 11; const rnd = () => (u = (u * 16807) % 2147483647) / 2147483647;
+  const pos = [], low = [], uv = [], idx = []; let u = 11; const rnd = () => (u = (u * 16807) % 2147483647) / 2147483647, mid = Math.ceil(n * 0.36);
   for (let i = 0; i < n; i++) {
-    const t = (i + 0.5) / n, a = i * 2.4 + rnd() * 0.5, tw = a + Math.PI / 2 + (rnd() - 0.5) * 1.1, tilt = 0.1 + 0.95 * t, L = 1.08 - 0.12 * t, hw = 0.62 - 0.1 * rnd(), b = pos.length / 3, fl = rnd() < 0.5;
-    let out = 0.03, y = -0.05;   // the root reaches a little into the ground
+    const t = (i + 0.5) / n, a = i * 2.4 + rnd() * 0.6, tilt = 0.06 + 0.6 * t + (rnd() - 0.5) * 0.16, tw = a + Math.PI / 2 + (rnd() - 0.5) * 2.4, b = pos.length / 3, fl = rnd() < 0.5, id = rnd();
+    const c = i < mid, a2 = c ? i * Math.PI / mid + rnd() * 0.3 : i * 2.4 + rnd() * 0.5, d2 = c ? 0 : 0.3 + 0.32 * rnd(), s2 = Math.sqrt(1 - d2 * d2), tw2 = a2 + Math.PI / 2 + (c ? 0 : (rnd() - 0.5) * 0.7), lean = c ? 0 : 0.25 + 0.3 * rnd();
+    let out = 0.03 + 0.08 * t, y = -0.05;   // the root reaches a little into the ground
     for (let k = 0; k <= seg; k++) {
-      const v = k / seg; if (k) { const q = tilt * (0.55 + 0.9 * (k - 0.5) / seg); out += Math.sin(q) * L / seg; y += Math.cos(q) * L / seg; }
-      for (const e of [-1, 1]) { const x = Math.cos(a) * out + Math.cos(tw) * hw * e, z = Math.sin(a) * out + Math.sin(tw) * hw * e, l = Math.hypot(x, y + 0.35, z);
-        pos.push(x, y, z); nor.push(x / l, (y + 0.35) / l, z / l); uv.push(0.5 + 0.49 * (fl ? -e : e), v); }
+      const v = k / seg; if (k) { const q = tilt * (0.8 + 0.4 * (k - 0.5) / seg); out += Math.sin(q) * 1.08 / seg; y += Math.cos(q) * 1.08 / seg; }
+      const o2 = d2 + Math.sin(lean) * v * s2, y2 = -0.05 + Math.cos(lean) * v * s2 * 1.12;
+      for (const e of [-1, 1]) {
+        pos.push(Math.cos(a) * out + Math.cos(tw) * 0.52 * e, y, Math.sin(a) * out + Math.sin(tw) * 0.52 * e);
+        low.push(Math.cos(a2) * o2 + Math.cos(tw2) * 1.1 * s2 * e, y2, Math.sin(a2) * o2 + Math.sin(tw2) * 1.1 * s2 * e, id); uv.push(0.5 + 0.495 * (fl ? -e : e), v); }
     }
     for (let k = 0; k < seg; k++) { const q = b + k * 2; idx.push(q, q + 1, q + 2, q + 2, q + 1, q + 3); }
   }
-  const g = new THREE.BufferGeometry(); for (const [k, v, z] of [['position', pos, 3], ['normal', nor, 3], ['uv', uv, 2]]) g.setAttribute(k, new THREE.Float32BufferAttribute(v, z));
-  g.setIndex(idx); g.computeBoundingSphere(); return g;
+  return cardsGeo(pos, low, uv, idx);
 }
-// aInst.x: species = cell of desert_shrubs_c.webp (tools/build_desert_shrubs.py), its proportions from src/gen/scrub.js, + 0.4 x how far it has dried out
-function bushMaterial(map, ms) {
+const cardsGeo = (pos, low, uv, idx) => { const g = new THREE.BufferGeometry(); for (const [k, v, z] of [['position', pos, 3], ['aLow', low, 4], ['uv', uv, 2]]) g.setAttribute(k, new THREE.Float32BufferAttribute(v, z)); g.setIndex(idx); g.computeBoundingSphere(); return g; };
+// a distant plant: one card with the whole of it, turned to the eye (aLow.w < 0)
+const farBushGeo = () => cardsGeo([-1.08, 0, 0, 1.08, 0, 0, -1.08, 1.06, 0, 1.08, 1.06, 0], [0, 0, 0, -1, 0, 0, 0, -1, 0, 0, 0, -1, 0, 0, 0, -1], [0, 0, 1, 0, 0, 1, 1, 1], [0, 1, 2, 2, 1, 3]);
+// end: m, where the distant ones have shrunk away on their foot while the ground shader's rise on the same spot
+const bushVert = end => `
+  float bw = aInst.x - 2. * step(1.5, aInst.x); vec4 bk = scrubKind(bw); vec2 bs = scrubSize(bk, bw, aInst.x > 1.5 ? .62 : scrubQ(bw)); vec3 bP, bN; float bA;
+  if (aLow.w < 0.) {   // leaning back a little for an eye above it
+    vec3 e = cameraPosition - instanceMatrix[3].xyz; float d = length(e.xz); e /= max(length(e), .1); vec2 h = e.xz / max(length(e.xz), .01); float x = position.x / 1.08, up = clamp(e.y, 0., .7);
+    vec3 q = (vec3(h.y * position.x, 0., -h.x * position.x) * bs.x + (vec3(0., 1., 0.) - vec3(h.x, 0., h.y) * up * .6) * position.y * bs.y) * (1. - smoothstep(${(end * 0.84).toFixed(1)}, ${end.toFixed(1)}, d)); q.y -= .02;
+    mat3 im = mat3(instanceMatrix); float sc = length(im[0]); bP = q * im / sc;   // instance space
+    bN = normalize(vec3(.8 * h.y * x + h.x * .15, .55 + .45 * position.y, -.8 * h.x * x + h.y * .15)) * im / sc;   // the light a whole crown takes, not a wall facing the eye: against the sun it is as bright as the near cards
+    bA = .6; vMapUv = scrubFar(bk.x, bw, uv);
+  } else {
+    bool low = bk.x > 1.5; float r = fract(aLow.w * 17.3 + bw * 57.1);
+    bP = low ? aLow.xyz * mix(.78, 1.1, r) : position * mix(.74, 1.36, r) * (bk.x > .5 ? 1. : step(fract(aLow.w * 29.1 + bw * 83.), .62));   // creosote stands open, some of its branches left out
+    bP.xz *= 1. + vec2(.22, -.22) * (fract(bw * 23.9) - .5);   // no card as long as the next, no plant round
+    bA = length(bP); bN = normalize(vec3(bP.x, bP.y * .8 + .3, bP.z)); bP *= bs.xyx;
+    vec4 cell = low ? vec4(.5 + .25 * floor((bk.x - 2.) * .5), mod(bk.x, 2.) / 3., .25, 1. / 3.) : vec4(bk.x * .25, 0., .25, 2. / 3.); vMapUv = cell.xy + vec2(uv.x, 1. - max(uv.y * .97, .004)) * cell.zw;
+  }`;
+function bushMaterial(map, ms, end) {
   map.wrapT = THREE.ClampToEdgeWrapping;
+  const pars = '#include <common>\nattribute vec2 aInst; attribute vec4 aLow;' + SCRUB_LOOK;
   const m = new THREE.MeshStandardMaterial({ map, alphaTest: 0.4, alphaToCoverage: ms, side: THREE.DoubleSide, roughness: 0.9, metalness: 0 });
   m.onBeforeCompile = s => {
-    Object.assign(s.uniforms, U, VU, { uBush: { value: SCRUB_KIND.map(k => new THREE.Vector2(k[2], k[1])) } });
-    s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute vec2 aInst; uniform vec2 uBush[4], uWind; uniform vec3 uSun; uniform float uTime; varying float vBH, vPale;')
-      .replace('#include <uv_vertex>', '#include <uv_vertex>\n float bk = floor(aInst.x + .5); vMapUv = vec2((uv.x + bk) * .25, 1. - uv.y); vPale = (aInst.x - bk) * 2.5;')
-      .replace('#include <begin_vertex>', `vec2 bs = uBush[int(aInst.x + .5)]; vec3 transformed = position * bs.xyx; vBH = uv.y;
-        { vec2 c = instanceMatrix[3].xz; float gu = sin(uTime * 2.3 + c.x * 1.7 + c.y * 2.1 + position.x * 3.) * .5 + .5; transformed.xz += uWind * gu * uv.y * uv.y * .012 * step(aInst.x, 2.5); }`)
+    Object.assign(s.uniforms, U, VU);
+    s.vertexShader = s.vertexShader.replace('#include <common>', pars + ' uniform vec2 uWind; uniform vec3 uSun; uniform float uTime; flat varying vec2 vBK; varying float vBA;')
+      .replace('#include <uv_vertex>', bushVert(end) + ' vBK = vec2(bk.x, bw); vBA = bA;')
+      .replace('#include <beginnormal_vertex>', 'vec3 objectNormal = bN;')
+      .replace('#include <begin_vertex>', `vec3 transformed = bP;
+        { vec2 c = instanceMatrix[3].xz; float gu = sin(uTime * 2.3 + c.x * 1.7 + c.y * 2.1 + position.x * 3.) * .5 + .5; transformed.xz += uWind * gu * uv.y * uv.y * .012 * (1. - step(abs(bk.x - 4.), .5)); }`)
       // the bush's own cards threw ruled shadows across each other, one half dark: what shades it is looked for outside its crown, on the sun's side
       .replace('#include <shadowmap_vertex>', `#ifdef USE_SHADOWMAP
           worldPosition.xyz = mix(instanceMatrix[3].xyz + vec3(0., worldPosition.y - instanceMatrix[3].y, 0.), worldPosition.xyz, .4) + uSun * bs.x * length(instanceMatrix[0].xyz) * 1.3;
         #endif
         #include <shadowmap_vertex>`);
-    s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying float vBH, vPale; uniform vec3 uSun; uniform float uWet;\n' + FADE_GLSL)
-      .replace('#include <map_fragment>', '#include <map_fragment>\n diffuseColor.rgb = scrubFade(diffuseColor.rgb, vPale) * mix(.34, 1.14, smoothstep(.12, .85, vBH)) * (1. - uWet * .2);')   // little light reaches the inside of the bush
+    s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nflat varying vec2 vBK; varying float vBA; uniform vec3 uSun; uniform float uWet;' + SCRUB_LOOK)
+      .replace('#include <map_fragment>', '#include <map_fragment>\n diffuseColor.rgb = scrubTone(diffuseColor.rgb, vBK.x, vBK.y) * mix(.36, .8, smoothstep(.15, .9, vBA)) * (1. - uWet * .2);')   // little light reaches the middle of the bush
       .replace('#include <alphatest_fragment>', `#ifdef ALPHA_TO_COVERAGE
-          diffuseColor.a = clamp((diffuseColor.a - mix(.3, .45, smoothstep(.15, .4, vBH))) / max(fwidth(diffuseColor.a), .02) + .5, 0., 1.); if (diffuseColor.a < .03) discard;   // leaves with a one-pixel edge and sky between them, no haze; the thin stems stay whole
+          diffuseColor.a = clamp((diffuseColor.a - (vBK.x < .5 ? .43 : .38)) / max(fwidth(diffuseColor.a), .02) + .5, 0., 1.); if (diffuseColor.a < .03) discard;   // leaves with a one-pixel edge and sky between them, no haze
         #else
           if (diffuseColor.a < alphaTest) discard;
         #endif`)
-      .replace('#include <normal_fragment_begin>', '#include <normal_fragment_begin>\n normal = normalize(normal * faceDirection + normalize((viewMatrix * vec4(uSun + vec3(0., .6, 0.), 0.)).xyz) * .4);')   // both faces of a card take the light of the crown's outside, bent toward sun and sky: an open crown lets light through, no side of it goes black
+      .replace('#include <normal_fragment_begin>', '#include <normal_fragment_begin>\n normal = normalize(normal * faceDirection + normalize((viewMatrix * vec4(uSun + vec3(0., .6, 0.), 0.)).xyz) * .25);')   // both faces of a card take the light of the crown's outside, bent a little toward sun and sky: an open crown lets light through, its far side is in shade but never black
       .replace('#include <lights_fragment_end>', `#include <lights_fragment_end>
-        { vec3 V = normalize(vViewPosition), L = normalize((viewMatrix * vec4(uSun, 0.)).xyz); reflectedLight.directDiffuse *= 1. + vec3(.75, .85, .3) * pow(max(-dot(V, L), 0.), 4.) * .45 * vBH; reflectedLight.directSpecular *= .3; reflectedLight.indirectSpecular *= .3; }`);
+        { vec3 V = normalize(vViewPosition), L = normalize((viewMatrix * vec4(uSun, 0.)).xyz); reflectedLight.directDiffuse *= 1. + vec3(.75, .85, .3) * pow(max(-dot(V, L), 0.), 4.) * .35 * vBA; reflectedLight.directSpecular *= .3; reflectedLight.indirectSpecular *= .3; }`);
   };
-  m.customProgramCacheKey = () => 'bush6';
-  return m;
+  m.customProgramCacheKey = () => 'bush9' + end.toFixed(1);
+  const depth = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking, map, alphaTest: 0.4, side: THREE.DoubleSide });   // the shadow of the same plant
+  depth.onBeforeCompile = s => { s.vertexShader = s.vertexShader.replace('#include <common>', pars).replace('#include <uv_vertex>', bushVert(end)).replace('#include <begin_vertex>', 'vec3 transformed = bP;'); };
+  depth.customProgramCacheKey = () => 'bushShade9' + end.toFixed(1);
+  return { mat: m, depthMat: depth };
 }
 
 // ---------- brush: the soft growth of the forest edge ----------
@@ -520,7 +549,7 @@ function brushMaterial(map, fadeEnd, ms, snowy) {
 
 // distance bands per kind group (metres, PC; multiplied by q.lodScale)
 const BANDS = {
-  tree: [40, 95, Infinity], sap: [30, 70], deadTree: [45, 120], cover: [17, 44, 92], brush: [24, 130], grass: [20], fern: [22, 50], shrub: [32, SCRUB.far[1]],
+  tree: [40, 95, Infinity], sap: [30, 70], deadTree: [45, 120], cover: [17, 44, 92], brush: [24, 130], grass: [20], fern: [22, 50], shrub: [32, 90], bush: [32, 90, SCRUB.far[1]],
   rock: [35, 120], log: [35, 110], small: [18, 40], litter: [55],
 };
 // kind -> asset
@@ -657,10 +686,9 @@ export async function buildVegLib(renderer, q, world) {
       lib[`cactus${i}`] = { bands: [60 * s, 170 * s, q.view].map((d, b) => ({ d, parts: parts[b] })), obst: lib.snag.obst, size: new THREE.Vector3(t.radius * 2, t.height, t.radius * 2), height: t.height };
     });
   }
-  if (desert) {   // bushes: the generator's scrub (it bends under the car, src/world/solids.js) and the soft ones of the shared grid
-    const map = U.uBushT.value = vtex('desert_shrubs_c', { srgb: true, q: tq }), mat = bushMaterial(map, ms), mk = (sx, sy) => band('shrub', [bushGeo(lite ? 11 : 16, 2), bushGeo(lite ? 6 : 9, 1)].map((geo, i) => [{ geo: geo.scale(sx, sy, sx), mat, shadow: i === 0 }]));
-    lib.scrub = { bands: mk(0.55, 0.92), obst: null, size: new THREE.Vector3(1.3, 1.2, 1.3) };   // 1.2 m high at scale 1, as its collider
-    lib.desertBush = { bands: mk(1, 1), obst: null, size: new THREE.Vector3(2.2, 1.4, 2.2) };
+  if (desert) {   // the generator's own bushes (they bend under the car, src/world/solids.js) and the soft ones of the shared grid, in one pool (src/world/chunks.js joinKinds)
+    const map = U.uBushT.value = vtex('desert_shrubs_c', { srgb: true, q: tq }), mats = bushMaterial(map, ms, SCRUB.far[lite ? 0 : 1]), g = lite ? s * (q.groundScale ?? 1) : s;
+    lib.scrub = { obst: null, size: new THREE.Vector3(2.2, 1.6, 2.2), bands: [bushGeo(lite ? 11 : 16, 2), bushGeo(lite ? 7 : 9, 1), farBushGeo()].map((geo, i) => ({ d: i < 2 ? BANDS.bush[i] * g : SCRUB.far[lite ? 0 : 1], parts: [{ geo, ...mats, shadow: i === 0 }] })) };
   }
   Object.assign(lib, await loadLolipopLibrary(q, { band, ownImpostors: false, merge: true, winter: B.snow > 0, snowy }));   // LOLIPOP spruce / birch (CC-BY, docs/ASSETS.md)
   await attachImpostors(renderer, lib, q, B.dryness > 0.8 ? ['snag'] : null, B.snow > 0);   // one texture array + one far-band draw for every tree kind
