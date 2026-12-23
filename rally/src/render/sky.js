@@ -1,15 +1,17 @@
 // Sky, sun and image-based light from one physically based model (docs/VISUALS.md).
 //  - The sun direction is decided by the seed (same stage, same light, for every player).
-//  - A single-scattering atmosphere (Rayleigh + Mie + ozone, Bruneton / Hillaire constants) is
-//    integrated once on the CPU into a small sky-radiance table, in the same units as the sun
+//  - An atmosphere (Rayleigh + Mie + ozone, Bruneton / Hillaire constants; single scattering plus
+//    Hillaire's 2020 multiple-scattering closure, so the zenith is a deep blue and the horizon pale by
+//    itself) is integrated once on the CPU into a small sky-radiance table, in the same units as the sun
 //    light (three's lux-like units: a directional light of intensity E gives irradiance E).
 //    The sun colour and intensity at the ground are the transmittance of that same atmosphere,
 //    so a low sun is warm and dimmer, and the sun : sky ratio comes out of the physics
 //    (about 5-7 : 1 on a clear day, mostly sky when overcast).
 //  - The visible sky dome, the fog / aerial-perspective colours and the environment map (IBL)
 //    are all made from that table, so the sky you see is the sky that lights the scene.
-//  - Weather: a cloud layer on the dome; overcast blends toward a CIE overcast sky, dims the sun
-//    and raises the share of sky light (soft, grey, faint shadows).
+//  - Clouds are ray-marched once, while the stage loads, into a panorama the dome and the env capture read with one
+//    fetch (src/render/clouds.js): cumulus with sun-lit tops and shaded flat bases, high cirrus, the overcast deck.
+//    Overcast weathers dim the sun and raise the share of sky light (soft, grey, faint shadows).
 //  - Night (LOOK.night, the 'Night' time of day): LOOK.sunDir is a bright moon (~0.35 lux, 34 deg up). The moonlit
 //    sky is the same single-scattering sky lit by the moon (moonlight is sunlight off grey rock, a little redder),
 //    so the whole chain (sky, IBL, fog colours, the key light and its shadows) scales down together; plus airglow
@@ -18,20 +20,24 @@
 import * as THREE from 'three';
 import { U } from './materials.js';
 import { LOOK } from './look.js';
+import { bakeClouds } from './clouds.js';
 import { hash } from '../gen/rng.js';
 import { WEATHER } from '../gen/world.js';
 
 // ---- per-biome atmosphere and ground ---------------------------------------------------------
-const AIR = {   // turbidity (haze), ground albedo (bounce light), canopy share of the horizon
-  forest:   { turb: 2.6, alb: [0.10, 0.12, 0.07], canopy: 1.0 },
-  snow:     { turb: 2.1, alb: [0.72, 0.75, 0.80], canopy: 0.8 },
-  mountain: { turb: 2.0, alb: [0.16, 0.16, 0.13], canopy: 0.35 },
-  desert:   { turb: 3.6, alb: [0.38, 0.29, 0.20], canopy: 0.0 },
-  mud:      { turb: 3.0, alb: [0.12, 0.13, 0.08], canopy: 0.35 },
-  tarmac:   { turb: 2.8, alb: [0.11, 0.12, 0.08], canopy: 0.6 },
+const AIR = {   // turbidity (haze), ground albedo (bounce light), canopy share of the horizon, fair-weather clouds [cumulus cover, cirrus]
+  forest:   { turb: 2.6, alb: [0.10, 0.12, 0.07], canopy: 1.0, clouds: [0.34, 0.45] },
+  snow:     { turb: 2.1, alb: [0.72, 0.75, 0.80], canopy: 0.8, clouds: [0.2, 0.7] },
+  mountain: { turb: 2.0, alb: [0.16, 0.16, 0.13], canopy: 0.35, clouds: [0.4, 0.3] },
+  desert:   { turb: 3.2, alb: [0.38, 0.29, 0.20], canopy: 0.0, clouds: [0.14, 0.8] },
+  mud:      { turb: 3.0, alb: [0.12, 0.13, 0.08], canopy: 0.35, clouds: [0.42, 0.3] },
+  tarmac:   { turb: 2.8, alb: [0.11, 0.12, 0.08], canopy: 0.6, clouds: [0.36, 0.4] },
 };
 // cloud cover and how much of the clear-day light remains
 const COVER = { clear: 0.18, overcast: 0.72, rain: 1, fog: 0.92, snow: 0.95 };
+
+// the low cloud under an overcast deck (clouds.js): broken stratocumulus, rain's ragged scud, none in fog / snowfall
+const CLOUDS = { overcast: { cover: 0.62, cirrus: 0, base: 850, low: 0.9 }, rain: { cover: 0.72, cirrus: 0, base: 600, low: 0.75 }, fog: { cover: 0, cirrus: 0, base: 600, low: 0 }, snow: { cover: 0.5, cirrus: 0, base: 700, low: 0.35 } };
 
 // ---- the sun from the seed ------------------------------------------------------------------
 // Elevation 24-44 deg on clear days (long, readable shadows; never noon-flat), higher and
@@ -46,10 +52,10 @@ export function sunFor(world) {
 const RE = 6360e3, RT = 6460e3, H0 = 300;
 const BR = [5.802e-6, 13.558e-6, 33.1e-6], HR = 8000, HM = 1200, BMS = 3.996e-6, BME = 4.40e-6, BO = [0.65e-6, 1.881e-6, 0.085e-6], G = 0.8;
 const E0 = 6.0;                       // sun irradiance above the atmosphere (sets the unit scale)
-// multiple scattering (not integrated): a gain on the single-scattered sky plus a grey share of
-// its luminance (higher orders are less wavelength-selective); calibrated to measured clear-sky
-// diffuse fractions (~12-20 % of global horizontal irradiance at 25-45 deg sun)
-const MS_A = 1.35, MS_B = 0.75;
+// real aerosols also scatter broadly (dust, pollen: not only the forward lobe G): a gain on the sky plus a small
+// grey share of its luminance, calibrated to measured clear-sky diffuse fractions (~14-20 % of the global
+// horizontal irradiance at 25-45 deg sun). Kept small: a large grey share is what washes a sky out.
+const SKY_A = 1.35, SKY_B = 0.3;
 function dens(h) { return [Math.exp(-h / HR), Math.exp(-h / HM), Math.max(0, 1 - Math.abs(h - 25000) / 15000)]; }
 function hitTop(px, py, pz, dx, dy, dz) { const b = px * dx + py * dy + pz * dz, c = px * px + py * py + pz * pz - RT * RT; return -b + Math.sqrt(Math.max(0, b * b - c)); }
 function hitGround(px, py, pz, dx, dy, dz) { const b = px * dx + py * dy + pz * dz, c = px * px + py * py + pz * pz - RE * RE, d = b * b - c; if (d < 0 || b > 0) return -1; return -b - Math.sqrt(d); }
@@ -70,12 +76,30 @@ const phaseM = c => 3 / (8 * Math.PI) * (1 - G * G) * (1 + c * c) / ((2 + G * G)
 // Sky radiance table: equirect, u = azimuth, v = elevation with more rows near the horizon
 // (v = 0.5 + 0.5 sign(e) sqrt(|e| / 90 deg)). Same mapping in GLSL (skyUV).
 const LW = 128, LH = 64;
-function skyTable(sun, turb) {
+function skyTable(sun, turb, alb) {
   const mie = Math.max(0.2, (turb - 1) / 1.1);
   // sun transmittance as a function of height (the sun direction barely changes over the path)
   const NH = 48, tauH = [];
   for (let i = 0; i < NH; i++) { const h = 60000 * (i / (NH - 1)) ** 2; tauH.push(tauToSpace(0, RE + h, 0, sun.x, sun.y, sun.z, mie, 16)); }
   const tauSun = h => { const f = Math.sqrt(Math.min(1, Math.max(0, h / 60000))) * (NH - 1), i = Math.min(NH - 2, Math.floor(f)), a = f - i; return [0, 1, 2].map(k => tauH[i][k] * (1 - a) + tauH[i + 1][k] * a); };
+  // multiple scattering (Hillaire 2020): per height, the light scattered once toward the point from every direction
+  // (ground bounce included), times the closed sum of all further isotropic orders 1 / (1 - f)
+  const NM = 24, msH = [], gE = tauH[0].map((t, k) => Math.exp(-t) * Math.max(0, sun.y) * alb[k] / Math.PI);
+  for (let i = 0; i < NM; i++) {
+    const py = RE + 60000 * (i / (NM - 1)) ** 2 + 1, L = [0, 0, 0], F = [0, 0, 0];
+    for (let a = 0; a < 48; a++) {
+      const c = -1 + (Math.floor(a / 6) + 0.5) / 4, s = Math.sqrt(1 - c * c), ph = (a % 6 + 0.5) / 6 * Math.PI * 2, dx = s * Math.cos(ph), dz = s * Math.sin(ph);
+      const tg = hitGround(0, py, 0, dx, c, dz), T = tg > 0 ? tg : hitTop(0, py, 0, dx, c, dz), tc = [0, 0, 0]; let prev = 0;
+      for (let k = 1; k <= 14; k++) {
+        const t = T * (k / 14) ** 2, dt = t - prev, tm = (t + prev) / 2; prev = t;
+        const h = Math.hypot(dx * tm, py + c * tm, dz * tm) - RE, [r, m, o] = dens(h), ts = tauSun(h);
+        for (let q = 0; q < 3; q++) { const sc = BR[q] * r + BMS * mie * m, ext = BR[q] * r + BME * mie * m + BO[q] * o, tr = Math.exp(-(tc[q] + ext * dt * 0.5)) * sc * dt; L[q] += tr * Math.exp(-ts[q]) / (4 * Math.PI); F[q] += tr; tc[q] += ext * dt; }
+      }
+      if (tg > 0) for (let q = 0; q < 3; q++) L[q] += Math.exp(-tc[q]) * gE[q];
+    }
+    msH.push(L.map((l, q) => l / 48 / (1 - F[q] / 48)));
+  }
+  const msAt = h => { const f = Math.sqrt(Math.min(1, Math.max(0, h / 60000))) * (NM - 1), i = Math.min(NM - 2, Math.floor(f)), a = f - i; return [0, 1, 2].map(k => msH[i][k] * (1 - a) + msH[i + 1][k] * a); };
   const data = new Float32Array(LW * LH * 4), N = 28, p0y = RE + H0;
   for (let j = 0; j < LH; j++) {
     const v = (j + 0.5) / LH, s = Math.sign(v - 0.5), e = s * ((v - 0.5) * 2) ** 2 * Math.PI / 2;
@@ -87,20 +111,24 @@ function skyTable(sun, turb) {
       const L = [0, 0, 0], tc = [0, 0, 0]; let prev = 0;
       for (let k = 1; k <= N; k++) {
         const t = tEnd * (k / N) ** 2, dt = t - prev, tm = (t + prev) / 2; prev = t;
-        const x = dx * tm, y = p0y + dy * tm, z = dz * tm, h = Math.hypot(x, y, z) - RE, [r, m, o] = dens(h), ts = tauSun(h);
+        const x = dx * tm, y = p0y + dy * tm, z = dz * tm, h = Math.hypot(x, y, z) - RE, [r, m, o] = dens(h), ts = tauSun(h), ms = msAt(h);
         for (let q = 0; q < 3; q++) {
           const ext = BR[q] * r + BME * mie * m + BO[q] * o, mid = tc[q] + ext * dt * 0.5;
-          L[q] += Math.exp(-(mid + ts[q])) * (BR[q] * r * pr + BMS * mie * m * pm) * dt;
+          L[q] += (Math.exp(-(mid + ts[q])) * (BR[q] * r * pr + BMS * mie * m * pm) + Math.exp(-mid) * ms[q] * (BR[q] * r + BMS * mie * m)) * dt;
           tc[q] += ext * dt;
         }
       }
-      const o = (j * LW + i) * 4, gl = (0.2126 * L[0] + 0.7152 * L[1] + 0.0722 * L[2]) * MS_B; for (let q = 0; q < 3; q++) data[o + q] = (L[q] * MS_A + gl) * E0; data[o + 3] = 1;
+      const o = (j * LW + i) * 4, gl = (0.2126 * L[0] + 0.7152 * L[1] + 0.0722 * L[2]) * SKY_B; for (let q = 0; q < 3; q++) data[o + q] = (L[q] * SKY_A + gl) * E0;
+      // through tens of km of low haze every order of scattering has mixed: the last degrees above the horizon go white
+      // (a low sun is already reddened on its way in: its horizon keeps the colour)
+      const wh = 0.6 * Math.exp(-Math.max(0, e) / 0.11) * THREE.MathUtils.smoothstep(sun.y, 0.1, 0.35), lo = 0.2126 * data[o] + 0.7152 * data[o + 1] + 0.0722 * data[o + 2]; for (let q = 0; q < 3; q++) data[o + q] += (lo * [1, 1, 1.04][q] - data[o + q]) * wh; data[o + 3] = 1;
     }
   }
   const sunT = tauToSpace(0, p0y, 0, sun.x, sun.y, sun.z, mie, 64).map(t => Math.exp(-t) * E0);
   return { data, sunE: sunT, mie };
 }
-// cosine-weighted irradiance on an up-facing surface, and mean horizon radiance toward / away from the sun
+// cosine-weighted irradiance on an up-facing surface, and the radiance just above the horizon (~2 deg): right under
+// the sun, and averaged over the half of the sky away from it
 function tableStats(data, sun) {
   const E = [0, 0, 0], hs = [0, 0, 0], ha = [0, 0, 0]; let ws = 0, wa = 0;
   for (let j = LH / 2; j < LH; j++) {
@@ -108,86 +136,35 @@ function tableStats(data, sun) {
     const dw = (Math.sin(e1) - Math.sin(e0)) * (2 * Math.PI / LW), cosT = Math.sin(em);
     for (let i = 0; i < LW; i++) {
       const o = (j * LW + i) * 4; for (let k = 0; k < 3; k++) E[k] += data[o + k] * cosT * dw;
-      if (em < 0.06) { const az = ((i + 0.5) / LW - 0.5) * Math.PI * 2, c = Math.cos(az) * sun.x + Math.sin(az) * sun.z, w = Math.max(0, c) ** 2, wa2 = Math.max(0, -c);
-        for (let k = 0; k < 3; k++) { hs[k] += data[o + k] * w; ha[k] += data[o + k] * wa2; } ws += w; wa += wa2; }
+      if (em > 0.02 && em < 0.05) { const az = ((i + 0.5) / LW - 0.5) * Math.PI * 2, c = (Math.cos(az) * sun.x + Math.sin(az) * sun.z) / Math.max(1e-3, Math.hypot(sun.x, sun.z));
+        if (c > 0.97) { for (let k = 0; k < 3; k++) hs[k] += data[o + k]; ws++; } else if (c < 0.1) { for (let k = 0; k < 3; k++) ha[k] += data[o + k]; wa++; } }
     }
   }
   return { E, horizSun: hs.map(x => x / ws), horizAway: ha.map(x => x / wa) };
 }
 const lum = c => 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
 
-// GLSL shared by the dome and the env capture
+// GLSL shared by the dome and the env capture: the clear sky from the table, the baked clouds over it
 const SKY_GLSL = /* glsl */`
-uniform sampler2D uLut; uniform vec3 uSunDir, uSunE, uSkyE, uOvL, uAlb, uWall; uniform float uOver, uOvW, uCanopy, uEnv, uTime, uFogD, uOvGlow, uGlare;
+uniform sampler2D uLut, uClouds; uniform vec3 uSunDir, uSunE, uAlb; uniform float uSkyE, uCloudK, uCanopy, uTime, uFogD, uGlare;
 varying vec3 vD;
-float skyCov = 0.;   // cloud cover in the last skyRadiance direction (stars behind clouds)
-vec2 skyUV(vec3 d){ float e = asin(clamp(d.y, -1., 1.)); return vec2(atan(d.z, d.x) / 6.2831853 + .5, .5 + .5 * sign(e) * sqrt(abs(e) / 1.5707963)); }
-uniform sampler2D uCloud;
+float skyCov = 0.;   // cloud in front of the last skyRadiance direction (sun disk, stars)
 float sh(vec2 p){ return fract(sin(dot(p, vec2(127.1,311.7))) * 43758.5453); }
 float sn(vec2 p){ vec2 i = floor(p), f = fract(p); f = f*f*(3.-2.*f); return mix(mix(sh(i),sh(i+vec2(1,0)),f.x), mix(sh(i+vec2(0,1)),sh(i+vec2(1,1)),f.x), f.y); }
-// 5-octave fbm baked into a tileable texture (one fetch instead of ~20 hashes per sky pixel; Quest)
-float sfb(vec2 p){ return texture2D(uCloud, p * .125).r; }
 vec3 skyRadiance(vec3 d){
-  float y = max(d.y, -.02); vec3 dd = normalize(vec3(d.x, y, d.z));
-  vec3 L = texture2D(uLut, skyUV(dd)).rgb;
-  float sd = max(dot(dd, uSunDir), 0.);
-  // overcast: CIE overcast luminance distribution, slightly bluish grey; the deck is brighter toward the hidden
-  // sun (a soft direction to the skylight: lit and shaded sides, readable form) and has structure: darker, thicker
-  // cores and thinner, brighter gaps in two layers drifting at different speeds (mean kept: the IBL / exposure
-  // calibration in makeSky divides the glow's mean out of uOvL)
-  vec3 Lov = uOvL * (1. + 2. * max(dd.y, 0.)) / 3. * (1. + uOvGlow * pow(sd, 3.));
-  if (uOvW > 0.) {
-    vec2 cq = dd.xz / (max(dd.y, 0.) + .07) * .45;
-    float a = sfb(cq + uTime * vec2(.0045, .0016)), b = sfb(cq * 2.6 + vec2(5.2, 1.3) + uTime * vec2(.011, .004));
-    float dens = smoothstep(.4, .66, a * .62 + b * .48);   // the baked fbm sits around .5 +- .1
-    float st = mix(1.55, .58, dens) * (1. + (b - .5) * .35);
-    Lov *= mix(1., st, smoothstep(0., .05, dd.y));
-  }
-  L = mix(L, Lov, uOvW);
-  // cloud layer (2 km), lit by the sun (forward-scattering silver lining) and the sky; thick
-  // cores are darker underneath
-  vec2 cp = dd.xz / max(dd.y, .035) * 1.25 + uTime * .004;
-  float n = sfb(cp), n2 = sfb(cp * 2.7 + 3.1);
-  float cov = smoothstep(.62 - uOver * .5, .9 - uOver * .25, n * .75 + n2 * .35) * smoothstep(0., .1, dd.y);
-  float thick = clamp((n * .75 + n2 * .35 - .55) * 2.2, 0., 1.);
-  vec3 Lc = (uSunE * (.22 + 1.3 * pow(sd, 6.)) * (1. - thick * .55) + uSkyE * .9) * (.85 / 3.14159);
-  L = mix(L, Lc, cov * (1. - uOvW * .92));
-  skyCov = max(cov, uOvW);
-  return L;
-}
-vec3 envGround(vec3 d){
-  // ground below the horizon, and in the capture the treeline that rings a forest road
-  vec3 Lg = uAlb * (uSunE * uSunDir.y + uSkyE) / 3.14159;
-  return Lg;
+  float y = max(d.y, -.02), e = sqrt(abs(asin(y)) / 1.5707963), az = atan(d.z, d.x) / 6.2831853 + .5;
+  vec3 L = texture2D(uLut, vec2(az, .5 + .5 * sign(y) * e)).rgb;
+  // the panorama turns very slowly (the clouds' drift; ~1 deg a minute)
+  vec4 C = texture2D(uClouds, vec2(az + uTime * 5e-5, y > 0. ? e : 0.));
+  skyCov = C.a;
+  return L * (1. - C.a) + C.rgb * uCloudK;
 }
 `;
-
-// tileable fbm (value noise, periodic lattice) for the cloud layer, made once
-let CLOUD = null;
-function cloudTexture() {
-  if (CLOUD) return CLOUD;
-  const N = 256, data = new Uint8Array(N * N); let seed = 7;
-  const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
-  const oct = [8, 16, 32, 64, 128].map(P => { const g = new Float32Array(P * P); for (let i = 0; i < g.length; i++) g[i] = rnd(); return { P, g }; });
-  for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
-    let s = 0, a = 0.5;
-    for (const { P, g } of oct) {
-      const fx = x / N * P, fy = y / N * P, ix = Math.floor(fx), iy = Math.floor(fy); let tx = fx - ix, ty = fy - iy; tx = tx * tx * (3 - 2 * tx); ty = ty * ty * (3 - 2 * ty);
-      const v = (i, j) => g[((j % P) * P) + (i % P)];
-      s += a * ((v(ix, iy) * (1 - tx) + v(ix + 1, iy) * tx) * (1 - ty) + (v(ix, iy + 1) * (1 - tx) + v(ix + 1, iy + 1) * tx) * ty); a *= 0.5;
-    }
-    data[y * N + x] = Math.round(Math.min(1, s) * 255);
-  }
-  CLOUD = new THREE.DataTexture(data, N, N, THREE.RedFormat, THREE.UnsignedByteType);
-  CLOUD.wrapS = CLOUD.wrapT = THREE.RepeatWrapping; CLOUD.magFilter = THREE.LinearFilter; CLOUD.minFilter = THREE.LinearMipmapLinearFilter; CLOUD.generateMipmaps = true; CLOUD.needsUpdate = true;
-  return CLOUD;
-}
 // haze toward the sky at infinite distance (the table already holds the clear air)
 const ATMO_SKY = /* glsl */`
 vec3 atmoSky(vec3 L, vec3 d){
-  float ry = max(d.y, 2e-3); float tauM = uFogD * exp(-AT_B * cameraPosition.y) / (ry * AT_B);
-  float Tm = exp(-tauM); vec3 fc = AT_FISO + AT_FSUN * atHG(dot(d, AT_SUN));
-  return L * Tm + fc * (1. - Tm);
+  float Tm = exp(-uFogD * exp(-AT_B * cameraPosition.y) / (max(d.y, 2e-3) * AT_B));
+  return mix(atHaze(d), L, Tm);
 }
 `;
 // ---- night ---------------------------------------------------------------------------------------------------
@@ -221,7 +198,7 @@ export function makeSky(scene, renderer, B, weather, q, biome = 'forest') {
   const sunDir = LOOK.sunDir, A = AIR[biome] || AIR.forest, cover = COVER[weather] ?? 0.2;
   const turb = A.turb + (weather === 'fog' ? 1.5 : weather === 'clear' ? 0 : 0.6);
   const t0 = performance.now();
-  const tab = skyTable(sunDir, turb), night = !!LOOK.night;
+  const tab = skyTable(sunDir, turb, A.alb), night = !!LOOK.night;
   if (night) moonlit(tab);
   const st = tableStats(tab.data, sunDir);
   // weather: how much direct sun gets through, and the overcast sky that replaces the clear one
@@ -231,28 +208,35 @@ export function makeSky(scene, renderer, B, weather, q, biome = 'forest') {
   const totalClear = sunH + skyClear, keep = 1 - 0.72 * cv;          // overcast days are ~0.3x as bright
   const ovW = Math.min(1, Math.max(0, (cover - 0.25) / 0.6));
   const skyTarget = Math.max(skyClear, totalClear * keep - sunVis * sunH);
-  const ovLum = ovW > 0 ? Math.max(0, skyTarget - (1 - ovW) * skyClear) / (ovW * 2.443) : 0;   // E = 7 pi / 9 * Lz
-  const ovTint = weather === 'rain' ? [0.86, 0.9, 0.96] : [0.95, 0.97, 1.0];
+  // the deck's luminance from the zenith Lz down to ovK Lz at the horizon (the CIE overcast sky has 1/3; seen under
+  // broken low cloud, and in rain haze or fog, the horizon is about as bright as the zenith): E = 2 pi (1/3 + ovK / 6) Lz
+  const ovK = { rain: 0.85, overcast: 1 }[weather] ?? 0.95, Eov = 2 * Math.PI * (1 / 3 + ovK / 6);
+  const ovLum = ovW > 0 ? Math.max(0, skyTarget - (1 - ovW) * skyClear) / (ovW * Eov) : 0;
+  const ovTint = weather === 'rain' ? [0.93, 0.96, 1.0] : [0.96, 0.975, 1.0];
   // brighter deck toward the hidden sun: the glow's cosine-weighted mean over the dome is divided out, so the sky's
   // irradiance (and with it exposure and IBL) stays as calibrated; only its direction changes
   const ovGlow = ovW > 0 ? (weather === 'rain' ? 1.6 : weather === 'snow' || weather === 'fog' ? 1.2 : 2.2) * Math.max(0.3, 1 - sunDir.y * 0.6) : 0;
   let gm = 0, gw = 0;
   for (let j = 0; j < 24; j++) for (let i = 0; i < 48; i++) {
     const e = (j + 0.5) / 24 * Math.PI / 2, az = (i + 0.5) / 48 * Math.PI * 2, dx = Math.cos(e) * Math.cos(az), dy = Math.sin(e), dz = Math.cos(e) * Math.sin(az);
-    const w = dy * Math.cos(e) * (1 + 2 * dy), c = Math.max(0, dx * sunDir.x + dy * sunDir.y + dz * sunDir.z); gm += w * (1 + ovGlow * c * c * c); gw += w;
+    const w = dy * Math.cos(e) * (ovK + (1 - ovK) * dy), c = Math.max(0, dx * sunDir.x + dy * sunDir.y + dz * sunDir.z); gm += w * (1 + ovGlow * c * c * c); gw += w;
   }
   const glowMean = gm / gw;
-  const skyE = ovW > 0 ? skyTarget : skyClear;
+  const skyE = ovW > 0 ? skyTarget : skyClear, skyRGB = st.E.map((x, k) => x * (1 - ovW) + ovTint[k] * ovLum * Eov * ovW);
   const sunE = tab.sunE.map(x => x * sunVis);                        // rgb irradiance, perpendicular
   const sunI = Math.max(...sunE), sunCol = new THREE.Color(sunE[0] / sunI, sunE[1] / sunI, sunE[2] / sunI);
   // half-float table (core linear filtering everywhere, Quest included)
   const half = new Uint16Array(tab.data.length); for (let i = 0; i < half.length; i++) half[i] = THREE.DataUtils.toHalfFloat(tab.data[i]);
   const lut = new THREE.DataTexture(half, LW, LH, THREE.RGBAFormat, THREE.HalfFloatType);
   lut.wrapS = THREE.RepeatWrapping; lut.wrapT = THREE.ClampToEdgeWrapping; lut.minFilter = lut.magFilter = THREE.LinearFilter; lut.needsUpdate = true;
-  // ---- fog / aerial perspective colours (look.js atmosphere chunk) from the same sky
-  const fogIso = st.horizAway.map((x, k) => x * (1 - ovW) + ovTint[k] * ovLum * 0.4 * ovW);
-  LOOK.setAtmosphere({ sunDir, sunE, skyE, horizSun: st.horizSun.map((x, k) => x * (1 - ovW) + ovTint[k] * ovLum * 0.4 * ovW), horizAway: fogIso, cover, ovW });
-  scene.fog = new THREE.FogExp2(new THREE.Color(...fogIso), 0.0006); scene.background = null;
+  // ---- fog / aerial perspective colours (look.js atmosphere chunk) from the same sky: haze far away is the sky just
+  // above the horizon, so ridges fade into it with no line. An even part plus a Henyey-Greenstein lobe toward the sun,
+  // fitted to the table's horizon right under the sun and away from it (overcast: to the deck and its glow)
+  const cosE = Math.max(0.05, Math.hypot(sunDir.x, sunDir.z)), hg = c => 0.64 / (12.566 * (1.36 - 1.2 * c) ** 1.5), dHG = hg(cosE) - hg(-0.3);
+  const ovBase = ovLum * ovK / glowMean, fsun = [0, 1, 2].map(k => ((1 - ovW) * Math.max(0, st.horizSun[k] - st.horizAway[k]) + ovW * ovTint[k] * ovBase * ovGlow * cosE ** 3) / dHG);
+  const fiso = [0, 1, 2].map(k => Math.max(0, (1 - ovW) * st.horizAway[k] + ovW * ovTint[k] * ovBase - fsun[k] * hg(-0.3)));
+  LOOK.setAtmosphere({ sunDir, sunE, skyE, fiso, fsun, ovW, far: q.farField });
+  scene.fog = new THREE.FogExp2(new THREE.Color(...fiso), 0.0006); scene.background = null;
   const fogD = (WEATHER[weather]?.fog ?? 0.0004) * (q.fog ?? 1);
   const alb = A.alb;
   // the road's mirror corridor (materials.js roadIBL): the forest edge beside the road as a wall of dark crowns
@@ -261,10 +245,12 @@ export function makeSky(scene, renderer, B, weather, q, biome = 'forest') {
     U.uCorr.value.set(0.045 * k, 0.06 * k, 0.035 * k, 20 * A.canopy * Math.min(1, B.treeDensity * 1.2));
     // the ground the car mirrors: sky plus the sun on the open road (trees shade part of it), the verge's albedo
     const gE = (skyE + sunHz * 0.6) / Math.PI; U.uGroundE.value = gE; U.uVergeL.value.set(alb[0] * gE * 0.8, alb[1] * gE * 0.8, alb[2] * gE * 0.8); }
+  // ---- clouds: marched once into a panorama (clouds.js)
+  const skyRad = st.E.map(x => x / Math.PI), gndRad = alb.map((x, k) => x * (sunE[k] * Math.max(0, sunDir.y) + st.E[k]) / Math.PI);
+  const cl = bakeClouds(renderer, { sunDir, sunE, amb: skyRad, gnd: gndRad, ...CLOUDS[weather] || { cover: A.clouds[0], cirrus: A.clouds[1], base: 1300, low: 1 }, ovL: ovTint.map(x => x * ovLum / glowMean), ovW, ovGlow, ovK, seed: (Math.atan2(sunDir.z, sunDir.x) / (2 * Math.PI) * 17.3 + 40) % 1, lo: q.texQ === 'lo' });   // the sun's azimuth is the seed's: every player gets the same clouds
   const uni = () => ({
-    uLut: { value: lut }, uSunDir: { value: sunDir }, uSunE: { value: new THREE.Vector3(...sunE) }, uSkyE: { value: new THREE.Vector3(skyE, skyE, skyE) },
-    uOvL: { value: new THREE.Vector3(...ovTint.map(x => x * ovLum / glowMean)) }, uOvW: { value: ovW }, uOvGlow: { value: ovGlow }, uGlare: { value: q.post ? 0.5 : 1 }, uOver: { value: cover }, uAlb: { value: new THREE.Vector3(...alb) },
-    uWall: { value: new THREE.Vector3() }, uFogD: { value: fogD }, uCloud: { value: cloudTexture() }, uCanopy: { value: A.canopy * Math.min(1, B.treeDensity * 1.2) }, uEnv: { value: 0 }, uTime: U.uTime,
+    uLut: { value: lut }, uClouds: { value: cl.texture }, uCloudK: { value: cl.K }, uSunDir: { value: sunDir }, uSunE: { value: new THREE.Vector3(...sunE) }, uSkyE: { value: skyE },
+    uGlare: { value: q.post ? 0.6 : 1 }, uAlb: { value: new THREE.Vector3(...alb) }, uFogD: { value: fogD }, uCanopy: { value: A.canopy * Math.min(1, B.treeDensity * 1.2) }, uTime: U.uTime,
   });
   // ---- the visible dome: sky + sun disk + clouds, then the same haze as the terrain at infinity
   const domeMat = new THREE.ShaderMaterial({
@@ -273,12 +259,11 @@ export function makeSky(scene, renderer, B, weather, q, biome = 'forest') {
     fragmentShader: SKY_GLSL + LOOK.atmoGLSL() + ATMO_SKY + (night ? STARS_GLSL : '') + /* glsl */`
       void main(){ vec3 d = normalize(vD); vec3 L = skyRadiance(d);
         float sd = dot(d, uSunDir);
-        // sun disk (0.53 deg) with limb darkening; HDR but within half-float range
-        float disk = smoothstep(.999955, .999968, sd);
-        L += uSunE * 3000. * disk * (1. - uOvW) * (.6 + .4 * smoothstep(.999955, .99999, sd)) * step(.0, d.y)${night ? MOON_DISK : ''};
-        // glare around the sun (the eye's / lens's scatter; Quest has no bloom pass): a tight core and a wide soft
-        // halo, only where the sky is seen, so trees and ridges in front cut it like real backlight
-        L += uSunE * (1. - uOvW * .85) * (.5 * pow(max(sd, 0.), 6000.) + .045 * pow(max(sd, 0.), 350.) + .006 * pow(max(sd, 0.), 40.)) * uGlare;
+        // the sun: a disk (0.53 deg) far past white, and the veil a lens and the air around it spread over the sky,
+        // falling off with the square of the angle (CIE glare; round and smooth, no bloom needed: Quest has none).
+        // Only where the sky is seen, so trees and ridges in front cut it like real backlight
+        float x = max(1. - sd, 0.);
+        L += uSunE * (1. - skyCov) * (${night ? '3000.' : '24.'} * smoothstep(4.5e-5, 3.2e-5, x) * step(0., d.y)${night ? MOON_DISK : ''} + ${night ? '1.' : '3.'} * uGlare / (1. + 1.4e4 * x));
         ${night ? STARS_ADD : ''}
         L = atmoSky(L, d);
         gl_FragColor = vec4(L, 1.);
@@ -286,6 +271,7 @@ export function makeSky(scene, renderer, B, weather, q, biome = 'forest') {
         #include <colorspace_fragment>
       }`,
   });
+  domeMat.addEventListener('dispose', cl.dispose);
   const dome = new THREE.Mesh(new THREE.SphereGeometry(3800, 48, 24), domeMat); dome.frustumCulled = false; dome.renderOrder = -1;
   scene.add(dome);
   // ---- the sun light (look.js turns it into shadow cascades)
@@ -294,7 +280,7 @@ export function makeSky(scene, renderer, B, weather, q, biome = 'forest') {
   // ---- IBL: render the same sky (no sun disk; the sun is the directional light) plus ground
   // and, around forest roads, the treeline, into a cube and prefilter it
   const envMat = new THREE.ShaderMaterial({
-    side: THREE.BackSide, depthWrite: false, fog: false, uniforms: { ...uni(), uEnv: { value: 1 } },
+    side: THREE.BackSide, depthWrite: false, fog: false, uniforms: uni(),
     vertexShader: 'varying vec3 vD; void main(){ vD = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.); }',
     fragmentShader: SKY_GLSL + LOOK.atmoGLSL() + ATMO_SKY + /* glsl */`
       void main(){ vec3 d = normalize(vD); vec3 L = skyRadiance(d);
@@ -304,7 +290,7 @@ export function makeSky(scene, renderer, B, weather, q, biome = 'forest') {
         vec3 Lw = vec3(.045, .06, .035) * (uSunE * max(dot(normalize(vec3(d.x, 0., d.z)), -uSunDir), 0.) * .35 + uSkyE * .8) / 3.14159;
         L = mix(L, Lw, wall);
         L = atmoSky(L, d);
-        if (d.y < 0.) L = mix(L, envGround(d), smoothstep(0., -.05, d.y));
+        if (d.y < 0.) L = mix(L, uAlb * (uSunE * max(uSunDir.y, 0.) + uSkyE) / 3.14159, smoothstep(0., -.05, d.y));   // the ground's bounce
         gl_FragColor = vec4(L, 1.); }`,
   });
   const envScene = new THREE.Scene(); envScene.add(new THREE.Mesh(new THREE.SphereGeometry(50, 64, 32), envMat));
@@ -324,13 +310,14 @@ export function makeSky(scene, renderer, B, weather, q, biome = 'forest') {
   }
   const info = { sunElevDeg: +(Math.asin(sunDir.y) * 57.2958).toFixed(1), sunI: +sunI.toPrecision(3), sunCol: sunCol.toArray().map(x => +x.toFixed(3)), sunH: +(sunI * sunDir.y * lum(sunCol.toArray())).toFixed(3),
     skyE: +skyE.toPrecision(3), night, ratio: +((sunI * sunDir.y * lum(sunCol.toArray())) / skyE).toFixed(2), cover, lux: +((sunI * lum(sunCol.toArray()) * sunDir.y + skyE) * 128000 / E0).toPrecision(3), ms: +(performance.now() - t0).toFixed(0) };
-  LOOK.skyInfo = info;
+  LOOK.skyInfo = info; const eTotal = sunI * lum(sunCol.toArray()) * sunDir.y + skyE;
   return {
-    dome, sun, fogCol: scene.fog.color, sunDir, info, sunE, skyE,
-    // total horizontal irradiance (for exposure)
-    eTotal: sunI * lum(sunCol.toArray()) * sunDir.y + skyE,
+    dome, sun, fogCol: scene.fog.color, sunDir, info, sunE, skyE, skyRGB,
+    // total horizontal irradiance, and what a camera's average metering of the view sees (look.js exposure): the open
+    // ground and the sky low over the horizon (a low sun: dark ground under a bright sky, exposed for in between)
+    eTotal, eMeter: 0.5 * eTotal + 0.5 * Math.PI * (0.35 * lum(fsun) * dHG + lum(fiso) + lum(fsun) * hg(-0.3)),
     // snow fields: a camera meters off the bright ground and stops down (otherwise the sky and snow clip)
-    exposureK: (AIR[biome] || AIR.forest).alb[1] > 0.5 ? 0.7 : 1,
+    exposureK: (AIR[biome] || AIR.forest).alb[1] > 0.5 ? 0.9 : 1,
     lightK: night ? MOON : 1,   // the light level against the daylight calibration (look.js uLightK)
     follow(p) { dome.position.copy(p); domeMat.uniforms.uFogD.value = scene.fog.density; },
   };
@@ -338,4 +325,4 @@ export function makeSky(scene, renderer, B, weather, q, biome = 'forest') {
 // Sky irradiance (E_up, sun excluded) of the shipped HDRIs, measured with tools (hdrstat).
 const HDRI_E = { misty_pines: { E: 8.0 }, kloofendal_overcast: { E: 4.05 }, snowy_forest: { E: 3.15, sun: true }, drakensberg_solitary_mountain: { E: 0.6, sun: true } };
 // for tools / tests: physical numbers of a sky without a renderer
-export function skyNumbers(sunDir, turb = 2.6) { const t = skyTable(sunDir, turb), s = tableStats(t.data, sunDir); return { sunE: t.sunE, skyE: s.E, horizSun: s.horizSun, horizAway: s.horizAway }; }
+export function skyNumbers(sunDir, turb = 2.6) { const t = skyTable(sunDir, turb, AIR.forest.alb), s = tableStats(t.data, sunDir); return { sunE: t.sunE, skyE: s.E, horizSun: s.horizSun, horizAway: s.horizAway }; }
