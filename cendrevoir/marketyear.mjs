@@ -22,16 +22,16 @@ const APPLE = null, C = {
 };
 const at = (t, x) => { let v = t[t.length - 1][1]; for (const [a, c] of t) if (x >= a) v = c; return v; };
 export function makeMarketYear(THREE, o) {
-  const { MK, cols, changed } = o, Z = { up: true, open: true, onChange: null }, g = MK.goods?.ctx, base = g?.getImageData(0, 0, g.canvas.width, 32); let was = '';
+  const { MK, cols, changed } = o, cell = {}, Z = { up: true, open: true, onChange: null }, g = MK.goods?.ctx, base = g?.getImageData(0, 0, g.canvas.width, 32); let was = '';
   function paint(x) {
     const key = Object.keys(C).map(k => C[k].indexOf(C[k].findLast(c => x >= c[0]) ?? C[k][C[k].length - 1])).join(); if (key === was || !g) return; was = key; g.putImageData(base, 0, 0);
-    for (const k of Object.keys(C)) { const c = at(C[k], x); if (!c) continue; const x0 = k * 32, [a, b, r, shape = 0] = c; g.save(); g.beginPath(); g.rect(x0, 0, 32, 32); g.clip(); g.fillStyle = '#3a2a1c'; g.fillRect(x0, 0, 32, 32);
+    for (const k of Object.keys(C)) { const c = at(C[k], x); cell[k] = c; if (!c) continue; const x0 = k * 32, [a, b, r, shape = 0] = c; g.save(); g.beginPath(); g.rect(x0, 0, 32, 32); g.clip(); g.fillStyle = '#3a2a1c'; g.fillRect(x0, 0, 32, 32);
       if (shape === 1) for (let i = 0; i < 26; i++) { const xx = x0 + 1 + i * 1.22; g.strokeStyle = h1(i, k) < 0.6 ? a : b; g.lineWidth = r; g.beginPath(); g.moveTo(xx, 3 + h1(i, 5) * 3); g.lineTo(xx + (h1(i, 6) - 0.5) * 2, 30); g.stroke(); g.strokeStyle = 'rgba(0,0,0,0.25)'; g.lineWidth = 0.5; g.stroke(); if (+k >= 8 && k !== '9') { g.fillStyle = '#b89ab0'; g.fillRect(xx - 0.6, 3 + h1(i, 5) * 3, 1.4, 3); } }
       else for (let i = 0; i < 130; i++) { const xx = x0 + 2 + h1(i, k) * 28, y = 2 + h1(k, i + 3) * 28, q = r * (0.8 + h1(i, 1) * 0.4); g.fillStyle = h1(k, i) < 0.55 ? a : b; g.beginPath(); if (shape === 2) g.ellipse(xx, y, 7, r, h1(i, 9) * 0.7 - 0.35, 0, 6.28); else g.arc(xx, y, q, 0, 6.28); g.fill(); g.strokeStyle = 'rgba(0,0,0,0.35)'; g.lineWidth = 0.7; g.stroke(); g.fillStyle = 'rgba(255,255,255,0.35)'; g.fillRect(xx - r * 0.4, y - r * 0.5, 1, 1); }
       g.restore(); }
-    MK.goods.tex.needsUpdate = true;
+    MK.goods.tex.needsUpdate = true; MK.heaps?.set(cell);
   }
-  let gourds = true; const stand = () => { for (const m of MK.meshes ?? []) m.visible = Z.up && m.userData.show !== false && (Z.open || !MK.wares?.has(m)); if (MK.gourds) MK.gourds.visible = Z.up && gourds && Z.open; };       // (planting.mjs dresses the flower stalls' pots)
+  let gourds = true; const stand = () => { for (const m of MK.meshes ?? []) m.visible = Z.up && m.userData.show !== false && (Z.open || !MK.wares?.has(m)); if (MK.gourds) MK.gourds.visible = Z.up && gourds && Z.open; for (const m of MK.noGourds ?? []) if (m) m.visible = Z.up && !gourds && Z.open; MK.heaps?.show(Z.up && Z.open, gourds); };       // (planting.mjs dresses the flower stalls' pots)
   Z.set = S => { paint(S.sd); gourds = S.sd >= 246 && S.sd < 335; stand(); };
   // the wares come out an hour before the first customer and go back into the vans when the bell has rung six (one on
   // Saturday): overnight the canopies stand over bare boards

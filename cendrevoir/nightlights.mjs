@@ -96,6 +96,7 @@ export function makeNight(THREE, scene, P, T, M = null) {
     ];
     F.forEach(([x, z, ax, ay, az, ha, k], i) => { const y = g(x, z), d = new THREE.Vector3(ax - x, ay - y, az - z).normalize();
       WU.uFL.value[i].set(x, y, z, k); WU.uFD.value[i].set(d.x, d.y, d.z, Math.cos(ha)); });
+    WU.uFB.value.set((x0 + xe) / 2, zc, (xe - x0) / 2, D.Za);
     WU.uFBox.value.set(x0 - 12, zc - D.Za - 12, xe + 12, zc + D.Za + 12);
   }
   // the church's windows glow from the candles inside at night (the outside glass is only the church's)

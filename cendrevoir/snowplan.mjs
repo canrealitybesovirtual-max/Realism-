@@ -42,7 +42,7 @@ export function snowSite(P, T) {
       D[(k + o) * 4] = h; D[(k + o) * 4 + 1] = Math.round(s * 255); D[(k + o) * 4 + 2] = R && R.type !== 'flat' && R.tan > 0.35 ? 255 : 0; }); }
   return { data: D, NX, NZ, C, x0, z0, solid, at: (x, z) => { const i = Math.floor((x - x0) / C), j = Math.floor((z - z0) / C); return i >= 0 && j >= 0 && i < NX && j < NZ ? (j * NX + i) * 4 : -1; } };
 }
-const GROUND = new Set(['setts', 'flags', 'grass', 'garden', 'wharf', 'stone', 'sandstone']);
+const GROUND = new Set(['setts', 'flags', 'grass', 'garden', 'wharf', 'stone', 'sandstone', 'dressed']);
 export function snowHeights(P, T) {
   const T0 = P.TOWN, C = 0.25, x0 = T0.x0, z0 = T0.z0, NX = Math.round((T0.x1 - x0) / C), NZ = Math.round((T0.z1 - z0) / C), H = new Float32Array(NX * NZ).fill(-99);
   const base = (x, z) => { const a = Math.abs(z); return a < P.CANAL.wharf + 0.05 && x < P.CANAL.wharfX[1] ? P.CANAL.yWharf : P.terrainY(x, z); };
@@ -58,7 +58,7 @@ export function snowHeights(P, T) {
     const v = Math.max(0, Math.min(65535, Math.round((Math.max(y, -7.9) + 8) * 2048))); data[q * 4] = v >> 8; data[q * 4 + 1] = v & 255; data[q * 4 + 2] = ok ? 255 : 0; data[q * 4 + 3] = 255; if (ok) n++; }
   return { data, NX, NZ, C, x0, z0, scale: 2048, off: 8, n, at: (x, z) => { const y = get(Math.floor((x - x0) / C), Math.floor((z - z0) / C)); return y > -90 ? y : null; } };
 }
-const CAPS = new Set(['stone', 'quay', 'metal', 'roof', 'kit', 'wood', 'plaster', 'sandstone', 'brick', 'glaze']);
+const CAPS = new Set(['stone', 'dressed', 'quay', 'metal', 'roof', 'kit', 'wood', 'plaster', 'sandstone', 'brick', 'glaze']);
 export const CAPW = 40;                                             // one mesh a 40 m square
 // tri soup in, { cell -> { p, l } } out: p positions, l = [lifted 0 / 1, kind (0 ledge, 1 roof), centre x, centre z] a vertex
 export function snowCaps(list, out = new Map(), minUp = 0.45) {

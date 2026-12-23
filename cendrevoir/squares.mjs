@@ -77,6 +77,44 @@ export function cheeses(THREE, merge, seed) {
   return merge(g.map(q => { q.deleteAttribute('uv'); return q.index ? q.toNonIndexed() : q; }));
 }
 
+// a ball lit like a real one: darker underneath, where it lies on its neighbours
+function ball(THREE, w = 7, h = 5, low = 0.45) { const g = new THREE.SphereGeometry(1, w, h), p = g.attributes.position, c = new Float32Array(p.count * 3); for (let i = 0; i < p.count; i++) c.fill(low + (1 - low) * Math.min(1, Math.max(0, p.getY(i) * 0.8 + 0.55)), i * 3, i * 3 + 3); g.setAttribute('color', new THREE.BufferAttribute(c, 3)); g.deleteAttribute('uv'); return g; }
+// the four crates of a baker's stall: sticks, floured rounds, batards, rolls (local: the crate's floor at y 0)
+export function loaves(THREE, k, seed) {
+  const out = [], G = (rx, ry, rz, x, y, z, yaw, hex, dust = 0) => { const g = ball(THREE, 10, 7, 0.5).toNonIndexed(), c = g.attributes.color, p = g.attributes.position, q = new THREE.Color(hex), w = new THREE.Color('#c9b48e');
+    for (let i = 0; i < c.count; i++) { const v = c.getX(i), up = Math.max(0, p.getY(i)), slash = dust && up > 0.55 && Math.abs(Math.sin(p.getX(i) * (rx > 0.1 && rz < 0.07 ? 7 : 4))) < 0.35 ? 1 : 0, f = Math.max(slash * 0.75, dust * up * 0.5); c.setXYZ(i, (q.r + (w.r - q.r) * f) * v, (q.g + (w.g - q.g) * f) * v, (q.b + (w.b - q.b) * f) * v); }      // flour and the pale cuts of the blade
+    out.push(g.scale(rx, ry, rz).rotateY(yaw).translate(x, y, z)); }, r = i => h1(seed + i, k * 7 + i);
+  const T = ['#a8743a', '#b07e42', '#9a6630', '#a46c34'];
+  if (k === 0) for (let i = 0; i < 8; i++) G(0.29 + 0.02 * r(i), 0.03, 0.034, (r(i + 3) - 0.5) * 0.04, i < 5 ? 0.05 : 0.1, -0.13 + (i < 5 ? i * 0.065 : 0.035 + (i - 5) * 0.075), (r(i) - 0.5) * 0.08, T[i % 4], 1);
+  else if (k === 1) for (let i = 0; i < 5; i++) G(0.105 + 0.012 * r(i), 0.062, 0.1, [-0.14, 0.09, -0.12, 0.13, 0][i], i > 3 ? 0.135 : 0.065, [-0.08, -0.09, 0.1, 0.09, 0][i], r(i) * 3, ['#7c4f28', '#8a5a2e', '#74492a'][i % 3], 1);
+  else if (k === 2) for (let i = 0; i < 6; i++) G(0.15 + 0.015 * r(i), 0.045, 0.055, (i % 2 ? 0.04 : -0.04) + (i > 3 ? 0.02 : 0), i > 3 ? 0.12 : 0.055, i > 3 ? -0.05 + (i - 4) * 0.12 : -0.13 + i * 0.088, 0.12 * (r(i) - 0.5), T[(i + 1) % 4], 1);
+  else for (let i = 0; i < 21; i++) G(0.04 + 0.006 * r(i), 0.032, 0.036, i < 15 ? -0.18 + (i % 5) * 0.09 : -0.13 + (i % 3) * 0.12, i < 15 ? 0.045 : 0.09, i < 15 ? -0.1 + Math.floor(i / 5) * 0.095 : -0.05 + Math.floor((i - 15) / 3) * 0.09, r(i) * 3, i % 3 ? T[i % 4] : '#8d5a2c', i % 2);
+  return out;
+}
+// the fruit and vegetables lying in the market's crates, real pieces over the painted filling, in the colours and sizes the season's
+// stall list gives each kind (marketyear.mjs): [colour, colour, radius in 1.7 cm, shape: 0 round, 1 sticks, 2 long, 3 bunches, 4 heads, 5 roots, 6 caps].
+// One instanced mesh for the whole market, made again when the list changes, drawn only from close by.
+export function makeHeaps(THREE, scene, cells, base) {
+  const MAX = 4600, im = new THREE.InstancedMesh(ball(THREE, 6, 5), new THREE.MeshLambertMaterial({ vertexColors: true }), MAX), m = new THREE.Matrix4(), l = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler(), p = new THREE.Vector3(), s = new THREE.Vector3(), c = new THREE.Color();
+  im.name = 'market heaps'; im.receiveShadow = true; im.userData.heaps = 1; im.count = 0; scene.add(im); const box = new THREE.Box3(), Z = { im, up: true, gourds: true, list: {} };
+  const dull = k => { const g = k.r * 0.3 + k.g * 0.59 + k.b * 0.11; k.r += (g - k.r) * 0.3; k.g += (g - k.g) * 0.3; k.b += (g - k.b) * 0.3; return k; };       // (the painted cells were drawn loud to read as a flat pattern)
+  function fill() { let n = 0; box.makeEmpty();
+    for (const { gi, fr, m4, s: sd } of cells) { if (fr && Z.gourds) continue; const [a, b, r, sh = 0] = Z.list[gi] ?? base[gi]; box.expandByPoint(p.setFromMatrixPosition(m4));
+      const R = sh === 4 ? r * 0.0155 : sh === 3 ? 0.0135 : r * 0.0108, put = (x, y, z, sx, sy, sz, rx, ry, rz, hx, k) => { if (n >= MAX) return; l.compose(p.set(x, y, z), q.setFromEuler(e.set(rx, ry, rz)), s.set(sx, sy, sz)); im.setMatrixAt(n, m.multiplyMatrices(m4, l)); im.setColorAt(n++, dull(c.set(hx)).multiplyScalar(0.82 + 0.3 * h1(sd + k, 5))); }, H = (k, j) => h1(sd * 1.7 + k, j);
+      if (sh === 1) { const N = Math.floor(0.5 / (R * 2.1)); for (let k = 0; k < N; k++) put(-0.25 + (k + 0.5) * 0.5 / N, 0.215 + H(k, 1) * R, (H(k, 2) - 0.5) * 0.03, R, R, 0.15, 0, (H(k, 3) - 0.5) * 0.1, 0, H(k, 4) < 0.6 ? a : b, k); continue; }
+      if (sh === 3) { for (let g = 0; g < 6; g++) for (let k = 0; k < 13; k++) { const t = k / 13, w = 0.05 * (1 - t * 0.75), an = k * 2.4; put(-0.17 + (g % 3) * 0.17 + Math.cos(an) * w, 0.225 + 0.022 * (1 - t) + 0.012 * Math.sin(an * 1.7), (g < 3 ? -0.13 : 0.03) + t * 0.12 + Math.sin(an) * w * 0.5, R, R, R, 0, 0, 0, H(g, 1) < 0.5 ? a : b, k); } continue; }
+      const long = sh === 2 || sh === 5, sx = long ? 0.075 : R * (sh === 6 ? 1.25 : 1), nx = Math.max(2, Math.floor(0.5 / (sx * 2 * (long ? 0.92 : 1)))), nz = Math.max(2, Math.floor(0.33 / (R * (long ? 1.75 : 1.8))));
+      for (let j = 0; j < nz; j++) for (let i = 0; i < nx - (j & 1 && nx > 3 ? 1 : 0); i++) { const k = j * 31 + i, x = (i + 0.5 + (j & 1 && nx > 3 ? 0.5 : 0) + (H(k, 1) - 0.5) * 0.22) * 0.5 / nx - 0.25, z = (j + 0.5 + (H(k, 2) - 0.5) * 0.22) * 0.33 / nz - 0.165, f = 0.86 + 0.26 * H(k, 3);
+        const y = 0.212 + R * 0.35 + 0.028 * (1 - (x / 0.25) ** 2) * (1 - (z / 0.17) ** 2) + H(k, 4) * R * 0.3;
+        if (long) put(x, y, z, sx * f, R * f, R * f, 0, (H(k, 5) - 0.5) * 0.5, (H(k, 6) - 0.5) * 0.16, H(k, 7) < 0.55 ? a : b, k);
+        else put(x, y, z, sx * f, R * f * (sh === 6 ? 0.7 : 0.94), sx * f, (H(k, 5) - 0.5) * 0.9, H(k, 6) * 6, (H(k, 8) - 0.5) * 0.9, H(k, 7) < 0.55 ? a : b, k); } }
+    im.count = n; im.instanceMatrix.needsUpdate = true; if (im.instanceColor) im.instanceColor.needsUpdate = true; im.computeBoundingSphere(); }
+  Z.set = L => { Z.list = Object.fromEntries(Object.entries(L).filter(([, v]) => v)); fill(); };
+  Z.show = (up, g) => { Z.up = up; if (g !== Z.gourds) { Z.gourds = g; fill(); } };
+  Z.near = (x, z) => { im.visible = Z.up && x > box.min.x - 15 && x < box.max.x + 15 && z > box.min.z - 13 && z < box.max.z + 13; };        // further off the painted filling does
+  fill(); return Z;
+}
+
 // ---------------------------------------------------------------- the terrace's fixtures and the bandstand's lantern
 export function makeSquares(THREE, scene, P, M, merge) {
   const PT = P.PARTERRE, Z = {}, bag = { stone: [], iron: [] }, put = (k, g, c, m) => { g = paint(THREE, g, c, m); bag[k].push(g); };
@@ -122,8 +160,20 @@ export function makeSquares(THREE, scene, P, M, merge) {
     const g = merge([new THREE.CylinderGeometry(0.008, 0.008, 1, 4, 1, true).translate(0, 0.5, 0), new THREE.ConeGeometry(0.019, 0.1, 4).translate(0, 1.05, 0)]), im = new THREE.InstancedMesh(g, new THREE.MeshLambertMaterial({ color: 0x26292b }), bars.length), m4 = new THREE.Matrix4();
     bars.forEach(([x, z, h], i) => im.setMatrixAt(i, m4.makeScale(1, h, 1).setPosition(x, P.terrainY(x, z), z))); im.computeBoundingSphere(); im.receiveShadow = true; scene.add(im); }
   for (const g of bag.stone) { const p = g.attributes.position, n = g.attributes.normal, uv = g.attributes.uv; for (let i = 0; i < p.count; i++) { const f = Math.floor(i / 3) * 3, ax = Math.abs(n.getX(f)) > Math.abs(n.getZ(f)); uv.setXY(i, (Math.abs(n.getY(f)) > 0.7 ? p.getX(i) : ax ? p.getZ(i) : p.getX(i)) / 2, (Math.abs(n.getY(f)) > 0.7 ? p.getZ(i) : p.getY(i)) / 2); } }          // the grain in metres, never stretched
+  // looking through the coin telescope (computer and phone): E / USE puts your eye to it, look about slowly at four times
+  // the size; E again or a step away leaves it. (In the headset the lens cannot narrow your view: no prompt there.)
+  { const [tx, tz] = PT.telescope, S = { on: false, k: 1 }; let was = false, at0 = null, el = null, cam = null, keep = null;
+    const mask = v => { if (!el && v) { el = document.createElement('div'); el.style.cssText = 'position:fixed;inset:0;pointer-events:none;z-index:1;background:radial-gradient(circle at 50% 50%,transparent 0,transparent 43vmin,rgba(4,6,8,.55) 45.5vmin,#040608 47.5vmin)'; document.body.prepend(el); } if (el) el.style.display = v ? '' : 'none'; };
+    S.close = (p, y) => Math.hypot(p.x - tx, p.z - tz) < 2 && Math.abs(p.y - PT.y) < 0.6;
+    S.prompt = (p, say) => { const c = S.close(p); if (c && !was) say('Longue-vue (E: look through it)'); was = c; return c; };
+    S.leave = () => { if (!S.on) return; S.on = false; S.k = 1; cam.fov = keep[0]; cam.near = keep[1]; cam.updateProjectionMatrix(); mask(false); };
+    S.use = (PL, camera, say) => { if (S.on) { S.leave(); return true; } if (!S.close(PL.pos) || PL.sit) return false; cam = camera; keep = [camera.fov, camera.near]; S.on = true; at0 = [PL.pos.x, PL.pos.z]; camera.fov = keep[0] / 4; camera.near = 14;             // (past the fir and the parapet close by)
+      camera.updateProjectionMatrix(); S.k = 1 / 4; mask(true); say('Look about (E: step back)'); return true; };
+    S.update = (PL, xr) => { if (S.on && (xr || Math.hypot(PL.pos.x - at0[0], PL.pos.z - at0[1]) > 0.12)) S.leave(); };
+    Z.scope = S; }
   // the oak leaves of the west portal stand in the same floodlight as the wall round them
-  Z.doors = (list, M) => { let own; for (const D of list) if (D.I?.id === 'eglise') D.g?.traverse(o => { if (o.isMesh && !o.material.transparent) o.material = own ??= o.material.clone(); }); Z.dm = own ? [own] : []; Z.fl = () => { const k = M.weatherU?.uFlood.value ?? 0; for (const m of Z.dm) m.emissive?.setRGB(0.03 * k, 0.017 * k, 0.008 * k); }; };
+  const flood = (m, M) => { if (!M.oakdoor) return m; m.onBeforeCompile = M.oakdoor.onBeforeCompile; const k = M.oakdoor.customProgramCacheKey(); m.customProgramCacheKey = () => k + '|leaf'; return m; };       // the walls' own shader: boards and straps keep their relief in the light
+  Z.doors = (list, M) => { let own; for (const D of list) if (D.I?.id === 'eglise') D.g?.traverse(o => { if (o.isMesh && !o.material.transparent) o.material = own ??= flood(o.material.clone(), M); }); Z.dm = own ? [own] : []; Z.fl = () => { const k = M.weatherU?.uFlood.value ?? 0; return k; }; };
   const grain = grainTex(THREE), mats = { stone: new THREE.MeshLambertMaterial({ map: grain, vertexColors: true }), iron: M.steel ? new THREE.MeshLambertMaterial({ map: M.steel.map, vertexColors: true }) : new THREE.MeshLambertMaterial({ vertexColors: true }) };
   for (const k of ['stone', 'iron']) { const m = new THREE.Mesh(merge(bag[k]), mats[k]); m.castShadow = m.receiveShadow = true; m.userData.squares = k; scene.add(m); }
   // the bandstand's lantern: an opal globe on its rod, lit from dusk till the last cafe shuts; its light on the floor boards, the ceiling and the setts round the base

@@ -25,7 +25,7 @@ function terraceTick(TER, dt, isOpen, night) {
   if (dirty) { TER.canopy.instanceMatrix.needsUpdate = TER.ribs.instanceMatrix.needsUpdate = TER.furl.instanceMatrix.needsUpdate = true; }
   return done;                                                                     // a parasol has just gone up or come down: the rain asks again what is under cover
 }
-import { cheeses, crate, slate, slateMat, stallCloth } from './squares.mjs';
+import { cheeses, crate, loaves, makeHeaps, paint, slate, slateMat, stallCloth } from './squares.mjs';
 export function makeClutter(THREE, scene, P, T, M, mergeGeometries, WU = null) {
   const hs = (a, b) => { const h = Math.sin(a * 127.1 + b * 311.7) * 43758.5453; return h - Math.floor(h); };
   const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler(), sc = new THREE.Vector3(), ps = new THREE.Vector3(), cc = new THREE.Color();
@@ -223,8 +223,8 @@ export function makeClutter(THREE, scene, P, T, M, mergeGeometries, WU = null) {
     const cPlace = (t, pp, qq, ss) => { pp.set(t.x, t.y - 0.27 * t.size, t.z); qq.setFromAxisAngle(new THREE.Vector3(0, 1, 0), t.yaw); ss.setScalar(t.size); };   // the plant without its pot
     plant('leaf', inst(plantGeo.gera, plantMat, clumps, cPlace, (t, c) => c.setRGB(0.8 + R(t.x, 1) * 0.2, 0.85 + R(t.z, 1) * 0.15, 0.8)), { group: 'bed' });
     plant('bed', inst(flowerGeo, plantMat, clumps, cPlace, (t, c) => c.set(t.c).multiplyScalar(0.9 + R(t.x, t.z) * 0.2), false), { group: 'bed' });
-    const coneG = radial(mergeGeometries([...Array(46)].map((_, k) => { const t = R(k, 71), a = k * 2.4, r = 0.17 * (1 - t) + 0.02, g = cell(new THREE.PlaneGeometry(0.17, 0.17), 0);   // a clipped yew cone, cards on its surface
-      g.rotateX((R(k, 72) - 0.5) * 1.6); g.rotateY(R(k, 73) * 6.28); return g.translate(Math.cos(a) * r, 0.3 + t * 0.5, Math.sin(a) * r).toNonIndexed(); }).concat([coreUV(new THREE.ConeGeometry(0.16, 0.52, 8)).translate(0, 0.52, 0).toNonIndexed()])), 0.55);
+    const coneG = radial(mergeGeometries([...Array(150)].map((_, k) => { const t = 1 - Math.sqrt(1 - 0.97 * (k + 0.5) / 150), a = k * 2.39996, g = cell(new THREE.PlaneGeometry(0.1, 0.1), 0);   // a clipped yew cone: small sprays lying in its shorn surface
+      g.rotateX(-0.35 + (R(k, 72) - 0.5) * 0.7).rotateY(Math.PI / 2 - a + (R(k, 73) - 0.5) * 0.9); return g.translate(Math.cos(a) * 0.205 * (1 - t), 0.275 + t * 0.56, Math.sin(a) * 0.205 * (1 - t)).toNonIndexed(); }).concat([coreUV(new THREE.ConeGeometry(0.2, 0.58, 12)).translate(0, 0.55, 0).toNonIndexed()])), 0.45);
 
     // (the viewing table and the coin telescope: squares.mjs)
     inst(coneG, plantMat, cones, (t, pp, qq, ss) => { pp.set(t.x, t.y - 0.27 * 2.2, t.z); qq.setFromAxisAngle(new THREE.Vector3(0, 1, 0), t.yaw); ss.set(2.2, 2.6, 2.2); }, (t, c) => c.setRGB(0.55, 0.62, 0.5));
@@ -334,11 +334,18 @@ export function makeClutter(THREE, scene, P, T, M, mergeGeometries, WU = null) {
   // Each stall: a 2.7 x 1 m table on trestles with a cloth to the ground in front, four poles, a canopy sloping back
   // with a valance (the awning canvas), its goods: crates of produce tilted to the aisle (a painted top in each), pumpkins
   // and squashes, cheese wheels, bread in baskets, honey jars, potted chrysanthemums; spare crates stacked behind.
+  const pkG = (() => { const g = new THREE.SphereGeometry(1, 16, 9), p = g.attributes.position, v = new THREE.Vector3();
+    for (let i = 0; i < p.count; i++) { v.fromBufferAttribute(p, i); const ph = Math.atan2(v.z, v.x), rib = 1 - 0.09 * Math.abs(Math.sin(ph * 4)), dip = v.y > 0.8 ? 0.75 : 1;
+      p.setXYZ(i, v.x * rib, v.y * 0.68 * dip + 0.68, v.z * rib); }
+    g.computeVertexNormals(); return mergeGeometries([g.toNonIndexed(), new THREE.CylinderGeometry(0.07, 0.1, 0.28, 5).translate(0, 1.36, 0).toNonIndexed()]); })();
+  const stalkStart = pkG.attributes.position.count - 5 * 6 * 2;
+  { const c = new Float32Array(pkG.attributes.position.count * 3).fill(1); for (let i = stalkStart; i < pkG.attributes.position.count; i++) c.set([0.32, 0.38, 0.2], i * 3); pkG.setAttribute('color', new THREE.BufferAttribute(c, 3)); }
   const MK = { stalls: 0 }, mk0 = scene.children.length;
   if (P.MARKET?.length) {
     const GC = document.createElement('canvas'); GC.width = 32 * 12; GC.height = 32; const gq = GC.getContext('2d');
-    const GOODS = [['#b8322a', '#d8a030', 3.4], ['#b8b048', '#8a9a30', 3.2], ['#4a2a5a', '#6a3a7a', 2.2], ['#a8865a', '#8a6a44', 3.6], ['#5a8a3a', '#a8c870', 5], ['#d86a1a', '#e88a2a', 1.6], ['#7a5232', '#b08a5a', 3.8], ['#3a2a4a', '#5a3a6a', 2.6]];   // apples, pears, grapes, potatoes, cabbages, carrots, ceps, plums
-    for (let k = 0; k < 4; k++) GOODS.push(GOODS[4]);                                // the last four cells: the pumpkin stalls' own crates (all cabbages now; four kinds of roots, or asparagus, melons and salads in their season: marketyear.mjs)
+    const GOODS = [['#b8322a', '#d8a030', 3.4], ['#b8b048', '#8a9a30', 3.2], ['#4a2a5a', '#6a3a7a', 2.2], ['#a8865a', '#8a6a44', 3.6], ['#5f7a48', '#8fa56c', 5], ['#c0622a', '#cf7c3a', 1.6], ['#7a5232', '#b08a5a', 3.8], ['#3a2a4a', '#5a3a6a', 2.6]];   // apples, pears, grapes, potatoes, cabbages, carrots, ceps, plums
+    for (let k = 0; k < 4; k++) GOODS.push(GOODS[4]);                                GOODS.forEach((g, i) => { g[3] = [0, 0, 3, 0, 4, 5, 6, 0][Math.min(i, i > 7 ? 4 : i)]; });   // how the pieces are shaped (squares.mjs makeHeaps)
+    // the last four cells: the pumpkin stalls' own crates (all cabbages now; four kinds of roots, or asparagus, melons and salads in their season: marketyear.mjs)
     GOODS.forEach(([a, b, r], i0) => { const x0 = i0 * 32, i = i0 >= 8 ? 4 : i0; gq.fillStyle = '#3a2a1c'; gq.fillRect(x0, 0, 32, 32);
       for (let k = 0; k < 120; k++) { const x = x0 + 2 + R(i, k) * 28, y = 2 + R(k, i + 3) * 28; gq.fillStyle = R(k, i) < 0.5 ? a : b; gq.beginPath();
         if (i === 5) gq.ellipse(x, y, 1.3, 4, R(i, k + 1) * 3, 0, 6.28); else gq.arc(x, y, r * (0.8 + R(k, 1) * 0.4), 0, 6.28); gq.fill();
@@ -346,7 +353,7 @@ export function makeClutter(THREE, scene, P, T, M, mergeGeometries, WU = null) {
         gq.fillStyle = 'rgba(255,255,255,0.35)'; gq.fillRect(x - r * 0.4, y - r * 0.5, 1, 1); } });
     const goodsTex = new THREE.CanvasTexture(GC); goodsTex.magFilter = THREE.NearestFilter; goodsTex.minFilter = THREE.NearestMipmapNearestFilter; goodsTex.colorSpace = THREE.SRGBColorSpace;
     const KIND_GOODS = { veg: [3, 4, 5], fruit: [0, 1, 2, 7], mushroom: [6, 6, 3], pumpkin: [8, 9, 10, 11], cheese: [], bread: [], flowers: [], honey: [] };
-    const wood = [], metal = [], cloth = [], canopy = [], goods = [], solid = [], gourds = [], pots2 = [], crates = [], spare = [], solidS = [], slates = [], crateF = crate(THREE, mergeGeometries, true), crateE = crate(THREE, mergeGeometries, false);
+    const wood = [], metal = [], cloth = [], canopy = [], goods = [], goodsG = [], cratesG = [], slatesG = [], cells = [], bread = [], solid = [], gourds = [], pots2 = [], crates = [], spare = [], solidS = [], slates = [], crateF = crate(THREE, mergeGeometries, true), crateE = crate(THREE, mergeGeometries, false);
     const col3 = (g, c) => { const n = g.attributes.position.count, a = new Float32Array(n * 3), cc2 = new THREE.Color(c); for (let i = 0; i < n; i++) a.set([cc2.r, cc2.g, cc2.b], i * 3); g.setAttribute('color', new THREE.BufferAttribute(a, 3)); return g; };
     const CLOTH = ['#d6cfbc', '#3f5c48', '#7c3a34', '#3a4a64', '#c9b98f', '#565060'];                  // washed-out cotton
     P.MARKET.forEach((m, si) => {
@@ -364,16 +371,19 @@ export function makeClutter(THREE, scene, P, T, M, mergeGeometries, WU = null) {
         put(canopy, pq([x0, 2.1, -0.85], [x1, 2.1, -0.85], [x1, 2.37, 0.7], [x0, 2.37, 0.7], pal * 2)); put(canopy, pq([x0, 2.37, 0.7], [x1, 2.37, 0.7], [x1, 2.15, 0.7], [x0, 2.15, 0.7], pal * 2 + 1)); }
       const kinds = KIND_GOODS[m.kind] ?? [];
       if (kinds.length) for (let c = 0; c < 4; c++) for (let r2 = 0; r2 < 2; r2++) {   // crates on the table, the front row tilted to the aisle
-        const gi = kinds[(c + r2 * 2 + si) % kinds.length], x = -0.98 + c * 0.65, z = r2 ? -0.2 : 0.22, y = 0.88 + (r2 ? 0.12 : 0), rx = 0.28;
-        put(crates, crateF.clone().rotateX(rx).translate(x, y, z)); if (r2 === 0) put(slates, slate(THREE, [0, 1, 0, 3][(c + si) % 4], x + (R(c, si) - 0.5) * 0.2, y + 0.24, z + 0.2));   // the crate and its heaped produce, tilted together; its price stuck in it
+        const gi = kinds[(c + r2 * 2 + si) % kinds.length], fr = m.kind === 'pumpkin' && r2 === 0, x = -0.98 + c * 0.65,   // (the pumpkin stall's front row gives way to pumpkins in their season)
+          z = r2 ? -0.2 : 0.22, y = 0.88 + (r2 ? 0.12 : 0), rx = 0.28;
+        put(fr ? cratesG : crates, crateF.clone().rotateX(rx).translate(x, y, z)); cells.push({ gi, fr, m4: M4.clone().multiply(new THREE.Matrix4().makeRotationX(rx).setPosition(x, y, z)), s: si * 8 + c * 2 + r2 }); if (r2 === 0) put(fr ? slatesG : slates, slate(THREE, [0, 1, 0, 3][(c + si) % 4], x + (R(c, si) - 0.5) * 0.2, y + 0.24, z + 0.2));   // the crate and its heaped produce, tilted together; its price stuck in it
         const top = new THREE.PlaneGeometry(0.52, 0.34).rotateX(-Math.PI / 2).translate(0, 0.215, 0).rotateX(rx).translate(x, y, z), uv = top.attributes.uv;
-        for (let i = 0; i < uv.count; i++) uv.setX(i, (gi + uv.getX(i)) / 12); put(goods, top); }
-      if (m.kind === 'pumpkin') for (let k = 0; k < 14; k++) { const x = -1.1 + (k % 7) * 0.36 + R(k, si) * 0.06, z = k < 7 ? 0.25 : -0.2, r3 = 0.13 + R(si, k) * 0.07;
-        put(gourds, col3(new THREE.IcosahedronGeometry(r3, 1).scale(1, 0.72, 1).translate(x, 0.88 + r3 * 0.72, z), R(k, 7) < 0.7 ? '#d8701e' : (R(k, 8) < 0.5 ? '#b89a3a' : '#5a7a3a')));
-        if (k < 5) put(gourds, col3(new THREE.IcosahedronGeometry(0.22, 1).scale(1, 0.7, 1).translate(-1.0 + k * 0.5, 0.15, 0.85), '#c8661c')); }   // big ones on the ground in front
+        for (let i = 0; i < uv.count; i++) uv.setX(i, (gi + uv.getX(i)) / 12); put(fr ? goodsG : goods, top); }
+      if (kinds.length) put(crates, paint(THREE, new THREE.BoxGeometry(2.56, 0.12, 0.3).translate(0, 0.945, -0.24), '#6d5a42'));   // the plank on edge the back row stands on
+      if (m.kind === 'pumpkin') { const G = (x, y, z, r3, sq, c, i) => { const g = pkG.clone().scale(r3, r3 * sq, r3).rotateY(R(i, si + 5) * 6.28), q = g.attributes.color, cc2 = new THREE.Color(c).multiplyScalar(0.88 + 0.2 * R(si, i + 9)); for (let v = 0; v < stalkStart; v++) q.setXYZ(v, cc2.r, cc2.g, cc2.b); put(gourds, g.rotateX((R(i, 3 + si) - 0.5) * 0.24).translate(x, y - 0.01, z)); };
+        const PK = [['#b8662c', 1], ['#a89160', 1.45], ['#5c6b45', 0.85], ['#b4562a', 0.8], ['#8d9484', 0.75], ['#c08a3c', 1.1]];           // musquee, butternut, green, potimarron, blue-grey, yellow
+        let x = -1.2; for (let k = 0; k < 11 && x < 1.16; k++) { const [c, sq] = PK[Math.floor(R(k, si + 71) * 6)], r3 = 0.085 + R(si, k + 40) * 0.07; x += r3; G(x, 0.89, 0.22 + (R(k, si + 2) - 0.5) * 0.18, r3, sq, c, k); x += r3 + 0.012; }        // a row along the front of the board
+        for (const [gx, gz, r3, k] of [[-0.98, 0.86, 0.23, 20], [-0.55, 0.92, 0.17, 21], [0.52, 0.88, 0.2, 22], [0.98, 0.84, 0.26, 23], [0.76, 1.14, 0.15, 24]]) G(gx + (R(k, si) - 0.5) * 0.08, 0, gz, r3 * (0.92 + 0.16 * R(si, k)), k === 22 ? 0.8 : 0.95, k === 21 ? '#8a7a4a' : k === 24 ? '#5c6b45' : '#b8622a', k); }   // the big ones stand on the setts in front
       if (m.kind === 'cheese') { const g = cheeses(THREE, mergeGeometries, si); put(solidS, g); for (const [i, x, z] of [[4, -0.95, 0.12], [4, 0.1, 0.42], [2, -0.72, 0.45], [2, 0.88, 0.45]]) put(slates, slate(THREE, i, x, 0.96, z)); }
       if (m.kind === 'bread') for (let k = 0; k < 4; k++) { const x = -0.95 + k * 0.63; put(crates, crateE.clone().scale(0.92, 0.6, 0.95).translate(x, 0.89, 0.05)); if (k % 2) put(slates, slate(THREE, k === 1 ? 2 : 7, x, 0.97, 0.3));
-        for (let j = 0; j < 4; j++) put(solid, col3(new THREE.IcosahedronGeometry(0.06, 1).scale(k % 2 ? 1 : 3.6, 0.8, 1).translate(x + (k % 2 ? (j - 1.5) * 0.11 : 0), 1.05, -0.08 + j * 0.07), j % 2 ? '#b8782e' : '#a8682a')); }
+        for (const g of loaves(THREE, k, si)) put(bread, g.translate(x, 0.905, 0.05)); }
       if (m.kind === 'honey') for (let k = 0; k < 24; k++) put(solid, col3(new THREE.CylinderGeometry(0.04, 0.04, 0.11, 6).translate(-1.1 + (k % 12) * 0.2, 0.94, k < 12 ? 0.25 : 0.0), k % 5 ? '#c88a20' : '#a8681a'));
       if (m.kind === 'honey') { for (let k = 0; k < 24; k++) { put(solid, col3(new THREE.CylinderGeometry(0.042, 0.042, 0.018, 6).translate(-1.1 + (k % 12) * 0.2, 1.003, k < 12 ? 0.25 : 0.0), k % 3 ? '#c9b26a' : '#e4ddc8')); put(solid, col3(new THREE.PlaneGeometry(0.045, 0.05).translate(-1.1 + (k % 12) * 0.2, 0.94, (k < 12 ? 0.25 : 0.0) + 0.0412), '#ece4cc')); }
         for (const x of [-0.7, 0.5]) put(slates, slate(THREE, 5, x, 0.94, 0.42)); }      // lids, labels, two prices
@@ -384,12 +394,13 @@ export function makeClutter(THREE, scene, P, T, M, mergeGeometries, WU = null) {
       MK.stalls++; });
     const add = (gs, mat, cast = true) => { if (!gs.length) return; const me = new THREE.Mesh(mergeGeometries(gs), mat); me.castShadow = cast; me.receiveShadow = true; scene.add(me); return me; };
     const boardM = new THREE.MeshLambertMaterial({ map: M.timber?.map, color: 0x9c7d5a }), crateM = new THREE.MeshLambertMaterial({ map: M.timber?.map, vertexColors: true }); add(wood, boardM); add(metal, lam(0x4a4d50)); add(spare, crateM); const mk1 = scene.children.length;        // (what follows is packed away for the night: marketyear.mjs)
-    add(crates, crateM); add(slates, slateMat(THREE), false); add(cloth, new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide })); add(solidS, new THREE.MeshLambertMaterial({ vertexColors: true })); const solidM = new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true }); add(solid, solidM); MK.gourds = add(gourds, solidM);
-    MK.canopy = add(canopy, new THREE.MeshLambertMaterial({ map: awTex, alphaTest: 0.5, side: THREE.DoubleSide })); add(goods, new THREE.MeshLambertMaterial({ map: goodsTex }), false);
+    add(crates, crateM); add(slates, slateMat(THREE), false); add(cloth, new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide })); add(solidS, new THREE.MeshLambertMaterial({ vertexColors: true })); const solidM = new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true }); add(solid, solidM); MK.gourds = add(gourds, new THREE.MeshLambertMaterial({ vertexColors: true })); add(bread, new THREE.MeshLambertMaterial({ vertexColors: true }));
+    MK.canopy = add(canopy, new THREE.MeshLambertMaterial({ map: awTex, alphaTest: 0.5, side: THREE.DoubleSide })); const goodsM = new THREE.MeshLambertMaterial({ map: goodsTex }); add(goods, goodsM, false);
+    MK.noGourds = [add(goodsG, goodsM, false), add(cratesG, crateM), add(slatesG, slateMat(THREE), false)]; MK.heaps = makeHeaps(THREE, scene, cells, GOODS);
     inst(potGeo, potMat, pots2, (t, pp, qq, ss) => { pp.set(t.x, t.y, t.z); qq.setFromAxisAngle(new THREE.Vector3(0, 1, 0), t.yaw); ss.setScalar(0.7); }, (t, c) => c.set('#b4643e'));
     plant('leaf', inst(plantGeo.gera, plantMat, pots2, (t, pp, qq, ss) => { pp.set(t.x, t.y, t.z); qq.setFromAxisAngle(new THREE.Vector3(0, 1, 0), t.yaw); ss.setScalar(0.7); }, (t, c) => c.setRGB(0.85, 0.9, 0.85)), { group: 'market' });
     plant('flower', inst(flowerGeo, plantMat, pots2, (t, pp, qq, ss) => { pp.set(t.x, t.y - 0.02, t.z); qq.setFromAxisAngle(new THREE.Vector3(0, 1, 0), t.yaw); ss.setScalar(0.85); }, (t, c) => c.set(t.c), false), { group: 'market' });
-    MK.meshes = scene.children.slice(mk0); MK.wares = new Set(scene.children.slice(mk1).filter(m => m !== MK.canopy)); MK.goods = { ctx: gq, tex: goodsTex };
+    MK.meshes = scene.children.slice(mk0); MK.wares = new Set(scene.children.slice(mk1).filter(m => m !== MK.canopy)); MK.goods = { ctx: gq, tex: goodsTex, base: GOODS };
   }
 
   // ------------------------------------------------ courtyards: firewood stacked against a wall under a lean-to, wheelie bins
@@ -526,12 +537,6 @@ export function makeClutter(THREE, scene, P, T, M, mergeGeometries, WU = null) {
 
 
   // ------------------------------------------------ October: pumpkins and squashes on some doorsteps (1-3, beside the door)
-  const pkG = (() => { const g = new THREE.SphereGeometry(1, 16, 9), p = g.attributes.position, v = new THREE.Vector3();
-    for (let i = 0; i < p.count; i++) { v.fromBufferAttribute(p, i); const ph = Math.atan2(v.z, v.x), rib = 1 - 0.09 * Math.abs(Math.sin(ph * 4)), dip = v.y > 0.8 ? 0.75 : 1;
-      p.setXYZ(i, v.x * rib, v.y * 0.68 * dip + 0.68, v.z * rib); }
-    g.computeVertexNormals(); return mergeGeometries([g.toNonIndexed(), new THREE.CylinderGeometry(0.07, 0.1, 0.28, 5).translate(0, 1.36, 0).toNonIndexed()]); })();
-  const stalkStart = pkG.attributes.position.count - 5 * 6 * 2;
-  { const c = new Float32Array(pkG.attributes.position.count * 3).fill(1); for (let i = stalkStart; i < pkG.attributes.position.count; i++) c.set([0.32, 0.38, 0.2], i * 3); pkG.setAttribute('color', new THREE.BufferAttribute(c, 3)); }
   const pumpkins = [];
   for (const d of T.houseDoors ?? []) { if (hs(d.o[0] * 0.71, d.o[1] * 1.3) > 0.2) continue;
     const side = hs(d.o[1], d.o[0]) < 0.5 ? -1 : 1, s0 = side < 0 ? d.s0 - 0.35 : d.s1 + 0.35, n = 1 + Math.floor(hs(d.s0, d.o[1]) * 3);

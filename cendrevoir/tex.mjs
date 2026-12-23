@@ -3,7 +3,7 @@
 // light top-left edge and a dark bottom-right edge, a few speckles, and its own tone. Wall and roof
 // textures are near-neutral so the per-building colour (vertex colour) tints them.
 // Palette from the chat: desaturated slate blues and greys, warm ambers, brick reds.
-import { boughArt } from './squares.mjs';
+import { boughArt, grainTex } from './squares.mjs';
 import { WET } from './wet.mjs';
 import { TILE } from './build.mjs';
 import { LEAF, BARK } from './photo.mjs';
@@ -391,6 +391,7 @@ export function makeMaterials(THREE, renderer, P = null) {
   const lam = (map, extra = {}) => new THREE.MeshLambertMaterial({ map, vertexColors: true, ...extra });
   const M = {};
   for (const k of ['setts', 'wharf', 'flags', 'grass', 'brick', 'quay', 'stone', 'plaster', 'roof', 'door', 'wood', 'metal', 'bed', 'garden', 'far', 'sandstone', 'gres', 'glaze', 'glass', 'louvre']) M[k] = lam(tex[k]);
+  M.dressed = lam(tex.dressed = grainTex(THREE)); M.oakdoor = lam(tex.wood);          // stone cut from one block; the church's south door (it stands in the floodlight, so it takes the walls' shader)
   M.timber = lam(tex.iwood); M.steel = lam(tex.galva);                         // weathered oak boards and galvanised iron out of doors: light textures, each piece's own colour sets the shade
   M.openwork = lam(tex.openwork, { alphaTest: 0.5, side: THREE.DoubleSide });
   M.kit = lam(tex.kit, { alphaTest: 0.5 });
@@ -712,12 +713,12 @@ function weathering(THREE, M, P) {
   const U = { uWay: { value: wayT }, uOcc: { value: occT }, uTer: { value: ter }, uTerB: { value: new THREE.Vector4(T0.x0 - 20, T0.z0 - 20, 1 / w, 1 / h) }, uCanal: { value: new THREE.Vector4(P.CANAL.water, P.CANAL.wharf + 0.5, P.CANAL.yWharf, P.CANAL.yWater) },
     uIcy: { value: 0 }, uWet: WET, uWetSky: { value: new THREE.Color(0xa9b5be) }, ...rainUniforms(THREE),            // rain wets the town (weather.mjs, runoff.mjs)
     uFL: { value: Array.from({ length: 12 }, () => new THREE.Vector4()) }, uFD: { value: Array.from({ length: 12 }, () => new THREE.Vector4()) },
-    uFlood: { value: 0 }, uFBox: { value: new THREE.Vector4(24, -112, 104, -64) },   // the church's floodlights (night.mjs sets them)
+    uFlood: { value: 0 }, uFB: { value: new THREE.Vector4(66, -89, 30, 13) }, uFBox: { value: new THREE.Vector4(24, -112, 104, -64) },   // the church's floodlights (night.mjs sets them)
     uLmp: { value: Array.from({ length: 8 }, () => new THREE.Vector3(0, -999, 0)) }, uLmpK: { value: 0 } };   // the lamps nearest you, mirrored in wet ground
   M.weatherU = U;
   const GL = `
     uniform float uIcy; uniform sampler2D uTer, uOcc, uWay; uniform vec4 uTerB, uCanal; uniform float uWet; uniform vec3 uWetSky, uMir; varying vec3 vWW, vWN;
-    uniform vec4 uFL[12], uFD[12], uFBox; uniform float uFlood, uLmpK; uniform vec3 uLmp[8];
+    uniform vec4 uFL[12], uFD[12], uFBox; uniform vec4 uFB; uniform float uFlood, uLmpK; uniform vec3 uLmp[8];
     float wh(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
     float wn(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(wh(i), wh(i + vec2(1.0, 0.0)), f.x), mix(wh(i + vec2(0.0, 1.0)), wh(i + vec2(1.0, 1.0)), f.x), f.y); }
     ${RAIN_DECL}${RINGS}
@@ -824,6 +825,10 @@ function weathering(THREE, M, P) {
       return c * k;
     }
     vec3 nightLight(vec3 col, vec3 alb) {     // floodlit church walls; lamps mirrored in wet ground
+      if (uFlood > 0.001) {                                       // what the bright church throws back on the squares round it: on the ground, and on whatever faces it
+        vec2 q = max(abs(vWW.xz - uFB.xy) - uFB.zw, 0.0) * sign(vWW.xz - uFB.xy); float d = length(q);
+        if (d < 60.0 && d > 0.02) { vec3 n = normalize(vWN); float f = 0.30 + 0.70 * max(n.y, 0.0) + 0.9 * max(dot(n.xz, -q / d), 0.0) * (1.0 - abs(n.y));
+          col += alb * vec3(1.0, 0.83, 0.62) * (uFlood * 0.19 * f * exp(-d / 17.0) * smoothstep(-4.0, 1.0, vWW.y) * (1.0 - smoothstep(8.0, 26.0, vWW.y))); } }
     #if WK < 2
       if (uFlood > 0.001 && vWW.x > uFBox.x && vWW.x < uFBox.z && vWW.z > uFBox.y && vWW.z < uFBox.w) {
         vec3 n = normalize(vWN), E = vec3(0.0);
@@ -882,7 +887,7 @@ function weathering(THREE, M, P) {
       return col;
     #endif
     }`;
-  const kinds = { brick: 0, quay: 0, stone: 0, plaster: 0, sandstone: 0, gres: 0, roof: 1, glaze: 1, setts: 2, flags: 2, wharf: 2 };
+  const kinds = { brick: 0, quay: 0, stone: 0, plaster: 0, sandstone: 0, gres: 0, dressed: 0, oakdoor: 0, roof: 1, glaze: 1, setts: 2, flags: 2, wharf: 2 };
   for (const [k, wk] of Object.entries(kinds)) {
     const m = M[k]; if (!m) continue;
     m.onBeforeCompile = (sh) => {
@@ -893,6 +898,6 @@ function weathering(THREE, M, P) {
         .replace(k === 'plaster' ? '#include <color_fragment>' : '#include <map_fragment>', k === 'plaster' ? '#include <color_fragment>\ndiffuseColor.rgb = weather(diffuseColor.rgb);' : '#include <map_fragment>\ndiffuseColor.rgb = weather(diffuseColor.rgb);')
         .replace('#include <fog_fragment>', 'gl_FragColor.rgb = mix(wetSheen(gl_FragColor.rgb), gl_FragColor.rgb, snK);\ngl_FragColor.rgb = nightLight(gl_FragColor.rgb, diffuseColor.rgb);\n#include <fog_fragment>');
     };
-    m.customProgramCacheKey = () => 'weather9snc' + wk + ({ plaster: 'p', setts: 's', glaze: 'g' }[k] ?? '');
+    m.customProgramCacheKey = () => 'weather9snd' + wk + ({ plaster: 'p', setts: 's', glaze: 'g' }[k] ?? '');
   }
 }

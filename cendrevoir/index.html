@@ -121,7 +121,7 @@ import { makeTouch } from './touch.mjs';
 import { makePost } from './post.mjs';
 import { addDetail } from './detail.mjs';
 import { makeWeeds } from './weeds.mjs';
-import { makeGrass } from './grass.mjs';
+import { makeGrass, farSward } from './grass.mjs';
 import { makeShutters } from './shutters.mjs';
 import { makeFlags } from './flags.mjs';
 import { installSnow, noSnow } from './snowglsl.mjs';
@@ -592,6 +592,7 @@ function nearDoor(dt = 0) {
   if (HIGH.prompt(PL.yaw)) { lastDoor = null; return; }
   if (BOOK.prompt()) { lastDoor = null; return; }
   if (HOTEL.prompt() || UPL.prompt()) { lastDoor = null; return; }
+  if (!renderer.xr.isPresenting && SQUARES.scope.prompt(PL.pos, say)) { lastDoor = null; return; }
   if (SEATS.prompt(dt, !!nearLeaf(1.4) || atCounter())) { lastDoor = null; return; }
   let best = null, bd = 3.2;
   for (const d of DOORS) {
@@ -618,6 +619,7 @@ function use() {
   if (SHOP.S.open) { say(SHOP.buy()); return; }
   if (HIGH.use(PL.yaw)) return;                                            // French doors onto a balcony
   if (HOTEL.use() || UPL.use()) return;                                                 // a room's door, a bed that is yours, the cash machine
+  if (!renderer.xr.isPresenting && SQUARES.scope.use(PL, camera, say)) return;       // the coin telescope on the Belvedere
   if (SEATS.strong()) return;                                              // the chair you look at, before the counter behind it
   const kp = facingDoor() ? null : SHOP.nearKeeper(PL.pos); if (kp && SHOP.S.inside === kp) { SHOP.openPanel(kp); msgT = 0; msgEl.style.opacity = 0; return; }
   if (ROW?.canBoard(PL.pos) && !SHOP.S.hired) { say('Hire a boat first at the Location de barques (1 hour 15,00 \u20ac)'); return; }
@@ -663,7 +665,7 @@ canvas.addEventListener('click', () => { if (!renderer.xr.isPresenting && !TOUCH
 document.addEventListener('pointerlockchange', () => { locked = document.pointerLockElement === canvas; if (!locked && !renderer.xr.isPresenting && !MAP.on && !CAL.on && document.getElementById('start').style.display === 'none') SET.open(); });   // Esc: the pause menu
 addEventListener('mousemove', e => {
   if (!locked || ITEMS.look(e.movementX, e.movementY)) return;
-  const k = 0.0022 * SET.S.sens; PL.yaw -= e.movementX * k; PL.pitch = Math.max(-1.45, Math.min(1.45, PL.pitch - e.movementY * k * (SET.S.invert ? -1 : 1)));
+  const k = 0.0022 * SET.S.sens * SQUARES.scope.k; PL.yaw -= e.movementX * k; PL.pitch = Math.max(-1.45, Math.min(1.45, PL.pitch - e.movementY * k * (SET.S.invert ? -1 : 1)));
 });
 
 // ---------------------------------------------------------------- input: Quest (WebXR)
@@ -709,7 +711,7 @@ const SHOP = makeShops(THREE, scene, camera, P, T, { bell, coin });
 const DSIGN = makeDoorSigns(THREE, P, LEAVES, SHOP);   // OUVERT / FERME boards and the hours on every shop door       // counters, hours, prices, wallet, bag (no people)
 const SHUTD = shutDoors(THREE, scene, LEAVES, { skip: c => DSIGN.signs.some(q => q.hook === c) });   // every shut door is one mesh a material; a turning leaf draws itself
 const TOUCH = makeTouch({ canvas, use, time: () => say(DAY.cycleSpeed()), fog: () => say(WEATHER.cycle()), rain: () => say(WEATHER.toggleRain()), bag: () => FISHING.key('KeyB') || ITEMS.toggle(), map: () => MAP.toggle(false), notes: () => BOOK.open(false), shopOpen: () => SHOP.S.open ? 1 : ITEMS.busy() ? 2 : 0, buy: () => SHOP.S.open ? say(SHOP.buy()) : ITEMS.enter(), move: d => (SHOP.S.open ? SHOP : ITEMS).move(d), close: () => (SHOP.S.open ? SHOP : ITEMS).close(), side: d => ITEMS.side(d), extra: () => FISHING.touch() ?? ITEMS.touch() ?? PETANQUE?.touch() ?? TABLE.touch(), pad: () => ITEMS.pad(),
-  look: (dx, dy) => { if (ITEMS.look(dx, dy)) return; const k = 0.006 * SET.S.sens; PL.yaw -= dx * k; PL.pitch = Math.max(-1.45, Math.min(1.45, PL.pitch - dy * k * (SET.S.invert ? -1 : 1))); }, menu: () => SET.open() });   // phone controls
+  look: (dx, dy) => { if (ITEMS.look(dx, dy)) return; const k = 0.006 * SET.S.sens * SQUARES.scope.k; PL.yaw -= dx * k; PL.pitch = Math.max(-1.45, Math.min(1.45, PL.pitch - dy * k * (SET.S.invert ? -1 : 1))); }, menu: () => SET.open() });   // phone controls
 const FURN = makeFurniture(THREE, scene, P, T);                          // blade signs, street plaques, letter boxes, the Morris column, bicycles
 const RUST = (() => {                                                        // rust streaks under the town's iron fixings
   const at = [], h = (a, b) => { const x = Math.sin(a * 12.9898 + b * 78.233) * 43758.5453; return x - Math.floor(x); };
@@ -747,8 +749,8 @@ const POST = makePost(THREE, renderer); POST.on = !QS.has('nopost');
 { const S = SET.S; pixel = S.pixel && !QS.has('nopixel'); setRes(); POST.on = S.film && !QS.has('nopost'); showHud = S.hud; hud.style.display = showHud ? '' : 'none'; camera.fov = S.fov; camera.updateProjectionMatrix(); }   // saved settings      // grade, vignette, 15-bit dither, grain (not in the headset)
 const CLOUDS = makeClouds(THREE, SKYG, camera); const CONTR = makeContrails(THREE, SKYG);   // airliners and contrails high overhead
 const MYSH = makeMyShadow(THREE, scene); let _shRay = null, _shT = 0, _shLit = true, _shLast = new THREE.Vector3();   // your shadow on the ground                         // the cloud layer and its shadows on the land
-const DEW = addDew(THREE, M.grass);   // dew on the grass at dawn
-for (const k of ['setts', 'flags', 'wharf', 'grass', 'garden', 'brick', 'quay', 'stone', 'plaster', 'sandstone', 'gres', 'roof', 'glaze', 'kit', 'wood', 'metal', 'timber', 'steel', 'door', 'bed', 'hills', 'vines', 'valley', 'leafp', 'twig', 'bough', 'needles', 'pine', 'bark', 'far']) CLOUDS.shade(M[k]);
+const DEW = addDew(THREE, M.grass); farSward(THREE, M.grass, LITE ? 11 : 18);   // dew on the grass at dawn
+for (const k of ['setts', 'flags', 'wharf', 'grass', 'garden', 'brick', 'quay', 'stone', 'plaster', 'sandstone', 'dressed', 'oakdoor', 'gres', 'roof', 'glaze', 'kit', 'wood', 'metal', 'timber', 'steel', 'door', 'bed', 'hills', 'vines', 'valley', 'leafp', 'twig', 'bough', 'needles', 'pine', 'bark', 'far']) CLOUDS.shade(M[k]);
 { const r0 = VIBES.ring; VIBES.ring = (k, n) => { BELLS.ring(k, n); r0(k, n); }; }   // the bells move whether or not the sound is on
 const DAY = makeDay(THREE, { scene, sun, hemi, sky: SKY, renderer, M, lampGlass, vibes: VIBES, rig: SKYG });   // Friday 2 October 2026 from 06:30: the sun, the light, the bells
 var BOOK = null;                                                          // the notebook (errands.mjs), made further down; while it is open it takes the calendar's keys, stick and trigger
@@ -949,7 +951,7 @@ function step(dt) {
     const sx = out ? Math.round(PL.pos.x / 60) * 60 : 0, sz = out ? Math.round(PL.pos.z / 60) * 60 : 0, sy = out && PL.pos.z < -297 ? Math.round(PL.pos.y / 30) * 30 : 0, st = sun.target.position; let again = OUTSIDE.st.moved && out && (OUTSIDE.shT = (OUTSIDE.shT ?? 0) + 1) % 3 === 0;
     if (st.x !== sx || st.z !== sz || st.y !== sy) { st.set(sx, sy, sz); sun.target.updateMatrixWorld(); again = true; } if (sx || sz) sun.position.copy(DAY.D.lightDir ?? DAY.D.sunDir).multiplyScalar(320).add(st);
     if (GATES.update(dt, DAY.D.min, PL.pos)) again = true; if (again) { sun.shadow.needsUpdate = true; renderer.shadowMap.needsUpdate = true; } }
-  CLT += dt; CONTR.update(dt, { sunEl: DAY.D.el, sunCol: sun.color, night: DAY.night(), mist: WEATHER.W.k, rain: WEATHER.W.rk }); CLUT.update(dt); FACADE.update(dt, DAY.D.day, DAY.D.min, WEATHER.W.rain, WEATHER.W.wet); if (CLUT.terrace(dt, id => SHOP.litNow(id, DAY.week()) && COVER.S.want === 0 && SEAS.S.amt.parasol > 0.5, DAY.night())) WEATHER.fall.R.dirty = true; PLOTCROPS?.update(DAY.D.day, DAY.D.min, _icp); CROPS?.update(DAY.D.day, DAY.D.min, camera.getWorldPosition(_cropEye)); SQUARES.update?.(DAY.night(), DAY.D.min); CLUT.night(DAY.night()); CLUT.clock(DAY.week()); CLOUDS.update(dt, { sunDir: DAY.D.sunDir, sunEl: DAY.D.el, fog: scene.fog.color, sunCol: sun.color, day: 1 - DAY.night(), moon: DAY.moon, rain: WEATHER.W.rk, mist: WEATHER.W.k, t: CLT });
+  CLT += dt; CONTR.update(dt, { sunEl: DAY.D.el, sunCol: sun.color, night: DAY.night(), mist: WEATHER.W.k, rain: WEATHER.W.rk }); CLUT.update(dt); FACADE.update(dt, DAY.D.day, DAY.D.min, WEATHER.W.rain, WEATHER.W.wet); if (CLUT.terrace(dt, id => SHOP.litNow(id, DAY.week()) && COVER.S.want === 0 && SEAS.S.amt.parasol > 0.5, DAY.night())) WEATHER.fall.R.dirty = true; PLOTCROPS?.update(DAY.D.day, DAY.D.min, _icp); CROPS?.update(DAY.D.day, DAY.D.min, camera.getWorldPosition(_cropEye)); CLUT.market?.heaps?.near(PL.pos.x, PL.pos.z); SQUARES.update?.(DAY.night(), DAY.D.min); SQUARES.scope.update(PL, renderer.xr.isPresenting); CLUT.night(DAY.night()); CLUT.clock(DAY.week()); CLOUDS.update(dt, { sunDir: DAY.D.sunDir, sunEl: DAY.D.el, fog: scene.fog.color, sunCol: sun.color, day: 1 - DAY.night(), moon: DAY.moon, rain: WEATHER.W.rk, mist: WEATHER.W.k, t: CLT });
   const nk = DAY.night(); POST.U.uNight.value += (nk * (insideOf(PL.pos.x, PL.pos.z) ? 0.35 : 1) - POST.U.uNight.value) * Math.min(1, dt * 2);   // (in a lamp-lit room the eye keeps its colours)
   if (!window.__noRender) { POST.U.uWarm.value = Math.max(0, 1 - Math.abs(DAY.D.el - 6) / 10) * (1 - nk); POST.sun(DAY.D.sunDir, Math.max(0, Math.min(1, (DAY.D.el + 1) / 4)), sun.color); POST.rays(Math.max(0, Math.min(1, (DAY.D.el + 1) / 4)) * (1 - 0.7 * Math.max(0, Math.min(1, (DAY.D.el - 8) / 22))) * (1 - WEATHER.W.rk) * (insideOf(PL.pos.x, PL.pos.z) ? 0 : 1)); POST.render(scene, camera, dt); }           // (tests step the world without drawing)
   fpsN++; fpsT += dt; if (fpsT > 0.5) { fps = fpsN / fpsT; fpsN = 0; fpsT = 0; }

@@ -105,7 +105,7 @@ export function buildChurch(A, cols, THREE, H, c = C) {
       const door = arch({ ...o, kind: 'rect', ys: o.door });
       if (!o.open) {                                                     // an open portal: the leaves are moving bodies in the game
         const oak = [1.9, 1.45, 1.05], iron = [0.07, 0.065, 0.06], x0 = o.u - o.w / 2, x1 = o.u + o.w / 2, y0 = o.y0 + 0.3;
-        infill(F, door, d, 'wood', oak);                                 // ledged oak leaves: plank joints, the meeting line, strap hinges
+        infill(F, door, d, 'oakdoor', oak);                                 // ledged oak leaves: plank joints, the meeting line, strap hinges
         for (let u = x0 + 0.2; u < x1 - 0.05; u += 0.2) solid(F, [[u - 0.01, y0], [u + 0.01, y0], [u + 0.01, o.door - 0.02], [u - 0.01, o.door - 0.02]], [], d, d + 0.012, 'metal', iron);
         for (const v of [y0 + 0.5, (y0 + o.door) / 2, o.door - 0.55]) for (const [a, b] of [[x0 + 0.06, o.u - 0.12], [o.u + 0.12, x1 - 0.06]])
           solid(F, [[a, v - 0.04], [b, v - 0.04], [b, v + 0.04], [a, v + 0.04]], [], d, d + 0.03, 'metal', iron);

@@ -48,7 +48,7 @@ for (const c of T.colliders) {
 const hill = [...T.parts.values()].filter(b => b.chunk === 'castle' || b.chunk === 'haut-val'), hillTris = hill.reduce((a, b) => a + b.p.length / 9, 0);   // the ruin and the wine village: never drawn together with the town (uplands.mjs), their own budget
 const inner = [...T.parts.values()].filter(b => String(b.chunk).startsWith('in:')), innerTris = inner.reduce((a, b) => a + b.p.length / 9, 0);
 console.log(`interiors: ${T.interiors.length}, ${inner.length} buckets, ${(innerTris / 1000).toFixed(1)}k triangles`);
-if (draws - inner.length - hill.length > 140) fail('too many draw buckets', draws - inner.length - hill.length); if (hillTris > 50000 || hill.length > 20) fail('castle and village over budget', hillTris, hill.length);     // the whole town; a view draws fewer (Quest budget ~150 calls)
+if (draws - inner.length - hill.length > 142) fail('too many draw buckets', draws - inner.length - hill.length); if (hillTris > 50000 || hill.length > 20) fail('castle and village over budget', hillTris, hill.length);     // the whole town (142: one-block stone and the church's oak door, one bucket each); a view draws fewer (Quest budget ~150 calls)
 if (T.tris - innerTris - hillTris > 225000) fail('too many triangles', T.tris - innerTris - hillTris);   // 200k + the 80 flats' see-through ground floors (real glass and bars, step 23)
 for (const I of T.interiors) { const bs = inner.filter(b => b.chunk === 'in:' + I.id), t = bs.reduce((a, b) => a + b.p.length / 9, 0); if (bs.length > 10 || t > (I.church ? 40000 : 25000)) fail('interior over budget', I.id, bs.length, t); }
 if (T.interiors.filter(I => !I.church && !T.village.interiors.includes(I)).length !== P.INTERIORS.length || !T.village.interiors.length) fail('interior not built (no shopfront found)', P.INTERIORS.map(i => i.id));
@@ -143,6 +143,10 @@ console.log(`props: ${P.PROPS.length} placed (${P.PROPS.filter(e => !e.wall).len
 { const { readFileSync } = await import('node:fs'), W = readFileSync(new URL('weather.mjs', import.meta.url), 'utf8'), S = readFileSync(new URL('stormsky.mjs', import.meta.url), 'utf8');
   if (!W.includes('uVC * stormAir(') || !W.includes('uVR.y, vViewPosition.z)') || !S.includes('STORM_AIR + `') || !S.includes('uAir * stormTone(d)') || !S.includes('mistAir(d))')) fail('the hills and the storm sky no longer share their air'); }
 testGoods(THREE, P, T, fail);
+{ const { makeHeaps, loaves } = await import('./squares.mjs'), v = new THREE.Vector3(), m = new THREE.Matrix4();                 // the market's crates: pieces stay in their crate, none lost in the air, every shape
+  const base = [0, 1, 2, 3, 4, 5, 6].map(sh => ['#806040', '#a08060', [3.4, 2, 5, 1.6, 5.6, 1.6, 3.8][sh], sh]), H = makeHeaps(THREE, { add() {} }, base.map((_, gi) => ({ gi, fr: gi === 6, m4: new THREE.Matrix4(), s: gi })), base), n0 = H.im.count;
+  if (n0 < 150 || n0 > 900) fail('market heaps', n0); for (let i = 0; i < n0; i++) { H.im.getMatrixAt(i, m); v.setFromMatrixPosition(m); if (!(Math.abs(v.x) < 0.27 && Math.abs(v.z) < 0.19 && v.y > 0.19 && v.y < 0.34)) { fail('a piece out of its crate', v.toArray()); break; } }
+  H.show(true, false); if (H.im.count <= n0) fail('the pumpkin stall\'s front crates stay empty out of season'); for (let k = 0; k < 4; k++) for (const g of loaves(THREE, k, 3)) { g.computeBoundingBox(); const b = g.boundingBox; if (Math.max(-b.min.x, b.max.x) > 0.36 || Math.max(-b.min.z, b.max.z) > 0.24 || b.min.y < -0.01) fail('a loaf over the edge', k, b); } }
 (await import('./errandtest.mjs')).testErrands(P, T, fail);
 (await import('./seasontest.mjs')).testSeasons(P, fail);
 (await import('./wintertest.mjs')).testWinter(P, T, fail);

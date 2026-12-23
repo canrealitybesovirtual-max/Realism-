@@ -26,7 +26,7 @@ import { pickUppers, designUppers, windowTable } from './uppers.mjs';
 const { CANAL, BRIDGES, BRIDGE, STAIRS, STAIR, TOWN, PARK, PARK_STAIR, FEATURES } = P;
 
 // metres per texture repeat; the canvases in tex.mjs are 32 px per metre
-export const TILE = { i_floor: 1, i_terra: 1, i_tile: 1, i_boards: 1, i_flags: 2, i_ashlar: 4, i_stain: 2, i_damier: 0.66, i_mosaic: 1, i_wall: 2, i_wood: 2, i_oak: 2, i_zinc: 2, i_plain: 1, glazing: 2, setts: 2, flags: 2, grass: 2, garden: 2, wharf: 2, brick: 2, quay: 2, stone: 4, plaster: 2, roof: 2, door: 2, metal: 2, wood: 2, bed: 4, water: 4, far: 8, hills: 64, vines: 64, sandstone: 4, gres: 3.4, glaze: 3.75, glass: 2, louvre: 1, openwork: 2 };
+export const TILE = { dressed: 2, oakdoor: 2, i_floor: 1, i_terra: 1, i_tile: 1, i_boards: 1, i_flags: 2, i_ashlar: 4, i_stain: 2, i_damier: 0.66, i_mosaic: 1, i_wall: 2, i_wood: 2, i_oak: 2, i_zinc: 2, i_plain: 1, glazing: 2, setts: 2, flags: 2, grass: 2, garden: 2, wharf: 2, brick: 2, quay: 2, stone: 4, plaster: 2, roof: 2, door: 2, metal: 2, wood: 2, bed: 4, water: 4, far: 8, hills: 64, vines: 64, sandstone: 4, gres: 3.4, glaze: 3.75, glass: 2, louvre: 1, openwork: 2 };
 
 const CHUNK_W = 80, CHUNK_D = 100;
 export function chunkOf(x, z) {
@@ -701,9 +701,9 @@ function buildFeatures(A, cols, doors, plots) {
       // steps on the east face (k 7..0 flat faces +x): six risers, cheek walls
       const nS = 6, rs = H / nS, tr = 0.3, sw = 1.0;
       for (let i = 0; i < nS; i++) { const xa = cx + ap + 0.12 + (nS - 1 - i) * tr, ya = y0 + i * rs;
-        abox(A, 'stone', cx + ap, cz - sw, xa + tr, cz + sw, ya, ya + rs, ST, 'tnsew'); colABox(cols, cx + ap, cz - sw, xa + tr, cz + sw, ya - 0.05, ya + rs, 'bandstand'); }
-      for (const sd of [-1, 1]) { { const zz = cz + sd * (sw + 0.18), xe2 = cx + ap + 0.12 + nS * tr; abox(A, 'stone', cx + ap, zz - 0.09, xe2, zz + 0.09, y0, y0 + H + 0.04, SD, 'nsew');
-        abox(A, 'stone', cx + ap, zz - 0.13, xe2 + 0.05, zz + 0.13, y0 + H + 0.04, y0 + H + 0.12, ST); }                  // a cheek wall and its coping
+        abox(A, 'dressed', cx + ap, cz - sw, xa + tr, cz + sw, ya, ya + rs, ST, 'tnsew'); colABox(cols, cx + ap, cz - sw, xa + tr, cz + sw, ya - 0.05, ya + rs, 'bandstand'); }
+      for (const sd of [-1, 1]) { { const zz = cz + sd * (sw + 0.18), xe2 = cx + ap + 0.12 + nS * tr; abox(A, 'dressed', cx + ap, zz - 0.09, xe2, zz + 0.09, y0, y0 + H + 0.04, [0.56, 0.47, 0.4], 'nsew');
+        abox(A, 'dressed', cx + ap, zz - 0.13, xe2 + 0.05, zz + 0.13, y0 + H + 0.04, y0 + H + 0.12, ST); }                  // a cheek wall and its coping
         colABox(cols, cx + ap, cz + sd * (sw + 0.18) - 0.09, cx + ap + 0.12 + nS * tr, cz + sd * (sw + 0.18) + 0.09, y0, y0 + H + 0.12, 'bandstand'); }
       // base collider: four strips between opposite flats (their union is the octagon)
       const sideHalf = ap * Math.tan(Math.PI / 8);
@@ -763,23 +763,24 @@ function buildFeatures(A, cols, doors, plots) {
     } else if (f.kind === 'monument') {
       // a French war memorial: a granite platform with a kerb and four corner posts (chains: monument.mjs), two granite steps,
       // a red Vosges sandstone pedestal (base moulding, die, cornice, cap) and an obelisk tapering to a pyramidion, 6.5 m in all
-      const GR = [0.6, 0.62, 0.66], SD = [0.84, 0.78, 0.76];   // grey granite; the sandstone weathered darker than the church's                                                                 // grey Vosges granite
-      const sq = (mat, h, y0, y1, faces = 'tnsew') => abox(A, mat, f.x - h, f.z - h, f.x + h, f.z + h, y0, y1, mat === 'stone' ? GR : SD, faces);
+      const GR = [0.6, 0.62, 0.66], SD = [0.5, 0.37, 0.31];   // grey granite; the sandstone weathered darker than the church's                                                                 // grey Vosges granite
+      const sq = (mat, h, y0, y1, faces = 'tnsew') => abox(A, mat, f.x - h, f.z - h, f.x + h, f.z + h, y0, y1, mat === 'sandstone' ? SD : GR, faces);
+      const SQ = (mat, h, y0, y1, faces = 'tnsew') => abox(A, mat, f.x - h, f.z - h, f.x + h, f.z + h, y0, y1, SD, faces);   // whole blocks of sandstone: no ashlar joints on a memorial
       const W2 = f.w / 2;
       sq('stone', W2, 0, 0.12);                                                                     // platform
       for (const [dx, dz] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) {                                // corner posts with a pyramid cap
         const px = f.x + dx * (W2 - 0.2), pz = f.z + dz * (W2 - 0.2);
-        abox(A, 'stone', px - 0.12, pz - 0.12, px + 0.12, pz + 0.12, 0.12, 0.84, GR, 'nsew'); cone(A, 'stone', px, pz, 0.17, 0.84, 0.95, 4, GR); }
-      sq('stone', 1.4, 0.12, 0.3); sq('stone', 1.1, 0.3, 0.48);                                    // two steps
-      sq('sandstone', 0.8, 0.48, 0.62); cone(A, 'sandstone', f.x, f.z, 0.8 * Math.SQRT2, 0.62, 0.7, 4, SD, 0.65 * Math.SQRT2);   // base moulding and its bevel
-      sq('sandstone', 0.65, 0.7, 1.96, 'nsew');                                                     // the die (the tablets go on it)
-      cone(A, 'sandstone', f.x, f.z, 0.65 * Math.SQRT2, 1.96, 2.04, 4, SD, 0.82 * Math.SQRT2); sq('sandstone', 0.82, 2.04, 2.14);   // cornice
-      sq('sandstone', 0.7, 2.14, 2.26); sq('sandstone', 0.45, 2.26, 2.56, 'nsew');                  // cap, obelisk base
+        abox(A, 'dressed', px - 0.12, pz - 0.12, px + 0.12, pz + 0.12, 0.12, 0.84, GR, 'nsew'); cone(A, 'dressed', px, pz, 0.17, 0.84, 0.95, 4, GR); }
+      sq('dressed', 1.4, 0.12, 0.3); sq('dressed', 1.1, 0.3, 0.48);                                    // two steps
+      SQ('dressed', 0.8, 0.48, 0.62); cone(A, 'dressed', f.x, f.z, 0.8 * Math.SQRT2, 0.62, 0.7, 4, SD, 0.65 * Math.SQRT2);   // base moulding and its bevel
+      SQ('dressed', 0.65, 0.7, 1.96, 'nsew');                                                     // the die (the tablets go on it)
+      cone(A, 'dressed', f.x, f.z, 0.65 * Math.SQRT2, 1.96, 2.04, 4, SD, 0.82 * Math.SQRT2); SQ('dressed', 0.82, 2.04, 2.14);   // cornice
+      SQ('dressed', 0.7, 2.14, 2.26); SQ('dressed', 0.45, 2.26, 2.56, 'nsew');                  // cap, obelisk base
       const y0 = 2.56, y1 = 6.1, r0 = 0.38, r1 = 0.24, C = [[-1, -1], [1, -1], [1, 1], [-1, 1]];
-      cone(A, 'sandstone', f.x, f.z, 0.45 * Math.SQRT2, 2.56, 2.6, 4, SD, r0 * Math.SQRT2);
+      cone(A, 'dressed', f.x, f.z, 0.45 * Math.SQRT2, 2.56, 2.6, 4, SD, r0 * Math.SQRT2);
       for (let k = 0; k < 4; k++) { const [ax, az] = C[k], [bx, bz] = C[(k + 1) % 4], nx = (ax + bx) / 2, nz = (az + bz) / 2, t = (r0 - r1) / (y1 - y0);
-        A.quad('sandstone', [f.x + bx * r0, y0 + 0.04, f.z + bz * r0], [f.x + bx * r1, y1, f.z + bz * r1], [f.x + ax * r1, y1, f.z + az * r1], [f.x + ax * r0, y0 + 0.04, f.z + az * r0], SD, [nx, t, nz]);
-        A.tri('sandstone', [f.x + bx * r1, y1, f.z + bz * r1], [f.x, 6.5, f.z], [f.x + ax * r1, y1, f.z + az * r1], SD, [nx, 0.6, nz]); }
+        A.quad('dressed', [f.x + bx * r0, y0 + 0.04, f.z + bz * r0], [f.x + bx * r1, y1, f.z + bz * r1], [f.x + ax * r1, y1, f.z + az * r1], [f.x + ax * r0, y0 + 0.04, f.z + az * r0], SD, [nx, t, nz]);
+        A.tri('dressed', [f.x + bx * r1, y1, f.z + bz * r1], [f.x, 6.5, f.z], [f.x + ax * r1, y1, f.z + az * r1], SD, [nx, 0.6, nz]); }
       colABox(cols, f.x - W2, f.z - W2, f.x + W2, f.z + W2, 0, 0.95, 'monument');
       colABox(cols, f.x - 0.82, f.z - 0.82, f.x + 0.82, f.z + 0.82, 0.95, 6.5, 'monument');
     } else if (f.kind === 'basin') {
@@ -902,6 +903,7 @@ export function buildTown(THREE) {
     placed.add(K.door.id);
   }
   const CD = buildChurch(A, cols, THREE, { colBox, hollow: true });
+  { const Q = P.turretStair(), r = Q.R + 0.12; A.quad('flags', [Q.x - r, 0, Q.z - r], [Q.x - r, 0, Q.z + r], [Q.x + r, 0, Q.z + r], [Q.x + r, 0, Q.z - r], [0.72, 0.69, 0.64], UP); }   // and under the eight-sided stair turret: its plot is a square, sky showed through at the corners and the doorstep
   A.quad('flags', [P.CHURCH_X0 - 0.02, 0, P.CHURCH_ZC - 2.75], [P.CHURCH_X0 - 0.02, 0, P.CHURCH_ZC + 2.75], [P.CHURCH_X0 + 1.12, 0, P.CHURCH_ZC + 2.75], [P.CHURCH_X0 + 1.12, 0, P.CHURCH_ZC - 2.75], [0.72, 0.69, 0.64], UP);   // the west portal's threshold (the square's paving stops at the walls: you looked under the doors at the sky)
   const interiors = P.INTERIORS.map(I => buildInterior(A, cols, I, shops.get(I.plot), { hexRGB, colBox })).filter(Boolean);
   interiors.push(buildNave(A, cols, THREE, CD, { hexRGB, colBox }));                // the church's inside (step 9p)

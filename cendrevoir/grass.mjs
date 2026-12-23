@@ -5,6 +5,21 @@
 // October: mostly green, some patches yellowing, a few dry seed stems; tips sway with the wind.
 // opts.land = { data, NX, NZ, C, x0, z0 } (outside.mjs) makes the patch for the land outside the walls: R,G = height (y + 6 in
 // 1/2048 m), B = grass, A = how tall (low half) and whether it is straw (high half): verges and meadows knee-high, stubble.
+// the same lawns beyond the blades: the ground takes the tufts' colour, their yellowing patches and a dappled nap as the blades
+// give out, so no ring of longer grass walks round with you
+export function farSward(THREE, mat, R) {
+  const prev = mat.onBeforeCompile, k0 = mat.customProgramCacheKey();
+  mat.onBeforeCompile = (sh, r) => { prev(sh, r);
+    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vFsW;').replace('#include <project_vertex>', '#include <project_vertex>\nvFsW = (modelMatrix * vec4(transformed, 1.0)).xyz;');
+    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>\nvarying vec3 vFsW; float fsh(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+      float fsn(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(fsh(i), fsh(i + vec2(1.0, 0.0)), f.x), mix(fsh(i + vec2(0.0, 1.0)), fsh(i + vec2(1.0, 1.0)), f.x), f.y); }`)
+      .replace('#include <color_fragment>', `#include <color_fragment>
+      { vec2 w = vFsW.xz; float d = length(w - cameraPosition.xz), far = smoothstep(${(R * 0.4).toFixed(1)}, ${R.toFixed(1)}, d), pt = smoothstep(0.25, 0.85, sin(w.x * 0.21 + sin(w.y * 0.13) * 2.0) * sin(w.y * 0.17 - w.x * 0.05)) * 0.6 + 0.075;
+        float nap = fsn(w * 3.1) * 0.5 + fsn(w * 0.62 + 7.0) * 0.5, px = fsh(floor(w * 9.0)) * (1.0 - smoothstep(20.0, 60.0, d));
+        vec3 sw = vec3(0.092, 0.142, 0.040) * mix(vec3(1.0), vec3(1.25, 1.1, 0.62), pt) * (0.72 + 0.42 * nap + 0.3 * (px - 0.5));
+        diffuseColor.rgb = mix(diffuseColor.rgb, sw, far * 0.85); }`); };
+  mat.customProgramCacheKey = () => k0 + '|sward1'; mat.needsUpdate = true;
+}
 export function makeGrass(THREE, scene, P, T, uTime, opts = {}) {
   const O = opts.land, S = O ?? T.surf; if (!S) return null;
   const lite = !!opts.lite, R = lite ? 11 : 18, s = lite ? 0.36 : 0.3, N = Math.ceil(2 * R / s), W = N * s;
