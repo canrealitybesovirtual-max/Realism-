@@ -4,7 +4,7 @@
 //   node tools/tests/physics.mjs launch brake    only these suites
 //   node tools/tests/physics.mjs stage --quick   short stages (3 km)
 //   --json out.json  also write the raw results;  --jobs N  worker threads (default 3)
-// Suites: rest slope launch brake weather skidpad jump roll reset prop crash gearbox roads alloc stage
+// Suites: rest slope launch brake weather skidpad jump roll reset prop crash gearbox damage roads alloc stage
 import { Worker, isMainThread, parentPort, workerData } from 'node:worker_threads';
 import { writeFileSync } from 'node:fs';
 import { cpus } from 'node:os';
@@ -241,6 +241,28 @@ const SUITES = {
       rows.push({ test: 'gearbox', case: 'floored at 125 in 4th', value: `${best - 1}, ${n} shifts`, want: 'kicks down, no hunting', ok: best < 5 && n <= 4 }); }
     return rows;
   },
+  // Damage: grows with the speed of the hit, lands on the struck zone, and each zone changes the car its own way;
+  // brakes heat with the work they do and fade only when really abused; a new run starts fresh, waiting costs nothing
+  damage() {
+    const rows = [], row = (c, value, want, ok) => rows.push({ test: 'damage', case: c, value, want, ok });
+    const tree = kmh => { const v = synth(flat('gravel')); v.v.set(kmh / KMH, 0, 0); v.speed = v.v.x; for (const w of v.wheels) w.omega = v.v.x / CAR.wheelR; v.props = [{ t: 0, x: 10, z: 0, y: 0, r: 0.2, h: 30 }]; run(v, 2); return v.damage; };
+    const d = [40, 70, 100, 150].map(k => tree(k).front);
+    row('tree at 40 / 70 / 100 / 150', d.map(x => x.toFixed(2)).join(' '), 'grows, 150 ends it', d[0] > 0.05 && d[1] > d[0] * 1.5 && d[2] > d[1] * 1.5 && d[3] > 0.85);
+    { const v = synth(flat('gravel')); v.v.set(0, 0, 12); v.props = [{ ...PROP.bale, brk: PROP.bale.brk, x: 0.2, y: 0, z: 3 }]; run(v, 1); row('bale hit sideways', JSON.stringify(v.damage), 'a side, not the front', v.damage.front === 0 && v.damage.left + v.damage.right > 0); }
+    const hurt = (zone, x) => { const v = synth(flat('gravel')); if (zone) v.damage[zone] = x; v.fresh(); let z = 0; run(v, 9, t => { v.in.throttle = t < 5 ? 1 : 0.3; v.in.steer = t < 5 ? holdLine(v) : 0; if (t < 5) z = v.p.z; }); return { pull: -(v.p.z - z), v: v.speed, dk: v.wheels.map(w => w.dk), drag: v.dragK }; };
+    const ok0 = hurt(), L = hurt('left', 0.8), Rr = hurt('right', 0.8), F = hurt('front', 0.8), E = hurt('engine', 0.8), scratch = hurt('left', 0.09);
+    row('bent side pulls that way', `left ${L.pull.toFixed(1)} m, right ${Rr.pull.toFixed(1)} m, none ${ok0.pull.toFixed(1)} m`, 'left +, right -', L.pull > 1 && Rr.pull < -1 && Math.abs(ok0.pull) < 0.2);
+    row('front / engine damage', `front grip ${F.dk[0].toFixed(2)} drag x${F.drag.toFixed(2)}, engine ${Math.round(E.v * KMH)} of ${Math.round(ok0.v * KMH)} km/h`, 'less grip, more drag, slower', F.dk[0] < 0.95 && F.dk[2] === 1 && F.drag > 1.2 && E.v < ok0.v * 0.9);
+    row('a scratch', scratch.dk[0], 'paint only', scratch.dk.every(k => k === 1));
+    { const v = synth(flat('asphalt')), stop = [], hot = []; let ph = 0, x0 = 0;
+      run(v, 400, () => { v.in.steer = holdLine(v); if (!ph) { v.in.brake = 0; v.in.throttle = 1; if (v.speed > 60) { ph = 1; x0 = v.p.x; for (const w of v.wheels) { w.temp = 0.6; w.wear = 0; } } } else { v.in.throttle = 0; v.in.brake = 0.7; if (v.speed < 1) { ph = 0; stop.push(v.p.x - x0); hot.push(v.wheels[0].disc); if (stop.length === 10) return false; } } });
+      row('10 stops from 216 km/h', `disc ${Math.round(hot[0])} .. ${Math.round(hot.at(-1))} C, ${Math.round(stop[0])} .. ${Math.round(stop.at(-1))} m`, 'one stop far from fading', hot[0] > 150 && hot[0] < 400 && hot.at(-1) > hot[0] + 150); }
+    { const w = makeWorld({ seed: 7, biome: 'tarmac', stageKm: 3, weather: 'rain' }), r = buildRoad(w), a = new Vehicle(w, r, null), b = new Vehicle(w, r, null);
+      a.hold = b.hold = true; run(a, 1); run(b, 90); a.hold = b.hold = false; a.fresh(); b.fresh(); run(a, 5); run(b, 5);
+      row('wait 90 s at the start', `water ${a.cst.water.toFixed(3)} / ${b.cst.water.toFixed(3)}`, 'the same road', Math.abs(a.cst.water - b.cst.water) < 1e-9);
+      b.wheels[0].wear = 0.4; b.wheels[0].disc = 700; b.fresh(); row('a new run', `wear ${b.wheels[0].wear} disc ${b.wheels[0].disc}`, 'fresh', b.wheels[0].wear === 0 && b.wheels[0].disc < 100); }
+    return rows;
+  },
   // Autopilot over a full stage: resets when stuck, rolled or lost
   stage({ biome, drive = "awd", mods = {}, km = 12, weather, k = 0.65, label }) {
     const w = makeWorld({ seed: 1977, biome, stageKm: km, mods, weather }), r = buildRoad(w), v = new Vehicle(w, r, null, drive);
@@ -329,6 +351,7 @@ function jobs(names, quick) {
   if (want('prop')) J.push(['prop', {}]);
   if (want('crash')) J.push(['crash', {}]);
   if (want('gearbox')) J.push(['gearbox', {}]);
+  if (want('damage')) J.push(['damage', {}]);
   if (want('roads')) J.push(['roads', {}]);
   if (want('alloc')) J.push(['alloc', {}]);
   if (want('stage')) {

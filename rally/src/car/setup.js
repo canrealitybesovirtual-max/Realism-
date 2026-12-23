@@ -147,8 +147,8 @@ export const UPGRADES = {
     { name: 'Competition diffs', price: 14000, fx: {}, info: 'full-range diff tuning' }] },
   brakes: { label: 'Brakes', group: 'Chassis', tiers: [
     { name: 'Competition pads', price: 2200, fx: { brakeT: 1.08 }, info: '+8 % brake torque' },
-    { name: 'Larger discs, 4-pot calipers', price: 6500, fx: { brakeT: 1.18, handbrakeT: 1.1 }, info: '+18 %' },
-    { name: 'Tarmac-spec 6-pot kit, hydraulic handbrake', price: 13000, fx: { brakeT: 1.28, handbrakeT: 1.25, mass: 4 }, info: '+28 %, stronger handbrake' }] },
+    { name: 'Larger discs, 4-pot calipers', price: 6500, fx: { brakeT: 1.18, handbrakeT: 1.1 }, info: '+18 %, slower to fade' },
+    { name: 'Tarmac-spec 6-pot kit, hydraulic handbrake', price: 13000, fx: { brakeT: 1.28, handbrakeT: 1.25, mass: 4 }, info: '+28 %, hardly fades, stronger handbrake' }] },
   suspension: { label: 'Suspension', group: 'Chassis', tiers: [
     { name: 'Adjustable dampers', price: 6000, fx: {}, info: 'unlocks bump and rebound' },
     { name: 'Long-travel gravel struts', price: 15000, fx: { travel: 0.03, bumpSoft: 0.8 }, info: '+30 mm travel, softer bump stops' },
@@ -303,7 +303,7 @@ export function applySetup(veh, setup = getGarage().setup, owned = getGarage().o
   C.tyreWear = [cf.wear * f.wear, cr.wear * f.wear]; C.tyreHeat = [cf.heat, cr.heat];
   C.toe = [s.toeF * DEG, s.toeR * DEG];
   // brakes
-  C.brakeBias = s.brakeBias / 100; C.brakeT = CAR.brakeT * f.brakeT * s.brakeForce / 100; C.handbrakeT = CAR.handbrakeT * f.handbrakeT;
+  C.brakeBias = s.brakeBias / 100; C.brakeT = CAR.brakeT * f.brakeT * s.brakeForce / 100; C.brakeM = f.brakeT ** 1.5; C.handbrakeT = CAR.handbrakeT * f.handbrakeT;
   // differentials (lock % = share of the axle torque the plates can move across)
   U.lsdPre = s.diffFPre; U.lsdBias = s.diffFLock / 100; U.lsdPreR = s.diffRPre; U.lsdBiasR = s.diffRLock / 100;
   C.split = s.centreSplit / 100; U.centreK = s.centreLock; U.centreCap = TUNE.centreCap * s.centreLock / TUNE.centreK;
@@ -397,4 +397,4 @@ export function repair() {
   g.money -= cost; g.stats.spent += cost; for (const k of Object.keys(g.damage)) g.damage[k] = 0;
   saveGarage(); return { ok: true, cost, money: g.money };
 }
-export function startDamage(veh) { const d = getGarage().damage; for (const k of Object.keys(veh.damage)) veh.damage[k] = d[k] || 0; }
+export function startDamage(veh) { const d = getGarage().damage; for (const k of Object.keys(veh.damage)) veh.damage[k] = d[k] || 0; veh.updateDamage?.(); }

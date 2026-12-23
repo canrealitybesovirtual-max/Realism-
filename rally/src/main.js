@@ -157,7 +157,7 @@ async function start(vr, override, xrReq) {
   const lights = new Headlights({ car, world, q, note, outside: () => vrs.outside }); G.lights = lights;   // lamps: auto by the conditions, L / H, pad d-pad up, VR left stick forward
   // pause menu (src/ui/pause.js): Esc / pad Menu / on-screen button. Solo: the stage freezes while it is open.
   const resetToRoad = () => { veh.resetTo(Math.max(10, veh.s - 10), 0); if (st.phase === 'run') { st.t += 5; st.pen = (st.pen || 0) + 5; st.resets = (st.resets || 0) + 1; note('Reset +5 s'); } else note('Reset'); };   // after the finish: no penalty
-  const restartStage = () => { if (entry.active) entry.stop(); veh.resetTo(20, 0); veh.impacts.length = 0; for (const k of Object.keys(veh.damage)) veh.damage[k] = 0; startDamage(veh); car.repair(); stage.reset(); globalThis.speechSynthesis?.cancel(); Object.assign(st, { t: 0, pen: 0, resets: 0, jump: false, countS: null, split: [], splitDelta: null, res: null, shown: false, stopped: false, phase: st.phase === 'loading' ? 'loading' : 'count', cd: params.has('nocount') ? 0.01 : 3.5, lastC: null }); closeResults(); vres?.hide(); pace.reset(veh.s); $('pace').textContent = ''; view.reset(); note('Restart'); };
+  const restartStage = () => { if (entry.active) entry.stop(); veh.resetTo(20, 0); veh.impacts.length = 0; for (const k of Object.keys(veh.damage)) veh.damage[k] = 0; startDamage(veh); veh.fresh(); car.repair(); stage.reset(); globalThis.speechSynthesis?.cancel(); Object.assign(st, { t: 0, pen: 0, resets: 0, jump: false, countS: null, split: [], splitDelta: null, res: null, shown: false, stopped: false, phase: st.phase === 'loading' ? 'loading' : 'count', cd: params.has('nocount') ? 0.01 : 3.5, lastC: null }); closeResults(); vres?.hide(); pace.reset(veh.s); $('pace').textContent = ''; view.reset(); note('Restart'); };
   const pause = new PauseMenu({ pause: () => { if (!net) { audio.ctx?.suspend?.(); globalThis.speechSynthesis?.pause(); } }, resume: () => { audio.ctx?.resume?.(); globalThis.speechSynthesis?.resume(); }, restart: restartStage, reset: resetToRoad, quit: () => quitToMenu(renderer, net), canRestart: () => net ? 'Multiplayer: the host starts each run.' : true,
     map: () => ({ m: smap, s: veh.s }), garage: o => openGarage({ ...o, veh, world }), canGarage: () => !net && st.phase !== 'run' && st.phase !== 'count' });
   G.pause = pause; G.restart = restartStage; vrs.pause = pause;
@@ -253,13 +253,12 @@ async function start(vr, override, xrReq) {
       else if (e === 'KeyR') resetToRoad();
       else if (e === 'F3' || e === 'KeyP') showProf = !showProf;
       else if (e === 'KeyM') showMap = !showMap;
-      else if (e === 'KeyT') { car.repair(); Object.keys(veh.damage).forEach(k => veh.damage[k] = 0); }
     }
     // stage phases (solo with the pause menu open: nothing moves)
     const frozen = !net && pause.isOpen;
     if (frozen) { /* paused */ }
     else if (net) { const ph = st.phase; net.phases(st, veh, inp, dt, mpCtx); if (mpWalk) mpLobby();   // host-authoritative countdown, finish checks, spectating; the lobby walk-round
-      if (st.phase === 'run' && ph !== 'run') { st.s0 = veh.s; st.split = splits.filter(x => x <= veh.s + 1).map(x => ({ s: x, t: null })); st.splitDelta = null; st.resets = 0; }   // a new run
+      if (st.phase === 'run' && ph !== 'run') { st.s0 = veh.s; st.split = splits.filter(x => x <= veh.s + 1).map(x => ({ s: x, t: null })); st.splitDelta = null; st.resets = 0; veh.fresh(); }   // a new run
       if (st.phase === 'done' && net.role !== 'codriver' && !net.riding) {
         if (ph === 'run') { st.finT = performance.now(); st.stopped = false; st.shown = false; finishRun(); audio.beep(1200); pace.finish(st.res.newBest && !!st.res.prevBest); }   // the local copy of the time (the host verifies the official one)
         Object.assign(veh.in, inp); doneTick(veh.in, xr);
@@ -280,7 +279,8 @@ async function start(vr, override, xrReq) {
     else { Object.assign(veh.in, apK ? autopilot(veh, road, apK) : inp); doneTick(veh.in, xr); }   // 'done': drive on to the stop control (auto-brake), then the results
     if (st.phase !== 'loading') LS.hide();   // multiplayer phases leave 'loading' in src/net/net.js
     const sPrev = veh.s;
-    if (net?.riding) net.applyDriver(veh); else if (!frozen) { veh.update(wall); timing(sPrev, veh.s, wall); }   // sim time = wall time (stalls > 0.1 s dropped)   // co-driver / spectator ride in another car
+    if (net?.riding) { net.applyDriver(veh); if (st.phase === 'run' && (frames & 31) === 0) { veh.stageT = st.t; veh.updateConditions(); } }   // the road soaks / whitens for the co-driver too
+     else if (!frozen) { veh.hold = st.phase !== 'run' && st.phase !== 'done'; veh.update(wall); timing(sPrev, veh.s, wall); }   // sim time = wall time (stalls > 0.1 s dropped)   // co-driver / spectator ride in another car
     if (st.phase === 'run') pace.update(veh.s, veh.speed);
     // damage feedback
     while (veh.impacts.length) { const h = veh.impacts.shift(); car.dent(h.local, h.k); fx.impact(veh, h); audio.impact(h.k, h.what); vrs.impact(h.k); }
