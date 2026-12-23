@@ -96,7 +96,7 @@ export class Chunks {
         .replace('#include <project_vertex>', `#include <project_vertex>
           vRock = aRock; vFarW = (modelMatrix * vec4(transformed, 1.)).xyz;
           // A 24-bit depth buffer with the near plane at the driver's nose steps by ~100 m at 9 km: far hills cut each other
-          // in blocks. Nothing but this mesh lies past ${FAR_D} m, so from there on it spreads the rest of the range evenly (~15 m).
+          // in blocks. Nothing but this mesh lies past ${FAR_D} m, so from there on it spreads the rest of the range evenly (~24 m on PC, ~11 m on Quest).
           if (gl_Position.w > ${FAR_D}.) gl_Position.z = gl_Position.w * mix(projectionMatrix[3][2] / ${FAR_D}. - projectionMatrix[2][2], 1., min((gl_Position.w - ${FAR_D}.) / ${(this.q.farField * 1.5).toFixed(1)}, .98));`);
       s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>
           varying vec3 vFarW; varying float vCan, vRock; varying vec3 vFarN;
