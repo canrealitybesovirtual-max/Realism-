@@ -11,6 +11,7 @@
 // buildValley(P) is pure (Node tests count it); makeValley puts it in the scene: baked-haze parts in the far grid's
 // materials (M.hills, M.vines), the rest in M.valley (haze per pixel), trees and hedges instanced (one draw a kind).
 import { hexRGB, farRadii, FAR_NA, inCastleHill, farSkip, farKind, farCol, farHazed } from './build.mjs';
+import { rimR, outH, LIMIT } from './outland.mjs';
 
 const UP = [0, 1, 0];
 let seed = 7; const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
@@ -46,12 +47,12 @@ class G {                                 // flat-shaded triangle soup with vert
 
 // ---------------------------------------------------------------- the ground as drawn
 // The far grid's facets (two triangles a b c / a c d per quad), so whatever stands on it stands on what is drawn;
-// on the castle's knoll the finer patch follows valleyY itself; inside 300 m the flat far ground.
+// on the castle's knoll the finer patch follows valleyY itself; inside the grid's first ring the walkable land.
 function groundFn(P) {
   const radii = farRadii(), NA = FAR_NA, Y = P.valleyY;
   const pt = (j, k) => { const a = 2 * Math.PI * (k % NA) / NA, r = radii[j], x = r * Math.cos(a), z = r * Math.sin(a); return [x, Y(x, z), z]; };
   return (x, z) => {
-    const r = Math.hypot(x, z); if (r < radii[0]) return 0;
+    const r = Math.hypot(x, z); if (r < rimR()) return outH(x, z);                  // our own land (outland.mjs)
     if (inCastleHill(x, z)) return Y(x, z);
     let j = 0; while (j + 2 < radii.length && radii[j + 1] <= r) j++;
     let ang = Math.atan2(z, x); if (ang < 0) ang += 2 * Math.PI; const k = Math.floor(ang / (2 * Math.PI / NA));
@@ -249,7 +250,8 @@ function buildRoads(gy, A) {
   for (const R of ROADS) {
     const p = roadPts(R), hw = R.w / 2;
     for (let i = 0; i + 1 < p.length; i++) {
-      const [ax, az] = p[i], [bx, bz] = p[i + 1], L = Math.hypot(bx - ax, bz - az), nx = -(bz - az) / L * hw, nz = (bx - ax) / L * hw;
+      const [ax, az] = p[i], [bx, bz] = p[i + 1]; if (Math.hypot(bx, bz) < rimR() - 4) continue;   // (near the town the lanes are outland.mjs's)
+      const L = Math.hypot(bx - ax, bz - az), nx = -(bz - az) / L * hw, nz = (bx - ax) / L * hw;
       const lift = d => d < 300 ? 0.06 : 0.35 + (d - 300) / 400;
       const v = (x, z) => [x, gy(x, z) + lift(Math.hypot(x, z)), z];
       A.quad(v(ax - nx, az - nz), v(ax + nx, az + nz), v(bx + nx, bz + nz), v(bx - nx, bz - nz), farHazed(hexRGB(i % 7 ? '#b5a88c' : '#aa9d82'), Math.max(300, Math.hypot(ax, az))), UP);
@@ -325,23 +327,9 @@ export function buildValley(P) {
     house(out.mesh, gy, x - uz * 16, z + ux * 16, yaw, 10, 6, 5, hexRGB('#b8a688'), hexRGB('#7a4232'), 0.9);
     keep.push([x, z, 26]); i++;
   }
-  // allotment gardens under the north wall (seen from the Belvedere): two rows of plots along a grass walk, crop rows,
-  // a shed and a water butt on half of them, compost heaps
-  { const soil = hexRGB('#5a4632'), crops = ['#4f6e34', '#6b8a3a', '#3f5a2c', '#8a7a3a', '#5e7a44'].map(hexRGB), wood = hexRGB('#6a5540'), felt = hexRGB('#2e2e2e'), butt = hexRGB('#3a5a3a');
-    for (const [z0, z1] of [[-148, -160], [-163, -175]]) for (let x0 = -58; x0 + 9 <= 58; x0 += 9.6) {
-      const r = rnd(), y = gy(x0, z0) + 0.03, V = (x, z, yy = y) => [x, yy, z];
-      out.mesh.quad(V(x0, z0), V(x0, z1), V(x0 + 9, z1), V(x0 + 9, z0), soil.map(v => v * (0.85 + r * 0.3)), UP);
-      const nr = 3 + Math.floor(rnd() * 3), c = crops[Math.floor(rnd() * crops.length)];
-      for (let k = 0; k < nr; k++) { const xa = x0 + 0.8 + k * (7.4 / nr), xb = xa + 0.9; out.mesh.quad(V(xa, z0 - 0.6, y + 0.04), V(xa, z1 + 0.6, y + 0.04), V(xb, z1 + 0.6, y + 0.04), V(xb, z0 - 0.6, y + 0.04), c.map(v => v * (0.8 + rnd() * 0.4)), UP); }
-      if (r < 0.5) { house(out.mesh, gy, x0 + 7.4, z1 + (z1 > z0 ? -1.2 : 1.2), 0.1 * (rnd() - 0.5), 1.1, 0.9, 2.1, wood, felt, 0.45);
-        out.mesh.box(x0 + 5.6, z1 + 0.6, x0 + 6.2, z1 + 1.2, y, y + 0.9, butt, 'tnsew'); }
-      else if (r < 0.75) out.mesh.cone(x0 + 7.8, z0 - 1.5, 0.9, y, y + 0.8, 5, hexRGB('#4a3a28'));      // a compost heap
-    }
-    keep.push([0, -162, 70]);
-  }
   keep.push([ch.x + 8, ch.z + 10, 50]);
   const free = (x, z, m = 0) => !keep.some(k => Math.hypot(k[0] - x, k[1] - z) < k[2] + m) && !nearRoad(x, z, 4 + m);
-  const inTown = (x, z) => x > T.x0 - 14 && x < T.x1 + 14 && z > T.z0 - 14 && z < T.z1 + 14;
+  const inTown = (x, z) => Math.abs(x) < LIMIT.x1 + 8 && z > -312 && z < 318;                 // the walkable land: outside.mjs plants it
   const hz = farHazed, C = hexRGB;
   // woods: a jittered grid; trees grow in size (clumps) with distance so the count stays small
   const FIR = ['#2f4a36', '#35503a', '#2a4232', '#3a5338'], BROAD = ['#6f7a34', '#8f7d2c', '#a8682a', '#86502a', '#5f6e32', '#9a8a3a', '#7c3f24'];
@@ -368,23 +356,15 @@ export function buildValley(P) {
       for (let m = 0; m < n; m++) {
         if (rnd() < 0.15) continue;                                     // a gap (a gate)
         const t = (m + 0.5) / n - 0.5, x = ex + ux * len * t, z = ez + uz * len * t, r = Math.hypot(x, z);
-        if (r < 140 || r > 1700 || (z < 0 && r < 320) || inTown(x, z) || Math.abs(z) < 26 || !free(x, z)) continue;
+        if (r < 140 || r > 1700 || (z < 0 && r < 460) || inTown(x, z) || Math.abs(z) < 26 || !free(x, z)) continue;
         const y = gy(x, z); if (y > 22 || farKind(x, z, y, 0) !== 'field') continue;
         out.inst.hedge.push([x, y - 0.3, z, len / n * 0.95, 2.2 + rnd() * 1.2, ang, ...C('#3f5230').map(v => v * (0.8 + rnd() * 0.35))]);
         if (rnd() < 0.12) out.inst.broad.push([x + uz * 1.5, y - 0.5, z - ux * 1.5, 4.5, 11 + rnd() * 5, rnd() * 6, ...C(BROAD[Math.floor(rnd() * BROAD.length)])]);
       }
     }
   }
-  // orchards near the town (apple and pear: low round trees in rows)
-  for (const [ox, oz, a] of [[-210, 170, 0.05], [220, 185, 0.2], [-260, 40, 0], [250, -60, 0.1]]) {   // south and beside the walls: the north side's flat ground is hidden behind the wall
-    const ux = Math.cos(a), uz = Math.sin(a);
-    for (let i = -4; i <= 4; i++) for (let j = -2; j <= 2; j++) {
-      const x = ox + ux * i * 8 - uz * j * 8, z = oz + uz * i * 8 + ux * j * 8; if (inTown(x, z) || Math.abs(z) < 26 || !free(x, z)) continue;
-      out.inst.broad.push([x, gy(x, z) - 0.2, z, 2.6, 5.2 + rnd(), rnd() * 6, ...C(rnd() < 0.3 ? '#8f8a34' : '#5d6e30')]);
-    }
-  }
   // Lombardy poplars along both banks of the canal beyond the walls, and round the lake
-  for (const s of [-1, 1]) for (let x = T.x1 + 14; x < 1500; x += 13) for (const sz of [-1, 1]) {
+  for (const s of [-1, 1]) for (let x = rimR() + 4; x < 1500; x += 13) for (const sz of [-1, 1]) {
     const X = s * x, z = sz * (19 + rnd() * 1.5); if (!free(X, z)) continue;
     out.inst.poplar.push([X, gy(X, z), z, 2.1, 20 + rnd() * 6, rnd() * 6, ...C(rnd() < 0.55 ? '#a39a3a' : '#7e8a3c').map(v => v * (0.85 + rnd() * 0.3))]);
   }

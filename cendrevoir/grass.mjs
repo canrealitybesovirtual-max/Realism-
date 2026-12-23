@@ -3,14 +3,16 @@
 // a baked map of the town (grass or not, ground height) where it lands, so it stands on the ground and is never on
 // setts, flags, gravel, beds or the Belvedere stair. Tufts shrink into the ground toward the patch's edge (no pop).
 // October: mostly green, some patches yellowing, a few dry seed stems; tips sway with the wind.
+// opts.land = { data, NX, NZ, C, x0, z0 } (outside.mjs) makes the patch for the land outside the walls: R,G = height (y + 6 in
+// 1/2048 m), B = grass, A = how tall (low half) and whether it is straw (high half): verges and meadows knee-high, stubble.
 export function makeGrass(THREE, scene, P, T, uTime, opts = {}) {
-  const S = T.surf; if (!S) return null;
+  const O = opts.land, S = O ?? T.surf; if (!S) return null;
   const lite = !!opts.lite, R = lite ? 11 : 18, s = lite ? 0.36 : 0.3, N = Math.ceil(2 * R / s), W = N * s;
 
   // the map: R,G = ground height (16 bit, y + 2 in 1/4096 m), B = grass (0 / 255). 0.5 m, the town's surface grid.
-  const { g, NX, NZ, C, x0, z0 } = S, PK = P.PARK, PR = P.PARTERRE, st = P.PARK_STAIR;
-  const data = new Uint8Array(NX * NZ * 4);
-  for (let j = 0; j < NZ; j++) for (let i = 0; i < NX; i++) {
+  const { g, NX, NZ, C, x0, z0 } = S, W0 = O ? 1.7 : 1, PK = P.PARK, PR = P.PARTERRE, st = P.PARK_STAIR;
+  const data = O ? O.data : new Uint8Array(NX * NZ * 4);
+  if (!O) for (let j = 0; j < NZ; j++) for (let i = 0; i < NX; i++) {
     const x = x0 + (i + 0.5) * C, z = z0 + (j + 0.5) * C, k = j * NX + i, sv = g[k];
     let grass = sv === 3 || sv === 5 || sv === 6;                                  // grass spaces, yards, under-lane strips (masked by the ribbon)
     const inPark = x > PK.x0 && x < PK.x1 && z > PK.z0 - 1.2 && z < PK.z1;
@@ -50,6 +52,7 @@ export function makeGrass(THREE, scene, P, T, uTime, opts = {}) {
   geo.setIndex(new THREE.BufferAttribute(idx, 1));
 
   const U = { uGrassMap: { value: map }, uGB: { value: new THREE.Vector4(x0, z0, 1 / (NX * C), 1 / (NZ * C)) }, uGN: { value: new THREE.Vector2(NX, NZ) }, uGP: { value: new THREE.Vector3(s, W, R) }, uTime };
+  const HG = O ? '2048.0 - 6.0' : '4096.0 - 2.0';
   const mat = new THREE.MeshLambertMaterial({ map: tex, alphaTest: 0.5, side: THREE.DoubleSide });
   mat.onBeforeCompile = sh => {
     Object.assign(sh.uniforms, U);
@@ -57,7 +60,7 @@ export function makeGrass(THREE, scene, P, T, uTime, opts = {}) {
       vec3 gAt(vec2 p) {                              // ground height and grass, bilinear by hand (the map is nearest-sampled 16-bit)
         vec2 f = (p - uGB.xy) * uGB.zw * uGN - 0.5, i = floor(f), w = f - i; vec3 r = vec3(0.0);
         for (int k = 0; k < 4; k++) { vec2 o = vec2(float(k - (k / 2) * 2), float(k / 2)); vec4 t = texture2D(uGrassMap, (i + o + 0.5) / uGN);
-          float wt = (o.x > 0.5 ? w.x : 1.0 - w.x) * (o.y > 0.5 ? w.y : 1.0 - w.y); r += wt * vec3((t.r * 255.0 * 256.0 + t.g * 255.0) / 4096.0 - 2.0, t.b, 0.0); }
+          float wt = (o.x > 0.5 ? w.x : 1.0 - w.x) * (o.y > 0.5 ? w.y : 1.0 - w.y); r += wt * vec3((t.r * 255.0 * 256.0 + t.g * 255.0) / ${HG}, t.b, ${O ? 't.a * 2.0 - step(0.5, t.a)' : '0.0'}); }
         return r; }
       float gh(vec2 c) { return fract(sin(dot(c, vec2(127.1, 311.7))) * 43758.5453); }
       ` + sh.vertexShader.replace('#include <begin_vertex>', `
@@ -66,18 +69,18 @@ export function makeGrass(THREE, scene, P, T, uTime, opts = {}) {
       vec2 wp = base + (vec2(h1, h2) - 0.5) * uGP.x * 0.9;
       vec3 gd = gAt(wp); float d = length(wp - cameraPosition.xz);
       float k = smoothstep(0.55, 0.75, gd.y) * (1.0 - smoothstep(uGP.z * 0.4, uGP.z, d)) * step(h3, 0.93);
-      float an = h1 * 6.2832, ca = cos(an), sa = sin(an), sc = (0.55 + h2 * 0.75) * k;
-      vec3 lp = position; lp.xz = mat2(ca, -sa, sa, ca) * lp.xz; lp.xz *= 0.8 + h3 * 0.5; lp.y *= sc;
+      float an = h1 * 6.2832, ca = cos(an), sa = sin(an), sc = (0.55 + h2 * 0.75) * k${O ? ' * (0.45 + 2.6 * gd.z)' : ''};
+      vec3 lp = position; lp.xz = mat2(ca, -sa, sa, ca) * lp.xz; lp.xz *= (0.8 + h3 * 0.5) * ${W0.toFixed(1)}; lp.y *= sc;
       lp.xz *= step(0.001, k);
       float sway = uv.y * uv.y * k; lp.xz += vec2(0.03, 0.018) * sway * sin(uTime * 2.3 + wp.x * 0.8 + wp.y * 0.5) + vec2(0.012) * sway * sin(uTime * 5.1 + wp.x * 3.0);
       vec3 transformed = vec3(wp.x, gd.x + 0.005, wp.y) + lp;
       float pt = sin(wp.x * 0.21 + sin(wp.y * 0.13) * 2.0) * sin(wp.y * 0.17 - wp.x * 0.05);     // patches of yellowing grass
-      vTint = smoothstep(0.25, 0.85, pt) * 0.6 + h2 * 0.15;`);
+      vTint = smoothstep(0.25, 0.85, pt) * 0.6 + h2 * 0.15;${O ? '\n      { vec2 q = (floor((wp - uGB.xy) * uGB.zw * uGN) + 0.5) / uGN; vTint = mix(vTint * 0.9 + 0.12 * gd.z, 2.0, step(0.5, texture2D(uGrassMap, q).a)); }' : ''}`);
     sh.fragmentShader = 'varying float vTint;\n' + sh.fragmentShader
-      .replace('#include <map_fragment>', '#include <map_fragment>\n diffuseColor.rgb *= mix(vec3(1.0), vec3(1.25, 1.1, 0.62), vTint) * 0.7;')
+      .replace('#include <map_fragment>', '#include <map_fragment>\n diffuseColor.rgb *= mix(vec3(1.0), vec3(1.25, 1.1, 0.62), min(vTint, 1.0)) * 0.7; ' + (O ? ' diffuseColor.rgb = mix(vec3(dot(diffuseColor.rgb, vec3(0.3, 0.6, 0.1))), diffuseColor.rgb, 0.72) * vec3(1.08, 0.98, 0.95); /*sward*/ if (vTint > 1.5) { diffuseColor.rgb = vec3(0.33, 0.265, 0.13) * clamp(0.62 + 5.0 * diffuseColor.g, 0.6, 1.25); /*straw*/ }' : '/*sward*/'))
       .replace('#include <normal_fragment_begin>', '#include <normal_fragment_begin>\n normal = normalize(vNormal); nonPerturbedNormal = normal;');
   };
-  mat.customProgramCacheKey = () => 'grass1' + (lite ? 'l' : '');
+  mat.customProgramCacheKey = () => 'grass1' + (lite ? 'l' : '') + (O ? 'o' : '');
   const mesh = new THREE.Mesh(geo, mat); mesh.frustumCulled = false; mesh.receiveShadow = true; mesh.name = 'grass';
   scene.add(mesh);
   const at = (x, z) => { const i = Math.floor((x - x0) / C), j = Math.floor((z - z0) / C); return i >= 0 && j >= 0 && i < NX && j < NZ && data[(j * NX + i) * 4 + 2] > 0; };   // is it lawn here?

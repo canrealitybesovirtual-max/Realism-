@@ -66,7 +66,9 @@ export const FLAGS = [{ p: [-12.4, 87.6], h: 8, flag: 'fr' }, { p: [-9.8, 87.6],
 export const PARTERRE = { y: 9, gravel: [-11.5, -120.8, 11.5, -106.2], beds: [[-10, -117.9, -2.3, -115], [2.3, -117.9, 10, -115], [-10, -112.6, -2.3, -107.6], [2.3, -112.6, 10, -107.6]], hedge: { h: 0.42, w: 0.34 }, viewing: [-10.75, -110.2], telescope: [10.75, -110.2] };
 export const PARK = { x0: -52, x1: 18, z0: -122.2, z1: -86, top: 9, tx: 12, zFoot: -88, zTop: -106, rampX: -50, rampFoot: -96, rampTop: -104, eastFall: 4 };
 const sstep = t => (t <= 0 ? 0 : t >= 1 ? 1 : t * t * (3 - 2 * t));
+export const OUT = { y: null };                       // the land outside the walls (outland.mjs groundY, set by build.mjs)
 export function terrainY(x, z) {
+  if (OUT.y && (x < -119.4 || x > 119.4 || z < -123.4 || z > 99.4)) return OUT.y(x, z) ?? 0;
   if (x <= PARK.x0 || x >= PARK.x1 || z >= PARK.z1 || z < PARK.z0 - 1.2) return 0;      // the row in the wall takes the terrace height
   const ax = Math.abs(x), t = Math.max(0, Math.min(1, (PARK.zFoot - z) / (PARK.zFoot - PARK.zTop)));   // an even embankment (26.6 deg) under the stair
   if (x >= -PARK.tx) {                              // the terrace and its stair face
@@ -1878,7 +1880,7 @@ export function valleyY(x, z) {
     y = 380 * (1 - Math.exp(-d / 900)) ** 1.3;
   }
   y += (8 + y * 0.12) * vnoise(x, z) * calm;
-  const rim = Math.max(0, Math.min(1, (dl - 1) / 0.6));                     // the lake shore
-  return Math.max(0.3, y * rim + 0.3 * (1 - rim));
+  const rim = Math.max(0, Math.min(1, (dl - 1) / 0.6)), cf = Math.abs(x) < 1500 ? sstep((Math.abs(z) - 15) / 130) : 1;   // the lake shore; level beside the canal
+  return Math.max(0.3, y * rim + 0.3 * (1 - rim)) * cf;
 }
 

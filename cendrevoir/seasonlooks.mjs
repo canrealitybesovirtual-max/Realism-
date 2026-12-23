@@ -10,7 +10,7 @@ import { makeSpringFlowers } from './springflowers.mjs';
 import { wallPosters, morrisPosters } from './posteryear.mjs';
 export function wireSeasons(THREE, SEAS, o) {
   const { P, M, tex, scene, CLUT, VIBES, FALL, SHROOMS, GRAVES, REEDS, STORKS, SWANS, NLIFE, WEBS, BUGS, FISH, CROPS, WEEDS, VFOG, DEW, MURM, DRIPS, RUN, FURN } = o, Y = CLUT.year;
-  const LAND = makeLandYear(THREE, { scene, M, tex, GRASS: o.GRASS, WEEDS }), PLANT = makePlanting(THREE, { mat: Y.plantMat, canvas: Y.plantCanvas, list: Y.planted, M }), SPRING = makeSpringFlowers(THREE, scene, P, o.GRASS, M.water.userData.u.uTime);
+  const LAND = makeLandYear(THREE, { scene, M, tex, GRASS: o.GRASS, GRASSOUT: o.GRASSOUT, WEEDS }), PLANT = makePlanting(THREE, { mat: Y.plantMat, canvas: Y.plantCanvas, list: Y.planted, M }), SPRING = makeSpringFlowers(THREE, scene, P, o.GRASS, M.water.userData.u.uTime);
   const MARKET = makeMarketYear(THREE, { MK: CLUT.market, cols: o.stallCols, stalls: P.MARKET, changed: up => { DRIPS.U.uMk.value = up ? 1 : 0; if (RUN.market) RUN.market(up); BUGS.Y.stalls = up; o.dirty(); } });
   const some = (im, k, at = 0) => im && sift(im, k <= 0 ? 0 : k >= 1 ? 1 : (i, h) => (h + at) % 1 < k);
   // the apples swell green through the summer and redden in September
@@ -24,7 +24,7 @@ export function wireSeasons(THREE, SEAS, o) {
     // the churchyard's chrysanthemums: from late September, on nearly every grave at All Saints', frosted away by the new year
     if (GRAVES) for (const m of GRAVES.mums) sift(m, (i, h) => i < GRAVES.potsNow ? h < A.mum : A.mum > 1 && h < (A.mum - 1) / 1.45);
     some(Y.pumpkins, A.pumpkin); Y.floating.count = Math.round(S.litter <= 1 ? 1300 * S.litter : 1300 + 1050 * (S.litter - 1)); Y.floating.visible = Y.floating.count > 0;
-    REEDS.season(S, sift); some(WEBS.im, A.web); for (const m of WEEDS.ims) some(m, A.weed); CROPS?.season(S, S.day);
+    REEDS.season(S, sift); some(WEBS.im, A.web); for (const m of WEEDS.ims) some(m, A.weed); CROPS?.season(S, S.day); o.PLOTCROPS?.season(S, S.day); o.OUTSIDE?.season(S);
     // creatures
     STORKS.season(S.storks); SWANS.season(S.cygnets); NLIFE.season(A.bat, A.moth); FISH.season(A.frog > 0.3 && A.pad > 0.3); BUGS.Y.wasp = A.wasp; BUGS.Y.butterfly = A.butterfly; MURM.k = A.starling;
     const { a, b } = sunShift(S.day); BUGS.Y.up = Math.max(0, -a) * 0.8; BUGS.Y.down = Math.max(0, b) * 0.8; VFOG.k = S.fog; VFOG.late = a; DEW.k = S.dew; DEW.late = a; DRIPS.leaf = S.leaf.plane;

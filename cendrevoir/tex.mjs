@@ -417,6 +417,12 @@ export function makeMaterials(THREE, renderer, P = null) {
   // the valley's own things (woods, hedges, poplars, villages, farms): their haze is worked out per pixel by distance,
   // the same curve the baked hills use (valley.mjs)
   M.valley = new THREE.MeshLambertMaterial({ vertexColors: true, fog: false }); M.valley.name = 'valley';
+  for (const [k, key] of [['hills', 'hills2'], ['vines', 'vines2']]) { const m = M[k], prev = k === 'vines' ? m.onBeforeCompile : null, hz = { value: new THREE.Color(P?.VALLEY?.fog || '#a9b5be') };   // the far terrain's haze, by the distance you see it from
+    m.onBeforeCompile = sh => { prev?.(sh); sh.uniforms.uHz = hz;
+      sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nuniform vec3 uHz;').replace('#include <alphatest_fragment>', `#include <alphatest_fragment>
+        { float d = length(vViewPosition), k = d < 300.0 ? clamp((d - 70.0) / 830.0, 0.0, 1.0) : min(0.86, 0.3 + 0.56 * (1.0 - exp(-(d - 300.0) / 1400.0)));
+          diffuseColor.rgb = mix(diffuseColor.rgb, uHz, k); }`); };
+    m.customProgramCacheKey = () => key; }
   { const hz = new THREE.Color(P?.VALLEY?.fog || '#a9b5be');
     M.valley.onBeforeCompile = sh => {
       sh.uniforms.uHz = { value: hz };

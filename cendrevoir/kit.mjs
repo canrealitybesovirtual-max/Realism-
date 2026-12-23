@@ -7,6 +7,7 @@
 // houses with crow-stepped, neck or bell gables and a hoist beam. Party walls stay blind.
 // Small parts use one atlas texture ('kit'): glass, door planks, paint, louvres, wrought iron, geraniums, terracotta.
 import * as P from './plan.mjs';
+import { gateBody } from './gatehouse.mjs';
 
 const UP = [0, 1, 0], DOWN = [0, -1, 0], WHITE = [1, 1, 1];
 const shutHash = str => { let x = 2166136261; for (let i = 0; i < str.length; i++) { x ^= str.charCodeAt(i); x = Math.imul(x, 16777619); } return ((x >>> 0) % 100000) / 100000; };   // own hash: the house's random draws stay as they were
@@ -196,10 +197,11 @@ export function buildHouses(A, cols, plots, doors, H) {
     const letter = f => f.sa ? (f.sa * 1 > 0 ? 'e' : 'w') : ((f.sb * fsg) > 0 ? 'n' : 's');
     const blind = faces.filter(f => !drawn.has(f.key)).map(letter).join('');
     const y0 = p.under > 0 ? p.under : yb;
-    if (blind) H.obox(A, wall, p.cx, p.cz, p.ux, p.uz, p.hw, p.hd, y0, e, col, blind + (p.under > 0 ? 'b' : ''));
+    if (plain) gateBody(H, A, cols, p, wall, col, y0, e);              // a land gate: the carriage way goes through it (gatehouse.mjs)
+    else if (blind) H.obox(A, wall, p.cx, p.cz, p.ux, p.uz, p.hw, p.hd, y0, e, col, blind + (p.under > 0 ? 'b' : ''));
     else if (p.under > 0) H.obox(A, wall, p.cx, p.cz, p.ux, p.uz, p.hw, p.hd, y0, e, col, 'b');
     const IN = P.INTERIORS.find(i => i.plot === p.id);          // a room behind the shopfront: interior.mjs builds its walls and colliders
-    if (!IN) colBox(cols, p.cx, p.cz, p.ux, p.uz, p.hw, p.hd, y0, e, 'building ' + p.id);
+    if (!IN && !plain) colBox(cols, p.cx, p.cz, p.ux, p.uz, p.hw, p.hd, y0, e, 'building ' + p.id);
     const TU = lm?.turret && IN?.turret ? P.turretOf(IN) : null;   // a museum: the turret's ground floor is hollow (interior.mjs)
     if (TU) placed.add(TU.d.id);
 
@@ -706,30 +708,22 @@ export function buildHouses(A, cols, plots, doors, H) {
       H.cone(A, 'roof', t.x, t.z, t.r + 0.2, t.h, t.h + t.cone, t.sides, rc);
       cols.push({ t: 'cyl', c: [t.x, (yb + t.h) / 2, t.z], r: t.r * Math.cos(Math.PI / t.sides), hh: (t.h - yb) / 2, tag: 'turret' });
     }
-    if (lm?.gate) gateway(lm);
+    if (lm?.gate) { gateway(lm); gateway(lm, true); }
   }
-  // a land gate on the town face: round-arched carriage way in a dressed surround (an apparent 45 cm reveal), two
-  // ledged oak leaves with iron straps and a wicket, a string course, arrow slits either side
-  function gateway(lm) {
-    const gx = (lm.box[0] + lm.box[2]) / 2, zf = lm.box[1], F = F_([gx, zf], [1, 0], [0, -1], 0);
-    const g0 = P.terrainY(gx, zf - 1), w = 2.3, ys = g0 + 3.3, yc = ys + w, D = 0.45, ring = 0.55, N = 14;
-    const st = C('#cfc6b4'), oak = [1.9, 1.45, 1.05], iron = C('#3a3733'), dark = C('#1c1a17');
+  // a land gate's face, to the town and to the fields: a dressed surround standing 45 cm proud round the open arch, a
+  // string course, arrow slits either side (the leaves: gates.mjs)
+  function gateway(lm, out = false) {
+    const gx = (lm.box[0] + lm.box[2]) / 2, zf = out ? 99.6 : lm.box[1], sF = out ? 1 : -1, F = F_([gx, zf], [-sF, 0], [0, sF], 0);
+    const g0 = 0, w = 2.3, ys = g0 + 3.3, yc = ys + w, D = 0.45, ring = 0.55, N = 14;
+    const st = C('#cfc6b4'), dark = C('#1c1a17');
     const arc = (r, t) => [-r * Math.cos(t), ys + r * Math.sin(t)];
-    // leaves: the rectangle and the arched head, 2 cm proud of the wall, split at the middle
-    q4('wood', F, [-w, g0, 0.02], [-w, ys, 0.02], [w, ys, 0.02], [w, g0, 0.02], oak, F.out);
-    for (let i = 0; i < N; i++) { const [a0, b0] = arc(w, Math.PI * i / N), [a1, b1] = arc(w, Math.PI * (i + 1) / N); A.tri('wood', F.W(0, ys, 0.02), F.W(a0, b0, 0.02), F.W(a1, b1, 0.02), oak, F.out); }
-    fbox('metal', F, -0.025, 0.025, g0, yc, 0.02, 0.045, dark, 'o');
-    for (let x = -w + 0.22; x < w - 0.05; x += 0.22) if (Math.abs(x) > 0.05) { const yt = x * x < w * w ? ys + Math.sqrt(w * w - x * x) - 0.03 : ys; q4('metal', F, [x - 0.008, g0, 0.024], [x - 0.008, yt, 0.024], [x + 0.008, yt, 0.024], [x + 0.008, g0, 0.024], dark, F.out); }   // plank joints
-    for (const y of [g0 + 0.35, g0 + 1.45, ys - 0.5]) for (const sg of [-1, 1]) fbox('wood', F, sg < 0 ? -w + 0.04 : 0.06, sg < 0 ? -0.06 : w - 0.04, y - 0.09, y + 0.09, 0.02, 0.07, mulc(oak, 0.9), 'otb');   // ledges
-    for (const y of [g0 + 0.35, g0 + 1.45, ys - 0.5]) for (const sg of [-1, 1]) fbox('metal', F, sg < 0 ? -w + 0.1 : 0.12, sg < 0 ? -0.6 : w - 0.6, y - 0.035, y + 0.035, 0.07, 0.08, iron, 'otb');   // strap hinges on the ledges
-    for (const [a, b, c, d] of [[-1.45, -1.42, g0 + 0.05, g0 + 1.85], [-0.48, -0.45, g0 + 0.05, g0 + 1.85], [-1.45, -0.45, g0 + 1.82, g0 + 1.85]]) q4('metal', F, [a, c, 0.075], [a, d, 0.075], [b, d, 0.075], [b, c, 0.075], dark, F.out);   // the wicket's outline
     // jambs (plinth, shafts, impost blocks), then the voussoir ring with a keystone
     for (const sg of [-1, 1]) {
       const a = sg < 0 ? -w - ring : w, b = sg < 0 ? -w : w + ring;
       fbox('stone', F, a - 0.05, b + 0.05, g0 - 0.1, g0 + 0.5, 0, D + 0.05, mulc(st, 0.9), 'olrt');
       fbox('stone', F, a, b, g0 + 0.5, ys - 0.25, 0, D, st, 'olr');
       fbox('stone', F, a - 0.08, b + 0.08, ys - 0.25, ys, 0, D + 0.08, mulc(st, 1.05), 'olrtb');
-      const c = F.W((a + b) / 2, 0, -D / 2); cols.push({ t: 'box', c: [c[0], (g0 + ys) / 2, zf - D / 2], h: [ring / 2 + 0.05, (ys - g0) / 2, D / 2 + 0.05], yaw: 0, tag: 'gate jamb' });
+      const c = F.W((a + b) / 2, 0, D / 2); cols.push({ t: 'box', c: [c[0], (g0 + ys) / 2, zf + sF * D / 2], h: [ring / 2 + 0.05, (ys - g0) / 2, D / 2 + 0.05], yaw: 0, tag: 'gate jamb' });
     }
     for (let i = 0; i < N; i++) {
       const t0 = Math.PI * i / N, t1 = Math.PI * (i + 1) / N, key = i === N / 2 - 1 || i === N / 2, r1 = w + ring + (key ? 0.18 : 0);
@@ -740,6 +734,7 @@ export function buildHouses(A, cols, plots, doors, H) {
       q4('stone', F, [P0, Q0, 0], [P0, Q0, D], [P1, Q1, D], [P1, Q1, 0], sc, [-inn[0], Math.sin(mid), 0]);          // extrados
     }
     // string course over the arch along the whole face, two arrow slits above it
+    if (out) return;
     const L = lm.box[0] - gx, R = lm.box[2] - gx, ysc = yc + 1.1;
     fbox('stone', F, L, R, ysc, ysc + 0.22, 0, 0.16, st, 'otb');
     for (const sx of [-4.2, 4.2]) {

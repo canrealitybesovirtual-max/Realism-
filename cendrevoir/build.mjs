@@ -9,6 +9,9 @@ import { buildChurch } from './church.mjs';
 import { buildNave } from './nave.mjs';
 import { buildHouses } from './kit.mjs';
 import { buildInterior } from './interior.mjs';
+import { EDGE, GATE, POSTERN, TOWGATE, RING, rimR, towY, buildLand, groundY } from './outland.mjs';
+import { landColliders, layoutLand } from './outlay.mjs';
+import { boxHole, dressDoor } from './gatehouse.mjs';
 import { pickUppers, designUppers, windowTable } from './uppers.mjs';
 
 const { CANAL, BRIDGES, BRIDGE, STAIRS, STAIR, TOWN, PARK, PARK_STAIR, FEATURES } = P;
@@ -26,6 +29,8 @@ export function chunkOf(x, z) {
 // colours are given in sRGB hex; vertex colours are linear
 export function hexRGB(h) { const n = parseInt(h.slice(1), 16); return [(n >> 16 & 255) / 255, (n >> 8 & 255) / 255, (n & 255) / 255].map(v => v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4); }
 const WHITE = [1, 1, 1], UP = [0, 1, 0], DOWN = [0, -1, 0];
+
+P.OUT.y = (x, z) => groundY(x, z);                                                         // the ground you stand on outside the walls
 
 // ---------------------------------------------------------------- triangle accumulator
 export class Acc {
@@ -75,6 +80,7 @@ export function uvOf(v, nx, ny, nz) {
 
 // oriented box: centre (x, z), unit u = (ux, uz), n = (-uz, ux); half sizes hw (u), hd (n); y0..y1
 // faces: t top, b bottom, s (-n), n (+n), w (-u), e (+u)
+const HK = { abox: (...a) => abox(...a) };                                    // (for gatehouse.mjs)
 function obox(A, mat, x, z, ux, uz, hw, hd, y0, y1, col = WHITE, faces = 'tnsew') {
   const nx = -uz, nz = ux, Q = (a, b, y) => [x + ux * a + nx * b, y, z + uz * a + nz * b];
   if (faces.includes('t')) A.quad(mat, Q(-hw, -hd, y1), Q(-hw, hd, y1), Q(hw, hd, y1), Q(hw, -hd, y1), col, UP);
@@ -459,8 +465,9 @@ function buildWaterGates(A, cols, plots) {
     const col = hexRGB(p.col), rc = hexRGB(p.roofCol), [x0, , x1] = lm.box;
     for (const s of [-1, 1]) {                      // solid down to the bed beside the canal, a span over the water
       const za = s < 0 ? -21 : water, zb = s < 0 ? -water : 21;
-      abox(A, p.wall, x0, za, x1, zb, yBed, p.eaves, col, 'nsew');
-      colABox(cols, x0, za, x1, zb, yBed, p.eaves, 'water gate');
+      const yT = x0 < 0 ? CANAL.yWharf : 0, ta = s < 0 ? -TOWGATE.z1 : TOWGATE.z0, tb = s < 0 ? -TOWGATE.z0 : TOWGATE.z1;   // the way out to the towpath through its foot
+      boxHole(HK, A, cols, p.wall, x0, za, x1, zb, yBed, p.eaves, col, 'nsew', 'x', ta, tb, yT, yT + TOWGATE.h, 'water gate', 'flags');
+      dressDoor(HK, A, 'x', x0 < 0 ? x1 : x0, x0 < 0 ? 1 : -1, ta, tb, yT, yT + TOWGATE.h);
       abox(A, p.wall, x0, s < 0 ? -21 : 15, x1, s < 0 ? -15 : 21, p.eaves, lm.towers, col, 'nsew');
       roofOf(A, { cx: (x0 + x1) / 2, cz: s * 18, ux: 1, uz: 0, hw: (x1 - x0) / 2, hd: 3, eaves: lm.towers, roof: 'hip', pitch: 52, wall: p.wall }, rc, col);
     }
@@ -507,13 +514,18 @@ function buildWalls(A, cols, plots) {
     const x1 = Math.min(x + 2, xi + t), top = topAt(x), first = x <= -xi - t + 1e-6, last = x1 >= xi + t - 1e-6;
     const built = [x + 0.05, (x + x1) / 2, x1 - 0.05].every(s => plots.some(p => P.inObb(p, s, -zn + 0.3)));         // a house built against the wall hides its inner face
     const f = 't' + (built ? '' : 'n') + 's' + (first || topAt(x - 2) < top ? 'w' : '') + (last || topAt(x1) < top ? 'e' : '');
+    if (x < POSTERN.x && x1 > POSTERN.x) {                          // the postern at the end of the churchyard walk
+      const a = POSTERN.x - POSTERN.w / 2, b = a + POSTERN.w; boxHole(HK, A, cols, 'stone', x, -zn - t, x1, -zn, -0.3, top, WHITE, f, 'z', a, b, 0, POSTERN.h, 'wall', 'flags');
+      dressDoor(HK, A, 'z', -zn, 1, a, b, 0, POSTERN.h); dressDoor(HK, A, 'z', -zn - t, -1, a, b, 0, POSTERN.h); continue;
+    }
     abox(A, 'stone', x, -zn - t, x1, -zn, -0.3, top, WHITE, f);
     colABox(cols, x, -zn - t, x1, -zn, -0.3, top, 'wall');
   }
-  abox(A, 'stone', -xi - t, zs, xi + t, zs + t, -0.3, H, WHITE, 'tnsew'); colABox(cols, -xi - t, zs, xi + t, zs + t, -0.3, H, 'wall');
+  for (const [a, b, f] of [[-xi - t, -78 - 4.7, 'tnsw'], [-78 + 4.7, 78 - 4.7, 'tns'], [78 + 4.7, xi + t, 'tnse']]) { abox(A, 'stone', a, zs, b, zs + t, -0.3, H, WHITE, f); colABox(cols, a, zs, b, zs + t, -0.3, H, 'wall'); }   // (the fore-gates stand in the gaps: gatehouse.mjs)
   for (const s of [-1, 1]) {
     const x0 = s < 0 ? -xi - t : xi, x1 = s < 0 ? -xi : xi + t;
-    for (const [z0, z1] of [[-zn, -CANAL.water], [CANAL.water, zs]]) { abox(A, 'stone', x0, z0, x1, z1, CANAL.yBed, H, WHITE, 'tnsew'); colABox(cols, x0, z0, x1, z1, CANAL.yBed, H, 'wall'); }
+    for (const [z0, z1] of [[-zn, -CANAL.water], [CANAL.water, zs]]) { const n = z0 < 0, yT = s < 0 ? CANAL.yWharf : 0, ta = n ? -TOWGATE.z1 : TOWGATE.z0, tb = n ? -TOWGATE.z0 : TOWGATE.z1;
+      boxHole(HK, A, cols, 'stone', x0, z0, x1, z1, CANAL.yBed, H, WHITE, 'tnsew', 'x', ta, tb, yT, yT + TOWGATE.h, 'wall', 'flags'); dressDoor(HK, A, 'x', s < 0 ? x0 : x1, s, ta, tb, yT, yT + TOWGATE.h); }
     abox(A, 'stone', x0, -CANAL.water, x1, CANAL.water, -0.4, H, WHITE, 'tbew');      // over the canal
   }
   // dressing: a crenellated parapet on the outer edge, and on the free stretches of the inner face a battered plinth,
@@ -538,6 +550,7 @@ function buildWalls(A, cols, plots) {
       const um = Math.min(u + 1.2, u1); if (gateAt(u + 0.6)) continue;
       const y = top(u + 0.6); box(u, um, -t, -t + 0.5, y, y + 1.05, dk, 'tnsew', false);
     }
+    const post = u => n[1] > 0 && Math.abs(u - POSTERN.x) < 1.6;
     let ra = null;                                              // plinth and string course along each free stretch (one box per stretch and height)
     const flush = ub => { if (ra === null) return; const ys = [], seg = [];
       for (let u = ra; u < ub - 1e-6; u += 1) { const y = top(u + 0.5); if (!seg.length || Math.abs(y - ys[ys.length - 1]) > 1e-3) { seg.push(u); ys.push(y); } }
@@ -546,12 +559,12 @@ function buildWalls(A, cols, plots) {
       ra = null; };
     let uE = u0 + 0.6;
     for (let u = u0 + 0.6; u < u1 - 0.6; u += 1, uE = u) {
-      const [x, z] = Fp(u + 0.5), ok = free(x + n[0] * 0.4, z + n[1] * 0.4) && !gateAt(u + 0.5) && top(u + 0.5) - P.terrainY(x + n[0] * 0.4, z + n[1] * 0.4) > 3;   // not along the Belvedere's low parapet
+      const [x, z] = Fp(u + 0.5), ok = free(x + n[0] * 0.4, z + n[1] * 0.4) && !gateAt(u + 0.5) && !post(u + 0.5) && top(u + 0.5) - P.terrainY(x + n[0] * 0.4, z + n[1] * 0.4) > 3;   // not along the Belvedere's low parapet
       if (ok && ra === null) ra = u; else if (!ok) flush(u);
     }
     flush(uE);
     for (let u = u0 + 8; u < u1 - 6; u += 12) {                // buttresses with a weathered (stepped) cap
-      const [x, z] = Fp(u); if (!free(x + n[0] * 0.8, z + n[1] * 0.8) || gateAt(u) || top(u) - P.terrainY(x + n[0] * 0.8, z + n[1] * 0.8) < 4 || !free(x + n[0] * 0.8 + along[0] * 0.6, z + n[1] * 0.8 + along[1] * 0.6) || !free(x + n[0] * 0.8 - along[0] * 0.6, z + n[1] * 0.8 - along[1] * 0.6)) continue;
+      const [x, z] = Fp(u); if (!free(x + n[0] * 0.8, z + n[1] * 0.8) || gateAt(u) || post(u) || top(u) - P.terrainY(x + n[0] * 0.8, z + n[1] * 0.8) < 4 || !free(x + n[0] * 0.8 + along[0] * 0.6, z + n[1] * 0.8 + along[1] * 0.6) || !free(x + n[0] * 0.8 - along[0] * 0.6, z + n[1] * 0.8 - along[1] * 0.6)) continue;
       const y = top(u);
       box(u - 0.5, u + 0.5, 0, 0.75, -0.3, y - 1.3, st, 'tnsew', true);
       box(u - 0.5, u + 0.5, 0, 0.45, y - 1.3, y - 0.75, st, 'tnsew', false);
@@ -785,24 +798,31 @@ function buildFeatures(A, cols, doors, plots) {
 
 // ---------------------------------------------------------------- outside the walls: fields, the canal going on, hazy hills
 function buildFar(A) {
-  const R = 1500, x1 = TOWN.x1, z1 = TOWN.z1, z0 = TOWN.z0, { water, yWater, yWaterLow, yBed } = CANAL;
-  A.quad('far', [-R, -0.02, -R], [-R, -0.02, z0], [R, -0.02, z0], [R, -0.02, -R], WHITE, UP, 'far');
-  A.quad('far', [-R, -0.02, z1], [-R, -0.02, R], [R, -0.02, R], [R, -0.02, z1], WHITE, UP, 'far');
+  // inside the far grid's first ring the land is outland.mjs's (you can walk on it); out here the canal goes on between its banks
+  const R = 1500, { water, yWater, yWaterLow, yBed } = CANAL, r1 = rimR(), xo = TOWN.wallIn + TOWN.wallT, bk = 17;
   for (const s of [-1, 1]) {
-    const xa = s < 0 ? -R : x1, xb = s < 0 ? -x1 : R, y = s < 0 ? yWater : yWaterLow, xo = TOWN.wallIn + TOWN.wallT;
-    const qa = s < 0 ? -R : xo, qb = s < 0 ? -xo : R;          // quays and banks start at the wall's outer face
-    A.quad('far', [qa, -0.02, z0], [qa, -0.02, -water], [qb, -0.02, -water], [qb, -0.02, z0], WHITE, UP, 'far');
-    A.quad('far', [qa, -0.02, water], [qa, -0.02, z1], [qb, -0.02, z1], [qb, -0.02, water], WHITE, UP, 'far');
+    const xa = s < 0 ? -R : TOWN.x1, xb = s < 0 ? -TOWN.x1 : R, y = s < 0 ? yWater : yWaterLow;
     A.quad('water', [xa, y, -water], [xa, y, water], [xb, y, water], [xb, y, -water], WHITE, UP, 'far');
     A.quad('bed', [xa, yBed, -water], [xa, yBed, water], [xb, yBed, water], [xb, yBed, -water], WHITE, UP, 'far');
-    for (const t of [-1, 1]) A.quad('quay', [qa, yBed, t * water], [qa, 0, t * water], [qb, 0, t * water], [qb, yBed, t * water], WHITE, [0, 0, -t], 'far');
+    for (const t of [-1, 1]) {
+      const xe = r1 - 4, L = towY(s * R), g = farHazed(hexRGB('#6f7a4c'), 900);
+      for (let k = 0, a = xo; a < R; k++) {                                     // the canal's stone edge, down with the ramp below the lock
+        const b = a < 190 ? a + 6 : R, ya = towY(s * a), yb = towY(s * b);
+        A.quad('quay', [s * a, yBed, t * water], [s * a, ya + 0.02, t * water], [s * b, yb + 0.02, t * water], [s * b, yBed, t * water], WHITE, [0, 0, -t], 'far');
+        if (a < 440) for (let q = a; q < Math.min(b, 440) - 1e-6; q += 6) { const e = Math.min(q + 6, b), c = (0.86 + 0.1 * Math.abs(Math.sin(q * 3.7))); A.quad('stone', [s * q, towY(s * q) + 0.05, t * water], [s * q, towY(s * q) + 0.05, t * (water + 0.42)], [s * e, towY(s * e) + 0.05, t * (water + 0.42)], [s * e, towY(s * e) + 0.05, t * water], [c, c, c], UP, 'far'); }   // its coping
+        a = b;
+      }
+      A.quad('hills', [s * xe, L, t * water], [s * xe, L, t * 8.7], [s * R, L, t * 8.7], [s * R, L, t * water], g, UP, 'far');
+      A.quad('hills', [s * xe, L, t * 8.7], [s * xe, 0, t * bk], [s * R, 0, t * bk], [s * R, L, t * 8.7], g, [0, 1, 0], 'far');
+      A.quad('hills', [s * xe, -0.02, t * bk], [s * xe, -0.02, t * 60], [s * R, -0.02, t * 60], [s * R, -0.02, t * bk], g, UP, 'far');
+    }
   }
   // the valley: a polar grid of baked terrain (plan.mjs VALLEY / valleyY), coloured by what grows there and faded
   // toward the fog colour with distance (the material ignores scene fog, so far ridges stay faintly visible).
   // Vineyards go to their own bucket (tex.mjs M.vines draws the rows); the chateau's hill is built finer by valley.mjs.
   const radii = farRadii(), NA = FAR_NA;
   const pts = radii.map(r => Array.from({ length: NA }, (_, k) => { const a = 2 * Math.PI * k / NA, x = r * Math.cos(a), z = r * Math.sin(a); return [x, P.valleyY(x, z), z]; }));
-  for (let j = 0; j + 1 < radii.length; j++) for (let k = 0; k < NA; k++) {
+  for (let j = RING; j + 1 < radii.length; j++) for (let k = 0; k < NA; k++) {
     const a = pts[j][k], b = pts[j][(k + 1) % NA], c = pts[j + 1][(k + 1) % NA], d = pts[j + 1][k];
     const cx = (a[0] + c[0]) / 2, cz = (a[2] + c[2]) / 2;
     if (farSkip(cx, cz)) continue;                                           // the canal's band; the chateau's hill (valley.mjs)
@@ -835,15 +855,13 @@ export function farCol(kind, x, z) {
   if (kind === 'vine') return C((Math.floor(x / 60) + Math.floor(z / 45)) % 2 ? '#8a8248' : '#7a7a42');
   return C(n > 0.4 ? '#7d7f4c' : n > -0.2 ? '#66784a' : '#8a7e52');
 }
-export function farHazed(col, dist) {
-  const fogC = hexRGB(P.VALLEY.fog), haze = Math.min(0.86, 0.3 + 0.56 * (1 - Math.exp(-(dist - P.VALLEY.r0) / 1400)));
-  return col.map((v, i) => v * (1 - haze) + fogC[i] * haze);
-}
+export function farHazed(col) { return col; }                                // the haze is worked out per pixel by the distance you see it from (tex.mjs airHaze), so it is right on foot out there too
 const vnoise2 = (x, z) => Math.sin(x * 0.013 + z * 0.007) * Math.cos(z * 0.011 - x * 0.005);
 
 // ---------------------------------------------------------------- everything
 export function buildTown(THREE) {
   const A = new Acc(), cols = [], plots = P.plots(), doors = P.doors();
+  if (!P.BENCHES.some(b => b.land)) P.BENCHES.push(...layoutLand().benches.map(b => ({ ...b, land: true })));   // the benches out in the fields: drawn, sat on and bumped into like the town's
   buildGardenWalls(A, cols, buildGround(A, plots)); buildLaneRibbons(A);
   buildPark(A, cols);
   buildCanal(A, cols);
@@ -872,9 +890,10 @@ export function buildTown(THREE) {
   const { wharf, water } = CANAL, lx = CANAL.wharfX[1];
   for (const s of [-1, 1]) {
     const holes = CELLARS.filter(K => Math.sign(K.door.p[1]) === s).map(K => [K.cx - K.pw, K.cz - K.pd, K.cx + K.pw, K.cz + K.pd]);
-    for (const [a, b, c, d] of subRects([TOWN.x0 - 40, s < 0 ? TOWN.z0 - 40 : wharf, TOWN.x1 + 40, s < 0 ? -wharf : TOWN.z1 + 40], holes)) colABox(cols, a, b, c, d, -1, 0, 'ground');
-    colABox(cols, lx, s < 0 ? -wharf : water, TOWN.x1 + 40, s < 0 ? -water : wharf, -1, 0, 'ground by the lock');
+    for (const [a, b, c, d] of subRects([-EDGE.x, s < 0 ? EDGE.zn : wharf, EDGE.x, s < 0 ? -wharf : GATE.zOut], holes)) colABox(cols, a, b, c, d, -1, 0, 'ground');
+    colABox(cols, lx, s < 0 ? -wharf : water, EDGE.x, s < 0 ? -water : wharf, -1, 0, 'ground by the lock');
   }
+  { const L = buildLand(); cols.push({ t: 'mesh', v: L.pos, i: L.idx, tag: 'land' }, ...landColliders()); }   // outside the walls: the triangles that are drawn (outland.mjs)
   for (const t of P.TREES) cols.push({ t: 'box', c: [t.p[0], P.terrainY(t.p[0], t.p[1]) + 1.5, t.p[1]], h: [0.2, 1.5, 0.2], yaw: 0, tag: 'tree' });
   for (const b of P.BENCHES) cols.push({ t: 'box', c: [b.p[0], (b.y ?? 0) + 0.25, b.p[1]], h: [0.9, 0.25, 0.3], yaw: Math.atan2(b.face[0], b.face[1]), tag: 'bench' });
   for (const b of P.PARTERRE?.beds ?? []) { const H = P.PARTERRE.hedge, y = P.PARTERRE.y + H.h / 2;   // the parterre's box edging

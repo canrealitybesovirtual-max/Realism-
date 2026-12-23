@@ -4,6 +4,9 @@
 // and gates, the church, the bridges, names along the streets, the shops numbered with a key, a title cartouche, a
 // scale bar and a north arrow (north up). "Vous etes ici": a red arrow at you, turned the way you look, redrawn 4 times
 // a second while the plan is open. On a computer and phone it is a page overlay; in the headset a sheet held in front.
+import { LANES, FIELDS, KIND, PLOTS, NLIM, brookZ, inTownBox, hedgeRuns } from './outland.mjs';
+import { layoutLand } from './outlay.mjs';
+// Outside the walls the sheet turns over: the country round the town (lanes, fields, hedges, the brook, the wine road).
 export function makeMap(THREE, P, T, camera) {
   const TW = P.TOWN, S = 3.6, W = 1024, mx = (W - (TW.x1 - TW.x0) * S) / 2, my = 140, mapB = my + (TW.z1 - TW.z0) * S;
   const NSHOP = Object.keys(P.SHOPS).length, KROWS = Math.ceil(NSHOP / 3), H = Math.ceil(mapB + 46 + KROWS * 14 + 24);
@@ -88,8 +91,31 @@ export function makeMap(THREE, P, T, camera) {
   cv.style.cssText = 'max-height:94vh;max-width:94vw;width:auto;height:auto;box-shadow:0 10px 40px rgba(0,0,0,.6);image-rendering:auto'; el.appendChild(cv); document.body.appendChild(el);
   el.addEventListener('pointerdown', e => { e.preventDefault(); M.toggle(false); });   // a click or a tap puts it away
   const M = { on: false, t: 9, shops };
+  // ---- the back of the sheet: the environs, drawn the first time you open the plan out there
+  let env = null; const eS = (W - 60) / 640, eY0 = 150, EX = x => W / 2 + x * eS, EY = z => eY0 + (z + 320) * eS;
+  function environs() {
+    env = document.createElement('canvas'); env.width = W; env.height = H; const g = env.getContext('2d'), O = layoutLand();
+    g.fillStyle = paper; g.fillRect(0, 0, W, H); for (let k = 0; k < 9000; k++) { g.fillStyle = `rgba(${120 + rnd() * 60},${90 + rnd() * 50},${50 + rnd() * 30},${0.04 + rnd() * 0.05})`; g.fillRect(rnd() * W, rnd() * H, 1 + rnd() * 3, 1); }
+    g.save(); g.beginPath(); g.rect(30, eY0, W - 60, 640 * eS); g.clip(); g.fillStyle = '#d9d2a6'; g.fillRect(30, eY0, W - 60, 640 * eS);
+    const wash = { [KIND.meadow]: '#b9c48c', [KIND.mown]: '#c6cd98', [KIND.plough]: '#c3a582', [KIND.stubble]: '#dcc98e', [KIND.wheat]: '#bccb86', [KIND.cabbage]: '#9fb79a', [KIND.vine]: '#c9b679', [KIND.orchard]: '#aebf80' };
+    for (const f of FIELDS) { g.fillStyle = wash[f[4]] || '#b9c48c'; g.fillRect(EX(f[0]), EY(f[1]), (f[2] - f[0]) * eS, (f[3] - f[1]) * eS); g.strokeStyle = 'rgba(80,60,30,.28)'; g.lineWidth = 0.8; const st = f[4] === KIND.vine ? 5 : f[4] === KIND.plough || f[4] === KIND.cabbage ? 7 : 0; if (st) for (let q = 0; q < (f[5] ? f[2] - f[0] : f[3] - f[1]) * eS; q += st) { g.beginPath(); if (f[5]) { g.moveTo(EX(f[0]) + q, EY(f[1])); g.lineTo(EX(f[0]) + q, EY(f[3])); } else { g.moveTo(EX(f[0]), EY(f[1]) + q); g.lineTo(EX(f[2]), EY(f[1]) + q); } g.stroke(); } }
+    g.fillStyle = '#c9b679'; g.beginPath(); g.moveTo(30, eY0); for (let x = -320; x <= 320; x += 20) g.lineTo(EX(x), EY(NLIM(x))); g.lineTo(W - 30, eY0); g.fill();
+    for (const q of PLOTS) { g.fillStyle = '#a98f68'; g.fillRect(EX(q.x0), EY(q.z0), (q.x1 - q.x0) * eS, (q.z1 - q.z0) * eS); }
+    const path = (pts, w, c, dash = []) => { g.setLineDash(dash); g.strokeStyle = c; g.lineWidth = w; g.lineJoin = 'round'; g.beginPath(); pts.forEach(([x, z], k) => k ? g.lineTo(EX(x), EY(z)) : g.moveTo(EX(x), EY(z))); g.stroke(); g.setLineDash([]); };
+    g.fillStyle = '#9cb8bd'; g.fillRect(EX(-330), EY(-5), 660 * eS, 10 * eS); path([[-330, -5], [330, -5]], 1.2, ink); path([[-330, 5], [330, 5]], 1.2, ink);
+    { const b = []; for (let x = -330; x <= 330; x += 8) b.push([x, brookZ(x)]); path(b, 6, '#9cb8bd'); }
+    for (const L of LANES) { if (L.kind === 1) { path(L.pts, 8, 'rgba(70,50,30,.75)'); path(L.pts, 6, '#f2e8d2'); } else if (L.kind === 2) { path(L.pts, 4.4, 'rgba(70,50,30,.6)'); path(L.pts, 3, '#efe3c8'); } else path(L.pts, 2, '#7a5a3a', [5, 4]); }
+    for (const [a, b, c, d] of hedgeRuns()) path([[a, b], [c, d]], 3, '#6d8450'); for (const t of O.trees) { g.fillStyle = t.kind === 'poplar' ? '#94994a' : '#6d8450'; g.beginPath(); g.arc(EX(t.x), EY(t.z), t.kind === 'apple' ? 2.6 : 4, 0, 7); g.fill(); }
+    { const k = eS / S, x = EX(TW.x0), y = EY(TW.z0); g.drawImage(base, X(TW.x0), Y(TW.z0), (TW.x1 - TW.x0) * S, (TW.z1 - TW.z0) * S, x, y, (TW.x1 - TW.x0) * eS, (TW.z1 - TW.z0) * eS); g.strokeStyle = ink; g.lineWidth = 3; g.strokeRect(x, y, (TW.x1 - TW.x0) * eS, (TW.z1 - TW.z0) * eS); }
+    const lab = (t, x, z, a = 0, sz = 13, c = ink) => { g.save(); g.translate(EX(x), EY(z)); g.rotate(a); g.font = `italic ${sz}px Georgia, serif`; g.textAlign = 'center'; g.textBaseline = 'middle'; g.lineWidth = 3.5; g.strokeStyle = 'rgba(242,232,210,.9)'; g.strokeText(t, 0, 0); g.fillStyle = c; g.fillText(t, 0, 0); g.restore(); };
+    lab('Route des Vins', -40, -300, 0, 14); lab('Haut-Val', -262, -307, 0, 12); lab('Château du Haut-Val', 176, -309, 0, 12); lab('Calvaire', 88, -277, 0, 11); lab('Jardins familiaux', 0, -161.5, 0, 12); lab('Poterne', 84, -131, 0, 10); lab('Canal du Val', -220, 0, 0, 13, '#2e4a55'); lab('Canal du Val', 220, 0, 0, 13, '#2e4a55'); lab('Halage', -220, -14, 0, 10); lab('Halage', 220, -14, 0, 10); lab('Le verger', -230, 150, 0, 13); lab('Abri à foin', -206, 203, 0, 10); lab('Ruches', -277, 170, 0, 10); lab('Choux', -38, 250, 0, 12); lab('Route de Colmar', -88, 240, Math.PI / 2 + 0.12, 12); lab('Route de Sainte-Odile', 91, 238, Math.PI / 2 - 0.2, 12); lab('Le Rothbach', 210, 309, 0, 12, '#2e4a55'); lab('Vignes', -222, -245, 0, 13); lab('Vignes', 215, -245, 0, 13);
+    g.restore(); g.strokeStyle = ink; g.lineWidth = 2; g.strokeRect(30, eY0, W - 60, 640 * eS); g.lineWidth = 0.8; g.strokeRect(25, eY0 - 5, W - 50, 640 * eS + 10);
+    g.fillStyle = ink; g.textAlign = 'center'; g.textBaseline = 'alphabetic'; g.font = 'italic 15px Georgia, serif'; g.fillText('Les environs de', W / 2, 52); g.font = 'bold 30px Georgia, serif'; g.fillText('CENDREVOIR-SUR-VAL', W / 2, 86); g.font = 'italic 11px Georgia, serif'; g.fillText('la ville hors les murs · 2026', W / 2, 106);
+    { const L = 100 * eS, x = 60, y = 100; for (let k = 0; k < 4; k++) if (k % 2 === 0) g.fillRect(x + k * L / 4, y, L / 4, 6); g.lineWidth = 1; g.strokeRect(x, y, L, 6); g.font = '11px Georgia, serif'; g.fillText('100 m', x + L / 2, y - 6); } { const x = W - 70, y = 80; g.beginPath(); g.moveTo(x, y - 34); g.lineTo(x + 9, y + 6); g.lineTo(x, y - 2); g.lineTo(x - 9, y + 6); g.closePath(); g.fill(); g.font = 'bold 16px Georgia, serif'; g.fillText('N', x, y + 24); }
+  }
   function draw(pos, yaw) {
-    c2.drawImage(base, 0, 0); const x = X(pos.x), y = Y(pos.z);
+    const out = !inTownBox(pos.x, pos.z, 0.3); if (out && !env) environs();
+    c2.drawImage(out ? env : base, 0, 0); const x = out ? EX(pos.x) : X(pos.x), y = out ? EY(pos.z) : Y(pos.z);
     c2.save(); c2.translate(x, y); c2.rotate(-yaw); c2.fillStyle = '#c0281c'; c2.strokeStyle = '#fff6e0'; c2.lineWidth = 2;
     c2.beginPath(); c2.moveTo(0, -13); c2.lineTo(8, 9); c2.lineTo(0, 4); c2.lineTo(-8, 9); c2.closePath(); c2.fill(); c2.stroke(); c2.restore();
     c2.font = 'italic bold 12px Georgia, serif'; c2.textAlign = 'center'; c2.lineWidth = 3; c2.strokeStyle = 'rgba(242,232,210,0.95)'; c2.strokeText('Vous êtes ici', x, y - 18); c2.fillStyle = '#c0281c'; c2.fillText('Vous êtes ici', x, y - 18);

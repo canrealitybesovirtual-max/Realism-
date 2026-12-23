@@ -141,5 +141,6 @@ export function makeTreeYear(THREE, o) {
       if (c.kind === 'chestnut') { const b = S.bloom.chestnut; if (b > 0.02 && !c.can) c.can = inst(candles(c.G, c.v), new THREE.MeshLambertMaterial({ color: 0xe9e2d2 }), c.im); if (c.can) { c.can.visible = b > 0.02; } }
     }
   }
-  return { crown, set, U, crowns, twigs: M.twig };
+  // for the trees outside the walls (outside.mjs): the species' number, the crowns' shadow material, the twig atlas when it is first wanted
+  return { crown, set, U, crowns, twigs: M.twig, depth, species: k => SPECIES.indexOf(k), wantTwigs: () => { if (!M.twig.map) { M.twig.map = atlas(); M.twig.needsUpdate = true; } } };
 }

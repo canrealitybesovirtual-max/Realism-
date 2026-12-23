@@ -400,7 +400,7 @@ export function makeVibes(THREE, scene, P, T, sunDir, groundY = () => 0, occ = n
       const stride = sp > 2 ? 0.95 : 0.72;
       if (S.step > stride) {
         S.step = 0;
-        const kind = I ? I.step ?? floorKind.get(I.id) ?? 'stone' : wharf ? 'stone' : P.terrainY(pos.x, pos.z) > 0.3 ? 'gravel' : 'stone';
+        const kind = I ? I.step ?? floorKind.get(I.id) ?? 'stone' : Math.abs(pos.x) > 119.4 || pos.z > 99.6 || pos.z < -123.4 ? 'gravel' : wharf ? 'stone' : P.terrainY(pos.x, pos.z) > 0.3 ? 'gravel' : 'stone';
         footstep(kind, sp > 2);
       }
     }

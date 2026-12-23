@@ -83,7 +83,7 @@ export function makeWeather(THREE, o) {
 
   // the far hills ignore scene fog (their haze is baked); let the mist swallow them
   SAIR.value ??= new THREE.Vector4();
-  const HU = { uVC: { value: new THREE.Color() }, uVR: { value: new THREE.Vector3(70, 900, 0) } };
+  const HU = M.hillFog ??= { uVC: { value: new THREE.Color() }, uVR: { value: new THREE.Vector3(70, 900, 0) } };   // (shared with the land outside the walls: outside.mjs)
   for (const m of [M.hills, M.vines, M.valley]) {
     if (!m) continue;
     const prev = m.onBeforeCompile, key = m.customProgramCacheKey?.() || 'hills';

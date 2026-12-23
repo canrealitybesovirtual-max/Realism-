@@ -42,6 +42,7 @@ export async function makeWalker() {
 export const ROUTES = (() => {
   const st = id => P.STAIRS.find(s => s.id === id), run = P.stairRun();
   const down = (s) => [[s.xs - 0.65, s.side * 9.6], [s.xs - 0.65, s.side * 8.0], [s.xs + 0.3, s.side * 7.95], [s.xs + run + 0.8, s.side * 7.95], [s.xs + run + 0.8, s.side * 6.2]];
+  const leg = pts => pts.slice(1).flatMap(([x, z], i) => { const [a, b] = pts[i], n = Math.ceil(Math.hypot(x - a, z - b) / 30); return Array.from({ length: n }, (_, k) => [a + (x - a) * (k + 1) / n, b + (z - b) * (k + 1) / n]); });   // long ways in 30 m steps
   return [
     ...P.STAIRS.map(s => [`wharf stair ${s.id} down`, [s.xs - 0.65, s.side * 11], down(s), [-3.25, -3.1]]),
     ['wharf under the Pont-Neuf (north)', [14, -6.2, -3.0], [[-14, -6.2]], [-3.25, -3.1]],
@@ -100,6 +101,13 @@ export const ROUTES = (() => {
     ['into the Brasserie du Quai to the bar', [34, 18.8], [[34, 21.3], [35.6, 22.3], [35.6, 30.2], [37.5, 31.0]], [0.05, 0.6]],
     ['into the bibliotheque to the desk and the tables', [-4.6, 43], [[-7.3, 43], [-8.4, 43.4], [-8.9, 46.6], [-9.0, 44.0], [-9.6, 42.5]], [0.05, 0.6]],
     ['into your flat past the fire to the kitchen', [-39.5, -18.5], [[-39.5, -20.5], [-39.6, -23.5], [-40.6, -25.0], [-40.9, -27.5], [-40.9, -28.6]], [0.05, 0.6]],
+    // out of the town and round it: both land gates, the postern and the allotments, all four towpaths, the stile into the orchard
+    ['out by the Porte du Moulin down the Colmar road to the brook', [-78, 70], leg([[-78, 70], [-78, 140], [-80, 220], [-95, 288.5]]), [0.2, 3.5]],
+    ['in by the Porte de l\'Ecluse from the Sainte-Odile road', [84, 232], leg([[84, 232], [78, 140], [78, 80]]), [-0.1, 0.4]],
+    ['by the postern through the allotments to the wayside cross', [69.4, -118], leg([[69.4, -118], [69.4, -140], [70.5, -155], [71, -161.5], [0, -161.5], [66, -161.5], [73, -161.5], [80, -155], [98, -210], [112, -262], [115, -280]]), [-0.3, 2.5]],
+    ...[[-1, -1], [-1, 1], [1, -1], [1, 1]].map(([a, b]) => [`out along the towpath ${a < 0 ? 'west' : 'east'}, ${b < 0 ? 'north' : 'south'} bank, and up to the track`, a < 0 ? [-108, b * 6.45, -3.0] : [108, b * 6.45, 0.2], leg([[a * 108, b * 6.45], [a * 124, b * 6.5], [a * 170, b * 6.9], [a * 143, b * 6.9], ...(a < 0 ? [[-137, b * 15], [-136, b * 24]] : [[137, b * 14], [136, b * 24]]), [a * 136, b * 80]]), [-0.4, 0.6]]),
+    ['over the stile into the orchard and the hay shelter', [-80, 170], leg([[-80, 170], [-110, 172], [-137, 170.2], [-142, 170], [-172, 172], [-204, 184.6]]), [0.1, 1.2]],
+    ['round the walls on the outer track', [-136, 24], leg([[-136, 24], [-136, 109], [-129, 116], [-78, 116], [78, 116], [129, 116], [136, 109], [136, 24]]), [-0.4, 0.6]],
     ['into your flat to the bread board on the worktop', [-39.5, -18.5], [[-39.5, -20.5], [-39.6, -25.4], [-38.2, -25.5], [-38.0, -28.2]], [0.05, 0.6]],
     ['into the lock keeper\'s house to his bureau', [106, -18.5], [[106, -21.5], [106, -23.5], [103.3, -24.5], [103.0, -25.3]], [0.05, 0.6]],
     ['from the wharf into the wine cellar to the casks', [30, 6.5, -3.0], [[30, 8.0], [30, 9.8], [29.2, 11.0], [29.2, 16.6]], [-3.25, -3.1]],

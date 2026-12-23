@@ -7,10 +7,10 @@
 // - The far woods, orchards and poplars: each tree its own few days early or late; bare crowns are see-through close to.
 // - The quay trees' reflection in the canal thins and turns with the planes.
 import { WOODC, POPLARC, WOODLEAF, VINEC, SWARD, colours, curve } from './season.mjs';
-import { farHazed, hexRGB } from './build.mjs';
+import { hexRGB } from './build.mjs';
 const G0 = 0, one = keys => colours(keys.map(([x, w, c]) => [x, w, c, c]));
 // what the fields do: 1 maize (its October colour is the ripe crop), 2 pasture (the sward), 3 winter wheat (October: stubble and plough), 4 woods seen as a carpet, 5 high pasture
-const FIELD = {
+export const FIELD = {
   1: one([[1, 1, 0x6c6450], [105, 1, 0x766a50], [140, 1, 0x7a7a50], [170, 1, 0x5f7a3c], [225, 1, 0x587238], [255, 0.7, 0x74783e], [275, 0, G0], [300, 0.8, 0x857650], [320, 1, 0x6c6450]]),
   3: one([[1, 1, 0x677048], [70, 1, 0x64783f], [110, 1, 0x5c8238], [150, 1, 0x73883f], [180, 1, 0xa3974e], [198, 1, 0xba9c58], [225, 0.9, 0xb2a068], [260, 0.4, 0x94845a], [275, 0, G0], [300, 0.8, 0x73664a], [330, 1, 0x687046]]),
   4: one([[1, 0.62, 0x5c5548], [95, 0.6, 0x635b48], [118, 0.65, 0x6d8248], [140, 0.6, 0x557040], [200, 0.5, 0x3e5838], [255, 0.35, 0x465a38], [275, 0, G0], [300, 0.55, 0x7a5c38], [325, 0.6, 0x645646]]),
@@ -19,10 +19,10 @@ const FIELD = {
 const PAL = [['#7d7f4c', 1], ['#66784a', 2], ['#8a7e52', 3], ['#3d5240', 4], ['#34493a', 4], ['#4a5a3a', 4], ['#9c9672', 5], ['#8d8a6a', 5]];
 const BLADE = curve([[1, 0.7], [75, 0.72], [105, 1.05], [140, 1.35], [170, 1.2], [200, 1], [275, 1], [330, 0.8]]);
 const ORCHARD = curve([[96, 0], [103, 0.75], [114, 1], [124, 0.8], [132, 0]]);                                  // the orchards' white: cherry and pear first, then the apples
-const wrap = x => ((x - 1 + 730) % 365) + 1, H = (a, b) => { const x = Math.sin(a * 12.9898 + b * 78.233) * 43758.5453; return x - Math.floor(x); };
+export const wrap = x => ((x - 1 + 730) % 365) + 1, H = (a, b) => { const x = Math.sin(a * 12.9898 + b * 78.233) * 43758.5453; return x - Math.floor(x); };
 
 export function makeLandYear(THREE, o) {
-  const { scene, M, GRASS, WEEDS, tex } = o, v3 = () => new THREE.Vector3(), fogC = farHazed([0, 0, 0], 1e9).map(v => v / 0.86);
+  const { scene, M, GRASS, WEEDS, tex } = o, v3 = () => new THREE.Vector3(), fogC = [0, 0, 0];                 // (the far haze is worked out per pixel after this: tex.mjs)
   const U = { uSwA: { value: v3() }, uSwB: { value: v3() }, uSwK: { value: new THREE.Vector2(0, 0.5) }, uBl: { value: 1 }, uAl: { value: 1 }, uLd: { value: Array.from({ length: 6 }, () => new THREE.Vector4(0, 0, 0, 0)) },
     uVA: { value: v3() }, uVB: { value: v3() }, uVK: { value: new THREE.Vector2(0, 0.4) }, uFogC: { value: new THREE.Vector3(...fogC) }, uWl: { value: 1 } };
   const chain = (mat, key, vs, fs) => { if (!mat) return; const prev = mat.onBeforeCompile, k0 = mat.customProgramCacheKey === THREE.Material.prototype.customProgramCacheKey ? '' : mat.customProgramCacheKey();
@@ -38,18 +38,17 @@ export function makeLandYear(THREE, o) {
       return mix(c, mix(uSwA, uSwB, smoothstep(0.22, 0.78, n + uSwK.y - 0.5)) * clamp(0.3 + 0.7 * l, 0.35, 1.8), uSwK.x); }`;
   const vsW = s => s.replace('#include <common>', '#include <common>\nvarying vec3 vLw;').replace('#include <project_vertex>', '#include <project_vertex>\nvLw = (modelMatrix * vec4(transformed, 1.0)).xyz;');
   for (const k of ['grass', 'far']) { const m = mean(tex[k]).toFixed(4); chain(M[k], 'land1' + m, vsW, s => s.replace('#include <common>', '#include <common>\n' + SWG).replace('#include <map_fragment>', `#include <map_fragment>\n diffuseColor.rgb = sward(diffuseColor.rgb, ${m});`)); }
-  if (GRASS) { const m = (mean(GRASS.mesh.material.map) * 0.7).toFixed(4);
-    chain(GRASS.mesh.material, 'land1', s => vsW(s).replace('uniform float uTime;', 'uniform float uTime, uBl;').replace('sc = (0.55 + h2 * 0.75) * k;', 'sc = (0.55 + h2 * 0.75) * k * uBl;'),
-      s => s.replace('#include <common>', '#include <common>\n' + SWG).replace('vTint) * 0.7;', `vTint) * 0.7; diffuseColor.rgb = sward(diffuseColor.rgb, ${m});`)); }
+  for (const G of [GRASS, o.GRASSOUT]) if (G) { const m = (mean(G.mesh.material.map) * (G === GRASS ? 0.7 : 0.68)).toFixed(4);
+    chain(G.mesh.material, 'land1', s => vsW(s).replace('uniform float uTime;', 'uniform float uTime, uBl;').replace('sc = (0.55 + h2 * 0.75) * k', 'sc = (0.55 + h2 * 0.75) * k * uBl'),
+      s => s.replace('#include <common>', '#include <common>\n' + SWG + '\nuniform vec4 uLd[6];').replace('/*sward*/', `diffuseColor.rgb = sward(diffuseColor.rgb, ${m});`).replace('/*straw*/', 'diffuseColor.rgb = mix(diffuseColor.rgb, uLd[3].rgb * 1.1, uLd[3].w);')); }
 
   // ---------------------------------------------------------------- the terrain: what each vertex is, and how much haze is baked over it
   const pal = PAL.map(([h, k]) => [hexRGB(h), k]);
   scene.traverse(m => { if (!m.isMesh || m.isInstancedMesh || (m.material !== M.hills && m.material !== M.vines) || !m.geometry.attributes.color) return;
     const c = m.geometry.attributes.color, n = c.count, K = new Float32Array(n), Z = new Float32Array(n), p = m.geometry.attributes.position, vines = m.material === M.vines;
     for (let i = 0; i < n; i++) { const r = [c.getX(i), c.getY(i), c.getZ(i)]; let best = 1e-6, bk = 0, bz = 0;
-      if (vines) { const d = Math.hypot(p.getX(i), p.getZ(i)); bz = (1 - farHazed([1, 0, 0], d)[0]) / (1 - fogC[0]); bk = 1; }
-      else for (const [q, k] of pal) { let a = 0, b = 0; for (let j = 0; j < 3; j++) { const e = fogC[j] - q[j]; a += (r[j] - q[j]) * e; b += e * e; } const h = a / b; if (h < 0.25 || h > 0.9) continue;
-        let e2 = 0; for (let j = 0; j < 3; j++) e2 += (r[j] - (q[j] * (1 - h) + fogC[j] * h)) ** 2; if (e2 < best) { best = e2; bk = k; bz = h; } }
+      if (vines) bk = 1;
+      else for (const [q, k] of pal) { const e2 = (r[0] - q[0]) ** 2 + (r[1] - q[1]) ** 2 + (r[2] - q[2]) ** 2; if (e2 < best) { best = e2; bk = k; } }
       K[i] = bk; Z[i] = Math.min(0.9, bz); }
     m.geometry.setAttribute('aKd', new THREE.BufferAttribute(K, 1)); m.geometry.setAttribute('aHz', new THREE.BufferAttribute(Z, 1)); });
   const vsH = s => vsW(s).replace('#include <common>', '#include <common>\nattribute float aKd, aHz; flat varying float vKd; varying float vHz;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvKd = aKd; vHz = aHz;');
