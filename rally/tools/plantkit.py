@@ -75,15 +75,15 @@ class Plant:
             ok = col.max(1) > .012; t, w, col = t[ok], w[ok], col[ok]   # the picture's empty black between the needles
             s._add((np.stack([a[t], b[t], e[t]], 1) * w).sum(1), grade(col, M['name']), unit(nn)[t], t // 16); ng = len(I) // 16 + 1; s.leafP.append(a[::16]); s.leafA.append(np.add.reduceat(ar, np.arange(0, len(I), 16))[:len(a[::16])] * .5); s.ng += ng if ng == len(a[::16]) else len(a[::16])
 
-    def shade(s, k=1.6, cell=.05, lo=.22):
-        """light that reaches a place inside the plant from the upper sky, 1 outside; leaves lying flat take more of it than upright ones"""
-        LP, LA = np.concatenate(s.leafP), np.concatenate(s.leafA); o = LP.min(0) - .3; n = np.ceil((LP.max(0) + .3 - o) / cell).astype(int); V = np.zeros(n); np.add.at(V, tuple(((LP - o) / cell).astype(int).T), LA / cell ** 3); V = nd.gaussian_filter(V, .7); P = np.concatenate(s.P); T = np.zeros(len(P))
+    def shade(s, k=1.6, cell=.05, lo=.22, whole=False):
+        """light that reaches a place inside the plant from the upper sky, 1 outside; leaves lying flat take more of it than upright ones; whole: worked out once per leaf (many times faster)"""
+        LP, LA = np.concatenate(s.leafP), np.concatenate(s.leafA); o = LP.min(0) - .3; n = np.ceil((LP.max(0) + .3 - o) / cell).astype(int); V = np.zeros(n); np.add.at(V, tuple(((LP - o) / cell).astype(int).T), LA / cell ** 3); V = nd.gaussian_filter(V, .7); P = LP if whole else np.concatenate(s.P); T = np.zeros(len(P))
         dirs = [(0, 1, 0), (.7, .7, 0), (-.7, .7, 0), (0, .7, .7), (0, .7, -.7), (0, .25, .97), (.6, .5, .6), (-.6, .5, .6)]
         for d in dirs:
             tau = np.zeros(len(P))
             for q in range(1, 13): tau += nd.map_coordinates(V, ((P + np.array(d) * cell * (q - .2) - o) / cell - .5).T, order=1, mode='constant')
             T += np.exp(-k * .5 * tau * cell)
-        T /= len(dirs); N = np.concatenate(s.N); s.light = (lo + (1 - lo) * T ** .9) * (.72 + .36 * np.abs(N[:, 1])); return s.light
+        T /= len(dirs); T = T[np.concatenate(s.G)] if whole else T; N = np.concatenate(s.N); s.light = (lo + (1 - lo) * T ** .9) * (.72 + .36 * np.abs(N[:, 1])); return s.light
     def snow(s, load=1., vox=.0125, sv=1.1, sh=2.2, iso=.16, drift=.1, cover=.12):
         """snow that fell straight down on the plant: each boug holds some of what reaches it; smoothed into pads; a drift round the foot"""
         P = np.concatenate(s.P); o = np.array([P[:, 0].min() - .12, -.06, P[:, 2].min() - .12]); n = np.ceil((np.array([P[:, 0].max() + .12, P[:, 1].max() + .16, P[:, 2].max() + .12]) - o) / vox).astype(int); O = np.zeros(n, 'f4'); np.add.at(O, tuple(((P - o) / vox).astype(int).clip(0, n - 1).T), 1); O = np.minimum(1, nd.uniform_filter(O, (3, 1, 3)) * 1.2 * (vox / .0125) ** -2)

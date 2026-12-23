@@ -286,7 +286,8 @@ export class Chunks {
       if (!arr) return; const n = arr.length / IREC; inst += n;
       if (d.lod <= 1) addSolids(obst, KIND[ki], this.lib[KIND[ki]], arr, n, IREC, d.cx * CHUNK, d.cz * CHUNK, i => ({ k, ki, i }));
     });
-    this.veg.set(k, d.cx * CHUNK, d.cz * CHUNK, d.veg);
+    const veg = d.veg.slice(); joinKinds(veg, 'desertBush', 'scrub');   // desert: the soft plants after the bushes that bend (their obstacles above keep their numbers), one draw per band
+    this.veg.set(k, d.cx * CHUNK, d.cz * CHUNK, veg);
     if (this.felled.size) this.refell(obst);
     // what is drawn for this chunk: c.group (own meshes) or c.slot (a far block slot); c.pend: a near chunk
     // still uploading (the old drawing stays until it is all on the GPU)
