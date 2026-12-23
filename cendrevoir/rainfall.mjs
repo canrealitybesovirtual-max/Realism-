@@ -14,7 +14,7 @@ export function makeRainfall(THREE, o) {
   const RU = { uRoof: WU.uRoof, uRoofB: WU.uRoofB, uRoofOn: WU.uRoofOn }; R.b = WU.uRoofB.value;   // shared: puddles mirror the town by it
   const T0 = P.TOWN, N0 = 1024;
   // the map covers the town, or up on the hill the castle or the village (redrawn as you go from one to the other): x0, z0, w, h, the height it starts from
-  const ZONES = [[T0.x0 - 20, T0.z0 - 20, T0.x1 - T0.x0 + 40, T0.z1 - T0.z0 + 40, 0], [-20, -685, 140, 140, 150], [-680, -490, 190, 150, 42], [-200, -30, 61, 80, 0]];   // (last: the mill west of the walls)
+  const ZONES = [[T0.x0 - 20, T0.z0 - 20, T0.x1 - T0.x0 + 40, T0.z1 - T0.z0 + 40, 0], [-20, -685, 140, 140, 150], [-680, -490, 190, 150, 42], [-200, -30, 61, 80, 0], [120, 120, 132, 90, 0]];   // (last two: the mill west of the walls, the farm)
   const zoneAt = c => { for (let i = 1; i < ZONES.length; i++) { const Z = ZONES[i]; if (c.y > Z[4] - 8 && c.x > Z[0] && c.x < Z[0] + Z[2] && c.z > Z[1] && c.z < Z[1] + Z[3]) return i; } return 0; }; let zone = 0; const _zp = new THREE.Vector3();
   function roofMap() {
     const [x0, z0, w, h, base] = ZONES[zone];

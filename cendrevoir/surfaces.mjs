@@ -78,12 +78,14 @@ export function makeSurfaces(THREE, scene, o) {
     return false;
   }
   // can a box [x0, h, z0 .. ] of half sizes hx, hz, height h stand at (x, z) on a surface near y? returns the height or null
+  const lay = { soft: false };                                                       // an armful of hay lies on sloping ground as it does on a floor
   function stand(x, y, z, hx, hz, h, yaw, free) {
+    const give = lay.soft ? 0.09 : 0;
     const co = Math.cos(yaw), si = Math.sin(yaw), y0 = rest(x, y + 0.035, z, 0.075); if (y0 === null) return null; let top = y0;
     const kx = hx > 0.22 ? 0.55 : 0.9, kz = hz > 0.22 ? 0.55 : 0.9;                                                       // a long loaf may stick out over the edge of a small table
-    for (let i = -1; i < 2; i++) for (let j = -1; j < 2; j++) { if (!i && !j) continue; const dx = i * hx * kx, dz = j * hz * kz, s = rest(x + dx * co + dz * si, y0 + 0.03, z - dx * si + dz * co, 0.05); if (s === null || Math.abs(s - y0) > 0.008) return null; top = Math.max(top, s); }
+    for (let i = -1; i < 2; i++) for (let j = -1; j < 2; j++) { if (!i && !j) continue; const dx = i * hx * kx, dz = j * hz * kz, s = rest(x + dx * co + dz * si, y0 + 0.03 + give, z - dx * si + dz * co, 0.05 + 2 * give); if (s === null || Math.abs(s - y0) > 0.008 + give) return null; top = Math.max(top, s); }
     if (touches(x, z, top + 0.009, top + Math.max(0.012, h), Math.max(0.004, hx - 0.002), Math.max(0.004, hz - 0.002), yaw)) return null;
-    return free && !free(x, top, z, hx, hz, h, yaw) ? null : top;
+    return free && !free(x, top, z, hx, hz, h, yaw) ? null : lay.soft ? (top + y0) / 2 : top;
   }
   // the spot for a thing where the ray (o, d) looks, within reach
   // (show: there is a spot in sight to draw it at, even if it cannot stand there)
@@ -101,5 +103,5 @@ export function makeSurfaces(THREE, scene, o) {
     for (let r = 0; r <= 0.3; r += 0.05) for (let k = 0; k < (r ? 8 : 1); k++) { const an = k * Math.PI / 4 + r * 7, X = x + Math.cos(an) * r, Z = z + Math.sin(an) * r, s = stand(X, y, Z, hx, hz, h, yaw, free); if (s !== null) { { const w = ray(X, s + 1.6, Z, 0, -1, 0, 1.59); if (w && C.F[w.i] & 4) { out.why = 'Not in the water'; continue; } } if (!sees(ox, oy, oz, X, s + lift, Z)) { out.why = 'Nothing to put it on here'; continue; } out.x = X; out.y = s; out.z = Z; out.ok = out.show = true; return out; } }
     out.x = x; out.y = y; out.z = z; if (door || free?.door) out.why = 'Keep the doorway clear'; return out;
   }
-  return { scan, fresh, prime: collect, ray, sees, aim, stand, C, reset() { list = null; C.x = 1e9; }, get list() { return list; } };
+  return { scan, fresh, prime: collect, ray, sees, aim, stand, lay, C, reset() { list = null; C.x = 1e9; }, get list() { return list; } };
 }

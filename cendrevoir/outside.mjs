@@ -12,6 +12,7 @@ import { LANES, FIELDS, KIND, PLOTS, VROW, NLIM, buildLand, outH, groundY, hsh, 
 import { layoutLand } from './outlay.mjs';
 import { addDetail } from './detail.mjs';
 import { inHouse, inRace, leatD, leatX, FOOT } from './moulinplan.mjs';
+import { bareFarm, grazed } from './fermeplan.mjs';
 import { upGroundY } from './upland.mjs';
 import { STORM_AIR, SAIR } from './stormsky.mjs';
 
@@ -350,8 +351,8 @@ export function makeOutside(THREE, scene, P, M, tex, merge, o = {}) {
 
   // ---- for the grass blades (grass.mjs): where, how tall, straw or green, and the ground's height, 1.25 m cells over the walkable land
   const surf = (() => { const Cc = 1.25, x0 = -303, z0 = -303, NX = Math.ceil(606 / Cc), NZ = Math.ceil(612 / Cc), d = new Uint8Array(NX * NZ * 4); const { k, best, N, R, S } = maps, tall = { 0: 0.85, 1: 0.16, 2: 0, 3: 0.28, 4: 0.12, 5: 0, 6: 0.3, 7: 0, 8: 0.72, 9: 0.62, 10: 0.4 };
-    for (let j = 0; j < NZ; j++) for (let i = 0; i < NX; i++) { const x = x0 + (i + 0.5) * Cc, z = z0 + (j + 0.5) * Cc, o4 = (j * NX + i) * 4; if (inTownBox(x, z, -1) || Math.abs(z) < 5.6 || bareMill(x, z) || (Math.abs(x - O.barn.x) < O.barn.w / 2 + 0.3 && Math.abs(z - O.barn.z) < O.barn.d / 2 + 0.3)) { d[o4 + 3] = 0; const y = Math.round((0 + 6) * 2048); d[o4] = y >> 8; d[o4 + 1] = y & 255; continue; }
-      const y = Math.max(0, Math.min(65535, Math.round((G(x, z) + 6) * 2048))), q = Math.floor((z + R) / S) * N + Math.floor((x + R) / S), kd = k[q * 4], lk = Math.round(k[q * 4 + 1] / 40), e = lk ? best[q] : 9; let h = tall[kd] ?? 0.7; if (lk === 1 && e > 0.3 && e < 5.4) h = 0.75; if (e < 0.15) h = lk === 2 ? 0.14 : 0; else if (e < 0.8) h = Math.min(h || 0.3, 0.3);
+    for (let j = 0; j < NZ; j++) for (let i = 0; i < NX; i++) { const x = x0 + (i + 0.5) * Cc, z = z0 + (j + 0.5) * Cc, o4 = (j * NX + i) * 4; if (inTownBox(x, z, -1) || Math.abs(z) < 5.6 || bareMill(x, z) || bareFarm(x, z) || (Math.abs(x - O.barn.x) < O.barn.w / 2 + 0.3 && Math.abs(z - O.barn.z) < O.barn.d / 2 + 0.3)) { d[o4 + 3] = 0; const y = Math.round((0 + 6) * 2048); d[o4] = y >> 8; d[o4 + 1] = y & 255; continue; }
+      const y = Math.max(0, Math.min(65535, Math.round((G(x, z) + 6) * 2048))), q = Math.floor((z + R) / S) * N + Math.floor((x + R) / S), kd = k[q * 4], lk = Math.round(k[q * 4 + 1] / 40), e = lk ? best[q] : 9; let h = tall[kd] ?? 0.7; if (lk === 1 && e > 0.3 && e < 5.4) h = 0.75; if (e < 0.15) h = lk === 2 ? 0.14 : 0; else if (e < 0.8) h = Math.min(h || 0.3, 0.3); h = Math.min(h, grazed(x, z));
       if (kd === 6) { const f = Math.abs((x / VROW + 0.5) % 1 + ((x / VROW + 0.5) % 1 < 0 ? 1 : 0) - 0.5) * VROW; h = 0.3; } d[o4] = y >> 8; d[o4 + 1] = y & 255; d[o4 + 2] = h > 0 ? 255 : 0; d[o4 + 3] = Math.round((kd === 3 ? 0.5 : 0) * 254 + h * 0.49 * 255); }
     return { data: d, NX, NZ, C: Cc, x0, z0 }; })();
   const v3 = new THREE.Vector3(), st = { on: false, moved: false };

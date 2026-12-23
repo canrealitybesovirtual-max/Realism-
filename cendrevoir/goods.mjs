@@ -23,6 +23,9 @@ const box = (w, h, d, c, lb, g, p = {}, o = {}) => X('carton', { w, h, d, c, lb,
 const COF = '#2a1509', CREM = '#a9733f', TEA = '#8a3f12', CHOC = '#4a2412', RIES = '#d9cf7a', BEER = '#bd840e', ROUGE = '#4a0f18';
 
 const LIST = {
+  // ---------------------------------------- the Ferme du Breuil: from the honesty table, and an armful of hay from the barn
+  'OEUFS FERMIERS X6': box(0.155, 0.07, 0.105, '#8d8578', 'Œufs fermiers|du Breuil · 6', 'six eggs from the farm', { flat: 1 }), 'LAIT CRU 75 CL': bot('bord', '#e8eef0', '#f3f0e6', 'Lait cru|du matin', 6, 'raw milk, still cool'), 'TOMME DE LA FERME': E('cheese', { R: 0.1, a: 0.9, h: 0.05, rind: '#8a8272', c: '#e6cf8c', holes: 1 }, 7, 'the farm\'s own tomme', 'crumple', { snap: 'bread' }),
+  'FOIN': X('hay', {}, 'an armful of hay for the animals'),
   // ---------------------------------------- the Moulin du Val: paper bags of what it grinds
   'FARINE DE FROMENT 1 KG': box(0.105, 0.19, 0.07, '#e4d4b2', 'Farine|de froment', 'a kilo of wheat flour from the mill'), 'FARINE DE FROMENT 5 KG': box(0.19, 0.32, 0.12, '#dcc9a2', 'Farine|T65 · 5 kg', 'five kilos of wheat flour'),
   'FARINE DE SEIGLE 1 KG': box(0.105, 0.19, 0.07, '#cdb48a', 'Farine|de seigle', 'rye flour'), "FARINE D EPEAUTRE 1 KG": box(0.105, 0.19, 0.07, '#d6c090', "Farine|d'épeautre", 'spelt flour'), 'SARRASIN 500 G': box(0.09, 0.15, 0.06, '#b3a48e', 'Farine|de sarrasin', 'buckwheat flour, for galettes'),
@@ -91,7 +94,7 @@ const LIST = {
   'PHOTO IDENTITE': X('sheet', { w: 0.045, d: 0.14, img: 'ident' }, 'four identity photographs'), 'TIRAGE 10X15': X('sheet', { w: 0.15, d: 0.1, img: 'photo' }, 'a print of the quay'), 'PORTRAIT': X('framed', { w: 0.18, h: 0.24, img: 'photo2' }, 'a framed photograph'), 'CADRE': X('framed', { w: 0.18, h: 0.24, c: '#a8834f', img: 'blank' }, 'an empty picture frame'), 'PELLICULE': box(0.036, 0.055, 0.036, '#d9a42a', 'Film|36 poses', 'a 35 mm film', { fg: '#26231f' }),
 };
 // other spellings of the same thing in other shops
-const SAME = { 'RIESLING LE VERRE': 'RIESLING', 'GEWURZTRAMINER LE VERRE': 'GEWURZ', 'POMMES 1KG': 'POMMES KG', 'POMMES': 'POMMES KG', 'POIRES 1KG': 'POIRES', 'RAISIN 500G': 'RAISIN', 'POMMES DE TERRE 2KG': 'POMMES DE TERRE', 'BAGUETTE TRADITION': 'TRADITION' };
+const SAME = { 'MUNSTER FERMIER': 'MUNSTER', 'CHEVRE FERMIER': 'CHEVRE FRAIS', 'RIESLING LE VERRE': 'RIESLING', 'GEWURZTRAMINER LE VERRE': 'GEWURZ', 'POMMES 1KG': 'POMMES KG', 'POMMES': 'POMMES KG', 'POIRES 1KG': 'POIRES', 'RAISIN 500G': 'RAISIN', 'POMMES DE TERRE 2KG': 'POMMES DE TERRE', 'BAGUETTE TRADITION': 'TRADITION' };
 // one word, another thing in another shop
 const IN = { 'CREME|FROMAGERIE': 'CREME@FROMAGERIE', 'RIESLING|EPICERIE SCHMITT': 'RIESLING@EPICERIE', 'CHOUCROUTE|EPICERIE SCHMITT': 'CHOUCROUTE@EPICERIE', 'SORBET|GLACIER': 'SORBET@GLACIER', 'PICHET|ATELIER TERRE ET FEU': 'PICHET@TERRE' };
 Object.assign(LIST, yearGoods({ E, X, gl, jar, sack, box })); Object.assign(SAME, YEARSAME);     // the other seasons

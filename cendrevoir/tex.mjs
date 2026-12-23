@@ -63,6 +63,10 @@ const GEN = {
     for (let k = 0; k < p.w * p.h / 18; k++) { const x = Math.floor(r() * p.w), y = Math.floor(r() * p.h); p.set(x, y, hex('#768a52')); p.set(x, y - 1, hex('#6c7f4b')); }
     for (let k = 0; k < p.w * p.h / 400; k++) p.set(Math.floor(r() * p.w), Math.floor(r() * p.h), pick(r, ['#c9b56a', '#b9a3c4', '#d8d2c0'].map(hex)));
   },
+  straw(p, r) {           // hay and straw: stalks lying across one another, light over dark
+    for (let y = 0; y < 64; y++) for (let x = 0; x < 64; x++) { const v = 96 + 34 * r(); p.set(x, y, [v * 1.06, v * 0.9, v * 0.52]); }
+    for (let k = 0; k < 230; k++) { let x = r() * 64, y = r() * 64; const a = (r() < 0.62 ? 0.25 : 1.3) * (r() - 0.5) * 2.4 + (r() < 0.25 ? 1.5 : 0), n = 7 + r() * 17, v = 116 + 118 * (k / 230) * (0.55 + 0.6 * r()), g = r() * 0.08; for (let i = 0; i < n; i++) { const X = Math.floor(x) & 63, Y = Math.floor(y) & 63; p.set(X, Y, [v * 1.05, v * (0.9 + g), v * (0.52 + g)]); if (i % 3) p.set(X, (Y + 1) & 63, [v * 0.55, v * 0.45, v * 0.25]); x += Math.cos(a); y += Math.sin(a); } }
+  },
   garden(p, r) {          // a kitchen garden: dug soil, darker clods and crumbs, a few stones (the crops are plants: crops.mjs)
     const soil = ['#3b3024', '#45382a', '#342a20', '#4a3c2c'].map(hex);
     for (let y = 0; y < p.h; y++) for (let x = 0; x < p.w; x++) p.set(x, y, mul(pick(r, soil), 0.9 + r() * 0.2));
@@ -365,7 +369,7 @@ const GEN = {
   },
   pine(p, r) { const t = ['#2f4a36', '#355240', '#28402f'].map(hex); for (let y = 0; y < p.h; y++) for (let x = 0; x < p.w; x++) p.set(x, y, mul(pick(r, t), 0.85 + r() * 0.3)); },
 };
-const SIZE = { brick: 120, quay: 120, far: 64, hills: 64, bark: 32, leaf: 32, pine: 32, kit: 256, needles: 64, ctile: 32, panel: 32, zinc: 64, menu: 256, terra: 32, tile: 32, boards: 32, damier: 32, mosaic: 32, stain: 64, glaze: 144 };
+const SIZE = { straw: 64, brick: 120, quay: 120, far: 64, hills: 64, bark: 32, leaf: 32, pine: 32, kit: 256, needles: 64, ctile: 32, panel: 32, zinc: 64, menu: 256, terra: 32, tile: 32, boards: 32, damier: 32, mosaic: 32, stain: 64, glaze: 144 };
 
 export function makeMaterials(THREE, renderer, P = null) {
   const aniso = Math.min(8, renderer.capabilities.getMaxAnisotropy());
@@ -394,7 +398,7 @@ export function makeMaterials(THREE, renderer, P = null) {
   }
   const lam = (map, extra = {}) => new THREE.MeshLambertMaterial({ map, vertexColors: true, ...extra });
   const M = {};
-  for (const k of ['setts', 'wharf', 'flags', 'grass', 'brick', 'quay', 'stone', 'plaster', 'roof', 'door', 'wood', 'metal', 'bed', 'garden', 'far', 'sandstone', 'gres', 'glaze', 'glass', 'louvre']) M[k] = lam(tex[k]);
+  for (const k of ['setts', 'wharf', 'flags', 'grass', 'brick', 'quay', 'stone', 'plaster', 'roof', 'door', 'wood', 'metal', 'bed', 'garden', 'straw', 'far', 'sandstone', 'gres', 'glaze', 'glass', 'louvre']) M[k] = lam(tex[k]);
   M.dressed = lam(tex.dressed = grainTex(THREE)); M.oakdoor = lam(tex.wood);          // stone cut from one block; the church's south door (it stands in the floodlight, so it takes the walls' shader)
   M.timber = lam(tex.iwood); M.steel = lam(tex.galva);                         // weathered oak boards and galvanised iron out of doors: light textures, each piece's own colour sets the shade
   M.openwork = lam(tex.openwork, { alphaTest: 0.5, side: THREE.DoubleSide });
@@ -667,7 +671,7 @@ if (gGlass > 0.5 && vMapUv.x >= 1.0) { int wc = int(floor(vMapUv.x)); if (texelF
   M.lamp = new THREE.MeshLambertMaterial({ map: tex.metal });
   // interiors: unlit, the light is baked into the vertex colours (interior.mjs); shop glass is see-through
   const basic = (map, extra = {}) => new THREE.MeshBasicMaterial({ map, vertexColors: true, ...extra });
-  for (const [k, t] of [['i_floor', 'ctile'], ['i_wall', 'plaster'], ['i_wood', 'wood'], ['i_oak', 'iwood'], ['i_panel', 'panel'], ['i_zinc', 'zinc'], ['i_menu', 'menu'], ['i_terra', 'terra'], ['i_tile', 'tile'], ['i_boards', 'boards'], ['i_damier', 'damier'], ['i_mosaic', 'mosaic']]) M[k] = basic(tex[t]);
+  for (const [k, t] of [['i_floor', 'ctile'], ['i_wall', 'plaster'], ['i_wood', 'wood'], ['i_oak', 'iwood'], ['i_panel', 'panel'], ['i_zinc', 'zinc'], ['i_menu', 'menu'], ['i_terra', 'terra'], ['i_tile', 'tile'], ['i_boards', 'boards'], ['i_damier', 'damier'], ['i_mosaic', 'mosaic'], ['i_straw', 'straw']]) M[k] = basic(tex[t]);
   M.i_plain = basic(null);
   M.i_art = basic(artTexture(THREE));                                   // pictures, posters, enamel plates and notices on the walls (shopart.mjs)
   M.i_flags = basic(tex.flags);

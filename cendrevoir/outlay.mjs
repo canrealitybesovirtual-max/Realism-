@@ -5,6 +5,7 @@ import { upEdges, plantUp, STREET, HOUSES, SQUARE, COURT } from './upland.mjs';
 import { LANES, FIELDS, KIND, PLOTS, VROW, LIMIT, NLIM, HEDGES, FENCES, hedgeRuns, fenceRuns, gapsOf, laneAt, groundY, hsh, EDGE, brookZ, towY, inTownBox, outH } from './outland.mjs';
 
 import { nearMill, leatX, leatY, WEIR } from './moulinplan.mjs';
+import { nearFarm, farmGap } from './fermeplan.mjs';
 
 const lerp = (a, b, t) => a + (b - a) * t;
 let _p = null;
@@ -34,14 +35,15 @@ export function layoutLand() {
   box(stile.x, O.stile.y + 0.4, stile.z, 0.17, 0.41, 0.5, 0, 'stile');
   // ---- field gates: a five-bar gate in each gap; most stand open against the fence, the rest shut
   O.gates = []; for (const l of [...HEDGES, ...FENCES]) for (const g of gapsOf(l)) {
-    if (Math.hypot(g.x - stile.x, g.z - stile.z) < 3 || laneAt(g.x, g.z)?.e < 0.5 && laneAt(g.x, g.z).L.kind === 1) continue;
+    if (Math.hypot(g.x - stile.x, g.z - stile.z) < 3 || laneAt(g.x, g.z)?.e < 0.5 && (laneAt(g.x, g.z).L.kind === 1 || laneAt(g.x, g.z).L.id === 'ferme')) continue;
+    if (farmGap(g.x, g.z)) continue;                                            // the farm's gates open and shut (ferme.mjs)
     if (g.x === LIMIT.x0 || g.x === LIMIT.x1) continue;
     const w = g.w - 0.3, h = hsh(g.x, g.z), y = G(g.x, g.z), a = Math.atan2(-g.u[1], g.u[0]), open = h < 0.75 ? 1.75 + h * 0.5 : 0; O.gates.push({ x: g.x - g.u[0] * w / 2, z: g.z - g.u[1] * w / 2, y, a, w, open });
     const b = a + open, hx = g.x - g.u[0] * w / 2 + Math.cos(b) * w / 2, hz = g.z - g.u[1] * w / 2 - Math.sin(b) * w / 2; box(hx, G(hx, hz) + 0.7, hz, w / 2, 0.75, 0.05, b, 'field gate', true); for (const s of [-1, 1]) post(g.x + s * g.u[0] * (w / 2 + 0.1), g.z + s * g.u[1] * (w / 2 + 0.1), 0.09, 1.4, 'gate post');
   }
 
   // ---- trees: [kind, x, z, size]
-  const tree = (kind, x, z, s, own = false) => { if (laneAt(x, z)?.e < 0.6 || (!own && nearMill(x, z, 1.2))) return; const y = G(x, z); O.trees.push({ kind, x, z, y, s, yaw: hsh(x, z) * 6.283, c: hsh(z * 1.7, x), v: hsh(x * 0.7, z * 1.3) < 0.5 ? 0 : 1 }); const r = kind === 'poplar' ? 0.32 : kind === 'apple' ? 0.13 : 0.26; box(x, y + 1.4, z, r * s, 1.6, r * s, 0, 'tree', true); };
+  const tree = (kind, x, z, s, own = false) => { if (laneAt(x, z)?.e < 0.6 || (!own && (nearMill(x, z, 1.2) || nearFarm(x, z, 2)))) return; const y = G(x, z); O.trees.push({ kind, x, z, y, s, yaw: hsh(x, z) * 6.283, c: hsh(z * 1.7, x), v: hsh(x * 0.7, z * 1.3) < 0.5 ? 0 : 1 }); const r = kind === 'poplar' ? 0.32 : kind === 'apple' ? 0.13 : 0.26; box(x, y + 1.4, z, r * s, 1.6, r * s, 0, 'tree', true); };
   // lone field trees just past the edge of the walk (these stood there as the far valley's plain lumps, 40 m from the road)
   for (const [k, x, z, s] of [['ash', -215.8, -304.5, 1.0], ['oak', -108.6, -302.4, 1.15], ['oak', -87, -462.3, 1.05], ['ash', -73.3, -492.2, 1.2], ['oak', 212.4, -428, 1.0], ['ash', 222, -313.5, 1.05], ['ash', -422.8, 57.6, 0.95], ['oak', -355, 170.9, 1.1], ['oak', -383.6, 303.5, 1.1], ['ash', -127.2, 397.4, 1.0], ['oak', 52.9, 416, 1.05], ['oak', 239.1, 317.6, 1.05], ['ash', 357.3, 283.2, 0.95]]) tree(k, x, z, s);
   O.barn = { x: -206, z: 197, yaw: 0, w: 9.6, d: 5.4 }; O.hiveAt = { x: -286, z: 158 };
@@ -99,7 +101,8 @@ export function layoutLand() {
   const N = [0, -1], S = [0, 1], E = [1, 0], W = [-1, 0];
   sign({ id: 'entree-m', x: -74.4, z: 118.6, n: S, board: 'ville' }); sign({ id: 'entree-e', x: 81.6, z: 118.6, n: S, board: 'ville' });
   sign({ id: 'dir-colmar', x: -82.6, z: 104.4, blades: [['Colmar', '14', S], ['Verger communal', '0,1', W], ['Moulin du Val', '0,15', W], ['Halage', '0,2', W]] });
-  sign({ id: 'dir-odile', x: 73.4, z: 104.4, blades: [['Sainte-Odile', '9', S], ['Sélestat', '17', S], ['Halage', '0,2', E]] });
+  sign({ id: 'dir-odile', x: 73.4, z: 104.4, blades: [['Sainte-Odile', '9', S], ['Sélestat', '17', S], ['Ferme du Breuil', '0,1', S], ['Halage', '0,2', E]] });
+  sign({ id: 'dir-ferme', x: 84.4, z: 184.6, blades: [['Ferme du Breuil', '', E], ['Œufs · lait · munster', '', E]] });
   sign({ id: 'dir-poterne', x: 71.3, z: -127.6, blades: [['Jardins familiaux', '', W], ['Route des Vins', '0,2', N], ['Halage', '0,2', E]] });
   sign({ id: 'dir-vins', x: 114.0, z: -287.4, blades: [['Haut-Val', '1,5', W], ['Château du Haut-Val', '0,9', N], ['Cendrevoir', '0,2', S]] });
   sign({ id: 'vins', x: 106.4, z: -287.6, n: S, board: 'vins' });

@@ -7,6 +7,7 @@ import { buildUp, upCell } from './upland.mjs';
 import { buildCastleNear } from './castle.mjs';
 import { buildVillageNear } from './hautval.mjs';
 import { buildMill } from './moulin.mjs';
+import { buildFerme } from './ferme-build.mjs';
 import { layoutFacades } from './facade-plan.mjs';
 import { layoutStreet } from './street-plan.mjs';
 import { FIR } from './advent.mjs';
@@ -28,7 +29,7 @@ import { pickUppers, designUppers, windowTable } from './uppers.mjs';
 const { CANAL, BRIDGES, BRIDGE, STAIRS, STAIR, TOWN, PARK, PARK_STAIR, FEATURES } = P;
 
 // metres per texture repeat; the canvases in tex.mjs are 32 px per metre
-export const TILE = { dressed: 2, oakdoor: 2, i_floor: 1, i_terra: 1, i_tile: 1, i_boards: 1, i_flags: 2, i_ashlar: 4, i_stain: 2, i_damier: 0.66, i_mosaic: 1, i_wall: 2, i_wood: 2, i_oak: 2, i_zinc: 2, i_plain: 1, glazing: 2, setts: 2, flags: 2, grass: 2, garden: 2, wharf: 2, brick: 2, quay: 2, stone: 4, plaster: 2, roof: 2, door: 2, metal: 2, wood: 2, bed: 4, water: 4, far: 8, hills: 64, vines: 64, sandstone: 4, gres: 3.4, glaze: 3.75, glass: 2, louvre: 1, openwork: 2 };
+export const TILE = { dressed: 2, oakdoor: 2, i_floor: 1, i_terra: 1, i_tile: 1, i_boards: 1, i_flags: 2, i_ashlar: 4, i_stain: 2, i_damier: 0.66, i_mosaic: 1, i_wall: 2, i_wood: 2, i_oak: 2, i_zinc: 2, i_plain: 1, glazing: 2, setts: 2, flags: 2, grass: 2, garden: 2, straw: 1, i_straw: 1, wharf: 2, brick: 2, quay: 2, stone: 4, plaster: 2, roof: 2, door: 2, metal: 2, wood: 2, bed: 4, water: 4, far: 8, hills: 64, vines: 64, sandstone: 4, gres: 3.4, glaze: 3.75, glass: 2, louvre: 1, openwork: 2 };
 
 const CHUNK_W = 80, CHUNK_D = 100;
 export function chunkOf(x, z) {
@@ -922,6 +923,7 @@ export function buildTown(THREE) {
   buildPavements(A, cols, plots);
   buildWalls(A, cols, plots);
   buildFeatures(A, cols, doors.filter(d => !placed.has(d.id)), plots);
+  const ferme = buildFerme(A, cols, { hexRGB, groundAt: groundY });               // the farm outside the south-east gate (fermeplan.mjs)
   const HA = new Acc(), high = { parts: HA.parts, perch, ...buildWallWalk(HA, cols, P, { abox, hexRGB, gate: plots.find(p => p.lm?.waterArch) }) }; high.lamps.push(...up2.lamps); high.places = up2.places;   // the walk along the town wall (its own meshes: high.mjs)
   const lanes = [];                                                                  // passages, the well, yards, the orchard: after all colliders (below)
   const VT = { windows: [], steps: [], shutters: [], vchim: [] }, castle = buildCastleNear(A), village = buildVillageNear(A, cols, buildHouses, { Acc, hexRGB, colBox, obox, abox, cyl, cone }, VT); interiors.push(...village.interiors); const mill = buildMill(A, cols, { hexRGB, colBox }); interiors.push(mill.interior);   // the ruin (castle.mjs) and Haut-Val (hautval.mjs)
@@ -964,5 +966,5 @@ export function buildTown(THREE) {
   cols.push(...cellarColliders(CAVES));                          // the cellars under the houses: stairs, walls, what stands in them
   const street = layoutStreet(P, { plots, windows, houseDoors, shopFronts, interiors }); cols.push(...street.colliders);   // signs, bollards, hydrants, corner stones, tree guards (street-plan.mjs)
   const facade = layoutFacades(P, { plots, windows, houseDoors, shopFronts, interiors, doors, sills, balc, cols, terraces: up2.places }); cols.push(...facade.colliders); high.seats.push(...bistroSeats(facade, balc));   // washing, sill pots, leaning bicycles, mats (facade-plan.mjs)
-  return { lanes: lanes[0], high, castle, village: { ...village, vchim: VT.vchim }, street, facade, sills, balc, parts: A.parts, tris: A.tris, colliders: cols, plots, doors: [...doors, ...village.doors, mill.door], interiors, chimneys, windows: [...windows, ...VT.windows], houseDoors, shopFronts, fascias, awnings, shutters: [...shutters, ...VT.shutters], surf: SURF_OUT, kgardens: KGARD, roofs, vents, steps: [...steps, ...VT.steps], uppers, caves: CAVES, upWindows: up.n() };
+  return { ferme, lanes: lanes[0], high, castle, village: { ...village, vchim: VT.vchim }, street, facade, sills, balc, parts: A.parts, tris: A.tris, colliders: cols, plots, doors: [...doors, ...village.doors, mill.door], interiors, chimneys, windows: [...windows, ...VT.windows], houseDoors, shopFronts, fascias, awnings, shutters: [...shutters, ...VT.shutters], surf: SURF_OUT, kgardens: KGARD, roofs, vents, steps: [...steps, ...VT.steps], uppers, caves: CAVES, upWindows: up.n() };
 }
