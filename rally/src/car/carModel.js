@@ -233,7 +233,7 @@ function glassDirt(mat, U) {
     Object.assign(sh.uniforms, U);
     sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nuniform mat4 uCarInv; varying vec3 vDirtP, vDirtN;')
       .replace('#include <worldpos_vertex>', '#include <worldpos_vertex>\nvDirtP = (uCarInv * modelMatrix * vec4(transformed, 1.0)).xyz; vDirtN = mat3(uCarInv) * inverseTransformDirection(transformedNormal, viewMatrix);');
-    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\n' + DIRT_PARS + '\nfloat gDirt, gInner, gDrop, gDropC, gFrame, gVent;')
+    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\n' + DIRT_PARS + '\n#ifdef TONE_MAPPING\n#define FRAME_A .2   // blended after tone mapping (Quest): covers far more than the same alpha in linear light\n#else\n#define FRAME_A .5\n#endif\nfloat gDirt, gInner, gDrop, gDropC, gFrame, gVent;')
       .replace('#include <map_fragment>', `#include <map_fragment>
         { vec3 p = vDirtP, gn = normalize(cross(dFdx(p), dFdy(p)));   // geometric normal, model frame (sign free)
           float ax = abs(p.x), lamp = step(.38, ax) * step(p.y, .92) * step(1.5, abs(p.z)) + step(1.3, p.y) * step(p.z, -1.34);   // covers of the lamps
@@ -267,7 +267,7 @@ function glassDirt(mat, U) {
           float tint = mix(mix(mix(.34, .66, back), .58, rear), .1, max(screen, lamp)) * (1. - gInner * .78);
           // the sliding vent: two rails and the clear moulded scoop standing in from the glass
           gVent = step(.58, ax) * step(-.068, p.z) * step(p.z, .331) * step(.4, abs(gn.x) + abs(gn.y)) * (1. - screen);
-          gFrame = gVent * max(step(abs(p.y - 1.063), .0105), step(abs(p.y - 1.1595), .0105)) * .5;   // smoked plastic, not a black bar
+          gFrame = gVent * max(step(abs(p.y - 1.063), .0105), step(abs(p.y - 1.1595), .0105)) * FRAME_A;   // smoked plastic, not a black bar
           float vent = gVent * step(1.05, p.y) * step(p.y, 1.17) * step(p.z, .045) * step(.016, 1.105 - .3817 * p.y - ax), rimV = 1. - abs(dot(gn, normalize(ce - p)));
           tint = max(tint, max(vent * (.12 + .55 * rimV * rimV), gFrame)); diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.03), max(gFrame, vent * rimV));   // clear plastic: darkest seen edge on
           gDirt *= 1. - max(vent, step(.01, gFrame));
@@ -294,7 +294,7 @@ function glassDirt(mat, U) {
         #include <opaque_fragment>`);
     carEnv(sh);
   };
-  mat.customProgramCacheKey = () => 'glassdirt8';
+  mat.customProgramCacheKey = () => 'glassdirt9';
 }
 // ---- brake discs glow when hot: per-wheel temperature (instance attribute aHeat, C above ambient) drives a
 // blackbody-like emission on the friction ring (not the hat): dull red from ~550 C, orange-yellow toward 900 C.
@@ -379,11 +379,12 @@ function cabinLook(m, U) {
   m.customProgramCacheKey = () => 'cabin3';
 }
 // dirt rates: metres of driving to fully coat, the colour of the film each surface leaves, and the clods' brightness
-// against it (gravel: damp lumps, darker than the dry dust; snow: white powder over the grey film of melt and salt)
+// against it (gravel: damp lumps, darker than the dry dust; snow: white powder over the grey film of melt and salt).
+// d0: how dirty the car comes to the start: it has driven the day's earlier stages, a rally car is never showroom clean
 const DIRT = {
-  gravel: { m: 9000, c: [0.47, 0.39, 0.30], w: 0.8 }, mud: { m: 2600, c: [0.20, 0.15, 0.10], w: 0.8 }, sand: { m: 6000, c: [0.62, 0.46, 0.32], w: 0.9 },
-  snow: { m: 11000, c: [0.50, 0.52, 0.55], w: 1.6 }, ice: { m: 16000, c: [0.50, 0.52, 0.55], w: 1.5 }, grass: { m: 7000, c: [0.25, 0.22, 0.15], w: 0.85 },
-  asphalt: { m: 40000, c: [0.17, 0.165, 0.155], w: 0.8 },
+  gravel: { m: 9000, c: [0.47, 0.39, 0.30], w: 0.8, d0: .36 }, mud: { m: 2600, c: [0.20, 0.15, 0.10], w: 0.8, d0: .5 }, sand: { m: 6000, c: [0.62, 0.46, 0.32], w: 0.9, d0: .36 },
+  snow: { m: 11000, c: [0.50, 0.52, 0.55], w: 1.6, d0: .4 }, ice: { m: 16000, c: [0.50, 0.52, 0.55], w: 1.5, d0: .4 }, grass: { m: 7000, c: [0.25, 0.22, 0.15], w: 0.85, d0: .36 },
+  asphalt: { m: 40000, c: [0.17, 0.165, 0.155], w: 0.8, d0: .18 },
 };
 
 // road albedo per surface (what the paint mirrors below the car: carEnv)
@@ -572,8 +573,7 @@ export async function buildCar(seedText = '1977', opts = {}) {
   const crew = opts.crew !== false && lod === 0 ? await makeCrew(root, sw, eye, !!driver, { ...opts, controls, model }) : null;
   // ---- dents: push paint vertices near the impact toward the car's centre
   const _d = new THREE.Vector3(), centre = new THREE.Vector3(0, 0.65, 0);
-  const DIRT0 = 0.12;   // start of a stage: washed at service, dust from the liaison (never showroom clean)
-  let lastT = 0, lastHeatT = 0, dirt = DIRT0, dirtSet = false; U.uDirt.value = DIRT0;
+  let dirt0 = 0.2, lastT = 0, lastHeatT = 0, dirt = dirt0, dirtSet = false; U.uDirt.value = dirt0;   // the stage's own d0 once the wheels stand on it
   const col = U.uDirtCol.value, tmpC = new THREE.Color();
   // ---- lamps: glowing lamp glass, brake lamps, glare, the light they throw on the world (src/car/lamps.js)
   const lamps = carLamps({ id, model, groups: [paint, body, glass] }), own = player && !String(seedText).startsWith('ghost');
@@ -595,8 +595,8 @@ export async function buildCar(seedText = '1977', opts = {}) {
         p.needsUpdate = true; d.geo.computeVertexNormals();
       }
     },
-    repair() { for (const d of deformables) { d.geo.attributes.position.array.set(d.rest); d.geo.attributes.position.needsUpdate = true; d.geo.computeVertexNormals(); } dirt = DIRT0; U.uDirt.value = DIRT0; },
-    setDirt(v) { dirt = v; U.uDirt.value = v; },
+    repair() { for (const d of deformables) { d.geo.attributes.position.array.set(d.rest); d.geo.attributes.position.needsUpdate = true; d.geo.computeVertexNormals(); } dirt = dirt0; U.uDirt.value = dirt0; },
+    setDirt(v) { dirt = v; dirtSet = true; U.uDirt.value = v; },
     backfire(k = 1) { if (flame) flame.fire(k); },
     // 'cockpit' (desktop cockpit, VR), 'chase' (chase / bonnet camera), 'pre' (pre-stage walk-round: everything whole)
     setView(mode) {
@@ -631,7 +631,7 @@ export async function buildCar(seedText = '1977', opts = {}) {
       // dirt from distance driven on loose surfaces (wheels in contact), colour drifts to the surface's
       const now = performance.now(), dt = lastT ? Math.min(0.1, (now - lastT) / 1000) : 0; lastT = now;
       const sp = Math.abs(veh.speed || 0); U.uCarV.value = sp;
-      if (!dirtSet && !veh.wheels.some(wh => wh.contact === false)) { const D = DIRT[veh.wheels[0]?.surf]; if (D) { dirtSet = true; col.setRGB(D.c[0], D.c[1], D.c[2]); U.uDirtW.value = D.w; } }   // the start's dust is this stage's own
+      if (!dirtSet && !veh.wheels.some(wh => wh.contact === false)) { const D = DIRT[veh.wheels[0]?.surf]; if (D) { dirtSet = true; col.setRGB(D.c[0], D.c[1], D.c[2]); U.uDirtW.value = D.w; dirt = dirt0 = D.d0; U.uDirt.value = dirt; } }   // the start's dirt is this stage's own
       if (dt && sp > 0.5) {
         let rate = 0, n = 0;
         for (const wh of veh.wheels) { const D = wh.contact !== false && DIRT[wh.surf]; if (!D) continue; rate += 1 / D.m; tmpC.setRGB(D.c[0], D.c[1], D.c[2]); { const k = Math.min(1, sp * dt / 400); col.lerp(tmpC, k); U.uDirtW.value += (D.w - U.uDirtW.value) * k; } n++; }

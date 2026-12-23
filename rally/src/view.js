@@ -51,10 +51,12 @@ export class DesktopView {
         const sp = Math.abs(veh.speed), rough = ROUGH[veh.wheels[0].surf] ?? 0.5;
         const vib = 0.0016 * k * rough * Math.min(1, sp / 25);
         const tx = -a.x * 0.0012 * k + vib * Math.sin(this.t * 37.1) * Math.sin(this.t * 11.3), ty = -Math.max(-12, Math.min(12, a.y)) * 0.002 * k + vib * Math.sin(this.t * 43.7 + 1.3), tz = -a.z * 0.0010 * k;
-        // critically damped spring toward the target (about 9 Hz): the head lags the body a little
-        const w = 56, dx = tx - this.off.x, dy = ty - this.off.y, dz = tz - this.off.z;
-        this.offV.x += (w * w * dx - 2 * w * this.offV.x) * dt; this.offV.y += (w * w * dy - 2 * w * this.offV.y) * dt; this.offV.z += (w * w * dz - 2 * w * this.offV.z) * dt;
-        this.off.addScaledVector(this.offV, dt); this.off.clampLength(0, 0.05);
+        // critically damped spring toward the target (about 9 Hz): the head lags the body a little. The exact solution
+        // over the frame, so it is stable at any frame rate (a plain step blows up below ~68 fps)
+        const w = 56, e = Math.exp(-w * dt);
+        const ax = (c, t) => { const d = this.off[c] - t, j = (this.offV[c] + w * d) * dt; this.off[c] = t + (d + j) * e; this.offV[c] = (this.offV[c] - w * j) * e; };
+        ax('x', tx); ax('y', ty); ax('z', tz);
+        this.off.clampLength(0, 0.05);
       } else { this.off.set(0, 0, 0); this.offV.set(0, 0, 0); }
       cam.position.copy(eye).add(this.off).applyQuaternion(veh.q).add(veh.p); cam.quaternion.copy(veh.q).multiply(qY180);
       cam.fov = S.fov;
