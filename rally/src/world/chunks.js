@@ -14,6 +14,7 @@ import * as THREE from 'three';
 import { CHUNK, KIND, IREC, LOD_STEP } from '../gen/chunk.js';
 import { VegPool } from './vegpool.js';
 import { FARFADE } from '../render/veg.js';
+import { SWU, SWARD_GLSL } from '../render/sward.js';
 import { ViewCone, VIEWU, VIEW_GLSL } from './viewcone.js';
 
 const FAR_SLICE = 4096;          // horizon vertices uploaded per frame during a rebuild (~160 KB)
@@ -64,8 +65,9 @@ export class Chunks {
     // src/gen/chunk.js standCanopy) rises over the handover band, where the impostors dither out, so the forest's
     // outline is handed over at the same height, not dropped at the chunk edge. The radius follows the view budget
     // (long ahead, short beside / behind) and only ever covers chunks that are drawn.
-    // Ground (owner: "the far ridge is flat grey"): macro tone (value noise 25-400 m), rock on steep ground broken by
-    // noise and strata, darker than the soil; forest colour from the canopy cover.
+    // Ground (owner: "the far ridge is flat grey"): the sward / desert tone of the near terrain (src/render/sward.js: no
+    // colour step where the streamed ground ends) with value noise 25-400 m, rock on steep ground broken by noise and
+    // strata, darker than the soil; forest colour from the canopy cover.
     // Crown fringe (owner: "the distant treeline is jagged every 50 m"; "white dots along the ridge"): the canopy sheet
     // stands at 0.92 x the stand height and a second draw of the forested cells (worker 'fidx') at 1.1 x, cut to crown
     // discs on a 4.5 m jittered grid (one hash per pixel, no texture): the outline against the sky and over ridges is
@@ -75,19 +77,19 @@ export class Chunks {
     // grey: the "snow" band), no specular, and a hard cut (no alpha to coverage: an alpha below 1 written to the XR
     // eye buffer composites as a light speckle in the headset).
     // no polygon offset: at grazing angles it pushed the raised canopy behind the real terrain (bare ground sinks 6 m instead)
-    const m = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1 });
+    const m = new THREE.MeshStandardMaterial({ roughness: 1 }), biome = this.world.biome;
     const raise = fringe ? '1.1' : '.92';
     m.onBeforeCompile = s => {
-      Object.assign(s.uniforms, VIEWU);
-      s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute float aCan; varying vec3 vFarW; varying float vCan; varying vec3 vFarN;' + VIEW_GLSL)
+      Object.assign(s.uniforms, VIEWU, SWU);
+      s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute float aCan, aRock; varying float vRock; varying vec3 vFarW; varying float vCan; varying vec3 vFarN;' + VIEW_GLSL)
         .replace('#include <begin_vertex>', `#include <begin_vertex>
           { vec3 wp = (modelMatrix * vec4(transformed, 1.)).xyz; vec2 dv = wp.xz - cameraPosition.xz; float d = length(dv), R = viewR(dv); vec2 bd = viewBand(R);
             float o = smoothstep(bd.x, bd.y, d), sink = 6. * (1. - smoothstep(R, R + 150., d)); vFarN = normal;
             transformed.y += aCan * o * ${raise} - sink * (1. - o * clamp(aCan / 3., 0., 1.)); vCan = aCan * o / 16.; }`)
-        .replace('#include <project_vertex>', '#include <project_vertex>\nvFarW = (modelMatrix * vec4(transformed, 1.)).xyz;');
+        .replace('#include <project_vertex>', '#include <project_vertex>\nvRock = aRock; vFarW = (modelMatrix * vec4(transformed, 1.)).xyz;');
       s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>
-          varying vec3 vFarW; varying float vCan; varying vec3 vFarN;
-          ${VIEW_GLSL}
+          varying vec3 vFarW; varying float vCan, vRock; varying vec3 vFarN;
+          ${VIEW_GLSL}${SWARD_GLSL}
           float fhash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
           float vnoise(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3. - 2. * f);
             return mix(mix(fhash(i), fhash(i + vec2(1., 0.)), f.x), mix(fhash(i + vec2(0., 1.)), fhash(i + 1.), f.x), f.y); }
@@ -111,10 +113,10 @@ export class Chunks {
             diffuseColor.rgb = vec3(.030, .047, .029) * c.z * c.y * (.85 + .3 * m2); }` : `#include <color_fragment>
           { float m1 = vnoise(vFarW.xz / 380.), m2 = vnoise(vFarW.xz / 95. + 17.), m3 = vnoise(vFarW.xz / 24. + 5.);
             float cf = clamp(vCan * 1.4, 0., 1.), sl = 1. - normalize(vFarN).y;
-            diffuseColor.rgb *= .78 + .3 * m1 + .16 * m2;                                    // macro tone: no flat sheet
+            diffuseColor.rgb = ${biome === 'snow' ? 'vec3(.78, .805, .84)' : 'swardTone(vFarW.xz, 1. - sl * .8) * .82'} * (.80 + .26 * m1 + .14 * m2)${biome === 'snow' ? '' : ' * (.72 + .5 * swGrain(vFarW.xz, sqrt(length(dFdx(vFarW.xz)) * length(dFdy(vFarW.xz)))))'};   // macro tone and grain: no flat sheet
             // rock where the ground is steep, broken by noise, banded by strata; never where the canopy stands
-            float rk = smoothstep(.3, .55, sl + (m2 - .5) * .3 + (m3 - .5) * .16) * (1. - cf);
-            vec3 rock = vec3(.15, .143, .13) * (.75 + .4 * m3) * (.85 + .3 * smoothstep(.3, .7, fract(vFarW.y / 7. + m2 * .8)));
+            float rk = smoothstep(.3, .55, max(sl, vRock * .5) + (m2 - .5) * .3 + (m3 - .5) * .16) * (1. - cf);
+            vec3 rock = ${biome === 'desert' ? 'vec3(.185, .108, .068)' : 'vec3(.15, .143, .13)'} * (.75 + .4 * m3) * (.85 + .3 * smoothstep(.3, .7, fract(vFarW.y / 7. + m2 * .8)));
             diffuseColor.rgb = mix(diffuseColor.rgb, rock, rk * .85);
             // canopy: conifer green, a little lighter in the deciduous / young patches; crown speckle (lit crowns, dark
             // gaps) fading to its mean where a crown gets under ~1 px (no shimmer)
@@ -131,7 +133,7 @@ export class Chunks {
           { float cf = clamp(vCan * 2., 0., 1.); reflectedLight.directSpecular *= 1. - .9 * cf; reflectedLight.indirectSpecular *= 1. - .9 * cf;
             reflectedLight.directDiffuse *= 1. - .45 * cf; reflectedLight.indirectDiffuse *= 1. - .45 * cf; }   // crowns shade each other (the impostors' darkness)`);
     };
-    m.customProgramCacheKey = () => fringe ? 'far7f' : 'far7';
+    m.customProgramCacheKey = () => (fringe ? 'far9f' : 'far9') + (biome === 'snow' || biome === 'desert' ? biome : '');
     return m;
   }
   onFar(d) {
@@ -142,7 +144,7 @@ export class Chunks {
     // a new 26k-vertex geometry uploaded whole (~1.7 MB with its index) was a frame spike every 700 m.
     // Each geometry has a fringe twin (userData.fr: same attributes, own full-size index holding the forested
     // cells first, drawn up to nf); its index is written in slices after the vertices.
-    const n = d.pos.length / 3, A = [['position', d.pos, 3], ['normal', d.nor, 3], ['color', d.col, 3], ['aCan', d.can, 1]];
+    const n = d.pos.length / 3, A = [['position', d.pos, 3], ['normal', d.nor, 3], ['aRock', d.col, 1], ['aCan', d.can, 1]];
     if (!this.far || !this.farBack || this.farBack.attributes.position.count !== n) {
       const idx = new THREE.BufferAttribute(d.idx, 1);
       const mk = copy => { const g = new THREE.BufferGeometry(); for (const [k, a, sz] of A) g.setAttribute(k, new THREE.BufferAttribute(copy ? a.slice() : a, sz).setUsage(THREE.DynamicDrawUsage)); g.setIndex(idx);

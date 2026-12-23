@@ -13,10 +13,11 @@ export const LOD_STEP = [2, 4, 8, 16];            // terrain grid spacing per LO
 export const KIND = ['fir0', 'fir1', 'fir2', 'pine0', 'pine1', 'pine2', 'snag', 'sapFir', 'sapPine', 'deadTree',
   'rock', 'mossRock', 'mossRock2', 'mossRock3', 'boulder', 'stump', 'log', 'logPine', 'logTrunk', 'roots',
   'fern', 'fern2', 'shrub', 'shrub2', 'weed', 'grass', 'grass2', 'grass3', 'grassDry', 'branches', 'twigs', 'roadStone', 'scrub', 'quiver', 'litter',
-  'lpFir1', 'lpFir2', 'lpFir3', 'lpFir4', 'lpFir5', 'lpFir6', 'lpFir7', 'lpFir8', 'lpFir9', 'lpBirch1', 'lpBirch2', 'lpBirch3', 'lpBirch4', 'lpBirch5'];
+  'lpFir1', 'lpFir2', 'lpFir3', 'lpFir4', 'lpFir5', 'lpFir6', 'lpFir7', 'lpFir8', 'lpFir9', 'lpBirch1', 'lpBirch2', 'lpBirch3', 'lpBirch4', 'lpBirch5',
+  'cover', 'cactus0', 'cactus1', 'cactus2'];
 const KI = Object.fromEntries(KIND.map((k, i) => [k, i]));
 const LP_SMALL = /^lpFir[789]$/;
-const KLOD = KIND.map((k, i) => LP_SMALL.test(k) ? 1 : /^lp/.test(k) ? 3 : i <= 6 ? 3 : i <= 19 || k === 'shrub' || k === 'shrub2' || k === 'scrub' || k === 'quiver' ? 1 : 0);
+const KLOD = KIND.map((k, i) => LP_SMALL.test(k) ? 1 : /^(lp|cactus)/.test(k) ? 3 : k === 'cover' ? 0 : i <= 6 ? 3 : i <= 19 || k === 'shrub' || k === 'shrub2' || k === 'scrub' || k === 'quiver' ? 1 : 0);
 // LOLIPOP spruce / birch models (src/render/lolipop.js, assets/veg/lolipop/manifest.json): modelled
 // height (m). The tree field asks for a height (sc x 16 m); the model whose shape suits it is drawn
 // at instance scale height / model height (big spruces 1.5-2.4x: the pack's trees are 8-9 m).
@@ -24,6 +25,10 @@ const LP_H = { lpFir1: 9.29, lpFir2: 9.23, lpFir3: 8.03, lpFir4: 4.42, lpFir5: 4
 const LP_BIG = ['lpFir1', 'lpFir2', 'lpFir3'], LP_POLE = ['lpFir4', 'lpFir5', 'lpFir6'], LP_SAP = ['lpFir7', 'lpFir8', 'lpFir9'], LP_BIRCH = ['lpBirch1', 'lpBirch2', 'lpBirch3', 'lpBirch4', 'lpBirch5'];
 // pick a model for a wanted height H: returns [kind index, instance scale]
 function lpPick(list, H, u) { const k = list[Math.min(list.length - 1, Math.floor(u * list.length))]; return [KI[k], H / LP_H[k]]; }
+const CACTUS = ['cactus0', 'cactus0', 'cactus1', 'cactus2', 'cactus2'];   // mostly old stems with arms, some plain young ones
+// strips of the cover card atlas (tools/build_sward.py; tones and heights in src/render/veg.js COVER): instance
+// field 8 of a cover patch = strip + height fraction
+const CV = { turf: 0, meadow: 1, dry: 2, seed: 3, dwarf: 4, weeds: 5, bunch: 6, flowers: 7 };
 export const IREC = 9;                              // floats per instance: x y z rotY scale tiltX tiltZ tint forestMask
 
 const sm = (a, b, t) => { t = (t - a) / (b - a); return t <= 0 ? 0 : t >= 1 ? 1 : t * t * (3 - 2 * t); };
@@ -107,11 +112,12 @@ function groundAttr(w, B, x, z, ny, rd, conc, dd, mat, aux, v, TF, lod) {
   W[1] = fm * mossy * (1 - dry);
   W[2] = (1 - fm) * (0.7 + 0.6 * sm(-0.5, 0.4, n2)) + 1.1 * sm(9, 2, rd) * sm(0.8, 1.6, rd + n3 * 0.5) * (0.6 + 0.6 * sm(-0.4, 0.3, n1));   // openings, the grassy verge and ditch walls
   // bare soil: fresh cut banks next to the road, eroded slopes, worn patches
-  W[3] = sm(0.12, 0.35, slope) * sm(18, 3, rd) * (0.35 + 0.9 * sm(-0.4, 0.4, n1 + n3 * 0.4)) + 0.25 * sm(0.25, 0.6, n2) * (1 - fm) * 0.5;   // patchy: grass and stones break it up along the bank
+  W[3] = sm(0.12, 0.35, slope) * sm(18, 3, rd) * (0.12 + 0.8 * sm(-0.2, 0.5, n1 + n3 * 0.4)) + 0.25 * sm(0.25, 0.6, n2) * (1 - fm) * 0.5;   // patchy: grass and stones break it up along the bank
   // ditch: wet mud in the bottom, spreads with depth; hollows elsewhere collect some too
-  W[4] = Math.max(sm(0.5, 0.92, dd + n3 * 0.25 + n2 * 0.1) * 2.2, sm(-0.3, -0.6, conc) * 0.5);   // wet mud in the ditch bottom, damp hollows
+  W[4] = Math.max(sm(0.5, 0.92, dd + n3 * 0.25 + n2 * 0.1) * (0.5 + 1.4 * sm(-0.1, 0.45, n1)), sm(-0.3, -0.6, conc) * 0.5);   // wet mud in the ditch bottom where it stays open (most ditches grow over), damp hollows
   // loose stones: the shoulder past the deck, kicked-out gravel on the bank toe, scattered
-  W[5] = 1.6 * sm(1.35, 0.55, rd + n3 * 0.45 + n2 * 0.25) + 0.35 * sm(0.35, 0.8, n2) * sm(4, 1.5, rd) + 0.25 * rock * sm(0.3, 0.7, n3) + 0.4 * sm(0.15, 0.4, slope) * sm(12, 3, rd) * sm(0.1, 0.6, n3);   // scree on cut banks
+  W[5] = 1.6 * sm(1.35, 0.55, rd + n3 * 0.45 + n2 * 0.25) + 0.35 * sm(0.35, 0.8, n2) * sm(4, 1.5, rd) + 0.25 * rock * sm(0.3, 0.7, n3) + 0.4 * sm(0.15, 0.4, slope) * sm(12, 3, rd) * sm(0.1, 0.6, n3)   // scree on cut banks
+    + 0.5 * (1 - fm) * sm(0.15, 0.5, conc + n2 * 0.6 + slope) * sm(0.05, 0.5, n3);   // stones showing on open crests and slopes
   const rest = 1 - rock;
   for (let k = 0; k < 6; k++) W[k] *= rest;
   W[6] = rock * 1.4;
@@ -266,7 +272,7 @@ export function treeField(w, road, ox, oz) {
     // snags: dead standing trees, more in old stands and among the suppressed poles of young ones
     const snag = desert || r.next() < 0.03 + 0.05 * dry + 0.06 * old + (sc < 0.75 ? 0.04 * young : 0);
     let k, is = 0;   // is: instance scale when it differs from sc (LOLIPOP models)
-    if (snag) k = KI.snag;
+    if (snag) k = desert ? KI[CACTUS[hash(w.seed, 79, i, j) % 5]] : KI.snag;   // desert: a saguaro on the same spot (same trunk radius and collider, src/render/veg.js)
     else {
       const pine = r.next() < Math.min(1, Math.max(0, 0.45 + fbm(w.seed + 141, x / 300, z / 300, 3) * 0.9 + (w.biome === 'mountain' || w.biome === 'mud' ? 0.35 : 0) - (snowy ? 0.5 : 0))), vv = r.next();
       // birch: deciduous patches (220 m field), more in young stands and at forest edges, few in snow
@@ -405,23 +411,57 @@ function veg(w, road, ox, oz, lod, TF, HG) {
     }
   }
   // ---- ground cover: 1.25 m cells ----
+  // One cover patch per cell (four small ones on the verge, whose shoulder and ditch curve too tightly for big ones) makes a closed sward of mixed heights: short turf at the road edge,
+  // meadow with weeds, dry grass and seed heads in patches beyond it, blueberry and bare needle floor under the trees.
+  // Scanned 3D tufts, ferns and weeds stand in it near the eye.
   const GC = 1.25;
+  const cover = (r, x, z, rd, row, hf, sc, tint) => {
+    if (!inside(x, z)) return;
+    const y = height(w, road, x, z, info); let hx, hz;
+    if (rd < 7) { const e = 0.3; hx = (height(w, road, x + e, z) - y) / e; hz = (height(w, road, x, z + e) - y) / e; }   // shoulder and ditch: the 2 m grid misses them
+    else [hx, hz] = grad(x, z, GR);
+    const l = Math.hypot(hx, 1, hz); upEuler(r.next() * 6.283, -hx / l, 1 / l, -hz / l, E);
+    lists[K.cover].push(x - ox, y, z - oz, E[0], sc, E[1], E[2], tint, row + Math.min(0.99, Math.max(0, hf)));
+  };
   for (let j = Math.floor(oz / GC); j < Math.floor((oz + CHUNK) / GC); j++) for (let i = Math.floor(ox / GC); i < Math.floor((ox + CHUNK) / GC); i++) {
     const r = rngAt(w.seed, STREAM.VEG, i, j), x = (i + r.next()) * GC, z = (j + r.next()) * GC;
     if (!inside(x, z)) continue;
-    const p = r.next(), fm = forestMask(w, x, z), rd = roadD(x, z), rot = r.next() * 6.283;
-    if (rd < 0.9 + r.next() * 0.6) continue;
-    if (snowy) { if (p < 0.025) put(K.branches, x, z, rot, 0.6 + r.next() * 0.6, r, 1, 0.1, fm); else if (p < 0.04) put(K.twigs, x, z, rot, 0.8 + r.next(), r, 1, 0.1, fm); continue; }
-    if (desert) { if (p < 0.05) put(K.grassDry, x, z, rot, 0.6 + r.next() * 0.5, r, 0.9 + r.next() * 0.2, 0.2, 0); continue; }
+    const p = r.next(), fm = forestMask(w, x, z), rd = roadD(x, z), rot = r.next() * 6.283, tint = 0.88 + r.next() * 0.24;
+    if (rd < 0.45 + r.next() * 0.5 || rd > 95) continue;   // (further out than any cover band reaches from the road)
+    const clumpN = fbm(w.seed + 133, x / 9, z / 9, 2), sl = Math.hypot(...grad(x, z, GR));
+    if (snowy) {   // grass tips and twigs through the snow, in patches
+      if (p < 0.02) put(K.branches, x, z, rot, 0.6 + r.next() * 0.6, r, 1, 0.1, fm); else if (p < 0.032) put(K.twigs, x, z, rot, 0.8 + r.next(), r, 1, 0.1, fm);
+      else if (rd > 1.6 && r.next() < 0.015 + 0.4 * sm(0.1, 0.5, clumpN)) cover(r, x, z, rd, r.next() < 0.6 ? CV.bunch : CV.seed, r.next() * 0.5, 0.2 + r.next() * 0.22, tint);
+      continue;
+    }
+    if (desert) {   // bunch grass and saltbush in loose colonies, stones between
+      if (sl > 0.75) continue;
+      const col = 0.03 + 0.42 * sm(0.0, 0.5, clumpN);
+      if (p < col) for (let m = r.next() < 0.6 ? 3 : 1; m > 0; m--) { const s = r.next(), a = r.next() * 6.283, d = m > 1 ? 0.35 + r.next() * 0.6 : 0, xs = x + Math.cos(a) * d, zs = z + Math.sin(a) * d; cover(r, xs, zs, roadD(xs, zs), CV.bunch, s * 0.75, 0.26 + s * 0.24, tint); }   // tussocks, each one patch
+      else if (p > 0.94 - 0.05 * sm(0, -0.4, clumpN) && rd > 1.5) { const s = r.next(); cover(r, x, z, rd, CV.dwarf, 0.25 + s * 0.74, 0.36 + s * 0.5, tint); }
+      else if (p > 0.89 && p < 0.898 && rd > 2.5) put(K.scrub, x, z, rot, 0.6 + r.next() * r.next() * 1.4, r, tint, 0.1, 0);
+      else if (p > 0.80 && p < 0.86) put(K.roadStone, x, z, rot, 0.08 + r.next() * r.next() * 0.6, r, tint, 1.5, fm);
+      continue;
+    }
     const cov = canopy(x, z), patch = fbm(w.seed + 131, x / 16, z / 16, 2), verge = rd < 8 ? Math.min(1, 1.3 - rd / 8) : 0;
-    const open = (1 - cov) * (1 - 0.55 * fm * dens0);   // light on the floor
-    // grass in light: clearings, gaps and verges dense; under closed canopy almost none
-    const gp = Math.min(0.97, (0.92 * open * open + 0.03) * (0.6 + 0.75 * sm(-0.4, 0.3, patch)) + 0.9 * verge);
+    const open = (1 - cov) * (1 - 0.55 * fm * dens0), under = sm(0.35, 0.75, cov) * sm(0.2, 0.5, fm) * (1 - 0.8 * verge);   // light on the floor; closed forest floor
+    const small = rd < 6.5; if (sl < (small ? 1.1 : 0.7) + r.next() * 0.9) for (let m = 0; m < (small ? 4 : 1); m++) {
+      const xs = m ? (i + r.next()) * GC : x, zs = m ? (j + r.next()) * GC : z, rs = m ? roadD(xs, zs) : rd, u = r.next(), v = r.next(), tn = tint * (1 - 0.35 * cov * fm), sc = small ? 0.5 + r.next() * 0.16 : 0.85 + r.next() * 0.3;
+      if (rs < 0.55 || r.next() > sm(0.3, 1.2, rs + clumpN * 0.5)) continue;   // ragged start on the shoulder
+      if (r.next() < under) {   // forest floor: blueberry in patches, a little thin grass, moss and needles between
+        const berry = sm(-0.25, 0.2, patch) * (1 - 0.6 * sm(0.75, 1, cov)) * (1 - dry);
+        if (u < 0.85 * berry) cover(r, xs, zs, rs, CV.dwarf, 0.2 + v * 0.7, sc, tn); else if (u > 0.86) cover(r, xs, zs, rs, CV.turf, v * 0.5, sc, tn);
+        continue;
+      }
+      const near = sm(0.6, 3.2, rs), tall = near * (0.25 + 0.5 * v + 0.35 * patch), dk = sm(-0.05, 0.45, clumpN + (dry - 0.2) * 0.5 + sl * 0.3), wk = sm(0.1, 0.45, fbm(w.seed + 135, x / 4.5, z / 4.5, 2)) * (1 - dry);
+      const row = u < 0.10 + 0.45 * wk ? (near > 0.4 && v * wk > 0.45 ? CV.flowers : CV.weeds) : near < 0.5 || u < 0.32 ? CV.turf : u > 1 - 0.30 * dk * near ? CV.seed : u > 1 - 0.75 * dk ? CV.dry : w.biome === 'mountain' && patch > 0.12 && rs > 4 ? CV.dwarf : CV.meadow;
+      cover(r, xs, zs, rs, row, row === CV.turf ? 0.35 * near + 0.5 * v : tall, sc, tn);
+    }
+    // scanned 3D plants near the eye: tufts in light, almost none under closed canopy
+    const gp = Math.min(0.97, (0.92 * open * open + 0.03) * (0.6 + 0.75 * sm(-0.4, 0.3, patch)) + 0.9 * verge) * 0.42;
     if (p < gp) {
-      const dryG = r.next() < dry * 0.6 + (rd < 2 ? 0.06 : 0);
-      const v = r.next(); put(dryG ? K.grassDry : v < 0.4 ? K.grass : v < 0.75 ? K.grass2 : K.grass3, x, z, rot, 0.75 + r.next() * 0.45, r, 0.85 + r.next() * 0.3, 0.12, fm);
-      // verge: a second patch fills the cell (continuous grass to the road edge)
-      if (r.next() < verge * 0.9) { const x2 = x + (r.next() - 0.5) * GC, z2 = z + (r.next() - 0.5) * GC; if (inside(x2, z2) && roadD(x2, z2) > 0.7) put(r.next() < 0.5 ? K.grass : K.grass2, x2, z2, r.next() * 6.283, 0.8 + r.next() * 0.4, r, 0.85 + r.next() * 0.3, 0.12, fm); }
+      if (rd < 1.2) continue;
+      const v = r.next(); put(v < 0.3 ? K.grass : v < 0.5 ? K.grass2 : K.grass3, x, z, rot, (0.55 + r.next() * 0.4) * (0.6 + 0.4 * sm(1, 4, rd)), r, tint, 0.12, fm);
       continue;
     }
     const q = (p - gp) / Math.max(0.08, 1 - gp), shade = cov * fm;
@@ -429,7 +469,7 @@ function veg(w, road, ox, oz, lod, TF, HG) {
     if (shade > 0.15 && cov < 0.85 && q < 0.3 * (0.5 + patch)) { put(r.next() < 0.5 ? K.fern : K.fern2, x, z, rot, 0.75 + r.next() * 0.6, r, 0.85 + r.next() * 0.3, 0.15, fm); continue; }
     if (q < 0.26 && shade > 0.15) { put(r.next() < 0.5 ? K.twigs : K.branches, x, z, rot, 0.8 + r.next() * 0.9, r, 0.9 + r.next() * 0.2, 0.1, fm); continue; }
     if (q >= 0.22 && q < 0.27 && cov < 0.5) { put(K.weed, x, z, rot, 1.2 + r.next() * 1.2, r, 0.9 + r.next() * 0.2, 0.15, fm); continue; }
-    if (q < 0.33 && shade > 0.1) { put(K.roadStone, x, z, rot, 0.12 + r.next() * r.next() * 0.45, r, 0.75 + r.next() * 0.3, 1.5, fm); continue; }   // stones on the forest floor
+    if (q < 0.33 && (shade > 0.1 || sl > 0.3)) { put(K.roadStone, x, z, rot, 0.12 + r.next() * r.next() * 0.45, r, 0.75 + r.next() * 0.3, 1.5, fm); continue; }   // stones on the forest floor and on open slopes
   }
   // litter and moss patches under the canopy (own stream: placement above is unchanged by them)
   const LC = 2.5;
