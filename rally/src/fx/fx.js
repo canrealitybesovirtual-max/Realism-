@@ -416,11 +416,11 @@ class RoadBits {
         // eight long ones overlap into a ridge along both sidewalls and three into the bank it pushes ahead (they hide its lower edge, so it reads as sunk in); the rest are crumbs
         const ridge = j < 8, bow = j >= 8 && j < 11, sd = j & 1 ? 1 : -1;
         const al = ridge ? ((j >> 1) - 1.2) * 0.09 + (a - 0.5) * 0.04 : bow ? 0.15 + 0.03 * a : (a - 0.62) * 0.5, ac = ridge ? sd * (0.116 + 0.014 * b) : bow ? (j - 9) * 0.075 + (b - 0.5) * 0.03 : sd * (0.13 + 0.1 * b * b);
-        const snow = B.c === 1, rad = (ridge || bow ? (snow ? 0.013 + 0.005 * c : 0.03 + 0.012 * c) : (snow ? 0.004 + 0.006 * c * c : 0.008 + 0.018 * c * c)) * (0.4 + 0.6 * h) * k;   // packed snow gives little: a low crumbly rim, long pieces that run into each other, sunk in to their widest part
+        const snow = B.c === 1, rad = (ridge || bow ? (snow ? 0.018 + 0.006 * c : 0.03 + 0.012 * c) : (snow ? 0.004 + 0.006 * c * c : 0.008 + 0.018 * c * c)) * (0.4 + 0.6 * h) * k;   // packed snow gives little: a low crumbly rim, long pieces that run into each other, sunk in to their widest part
         const x = wh.cp.x + wh.ef.x * al + wh.el.x * ac, z = wh.cp.z + wh.ef.z * al + wh.el.z * ac; fx.edge(e, x, z, 1, 0, wh, veh.s, 0.001);
         this.v.set(x, e[1] - 0.012 - rad * (snow ? -0.1 : 0.1), z); this.e.set((a - 0.5) * (ridge ? 0.3 : 1), ridge ? Math.atan2(wh.ef.x, wh.ef.z) + (b - 0.5) * 0.5 : b * 6.283, (c - 0.5) * 0.6); this.qt.setFromEuler(this.e); this.s.set(rad * (ridge ? 0.85 : 1 + a), rad * (ridge ? 1.1 : 0.85), rad * (ridge ? (snow ? 3.4 : 1.7) + 0.7 * t : 1 + b * 0.6));
         // darker than loose ground in the open: damp from below, and the tyre and the sill hide half the sky (most of it on the inner side)
-        const D = B.c === 1 ? SNOW : this.dirt.fine, l = (B.c === 1 ? 0.48 : B.c === 2 ? 0.3 : 0.5) * (0.85 + 0.3 * t) * (ac * (wh.left ? 1 : -1) < 0 ? 0.55 : 1); M.setMatrixAt(i, this.m.compose(this.v, this.qt, this.s)); M.setColorAt(i, this.c.setRGB(D[0] * l, D[1] * l, D[2] * l));
+        const D = B.c === 1 ? SNOW : this.dirt.fine, l = (B.c === 1 ? 0.42 : B.c === 2 ? 0.3 : 0.5) * (0.85 + 0.3 * t) * (ac * (wh.left ? 1 : -1) < 0 ? 0.55 : 1); M.setMatrixAt(i, this.m.compose(this.v, this.qt, this.s)); M.setColorAt(i, this.c.setRGB(D[0] * l, D[1] * l, D[2] * l));
       }
     }
     for (const [A, w] of [[M.instanceMatrix, 16], [M.instanceColor, 3]]) { A.addUpdateRange(this.ring * w, LIP * 4 * w); A.needsUpdate = true; }

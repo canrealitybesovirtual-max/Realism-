@@ -210,6 +210,7 @@ function addDirt(mat, U, kind, M) {
       .replace('#include <map_fragment>', `#include <map_fragment>
         { carW = max(uRainC, uWetC * .5); vec3 dirtC = uDirtCol * (1. - .45 * carW);
           ${GRIME[kind]}
+          ${kind === 'trim' ? 'dirtM *= 1. - step(1.2, vDirtP.y) * step(abs(vDirtP.z - .42), .2) * step(abs(vDirtP.x), .66);   // the black band along the windscreen\'s top lies under the glass: no dirt on it (from the seat it hung there as a grey, speckled strip)' : ''}
           diffuseColor.rgb = mix(diffuseColor.rgb, dirtC, dirtM); }`)
       .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\n roughnessFactor = mix(roughnessFactor, mix(0.97, 0.45, carW), dirtM);' + (plastic ? '\n roughnessFactor = max(roughnessFactor, .55 * smoothstep(2.4, 9.7, grimePx));' : ''))   // thin parts under a pixel: no mirror glints that crawl
       .replace('#include <metalnessmap_fragment>', '#include <metalnessmap_fragment>\n metalnessFactor *= 1. - dirtM;')
@@ -230,7 +231,7 @@ function addDirt(mat, U, kind, M) {
     if (!wheel) sh.fragmentShader = sh.fragmentShader.replace('#include <aomap_fragment>', '#include <aomap_fragment>\n { float w = 1. - .22 * carW * (1. - dirtM); reflectedLight.indirectDiffuse *= w * (1. + .55 * carBead); reflectedLight.directDiffuse *= w * (1. + .3 * carBead); }');
     carEnv(sh);
   };
-  mat.customProgramCacheKey = () => 'cardirt11' + kind;
+  mat.customProgramCacheKey = () => 'cardirt12' + kind;
 }
 // ---- glass: what a real pane does. Light through it is tinted by the plastic (rally cars: polycarbonate, the rear ones
 // filmed darker), and both its faces mirror the surroundings by Fresnel: ~8 % looking straight in, everything at
@@ -281,7 +282,7 @@ function glassDirt(mat, U) {
               vec4 q = dropsAt(abs(gn.x) > abs(gn.z) ? p.zy : p.xy, uRainC * .8, 1.); gDrop = q.w; gDropC = q.w * clamp(q.z, 0., 1.); }
             float da = ang - th; blade = screen * step(.15, r) * step(r, .79) * step(0., cos(da)) * (1. - smoothstep(.006, .012, abs(sin(da)) * r));
           }
-          { float seen = 1. - gInner * screen * smoothstep(1.253, 1.263, p.y); gDrop *= seen; gDropC *= seen; }   // from the seat the painted sunstrip along the top hides the drops on it
+          { float seen = 1. - gInner * screen * smoothstep(1.253, 1.263, p.y); gDrop *= seen; gDropC *= seen; gDirt *= seen; }   // from the seat the painted sunstrip along the top hides the drops and the dirt on it
           diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.03), gDrop * (1. - smoothstep(0., .35, gDropC)) * .8);
           // (seen from outside the cabin behind the pane is darker than any daylight scene: more of it is lost in the tint)
           float tint = mix(mix(mix(.34, .66, back), .58, rear), .1, max(screen, lamp)) * (1. - gInner * .78);
@@ -315,7 +316,7 @@ function glassDirt(mat, U) {
         #include <opaque_fragment>`);
     carEnv(sh);
   };
-  mat.customProgramCacheKey = () => 'glassdirt12';
+  mat.customProgramCacheKey = () => 'glassdirt13';
 }
 // ---- brake discs glow when hot: per-wheel temperature (instance attribute aHeat, C above ambient) drives a
 // blackbody-like emission on the friction ring (not the hat): dull red from ~550 C, orange-yellow toward 900 C.

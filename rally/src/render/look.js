@@ -663,9 +663,8 @@ export function lookUpdate(camera) {
 // ---- night: metering, adaptation to the own lamps, mesopic / scotopic vision ---------------------------------
 // Exposure from a metered horizontal irradiance E: a mid-grey surface maps to ~mid grey, with partial adaptation.
 // Night: the eye adapts further than a day's partial adaptation (0.85). In the own lamps it meters on the road they
-// light 10-40 m ahead (3-12 lux on low beam, 12-37 on main, of which the bright near part counts little): gravel lands at
-// ~180 of 255 at 10 m, mid grey at 40 m on low beam and at 70 m on main, still visible at 150 m; the moonlit clouds
-// beside it at ~20, the clear sky at ~4.
+// light 10-40 m ahead, of which the bright near part counts little: gravel on main beam lands at ~205 of 255 at 10 m,
+// 160 at 25 m, 110 at 100 m, 65 at 150 m and is just readable at 200 m; trees and sky beside the beam stay at 10-25.
 const NIGHT_FLOOR = 0.05, NIGHT_LAMP = [1.3, 2.4];   // lux: the darkest the eye adapts to; what the lamp-lit road adds [low, main beam]
 function meter(E) { const Eref = 3.2; return (Math.PI / Eref) * 1.26 * Math.pow(Eref / E, LOOK.night ? 0.85 : 0.75) * LOOK.expK; }
 // The eye meters on the road in the lamps when they are on (light adaptation ~0.5 s), and opens up again slowly

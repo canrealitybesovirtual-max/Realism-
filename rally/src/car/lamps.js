@@ -10,7 +10,7 @@
 //    Holladay; E: the lamp's illuminance at the eye from its beam pattern toward the camera, theta in radians),
 //    sized each vertex to where it drops below what the exposure can show, so a lamp facing away costs nothing.
 //    Depth-tested (trees, crests and the car's own body hide it), so it also shows in the mirrors.
-//  - Lights upgrade (src/car/setup.js lightRange): 1.5 = LED bar on the roof (wide flood), 2 = four-lamp pod on the
+//  - Lights upgrade (src/car/setup.js lightRange): 1.5 = LED bar on the roof (wide beam), 2 = four-lamp pod on the
 //    bonnet nose (two pencil + two driving beams). Their beam is added to the high beam (wired to it, as on rally
 //    cars), aux intensity = (range^2 - 1) x the high beam, so the reach (inverse square) grows by `range`.
 //  - The beam in the air (PC, rain / fog / snow): a soft volume in front of the lamps, single scattering integrated
