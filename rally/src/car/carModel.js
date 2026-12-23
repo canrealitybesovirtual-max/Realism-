@@ -282,7 +282,7 @@ function glassDirt(mat, U) {
               vec4 q = dropsAt(abs(gn.x) > abs(gn.z) ? p.zy : p.xy, uRainC * .8, 1.); gDrop = q.w; gDropC = q.w * clamp(q.z, 0., 1.); }
             float da = ang - th; blade = screen * step(.15, r) * step(r, .79) * step(0., cos(da)) * (1. - smoothstep(.006, .012, abs(sin(da)) * r));
           }
-          { float seen = 1. - gInner * screen * smoothstep(1.253, 1.263, p.y); gDrop *= seen; gDropC *= seen; gDirt *= seen; }   // from the seat the painted sunstrip along the top hides the drops and the dirt on it
+          { float seen = 1. - gInner * screen * smoothstep(0., .01, p.y - 1.253 + .2 * max(0., ax - .34)); gDrop *= seen; gDropC *= seen; gDirt *= seen; }   // from the seat the painted sunstrip along the top (lower toward the pillars) hides the drops and the dirt on it
           diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.03), gDrop * (1. - smoothstep(0., .35, gDropC)) * .8);
           // (seen from outside the cabin behind the pane is darker than any daylight scene: more of it is lost in the tint)
           float tint = mix(mix(mix(.34, .66, back), .58, rear), .1, max(screen, lamp)) * (1. - gInner * .78);
