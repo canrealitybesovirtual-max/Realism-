@@ -20,7 +20,7 @@ import { loadDriver } from '../people/driver.js';
 import { buildControls, buildDoor } from './controls.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { U as MU } from '../render/materials.js';   // shared weather uniforms (rain, wetness, time): wet paint, drops and wipers
-import { carLamps, addProjectors } from './lamps.js';   // head / tail / brake lamps, glare, the light on the world
+import { carLamps, addProjectors, plateLamp } from './lamps.js';   // head / tail / brake lamps, glare, the light on the world
 import { LAMPS } from '../render/lamps.js';
 import { markPanelGaps } from './gaps.js';   // the dark shut lines between the panels
 import { carDecals } from './decals.js';   // start numbers, plates, names
@@ -493,7 +493,7 @@ export async function buildCar(seedText = '1977', opts = {}) {
   let decals = null;
   if (lod === 0 && id === 'fabia') {
     const m = new THREE.MeshPhysicalMaterial({ roughness: 0.38, metalness: 0, clearcoat: 1, clearcoatRoughness: 0.12, envMapIntensity: 1.1, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -2, name: 'decals' });
-    addDirt(m, U, 'decal'); decals = new THREE.Group(); decals.name = 'decals'; const d = carDecals({ paint, glass }, model, m); decals.add(d); model.add(decals);
+    addDirt(m, U, 'decal'); plateLamp(m); decals = new THREE.Group(); decals.name = 'decals'; const d = carDecals({ paint, glass }, model, m); decals.add(d); model.add(decals);
     deformables.push({ geo: d.geometry, rest: d.geometry.attributes.position.array.slice(), flat: true });
   }
   // pedals, handbrake and shift lever cut out of the interior so they can move (player car only)

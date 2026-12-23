@@ -103,6 +103,18 @@ function lampGlass(mat, uK) {
   };
   mat.customProgramCacheKey = () => (key ? key() : '') + 'lampglass3';
 }
+// The number plate's two small lamps, on with the head lamps: white light from its top edge, ~2 cd/m2 on the plate (ECE R4:
+// at least 2.5 there); so the decal sheet's plate (src/car/decals.js, px 644-1024 x 0-80 of 1024 x 512) reads at night.
+export function plateLamp(m) {
+  const prev = m.onBeforeCompile, key = m.customProgramCacheKey?.bind(m);
+  m.onBeforeCompile = (s, r) => {
+    prev?.call(m, s, r); s.uniforms.uPlate = PLATE;
+    s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nuniform float uPlate;')
+      .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n if (uPlate > 0. && vMapUv.x > .629 && vMapUv.y > .844) totalEmissiveRadiance += diffuseColor.rgb * vec3(1., .95, .86) * uPlate * (.35 + .65 * smoothstep(.844, 1., vMapUv.y));');
+  };
+  m.customProgramCacheKey = () => (key ? key() : '') + 'plate1';
+}
+const PLATE = { value: 0 };
 function lampMaterial(mat, uK, kind) {   // rallycar: the GLB's own lamp material, its emissive map scaled
   const prev = mat.onBeforeCompile, key = mat.customProgramCacheKey?.bind(mat);
   mat.emissive?.setRGB(1, 1, 1);
@@ -274,6 +286,7 @@ export function carLamps({ id, model, groups }) {
       // the screen wide: held at 60 x white (red 25 x); the veil round a lamp is the glare quad's
       const exp = LOOK.exposure || 1, white = 60 / exp;
       uK.value.set(on ? Math.min(hi ? LAMP.lens.high : LAMP.lens.low, white) : 0, Math.min((on ? LAMP.lens.tail : 0) + br * LAMP.lens.brake, 25 / exp), 0, aux > 0 ? Math.min(LAMP.lens.aux, white) : 0);
+      if (player) PLATE.value = on ? 2.5 * LUX * lampVisibility() : 0;
       const tail = (on ? LAMP.tail : 0) + br * LAMP.brake, fog = (model.parent?.parent?.fog?.density ?? 0);
       for (const gm of [glare, kitGlare]) if (gm) { const u = gm.material.uniforms; u.uLvl.value.set(on ? LAMP.low : 0, hi ? LAMP.high : 0, aux * (KIT[st.kit]?.bar ? 2 : 0.5), tail); u.uExp.value = exp; u.uFog.value = fog; gm.visible = on || br > 0; }
       // world set: lamp centres, axes, levels (cd x LUX is applied in src/render/lamps.js)

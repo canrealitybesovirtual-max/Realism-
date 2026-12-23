@@ -93,11 +93,14 @@ export class Fx {
           float row = floor(vU.y * 26.), tread = smoothstep(.16, .3, abs(fract(vU.y * 26.) - .5)) * smoothstep(.1, .2, abs(fract(x * 2.6 + .5 * mod(row, 2.)) - .5));
           float floorK = smoothstep(-.3, -.9, z), print = floorK * smoothstep(.35, .75, n2.b * .6 + n1.b * .4) * (1. - smoothstep(6., 18., vD));
           bool snow = soft > .8 && soft < .95; if (snow) lit = mix(1., min(lit, 1.2), .8);   // snow scatters light into its own shade
-          vec3 g = vec3(lit) * (1. - (snow ? .36 : .3) * floorK * min(depth / .03, 1.) - (snow ? .22 : .34) * print * (1. - tread) * soft - .12 * floorK * step(soft, .7));   // gravel: the tyre bares darker, damp fines
+          vec3 g = vec3(lit) * (1. - (snow ? .26 : .3) * floorK * min(depth / .03, 1.) - (snow ? .16 : .34) * print * (1. - tread) * soft - .12 * floorK * step(soft, .7));   // gravel: the tyre bares darker, damp fines
           g *= mix(vec3(1.), vec3(.84, .9, 1.), floorK * soft * step(.05, depth));   // packed snow: a little blue-grey
           if (depth < .002) g = vec3(1. - .5 * (.5 + .5 * n1.g) * smoothstep(.75, .5, ax));   // tarmac: rubber only
           float k = vA * (1. - smoothstep(25., 70., vD)) * smoothstep(1., .72, ax + (n1.g - .5) * .3) * mix(.35 + .65 * smoothstep(.2, .6, n2.r * .6 + n1.a * .4), 1., smoothstep(.5, .9, soft));
           g = mix(vec3(1.), g, k);
+          #ifdef TONE_MAPPING
+          g = sqrt(g);   // Quest and VR blend onto the finished picture (sRGB), where the same factor would darken twice as much
+          #endif
           // dst * (src.rgb + src.a): gains above 1 go through alpha
           float a = max(max(g.r, g.g), g.b) > 1. ? 1. : 0.; gl_FragColor = vec4(clamp(g - a, 0., 1.), a);
         }` });
@@ -334,7 +337,11 @@ class RoadBits {
           vec2 L = -uSun.xz / hl; float ext = min(sy * .75 * hl / max(uSun.y, .1), sx * 2.2) * uK; vQ = position.xz;
           vec2 p = L * (position.x * (r * 1.25 + ext * .5) + ext * .45) + vec2(-L.y, L.x) * position.z * r * 1.25;
           vec3 w = vec3(c.x + p.x, c.y + sy * ${BURY.toFixed(2)} + .004, c.z + p.y); float d = distance(w, cameraPosition); vK = mix(.75, 1., uK) * smoothstep(.007, .02, sx) * (1. - smoothstep(8., 22., d)); gl_Position = projectionMatrix * viewMatrix * vec4(w, 1.); }`,
-      fragmentShader: `uniform vec3 uTint; varying vec2 vQ; varying float vK; void main() { gl_FragColor = vec4(mix(vec3(1.), uTint, vK * (1. - smoothstep(.3, 1., length(vQ)))), 1.); }` }), M);
+      fragmentShader: `uniform vec3 uTint; varying vec2 vQ; varying float vK; void main() { gl_FragColor = vec4(mix(vec3(1.), uTint, vK * (1. - smoothstep(.3, 1., length(vQ)))), 1.);
+        #ifdef TONE_MAPPING
+        gl_FragColor.rgb = sqrt(gl_FragColor.rgb);   // on the finished picture (Quest, VR), as the tracks
+        #endif
+      }` }), M);
     shade.instanceMatrix = mesh.instanceMatrix; shade.renderOrder = 1; mesh.renderOrder = 2;   // in the opaque pass: over the road, under the stones
     this.all = [mesh, shade];
     if (this.turf) {

@@ -18,6 +18,9 @@
 //    Nayar for large slopes). So rough surfaces take a normal between the mapped and the geometric one, turned toward the
 //    lamp when the eye is on the lamp's side: even light, soft relief, and a road that stays visible to ~150 m
 //  - behind the car the tail / brake lamps: a wide red lobe from the lens on (the road glows red from the bumper back)
+//  - the light thrown back (hlBounce): the lit patch of road ~8 m ahead is a lamp itself (~460 lm on main beam), and the
+//    trees and air round it return part of that to surfaces facing away; so the car's back, the posts beside it and
+//    the road behind it are dim shapes, not black. The red patch behind the bumper lights the bumper the same way
 //  - the light direction from the lamp positions, passed as uniforms each frame (world space: the XR eyes share them)
 // Units: scene irradiance (sky.js: E0 = 6 is the solar constant, ~128 klx), so 1 lux = LUX. A low-beam hot spot
 // of 25 000 cd gives 250 lux at 10 m: invisible against daylight (~70 klx), the main light at night.
@@ -89,6 +92,22 @@ vec3 hlIrr(vec3 p) {
 #endif
 `;
 
+// indirect irradiance of the lamps at world point p, world normal N. Lumens: candela x solid angle of each pattern x 2 lamps
+// x a road albedo of 0.22 (of the main beam 40 % lands near enough to count)
+const BOUNCE_GLSL = /* glsl */`
+vec3 hlBounce(vec3 p, vec3 N) {
+  vec3 E = vec3(0.);
+  for (int s = 0; s < HL_SETS; s++) {
+    int b = s * 6; float lm = hlU[b].w * .0101 + hlU[b + 1].w * .0035 + hlU[b + 2].w * .022, rear = hlU[b + 4].w; if (lm + rear <= 0.) continue;
+    vec3 F = hlU[b + 2].xyz, Up = hlU[b + 3].xyz, m = (hlU[b].xyz + hlU[b + 1].xyz) * .5 - p, q = m + F * 8. - Up * .6; float r2 = dot(q, q);
+    E += hlU[b + 5].rgb * (lm * (.3 + .7 * max(dot(N, q) * inversesqrt(r2), 0.)) / (3.1416 * (r2 + 30.)));
+    q = m + hlU[b + 4].xyz - F * 1.2 - Up * .75; r2 = dot(q, q);
+    E += HL_RED * (rear * .2 * (.1 + .9 * max(dot(N, q) * inversesqrt(r2), 0.)) / (r2 + 1.5));
+  }
+  return E;
+}
+`;
+
 // ---- the lights_fragment_begin patch ------------------------------------------------------------------------
 function lightBlock(perSet) {
   return /* glsl */`
@@ -145,9 +164,10 @@ export function installLamps(q) {
   LAMPS.sets = Math.max(1, q.lampSets || 1); LAMPS.perSet = q.lampPer === 1 ? 1 : 2;
   LAMPS.vec = Array.from({ length: LAMPS.sets * V }, () => new THREE.Vector4());
   LAMPS.uniform = { value: LAMPS.vec };
-  C.lights_pars_begin = `#define HL_ON\n#define HL_SETS ${LAMPS.sets}\nuniform vec4 hlU[ ${LAMPS.sets * V} ];\n${LAMP_GLSL}\n` + C.lights_pars_begin;
+  C.lights_pars_begin = `#define HL_ON\n#define HL_SETS ${LAMPS.sets}\nuniform vec4 hlU[ ${LAMPS.sets * V} ];\n${LAMP_GLSL}\n${BOUNCE_GLSL}\n` + C.lights_pars_begin;
   C.lights_fragment_begin = C.lights_fragment_begin.replace('IncidentLight directLight;', 'IncidentLight directLight;\nvec3 hlE = vec3( 0.0 );   // lamp light reaching this point (custom shaders: dust)')
-    .replace(mark, lightBlock(LAMPS.perSet) + mark);
+    .replace(mark, lightBlock(LAMPS.perSet) + mark)
+    .replace('getAmbientLightIrradiance( ambientLightColor );', 'getAmbientLightIrradiance( ambientLightColor ) + hlBounce( ( geometryPosition - viewMatrix[ 3 ].xyz ) * mat3( viewMatrix ), geometryNormal * mat3( viewMatrix ) );');
   // every built-in lit material clones these uniforms; arrays are sliced, so the Vector4s stay shared
   for (const k of ['standard', 'physical', 'lambert', 'phong', 'toon']) if (THREE.ShaderLib[k]) THREE.ShaderLib[k].uniforms.hlU = { value: LAMPS.vec };
 }

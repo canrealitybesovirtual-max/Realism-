@@ -124,8 +124,12 @@ export function skyLoad(pos, idx) {
   for (let i = 0; i < n; i++) {
     const x = Math.floor((pos[i * 3] - lo[0]) / C) + 1, y = (pos[i * 3 + 1] - lo[1]) / C, z = Math.floor((pos[i * 3 + 2] - lo[2]) / C) + 1; let s = 0;
     for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) { const q = ((x + a) * NZ + z + b) * NY; if (q >= 0 && q < F.length) s += at(q, y + 10) - at(q, y + 0.8); }
-    out[i] = Math.exp(-0.5 * s / (9 * C * C));
+    out[i] = s / (9 * C * C);
   }
+  // cards count whole, gaps and overlaps too, and a near model has several times the card area of a far one: scaled so that
+  // half of every model's needles keep 0.75 or more of the light, a bough carries the same snow at every distance
+  const k = Math.min(0.5, 0.288 / Math.max(1e-3, Float32Array.from(out).sort()[n >> 1]));
+  for (let i = 0; i < n; i++) out[i] = Math.exp(-k * out[i]);
   return out;
 }
 //  open: how much of the snow leaves without pads take; baked: the snow stage's cover is already in the colour (winter impostors)
