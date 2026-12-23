@@ -5,7 +5,7 @@
 export const SCRUB = { cell: 2.6, r: 0.85, far: [44, 90] };   // m: grid, radius of a plant of size 1, reach of the near models on Quest / PC (veg.js BANDS.shrub)
 // species by the plant's own number w: creosote, bur-sage, dead shrub, prickly pear (cells of desert_shrubs_c.webp):
 // upper end of w, height / radius, share of the radius
-export const SCRUB_KIND = [[0.36, 1.30, 1], [0.66, 0.72, 0.85], [0.93, 0.95, 0.8], [1.01, 0.85, 0.6]];
+export const SCRUB_KIND = [[0.36, 1.30, 1], [0.66, 0.90, 0.78], [0.93, 1.05, 0.8], [1.01, 0.85, 0.6]];
 const CLUMP = 7, CLUMP_SALT = 977;   // cells across a clump
 
 const fr = x => x - Math.floor(x), ss = (a, b, x) => { x = Math.min(1, Math.max(0, (x - a) / (b - a))); return x * x * (3 - 2 * x); };
@@ -24,13 +24,13 @@ export function scrubAt(i, j, dens, o) {
   o[0] = 0.5 + ((h & 255) / 255 - 0.5) * room; o[1] = 0.5 + (((h >>> 8) & 255) / 255 - 0.5) * room; o[2] = e < 0 ? 0 : ss(0, 0.06, e) * sz; o[3] = w; return o;
 }
 // how far this plant has dried out: 0 green .. 1 straw
-export const scrubPale = w => Math.min(1, Math.max(0, fr(w * 13.7) * 1.7 - 0.7));
+export const scrubPale = w => Math.min(1, Math.max(0, fr(w * 13.7) * 1.6 - 0.45));
 const f3 = x => x.toFixed(3), pick = f => SCRUB_KIND.map((k, i) => `${i < 3 ? `w < ${f3(k[0])} ? ` : ''}${f(k, i)}`).join(' : ');
 // a dried plant's colour: straw of the same brightness and a little over
 export const FADE_GLSL = 'vec3 scrubFade(vec3 c, float f) { return mix(c, dot(c, vec3(.3, .59, .11)) * vec3(1.75, 1.4, .95), f * .8); }';
 export const SCRUB_GLSL = /* glsl */`
 uint cellHash(ivec2 i) { uvec2 q = uvec2(i); uint h = (q.x * 1597334677u) ^ (q.y * 3812015801u); h = (h ^ (h >> 15)) * 2246822519u; return h ^ (h >> 13); }
-// one low plant or stone per cell of any grid: x, z in the cell, size, hash
+// one tussock per cell of the grid (ground shader only): x, z in the cell, size, hash
 vec4 groundBush(vec2 i, float dens) {
   uint h = cellHash(ivec2(i)); vec4 r = vec4(h & 255u, (h >> 8) & 255u, (h >> 16) & 255u, h >> 24) / 255.; float e = dens - r.z;
   return vec4(.25 + .5 * r.xy, step(0., e) * smoothstep(0., .08, e) * (.42 + .95 * fract(r.w * 7.3)), r.w); }
@@ -41,7 +41,7 @@ vec4 scrubBush(vec2 i, float dens) {
   float sz = .26 + 1.25 * pow(fract(r.w * 7.3), 2.4), e = dens * (.05 + smoothstep(.46, .86, float(g & 255u) / 255.)) - r.z;
   return vec4(.5 + (r.xy - .5) * (1. - 1.6 * min(.5, sz * ${f3(SCRUB.r / SCRUB.cell)})), step(0., e) * smoothstep(0., .06, e) * sz, r.w); }
 float scrubDensity(vec2 p) { return smoothstep(.30, .62, swN(p / 70. + 3.)); }
-float scrubPale(float w) { return clamp(fract(w * 13.7) * 1.7 - .7, 0., 1.); }
+float scrubPale(float w) { return clamp(fract(w * 13.7) * 1.6 - .45, 0., 1.); }
 float scrubKind(float w) { return ${pick((k, i) => `${i}.`)}; }
 vec2 scrubSize(float w) { return ${pick(k => `vec2(${f3(k[2])}, ${f3(k[1])})`)}; }   // radius, height
 ${FADE_GLSL}
