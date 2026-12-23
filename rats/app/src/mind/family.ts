@@ -15,24 +15,35 @@ export const pupsOf = (a: Agent, out: Agent[] = []): Agent[] => {
   for (const o of a.hub.list) if (o.rat.motherId === a.id && o.days < WEANED_DAY && o.zone === a.zone) out.push(o);
   return out;
 };
-const list: Agent[] = [];
-export const isNursing = (a: Agent): boolean =>
-  a.rat.sex === 'f' && a.hub.state.time.bio - a.rat.lastLitter < WEANED_DAY * 86400 && pupsOf(a, list).length > 0;
+const list: Agent[] = [],
+  nestAt = new Vector3();
+/** Pups of hers that still take milk, wherever they were born. */
+export const isNursing = (a: Agent): boolean => a.rat.sex === 'f' && pupsOf(a, list).length > 0;
 
-/** Where the litter lives: the covered bed nearest to most of the pups. */
+/** Where the litter lives: the covered bed nearest to the pups when she first looked. She sticks to it for as long as it stands. */
 export function nursery(m: Agent, pups: readonly Agent[]): Affordance | null {
-  const c = new Vector3();
-  let n = 0;
-  for (const p of pups)
-    if (p.days < NESTLING || n === 0) {
-      c.add(p.body.pos);
-      n++;
-    }
-  if (n) c.divideScalar(n);
+  let pick: Affordance | null = null,
+    top = -1e9;
+  const c = nestAt.set(0, 0, 0);
+  for (const p of pups) c.add(p.body.pos);
+  if (pups.length) c.divideScalar(pups.length);
   else c.copy(m.body.pos);
-  return best(m, 'sleep', (o) => 1.4 * m.hub.coverOf(o) - o.pos.distanceTo(c));
+  for (const o of m.hub.world.affordances(m.zone)) {
+    if (o.kind !== 'sleep') continue;
+    if (o.id === m.litterBed) return o;
+    const s = 1.4 * m.hub.coverOf(o) - o.pos.distanceTo(c);
+    if (s > top) {
+      top = s;
+      pick = o;
+    }
+  }
+  m.litterBed = pick?.id ?? null;
+  return pick;
 }
-/** 0..1 how much the pups need her now. They are fed about once an hour, less often as they grow. */
+/**
+ * 0..1 how much the pups need her now. They are fed about once an hour, less often as they grow; and in the first week or two she
+ * spends most of her day on the nest anyway, whether they are hungry or not.
+ */
 export function callOfPups(m: Agent): number {
   const pups = pupsOf(m, list);
   if (!pups.length) return 0;
@@ -42,7 +53,9 @@ export function callOfPups(m: Agent): number {
     h += p.needs.hunger;
     if (p.days < 12) w = Math.max(w, p.needs.warmth);
   }
-  return clamp(ramp(h / pups.length, 0.22, 0.6) + 0.25 * ramp(w, 0.4, 0.8)) * (pups[0]!.days > 20 ? 0.6 : 1);
+  const small = 1 - ramp(pups[0]!.days, 9, 23),
+    brood = 0.62 * small * (1 - 0.8 * (m.lately['nurse'] ?? 0));
+  return clamp(ramp(h / pups.length, 0.18, 0.5) + 0.25 * ramp(w, 0.4, 0.8) + brood) * (pups[0]!.days > 20 ? 0.6 : 1);
 }
 
 export function* nurse(m: Agent): Script {
@@ -56,15 +69,15 @@ export function* nurse(m: Agent): Script {
     m.leave();
     nest.users.add(m.id);
     m.home = nest.id;
-    if (!(yield* m.go(at, { gait: 'walk' }))) {
-      m.cant.add(nest.id);
-      return;
-    }
+    // (The litter itself lies in the way: close is close enough.)
+    if (!(yield* m.go(at, { gait: 'walk' })) && m.body.pos.distanceTo(at) > 0.1) return;
     m.packed = true;
     yield* m.pose('sniff', r.range(1, 2), { look: pups[0]!.body.pos });
     const lick = pups[Math.floor(r() * pups.length)]!;
     yield* m.pose('allogroom', r.range(3, 7), { partner: lick.id, look: lick.body.pos, power: 0.5 });
-    const total = Math.max((r.range(9, 18) * MIN) / hub.pace, 14);
+    // Lying down to them she stays, and dozes while they drink.
+    m.hold = 2;
+    const total = Math.max((r.range(9, 18) * MIN) / hub.pace, r.range(35, 60));
     let left = total;
     while (left > 0) {
       const bout = Math.min(left, r.range(35, 90));
@@ -72,11 +85,11 @@ export function* nurse(m: Agent): Script {
       yield (dt, bio) => {
         for (const p of pups)
           if (p.zone === m.zone && p.body.pos.distanceTo(m.body.pos) < 0.17) {
-            p.needs.hunger = clamp(p.needs.hunger - (dt / total) * 0.42);
+            p.needs.hunger = clamp(p.needs.hunger - (dt / total) * 0.45);
             p.needs.thirst = clamp(p.needs.thirst - (dt / total) * 0.42);
             p.needs.warmth = clamp(p.needs.warmth - bio / 900);
           }
-        m.needs.sleep = clamp(m.needs.sleep - bio / 9000);
+        m.needs.sleep = clamp(m.needs.sleep - dt / 260);
         m.needs.company = clamp(m.needs.company - bio / 900);
         return m.act.t >= bout;
       };
@@ -156,7 +169,7 @@ export function* nestling(p: Agent): Script {
     nest = best(p, 'sleep', (o, d) => hub.coverOf(o) - 2 * d);
   p.packed = true;
   try {
-    if (nest && p.body.pos.distanceTo(nest.pos) > 0.02 && r.chance(0.7)) {
+    if (nest && p.body.pos.distanceTo(nest.pos) > 0.085 && r.chance(0.7)) {
       besideOthers(p, nest.pos, at);
       if (at.distanceTo(p.body.pos) < 0.3) yield* p.go(at, { gait: 'amble' });
     }

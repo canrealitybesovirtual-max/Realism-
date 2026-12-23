@@ -37,7 +37,6 @@ export class ReflectionProbes {
   constructor(
     private renderer: THREE.WebGLRenderer,
     private scene: THREE.Scene,
-    private hide: THREE.Object3D[],
   ) {
     this.pmrem = new THREE.PMREMGenerator(renderer);
   }
@@ -84,7 +83,6 @@ export class ReflectionProbes {
       r = this.renderer;
     if (f === 0) p.next = level;
     if (f < 6) {
-      for (const o of this.hide) o.visible = false;
       const rt = r.getRenderTarget(),
         auto = r.shadowMap.autoUpdate,
         need = r.shadowMap.needsUpdate;
@@ -95,7 +93,6 @@ export class ReflectionProbes {
       r.setRenderTarget(rt);
       r.shadowMap.autoUpdate = auto;
       r.shadowMap.needsUpdate = need;
-      for (const o of this.hide) o.visible = true;
     } else {
       p.out = this.pmrem.fromCubemap(p.cube.texture, p.out);
       p.use(p.out);

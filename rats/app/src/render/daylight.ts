@@ -26,12 +26,15 @@ export interface Daylight {
   /** Sky gradient for the backdrop. */
   zenith: THREE.Color;
   horizon: THREE.Color;
-  /** Light on the garden. */
+  /** Light of the sky on the garden, and of the sun where it falls. */
   garden: THREE.Color;
+  gardenSun: THREE.Color;
   /** 0 night .. 1 full day */
   day: number;
   /** Stars and house lights. */
   night: number;
+  /** 0 while the sun stands clear of the trees .. 1 when the last colour has gone from the lawn. */
+  dusk: number;
 }
 
 export function makeDaylight(): Daylight {
@@ -45,8 +48,10 @@ export function makeDaylight(): Daylight {
     zenith: new THREE.Color(),
     horizon: new THREE.Color(),
     garden: new THREE.Color(),
+    gardenSun: new THREE.Color(),
     day: 1,
     night: 0,
+    dusk: 0,
   };
 }
 
@@ -63,6 +68,8 @@ export function mixDaylight(from: Daylight, to: Daylight, w: number, out: Daylig
   out.zenith.lerpColors(from.zenith, to.zenith, w);
   out.horizon.lerpColors(from.horizon, to.horizon, w);
   out.garden.lerpColors(from.garden, to.garden, w);
+  out.gardenSun.lerpColors(from.gardenSun, to.gardenSun, w);
+  out.dusk = from.dusk + (to.dusk - from.dusk) * w;
   out.day = from.day + (to.day - from.day) * w;
   out.night = from.night + (to.night - from.night) * w;
   return out;
@@ -101,8 +108,8 @@ const DUSK_ZENITH = new THREE.Color(0.16, 0.26, 0.6),
 const DUSK_INDOORS = new THREE.Color(0.66, 0.79, 1.08),
   NIGHT_INDOORS = new THREE.Color(0.6, 0.77, 1.1);
 const SUN_E = 6.5,
-  MOON_E = 0.011,
-  MOON_SKY = 0.0042;
+  MOON_E = 0.0022,
+  MOON_SKY = 0.0062;
 const tmp = new THREE.Color(),
   tmp2 = new THREE.Color();
 
@@ -114,6 +121,7 @@ export function daylightAt(hour: number, d: Daylight): Daylight {
   const up = smooth(-1, 22, alt);
   d.day = smooth(-7, 14, alt);
   d.night = 1 - smooth(-9, 0, alt);
+  d.dusk = 1 - smooth(-7, 3, alt);
 
   // brightness of the sky from full day through civil twilight to a moonlit night
   const lum = alt > 0 ? 0.16 + 0.84 * Math.pow(Math.min(1, Math.sin(alt * RAD) / 0.8), 0.75) : 0.16 * Math.exp(alt * 0.62);
@@ -144,15 +152,15 @@ export function daylightAt(hour: number, d: Daylight): Daylight {
     .lerp(BLUE_HOUR, blue * 0.75)
     .lerp(NIGHT, night)
     .multiplyScalar(total);
-  // What comes through the window: mostly the lower sky. Kept near neutral at noon, as an eye would balance it.
-  tmp.setRGB(1.004, 1, 0.985);
+  // What comes through the window: mostly the lower sky. Kept a shade warmer than neutral at noon, as a photographer would balance it.
+  tmp.setRGB(1.035, 1, 0.915);
   tmp2.copy(evening ? WARM_HORIZON : PINK).multiplyScalar(0.98);
   d.garden
     .copy(tmp)
     .lerp(tmp2, warm * 0.5)
     .lerp(BLUE_HOUR, blue * 0.8)
     .lerp(NIGHT, night)
-    .multiplyScalar(total * 0.75);
+    .multiplyScalar(total * 0.6);
   // Indoors the eye forgives dusk most of its blue: full strength beside a warm lamp turns white paint mauve.
   d.sky
     .copy(tmp)
@@ -161,10 +169,8 @@ export function daylightAt(hour: number, d: Daylight): Daylight {
     .lerp(NIGHT_INDOORS, night)
     .multiplyScalar(total);
 
-  // Garden: sky light plus the sun on the leaves.
-  const sunny = smooth(0, 12, alt);
-  sunColour(alt, tmp).multiplyScalar(0.95 * sunny * (0.35 + 0.65 * up));
-  d.garden.add(tmp);
+  const sunny = smooth(-0.5, 9, alt);
+  sunColour(alt, d.gardenSun).multiplyScalar(2.1 * sunny * (0.5 + 0.5 * up));
   return d;
 }
 

@@ -1,6 +1,6 @@
-/** Setting something down in the cage or on the maze board: a ghost shows where it will come to rest, soft green where it fits and red where it does not. */
+/** Moving something in the cage: a ghost shows where it will come to rest, soft green where it fits and red where it does not. */
 import { BufferGeometry, Color, DoubleSide, Group, Mesh, MeshStandardMaterial, Vector3 } from 'three';
-import type { ItemKind, PlacedItem, Where } from '../core/types';
+import type { ItemKind, PlacedItem } from '../core/types';
 import type { Placed } from '../world/layout';
 import { ballForm, bottleGlass, build, Buckets, hammockCloth, paddle, treatForm, wheelRotor } from '../world/look/things';
 import { D } from '../world/kinds';
@@ -33,8 +33,8 @@ const FITS = new Color(0.42, 0.78, 0.5),
   p = new Vector3();
 
 export class Placing {
-  /** What is being placed: a new thing from the cupboard, or one that is moved. */
-  now: { kind: ItemKind; variant: number; item: PlacedItem | null; zone: Where } | null = null;
+  /** What is being moved. */
+  now: PlacedItem | null = null;
   private yaw = 0;
   private fits = false;
   private readonly at = new Vector3();
@@ -56,11 +56,10 @@ export class Placing {
     this.ghost.removeFromParent();
   }
 
-  begin(kind: ItemKind, variant: number, item: PlacedItem | null, zone: Where): void {
-    this.now = { kind, variant, item, zone };
-    this.yaw = item?.yaw ?? (kind === 'nestBox' || kind === 'wheel' || kind === 'digBox' ? Math.PI / 2 : 0);
-    if (item) this.at.set(item.x, item.y, item.z);
-    else this.at.set(-2.5, this.c.space.floor, 0.45);
+  begin(item: PlacedItem): void {
+    this.now = item;
+    this.yaw = item.yaw;
+    this.at.set(item.x, item.y, item.z);
     this.wait = 0;
   }
   stop(): void {
@@ -87,7 +86,7 @@ export class Placing {
     // Settling is a search; ten times a second is plenty for the eye.
     if ((this.wait -= dt) <= 0) {
       this.wait = 0.4;
-      this.spot = c.world.preview(now.kind, now.zone, this.at, this.yaw, c.state, now.variant, now.item?.id ?? null);
+      this.spot = c.world.preview(now.kind, now.zone, this.at, this.yaw, c.state, now.variant, now.id);
       this.fits = !!this.spot && Math.hypot(this.spot.x - this.at.x, this.spot.z - this.at.z) < 0.2;
       if (this.spot) this.model(this.spot);
     }
@@ -116,9 +115,7 @@ export class Placing {
     const { c, now, spot } = this;
     if (!now) return null;
     if (!spot || !this.fits) return `The ${ITEM_NAME[now.kind]} does not fit there.`;
-    const why = now.item
-      ? c.commands.move(now.item.id, spot.x, spot.y, spot.z, spot.yaw)
-      : c.commands.place(now.kind, now.zone, spot.x, spot.y, spot.z, spot.yaw, now.variant);
+    const why = c.commands.move(now.id, spot.x, spot.y, spot.z, spot.yaw);
     if (!why) {
       c.bus.emit('sound', { id: 'land', pos: [spot.x, spot.y, spot.z], gain: 0.5, pitch: 0.8, surface: 'bedding' });
       this.stop();
@@ -137,7 +134,7 @@ export class Placing {
     build({ ...s, x: 0, y: 0, z: 0, yaw: 0, top: s.top - s.y, boxes: [], keep: [] }, B);
     for (const b of [B.wood, B.solid, B.fabric, B.card]) if (!b.empty) forms.push(b.build());
     if (s.kind === 'wheel') forms.push(wheelRotor().translate(0, D.wheel.hub, 0));
-    else if (s.kind === 'hammock') forms.push(hammockCloth((u, w) => D.hammock.sag * 0.35 * 16 * u * (1 - u) * w * (1 - w), 1));
+    else if (s.kind === 'hammock') forms.push(hammockCloth(1));
     else if (s.kind === 'waterBottle') forms.push(bottleGlass());
     else if (s.kind === 'lever') forms.push(paddle().translate(0, D.lever.paddleY, D.lever.z / 2));
     else if (s.kind === 'ball') forms.push(ballForm().translate(0, D.ball.r, 0));

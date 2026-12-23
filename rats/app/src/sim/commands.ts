@@ -1,19 +1,19 @@
 import { DAY, SPEEDS, type Bus, type Commands, type GameState, type ItemKind, type LampId, type PlacedItem, type Rat, type Rng } from '../core/types';
 import { CAPACITY, ZONES } from '../world/kinds';
-import { Layout, type Grounds } from '../world/layout';
+import { halfOf } from '../world/divide';
 import { again, recordAlerts, say } from './alerts';
 import { BEDDING_STOCK, BOWL_G, catalogEntry, VET_CHECKUP, VET_NEUTER, VET_TREAT, type StockKey } from './catalog';
-import { fillBottle, fillBowl, supplies } from './feeding';
+import { fillBottle, fillBowl, supplies, tables } from './feeding';
 import { addReputation, pay, showBar } from './economy';
 import { depart, nursing } from './family';
 import { signOf, fallIll, words } from './health';
-import { CAGE_LIMIT, residents, sideOf } from './housing';
+import { CAGE_LIMIT, fittings, residents, sideOf } from './housing';
 import { ageDays, clamp, frameWeight, MONTH, ownWeight, WEEK } from './lifecycle';
+import { expectNews } from './letters';
 import { cleanName } from './names';
 import { newId } from './rats';
+import { fits, shareHalves } from './shares';
 
-/** The cage carries its own floor, so its placing rules need no room height maps. */
-const cageRules = new Layout({} as Grounds);
 /** Things that hold something, and come back to the cupboard as pieces. */
 const START_AMOUNT = (kind: ItemKind): number => (kind === 'foodBowl' || kind === 'waterBottle' ? 0 : CAPACITY[kind] ?? 1);
 /** Where each lamp is switched, for the ear. */
@@ -40,14 +40,6 @@ export function createCommands(getState: () => GameState, bus: Bus, rng: Rng, no
   const addStock = (s: GameState, k: StockKey, n: number): void => { s.economy.stock[k] = Math.max(0, Math.round((stockOf(s, k) + n) * 100) / 100); };
   const short = (s: GameState, price: number): string | null => (s.economy.money >= price ? null : `That costs $${price} and you have $${Math.floor(s.economy.money)}.`);
   const item = (s: GameState, id: string): PlacedItem | undefined => s.items.find((i) => i.id === id);
-  const fits = (s: GameState, it: PlacedItem): boolean => {
-    if (it.zone !== 'cage') return true;
-    const others = cageRules.all(s.items.filter((i) => i.zone === 'cage' && i.id !== it.id).map((i) => ({ ...i })), s.housing);
-    const p = cageRules.settle(it, s.housing, others);
-    if (!p) return false;
-    it.x = p.x; it.y = p.y; it.z = p.z; it.yaw = p.yaw;
-    return true;
-  };
 
   const commands: Commands = {
     adopt(listingId) {
@@ -118,6 +110,10 @@ export function createCommands(getState: () => GameState, bus: Bus, rng: Rng, no
       if (![x, y, z, yaw].every(Number.isFinite)) return 'That is not a place.';
       const trial = { ...it, x, y, z, yaw };
       if (!fits(s, trial)) return 'It does not fit there.';
+      if (s.housing.divider && halfOf(trial.z) !== halfOf(it.z)) {
+        const lost = lastOne(s, it);
+        if (lost) return lost;
+      }
       Object.assign(it, trial);
       changed('items');
       return null;
@@ -126,9 +122,8 @@ export function createCommands(getState: () => GameState, bus: Bus, rng: Rng, no
     store(itemId) {
       const s = getState(), it = item(s, itemId);
       if (!it) return 'It is not there any more.';
-      if ((it.kind === 'foodBowl' || it.kind === 'waterBottle') && it.zone === 'cage' && Object.keys(s.rats).length && s.items.filter((i) => i.kind === it.kind && i.zone === 'cage').length < 2) {
-        return it.kind === 'foodBowl' ? 'They need a food bowl. Put another in first.' : 'They need water. Hang another bottle first.';
-      }
+      const lost = lastOne(s, it);
+      if (lost) return lost;
       s.items = s.items.filter((i) => i !== it);
       if (it.kind === 'foodBowl') { if (it.wear <= 0.6) addStock(s, 'food', it.amount); addStock(s, 'foodBowl', 1); }
       // Half-eaten treats and chewed paper go in the bin.
@@ -198,8 +193,11 @@ export function createCommands(getState: () => GameState, bus: Bus, rng: Rng, no
     setDivider(on) {
       const s = getState();
       if (s.housing.divider === on) return on ? 'The divider is already in.' : 'The divider is already out.';
+      const lacking = on ? shareHalves(s) : null;
+      if (lacking) return lacking;
       s.housing.divider = on;
       if (on) {
+        changed('items');
         const sides: Rat[][] = [[], []];
         for (const id in s.rats) sides[sideOf(s, s.rats[id]!)]!.push(s.rats[id]!);
         for (const side of sides) {
@@ -289,7 +287,11 @@ export function createCommands(getState: () => GameState, bus: Bus, rng: Rng, no
       }
       s.economy.requests = s.economy.requests.filter((x) => x !== q);
       const names = going.map((g) => g.name).join(' and ');
-      for (const g of going) { depart(s, g, 'rehomed'); bus.emit('rehomed', { id: g.id }); }
+      for (const g of going) {
+        depart(s, g, 'rehomed');
+        expectNews(s, g.id, q.good, rng);
+        bus.emit('rehomed', { id: g.id });
+      }
       pay(s, bus, 'rehome', `${names} to ${q.home}`, q.pays);
       addReputation(s, q.good ? 0.04 + 0.05 * clamp(r.trust) : -0.18);
       const them = going.length > 1 ? 'them' : w.them;
@@ -309,6 +311,7 @@ export function createCommands(getState: () => GameState, bus: Bus, rng: Rng, no
       const bar = showBar(r, s.time.bio);
       if (bar) return bar;
       show.entered.push(id);
+      delete s.marks['unanswered'];
       changed('economy');
       return null;
     },
@@ -330,6 +333,16 @@ export function createCommands(getState: () => GameState, bus: Bus, rng: Rng, no
     readAlerts() { for (const a of getState().alerts) a.read = true; },
   };
   return commands;
+}
+
+/** The last bowl or bottle that somebody eats or drinks from stays where it is. Says why, or null when it may go. */
+function lastOne(s: GameState, it: PlacedItem): string | null {
+  if (it.zone !== 'cage' || (it.kind !== 'foodBowl' && it.kind !== 'waterBottle')) return null;
+  const what = it.kind === 'foodBowl' ? 'bowls' : 'bottles';
+  const t = tables(s, fittings(s)).find((x) => x.larder[what].includes(it));
+  if (!t || t.larder[what].length > 1) return null;
+  const who = s.housing.divider ? 'The rats on that side' : 'They';
+  return it.kind === 'foodBowl' ? `${who} need a food bowl. Put another in first.` : `${who} need water. Hang another bottle first.`;
 }
 
 /** Why a rat should not leave home yet, or null. */

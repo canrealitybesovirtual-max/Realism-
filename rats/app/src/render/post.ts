@@ -2,8 +2,8 @@ import * as THREE from 'three';
 import { FXAAShader } from 'three/addons/shaders/FXAAShader.js';
 
 /**
- * HDR picture chain: multisampled scene -> ambient occlusion from depth -> depth of field -> bloom -> grade, tone map, dither ->
- * edge filter for what multisampling cannot catch (glints on gold rods, wires against the window).
+ * HDR picture chain: multisampled scene -> ambient occlusion from depth -> depth of field at half size -> bloom -> grade, tone map,
+ * dither -> dust -> edge filter for what multisampling cannot catch (glints on gold rods, wires against the window).
  * Low quality never comes here: it draws straight to the canvas.
  */
 export interface PostOptions {
@@ -84,36 +84,67 @@ void main() {
 }`;
 
 const COC = /* glsl */ `
+uniform float uAperture, uFocus, uMaxCoc;
 float coc( float z ) { return clamp( uAperture * ( z - uFocus ) / max( z, 0.02 ), - uMaxCoc, uMaxCoc ); }`;
-const DOF = /* glsl */ `
-varying vec2 vUv; uniform sampler2D tSrc; uniform highp sampler2D tDepth; uniform vec2 uTexel; uniform float uAperture, uFocus, uMaxCoc;
+/** Half size: colour and blur radius (as a share of the widest, negative in front of the focus). Of four pixels only those on the same
+ *  surface as the nearest are averaged, and bright specks count for less, or a glint would open into a ring of dots. */
+const DOF_PRE = /* glsl */ `
+varying vec2 vUv; uniform sampler2D tSrc; uniform highp sampler2D tDepth; uniform vec2 uTexel;
 ${DEPTH}${COC}
-// Golden-angle disc. Each sample counts where its own blur reaches this pixel, so sharp things never bleed outward.
 void main() {
-  float z = viewZ( texture2D( tDepth, vUv ).r ), c0 = coc( z );
-  float noise = fract( 52.9829189 * fract( dot( gl_FragCoord.xy, vec2( 0.06711056, 0.00583715 ) ) ) ) * 6.2831853;
-  vec3 far = min( texture2D( tSrc, vUv ).rgb, vec3( 30.0 ) ) , near = vec3( 0.0 ); float wf = 1.0, wn = 0.0;
-  for ( int i = 1; i < TAPS; i ++ ) {
-    float r = sqrt( float( i ) / float( TAPS ) ), a = float( i ) * 2.39996323 + noise;
-    vec2 o = vec2( cos( a ), sin( a ) ) * r * uMaxCoc;                       // in screen heights
-    vec2 uv = vUv + o * vec2( uTexel.x / uTexel.y, 1.0 );
-    float zs = viewZ( texture2D( tDepth, uv ).r ), cs = coc( zs ), d = r * uMaxCoc;
-    vec3 s = min( texture2D( tSrc, uv ).rgb, vec3( 30.0 ) );
-    float reach = zs > z ? min( abs( c0 ), abs( cs ) ) : abs( cs );
-    float k = smoothstep( 0.0, uTexel.y * 1.5, reach - d + uTexel.y * 0.75 );
-    far += s * k; wf += k;
-    if ( cs < 0.0 ) { float kn = smoothstep( 0.0, uTexel.y * 1.5, - cs - d + uTexel.y * 0.75 ); near += s * kn; wn += kn; }
+  vec4 s[ 4 ]; float least = 1e3;
+  for ( int i = 0; i < 4; i ++ ) {
+    vec2 uv = vUv + ( vec2( float( i & 1 ), float( i >> 1 ) ) - 0.5 ) * uTexel;
+    s[ i ] = vec4( texture2D( tSrc, uv ).rgb, viewZ( texture2D( tDepth, uv ).r ) );
+    least = min( least, s[ i ].a );
   }
-  float cover = clamp( wn / float( TAPS ) * 3.0, 0.0, 1.0 );
-  vec3 c = far / wf; if ( wn > 0.0 ) c = mix( c, near / wn, cover );
-  float blur = max( smoothstep( uTexel.y * 0.35, uTexel.y * 1.6, abs( c0 ) ), cover );
-  gl_FragColor = vec4( c, blur );
+  vec4 sum = vec4( 0.0 );
+  for ( int i = 0; i < 4; i ++ ) {
+    float k = exp( - 30.0 * ( s[ i ].a / least - 1.0 ) ) / ( 1.0 + max( s[ i ].r, max( s[ i ].g, s[ i ].b ) ) );
+    sum += vec4( s[ i ].rgb * k, k );
+  }
+  gl_FragColor = vec4( sum.rgb / sum.a, coc( least ) / uMaxCoc );
+}`;
+const DOF = /* glsl */ `
+varying vec2 vUv; uniform sampler2D tSrc; uniform vec2 uTexel; uniform float uMaxCoc;
+// Golden-angle disc over the half-size picture: its samples touch each other, so the disc is whole without any noise.
+// Each sample counts where its own blur reaches this pixel, so sharp things never bleed outward.
+void main() {
+  vec4 c = texture2D( tSrc, vUv ); float c0 = abs( c.a ), edge = uTexel.y / uMaxCoc;
+  vec3 far = c.rgb, near = vec3( 0.0 ); float wf = 1.0, wn = 0.0;
+  for ( int i = 1; i < TAPS; i ++ ) {
+    float d = sqrt( float( i ) / float( TAPS ) ), a = float( i ) * 2.39996323;
+    vec4 s = texture2D( tSrc, vUv + vec2( cos( a ) * uTexel.x / uTexel.y, sin( a ) ) * d * uMaxCoc );
+    float reach = s.a > c.a ? min( c0, abs( s.a ) ) : abs( s.a );
+    float k = smoothstep( - edge, edge, reach - d );
+    far += s.rgb * k; wf += k;
+    // In front of the focus the light of a point is spread over its own disc: a wire becomes a faint veil, a paw stays solid.
+    float kn = smoothstep( - edge, edge, - s.a - d ) / max( s.a * s.a, 4.0 / float( TAPS ) );
+    near += s.rgb * kn; wn += kn;
+  }
+  float cover = clamp( wn / float( TAPS ), 0.0, 1.0 );
+  vec3 o = far / wf; if ( wn > 0.0 ) o = mix( o, near / wn, cover );
+  gl_FragColor = vec4( o, cover );
 }`;
 
 const FINAL = /* glsl */ `
-varying vec2 vUv; uniform sampler2D tSrc, tAo, tBloom, tDof; uniform highp sampler2D tDepth; uniform vec2 uTexel, uAoTexel; uniform float uAoOn, uBloom, uDofOn, uTime, uVignette;
+varying vec2 vUv; uniform sampler2D tSrc, tAo, tBloom, tDof, tPre; uniform highp sampler2D tDepth;
+uniform vec2 uTexel, uAoTexel; uniform float uAoOn, uBloom, uDofOn, uTime, uVignette;
 #include <tonemapping_pars_fragment>
-${DEPTH}
+${DEPTH}${COC}
+// The blurred half-size picture laid over the sharp one: near an outline only blur of the pixel's own side is taken.
+vec3 focused( vec3 sharp ) {
+  float c0 = coc( viewZ( texture2D( tDepth, vUv ).r ) ), own = c0 / uMaxCoc;
+  vec2 t = uTexel * 2.0, p = vUv / t - 0.5, i = floor( p ), f = p - i;
+  vec4 sum = vec4( 0.0 ); float w = 1e-4;
+  for ( int k = 0; k < 4; k ++ ) {
+    vec2 o = vec2( float( k & 1 ), float( k >> 1 ) ), uv = ( i + o + 0.5 ) * t, b = mix( 1.0 - f, f, o );
+    vec4 d = texture2D( tDof, uv ); float q = b.x * b.y * ( exp( - 14.0 * abs( texture2D( tPre, uv ).a - own ) ) + d.a + 0.002 );
+    sum += d * q; w += q;
+  }
+  sum /= w;
+  return mix( sharp, sum.rgb, max( smoothstep( uTexel.y * 0.4, uTexel.y * 1.8, abs( c0 ) ), sum.a ) );
+}
 float aoAt( vec2 uv ) {
   // Joint upsample of the half-size occlusion.
   float z = viewZ( texture2D( tDepth, uv ).r ), s = 0.0, w = 1e-4;
@@ -124,13 +155,14 @@ float aoAt( vec2 uv ) {
 }
 void main() {
   vec3 c = texture2D( tSrc, vUv ).rgb;
-  if ( uDofOn > 0.5 ) { vec4 d = texture2D( tDof, vUv ); c = mix( c, d.rgb, d.a ); }
+  if ( uDofOn > 0.5 ) c = focused( c );
   if ( uAoOn > 0.5 ) {
     float a = aoAt( vUv ), l = dot( c, vec3( 0.2126, 0.7152, 0.0722 ) );
-    // Bright things (lamps, sky) hide their own occlusion; coloured surfaces bounce light into the crease.
+    // Bright things (lamps, sky) hide their own occlusion.
     a = mix( a, 1.0, smoothstep( 1.5, 5.0, l ) );
-    vec3 tint = clamp( c / max( l, 1e-4 ), 0.0, 1.6 );
-    c *= mix( vec3( a ), vec3( 1.0 ), ( 1.0 - a ) * 0.28 * tint );
+    // In a crease between pale surfaces the light goes on bouncing: white plaster hardly darkens, wood and fur do (Jimenez 2016).
+    vec3 k = clamp( c * toneMappingExposure * 0.85, 0.05, 0.88 );
+    c *= max( vec3( a ), ( ( a * ( 2.0404 * k - 0.3324 ) - 4.7951 * k + 0.6417 ) * a + 2.7552 * k + 0.6903 ) * a );
   }
   if ( uBloom > 0.0 ) c = mix( c, texture2D( tBloom, vUv ).rgb, uBloom );
   vec2 q = ( vUv - 0.5 ) * vec2( 1.0, 0.82 ); c *= 1.0 - uVignette * smoothstep( 0.12, 0.55, dot( q, q ) );
@@ -141,15 +173,18 @@ void main() {
 }`;
 
 const LEVELS = 6;
-const NEEDS_DEPTH = ['ao', 'dof', 'final'] as const;
+const NEEDS_DEPTH = ['ao', 'pre', 'final'] as const;
+/** Widest blur radius, in picture heights. */
+const MAX_COC = 0.016;
 
 export class Post {
   private scene!: THREE.WebGLRenderTarget;
   private ao: [THREE.WebGLRenderTarget, THREE.WebGLRenderTarget];
+  private pre: THREE.WebGLRenderTarget;
   private dof: THREE.WebGLRenderTarget;
   private graded: THREE.WebGLRenderTarget;
   private chain: THREE.WebGLRenderTarget[] = [];
-  private mats: Record<'ao' | 'blur' | 'down' | 'up' | 'dof' | 'final' | 'edges', THREE.ShaderMaterial>;
+  private mats: Record<'ao' | 'blur' | 'down' | 'up' | 'pre' | 'dof' | 'final' | 'edges', THREE.ShaderMaterial>;
   private quad = new THREE.Mesh<THREE.PlaneGeometry, THREE.Material>(new THREE.PlaneGeometry(2, 2));
   private cam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
   private w = 4;
@@ -162,6 +197,7 @@ export class Post {
   constructor(private r: THREE.WebGLRenderer) {
     const rt = (o: THREE.RenderTargetOptions = {}) => new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, depthBuffer: false, ...o });
     this.ao = [rt({ format: THREE.RGFormat }), rt({ format: THREE.RGFormat })];
+    this.pre = rt();
     this.dof = rt();
     this.graded = rt({ type: THREE.UnsignedByteType });
     for (let i = 0; i < LEVELS; i++) this.chain.push(rt());
@@ -188,8 +224,13 @@ export class Post {
         { tSrc: null, uMix: 0.6 },
         { blending: THREE.CustomBlending, blendSrc: THREE.SrcAlphaFactor, blendDst: THREE.OneMinusSrcAlphaFactor, transparent: true },
       ),
-      dof: mk(DOF, { tSrc: null, tDepth: null, uAperture: 0, uFocus: 1, uMaxCoc: 0.012 }, { defines: { TAPS: 28 } }),
+      pre: mk(DOF_PRE, { tSrc: null, tDepth: null, uAperture: 0, uFocus: 1, uMaxCoc: MAX_COC }),
+      dof: mk(DOF, { tSrc: this.pre.texture, uMaxCoc: MAX_COC }, { defines: { TAPS: 32 } }),
       final: mk(FINAL, {
+        tPre: this.pre.texture,
+        uAperture: 0,
+        uFocus: 1,
+        uMaxCoc: MAX_COC,
         tSrc: null,
         tAo: null,
         tBloom: null,
@@ -229,7 +270,7 @@ export class Post {
       a.needsUpdate = true;
     }
     const d = this.mats.dof,
-      taps = o.dof === 2 ? 48 : 28;
+      taps = o.dof === 2 ? 56 : 32;
     if (d.defines!.TAPS !== taps) {
       d.defines!.TAPS = taps;
       d.needsUpdate = true;
@@ -245,7 +286,8 @@ export class Post {
       hh = Math.max(2, h >> 1);
     this.ao[0].setSize(hw, hh);
     this.ao[1].setSize(hw, hh);
-    this.dof.setSize(w, h);
+    this.pre.setSize(hw, hh);
+    this.dof.setSize(hw, hh);
     this.graded.setSize(w, h);
     this.chain.forEach((t, i) => t.setSize(Math.max(2, w >> (i + 1)), Math.max(2, h >> (i + 1))));
   }
@@ -255,6 +297,19 @@ export class Post {
     this.strength = strength;
   }
 
+  /** A 40 mm lens at f/4 on the eye's behalf, eased off for things far away. */
+  private get aperture(): number {
+    return ((0.0155 * this.strength) / Math.max(0.25, this.focus)) * 0.55;
+  }
+  /** What the lens does to a speck of light: distance of focus, aperture in pixels, widest blur in pixels. */
+  lens(out: THREE.Vector3): THREE.Vector3 {
+    const on = this.o.dof > 0 ? this.h : 0;
+    return out.set(this.focus, this.aperture * on, MAX_COC * this.strength * on);
+  }
+  /** Depth of the picture as drawn. */
+  get depth(): THREE.DepthTexture {
+    return this.scene.depthTexture!;
+  }
   /** The picture the scene is drawn into. */
   get target(): THREE.WebGLRenderTarget {
     return this.scene;
@@ -276,7 +331,8 @@ export class Post {
     this.r.render(this.quad, this.cam);
   }
 
-  render(world: THREE.Scene, cam: THREE.PerspectiveCamera): void {
+  /** over: drawn onto the finished picture, before its edges are smoothed. */
+  render(world: THREE.Scene, cam: THREE.PerspectiveCamera, over: THREE.Scene): void {
     const r = this.r,
       M = this.mats,
       tx = 1 / this.w,
@@ -312,15 +368,18 @@ export class Post {
       b.uDir.value.set(0, ay);
       this.pass(M.blur, this.ao[0]);
     }
-    const dof = this.o.dof > 0 && this.strength > 0.01;
+    const dof = this.o.dof > 0 && this.strength > 0.01,
+      f = M.final.uniforms;
     if (dof) {
-      const u = M.dof.uniforms;
+      const u = M.pre.uniforms,
+        wide = MAX_COC * this.strength;
       u.tSrc.value = this.scene.texture;
       u.uTexel.value.set(tx, ty);
-      u.uFocus.value = this.focus;
-      // A 40 mm lens at f/4 on the eye's behalf, eased off for things far away.
-      u.uAperture.value = ((0.0155 * this.strength) / Math.max(0.25, this.focus)) * 0.55;
-      u.uMaxCoc.value = 0.016 * this.strength;
+      u.uFocus.value = f.uFocus.value = this.focus;
+      u.uAperture.value = f.uAperture.value = this.aperture;
+      u.uMaxCoc.value = f.uMaxCoc.value = M.dof.uniforms.uMaxCoc.value = wide;
+      this.pass(M.pre, this.pre);
+      M.dof.uniforms.uTexel.value.set(1 / this.dof.width, 1 / this.dof.height);
       this.pass(M.dof, this.dof);
     }
     if (this.o.bloom > 0) {
@@ -340,7 +399,6 @@ export class Post {
         this.pass(M.up, this.chain[i - 1]);
       }
     }
-    const f = M.final.uniforms;
     f.tSrc.value = this.scene.texture;
     f.tAo.value = this.ao[0].texture;
     f.tBloom.value = this.chain[0].texture;
@@ -353,6 +411,7 @@ export class Post {
     f.uTime.value = this.frame = (this.frame + 1) % 251;
     f.toneMappingExposure.value = r.toneMappingExposure;
     this.pass(M.final, this.graded);
+    r.render(over, cam);
     M.edges.uniforms.resolution.value.set(tx, ty);
     this.pass(M.edges, null);
     r.shadowMap.autoUpdate = auto;

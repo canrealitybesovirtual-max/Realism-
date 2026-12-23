@@ -17,6 +17,8 @@ import {
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
 
+export { noise3 } from '../noise';
+
 /** Shapes the things are made of. Everything has softened edges: nothing real has a perfectly sharp one. */
 let fine = 1;
 /** Coarser curves for weak devices: set before building, 1 = full detail. */
@@ -165,30 +167,6 @@ function rounder(g: BufferGeometry): BufferGeometry {
   return g;
 }
 
-/** Smooth value noise for shaping geometry (the shader has its own). */
-export function noise3(x: number, y: number, z: number): number {
-  const h = (a: number, b: number, c: number): number => {
-    const s = Math.sin(a * 127.1 + b * 311.7 + c * 74.7) * 43758.5453;
-    return s - Math.floor(s);
-  };
-  const i = Math.floor(x),
-    j = Math.floor(y),
-    k = Math.floor(z),
-    f = (t: number): number => t * t * (3 - 2 * t),
-    u = f(x - i),
-    v = f(y - j),
-    w = f(z - k),
-    mix = (a: number, b: number, t: number): number => a + (b - a) * t;
-  return (
-    mix(
-      mix(mix(h(i, j, k), h(i + 1, j, k), u), mix(h(i, j + 1, k), h(i + 1, j + 1, k), u), v),
-      mix(mix(h(i, j, k + 1), h(i + 1, j, k + 1), u), mix(h(i, j + 1, k + 1), h(i + 1, j + 1, k + 1), u), v),
-      w,
-    ) *
-      2 -
-    1
-  );
-}
 /** Push every vertex by a function of its place, then work out normals again. */
 export function shaped(g: BufferGeometry, f: (p: Vector3, i: number) => void, weld = false): BufferGeometry {
   if (weld) {

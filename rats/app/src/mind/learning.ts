@@ -9,9 +9,12 @@ import { clamp } from './util';
  *   with food at once, 290 with food 2 s late, 580 with food 5 s late.)
  * - A click is worth what it has come to promise. Once paired with treats it pays on the spot, and the treat that follows is no
  *   surprise, so it teaches nothing more. That is how the clicker bridges the walk to the treat.
- * - How far the rat takes a trick is a number with spread that drifts toward what paid better than usual (policy gradient), and
- *   what pays is done with more vigour next time. So rewarding small beginnings and then asking for more shapes the full trick.
- * - What stops paying fades, and so does what is not practised.
+ * - How far the rat takes a trick is a number with spread that drifts toward what paid better than usual and away from what paid
+ *   nothing (policy gradient). So rewarding small beginnings and then asking for more shapes the full trick, and paying every
+ *   half-hearted try only confirms it.
+ * - What stops paying fades, and so does what is not practised, soonest what was only just begun.
+ * - The mind tires of drill: the tenth try in a row teaches much less than the first, and a few hours of other things make it keen
+ *   again. So several short lessons beat one long one.
  */
 export const ACTIONS = ['come', 'spin', 'stand', 'fetch', 'jump', 'lever', 'beg', 'sniff', 'groom', 'wander', 'watch'] as const;
 export type ActionId = (typeof ACTIONS)[number];
@@ -24,12 +27,18 @@ export const isTrick = (a: ActionId): a is CueTrick => (CUE_TRICKS as readonly s
 
 /** Trace time constant (s), and how long a promise made by a click is remembered. */
 export const TRACE = 1.2;
+/** Up to this long after the act (s) a reward still belongs to it for the most part. */
+export const IN_TIME = 0.9;
 const PROMISE = 12,
   EXPIRE = 8,
   TEMPERATURE = 0.13;
-/** Share of the gap to a treat's worth that one prompt treat closes, and how much further than last time a paid trick is tried. */
-const RATE = 0.14,
-  VIGOUR = 0.08;
+/** Share of the gap to a treat's worth that one prompt treat closes, and how readily the usual reach moves to what was paid. */
+const RATE = 0.07,
+  SHAPING = 0.9;
+/** How much of its keenness one try costs, what share of the learning goes with it, and how fast it comes back (per day). */
+const DRILL = 0.045,
+  STALE = 0.85,
+  REFRESH = 6;
 /** How far the trick has to be carried to count. */
 export const FULL = 0.8;
 /** What a rat is inclined to do anyway when somebody makes a sign at it. */
@@ -64,6 +73,8 @@ export interface LearnMemory {
   trials: Record<CueTrick, number>;
   /** What a click promises, 0..1. */
   click: number;
+  /** Tired of practice, 0..1. */
+  drill: number;
   /** Getting used to things that turned out harmless: 0 new .. 1 ignored. */
   used: Record<string, number>;
   /** Biological time this was last brought up to date. */
@@ -73,7 +84,7 @@ export function freshMemory(bio: number): LearnMemory {
   const q = {} as LearnMemory['q'],
     zero = { come: 0, spin: 0, stand: 0, fetch: 0, jump: 0, lever: 0 };
   for (const c of CONTEXTS) q[c] = ACTIONS.map(() => 0);
-  return { v: 1, q, form: { ...FORM }, usual: { ...zero }, trials: { ...zero }, click: 0, used: {}, bio };
+  return { v: 1, q, form: { ...FORM }, usual: { ...zero }, trials: { ...zero }, click: 0, drill: 0, used: {}, bio };
 }
 /** Take up a saved memory; anything that is not one is replaced by a blank one. */
 export function readMemory(x: unknown, bio: number): LearnMemory {
@@ -94,6 +105,7 @@ export function readMemory(x: unknown, bio: number): LearnMemory {
     f.trials[t] = num(m.trials?.[t], 0, 1e9);
   }
   f.click = num(m.click, 0);
+  f.drill = num(m.drill, 0);
   if (m.used && typeof m.used === 'object') for (const k in m.used) f.used[k] = num(m.used[k], 0);
   if (typeof m.bio === 'number' && Number.isFinite(m.bio)) f.bio = Math.min(m.bio, bio);
   return f;
@@ -124,8 +136,12 @@ export class Learner {
       this.traces.push({ on: false, ctx: 'free', a: 0, trick: null, x: 0, from: 0, end: 0, open: false, paid: false });
   }
 
+  /** How much of a lesson still goes in, 1 fresh. */
+  get keen(): number {
+    return 1 - STALE * this.mem.drill;
+  }
   private get rate(): number {
-    return RATE * this.quick;
+    return RATE * this.quick * this.keen;
   }
 
   // ─────────────────────────────── choosing
@@ -163,7 +179,7 @@ export class Learner {
     return 0.07 + 0.1 / (1 + this.mem.trials[t] / 25);
   }
   private usualReach(t: CueTrick): number {
-    return this.mem.form[t] + 0.22 * this.mem.q[t][ACTIONS.indexOf(t)]!;
+    return this.mem.form[t] + 0.12 * this.mem.q[t][ACTIONS.indexOf(t)]!;
   }
   /** How far it will take the trick this time, 0..1. Wanting it more carries it further. */
   reach(t: CueTrick, rng: Rng): number {
@@ -191,6 +207,7 @@ export class Learner {
     e.open = true;
     e.paid = false;
     if (trick && ctx === trick) this.mem.trials[trick]++;
+    if (ctx !== 'free' && isTrick(a)) this.mem.drill += DRILL * (1 - this.mem.drill);
     return k;
   }
   /** How far it has got (0..1 of the full trick). */
@@ -264,17 +281,19 @@ export class Learner {
   private shape(t: CueTrick, x: number, value: number, fresh: number, more = false): void {
     const m = this.mem,
       gain = fresh * (value - (more ? 0 : 0.5 * m.usual[t]));
-    m.form[t] = clamp(m.form[t] + 0.6 * this.quick * gain * (x + (x >= m.form[t] ? VIGOUR : 0) - m.form[t]), 0.05, 1);
+    m.form[t] = clamp(m.form[t] + SHAPING * this.quick * this.keen * gain * (x - m.form[t]), 0.05, 1);
     if (!more) m.usual[t] += 0.12 * fresh * (value - m.usual[t]);
   }
   /** A trace has gone cold: what never paid loses value. */
   private settle(e: Trace): void {
     e.on = e.open = false;
     if (e.paid) return;
+    // (Going unpaid sinks in however tired the mind is of practice.)
     const row = this.mem.q[e.ctx],
-      q = row[e.a]!;
+      q = row[e.a]!,
+      rate = RATE * this.quick;
     // Something that has paid is missed when it does not; something that never did just grows dull, slowly.
-    row[e.a] = e.ctx === 'free' ? q * (1 - this.rate * 0.08) : q + this.rate * (q > 0.05 ? 0.6 : 0.2) * (DULL - q);
+    row[e.a] = e.ctx === 'free' ? q * (1 - rate * 0.08) : q + rate * (q > 0.05 ? 0.6 : 0.2) * (DULL - q);
     if (e.trick && e.ctx === e.trick) this.shape(e.trick, e.x, 0, 1);
   }
   private settleClick(): void {
@@ -318,7 +337,7 @@ export class Learner {
     m.bio = bio;
     for (const c of CONTEXTS) {
       const n = c === 'free' ? 20 : m.trials[c],
-        k = Math.exp(-days / (16 + 0.5 * Math.min(n, 120)));
+        k = Math.exp(-days / (9 + 0.55 * Math.min(n, 120)));
       for (let i = 0; i < ACTIONS.length; i++) m.q[c][i] = m.q[c][i]! * k;
     }
     for (const t of CUE_TRICKS) {
@@ -327,6 +346,7 @@ export class Learner {
       m.usual[t] *= k;
     }
     m.click *= Math.exp(-days / 60);
+    m.drill *= Math.exp(-days * REFRESH);
     for (const w in m.used) {
       const v = m.used[w]! * Math.exp(-days / 5);
       if (v < 0.01) delete m.used[w];

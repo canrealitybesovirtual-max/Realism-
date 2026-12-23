@@ -13,7 +13,7 @@ import {
 } from 'three';
 import type { Bedding } from '../bedding';
 import { NOISE, SHADE, type Live, type Shader } from './glsl';
-import { litterShader } from './litter';
+import { fluffShader, litterShader } from './litter';
 import { CARD_STRIP, FINE_TILE, TILE, type Litter, type Textures } from './textures';
 
 /** Close-up relief of a surface: its tile, how strongly it tilts the light and how much it darkens pores and gaps. */
@@ -79,12 +79,16 @@ export interface Materials {
   card: MeshStandardMaterial;
   soil: MeshStandardMaterial;
   bedding: MeshStandardMaterial;
+  /** Loose lumps of paper bedding. */
+  fluff: MeshStandardMaterial;
   glass: MeshPhysicalMaterial;
   water: MeshPhysicalMaterial;
   wire: MeshStandardMaterial;
   /** Live inputs: contact shade map, dug field, soiling, viewport size. */
   u: Live;
   setBedding(kind: Litter): Promise<void>;
+  /** The kind whose pictures are in place. */
+  laid(): Litter | null;
   /** Close-up relief on or off (weak devices do without). */
   setFine(on: boolean): void;
 }
@@ -97,7 +101,7 @@ export function makeMaterials(t: Textures, bedding: Bedding): Materials {
   shade.minFilter = shade.magFilter = LinearFilter;
   shade.unpackAlignment = 1;
   shade.needsUpdate = true;
-  const u: Live = { uDug: { value: dug }, uShade: { value: shade }, uSoil: { value: 0 }, uRes: { value: 720 } };
+  const u: Live = { uDug: { value: dug }, uShade: { value: shade }, uSoil: { value: 0 }, uRes: { value: 720 }, uLevel: { value: 0 }, uReach: { value: 0 } };
 
   const fine = (map: Texture, kind: keyof typeof FINE_TILE, bump: number, tone: number): Fine => ({
     map,
@@ -185,32 +189,62 @@ export function makeMaterials(t: Textures, bedding: Bedding): Materials {
   bed.onBeforeCompile = litterShader(u, t.card_d, bedding);
   bed.customProgramCacheKey = () => 'rat-bedding';
 
-  // Glass and water: no transmission pass (it would redraw the whole room); reflections grow toward the edges as in real glass.
-  // `line` adds the bright ring where water climbs the glass (aLine).
-  const clear = (m: MeshPhysicalMaterial, key: string, face: number, edge: number, line = false): void => {
+  const form = { value: t.card_c };
+  const shape = { value: t.card_n };
+  const fluff = new MeshStandardMaterial({ roughness: 0.95 });
+  fluff.onBeforeCompile = fluffShader(u, form, shape, t.card_d, bedding);
+  fluff.customProgramCacheKey = () => 'rat-fluff';
+
+  // Glass and water: no transmission pass (it would redraw the whole room). Both bend the room's own picture the way a round bottle does:
+  // thin glass only near its edges, where it is seen through its length, water everywhere, as a full bottle is one thick lens.
+  const clear = (m: MeshPhysicalMaterial, key: string, look: string): void => {
     m.onBeforeCompile = (s: Shader) => {
-      if (line) {
+      if (m.name === 'water') {
         s.vertexShader = s.vertexShader
           .replace('#include <common>', '#include <common>\nattribute float aLine; varying float vLine;')
           .replace('#include <begin_vertex>', '#include <begin_vertex>\nvLine=aLine;');
-        s.fragmentShader = s.fragmentShader
-          .replace('#include <common>', '#include <common>\nvarying float vLine;')
-          .replace(
-            '#include <color_fragment>',
-            '#include <color_fragment>\ndiffuseColor.rgb=mix(diffuseColor.rgb,vec3(.86,.93,.95),vLine);',
-          );
       }
-      s.fragmentShader = s.fragmentShader.replace(
-        '#include <opaque_fragment>',
-        `float fz=pow(1.-abs(dot(normalize(normal),normalize(vViewPosition))),2.6);
-        float glint=max(max(reflectedLight.directSpecular.r,reflectedLight.indirectSpecular.r),0.);
-        diffuseColor.a=clamp(mix(${face.toFixed(2)},${edge.toFixed(2)},fz)+glint*.55${line ? '+vLine*.4' : ''},0.,1.);
-        #include <opaque_fragment>`,
-      );
+      s.fragmentShader = s.fragmentShader
+        .replace(
+          '#include <common>',
+          `#include <common>
+          varying float vLine;
+          // Where a ray that meets an upright cylinder at world normal n goes on to, \`ior\` times as dense as the air.
+          vec3 beyond(vec3 ray, vec3 n, float ior){
+            vec2 h=normalize(ray.xz+1e-5), k=normalize(n.xz+1e-5);
+            float s=clamp(h.x*k.y-h.y*k.x,-1.,1.), d=2.*(asin(s/ior)-asin(s));
+            return vec3(mat2(cos(d),sin(d),-sin(d),cos(d))*h*length(ray.xz),ray.y).xzy;
+          }`,
+        )
+        .replace(
+          '#include <opaque_fragment>',
+          `{
+            vec3 toEye=normalize(vViewPosition), n=normalize(normal);
+            float face=abs(dot(n,toEye)), rim=pow(1.-face,2.6);
+            vec3 ray=inverseTransformDirection(-toEye,viewMatrix), out_=inverseTransformDirection(n,viewMatrix);
+            if(dot(ray,out_)>0.) out_=-out_;
+            // How bright white paper would be at this spot.
+            float here=dot(reflectedLight.indirectDiffuse+.5*reflectedLight.directDiffuse,vec3(.33))/max(.05,dot(diffuseColor.rgb,vec3(.33)))+1e-4;
+            // A window mirrored in a curved wall is a thin streak; its colours run together.
+            vec3 shine=reflectedLight.directSpecular+reflectedLight.indirectSpecular;
+            shine=min(mix(shine,vec3(dot(shine,vec3(.3,.6,.1))),.75),vec3(5.*here));
+            ${look}
+          }
+          #include <opaque_fragment>`,
+        );
+      if (m.name !== 'water') s.fragmentShader = s.fragmentShader.replace('varying float vLine;', '');
     };
     m.customProgramCacheKey = () => key;
   };
+  const room = (ray: string, blur: number): string => `
+            vec3 seen=vec3(.5);
+            #if defined(USE_ENVMAP)&&defined(ENVMAP_TYPE_CUBE_UV)
+              seen=textureCubeUV(envMap,envMapRotation*(${ray}),${blur.toFixed(2)}).rgb*envMapIntensity;
+              // Panes and lamps come through as pale shapes, never much brighter than a white thing would be here.
+              seen*=1.5/(1.+dot(seen,vec3(.33))/(1.2*here));
+            #endif`;
   const glass = new MeshPhysicalMaterial({
+    name: 'glass',
     forceSinglePass: true, // two passes would have three look the program up again on every draw
     color: 0xe9f1ee,
     roughness: 0.04,
@@ -220,8 +254,15 @@ export function makeMaterials(t: Textures, bedding: Bedding): Materials {
     depthWrite: false,
     side: DoubleSide,
   });
-  clear(glass, 'rat-glass', 0.07, 0.7);
+  clear(
+    glass,
+    'rat-glass',
+    `${room('beyond(ray,out_,1.35)', 0.12)}
+            outgoingLight=mix(vec3(.9,.95,.93)*here,seen*vec3(.74,.84,.80),smoothstep(.05,.5,rim))*(.25+.75*smoothstep(.02,.3,rim))+shine;
+            diffuseColor.a=clamp(.03+.8*rim+dot(shine,vec3(.33))*.8,0.,1.);`,
+  );
   const water = new MeshPhysicalMaterial({
+    name: 'water',
     color: 0x9fc0c6,
     roughness: 0.03,
     metalness: 0,
@@ -230,14 +271,24 @@ export function makeMaterials(t: Textures, bedding: Bedding): Materials {
     depthWrite: false,
     side: FrontSide,
   });
-  clear(water, 'rat-water', 0.24, 0.72, true);
+  clear(
+    water,
+    'rat-water',
+    `${room('beyond(ray,out_,1.33)', 0.06)}
+            // The wall shows the room through the lens; the surface above it is a tilted mirror with a bright rim.
+            float wall=1.-smoothstep(.2,.5,abs(out_.y));
+            outgoingLight=mix(vec3(.62,.72,.75)*seen,seen*mix(vec3(.84,.93,.95),vec3(.42,.53,.57),rim),wall)+shine*.7;
+            outgoingLight+=vLine*(.35*seen+.1*here);
+            diffuseColor.a=clamp(mix(.4+.4*rim,.86,wall)+vLine*.3,0.,1.);`,
+  );
 
-  const wire = new MeshStandardMaterial({ color: 0xb4b7ba, metalness: 1, roughness: 0.34, transparent: true });
+  const wire = new MeshStandardMaterial({ name: 'wire', color: 0xb4b7ba, metalness: 1, roughness: 0.34, transparent: true });
   // A bar never gets thinner than about a pixel: past that distance it stays one pixel wide and fades instead, so the cage does not shimmer.
+  // Where bars would lie closer than three pixels, some of them hand their share over to the others (see `rank` in cage.ts).
   wire.onBeforeCompile = (s: Shader) => {
     s.uniforms.uRes = u.uRes;
     s.vertexShader = s.vertexShader
-      .replace('#include <common>', '#include <common>\nuniform float uRes; varying float vCover; varying float vAlong;')
+      .replace('#include <common>', '#include <common>\nattribute vec4 aRank; uniform float uRes; varying float vCover; varying float vAlong;')
       .replace(
         '#include <begin_vertex>',
         `vec3 transformed=position; vCover=1.; vAlong=position.y*length(instanceMatrix[1].xyz);
@@ -246,6 +297,11 @@ export function makeMaterials(t: Textures, bedding: Bedding): Materials {
           float w=projectionMatrix[2][3]<-.5?-c.z:1., px=2.*max(w,.01)/(projectionMatrix[1][1]*uRes);
           float r=length(instanceMatrix[0].xyz), k=max(1.,.62*px/r);
           transformed.xz*=k; vCover=1./k;
+          vec3 side=mat3(modelViewMatrix)*aRank.xyz;
+          float crowd=max(0.,log2(3.*px/(.0126*max(.08,length(cross(side,normalize(c.xyz)))))));
+          // The frame is what the eye makes out first: it keeps more of its weight than its width alone would give it.
+          if(aRank.w>8.) vCover=max(vCover,mix(vCover,.62,min(1.,crowd)));
+          else vCover=min(.9,vCover*exp2(min(crowd,3.)))*clamp(aRank.w+1.-crowd,0.,1.);
         }`,
       );
     s.fragmentShader = s.fragmentShader
@@ -258,6 +314,7 @@ export function makeMaterials(t: Textures, bedding: Bedding): Materials {
   wire.customProgramCacheKey = () => 'rat-wire';
 
   let litter: Litter | null = null;
+  let laid: Litter | null = null;
   return {
     wood,
     solid,
@@ -265,6 +322,7 @@ export function makeMaterials(t: Textures, bedding: Bedding): Materials {
     card,
     soil,
     bedding: bed,
+    fluff,
     glass,
     water,
     wire,
@@ -279,11 +337,13 @@ export function makeMaterials(t: Textures, bedding: Bedding): Materials {
     },
     async setBedding(kind) {
       litter = kind;
-      const [c, n] = await t.litter(kind);
-      if (litter === kind) {
-        bed.map = c;
-        bed.normalMap = n;
-      }
+      const [[c, n], lumps] = await Promise.all([t.litter(kind), kind === 'paper' ? t.lumps() : null]);
+      if (litter !== kind) return;
+      bed.map = c;
+      bed.normalMap = n;
+      if (lumps) [form.value, shape.value] = lumps;
+      laid = kind;
     },
+    laid: () => laid,
   };
 }

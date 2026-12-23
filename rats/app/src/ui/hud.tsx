@@ -1,9 +1,10 @@
 /** What sits over the bedroom: time, news, what you can do, what is in your hand. */
 import { useEffect, useRef, useState } from 'preact/hooks';
-import { SPEEDS, type Alert, type AlertKind, type Prompt, type RatId, type ToolId } from '../core/types';
+import { SPEEDS, type Alert, type AlertKind, type PlayerMode, type Prompt, type RatId, type Settings, type ToolId } from '../core/types';
 import { useApp } from './ctx';
 import { ALERT_ICON, Icon } from './icons';
-import { DayCurve } from './parts';
+import { MazeCard } from './mazeCard';
+import { DayCurve, Segmented } from './parts';
 import { ago, clock, dayNumber, hourOf, hourWord, plural, SPEED_NOTE, SPEED_SHORT, SPEED_WORD } from './text';
 
 export interface Notice {
@@ -13,6 +14,7 @@ export interface Notice {
   ratId: RatId | null;
   /** seconds shown */ age: number;
 }
+export type Pop = '' | 'speed' | 'news' | 'menu';
 export interface HudProps {
   notices: readonly Notice[];
   prompts: readonly Prompt[];
@@ -20,9 +22,14 @@ export interface HudProps {
   /** fingers rather than a mouse: no key caps */ touch: boolean;
   /** a phone, or any window as small as one */ small: boolean;
   /** upright and narrow */ narrow: boolean;
-  /** on foot: the walking thumb has its corner */ walking: boolean;
+  mode: PlayerMode;
+  pop: Pop;
+  maze: { running: RatId | null; since: number; at: number | null };
   hint: string | null;
   setTool(t: ToolId): void;
+  setPop(p: Pop): void;
+  pickRun(k: number | null): void;
+  onSettings(): void;
   closeHint(): void;
   dropNotice(id: number): void;
 }
@@ -74,8 +81,11 @@ function useAway(open: boolean, close: () => void) {
       if (e.key !== 'Escape') return;
       e.preventDefault();
       e.stopPropagation();
+      // Whoever steers by keys goes on from the button; after a mouse there is nothing to go on from.
+      const at = document.activeElement as HTMLElement | null;
+      if (at?.matches(':focus-visible')) box.current?.querySelector<HTMLElement>('[aria-expanded="true"]')?.focus();
+      else at?.blur();
       close();
-      box.current?.querySelector<HTMLElement>('[aria-expanded]')?.focus();
     };
     addEventListener('pointerdown', away, true);
     addEventListener('keydown', esc, true);
@@ -98,12 +108,56 @@ function walkMenu(e: KeyboardEvent) {
   e.stopPropagation();
 }
 
-function TimeBar({ narrow }: { narrow: boolean }) {
+const PICTURE: readonly { v: Settings['quality']; text: string }[] = [
+  { v: 'auto', text: 'Auto' },
+  { v: 'low', text: 'Light' },
+  { v: 'medium', text: 'Medium' },
+  { v: 'high', text: 'High' },
+];
+/** Sound and picture without a walk to the laptop. */
+function QuickMenu({ onAll }: { onAll(): void }) {
+  const app = useApp(),
+    s = app.getState().settings;
+  const set = <K extends keyof Settings>(k: K, v: Settings[K]) => {
+    s[k] = v;
+    app.bus.emit('changed', { what: 'settings' });
+    app.live.bump();
+  };
+  return (
+    <div class="pop quick" role="dialog" aria-label="Sound and picture">
+      <div class="qrow">
+        <span>Sound</span>
+        <button class="switch" role="switch" aria-checked={!s.muted} aria-label="Sound" onClick={() => set('muted', !s.muted)}>
+          <i />
+        </button>
+      </div>
+      <div class="slider">
+        <input
+          type="range"
+          min={0}
+          max={1}
+          step={0.05}
+          value={s.volume}
+          disabled={s.muted}
+          aria-label="Volume"
+          style={{ '--p': `${s.volume * 100}%` }}
+          onInput={e => set('volume', +e.currentTarget.value)}
+        />
+      </div>
+      <span class="qlabel">Picture</span>
+      <Segmented label="Picture quality" value={s.quality === 'ultra' ? 'high' : s.quality} options={PICTURE} onChange={v => set('quality', v)} />
+      <button class="btn small" onClick={onAll}>
+        All settings, on the laptop
+      </button>
+    </div>
+  );
+}
+
+function TimeBar({ short, open, setOpen, onSettings }: { short: boolean; open: Pop; setOpen(p: Pop): void; onSettings(): void }) {
   const app = useApp(),
     s = app.getState(),
     bio = s.time.bio,
     speed = s.time.speed;
-  const [open, setOpen] = useState<'' | 'speed' | 'news'>('');
   const [resume, setResume] = useState(speed === 0 ? 10 : speed);
   const unread = s.alerts.reduce((n, a) => n + (a.read ? 0 : 1), 0);
   if (speed !== 0 && speed !== resume) setResume(speed);
@@ -148,7 +202,7 @@ function TimeBar({ narrow }: { narrow: boolean }) {
           aria-label={`Pace: ${SPEED_WORD[speed]}. Change`}
           onClick={() => (open === 'speed' ? close() : setOpen('speed'))}
         >
-          {(narrow ? SPEED_SHORT : SPEED_WORD)[speed]}
+          {(short ? SPEED_SHORT : SPEED_WORD)[speed]}
           <Icon name="down" size={15} />
         </button>
         <button
@@ -159,6 +213,14 @@ function TimeBar({ narrow }: { narrow: boolean }) {
         >
           <Icon name="bell" />
           {unread > 0 && <i>{unread > 9 ? '9+' : unread}</i>}
+        </button>
+        <button
+          class="iconbtn"
+          aria-label={`Sound and picture${s.settings.muted ? ', sound is off' : ''}`}
+          aria-expanded={open === 'menu'}
+          onClick={() => (open === 'menu' ? close() : setOpen('menu'))}
+        >
+          <Icon name={s.settings.muted ? 'silent' : 'settings'} />
         </button>
       </div>
       {open === 'speed' && (
@@ -175,6 +237,14 @@ function TimeBar({ narrow }: { narrow: boolean }) {
         </div>
       )}
       {open === 'news' && <News onDone={close} />}
+      {open === 'menu' && (
+        <QuickMenu
+          onAll={() => {
+            setOpen('');
+            onSettings();
+          }}
+        />
+      )}
     </div>
   );
 }
@@ -229,7 +299,7 @@ function Tools({ tool, setTool, touch, small }: Pick<HudProps, 'tool' | 'setTool
   );
 }
 
-export function Notices({ list, drop }: { list: readonly Notice[]; drop(id: number): void }) {
+function Notices({ list, drop }: { list: readonly Notice[]; drop(id: number): void }) {
   const app = useApp();
   return (
     <div class="notices" role="status" aria-live="polite">
@@ -250,30 +320,61 @@ export function Notices({ list, drop }: { list: readonly Notice[]; drop(id: numb
   );
 }
 
+/** The key that marks the moment. Under a thumb it is a round button of its own, always in the same place. */
+const CLICK = 'Q';
+
 export function Hud(p: HudProps) {
-  return (
-    <div class="hud">
-      <TimeBar narrow={p.narrow} />
-      <div class="below">
-        {p.hint && (
-          <div class="hint" role="note">
-            <p>{p.hint}</p>
-            <button class="iconbtn" aria-label="Got it" onClick={p.closeHint}>
-              <Icon name="close" size={18} />
+  const list = p.prompts.slice(0, 4),
+    click = p.touch ? list.find(q => q.key === CLICK) : undefined,
+    maze = p.mode === 'maze',
+    card = maze && <MazeCard {...p.maze} onPick={p.pickRun} />;
+  const prompts = (
+    <div class={`prompts ${p.small ? 'small' : ''} ${p.mode === 'walk' ? 'walking' : ''}`}>
+      {list.map(
+        q =>
+          q !== click && (
+            <button key={q.key} onClick={q.act} tabIndex={p.touch ? 0 : -1}>
+              {!p.touch && <kbd>{q.key}</kbd>}
+              <span>{q.text}</span>
             </button>
-          </div>
-        )}
-        <Notices list={p.notices} drop={p.dropNotice} />
+          ),
+      )}
+    </div>
+  );
+  return (
+    <div class={`hud in-${p.mode} ${p.narrow ? 'narrow' : ''}`}>
+      <div class="top-line">
+        <TimeBar short={p.small || maze} open={p.pop} setOpen={p.setPop} onSettings={p.onSettings} />
+        <div class="below">
+          {p.hint && (
+            <div class="hint" role="note">
+              <p>{p.hint}</p>
+              <button class="iconbtn" aria-label="Got it" onClick={p.closeHint}>
+                <Icon name="close" size={18} />
+              </button>
+            </div>
+          )}
+          <Notices list={p.notices} drop={p.dropNotice} />
+        </div>
       </div>
-      <div class={`prompts ${p.small ? 'small' : ''} ${p.walking ? 'walking' : ''}`}>
-        {p.prompts.slice(0, 4).map(q => (
-          <button key={q.key} onClick={q.act} tabIndex={p.touch ? 0 : -1}>
-            {!p.touch && <kbd>{q.key}</kbd>}
-            <span>{q.text}</span>
-          </button>
-        ))}
-      </div>
-      <Tools tool={p.tool} setTool={p.setTool} touch={p.touch} small={p.small} />
+      {maze && p.narrow ? (
+        <div class="mazefoot">
+          {card}
+          {prompts}
+        </div>
+      ) : (
+        <>
+          {card}
+          {prompts}
+        </>
+      )}
+      {click && (
+        <button class="clickbtn touch" aria-label="Click the clicker" onPointerDown={click.act}>
+          <Icon name="clicker" size={30} />
+          <span>Click</span>
+        </button>
+      )}
+      {!maze && <Tools tool={p.tool} setTool={p.setTool} touch={p.touch} small={p.small} />}
     </div>
   );
 }

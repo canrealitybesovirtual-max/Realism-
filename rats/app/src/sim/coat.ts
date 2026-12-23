@@ -19,7 +19,7 @@ interface Variety { name: string; base: string; under: string; tick: number; tic
 const VARIETIES: Record<string, Variety> = {
   '0000': { name: 'Black', base: '#292725', under: '#2f2c2a', tick: 0, tickColor: '#292725' },
   '0100': { name: 'Chocolate', base: '#483629', under: '#503d30', tick: 0, tickColor: '#483629' },
-  '0010': { name: 'Blue', base: '#5b6067', under: '#666b72', tick: 0, tickColor: '#5b6067' },
+  '0010': { name: 'Blue', base: '#5a5d61', under: '#65686c', tick: 0, tickColor: '#5a5d61' },
   '0110': { name: 'Lilac', base: '#877a78', under: '#92867f', tick: 0, tickColor: '#877a78' },
   '0001': { name: 'Champagne', base: '#cfb79f', under: '#d9c6b1', tick: 0, tickColor: '#cfb79f' },
   '0101': { name: 'Pale champagne', base: '#dfccb4', under: '#e6d8c5', tick: 0, tickColor: '#dfccb4' },

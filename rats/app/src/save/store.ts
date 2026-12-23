@@ -2,6 +2,7 @@ import type { GameState, SaveStore } from '../core/types';
 import { bestBackend, type Backend } from './backend';
 import { pack, SaveError, seal, unseal } from './codec';
 import { migrate, type Opened } from './migrate';
+import { takeOver } from './windows';
 
 /** An older copy is kept this far apart (ms), in case a problem is only noticed after a few autosaves. */
 const OLDER_EVERY = 3600_000;
@@ -11,6 +12,8 @@ export interface StoreOptions {
   say?: (text: string) => void;
   backend?: () => Promise<Backend>;
   now?: () => number;
+  /** Another window wants to go on from here: save now. */
+  flush?: () => Promise<void>;
 }
 
 /**
@@ -25,11 +28,15 @@ export function createStore(options: StoreOptions = {}): SaveStore {
     return (where = b);
   });
 
-  // Two windows on one save would undo each other. The newest window takes over; the others stop saving.
-  if (typeof window !== 'undefined' && navigator.locks) {
-    navigator.locks.request('rats-save', { steal: true }, () => new Promise<never>(() => undefined))
-      .catch((e: DOMException) => { if (e.name !== 'AbortError') return; refused = 'The game is open in another window now, so this one has stopped saving. Reload here to carry on in this one.'; say(refused); });
-  }
+  // Two windows on one save would undo each other. The newest window takes over: it asks the others to write down where they are, waits
+  // for that, and from then on they no longer save.
+  const mine = takeOver(
+    async () => options.flush?.(),
+    () => {
+      refused = 'The game is open in another window now, so this one has stopped saving. Reload here to carry on in this one.';
+      say(refused);
+    },
+  ).catch(() => undefined);
 
   const read = async (b: Backend, key: string): Promise<{ text: string | null; opened: Opened | null; error: unknown }> => {
     const text = await b.read(key);
@@ -54,6 +61,7 @@ export function createStore(options: StoreOptions = {}): SaveStore {
 
   return {
     async load() {
+      await mine;
       const b = where ?? (await ready), found: string[] = [];
       for (const key of ['current', 'previous', 'older']) {
         const r = await read(b, key);

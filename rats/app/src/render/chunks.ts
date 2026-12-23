@@ -7,7 +7,7 @@ import { BODY_GLSL, installBodies } from './contact';
  *  - With the probe grid in the scene the environment map gives reflections only; diffuse light comes from the grid,
  *    which knows that it is dark under the bed.
  *  - Rats take away light from what they touch (contact.ts).
- *  - Tone mapping: AgX with a little more contrast and colour than the neutral base ("Custom" slot).
+ *  - Tone mapping ("Custom" slot): AgX, which keeps strong colours true, printed on harder paper: true blacks, a steep middle, soft lights.
  */
 /** Replaces shader text, whatever the white space (three ships its shaders both indented and squeezed); a miss is an error. */
 export function swap(src: string, from: string, to: string): string {
@@ -22,6 +22,9 @@ export function swap(src: string, from: string, to: string): string {
   return src.replace(re, () => to);
 }
 
+/** The sun's shadow camera: how far it stands off the window, and its depth range. */
+export const BEAM = { off: 4, near: 0.5, far: 13 } as const;
+
 let done = false;
 export function installChunks(): void {
   if (done) return;
@@ -33,17 +36,36 @@ export function installChunks(): void {
   // Multisampled edges: values are taken inside the triangle, not extrapolated past it into the next light map chart.
   for (const k of ['uv_pars_vertex', 'uv_pars_fragment']) must(k, 'varying vec2 vLightMapUv;', 'centroid varying vec2 vLightMapUv;');
   for (const k of ['normal_pars_vertex', 'normal_pars_fragment']) must(k, 'varying vec3 vNormal;', 'centroid varying vec3 vNormal;');
-  // PCF variant: five rotated taps on hardware comparison; outside the map there is no beam.
+  // The beam through the window: dark outside its map, and as soft as half a degree of sun makes it. What stands more than half a metre
+  // off throws a wide penumbra, what is close a crisp one, so the window frame melts on the far wall while cage wire still draws lines.
   must(
     'shadowmap_pars_fragment',
     `float getShadow( sampler2DShadow shadowMap, vec2 shadowMapSize, float shadowIntensity, float shadowBias, float shadowRadius, vec4 shadowCoord ) {
 
 			float shadow = 1.0;`,
-    `float getShadow( sampler2DShadow shadowMap, vec2 shadowMapSize, float shadowIntensity, float shadowBias, float shadowRadius, vec4 shadowCoord ) {
+    `
+		// perMetre: width of the map in shares per metre
+		float beamShadow( sampler2DShadow map, vec3 c, float perMetre ) {
+			float past = max( 0.0, c.z * ${(BEAM.far - BEAM.near).toFixed(3)} + ${(BEAM.near - BEAM.off).toFixed(3)} );
+			float wide = ( 0.004 + 0.0052 * past ) * perMetre, fine = 0.0035 * perMetre, back = ${(0.55 / (BEAM.far - BEAM.near)).toFixed(4)};
+			float phi = interleavedGradientNoise( gl_FragCoord.xy ) * PI2, open = 0.0, near = 0.0;
+			for ( int i = 0; i < 8; i ++ ) open += texture( map, vec3( c.xy + vogelDiskSample( i, 8, phi ) * wide, c.z - back ) );
+			if ( open < 0.01 ) return 0.0;
+			for ( int i = 0; i < 3; i ++ ) {
+				vec2 p = c.xy + vogelDiskSample( i, 3, phi ) * fine;
+				near += texture( map, vec3( p, c.z - back ) ) - texture( map, vec3( p, c.z ) );
+			}
+			return open / 8.0 * ( 1.0 - near / 3.0 );
+		}
+		float getShadow( sampler2DShadow shadowMap, vec2 shadowMapSize, float shadowIntensity, float shadowBias, float shadowRadius, vec4 shadowCoord ) {
 
-			// A negative radius marks a beam: dark outside its map.
-			float shadow = shadowRadius < 0.0 ? 0.0 : 1.0;
-			shadowRadius = abs( shadowRadius );`,
+			// A negative radius marks the beam.
+			if ( shadowRadius < 0.0 ) {
+				vec3 c = shadowCoord.xyz / shadowCoord.w;
+				bool seen = c.x >= 0.0 && c.x <= 1.0 && c.y >= 0.0 && c.y <= 1.0 && c.z <= 1.0;
+				return seen ? beamShadow( shadowMap, vec3( c.xy, c.z + shadowBias ), - shadowRadius ) : 0.0;
+			}
+			float shadow = 1.0;`,
   );
   must(
     'lights_fragment_maps',
@@ -66,11 +88,12 @@ export function installChunks(): void {
     /* glsl */ `
 vec3 CustomToneMapping( vec3 color ) {
   float l = dot( color, vec3( 0.2126, 0.7152, 0.0722 ) );
-  color = max( vec3( 0.0 ), mix( vec3( l ), color, 1.12 ) );
-  color = AgXToneMapping( color );
+  color = max( vec3( 0.0 ), mix( vec3( l ), color, 1.1 ) );
+  color = pow( AgXToneMapping( color ), vec3( 1.52 ) ) * 1.13;
+  // The print: lights a breath warmer than shadows.
   l = dot( color, vec3( 0.2126, 0.7152, 0.0722 ) );
-  color = pow( color, vec3( 1.25 ) ) * 1.09;
-  return clamp( mix( vec3( dot( color, vec3( 0.2126, 0.7152, 0.0722 ) ) ), color, 1.08 ), 0.0, 1.0 );
+  color *= mix( vec3( 1.0 ), vec3( 1.012, 1.0, 0.965 ), smoothstep( 0.0, 0.35, l ) );
+  return clamp( color, 0.0, 1.0 );
 }`,
   );
 }

@@ -10,17 +10,7 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%231d1930'/%3E%3Cpath d='M4 21c6 0 7-10 12-10s6 10 12 10' fill='none' stroke='%23f2bcc6' stroke-width='2.4' stroke-linecap='round'/%3E%3Ccircle cx='16' cy='11' r='3.6' fill='%23fff4e2'/%3E%3C/svg%3E">
-<style>
-  /* First paint only: the page is this colour and shape before the stylesheets arrive. */
-  html, body { margin: 0; height: 100%; overflow: hidden; background: #1d1930; overscroll-behavior: none; }
-  #app, #view, #ui { position: fixed; inset: 0; }
-  #view { display: block; width: 100%; height: 100%; touch-action: none; outline: none; }
-  #ui { pointer-events: none; }
-  #start { position: fixed; inset: 0; z-index: 50; display: grid; place-content: center; justify-items: center; padding: 24px; box-sizing: border-box; text-align: center; color: #f6eff2; background: linear-gradient(#1d1930, #3b2d4a); font: 400 17px/1.45 Commissioner, system-ui, sans-serif; cursor: default; }
-  #start h1 { margin: 0; font: 600 clamp(46px, 11vmin, 92px)/1 Vollkorn, Georgia, serif; letter-spacing: -.015em; }
-  #start svg { display: block; width: min(560px, 82vw); height: auto; margin: 4px 0 10px; overflow: visible; }
-  #start .sc-line { min-height: 52px; margin: 0; color: #cbbdc8; }
-</style>
+<link rel="stylesheet" href="/src/ui/style/first.css">
 </head>
 <body>
 <div id="app">
@@ -36,7 +26,7 @@
     </svg>
     <p class="sc-line" aria-live="polite">Opening the door</p>
   </div>
-  <noscript><p style="position:fixed;inset:auto 0 24px;text-align:center;color:#f6eff2;z-index:60">Small Hours needs JavaScript to run.</p></noscript>
+  <noscript><p class="noscript">Small Hours needs JavaScript to run.</p></noscript>
 </div>
 <script type="module" src="/src/main.ts"></script>
 </body>

@@ -49,6 +49,8 @@ const v = new THREE.Vector3(),
   slope = new THREE.Vector3(),
   core = new THREE.Vector3();
 const TRAIL = 28;
+/** How high a paw steps up in its stride (m, a grown rat). */
+const STEP_UP = 0.03;
 
 /**
  * Footfalls. Every paw is either planted at a fixed world point or swinging to the next one; nothing in between, so paws cannot slide.
@@ -67,7 +69,6 @@ export class Gait {
   /** The place the rat is in (null: a bare plane), and whether its paws share one round perch. */
   around: Surroundings | null = null;
   narrow = false;
-  private turnOf = 0;
   private moving = false;
   private idle = 0;
   private steps = 0;
@@ -152,27 +153,46 @@ export class Gait {
         return;
       }
     }
-    const pad = 0.007 * f.scale;
+    const pad = 0.007 * f.scale,
+      y0 = at.y;
     core.copy(at).sub(f.pos);
     core.addScaledVector(f.left, -core.dot(f.left)).add(f.pos);
-    core.y += pad;
+    core.y += 0.03 * f.scale;
     at.y += pad;
-    const y0 = at.y;
     a.push(at, core, pad);
-    at.y = y0 - pad;
+    // Folds and rims this high it steps up onto; what is steeper or drops deeper than a leg is long it does not step into: it lands short of it.
+    const most = 0.045 * f.scale,
+      top = y0 + STEP_UP * f.scale;
+    at.y = y0;
+    if (Math.abs(a.height(at.x, top, at.z) - y0) > most) {
+      slope.copy(at);
+      let near = 0,
+        far = 1;
+      for (let n = 0; n < 4; n++) {
+        const k = (near + far) / 2;
+        if (Math.abs(a.height(lerp(core.x, slope.x, k), top, lerp(core.z, slope.z, k)) - y0) > most) far = k;
+        else near = k;
+      }
+      at.x = lerp(core.x, slope.x, near);
+      at.z = lerp(core.z, slope.z, near);
+    }
+    at.y = top;
     const y = a.ground(at, slope);
-    if (Math.abs(y - at.y) < 0.045) {
+    at.y = y0;
+    if (Math.abs(y - y0) <= most) {
       at.y = y;
       normal.copy(slope);
     }
   }
-  /** Ground gives way or heaps up under a standing paw (digging, settling): it goes along, one paw looked at per frame. */
+  /** Ground gives way or heaps up under a standing paw (digging, cloth that sags): it goes along. */
   private follow(f: Frame, dt: number): void {
-    const i = (this.turnOf = (this.turnOf + 1) & 3),
-      t = this.feet[i]!;
-    if (!this.around || this.narrow || t.swing || t.free > 0.3 || f.up.y < 0.8) return;
-    const y = this.around.ground(t.at, slope);
-    if (Math.abs(y - t.at.y) < 0.045) t.at.y += (y - t.at.y) * (1 - Math.exp(-dt * 36));
+    const a = this.around;
+    if (!a || this.narrow || f.up.y < 0.8) return;
+    for (const t of this.feet) {
+      if (t.swing || t.free > 0.3) continue;
+      const y = a.height(t.at.x, t.at.y + 0.012 * f.scale, t.at.z);
+      if (Math.abs(y - t.at.y) < 0.045 * f.scale) t.at.y += (y - t.at.y) * (1 - Math.exp(-dt * 30));
+    }
   }
 
   /** The leg of a standing paw falls short by d (body axes, body units): the paw comes along, and its next step will not go back there. */
@@ -335,8 +355,9 @@ export class Gait {
         }
         this.ground(i, f, home, t.nTo);
         // A landing spot that jumps (the body was shoved, a wall came between) is followed at the speed of a leg, less and less near the end.
+        // (Its own speed comes on top: a paw that is late must not fall behind for good.)
         const far = v.subVectors(home, t.to).length(),
-          most = (2.4 * Math.max(0, 1 - t.u) + 0.15) * f.scale * dt;
+          most = ((2.4 * Math.max(0, 1 - t.u) + 0.15) * f.scale + vel.length()) * dt;
         if (t.fresh || far <= most) t.to.copy(home);
         else t.to.addScaledVector(v, most / far);
         t.fresh = false;
@@ -395,7 +416,7 @@ export class Gait {
     return i === 2 ? 0 : i === 3 ? right : i === 0 ? lag : lag + lerp(0.5, this.lead * 1.3, b);
   }
 
-  /** Paw pose in model space: toe joint position and flat-foot orientation. rim: radius of the wheel it runs in (m), 0 = plain ground. */
+  /** Paw pose in model space: toe joint position and flat-foot orientation. rim: radius of the wheel it runs in (body units), 0 = plain ground. */
   pose(i: number, f: Frame, pos: THREE.Vector3, q: THREE.Quaternion, inv: THREE.Quaternion, rim: number): void {
     const t = this.feet[i]!;
     pos
@@ -403,8 +424,11 @@ export class Gait {
       .applyQuaternion(inv)
       .multiplyScalar(1 / f.scale);
     if (rim > 0) {
-      pos.y += (pos.z * pos.z * f.scale) / (2 * rim);
-      v.set(0, 1, (-pos.z * f.scale) / rim).normalize();
+      // The track it runs on is rolled up into the rim.
+      const a = pos.z / rim;
+      pos.y += rim * (1 - Math.cos(a));
+      pos.z = rim * Math.sin(a);
+      v.set(0, Math.cos(a), -Math.sin(a));
     } else v.copy(t.n).applyQuaternion(inv);
     w.copy(t.h).applyQuaternion(inv);
     r.crossVectors(v, w).normalize();

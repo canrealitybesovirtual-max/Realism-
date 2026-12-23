@@ -38,8 +38,8 @@ const LAMP: Record<LampId, { c: THREE.Color; power: number; glass: number; pos: 
   ceiling: { c: new THREE.Color(1, 0.845, 0.67), power: 1, glass: 1, pos: new THREE.Vector3(-0.73, 3.3, -0.2), src: 0.16 },
   vanity: { c: new THREE.Color(1, 0.86, 0.7), power: 1, glass: 1, pos: new THREE.Vector3(-2.62, 0.93, -1.66), src: 0.02 },
 };
-/** The eye takes a glowing shade for paler than it is: shown at this share of its strength, the weave stays visible. */
-const SHADE_SHOWN = 0.065;
+/** Brightest a lit shade is shown, in exposed light: the weave stays visible, and by day it still plainly glows. */
+const SHADE_SHOWN = 2.1;
 /** Mean surface irradiance each lamp group gives the room, as a share of a bright day's. */
 const LAMP_SHARE: Record<LampId, number> = { pendant: 0.055, ceiling: 0.26, vanity: 0.035 };
 const PROBE_DIM: Record<LampId, number> = { pendant: 0.15, ceiling: 0.6, vanity: 0.1 };
@@ -90,7 +90,7 @@ export async function createStage(canvas: HTMLCanvasElement, opts: StageOptions 
   const gltf = new GLTFLoader().setKTX2Loader(ktx).setMeshoptDecoder(MeshoptDecoder);
   const bitmap = new THREE.ImageBitmapLoader();
   bitmap.setOptions({ premultiplyAlpha: 'none', colorSpaceConversion: 'none' });
-  const [map, meta, probeRaw, model, viewImg] = await Promise.all([
+  const [map, meta, probeRaw, model, photo, sunlit] = await Promise.all([
     step(json<RoomMap>('map.json'), 0.02),
     step(json<LightMeta>('light.json'), 0.01),
     step(
@@ -101,7 +101,8 @@ export async function createStage(canvas: HTMLCanvasElement, opts: StageOptions 
       0.05,
     ),
     step(gltf.loadAsync(`${base}room.glb`), 0.42),
-    step(bitmap.loadAsync(`${base}view.webp`), 0.1),
+    step(bitmap.loadAsync(`${base}view.webp`), 0.07),
+    step(bitmap.loadAsync(`${base}sunlit.webp`), 0.03),
   ]);
   ktx.dispose();
   const half = new Uint16Array(probeRaw),
@@ -123,36 +124,32 @@ export async function createStage(canvas: HTMLCanvasElement, opts: StageOptions 
   const room = buildRoom(model.scene, uni, lights.maps, map);
   scene.add(room.group);
   const curtains = new Curtains(room.get('curtain'), room.get('sheer'), null);
-  const viewTex = new THREE.Texture(viewImg as unknown as HTMLImageElement);
-  viewTex.needsUpdate = true;
-  const view = new GardenView(viewTex);
+  const view = new GardenView(photo, sunlit);
   scene.add(view.group);
   reflective(view.glassMaterial, uni);
-  room.shiny.push(view.glassMaterial);
   const stand = new FloorLamp(uni);
   scene.add(stand.group);
   room.shiny.push(stand.brass);
   room.fixtures.lamps.pendant.push(stand.touch);
   const beam = new Beam(scene),
     key = new KeyLight(scene, room.group, [curtains.heavy, stand.group]);
-  const contact = new ContactShade(scene),
-    unmirrored: THREE.Object3D[] = [];
+  const contact = new ContactShade(scene);
   const px = { value: 700 };
   const dust = new Dust(LEVELS.ultra.dust, beam.light, px);
-  scene.add(dust.points);
-  unmirrored.push(dust.points);
-  const probes = new ReflectionProbes(renderer, scene, unmirrored);
+  const probes = new ReflectionProbes(renderer, scene);
   probes.add(CAGE, t => {
     scene.environment = t.texture;
   });
   probes.add(ROOM_EYE, t => {
     for (const m of room.shiny) m.envMap = t.texture;
+    view.glassMaterial.envMap = t.texture;
   });
   const mirror = new WallMirror(room.get('mirror'), -1.956, () => probes.raw(1), ROOM_EYE, uni.uBoxMin.value, uni.uBoxMax.value);
   const post = new Post(renderer);
-  // The probes see dimmer lamps and a dimmer screen: smeared over a coarse reflection they would whiten every polished board.
+  // The probes see dimmer lamps, or smeared over a coarse reflection they would whiten every polished board; and no laptop screen,
+  // which box projection would throw on the wall behind it: a violet pool on desk and floor that no screen makes.
   room.display.onBeforeRender = (_r, _s, cam) => {
-    room.display.material.emissiveIntensity = (cam as THREE.PerspectiveCamera).fov < 0 ? screen * 0.2 : screen;
+    room.display.material.emissiveIntensity = (cam as THREE.PerspectiveCamera).fov < 0 ? 0 : screen;
   };
   for (const id of LAMP_IDS)
     room.get(`lamp_${id}`).onBeforeRender = (_r, _s, cam) => {
@@ -167,6 +164,7 @@ export async function createStage(canvas: HTMLCanvasElement, opts: StageOptions 
     flat = new THREE.Color(),
     tmp = new THREE.Color(),
     v = new THREE.Vector3(),
+    lens = new THREE.Vector3(),
     fwd = new THREE.Vector3();
   const lamp: Record<LampId, number> = { pendant: 0, ceiling: 0, vanity: 0 };
   const light: Stage['light'] = { keyDir: new THREE.Vector3(1, 0.3, 0), keyColor: new THREE.Color(), ambient: new THREE.Color(), day: 1, atCage: 1 };
@@ -235,7 +233,7 @@ export async function createStage(canvas: HTMLCanvasElement, opts: StageOptions 
       uni.uSrc.value[i + 1].set(L.pos.x, L.pos.y, L.pos.z, L.power * k * k * L.src);
     }
     const glow = LAMP.pendant.power * meta.emit.floor * lamp.pendant * lamp.pendant;
-    stand.set(warm('pendant', lamp.pendant, tmp), glow * SHADE_SHOWN);
+    stand.set(warm('pendant', lamp.pendant, tmp), (SHADE_SHOWN * glow) / (glow * Math.max(exposure, 10) + 1.5));
     uni.uSrc.value[4].set(FLOOR_LAMP.x, FLOOR_LAMP.y, FLOOR_LAMP.z, glow * 0.06);
     into = THREE.MathUtils.smoothstep(day.dir.x, 0.03, 0.16);
     bounceWeights(day.beamHour, bounce);
@@ -244,7 +242,7 @@ export async function createStage(canvas: HTMLCanvasElement, opts: StageOptions 
     // Sunlit white paint is far brighter than the room. Held back like the garden, a sun patch keeps its grain instead of clipping.
     const patch = day.beam.g * into * 0.25 * Math.max(exposure, 0);
     sunHeld = 4.6 / (patch + 4.6);
-    beam.aim(day.dir, tmp.copy(day.beam).multiplyScalar(into * sunHeld), moved || first, dt, spec.sunEvery);
+    beam.aim(day.dir, tmp.copy(day.beam).multiplyScalar(into * sunHeld), 1 + 0.9 * day.night, moved || first, dt, spec.sunEvery);
     view.update(day, time);
     // The lamps' share of uSrc is set above: sources for the normal-map response and for the light that moving things block.
     uni.uSrc.value[0].set(WINDOW.x, WINDOW.y, WINDOW.z, lum(day.sky) * free * 2.4);
@@ -264,7 +262,10 @@ export async function createStage(canvas: HTMLCanvasElement, opts: StageOptions 
     uni.uKnee.value = exposure / 4.6;
     // Two exposures in one picture: the garden is held back until it reads, instead of burning out behind the room.
     const k = exposure * (day.sky.g + 0.4 * day.beam.g * 0.15);
-    view.held = 2.1 / (k + 2.1);
+    view.held = 2.4 / (k + 2.1);
+    // From dusk on, a lamp-lit room is far brighter than the garden: the glass turns dark and gives the room back.
+    const lamps = 1 - (dayMean * lum(day.sky)) / Math.max(lights.level(), 1e-9);
+    view.held *= 1 / (1 + day.dusk * (0.6 + 9 * THREE.MathUtils.clamp(lamps, 0, 1)));
     // Night sky through cloth: hardly blue any more, or unlit folds would glow like ink beside a lamp.
     const back = curtains.uniforms.uBack.value.copy(day.sky),
       grey = lum(back);
@@ -412,7 +413,7 @@ export async function createStage(canvas: HTMLCanvasElement, opts: StageOptions 
       lights.irradiance(ROOM_EYE, v.set(0, 1, 0), flat);
       uni.uEnvE.value = Math.max(1e-5, flat.g * 0.62);
       mirror.setFlat(flat.multiplyScalar(0.18));
-      dust.update(time, tmp.copy(day.beam).multiplyScalar(into * sunHeld));
+      dust.update(time, tmp.copy(day.beam).multiplyScalar(into * sunHeld), exposure);
       screen = laptopTex ? 2.6 / Math.max(exposure, 0.05) : 0;
       const f = focus !== null ? 1 : 0;
       focusAmt += (f - focusAmt) * (1 - Math.exp(-dt * 5));
@@ -427,16 +428,23 @@ export async function createStage(canvas: HTMLCanvasElement, opts: StageOptions 
       scene.environmentIntensity = probes.gain(0, lights.level());
       const shine = probes.gain(1, lights.level());
       for (const m of room.shiny) m.envMapIntensity = shine;
+      view.glassMaterial.envMapIntensity = shine * view.held; // what the pane mirrors is held back with what it shows
     },
     render() {
       if (holding) return false;
       camera.updateMatrixWorld();
       px.value = (height * dpr * auto.scale) / (2 * Math.tan((camera.fov * Math.PI) / 360));
-      mirror.render(renderer, scene, camera, renderer.domElement.width, renderer.domElement.height, unmirrored);
-      if (spec.post) post.render(scene, camera);
-      else {
+      mirror.render(renderer, scene, camera, renderer.domElement.width, renderer.domElement.height);
+      if (spec.post) {
+        dust.over(post.lens(lens), post.depth, camera);
+        post.render(scene, camera, dust.scene);
+      } else {
+        dust.over(lens.setScalar(0), null, camera);
         renderer.setRenderTarget(null);
         renderer.render(scene, camera);
+        renderer.autoClear = false;
+        renderer.render(dust.scene, camera);
+        renderer.autoClear = true;
       }
       return true;
     },

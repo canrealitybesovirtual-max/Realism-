@@ -1,20 +1,27 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { DAY, HOUR } from '../src/core/types';
 import { advance } from '../src/sim/care';
 import { CATALOG } from '../src/sim/catalog';
 import { ALLOWANCE, BADGE_PAY, judge, SHOW_PRIZES } from '../src/sim/economy';
 import { die } from '../src/sim/family';
 import { ageDays } from '../src/sim/lifecycle';
-import { characterOf, dailyListings, newRequest, refreshListings } from '../src/sim/market';
+import { characterOf } from '../src/sim/adverts';
+import { dailyListings, newRequest, refreshListings } from '../src/sim/market';
 import { cleanName, freshName } from '../src/sim/names';
 import { kinship } from '../src/sim/pedigree';
 import { badNumbers, kit } from './simkit';
+
+// Whole lives are lived here, often on a busy machine.
+vi.setConfig({ testTimeout: 60_000 });
 
 describe('money', () => {
   it('pays the allowance every seven days, whatever the speed', () => {
     const k = kit(), start = k.s.economy.money; k.s.economy.stock['food'] = 9000;
     advance(k.s, 28 * DAY, k.rng, k.bus, false);
-    expect(k.s.economy.ledger.filter((t) => t.kind === 'allowance').length).toBe(4); expect(k.s.economy.money).toBe(start + 4 * ALLOWANCE);
+    const paid = k.s.economy.ledger.filter((t) => t.label === 'Weekly allowance');
+    expect(paid.length).toBe(4);
+    expect(k.s.economy.money).toBe(start + k.s.economy.ledger.reduce((n, t) => n + t.amount, 0));
+    expect(paid.every((t) => t.amount === ALLOWANCE)).toBe(true);
   });
   it('covers two rats comfortably', () => {
     // Food and bedding for a pair for four weeks, bought from the shop.
@@ -59,15 +66,37 @@ describe('listings', () => {
     const a = k.s.economy.listings.find((l) => l.from === 'breeder' && l.bondedWith)!, b = k.s.economy.listings.find((l) => l.id === a.bondedWith)!;
     expect(kinship(k.s, a.rat.id, b.rat.id)).toBeGreaterThanOrEqual(0.25);
   });
-  it('a rescued pair tells one story', () => {
-    const k = kit(11), story = (n: string, name: string) => n.replaceAll(name, 'X').split('.')[0]!.replace(/\b(her|him|his)\b/g, '');
-    for (let w = 0; w < 40; w++) {
+  it('of a pair belong together: the second is told of the first, and brothers are both neutered or neither', () => {
+    const k = kit(11);
+    for (let w = 0; w < 60; w++) {
       refreshListings(k.s, k.rng);
-      for (const l of k.s.economy.listings) {
-        const m = k.s.economy.listings.find((o) => o.id === l.bondedWith);
-        if (m && l.from === 'rescue') expect(story(l.note, l.rat.name)).toBe(story(m.note, m.rat.name));
-      }
+      const all = k.s.economy.listings;
+      all.forEach((l, i) => {
+        const m = all.find((o) => o.id === l.bondedWith);
+        if (!m) return;
+        expect(m.rat.neutered).toBe(l.rat.neutered);
+        expect(l.note).toContain(m.rat.name);
+        if (all.indexOf(m) < i) expect(l.note).toMatch(/sister|brother/);
+      });
     }
+  });
+  it('never say the same sentence twice on one page', () => {
+    const k = kit(12);
+    let twice = 0;
+    let all = 0;
+    for (let w = 0; w < 80; w++) {
+      refreshListings(k.s, k.rng);
+      const seen = new Set<string>();
+      for (const l of k.s.economy.listings)
+        for (const t of l.note.split(/(?<=[.”])\s+/)) {
+          if (/Already neutered|kept together/.test(t)) continue;
+          const bare = t.replaceAll(l.rat.name, '#').replace(/\b(she|he|her|him|his|herself|himself|also)\b/gi, '#').replace(/# #/g, '#');
+          all++;
+          if (seen.has(bare)) twice++;
+          seen.add(bare);
+        }
+    }
+    expect(twice / all).toBeLessThan(0.01);
   });
   it('change a little every few days, and always hold a pair of each sex', () => {
     const k = kit(13); let moved = 0;

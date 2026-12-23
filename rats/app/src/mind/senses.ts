@@ -50,7 +50,7 @@ export function sense(a: Agent, dt: number): void {
     shy = clamp((0.36 - r.trust - 0.12 * (r.personality.bold - 0.5)) * 3.4),
     used = a.learner.usedTo('you');
   notice(a, d, used);
-  const want = a.days < 14 ? 0 : shy * near * (0.35 + 0.75 * p.stir) * (1 - 0.65 * used) * (a.asleep ? 0.3 : 1);
+  const want = a.days < 14 ? 0 : shy * near * (0.3 + 0.5 * p.stir) * (1 - 0.65 * used) * (a.asleep ? 0.3 : 1);
   a.wary = ease(a.wary, want, dt, want > a.wary ? 0.7 : 7);
   if (near > 0.3) {
     if (p.stir < 0.2) {
@@ -146,6 +146,14 @@ export function hear(a: Agent, what: What, loud: number, at: Vector3, byPlayer: 
   if (!a.asleep) a.gaze(at, 1.1);
   // A friendly voice, or the rustle of the treat bag, is worth getting up for.
   if (byPlayer && (what === 'voice' || what === 'rustle') && a.trust > 0.35) a.bored = clamp(a.bored - 0.35);
+}
+/** The roof over their heads is lifted: light and your smell come in. Those who know you look up, or sleep on; the others freeze. */
+export function uncovered(a: Agent, at: Vector3): void {
+  if (a.days < 14 || a.hold >= 2 || a.duet || !a.hub.nav(a.zone) || a.body.pos.distanceTo(at) > 0.2) return;
+  const f = clamp(0.34 - 0.42 * a.trust - 0.1 * (a.rat.personality.bold - 0.5), 0.02, 0.4);
+  if (a.asleep && a.hub.rng.chance(0.25 + 0.6 * a.trust)) return;
+  a.startle(f);
+  a.begin('startled', 1, listen(a, a.hub.player.known ? a.hub.player.pos : at, f));
 }
 function* listen(a: Agent, at: Vector3, f: number): ReturnType<typeof fidget> {
   const r = a.hub.rng,

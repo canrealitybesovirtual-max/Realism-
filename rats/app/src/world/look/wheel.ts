@@ -1,4 +1,4 @@
-import { BufferGeometry, Matrix4, Vector3 } from 'three';
+import { BoxGeometry, BufferGeometry, Matrix4, Vector3 } from 'three';
 import { D } from '../kinds';
 import { at, Bucket, lin } from './bucket';
 import { arc, outline, rbox, rod, sheet, steps, turned } from './forms';
@@ -6,7 +6,7 @@ import { type Buckets, DARK_STEEL, I4, OAK, PI, PLY, PLY_WARM, STEEL, ply } from
 
 const { r: R, w: W } = D.wheel;
 /** Points round the rim: a rat runs in it a hand's breadth from the eye. */
-const ROUND = 144;
+const ROUND = 120;
 
 /** Back: one round of ply. Rim: bent ply. Track: a cork strip with thin battens a paw can push on. */
 export function wheelRotor(): BufferGeometry {
@@ -53,7 +53,7 @@ export function wheelRotor(): BufferGeometry {
   const battens = 44;
   for (let i = 0; i < battens; i++) {
     const turn = new Matrix4().makeRotationZ((i / battens) * 2 * PI);
-    const strip = rbox(0.0034, 0.0022, W - 0.004, 0.0009, 1);
+    const strip = new BoxGeometry(0.0034, 0.0022, W - 0.004);
     b.add(strip, turn.multiply(at(0, -R + 0.0006, 0)), { color: OAK, rough: 0.6, grain: 'z', ao: 0.8 });
   }
   return b.build();

@@ -11,7 +11,7 @@ P, T, W, J, par, names = d['P'], d['T'], d['W'], d['J'], list(d['par']), list(d[
 e = np.unique(np.sort(np.vstack([T[:, [0, 1]], T[:, [1, 2]], T[:, [2, 0]]]), 1), axis=0)
 print('influences per vertex', np.bincount((W > 0).sum(1)), ' sum error', np.abs(W.sum(1) - 1).max(), ' mirror error',
       max(np.abs(W[:, names.index(a + '_l')].sum() - W[:, names.index(a + '_r')].sum()) for a in ('femur', 'humerus', 'ear')))
-cases = [(k, None) for k in pose.POSES] + [(p, m) for m in ('pup', 'fat', 'thin', 'belly') for p in ('curl', 'rear', 'stretch')]
+cases = [(k, None) for k in pose.POSES] + [(p, m) for m in ('pup', 'fat', 'thin', 'belly', 'newborn') for p in ('curl', 'rear', 'stretch')]
 shots, worst = [], 0
 for k, m in cases:
     rest = P + (d['m_' + m] if m else 0)

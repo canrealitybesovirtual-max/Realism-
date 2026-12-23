@@ -14,7 +14,8 @@ export interface FurUniforms {
   /** Drag from motion plus gravity, in model space (unitless, about 0..1). */
   uSway: THREE.IUniform<THREE.Vector3>;
   /** Hand on the fur: xyz model space, w radius; direction of the stroke, w strength. */
-  uTouch: THREE.IUniform<THREE.Vector4>; uTouchDir: THREE.IUniform<THREE.Vector4>;
+  uTouch: THREE.IUniform<THREE.Vector4>;
+  uTouchDir: THREE.IUniform<THREE.Vector4>;
   /** How much the ground below blocks the light: 1 standing, less when held. */
   uGround: THREE.IUniform<number>;
   /** 0 close .. 1 far: hairs merge into a soft pile once the coat is only a few pixels deep. */
@@ -24,55 +25,103 @@ export interface FurUniforms {
 }
 export function furUniforms(): FurUniforms {
   return {
-    uFur: { value: new THREE.Vector4(0, 0.0042, 0.0085, 1) }, uHair: { value: new THREE.Vector4(0.0003, 0, 1, 1) }, uSway: { value: new THREE.Vector3() },
-    uTouch: { value: new THREE.Vector4(0, 0, 0, 0.01) }, uTouchDir: { value: new THREE.Vector4(0, 0, -1, 0) }, uGround: { value: 1 }, uWhisk: { value: 1 }, uSoft: { value: 0 },
+    uFur: { value: new THREE.Vector4(0, 0.0042, 0.0085, 1) },
+    uHair: { value: new THREE.Vector4(0.0003, 0, 1, 1) },
+    uSway: { value: new THREE.Vector3() },
+    uTouch: { value: new THREE.Vector4(0, 0, 0, 0.01) },
+    uTouchDir: { value: new THREE.Vector4(0, 0, -1, 0) },
+    uGround: { value: 1 },
+    uWhisk: { value: 1 },
+    uSoft: { value: 0 },
   };
 }
 
 /** White noise (hair by hair) and a smooth tiling volume (clumps, mottling), made once. */
 export function noiseTextures(): { hash: THREE.DataTexture; smooth: THREE.Data3DTexture } {
   let s = 0x9e3779b9;
-  const rnd = () => { s = Math.imul(s ^ (s >>> 15), 0x2c1b3c6d); s = Math.imul(s ^ (s >>> 12), 0x297a2d39); s ^= s >>> 15; s = (s + 0x6d2b79f5) | 0; return (s >>> 0) / 4294967296; };
-  const h = new Uint8Array(256 * 256 * 4); for (let i = 0; i < h.length; i++) h[i] = (rnd() * 256) | 0;
-  const hash = new THREE.DataTexture(h, 256, 256, THREE.RGBAFormat); hash.minFilter = hash.magFilter = THREE.NearestFilter; hash.wrapS = hash.wrapT = THREE.RepeatWrapping; hash.needsUpdate = true;
+  const rnd = () => {
+    s = Math.imul(s ^ (s >>> 15), 0x2c1b3c6d);
+    s = Math.imul(s ^ (s >>> 12), 0x297a2d39);
+    s ^= s >>> 15;
+    s = (s + 0x6d2b79f5) | 0;
+    return (s >>> 0) / 4294967296;
+  };
+  const h = new Uint8Array(256 * 256 * 4);
+  for (let i = 0; i < h.length; i++) h[i] = (rnd() * 256) | 0;
+  const hash = new THREE.DataTexture(h, 256, 256, THREE.RGBAFormat);
+  hash.minFilter = hash.magFilter = THREE.NearestFilter;
+  hash.wrapS = hash.wrapT = THREE.RepeatWrapping;
+  hash.needsUpdate = true;
   // Two octaves of value noise on a 32-cube, stretched to fill 0..1.
-  const n = 32, d = new Uint8Array(n * n * n * 4), f = new Float32Array(n * n * n);
+  const n = 32,
+    d = new Uint8Array(n * n * n * 4),
+    f = new Float32Array(n * n * n);
   const ease = (t: number) => t * t * (3 - 2 * t);
   for (let c = 0; c < 4; c++) {
     f.fill(0);
-    for (const [g, amp] of [[8, 1], [16, 0.5]] as const) {
-      const lat = new Float32Array(g * g * g); for (let i = 0; i < lat.length; i++) lat[i] = rnd();
-      const k = g / n, at = (x: number, y: number, z: number) => lat[(z % g) * g * g + (y % g) * g + (x % g)];
-      for (let z = 0, i = 0; z < n; z++) for (let y = 0; y < n; y++) for (let x = 0; x < n; x++, i++) {
-        const X = x * k, Y = y * k, Z = z * k, x0 = X | 0, y0 = Y | 0, z0 = Z | 0, u = ease(X - x0), v = ease(Y - y0), w = ease(Z - z0);
-        const m = (a: number, b: number, t: number) => a + (b - a) * t;
-        f[i] += amp * m(m(m(at(x0, y0, z0), at(x0 + 1, y0, z0), u), m(at(x0, y0 + 1, z0), at(x0 + 1, y0 + 1, z0), u), v),
-          m(m(at(x0, y0, z0 + 1), at(x0 + 1, y0, z0 + 1), u), m(at(x0, y0 + 1, z0 + 1), at(x0 + 1, y0 + 1, z0 + 1), u), v), w);
-      }
+    for (const [g, amp] of [
+      [8, 1],
+      [16, 0.5],
+    ] as const) {
+      const lat = new Float32Array(g * g * g);
+      for (let i = 0; i < lat.length; i++) lat[i] = rnd();
+      const k = g / n,
+        at = (x: number, y: number, z: number) => lat[(z % g) * g * g + (y % g) * g + (x % g)];
+      for (let z = 0, i = 0; z < n; z++)
+        for (let y = 0; y < n; y++)
+          for (let x = 0; x < n; x++, i++) {
+            const X = x * k,
+              Y = y * k,
+              Z = z * k,
+              x0 = X | 0,
+              y0 = Y | 0,
+              z0 = Z | 0,
+              u = ease(X - x0),
+              v = ease(Y - y0),
+              w = ease(Z - z0);
+            const m = (a: number, b: number, t: number) => a + (b - a) * t;
+            f[i] +=
+              amp *
+              m(
+                m(m(at(x0, y0, z0), at(x0 + 1, y0, z0), u), m(at(x0, y0 + 1, z0), at(x0 + 1, y0 + 1, z0), u), v),
+                m(m(at(x0, y0, z0 + 1), at(x0 + 1, y0, z0 + 1), u), m(at(x0, y0 + 1, z0 + 1), at(x0 + 1, y0 + 1, z0 + 1), u), v),
+                w,
+              );
+          }
     }
-    let lo = 9, hi = -9; for (const v of f) { lo = Math.min(lo, v); hi = Math.max(hi, v); }
-    for (let i = 0; i < f.length; i++) d[i * 4 + c] = Math.round((f[i] - lo) / (hi - lo) * 255);
+    let lo = 9,
+      hi = -9;
+    for (const v of f) {
+      lo = Math.min(lo, v);
+      hi = Math.max(hi, v);
+    }
+    for (let i = 0; i < f.length; i++) d[i * 4 + c] = Math.round(((f[i] - lo) / (hi - lo)) * 255);
   }
-  const smooth = new THREE.Data3DTexture(d, n, n, n); smooth.format = THREE.RGBAFormat; smooth.minFilter = smooth.magFilter = THREE.LinearFilter;
-  smooth.wrapS = smooth.wrapT = smooth.wrapR = THREE.RepeatWrapping; smooth.unpackAlignment = 1; smooth.needsUpdate = true;
+  const smooth = new THREE.Data3DTexture(d, n, n, n);
+  smooth.format = THREE.RGBAFormat;
+  smooth.minFilter = smooth.magFilter = THREE.LinearFilter;
+  smooth.wrapS = smooth.wrapT = smooth.wrapR = THREE.RepeatWrapping;
+  smooth.unpackAlignment = 1;
+  smooth.needsUpdate = true;
   return { hash, smooth };
 }
 
 /** Vertex side, shared by the skin (SHELLS undefined), the shells and the shadow caster (FUR_DEPTH). */
-export const FUR_VERT_PARS = /* glsl */`
+export const FUR_VERT_PARS = /* glsl */ `
 attribute vec4 lie;
 uniform vec4 uFur, uHair, uTouch, uTouchDir, uAge;
 uniform vec3 uSway;
 #ifndef FUR_DEPTH
-  attribute vec4 region;
+  uniform vec4 uEyeAt; uniform vec3 uPup;
+  attribute vec4 region, form;
   uniform highp sampler3D uNoise3;
   varying vec3 vRest, vRestN, vRestLie, vHairT;
-  varying vec4 vRegion, vShell;                       // vShell: h, length 0..1, press, height above the ground
+  varying vec4 vRegion, vForm, vShell;                // vShell: h, length 0..1, press, height above the ground
   varying vec2 vSkinUv;
 #endif
 `;
 /** After three's skinning: `transformed` and `objectNormal` are in model space. */
-export const FUR_VERT = /* glsl */`
+export const FUR_VERT = /* glsl */ `
 {
   vec3 fN = normalize( objectNormal );
   #ifdef USE_SKINNING
@@ -111,19 +160,25 @@ export const FUR_VERT = /* glsl */`
     float lean = mix( T, uFur.z, 1.0 - uFur.x ), up = mix( H, uFur.y, 1.0 - uFur.x );
     vec3 hairT = normalize( fN * up * ( 1.40 - 0.80 * h ) * 0.8 + fD * lean * ( 0.55 + 0.9 * h ) + fN * 1e-6 );
     vHairT = normalize( normalMatrix * hairT );
-    vRest = position; vRestN = normal; vRestLie = lie.xyz; vRegion = region; vSkinUv = uv;
+    vRest = position; vRestN = normal; vRestLie = lie.xyz; vRegion = region; vForm = form; vSkinUv = uv;
     vShell = vec4( h, len, press, transformed.y );
+    #if ! defined( SHELLS ) && defined( USE_SKINNING )
+      // Until a pup's eyes open its lids are one smooth skin over the ball, without a slit.
+      vec3 eyeC = vec3( sign( position.x ) * uEyeAt.x, uEyeAt.yz );
+      float sealed = uPup.z * ( 1.0 - smoothstep( 0.0003, 0.0034, distance( position, eyeC ) - uEyeAt.w ) );
+      if ( sealed > 0.0 ) vNormal = normalize( mix( vNormal, normalMatrix * normalize( transformed - ( skinMatrix * vec4( eyeC, 1.0 ) ).xyz ), sealed ) );
+    #endif
   #endif
 }
 `;
 
-export const FUR_FRAG_PARS = /* glsl */`
+export const FUR_FRAG_PARS = /* glsl */ `
 uniform vec4 uFur, uHair, uAge, uSeed;
 uniform float uGround, uSoft;
 uniform highp sampler2D uHash;
 uniform highp sampler3D uNoise3;
 varying vec3 vRest, vRestN, vRestLie, vHairT;
-varying vec4 vRegion, vShell;
+varying vec4 vRegion, vForm, vShell;
 varying vec2 vSkinUv;
 
 /** Where a moulting or double rex coat is thin: patches a centimetre or two wide with frayed edges, 0..1. */
@@ -166,19 +221,24 @@ float coatStrands( float h, out vec4 who ) {
   a = max( a, strand( R2 * q, R2 * d, c * 2.0, h, k * mix( f, 1.0, coarse ), 0.30, 1.37, who, best ) );
   return max( a, strand( R3 * q, R3 * d, c * 4.0, h, k * f * coarse, 0.28, 2.71, who, best ) );
 }
-/** The same coat without shells: short strokes along the lie, staggered, 0..1 light and dark. */
+/**
+ * The same coat without shells: noise smeared along the lie of the hair (so it follows every turn of the coat), 0..1 light and dark.
+ * who: four such numbers, as every hair of the shells has them.
+ */
 float coatStrokes( out vec4 who ) {
-  vec3 an = abs( vRestN ); vec2 q, d;
-  if ( an.y > an.x && an.y > an.z ) { q = vRest.xz; d = vRestLie.xz; } else if ( an.x > an.z ) { q = vRest.zy; d = vRestLie.zy; } else { q = vRest.xy; d = vRestLie.xy; }
-  d /= length( d ) + 1e-4;
-  vec2 g = vec2( dot( q, d ) * 0.42, dot( q, vec2( - d.y, d.x ) ) );
-  vec2 p1 = g / uHair.x, p2 = g / ( uHair.x * 2.0 ) + 31.0;
-  p1.x += texelFetch( uHash, ivec2( floor( p1.y ), 7 ) & 255, 0 ).x * 9.0; p2.x += texelFetch( uHash, ivec2( floor( p2.y ), 11 ) & 255, 0 ).y * 9.0;
-  vec4 a = texelFetch( uHash, ivec2( floor( p1 ) ) & 255, 0 ), b = texelFetch( uHash, ivec2( floor( p2 ) ) & 255, 0 );
-  // The fine strokes give way to the wider ones as they shrink below a pixel.
-  who = mix( a, b, 0.25 + 0.55 * uHair.y );
-  vec2 e = abs( vec2( fract( p1.y ), fract( p2.y ) ) - 0.5 ) * 2.0;
-  return clamp( who.z * 1.1 - 0.05, 0.0, 1.0 ) * ( 1.0 - 0.45 * mix( e.x * e.x, e.y * e.y, uHair.y ) );
+  // Turned out of the axes of the body, or the grid of the noise would show as knitting.
+  const mat3 A = mat3( 0.36, 0.48, - 0.8, - 0.8, 0.6, 0.0, 0.48, 0.64, 0.6 );
+  float cell = uHair.x * 1.15;
+  vec3 at = A * vRest, along = A * vRestLie * cell * 2.2;
+  vec4 a = vec4( 0.0 ), b = vec4( 0.0 );
+  for ( int i = 0; i < 4; i ++ ) {
+    float way = float( i ) - 1.5;
+    a += texture( uNoise3, ( at + along * way ) / ( 9.0 * cell ) );
+    b += texture( uNoise3, ( at + along * 2.0 * way ).yzx / ( 18.0 * cell ) );
+  }
+  // The fine strokes give way to the wider ones as they shrink below a pixel. Averages crowd round the middle: spread them again.
+  who = clamp( ( mix( a, b, uHair.y ) * 0.25 - 0.5 ) * 2.6 + 0.5, 0.0, 1.0 );
+  return who.z * 0.84;
 }
 `;
 
@@ -186,19 +246,30 @@ float coatStrokes( out vec4 who ) {
  * Light. Hair: a wide wrapped body colour, a white highlight shifted toward the root, a second coloured one toward the tip, and light
  * passing through toward the eye at the rim. Skin: GGX with a red-bleeding wrap; thin ears let the light behind them through.
  */
-export const FUR_LIGHT_PARS = /* glsl */`
+export const FUR_LIGHT_PARS = /* glsl */ `
 float gFur, gThin, gHairAo, gGloss; vec3 gT;
+/** Share of the light that comes through a thin ear: warm, but a rat's ear is no lampshade. */
+const vec3 THROUGH = vec3( 0.20, 0.115, 0.095 );
 float lobe( float x, float b ) { return exp( - x * x / ( 2.0 * b * b ) ) / ( 2.5066 * b ); }
+/** Light bounces on between pale hairs: the gaps of a white coat are hardly darker than its tips, those of a black one stay dark (Jimenez 2016). */
+vec3 hairFill( vec3 a ) {
+  float o = min( gHairAo, 1.0 );
+  vec3 many = ( ( o * ( 2.0404 * a - 0.3324 ) - 4.7951 * a + 0.6417 ) * o + 2.7552 * a + 0.6903 ) * o;
+  return max( vec3( o ), many ) * max( gHairAo, 1.0 );
+}
 
-void RE_Direct_Rat( const in IncidentLight directLight, const in vec3 geometryPosition, const in vec3 geometryNormal, const in vec3 geometryViewDir, const in vec3 geometryClearcoatNormal, const in PhysicalMaterial material, inout ReflectedLight reflectedLight ) {
+void RE_Direct_Rat(
+  const in IncidentLight directLight, const in vec3 geometryPosition, const in vec3 geometryNormal, const in vec3 geometryViewDir,
+  const in vec3 geometryClearcoatNormal, const in PhysicalMaterial material, inout ReflectedLight reflectedLight ) {
   vec3 L = directLight.direction, V = geometryViewDir, C = directLight.color;
   if ( C.g <= 0.0 && C.r <= 0.0 ) return;
   float nl = dot( geometryNormal, L );
-  vec3 albedo = material.diffuseContribution;
+  vec3 albedo = max( material.diffuseContribution, vec3( 0.0 ) );
   if ( gFur > 0.001 ) {
     float tl = dot( gT, L ), tv = dot( gT, V ), sl = sqrt( max( 1e-4, 1.0 - tl * tl ) ), sv = sqrt( max( 1e-4, 1.0 - tv * tv ) );
-    float wrap = clamp( ( nl + 0.30 ) / 1.30, 0.0, 1.0 ); wrap *= wrap * 0.4 + 0.6;
-    reflectedLight.directDiffuse += gFur * gHairAo * C * albedo * RECIPROCAL_PI * wrap * mix( 1.0, sl, 0.55 ) * 1.05;
+    float turn = 0.30 + 0.20 * albedo.g, wrap = clamp( ( nl + turn ) / ( 1.0 + turn ), 0.0, 1.0 );
+    wrap *= wrap * 0.4 + 0.6;
+    reflectedLight.directDiffuse += gFur * hairFill( albedo ) * C * albedo * RECIPROCAL_PI * wrap * mix( 1.0, sl, 0.55 ) * 1.05;
     float cp = clamp( ( dot( L, V ) - tl * tv ) / ( sl * sv ), - 1.0, 1.0 ), half_ = sqrt( 0.5 + 0.5 * cp ), th = 0.5 * ( tl + tv );
     float fr = 0.046 + 0.954 * pow( 1.0 - clamp( sl * half_, 0.0, 1.0 ), 5.0 );
     float gate = smoothstep( - 0.25, 0.35, nl );
@@ -211,25 +282,39 @@ void RE_Direct_Rat( const in IncidentLight directLight, const in vec3 geometryPo
   }
   if ( gFur < 0.999 ) {
     float k = 1.0 - gFur;
-    vec3 w = vec3( 0.30, 0.10, 0.07 );
+    vec3 w = mix( vec3( 0.30, 0.10, 0.07 ), vec3( 0.22, 0.13, 0.11 ), gThin );   // blood reddens the edge of the shade; a thin ear has no depth for it
     vec3 soft = max( vec3( 0.0 ), ( nl + w ) / ( ( 1.0 + w ) * ( 1.0 + w ) ) );
-    soft += gThin * vec3( 0.54, 0.18, 0.11 ) * clamp( 0.15 - nl, 0.0, 1.0 );
+    soft += gThin * THROUGH * clamp( 0.15 - nl, 0.0, 1.0 );
     reflectedLight.directDiffuse += k * C * albedo * RECIPROCAL_PI * soft;
     reflectedLight.directSpecular += k * C * max( nl, 0.0 ) * BRDF_GGX( L, V, geometryNormal, material );
   }
 }
-void RE_IndirectDiffuse_Rat( const in vec3 irradiance, const in vec3 geometryPosition, const in vec3 geometryNormal, const in vec3 geometryViewDir, const in vec3 geometryClearcoatNormal, const in PhysicalMaterial material, inout ReflectedLight reflectedLight ) {
+/** Hair mirrors the whole ring of the room round it, faintly, and strongly at its edge: without that a black coat is a hole in the picture. */
+float ringSheen( vec3 n, vec3 v ) {
+  float tv = dot( gT, v ), rim = 1.0 - clamp( dot( n, v ), 0.0, 1.0 );
+  return sqrt( max( 0.0, 1.0 - tv * tv ) ) * ( 0.052 + 0.13 * rim * rim * rim ) * gGloss * sqrt( max( gHairAo, 0.0 ) );
+}
+void RE_IndirectDiffuse_Rat(
+  const in vec3 irradiance, const in vec3 geometryPosition, const in vec3 geometryNormal, const in vec3 geometryViewDir,
+  const in vec3 geometryClearcoatNormal, const in PhysicalMaterial material, inout ReflectedLight reflectedLight ) {
   float rim = 1.0 - clamp( dot( geometryNormal, geometryViewDir ), 0.0, 1.0 );
-  vec3 a = material.diffuseContribution;
+  vec3 a = max( material.diffuseContribution, vec3( 0.0 ) );
   // Seen along the skin the lit tips stack up: fur is lighter at its edge.
   a += gFur * ( sqrt( a ) * 0.07 + 0.002 ) * rim * rim * rim;
-  reflectedLight.indirectDiffuse += irradiance * a * RECIPROCAL_PI * mix( 1.0, gHairAo, gFur );
+  // The down on an ear does the same.
+  a += gThin * 0.10 * rim * rim * rim;
+  reflectedLight.indirectDiffuse += irradiance * a * RECIPROCAL_PI * mix( vec3( 1.0 ), hairFill( a ), gFur );
+  reflectedLight.indirectSpecular += gFur * 0.80 * irradiance * RECIPROCAL_PI * ringSheen( geometryNormal, geometryViewDir );
 }
-void RE_IndirectSpecular_Rat( const in vec3 radiance, const in vec3 irradiance, const in vec3 clearcoatRadiance, const in vec3 geometryPosition, const in vec3 geometryNormal, const in vec3 geometryViewDir, const in vec3 geometryClearcoatNormal, const in PhysicalMaterial material, inout ReflectedLight reflectedLight ) {
+void RE_IndirectSpecular_Rat(
+  const in vec3 radiance, const in vec3 irradiance, const in vec3 clearcoatRadiance, const in vec3 geometryPosition,
+  const in vec3 geometryNormal, const in vec3 geometryViewDir, const in vec3 geometryClearcoatNormal, const in PhysicalMaterial material,
+  inout ReflectedLight reflectedLight ) {
   vec3 f = material.specularColor * material.dfg.x + material.specularF90 * material.dfg.y;
-  reflectedLight.indirectSpecular += radiance * f * mix( 1.0, 0.32 * gHairAo * gGloss, gFur );
+  reflectedLight.indirectSpecular += radiance * mix( f, vec3( 0.55 * ringSheen( geometryNormal, geometryViewDir ) ), gFur );
   // Only without the room's probe grid (portraits): diffuse light from the environment map.
-  reflectedLight.indirectDiffuse += irradiance * material.diffuseContribution * RECIPROCAL_PI * mix( 1.0, gHairAo, gFur );
+  reflectedLight.indirectDiffuse += irradiance * material.diffuseContribution * RECIPROCAL_PI * mix( vec3( 1.0 ),
+    hairFill( material.diffuseContribution ), gFur );
 }
 #undef RE_Direct
 #undef RE_IndirectDiffuse

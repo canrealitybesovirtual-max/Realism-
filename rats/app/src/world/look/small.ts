@@ -124,8 +124,8 @@ export function ballForm(): BufferGeometry {
       const off = (k - (RODS - 1) / 2) * ROD * 2.15 + ((i % 3) - 1) * R * 0.2;
       const phase = i * 2.1;
       const rod = sheet(
-        steps(48),
-        steps(6, 5),
+        steps(34, 28),
+        5,
         (u, v, o) => {
           const s = u * 2 * PI;
           const t = v * 2 * PI;

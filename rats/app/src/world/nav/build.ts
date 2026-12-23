@@ -5,6 +5,7 @@ import type { Ground } from '../ground';
 import { CAGE, CLIMB_DEPTH, D, DECK, DIVIDER_Z, HEADROOM, MAZE, MAZE_X0, MAZE_Z0, cageFloor, cageTop, deckTop } from '../kinds';
 import { cageParts, perches, type Placed } from '../layout';
 import { dist3, distXZ, lx, lz, type Box } from '../shapes';
+import { hammockSag } from '../surfaces';
 import { Graph, type Via } from './graph';
 import { Patch } from './patch';
 
@@ -613,13 +614,6 @@ function things(b: Build, p: Placed): void {
       break;
     }
   }
-}
-
-/** Cloth hanging from its four corners with a rat in it: 0 at the corners, deepest in the middle. s, t in 0..1. */
-export function hammockSag(s: number, t: number): number {
-  const a = 1 - (2 * s - 1) ** 2,
-    b = 1 - (2 * t - 1) ** 2;
-  return D.hammock.sag * Math.min(1, 0.22 * (a + b) + 0.62 * a * b);
 }
 
 // ───────────────────────────────────────────── hops between levels

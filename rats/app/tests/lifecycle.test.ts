@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { makeRng } from '../src/core/rng';
 import { DAY, HOUR, type Morph, type Rat, type Sex } from '../src/core/types';
 import { advance } from '../src/sim/care';
@@ -7,6 +7,9 @@ import { founderGenome } from '../src/sim/genetics';
 import { ageDays, doeFertility, drawLitter, frameWeight, gestation, lifespanOf, litterWeight, meanLitter, menopauseDay, MONTH, morphOf, receptive, stageOf, idealWeight } from '../src/sim/lifecycle';
 import { createRat } from '../src/sim/rats';
 import { kit } from './simkit';
+
+// Whole lives are lived here, often on a busy machine.
+vi.setConfig({ testTimeout: 60_000 });
 
 const mean = (a: number[]) => a.reduce((n, x) => n + x, 0) / a.length;
 
@@ -145,7 +148,7 @@ describe('the visible body never jumps', () => {
       expect(ageDays(r, s.time.bio)).toBeGreaterThan(600);
     }
     for (const [k, max] of steps) expect(seen[k], `${k} per hour`).toBeLessThan(max);
-  });
+  }, 120_000);
   it('and between the hours, right through a birth', () => {
     const k = kit(4), a = k.add('f', 150), b = k.add('m', 150);
     conceive(k.s, a, b, k.rng);

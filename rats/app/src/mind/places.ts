@@ -24,8 +24,8 @@ export function best(a: Agent, kind: Kind, score: (o: Affordance, d: number) => 
 }
 export const NO = -1e9;
 
-/** Somewhere to stop on a walk: near walls and things, not where it has just been, further afield for bold rats. */
-export function wander(a: Agent, out: Vector3, reach = 1): boolean {
+/** Somewhere to stop on a walk: near walls and things, not where it has just been, further afield for bold rats; `least` metres off or more. */
+export function wander(a: Agent, out: Vector3, reach = 1, least = 0.09): boolean {
   const { hub } = a,
     r = hub.rng,
     h = hub.hit,
@@ -36,6 +36,7 @@ export function wander(a: Agent, out: Vector3, reach = 1): boolean {
     const d = h.pos.distanceTo(a.body.pos);
     if (d < 0.09) continue;
     let s =
+      Math.min(0, d - least) * 4 +
       hub.world.cover(h.pos, a.zone) * (0.95 - 0.7 * bold) +
       r() * 0.55 -
       0.9 * a.stale(h.pos) -

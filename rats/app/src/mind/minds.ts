@@ -1,5 +1,5 @@
 import { Vector3 } from 'three';
-import { LIVE_SPEED, type GameState, type MazeRun, type Minds, type RatId, type RatRuntime, type Stimulus } from '../core/types';
+import { LIVE_SPEED, type GameState, type Lesson, type MazeNews, type MazeRun, type Minds, type RatId, type RatRuntime, type Stimulus } from '../core/types';
 import { Agent, type Script } from './agent';
 import { think } from './choice';
 import { lookAhead, separate } from './crowd';
@@ -9,9 +9,9 @@ import type { CueTrick } from './learning';
 import { centre, MazeMap, runMaze } from './maze';
 import { knowHome } from './memory';
 import { drift, settleMood } from './needs';
-import { emitScents, grabbed, hear, sense, settledIn, unstick } from './senses';
+import { emitScents, grabbed, hear, sense, settledIn, uncovered, unstick } from './senses';
 import { growTogether } from './social';
-import { answer, appetite, isCue, paid, record } from './training';
+import { answer, appetite, isCue, lesson, paid, record, timed } from './training';
 import { enjoyTreat, gain, inHand, lose, onShoulder, setDown, stroked } from './trust';
 import { clamp, ease } from './util';
 
@@ -50,6 +50,9 @@ class RatMinds implements Minds {
           pos: new Vector3(...e.pos),
           byPlayer: e.id !== 'squeal',
         });
+    });
+    deps.bus.on('disturb', (e) => {
+      if (e.open) for (const a of this.hub.list) uncovered(a, p.set(...e.pos));
     });
   }
 
@@ -154,7 +157,7 @@ class RatMinds implements Minds {
         if (a.hold < 2) think(a);
       }
       a.run(dt, bio);
-      a.mover.clear = a.mover.busy ? lookAhead(a) : 1;
+      a.mover.clear = a.mover.busy ? lookAhead(a, dt) : 1;
       if (B.mode === 'held' || B.mode === 'ride') this.carry(a, dt);
       else if (B.mode !== 'wheel') a.mover.step(dt);
       if ((this.tick + i * 7) % 7200 === 0) {
@@ -285,6 +288,8 @@ class RatMinds implements Minds {
       case 'click':
         for (const a of hub.list) {
           if (a.days < 21 || a.asleep || a.body.pos.distanceTo(s.pos) > 3.5) continue;
+          a.clickAt = now;
+          timed(a, 'click');
           a.learner.click(now);
           a.clickedAt = a.learner.mem.click > 0.2 ? now : -1e9;
           hear(a, 'clicker', 0.35 * (1 - a.learner.mem.click), s.pos, true);
@@ -509,6 +514,7 @@ class RatMinds implements Minds {
         a.maze.runs = 0;
         a.maze.skill = 0;
       }
+      a.maze.best = 0;
       a.maze.key = map.key;
     }
     centre(map.start, p);
@@ -526,16 +532,16 @@ class RatMinds implements Minds {
     a.begin(
       'maze',
       3,
-      runMaze(a, map, (run) => this.finished(run, state)),
+      runMaze(a, map, (run, news) => this.finished(run, news, state)),
     );
     return true;
   }
-  private finished(run: MazeRun, state: GameState): void {
+  private finished(run: MazeRun, news: MazeNews, state: GameState): void {
     this.mazeRat = null;
     const runs = state.maze.runs;
     runs.push(run);
     if (runs.length > MAX_RUNS) runs.splice(0, runs.length - MAX_RUNS);
-    this.hub.bus.emit('mazeDone', run);
+    this.hub.bus.emit('mazeDone', { ...run, ...news });
     this.hub.bus.emit('skill', { id: run.ratId, trick: 'maze', success: run.errors === 0 });
   }
   stopMaze(state: GameState): void {
@@ -557,5 +563,9 @@ class RatMinds implements Minds {
   describe(id: RatId): string {
     const a = this.hub.agents.get(id);
     return a ? describe(a) : '';
+  }
+  lesson(id: RatId): Lesson | null {
+    const a = this.hub.agents.get(id);
+    return a ? lesson(a) : null;
   }
 }

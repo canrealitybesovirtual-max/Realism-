@@ -8,6 +8,8 @@ const UP = new Vector3(0, 1, 0),
 const a = new Vector3(),
   b = new Vector3(),
   n = new Vector3(),
+  v = new Vector3(),
+  aside = new Vector3(),
   q = new Quaternion();
 /** What the legs are doing, for the choice of animation. */
 export type Motion = 'still' | 'walk' | 'climb' | 'squeeze' | 'aim' | 'air' | 'land';
@@ -23,6 +25,8 @@ export class Mover {
   pace = 0.2;
   push = 2.5;
   clear = 1;
+  /** Walk this far beside the way (m, + = to the left), to get round somebody. */
+  veer = 0;
   /** Metres walked in all. */
   walked = 0;
   private readonly p: Vector3[] = [];
@@ -47,6 +51,10 @@ export class Mover {
   private readonly fwd1 = new Vector3();
   private left = 0;
   private rate = 5;
+  /** How far it turns while it eases into a pose (rad). */
+  private swing = 0;
+  /** Metres left to the next take-off or the end, as of the last step. */
+  private near = 0;
   private aim = 0.25;
   private hopping = false;
   constructor(
@@ -67,6 +75,14 @@ export class Mover {
   get goal(): Vector3 {
     return this.p[Math.max(0, this.count - 1)]!;
   }
+  /** Where a rat in the air comes down. */
+  get touchdown(): Vector3 {
+    return this.to;
+  }
+  /** Where the coming leap ends. */
+  get landing(): Vector3 {
+    return this.p[this.i]!;
+  }
   /** Metres still to go. */
   get rest(): number {
     return this.phase === 'path' ? this.body.pos.distanceTo(this.c) + this.cum[this.count - 1]! - this.along() : 0;
@@ -80,6 +96,24 @@ export class Mover {
       return h === 'climb' ? 'climb' : h === 'squeeze' ? 'squeeze' : 'walk';
     }
     return this.phase === 'turn' || this.phase === 'blend' ? 'walk' : 'still';
+  }
+  /** In a doorway or a tube, or about to step into one: no room for a second rat. */
+  get tight(): boolean {
+    return this.phase === 'path' && (this.how[this.i] === 'squeeze' || (this.i > 1 && this.how[this.i - 1] === 'squeeze'));
+  }
+  /** Metres along the way to the next doorway within `far`, NaN when there is none; `door` and `inward` (not of unit length) are written then. */
+  toDoor(far: number, door: Vector3, inward: Vector3): number {
+    if (this.phase !== 'path') return NaN;
+    const from = this.along();
+    for (let k = this.i; k < this.count - 1; k++) {
+      const d = this.cum[k]! - from;
+      if (d > far) return NaN;
+      if (this.how[k] !== 'squeeze' || (k > 0 && this.how[k - 1] === 'squeeze')) continue;
+      door.copy(this.p[k]!);
+      inward.subVectors(this.p[k + 1]!, this.p[k]!);
+      return Math.max(0, d);
+    }
+    return NaN;
   }
   private along(): number {
     return this.cum[this.i - 1]! + (this.cum[this.i]! - this.cum[this.i - 1]!) * this.f;
@@ -130,6 +164,8 @@ export class Mover {
     this.f = 0;
     this.c.copy(this.body.pos);
     this.phase = 'path';
+    this.near = 0;
+    this.veer = 0;
     this.stall = 0;
     this.best = 1e9;
     // The path starts at the nearest standable spot; lead in from where the body is.
@@ -177,8 +213,14 @@ export class Mover {
     this.t = 0;
     this.T = Math.max(seconds, 0.05);
     this.phase = 'blend';
-    // Turning right round needs a side to go by.
-    if (this.fwd0.dot(this.fwd1) < -0.9) this.fwd0.add(a.crossVectors(B.up, B.fwd).multiplyScalar(0.35)).normalize();
+    this.swing = this.off(a.copy(fwd).applyQuaternion(q.setFromUnitVectors(up, B.up)));
+  }
+  /** Pushed aside while it eases: what is left of the move goes on from there. */
+  jostle(x: number, y: number, z: number): void {
+    if (this.phase !== 'blend') return;
+    v.set(x, y, z);
+    this.from.add(v);
+    this.to.add(v);
   }
   /** Spring off the ground and come down `ahead` metres further on. */
   hop(height: number, ahead: number): void {
@@ -207,7 +249,10 @@ export class Mover {
         this.slow(dt);
         this.heading(a.subVectors(this.p[this.i]!, B.pos), dt, 6);
         this.t += dt;
-        if (this.t >= this.aim) {
+        // Somebody sits where it would land: it waits, gathered to spring, and gives up after a while.
+        if (this.clear < 0.5 && this.t > this.aim) {
+          if (this.t > this.aim + 1.6) this.phase = 'stuck';
+        } else if (this.t >= this.aim) {
           this.to.copy(this.p[this.i]!);
           this.up1.copy(this.nn[this.i]!);
           this.hopping = false;
@@ -230,7 +275,8 @@ export class Mover {
           z = B.pos.z;
         B.pos.lerpVectors(this.from, this.to, k);
         B.up.lerpVectors(this.up0, this.up1, k).normalize();
-        B.fwd.lerpVectors(this.fwd0, this.fwd1, k);
+        B.fwd.copy(this.fwd0).applyQuaternion(q.setFromAxisAngle(this.up0, this.swing * k));
+        B.fwd.applyQuaternion(q.setFromUnitVectors(this.up0, B.up));
         this.square();
         B.speed = len(B.pos.x - x, B.pos.y - y, B.pos.z - z) / dt;
         B.turn = 0;
@@ -321,10 +367,16 @@ export class Mover {
     const B = this.body,
       P = this.p,
       lead = (0.028 + 0.03 * ramp(B.speed, 0.1, 0.8)) * this.size;
+    // Beside the way, not on it, while somebody is to be got round; back on it before a take-off or the end.
+    a.subVectors(P[this.i]!, P[this.i - 1]!);
+    aside.crossVectors(this.nn[this.i]!, a);
+    const wide = aside.length(),
+      veer = wide > 1e-5 ? clamp(this.veer, -this.near, this.near) / wide : 0;
+    aside.multiplyScalar(veer);
     // Run the leading point on until it is far enough ahead, or at a take-off or the end.
     let gate = false;
     for (let guard = 0; guard < 24; guard++) {
-      const d = this.c.distanceTo(B.pos);
+      const d = a.copy(this.c).add(aside).distanceTo(B.pos);
       if (d >= lead) break;
       const p0 = P[this.i - 1]!,
         p1 = P[this.i]!,
@@ -343,7 +395,7 @@ export class Mover {
         this.f = 0;
       }
     }
-    a.subVectors(this.c, B.pos);
+    a.copy(this.c).add(aside).sub(B.pos);
     const d = a.length();
     if (gate && d < 0.004) {
       B.pos.copy(this.c);
@@ -369,19 +421,31 @@ export class Mover {
       climb = h === 'climb';
     B.mode = climb || B.up.y < 0.55 ? 'climb' : 'ground';
     B.surface = this.surf[this.i]!;
-    const e = d > 0.008 ? Math.abs(this.heading(a, dt, 4.2 + 5 * ramp(this.pace, 0.25, 0.9))) : 0;
+    // The faster it goes the wider its bends: a galloping rat swings round at 5 rad/s, a creeping one about its own middle.
+    const nimble = Math.min(4.2 + 5 * ramp(this.pace, 0.25, 0.9), 3.6 + 1.5 / Math.max(0.15, B.speed)),
+      e = d > 0.008 ? Math.abs(this.heading(a, dt, nimble)) : 0;
     // Slow for bends, steep places, tight places, whoever is ahead, and the end.
-    let gateAt = this.count - 1;
-    for (let k = this.i + 1; k < this.count && this.cum[k]! - this.along() < 0.5; k++)
+    const stopping = Math.max(1.2, this.push * 0.9);
+    let gateAt = this.count - 1,
+      bend = 9;
+    for (let k = this.i + 1; k < this.count && this.cum[k]! - this.along() < 0.5; k++) {
       if (this.leap(k)) {
         gateAt = k - 1;
         break;
       }
+      // Slow enough before a corner to get round it.
+      const sharp = this.corner(k - 1);
+      if (sharp > 0.35) {
+        const at = 0.2 + 0.45 / sharp;
+        bend = Math.min(bend, Math.sqrt(at * at + 2 * stopping * Math.max(0, d + this.cum[k - 1]! - this.along() - 0.02)));
+      }
+    }
     const left = d + Math.max(0, this.cum[gateAt]! - this.along()),
-      brake = Math.sqrt(2 * Math.max(1.2, this.push * 0.9) * left) + 0.02;
-    let v = this.pace * (climb ? 0.62 : h === 'squeeze' ? 0.75 : 1) * clamp(Math.cos(Math.min(e, 1.57)) * 1.25 - 0.18) * this.clear;
-    v = Math.min(v, brake);
-    B.speed += clamp(v - B.speed, -(this.push * 2.2 + 2) * dt, this.push * dt);
+      brake = Math.min(bend, Math.sqrt(2 * stopping * left) + 0.02);
+    this.near = left;
+    let go = this.pace * (climb ? 0.62 : h === 'squeeze' ? 0.75 : 1) * clamp(Math.cos(Math.min(e, 1.57)) * 1.25 - 0.18) * this.clear;
+    go = Math.min(go, brake);
+    B.speed += clamp(go - B.speed, -(this.push * 2.2 + 2) * dt, this.push * dt);
     if (B.speed < 0) B.speed = 0;
     const s = Math.min(B.speed * dt, d);
     if (d > 1e-6) {
@@ -394,6 +458,17 @@ export class Mover {
       this.best = r;
       this.stall = 0;
     } else if ((this.stall += dt) > 3) this.phase = 'stuck';
+  }
+  /** How sharply the way turns at node k (rad). */
+  private corner(k: number): number {
+    if (k < 1 || k >= this.count - 1) return 0;
+    const p0 = this.p[k - 1]!,
+      p1 = this.p[k]!,
+      p2 = this.p[k + 1]!;
+    b.subVectors(p1, p0);
+    n.subVectors(p2, p1);
+    const l = b.length() * n.length();
+    return l > 1e-8 ? Math.acos(clamp(b.dot(n) / l, -1, 1)) : 0;
   }
   private tilt(to: Vector3, dt: number): void {
     const B = this.body,

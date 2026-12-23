@@ -1,0 +1,78 @@
+import { describe, expect, it } from 'vitest';
+import { Around } from '../src/rig/anim/around';
+import { Doll, Skin } from './bodykit';
+import { at, house } from './mindkit';
+import { Truth } from './truth';
+
+/**
+ * Rats living in the real cage, watched for minutes: how much of their skin and bones is inside something it may not be in.
+ * The things are measured as they are drawn (tests/truth.ts), not as the animator believes them to be.
+ */
+const MINUTES = 1.5,
+  EVERY = 5;
+/** Fur and soft flesh give this much against a surface (m); a step or a jump may cross an edge for a moment. */
+const SKIN = 0.006,
+  DEEP = 0.02;
+/** What sinks into something soft, or works in it, is not a fault: feet, a belly and a digging nose in paper bedding. */
+const SOFT = /^(cut )?(bedding|hammock) \/ (legs|head|body)$/;
+
+interface Tally {
+  looks: number;
+  /** Per thing and part of the body: looks in which it was past the skin, and far past it. */
+  past: Map<string, [number, number, string]>;
+}
+
+async function watch(seeds: readonly number[], hours: readonly number[]): Promise<Tally> {
+  const skin = await Skin.load(),
+    all: Tally = { looks: 0, past: new Map() };
+  for (const seed of seeds)
+    for (const hour of hours) {
+      const h = house(seed),
+        around = new Around(h.s, h.w),
+        dolls = new Map<string, Doll>(),
+        truth = new Truth(h.w as unknown as ConstructorParameters<typeof Truth>[0], h.s);
+      at(h.s, hour);
+      let frame = 0;
+      h.run(MINUTES * 60, (t) => {
+        for (const [id, rt] of h.minds.runtimes) {
+          rt.around ??= around;
+          let d = dolls.get(id);
+          if (!d) dolls.set(id, (d = new Doll(rt.morph, 7, rt)));
+          d.tick(rt.act.partner ? (dolls.get(rt.act.partner)?.view ?? null) : null);
+        }
+        if (frame++ % EVERY || t < 2) return;
+        for (const [id, d] of dolls) {
+          all.looks++;
+          const worst = new Map<string, number>();
+          truth.look(d, skin, d.rt.rat.where, (what, part, depth) => {
+            const k = `${what} / ${part}`;
+            if (depth > SKIN && depth > (worst.get(k) ?? 0)) worst.set(k, depth);
+          });
+          for (const [k, depth] of worst) {
+            const e = all.past.get(k) ?? [0, 0, ''];
+            e[0]++;
+            if (depth > DEEP) {
+              e[1]++;
+              e[2] = `${(depth * 1000).toFixed(0)} mm, seed ${seed}, ${hour}:00 + ${t.toFixed(1)} s, ${id} ${d.rt.body.mode} ${d.rt.act.id}`;
+            }
+            all.past.set(k, e);
+          }
+        }
+      });
+    }
+  return all;
+}
+
+describe('against the world', () => {
+  it('keeps body, legs, head and tail out of wheel, walls, tunnel, wire and floors over many minutes', async () => {
+    const all = await watch([5, 11, 23, 42], [18, 21]),
+      share = (n: number): number => (100 * n) / all.looks;
+    expect(all.looks).toBeGreaterThan(8000);
+    for (const [k, [past, deep, where]] of all.past) {
+      if (SOFT.test(k)) continue;
+      // A tail that runs along the turning rim, or lies doubled up in the corner of a full nest, touches it all the time.
+      expect(share(past), `${k}: % of looks past the skin`).toBeLessThan(/(wheel rim|nest wall) \/ tail$/.test(k) ? 3 : 1);
+      expect(share(deep), `${k}: % of looks deep inside, last ${where}`).toBeLessThan(0.1);
+    }
+  }, 240000);
+});

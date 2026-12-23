@@ -15,7 +15,8 @@ Royalty Free items: check BlenderKit's licence page before selling the game or s
 - card_c / card_n: "Paper004", ambientCG, CC0 1.0. https://ambientcg.com/view?id=Paper004 (recoloured to kraft board)
 - wood_d, fleece_d, card_d (close-up grain, fibres and pulp): made for this game (`app/tools/cage/details.py`).
 - soil_c / soil_n: "Ground048", ambientCG, CC0 1.0. https://ambientcg.com/view?id=Ground048 (darkened)
-- paper, hemp and aspen bedding (_c, _nh): made for this game, rendered from modelled pieces in Blender (`app/tools/cage/bake_bedding.py`).
+- paper, hemp and aspen bedding (_c, _nh, fluff_*): made for this game, rendered from modelled pieces in Blender (`app/tools/cage/bake_bedding.py`,
+  `bake_fluff.py`).
 - Bowl, bottle, wheel, tunnels, hammock, nest box, chew branch, dig box, shelf, ramp, rope, lever box, platforms, ball, treats, nesting and maze: modelled in code for this game (`app/src/world/look`).
 
 # Sounds (`app/public/assets/sfx`, built by `app/tools/sfx.py`)
@@ -57,7 +58,8 @@ Each source page was checked for the CC0 deed on 2026-12-23. The sounds not list
 # Room and light (`app/public/assets/room`, built by `app/tools/room`)
 - room.glb and the light maps: from bedroom.glb, cage_table.glb and laptop.glb above, merged, re-unwrapped and lit in Blender (Cycles).
 - view.webp (garden outside the window): "Lythwood Terrace" by Greg Zaal, Poly Haven, CC0. https://polyhaven.com/a/lythwood_terrace (cropped, sky keyed out)
-- basis/: Basis Universal transcoder shipped with three.js, Apache 2.0.
+- sunlit.webp (where the sun falls in that garden at four hours): worked out from view.webp by tools/room/gardenlight.py, CC0 like its source
+- basis/: Basis Universal transcoder from three.js, modified (its glue builds plain closures instead of evaluating text, made by `app/tools/transcoder.mjs`), Binomial LLC, Apache 2.0. https://github.com/BinomialLLC/basis_universal
 - Light switch, garden sky, dust: made in code for this game (`app/src/render`).
 
 # The player's hand (`app/public/assets/hand`, built by `app/tools/hand`)

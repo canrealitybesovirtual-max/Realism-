@@ -28,7 +28,6 @@ export function* wheel(a: Agent): Script {
     yaw = w.yaw;
   try {
     if (!(yield* a.visit(w, { gait: 'trot' }))) return;
-    yield* a.pose('sniff', r.range(0.4, 0.9), { look: w.focus });
     hub.world.wheelPose(id, p, f, u);
     if (p.distanceTo(B.pos) > 0.3) return;
     a.set('walk', { power: 0.3 });
@@ -37,7 +36,7 @@ export function* wheel(a: Agent): Script {
     const bouts = r.int(1, Math.round(1 + 3 * hub.short));
     a.lately['wheel'] = 1;
     for (let i = 0; i < bouts && a.needs.play > 0.08; i++) {
-      const secs = r.range(7, 20) * Math.max(0.7, hub.short),
+      const secs = r.range(14, 42) * Math.max(0.7, hub.short),
         top = r.range(0.5, 1.05) * a.brisk,
         wob = r.range(0, 6);
       let v = 0,
@@ -59,13 +58,13 @@ export function* wheel(a: Agent): Script {
         B.up.copy(u);
         B.speed = v;
         a.act.power = clamp(v);
-        a.needs.play = clamp(a.needs.play - (dt * hub.tempo) / 90);
+        a.needs.play = clamp(a.needs.play - (dt * hub.tempo) / 260);
         return t >= secs;
       };
       if (moved) return;
       // The wheel is still rocking; it stands and gets its breath.
       a.set('sniff', { power: 0.6 });
-      const rest = r.range(1, 3.5);
+      const rest = r.range(2, 5);
       yield () => {
         hub.world.wheelPose(id, p, f, u);
         B.pos.copy(p);
@@ -76,6 +75,7 @@ export function* wheel(a: Agent): Script {
       };
     }
     enjoy(a, w, 0.2);
+    a.warm(0.6);
   } finally {
     if (B.mode === 'wheel') {
       B.mode = 'ground';
@@ -97,15 +97,15 @@ export function* dig(a: Agent): Script {
     if (!(yield* a.visit(w))) return;
     const n = r.int(2, 4);
     for (let i = 0; i < n; i++) {
-      const secs = r.range(3, 8);
+      const secs = r.range(6, 15);
       a.set('dig', { look: w.focus, power: r.range(0.6, 1), dur: secs });
       yield (dt) => {
         hub.world.use(w, a.id, dt, hub.state);
-        a.needs.play = clamp(a.needs.play - (dt * hub.tempo) / 130);
-        a.needs.curiosity = clamp(a.needs.curiosity - (dt * hub.tempo) / 180);
+        a.needs.play = clamp(a.needs.play - (dt * hub.tempo) / 320);
+        a.needs.curiosity = clamp(a.needs.curiosity - (dt * hub.tempo) / 420);
         return a.act.t >= secs;
       };
-      yield* r.chance(0.6) ? a.pose('sniff', r.range(1, 2.4), { look: w.focus, power: 1 }) : fidget(a);
+      yield* a.pose('sniff', r.range(2, 4.5), { look: w.focus, power: 1 });
       if (r.chance(0.4)) yield* a.turnYaw(w.yaw + r.range(-0.5, 0.5), 2.5);
     }
     enjoy(a, w);
@@ -122,7 +122,7 @@ export function* chew(a: Agent): Script {
     if (!(yield* a.visit(w))) return;
     const n = r.int(2, 4);
     for (let i = 0; i < n; i++) {
-      const secs = r.range(4, 11);
+      const secs = r.range(9, 22);
       a.set('chew', { look: w.focus, power: r.range(0.5, 0.9), dur: secs });
       let worn = false;
       yield (dt) => {
@@ -131,10 +131,10 @@ export function* chew(a: Agent): Script {
         return worn || a.act.t >= secs;
       };
       if (worn) {
-        a.cant.add(w.id);
+        a.shun(w);
         break;
       }
-      yield* fidget(a);
+      if (i < n - 1) yield* fidget(a);
     }
     enjoy(a, w, 0.05);
   } finally {
@@ -152,9 +152,9 @@ export function* perch(a: Agent): Script {
     const n = r.int(2, 4);
     for (let i = 0; i < n; i++) {
       const k = r();
-      if (k < 0.35) yield* a.pose('rest', r.range(4, 11), { power: 0.2 });
-      else if (k < 0.65) yield* a.sniff(r.range(1.5, 3.5), hub.player.stir > 0.2 ? hub.player.pos : null);
-      else if (k < 0.85) yield* a.pose('groomFace', r.range(3, 7), { power: 0.6 });
+      if (k < 0.4) yield* a.pose('rest', r.range(8, 20), { power: 0.2 });
+      else if (k < 0.65) yield* a.sniff(r.range(3, 6), hub.player.stir > 0.2 ? hub.player.pos : null);
+      else if (k < 0.88) yield* a.pose('groomFace', r.range(5, 13), { power: 0.6 });
       else yield* fidget(a);
     }
     a.needs.curiosity = clamp(a.needs.curiosity - 0.12);
@@ -174,7 +174,7 @@ export function* clamber(a: Agent): Script {
     a.leave();
     for (let i = 0, n = r.int(1, 3); i < n; i++) {
       a.gaze(r.chance(0.5) ? hub.player.pos : w.focus, 2);
-      yield* a.pose('climb', r.range(1.5, 4.5), { power: 0.1, look: w.focus });
+      yield* a.pose('climb', r.range(3, 7), { power: 0.1, look: w.focus });
     }
     a.needs.play = clamp(a.needs.play - 0.12);
     a.needs.curiosity = clamp(a.needs.curiosity - 0.12);
@@ -194,7 +194,6 @@ export function* tunnel(a: Agent): Script {
   a.leave();
   const inside = w.focus.clone(),
     far = inside.clone().multiplyScalar(2).sub(w.pos);
-  yield* a.pose('sniff', r.range(0.5, 1.2), { look: w.focus });
   for (let i = 0, n = r.int(1, 3); i < n; i++) {
     const to = i % 2 ? w.pos : far;
     if (!hub.world.project(to, a.zone, hub.hit, 0.12)) break;
@@ -202,12 +201,13 @@ export function* tunnel(a: Agent): Script {
     if (end.distanceTo(a.body.pos) < 0.06) continue;
     if (r.chance(0.3)) {
       const hide = hub.world.affordances(a.zone).find((o) => o.itemId === w.itemId && o.kind === 'hide');
-      if (hide && (yield* a.go(hide.pos, { gait: 'trot' }))) yield* a.pose('sniff', r.range(1.5, 4), { power: 0.5 });
+      if (hide && (yield* a.go(hide.pos, { gait: 'trot' }))) yield* a.pose('sniff', r.range(3, 7), { power: 0.5 });
     }
     if (!(yield* a.go(end, { gait: 'run' }))) break;
     a.needs.play = clamp(a.needs.play - 0.1);
-    yield* a.sniff(r.range(0.4, 1.2));
+    yield* a.sniff(r.range(2, 4));
   }
+  a.warm(0.3);
   enjoy(a, w);
   if (r.chance(0.35)) yield* popcorn(a);
 }
@@ -228,6 +228,7 @@ export function* popcorn(a: Agent): Script {
     a.mover.spin(r.range(-1.6, 1.6), 9);
     yield () => !a.mover.busy;
   }
+  a.warm(0.4);
   a.rt.mood.joy = clamp(a.rt.mood.joy + 0.25);
   a.needs.play = clamp(a.needs.play - 0.08);
 }

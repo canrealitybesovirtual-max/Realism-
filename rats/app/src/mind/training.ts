@@ -1,7 +1,7 @@
 import { Vector3 } from 'three';
-import type { TrickId } from '../core/types';
+import type { Lesson, TrickId } from '../core/types';
 import type { Agent, Script } from './agent';
-import { CUE_TRICKS, FULL, isTrick, type ActionId, type CueTrick } from './learning';
+import { CUE_TRICKS, FULL, IN_TIME, isTrick, type ActionId, type CueTrick } from './learning';
 import { best, wander } from './places';
 import { dares, meetHand, smelt } from './trust';
 import { clamp } from './util';
@@ -31,6 +31,72 @@ export function record(a: Agent, only?: CueTrick): void {
     s.trials = n;
     if (only) s.lastBio = Math.round(a.hub.state.time.bio);
   }
+}
+
+/** What each trick looks like when it is carried so far. */
+const LOOKS: Record<CueTrick, readonly (readonly [number, string])[]> = {
+  come: [[0.3, 'A step or two toward you'], [0.6, 'Half way to you'], [FULL, 'Most of the way to you'], [2, 'Came right up to you']],
+  spin: [[0.35, 'A step to the side'], [0.62, 'Half a turn'], [FULL, 'Most of a turn'], [2, 'A full turn']],
+  stand: [[0.35, 'Front paws off the ground'], [0.62, 'Half way up'], [FULL, 'Nearly upright'], [2, 'Stood right up']],
+  fetch: [
+    [0.15, 'Went to see the ball'],
+    [0.35, 'Sniffed at the ball'],
+    [0.55, 'Nudged the ball'],
+    [FULL, 'Picked the ball up and dropped it'],
+    [2, 'Brought the ball'],
+  ],
+  jump: [[0.35, 'Went toward the gap'], [0.6, 'Looked across the gap'], [FULL, 'Measured the jump and thought better of it'], [2, 'Jumped the gap']],
+  lever: [[0.3, 'Went toward the lever'], [0.55, 'Sniffed at the lever'], [FULL, 'Paws on the lever'], [2, 'Pressed the lever']],
+};
+const OTHER: Record<Exclude<ActionId, CueTrick>, string> = {
+  beg: 'Begged instead',
+  sniff: 'Sniffed about instead',
+  groom: 'Washed instead',
+  wander: 'Wandered off',
+  watch: 'Watched you and waited',
+};
+/** What it made of a signal, as you would put it. */
+export function told(trick: CueTrick, act: ActionId, got: number): string {
+  if (!isTrick(act)) return OTHER[act];
+  const [, words] = LOOKS[act].find(([to]) => got < to)!;
+  return act === trick ? words : `Not that: ${words[0]!.toLowerCase()}${words.slice(1)}`;
+}
+/** A click or a treat arrives: did it come while the rat still knew what for? */
+export function timed(a: Agent, what: 'click' | 'treat'): void {
+  const t = a.attempt;
+  if (!t || t[what]) return;
+  const gap = a.hub.clock - a.attemptAt;
+  if (gap > 12) return;
+  const bridged = what === 'treat' && t.click === 'inTime' && a.learner.mem.click > 0.25;
+  t[what] = gap <= IN_TIME || bridged ? 'inTime' : 'late';
+}
+/** Seconds for which a try is worth talking about. */
+const NEWS = 25;
+function timing(a: Agent): string | null {
+  const now = a.hub.clock,
+    t = now - a.attemptAt < NEWS ? a.attempt : null;
+  if (!t) {
+    // No cue, only click and treat: that is how the click gets its meaning.
+    if (now - a.clickAt > NEWS || a.paidAt < a.clickAt) return null;
+    return a.paidAt - a.clickAt < 3 ? 'The treat came right after the click' : 'The treat came long after the click';
+  }
+  if (!t.asked) return t.click || t.treat ? 'That paid for something else: save it for a step the right way' : null;
+  if (t.click === 'late') return 'The click came too late';
+  if (t.treat === 'late') return 'The treat came too late to mean that';
+  if (t.treat) return t.click ? 'Click and treat in time' : 'The treat came in time';
+  return t.click ? 'The click came in time, now the treat' : null;
+}
+const card: Lesson = { click: 0, did: null, timing: null, keen: 1, busy: false, last: null };
+/** How training goes, for the interface. */
+export function lesson(a: Agent): Lesson | null {
+  if (a.days < 21) return null;
+  card.click = a.learner.mem.click;
+  card.did = a.attempt && a.hub.clock - a.attemptAt < NEWS ? a.attempt.did : null;
+  card.timing = timing(a);
+  card.keen = Math.min(a.learner.keen, 1.4 * appetite(a), 1);
+  card.busy = a.goal === 'cue';
+  card.last = a.attempt;
+  return card;
 }
 
 /** Is the treat there for the taking? */
@@ -64,6 +130,7 @@ export function* answer(a: Agent, trick: CueTrick, from: Vector3, meant = true):
     o = hub.offer;
   L.forget(hub.state.time.bio);
   a.metAt = hub.clock;
+  a.attempt = null;
   const sure = L.sure(trick),
     bias: Partial<Record<ActionId, number>> = {
       watch: 0.35 * a.fear + 0.3 * a.full * a.full + 0.12 * a.wary,
@@ -98,7 +165,12 @@ export function* answer(a: Agent, trick: CueTrick, from: Vector3, meant = true):
   }
   const good = act === trick && got >= FULL;
   record(a, trick);
-  hub.bus.emit('skill', { id: a.id, trick, success: good });
+  const did = told(trick, act, got),
+    bio = Math.round(hub.state.time.bio);
+  // (A click may have come while it was still at it.)
+  a.attempt = { trick, did, asked: act === trick, reach: got, click: a.clickAt > began ? 'inTime' : null, treat: null, bio };
+  a.attemptAt = hub.clock;
+  hub.bus.emit('skill', { id: a.id, trick, success: good, did });
   if (!meant) L.excuse(k);
   // It has done its part and looks up to see whether that was it; what it does next is something else.
   const done = hub.clock;
@@ -155,7 +227,10 @@ function* dither(a: Agent, act: ActionId, pos: Vector3): Script {
   }
 }
 
-/** Carry a trick as far as `x` (1 = all of it). Returns how far it got; `k` keeps the learner up to date on the way, so a click lands on what was happening. */
+/**
+ * Carry a trick as far as `x` (1 = all of it). Returns how far it got; `k` keeps the learner up to date on the way, so a click lands on
+ * what was happening.
+ */
 function* perform(a: Agent, t: CueTrick, x: number, pos: Vector3, k: number): Script<number> {
   const { hub } = a,
     r = hub.rng,
@@ -338,6 +413,7 @@ function goal(a: Agent, pos: Vector3, out: Vector3): boolean {
 export function paid(a: Agent, value: number): void {
   const { hub } = a,
     shown = a.learner.latest(hub.clock);
+  timed(a, 'treat');
   a.learner.reward(value, hub.clock);
   a.paidAt = hub.clock;
   a.full = clamp(a.full + 1 / 24);

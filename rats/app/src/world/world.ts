@@ -101,6 +101,12 @@ class LiveWorld implements World, WorldExtras {
   cover(p: Vector3, zone: Where): number {
     return this.m.cover(p, zone);
   }
+  floorAt(zone: Where, x: number, z: number): number {
+    return this.m.floorAt(zone, x, z);
+  }
+  softAt(itemId: string, x: number, z: number): number {
+    return this.m.softAt(itemId, x, z);
+  }
   use(a: Affordance, by: RatId, dt: number, state: GameState): number {
     const n = this.m.use(a, by, dt, state);
     this.view.sync();
@@ -109,6 +115,17 @@ class LiveWorld implements World, WorldExtras {
   setDoor(open: boolean, state: GameState): void {
     this.m.setDoor(open, state);
     this.view.sync();
+  }
+  setLid(id: string, open: boolean, state: GameState): string | null {
+    const why = this.m.setLid(id, open, state);
+    this.view.sync();
+    return why;
+  }
+  lidOf(id: string): number {
+    return this.m.lidOf(id);
+  }
+  nestView(id: string, at: Vector3, from: Vector3): boolean {
+    return this.m.nestView(id, at, from);
   }
   spawn(kind: ItemKind, zone: Where, p: Vector3, state: GameState, variant?: number): PlacedItem {
     const it = this.m.spawn(kind, zone, p, state, variant);

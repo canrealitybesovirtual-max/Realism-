@@ -1,0 +1,70 @@
+/* First paint only: the page is this colour and shape while the game itself is still on its way. */
+html,
+body {
+  margin: 0;
+  height: 100%;
+  overflow: hidden;
+  background: #1d1930;
+  overscroll-behavior: none;
+}
+#app,
+#view,
+#ui {
+  position: fixed;
+  inset: 0;
+}
+#view {
+  display: block;
+  width: 100%;
+  height: 100%;
+  touch-action: none;
+  outline: none;
+}
+#ui {
+  pointer-events: none;
+}
+#start {
+  position: fixed;
+  inset: 0;
+  z-index: 50;
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  padding: 24px;
+  box-sizing: border-box;
+  text-align: center;
+  color: #f6eff2;
+  background: linear-gradient(#1d1930, #3b2d4a);
+  font:
+    400 17px/1.45 Commissioner,
+    system-ui,
+    sans-serif;
+  cursor: default;
+}
+#start h1 {
+  margin: 0;
+  font:
+    600 clamp(46px, 11vmin, 92px) / 1 Vollkorn,
+    Georgia,
+    serif;
+  letter-spacing: -0.015em;
+}
+#start svg {
+  display: block;
+  width: min(560px, 82vw);
+  height: auto;
+  margin: 4px 0 10px;
+  overflow: visible;
+}
+#start .sc-line {
+  min-height: 52px;
+  margin: 0;
+  color: #cbbdc8;
+}
+.noscript {
+  position: fixed;
+  inset: auto 0 24px;
+  text-align: center;
+  color: #f6eff2;
+  z-index: 60;
+}

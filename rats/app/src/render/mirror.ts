@@ -121,7 +121,7 @@ void main() {
     c.projectionMatrix.premultiply(this.crop);
   }
 
-  render(r: THREE.WebGLRenderer, scene: THREE.Scene, cam: THREE.PerspectiveCamera, w: number, h: number, hide: THREE.Object3D[]): void {
+  render(r: THREE.WebGLRenderer, scene: THREE.Scene, cam: THREE.PerspectiveCamera, w: number, h: number): void {
     this.active = null;
     if (this.scale <= 0 || cam.position.z <= this.z + 0.01) return;
     this.m.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse);
@@ -163,14 +163,12 @@ void main() {
       rt = r.getRenderTarget();
     r.shadowMap.autoUpdate = false;
     r.shadowMap.needsUpdate = false;
-    for (const h of hide) h.visible = false;
     this.mesh.visible = false;
     r.setRenderTarget(this.rt);
     r.clear();
     r.render(scene, c);
     r.setRenderTarget(rt);
     this.mesh.visible = true;
-    for (const h of hide) h.visible = true;
     r.shadowMap.autoUpdate = auto;
     r.shadowMap.needsUpdate = need;
     this.active = cam;

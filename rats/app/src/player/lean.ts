@@ -5,10 +5,10 @@
 import { Vector3 } from 'three';
 import type { Housing } from '../core/types';
 import { CAGE, cageFloor, cageTop } from '../world/kinds';
-import { dist3, type Box } from '../world/shapes';
 import { Ease } from './ease';
 import { doorZ } from './reach';
 import { clamp, facing, fovFor, smooth, type View } from './rig';
+import { PARTS, type Sight } from './sight';
 import type { Shot } from './watching';
 
 const WALL = CAGE.x1,
@@ -19,41 +19,51 @@ const WHOLE = 1.4,
 /** Lens to wire with the whole cage in view, and the room two hands need. */
 const BACK = 0.75,
   HANDS = 0.4;
-/** Looking down a little, as one does with one's nose at the wire. */
-const PITCH = 0.4;
+/** Looking down a little, as one does with one's nose at the wire; more so on tall screens, where bedding fills the height better than wall. */
+const PITCH = 0.36,
+  TALL = 0.45;
 /** How much closer the view comes to a rat one has chosen. */
 const CHOSEN = 0.2;
+/** Nobody in sight: width of the picture of the whole cage, and from how far aside it is taken. */
+const CALM = 1.02,
+  THREE_QUARTER = 0.36;
+/** Width of the picture while a treat or an open hand is held out: the hand, and room for the one that comes. */
+const OFFER = 0.44;
+/** As long as the hand stays within this of where it was, metres, so does the view of it. */
+const ELSEWHERE = 0.2;
 /** Looking steeply down or along the wire, the arm stays this short: over the roof of the cage rather than up at the ceiling. */
 const ARM = 1.2;
 /** No rat's nose ever touches the lens. */
 const NOSE = 0.15;
-/** Where to look from when something stands in the way: turns to the side and up or down, tried in this order. */
-const AROUND: readonly (readonly [number, number])[] = [
-  [0, 0],
-  [0.24, 0],
-  [-0.24, 0],
-  [0, 0.17],
-  [0, 0.32],
-  [0, -0.18],
-  [0.45, 0],
-  [-0.45, 0],
-  [0.3, 0.2],
-  [-0.3, 0.2],
-  [0.3, -0.18],
-  [-0.3, -0.18],
-  [0, 0.42],
-  [0.65, 0.1],
-  [-0.65, 0.1],
-  [0.85, 0.05],
-  [-0.85, 0.05],
+/** Ways round something that stands in the way: turns to the side, and up or down. */
+const TURNS = [0, 0.22, -0.22, 0.45, -0.45, 0.7, -0.7, 0.95, -0.95] as const,
+  TILTS = [0, 0.18, -0.18, 0.36] as const;
+/** Farthest one looks along the wire, and how steeply. */
+const ASIDE = 1.1,
+  STEEP = 1.15;
+/** Where in the picture one looks for things in front, in shares of its half width and half height, and how much each spot matters. */
+const SPOTS: readonly (readonly [number, number, number])[] = [
+  [-0.75, 0.1, 0.6],
+  [-0.4, 0, 1],
+  [0.4, 0, 1],
+  [0.75, 0.1, 0.6],
+  [0, 0.45, 0.8],
+  [0, -0.4, 1.2],
+  [-0.45, -0.45, 0.9],
+  [0.45, -0.45, 0.9],
+  [-0.5, 0.5, 0.5],
+  [0.5, 0.5, 0.5],
 ];
+const SPOTS_ALL = SPOTS.reduce((n, s) => n + s[2], 0);
 
 /** What else has a say in the picture. */
 export interface Needs {
   /** Hands are at work in the cage. */ hands: boolean;
   /** The whole cage matters, not one rat. */ whole: boolean;
   /** Less motion was asked for. */ still: boolean;
-  /** A forearm in the cage, from the hand to the door, or null. */ arm: { hand: Vector3; door: Vector3 } | null;
+  /** Something is held out and waited with: the picture stays where it is. */ hold: boolean;
+  /** A forearm in the cage, from the hand to the door, or null; `there`: it is where it was going. */
+  arm: { hand: Vector3; door: Vector3; there: boolean } | null;
   /** Which hand is at work, 1 right, -1 left, 0 when either would do. */ side: number;
 }
 
@@ -74,9 +84,16 @@ export class Lean {
   private readonly right = new Ease(0);
   private readonly bottom = new Ease(0);
   private readonly nose = new Ease(0);
+  /** How far the gaze has run ahead of the eye after a rat that is faster, metres to the right. */
+  private readonly chase = new Ease(0);
   private leadTo = 0;
-  private around = 0;
+  /** The way round that was found. */
+  private readonly way = { yaw: 0, pitch: 0 };
   private sinceLook = 9;
+  /** Seconds something has been held out, and where the hand was when the view for it was chosen. */
+  private holding = 0;
+  private settled = false;
+  private readonly spot = new Vector3();
   /** Seconds the player's own framing is left alone. */
   private away = 0;
   private held = 0;
@@ -85,7 +102,7 @@ export class Lean {
   private readonly eye = new Vector3();
   private readonly mid = new Vector3();
   private readonly p = new Vector3();
-  private readonly q = new Vector3();
+  private readonly r = new Vector3();
   private readonly elbow = new Vector3();
 
   /** Start with a view that suits the place one came from. */
@@ -93,8 +110,9 @@ export class Lean {
     this.want.yaw = clamp((z - CAGE.z) * 0.35, -0.2, 0.2);
     this.want.pitch = PITCH;
     this.zoom = 0.5;
-    this.away = this.held = this.handsFor = 0;
-    this.around = -1;
+    this.away = this.held = this.handsFor = this.holding = 0;
+    this.settled = false;
+    this.way.yaw = this.way.pitch = 0;
     this.leadTo = 0;
     this.fresh = true;
   }
@@ -108,7 +126,7 @@ export class Lean {
       this.pitch.set(this.pitch.x + this.above.x);
       this.aside.set(0);
       this.above.set(0);
-      this.around = 0;
+      this.way.yaw = this.way.pitch = 0;
     }
     this.held = 8;
     w.yaw = clamp(w.yaw - dx, -0.95, 0.95);
@@ -129,24 +147,41 @@ export class Lean {
     return z < -0.12;
   }
 
-  update(dt: number, h: Housing, shot: Shot, boxes: readonly Box[], needs: Needs, cover: { right: number; bottom: number }, aspect: number): void {
+  update(dt: number, h: Housing, shot: Shot, sight: Sight, needs: Needs, cover: { right: number; bottom: number }, aspect: number): void {
     const { still } = needs,
-      snap = this.fresh;
+      snap = this.fresh,
+      narrow = smooth(1.2, 0.5, aspect),
+      calm = shot.empty && !needs.whole && !needs.hold;
     this.fresh = false;
     this.away = Math.max(0, this.away - dt);
     this.held = Math.max(0, this.held - dt);
+    this.holding = needs.hold ? this.holding + dt : 0;
+    if (!needs.hold || (needs.arm?.there && this.spot.distanceTo(needs.arm.hand) > ELSEWHERE)) this.settled = false;
     // Between two moves of the hands the view waits a moment before it leans in again.
     this.handsFor = needs.hands ? 1.6 : Math.max(0, this.handsFor - dt);
-    const close = needs.whole ? 0.04 : clamp(this.zoom + (shot.chosen ? CHOSEN * Math.min(1, aspect) : 0), 0, 1);
+    const close = needs.whole
+      ? 0.04
+      : calm
+        ? clamp(this.zoom * 0.5 - 0.05, 0, 1)
+        : clamp(this.zoom + (shot.chosen && !shot.hidden ? CHOSEN * Math.min(1, aspect) : 0), 0, 1);
 
     // ── how wide
-    const covered =
-      1 / ((1 - 0.6 * Math.abs(this.right.to(cover.right, snap ? 0 : 0.9, dt))) * (1 - 0.55 * this.bottom.to(cover.bottom, snap ? 0 : 0.9, dt)));
-    let width = WHOLE * Math.exp(-TIGHTER * close);
-    if (aspect < 1.4) width *= Math.pow(aspect / 1.4, 0.5);
-    if (!needs.whole)
+    const right = this.right.to(cover.right, snap ? 0 : 0.9, dt),
+      bottom = this.bottom.to(cover.bottom, snap ? 0 : 0.9, dt),
+      covered = 1 / ((1 - 0.9 * Math.abs(right)) * (1 - 0.55 * bottom)),
+      slim = aspect < 1.4 ? Math.pow(aspect / 1.4, 0.5) : 1;
+    let width: number;
+    if (needs.whole) width = WHOLE * Math.exp(-TIGHTER * close) * slim;
+    else if (calm) width = CALM * Math.exp(-0.9 * (this.zoom - 0.5)) * (aspect < 1.4 ? Math.pow(aspect / 1.4, 0.75) : 1);
+    else if (needs.hold) width = OFFER * Math.exp(-1.2 * (this.zoom - 0.5)) * (1 - 0.1 * narrow);
+    else
       width =
-        Math.max(width, shot.width * (0.75 + 1.1 * (1 - close)) * (aspect < 1 ? 1.3 : 1), shot.height * 1.3 * aspect, shot.hidden ? 0.36 : 0) *
+        Math.max(
+          WHOLE * Math.exp(-TIGHTER * close) * slim,
+          shot.width * (0.75 + 1.1 * (1 - close)) * (1 + 0.3 * narrow),
+          shot.height * 1.3 * aspect,
+          shot.hidden ? 0.42 : 0,
+        ) *
         (1 + 0.4 * shot.pace * (1 - 0.6 * close));
     width = Math.min(width, WHOLE) * covered;
 
@@ -156,17 +191,23 @@ export class Lean {
       W = this.width.x,
       H = W / aspect,
       g = this.goal,
-      s = this.p.copy(shot.at).addScaledVector(shot.facing, shot.hidden ? 0 : 0.055 * smooth(0.55, 1, close));
+      s = this.p.copy(shot.at);
+    if (!shot.hidden) s.addScaledVector(shot.facing, 0.055 * smooth(0.4, 0.8, close));
     if (needs.whole) g.set(CAGE.x + 0.06, CAGE.y + 0.15, CAGE.z);
-    else if (!this.away) {
+    else if (needs.hold) this.settle(needs, shot, W, H);
+    else if (this.away) g.x += (s.x - g.x) * (1 - Math.exp(-dt * 2));
+    else if (calm) g.set(CAGE.x + 0.02, CAGE.y + 0.14 - 0.05 * narrow, CAGE.z + (shot.at.z - CAGE.z) * 0.8 * narrow);
+    else {
       // Small steps of the rat are left alone; the view only comes along when it goes somewhere.
       const share = smooth(0, 0.3, close),
         z = CAGE.z + (s.z - CAGE.z) * share,
         y = CAGE.y + 0.14 + (s.y - CAGE.y - 0.14) * share;
       if (snap) g.set(s.x, y, z);
       else {
-        const rz = 0.1 * W,
-          ry = 0.1 * H;
+        // With a hand at work the picture is steadier still.
+        const loose = (needs.hands ? 0.2 : 0.1) / covered,
+          rz = loose * W,
+          ry = loose * H;
         if (Math.abs(z - g.z) > rz) g.z = z - Math.sign(z - g.z) * rz;
         if (Math.abs(y - g.y) > ry) g.y = y - Math.sign(y - g.y) * ry;
         g.x = s.x;
@@ -175,33 +216,31 @@ export class Lean {
     const edge = Math.min(0.42, W * (0.18 - 0.13 * smooth(0.4, 0.8, close)));
     g.z = clamp(g.z, CAGE.z0 + edge, CAGE.z1 - edge);
     g.y = clamp(g.y, floor + 0.02, top - 0.05);
-    // The tighter the picture and the faster the rat, the less it may lag behind.
-    const brisk = shot.pace * Math.max(close, smooth(1.2, 0.5, aspect)),
-      T = snap ? 0 : still ? 0.4 : this.away ? 0.35 : 1.5 / (1 + 1.1 * brisk);
+    // The tighter the picture and the faster the rat, the less it may lag behind. To and from the whole cage one takes one's time.
+    const brisk = shot.pace * Math.max(close, narrow),
+      T = snap ? 0 : still ? 0.4 : this.away ? 0.35 : calm ? 2.6 : 1.5 / (1 + 1.1 * brisk);
     // Nearer or farther hardly moves the eye, but near the wire it decides how high in the picture the rat is.
     this.at[0].to(g.x, T * 0.6, dt);
     // A rat that stands up does not wait for the camera.
     this.at[1].to(g.y, T * 0.65, dt);
     this.at[2].to(g.z, T, dt);
-    this.width.to(width, snap ? 0 : 1.1, dt);
-    this.gap.to(Math.max(BACK * Math.pow(1 - close, 2.7), this.handsFor > 0 ? HANDS : 0), snap ? 0 : 1, dt);
+    this.width.to(width, snap ? 0 : calm ? 2.4 : 1.3, dt);
+    this.gap.to(Math.max(BACK * Math.pow(1 - close, 2.7), this.handsFor > 0 ? HANDS + 0.1 * narrow : 0), snap ? 0 : calm ? 2 : 1, dt);
 
     // ── from where
     this.yaw.to(this.want.yaw, snap ? 0 : 0.35, dt);
     this.pitch.to(this.want.pitch, snap ? 0 : 0.35, dt);
-    if (!this.held && !needs.whole && !still && (snap || (this.sinceLook += dt) > 0.6)) {
-      this.sinceLook = 0;
-      this.around = this.clearest(boxes, h, shot, needs, aspect);
-    }
-    const [a, b] = (needs.whole || still ? undefined : AROUND[this.around]) ?? AROUND[0]!;
-    const swing = snap ? 0 : needs.arm ? 1.7 : 2.4;
-    this.aside.to(a, swing, dt);
-    this.above.to(b, swing, dt);
+    const down = TALL * narrow * (this.held ? 0 : 1);
+    if (!this.held && !needs.whole) this.look(dt, h, shot, sight, needs, aspect, calm, snap, down);
+    const steady = needs.whole || this.held > 0,
+      swing = snap ? 0 : needs.arm ? 1.7 : calm || still ? 3.2 : 2.5;
+    this.aside.to(steady ? 0 : this.way.yaw, swing, dt);
+    this.above.to(steady ? 0 : this.way.pitch + down, swing, dt);
 
     // ── what is where in the picture: room in the direction it faces
-    const f = needs.whole || shot.hidden || close < 0.25 ? 0 : -shot.facing.z;
+    const f = needs.whole || needs.hold || calm || shot.hidden || close < 0.25 ? 0 : -shot.facing.z;
     if (Math.abs(f) > 0.45 || !f) this.leadTo = f ? Math.sign(f) : 0;
-    this.lead.to(this.leadTo * 0.13, snap ? 0 : 3.4, dt);
+    this.lead.to((this.leadTo * 0.07) / covered, snap ? 0 : 3.4, dt);
 
     // ── not into anybody's face
     this.mid.set(this.at[0].x, this.at[1].x, this.at[2].x);
@@ -214,6 +253,67 @@ export class Lean {
       if (r > 0) out = Math.max(out, n.x + Math.sqrt(r) - this.eye.x);
     }
     this.nose.to(out, snap ? 0 : 0.5, dt);
+
+    // ── one that dashes off is followed with the eyes first
+    const dx = this.mid.x - this.eye.x,
+      dz = this.mid.z - this.eye.z,
+      off = ((shot.at.z - this.mid.z) * dx - (shot.at.x - this.mid.x) * dz) / (Math.hypot(dx, dz) || 1) - this.lead.x * W,
+      lim = (0.2 * W) / covered,
+      free = needs.whole || needs.hold || calm || this.away > 0,
+      // To another rat at the far end one does not jerk one's head round.
+      near = smooth(1, 0.55, Math.abs(off) / W);
+    this.chase.to(free ? 0 : (off - clamp(off, -lim, lim)) * near, snap ? 0 : 0.6, dt);
+  }
+
+  /** What is held out stays in the middle part of a picture that otherwise does not move, a little to the side of the one that comes. */
+  private settle(needs: Needs, shot: Shot, W: number, H: number): void {
+    const g = this.goal;
+    if (this.holding < 0.1 && !this.away) g.set(this.at[0].x, this.at[1].x, this.at[2].x);
+    if (!needs.arm || this.away) return;
+    const { hand } = needs.arm,
+      mid = hand.z + (shot.empty ? 0 : clamp((shot.at.z - hand.z) * 0.6, -0.09, 0.09)),
+      z = 0.14 * W,
+      y = 0.05 * H;
+    g.z = clamp(g.z, mid - z, mid + z);
+    g.y = clamp(g.y, hand.y - 0.02 - y, hand.y - 0.02 + y);
+    g.x = hand.x;
+  }
+
+  /** Now and then: is there a better place to look from? */
+  private look(dt: number, h: Housing, shot: Shot, sight: Sight, needs: Needs, aspect: number, calm: boolean, snap: boolean, down: number): void {
+    const { way } = this;
+    if (calm) {
+      // From a corner, so that one looks into things as well as at them.
+      way.yaw = THREE_QUARTER * sight.side - this.want.yaw;
+      way.pitch = 0;
+      return;
+    }
+    // Whoever holds out a hand keeps still: one place to look from is chosen when the hand is there, and that is that.
+    if (needs.hold && (this.settled || !needs.arm)) return;
+    if (!snap && (this.sinceLook += dt) < 0.5) return;
+    this.sinceLook = 0;
+    const base = this.want.pitch + down,
+      now = snap ? 9 : this.cost(way.yaw, way.pitch, base, h, shot, sight, needs, aspect);
+    // A view that shows the rat is kept: one that shows it a little better is not worth a journey, least of all to one who asked for less motion.
+    if (!needs.hold && now < (needs.still ? 1.3 : 0.5)) return;
+    let best = now - (needs.hands ? 0.6 : 0.3),
+      yaw = way.yaw,
+      pitch = way.pitch;
+    for (const a of TURNS)
+      for (const b of TILTS) {
+        const c = this.cost(a, b, base, h, shot, sight, needs, aspect);
+        if (c < best) {
+          best = c;
+          yaw = a;
+          pitch = b;
+        }
+      }
+    way.yaw = yaw;
+    way.pitch = pitch;
+    if (needs.hold && needs.arm?.there) {
+      this.settled = true;
+      this.spot.copy(needs.arm.hand);
+    }
   }
 
   view(out: View, aspect: number): void {
@@ -225,7 +325,7 @@ export class Lean {
       // Level right of the line of sight.
       rx = -p.z / (Math.hypot(p.x, p.z) || 1),
       rz = p.x / (Math.hypot(p.x, p.z) || 1),
-      k = W * (this.lead.x + this.right.x * 0.5);
+      k = W * (this.lead.x + this.right.x * 0.5) + this.chase.x;
     p.set(mid.x + rx * k, mid.y + H * (0.05 - this.bottom.x * 0.5), mid.z + rz * k);
     facing(out, eye, p);
     out.fov = clamp((2 * Math.atan(H / 2 / d)) / RAD, 13, most(aspect) + 4);
@@ -246,63 +346,58 @@ export class Lean {
     out.y += (clamp(out.y, CAGE.y + 0.05, cageTop(h) - 0.035) - out.y) * k;
   }
 
-  /** Which way round has the best sight of the rat. The present one keeps a small advantage. */
-  private clearest(boxes: readonly Box[], h: Housing, shot: Shot, needs: Needs, aspect: number): number {
-    const { p, q } = this;
+  /** How much is wrong with a view turned this far aside and down: 0 = the rat is in plain sight and nothing else is in the way. */
+  private cost(a: number, b: number, base: number, h: Housing, shot: Shot, sight: Sight, needs: Needs, aspect: number): number {
+    const { p, r } = this,
+      yaw = this.want.yaw + a,
+      pitch = base + b;
+    if (Math.abs(yaw) > ASIDE || pitch < 0.06 || pitch > STEEP) return 99;
     this.mid.copy(this.goal);
-    let best = 1e9,
-      which = this.around;
-    for (let i = 0; i < AROUND.length; i++) {
-      const [a, b] = AROUND[i]!,
-        pitch = clamp(this.want.pitch + b, 0.02, 1);
-      this.place(this.want.yaw + a, pitch, h, aspect, p);
-      let cost = Math.abs(a) * 0.5 + Math.abs(b) * 0.7 - (i === this.around ? 0.35 : 0);
-      for (const o of boxes) if (dist3(o, p.x, p.y, p.z) < 0.035) cost += 2;
-      // Through the front wall, not round the corner of the table, and past an open door rather than through it.
-      cost += 4 * Math.max(0, CAGE.z0 - p.z, p.z - CAGE.z1);
-      if (h.doorOpen && leaf(p, shot.at)) cost += 0.7;
-      if (crossed(p, shot.at, h.doorOpen)) cost += 0.8;
-      // The door on the side of the hand that is at work: then the arm stays at the edge of the picture.
-      if (needs.side && (doorZ - p.z) * needs.side > -0.04) cost += 0.8;
-      if (needs.arm) {
-        q.copy(shot.at).addScaledVector(shot.facing, 0.05);
-        const near = Math.min(
-          apart(p, q, needs.arm.hand),
-          apart(p, q, needs.arm.door),
-          apart(p, q, this.elbow.lerpVectors(needs.arm.hand, needs.arm.door, 0.5)),
-        );
-        // The palm is broad: over the back it hides as much of the rat as over the face.
-        cost += 1.6 * smooth(0.09, 0.03, near) + 0.9 * smooth(0.09, 0.04, apart(p, shot.at, needs.arm.hand));
-      }
-      for (let k = -1; k <= 1; k++) {
-        q.copy(shot.at).addScaledVector(shot.facing, k * 0.06);
-        cost += this.hidden(p, q, boxes);
-      }
-      // Something big right in front spoils the picture even when the rat can be seen past it.
-      const w = this.width.x * 0.33;
-      for (let k = -1; k <= 1; k++) {
-        q.set(shot.at.x, shot.at.y + (k ? 0.02 : (0.7 * w) / aspect), shot.at.z + k * w);
-        cost += 0.45 * this.hidden(p, q, boxes);
-      }
-      q.set(shot.at.x + 0.05, shot.at.y - 0.03, shot.at.z);
-      cost += 0.6 * this.hidden(p, q, boxes);
-      if (cost < best) {
-        best = cost;
-        which = i;
-      }
+    this.place(yaw, pitch, h, aspect, p);
+    let cost = Math.abs(a) * 0.35 + Math.abs(b) * 0.4;
+    // Through the front wall, not round the corner of the table, and past an open door rather than through it.
+    cost += 4 * Math.max(0, CAGE.z0 - 0.05 - p.z, p.z - CAGE.z1 - 0.05);
+    if (h.doorOpen && leaf(p, shot.at)) cost += 0.7;
+    // The door on the side of the hand that is at work: then the arm stays at the edge of the picture.
+    if (needs.side && (doorZ - p.z) * needs.side > -0.04) cost += 0.6;
+    const waits = needs.hold && shot.empty;
+    if (!waits) {
+      if (crossed(p, shot.at, h.doorOpen)) cost += 0.25;
+      cost += 3 * (1 - sight.share(p, shot.parts, shot.others));
+      // A face is worth more than a back, and into a doorway one looks from the front.
+      const d = p.distanceTo(shot.at) || 1,
+        toward = ((p.x - shot.at.x) * shot.facing.x + (p.z - shot.at.z) * shot.facing.z) / d;
+      cost += shot.hidden ? 1 - toward : 0.22 * (1 - toward);
     }
-    return which;
+    if (needs.arm) {
+      // Neither hand nor sleeve over the rat it is about.
+      if (!waits) for (let i = 0; i < PARTS.length; i++) if (this.sleeve(p, shot.parts[i]!, needs.arm)) cost += 2.6 * PARTS[i]!;
+      if (needs.hold && sight.blocked(p, needs.arm.hand)) cost += 2;
+    }
+    // Something big in front spoils the picture even when the rat can be seen past it.
+    const { mid } = this,
+      flat = Math.hypot(p.x - mid.x, p.z - mid.z) || 1,
+      rx = (p.z - mid.z) / flat,
+      rz = -(p.x - mid.x) / flat,
+      w = this.width.x * 0.5,
+      floor = cageFloor(h) + 0.015;
+    let clutter = 0;
+    for (const [x, y, k] of SPOTS) {
+      r.set(mid.x + rx * x * w, Math.max(floor, mid.y + (y * w) / aspect), mid.z + rz * x * w);
+      r.lerp(p, 0.12);
+      if (sight.blocked(p, r) || (needs.arm && this.sleeve(p, r, needs.arm))) clutter += k;
+    }
+    return cost + (1.8 * clutter) / SPOTS_ALL;
   }
-  /** 1 when something solid stands between two points. What the rat itself sits in or on does not count. */
-  private hidden(from: Vector3, to: Vector3, boxes: readonly Box[]): number {
-    for (const b of boxes) {
-      if (dist3(b, to.x, to.y, to.z) < 0.012) continue;
-      for (let i = 0; i < 14; i++) {
-        const t = i / 14;
-        if (dist3(b, from.x + (to.x - from.x) * t, from.y + (to.y - from.y) * t, from.z + (to.z - from.z) * t) < 0.008) return 1;
-      }
+  /** Whether the arm lies across a line of sight: from the hand to the door, and on toward the shoulder. */
+  private sleeve(eye: Vector3, to: Vector3, arm: { hand: Vector3; door: Vector3 }): boolean {
+    const { elbow } = this;
+    for (let i = 0; i <= 6; i++) {
+      if (i <= 4) elbow.lerpVectors(arm.hand, arm.door, i / 4);
+      else elbow.set(arm.door.x + 0.09 * (i - 4), arm.door.y - 0.05 * (i - 4), arm.door.z);
+      if (apart(eye, to, elbow) < 0.045) return true;
     }
-    return 0;
+    return false;
   }
 }
 /** Free edge of the open door leaf, seen from above. */
@@ -322,7 +417,10 @@ function leaf(eye: Vector3, to: Vector3): boolean {
     y = eye.y + (to.y - eye.y) * t;
   return t > 0 && t < 1 && s > -0.05 && s < 1.1 && y > D.y0 - 0.03 && y < D.y1 + 0.03;
 }
-/** Whether one of the thick level bars of the front lies across the line from the eye to a point: round the doorway and in its door, or in the wire beside it. */
+/**
+ * Whether one of the thick level bars of the front lies across the line from the eye to a point:
+ * round the doorway and in its door, or in the wire beside it.
+ */
 function crossed(eye: Vector3, to: Vector3, open: boolean): boolean {
   const D = CAGE.door,
     t = (WALL - eye.x) / Math.min(-1e-3, to.x - eye.x);

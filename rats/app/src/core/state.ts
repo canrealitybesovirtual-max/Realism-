@@ -11,16 +11,20 @@ export const defaultSettings = (): Settings => ({
   quality: 'auto', volume: 0.8, muted: false, sensitivity: 1, invertY: false, fov: 62, reducedMotion: false, leftHanded: false, units: 'metric', hints: true,
 });
 
-/** The cage as you furnished it the evening before: kind, x, z, yaw, amount. */
+/**
+ * The cage as you furnished it the evening before: kind, x, z, yaw, amount. You stand at +X, so the doorway of the box, the open side of the
+ * wheel and the mouth of the tunnel look that way, and nothing tall stands between you and the middle of the floor.
+ */
 const FURNITURE: readonly (readonly [ItemKind, number, number, number, number])[] = [
-  ['nestBox', -2.73, 0.095, Math.PI / 2, 0],
-  ['nesting', -2.745, 0.095, 0.4, 12],
-  ['wheel', -2.679, 0.831, Math.PI, 0],
-  ['hammock', -2.602, 0.512, 0, 0],
-  ['tunnel', -2.432, 0.198, 0, 0],
-  ['chewBlock', -2.6, 0.33, 0.5, 1],
-  ['foodBowl', -2.36, 0.66, 0, 120],
+  ['nestBox', -2.732, 0.095, Math.PI / 2, 0],
+  ['nesting', -2.745, 0.112, 0.4, 12],
+  ['wheel', -2.742, 0.798, Math.PI / 2, 0],
+  ['tunnel', -2.62, 0.335, 1.43, 0],
+  ['hammock', -2.645, 0.468, 0, 0],
+  ['chewBlock', -2.395, 0.045, 0.62, 1],
+  ['foodBowl', -2.468, 0.63, 0, 120],
   ['waterBottle', -2.42, 0.95, Math.PI, 230],
+  ['ball', -2.4, 0.262, 0, 0],
 ];
 
 /** A new save: half past five on the first evening, two bonded young sisters from a rescue already settling in. */
@@ -36,8 +40,9 @@ export function newGame(seed: number): GameState {
     housing: { cage: 'standard', bedding: 'paper', beddingClean: 1, doorOpen: false, divider: false },
     economy: {
       money: 80, ledger: [], nextAllowance: 2 * DAY + 9 * HOUR, listings: [], listingsUntil: 0,
-      stock: { food: 1500, treat: 30, beddingPaper: 2, nesting: 3 }, reputation: 0.5, requests: [],
-      shows: { nextBio: 26 * DAY + 10 * HOUR, entered: [] },
+      stock: { food: 1500, treat: 80, beddingPaper: 2, nesting: 3, foodBowl: 1, waterBottle: 1 }, reputation: 0.5, requests: [],
+      shows: { nextBio: 12 * DAY + 10 * HOUR, entered: [] },
+      visits: { nextBio: 3 * DAY + 17 * HOUR, kept: 0.85 },
     },
     alerts: [], marks: {}, maze: { layout: 0, runs: [] },
     room: { lamps: { pendant: true, ceiling: false, vanity: false }, curtains: 1 },

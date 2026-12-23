@@ -2,6 +2,7 @@ import { Vector3 } from 'three';
 import { HOUR, type Bond } from '../core/types';
 import type { Agent, GoOpts, Script } from './agent';
 import { eatHeld, fidget } from './daily';
+import { openSpot, roomFor } from './crowd';
 import { popcorn } from './pastimes';
 import { remember } from './memory';
 import { quietSpot, wander } from './places';
@@ -148,7 +149,7 @@ export function* greet(a: Agent, b: Agent): Script {
     b.mover.face(q.subVectors(a.body.pos, b.body.pos), 5);
     b.set('sniff', { partner: a.id, look: a.body.pos, power: 0.7 });
     a.set('sniff', { partner: b.id, look: b.body.pos, power: 0.7 });
-    yield* wait(a, d, r.range(0.8, 1.9));
+    yield* wait(a, d, r.range(2, 3.6));
     if (d.over) return;
     // Breath tells where the food is (Galef: rats copy what they smell on each other).
     if (hub.state.time.bio - b.lastMeal < HOUR / 2)
@@ -158,7 +159,7 @@ export function* greet(a: Agent, b: Agent): Script {
       if (shift(a, p, b.body.pos, 0.9)) {
         a.set('sniff', { partner: b.id, look: b.body.pos, power: 0.8 });
         b.set('idle', { power: 0.3 });
-        yield* wait(a, d, r.range(1.2, 2.4));
+        yield* wait(a, d, r.range(2, 4));
       }
     }
   });
@@ -200,7 +201,7 @@ export function* allogroom(a: Agent, b: Agent): Script {
       g.set('walk', { power: 0.2, partner: t.id });
       yield* wait(a, d, 0.7);
       if (d.over) return;
-      const secs = r.range(6, 15);
+      const secs = r.range(10, 26);
       g.set('allogroom', { partner: t.id, power: r.range(0.5, 0.9), side, dur: secs });
       t.set('groomed', { partner: g.id, power: 0.4, side: -side, dur: secs });
       yield (dt) => {
@@ -219,14 +220,15 @@ export function* allogroom(a: Agent, b: Agent): Script {
   warm(a, b, 0.03);
 }
 
-/** One runs, the other after it. The chaser stays a length behind. */
-function* chase(a: Agent, b: Agent, d: { over: boolean }, secs: number, hard: boolean): Script {
+/** One runs, the other after it. The chaser stays a length behind. It ends at `to`, if there is somewhere to lead it. */
+function* chase(a: Agent, b: Agent, d: { over: boolean }, secs: number, hard: boolean, to: Vector3 | null = null): Script {
   const { hub } = a,
     away = new Vector3(),
     until = hub.clock + secs;
   let legs = 0;
-  while (hub.clock < until && !d.over && legs++ < 6) {
-    if (!wander(b, away, 0.8)) return;
+  while (hub.clock < until && !d.over && legs++ < (to ? 1 : 6)) {
+    if (to) away.copy(to);
+    else if (!wander(b, away, 0.8)) return;
     const run = b.go(away, { gait: hard ? 'flee' : 'run' }),
       hunt = a.go(away, {
         gait: 'run',
@@ -252,6 +254,8 @@ function* chase(a: Agent, b: Agent, d: { over: boolean }, secs: number, hard: bo
   }
 }
 
+/** Free floor two grown rats need to roll about in, or to stand up to each other (m). */
+const SCUFFLE = 0.12;
 /**
  * Play fighting: go for the nape, wrestle, one ends on its back, swap, chase. Friends play it out often and even let the smaller one
  * win at times; the same scuffles settle who gives way to whom.
@@ -281,9 +285,20 @@ export function* playFight(a: Agent, b: Agent): Script {
   yield* together(a, b, 'play', function* (d) {
     const rounds = r.int(1, 4),
       c = new Vector3(),
+      spot = new Vector3(),
       arm = new Vector3();
     for (let n = 0; n < rounds && !d.over; n++) {
       c.addVectors(a.body.pos, b.body.pos).multiplyScalar(0.5);
+      if (!openSpot(hub, a.zone, c, SCUFFLE * 0.5 * (a.size + b.size), spot, 0.5)) {
+        // Nowhere to roll about: then it is a race.
+        yield* chase(a, b, d, r.range(1.5, 3), false);
+        continue;
+      }
+      if (spot.distanceTo(c) > 0.05) {
+        yield* chase(a, b, d, 3, false, spot);
+        if (d.over || Math.max(a.body.pos.distanceTo(spot), b.body.pos.distanceTo(spot)) > 0.2) return;
+      }
+      c.copy(spot);
       let ang = Math.atan2(a.body.pos.x - c.x, a.body.pos.z - c.z),
         ok = false;
       const R = 0.068 * 0.5 * (a.size + b.size);
@@ -296,14 +311,11 @@ export function* playFight(a: Agent, b: Agent): Script {
       };
       for (let k = 0; k < 8 && !ok; k++) {
         ok = set(0.35);
-        if (!ok) {
-          ang += 0.8;
-          if (k === 3 && floor(a, p.copy(c), 0.08)) c.copy(p);
-        }
+        if (!ok) ang += 0.8;
       }
       if (!ok) return;
       const turnRate = r.range(0.8, 2.6) * (r.chance(0.5) ? 1 : -1),
-        secs = r.range(1.6, 4.2);
+        secs = r.range(2.4, 6);
       let next = 0.35,
         cry = r.range(0.4, 1.6);
       a.set('wrestle', { partner: b.id, power: r.range(0.6, 1), side: 1, dur: secs });
@@ -325,7 +337,7 @@ export function* playFight(a: Agent, b: Agent): Script {
       const chance = 0.5 + (edge(a, b) - 0.5) * (likes(a, b) > 0.4 ? 0.8 : 1),
         top = r() < chance ? a : b,
         under = top === a ? b : a,
-        hold = r.range(1.1, 3);
+        hold = r.range(1.8, 4);
       p.subVectors(top.body.pos, under.body.pos)
         .setY(0)
         .normalize()
@@ -339,7 +351,8 @@ export function* playFight(a: Agent, b: Agent): Script {
       yield* wait(a, d, hold);
       if (d.over) return;
       for (const x of [a, b]) {
-        x.needs.play = clamp(x.needs.play - 0.14);
+        x.warm(0.5);
+        x.needs.play = clamp(x.needs.play - 0.1);
         x.needs.company = clamp(x.needs.company - 0.08);
         x.rt.mood.joy = clamp(x.rt.mood.joy + 0.18);
         x.set('idle', { power: 0.6 });
@@ -392,8 +405,10 @@ export function* meet(a: Agent, b: Agent): Script {
     if (d.over) return;
     if (r.chance(tense)) {
       // Up on the hind legs, sparring, until one gives way.
-      a.set('stand', { partner: b.id, look: b.body.pos, power: 0.8 });
-      b.set('stand', { partner: a.id, look: a.body.pos, power: 0.7 });
+      p.addVectors(a.body.pos, b.body.pos).multiplyScalar(0.5);
+      const act = roomFor(hub, a.zone, p, SCUFFLE) ? 'stand' : 'freeze';
+      a.set(act, { partner: b.id, look: b.body.pos, power: 0.8 });
+      b.set(act, { partner: a.id, look: a.body.pos, power: 0.7 });
       a.rt.mood.arousal = b.rt.mood.arousal = 1;
       if (r.chance(0.6)) hub.sound('squeak', b.body.pos, 0.8, pitch(b));
       yield* wait(a, d, r.range(0.8, 2));
@@ -424,7 +439,7 @@ export function* follow(a: Agent, b: Agent): Script {
     const at = b.body.pos.clone();
     if (a.body.pos.distanceTo(at) > 0.2) {
       if (!(yield* a.go(at, { gait: 'trot', near: 0.16, partner: b.id, until: () => b.body.pos.distanceTo(at) > 0.12 }))) return;
-    } else yield* a.pose('sniff', a.hub.rng.range(0.5, 1.2), { look: b.body.pos, partner: b.id });
+    } else yield* a.pose('sniff', a.hub.rng.range(1.6, 3.4), { look: b.body.pos, partner: b.id });
   }
   a.needs.company = clamp(a.needs.company - 0.1);
   a.needs.curiosity = clamp(a.needs.curiosity - 0.06);

@@ -19,16 +19,18 @@ import { hash32 } from '../../core/rng';
 import { CAGE, CAPACITY, D, MAZE } from '../kinds';
 import type { Placed } from '../layout';
 import type { WorldModel } from '../model';
-import { hammockSag } from '../nav/build';
-import { beddingMesh, contactShade } from './bedding-mesh';
+import { distXZ } from '../shapes';
+import { LID } from '../lid';
+import { beddingMesh, contactShade, SHOWS, type Strewn } from './bedding-mesh';
 import { cageBars, cageBody, cageDoor, DOOR_SHUT } from './cage';
 import { Bucket } from './bucket';
+import { Fluff } from './fluff';
 import { foodHeap, piecesFor } from './food';
 import { setDetail } from './forms';
 import { bubbles, WaterColumn } from './water';
 import { makeMaterials, type Materials } from './materials';
 import { blankTextures, loadTextures } from './textures';
-import { ballForm, bottleGlass, build, Buckets, hammockCloth, mazeBoard, paddle, soil, treatForm, wheelRotor } from './things';
+import { ballForm, bottleGlass, build, Buckets, hammockCloth, mazeBoard, nestLid, paddle, soil, treatForm, wheelRotor } from './things';
 
 type Area = 'cage' | 'room' | 'maze';
 /** Moving or draining parts of one item. */
@@ -45,12 +47,13 @@ type Forms = {
   rotor: BufferGeometry;
   glass: BufferGeometry;
   paddle: BufferGeometry;
+  lid: BufferGeometry;
   ball: BufferGeometry;
   food: ReturnType<typeof foodHeap>;
 };
-const makeForms = (): Forms => ({ rotor: wheelRotor(), glass: bottleGlass(), paddle: paddle(), ball: ballForm(), food: foodHeap() });
+const makeForms = (): Forms => ({ rotor: wheelRotor(), glass: bottleGlass(), paddle: paddle(), lid: nestLid(), ball: ballForm(), food: foodHeap() });
 /** Moving parts that every item of a kind shares, not to be thrown away with one of them. */
-const sharedForms = (f: Forms): Set<BufferGeometry> => new Set([f.rotor, f.glass, f.paddle, f.ball]);
+const sharedForms = (f: Forms): Set<BufferGeometry> => new Set([f.rotor, f.glass, f.paddle, f.lid, f.ball]);
 
 /** Builds and moves everything the world shows. Still parts are merged per material and place; only what moves is its own mesh. */
 export class View {
@@ -64,9 +67,10 @@ export class View {
   private bars: Group | null = null;
   private readonly door: Group;
   private bed: Mesh | null = null;
-  private bedKind = '';
-  private bedSurface = 0;
+  private bedKind: Housing['bedding'] | '' = '';
+  private strewn: Strewn | null = null;
   private bedVersion = 0;
+  private readonly fluff: Fluff;
   private readonly treats: InstancedMesh;
   private runs: Mesh | null = null;
   private quality: QualityLevel = 'high';
@@ -100,6 +104,8 @@ export class View {
     const m = materials;
     this.door = cageDoor(m);
     this.root.add(this.door);
+    this.fluff = new Fluff(m.fluff, m.u, model.bedding);
+    this.root.add(this.fluff.mesh);
     this.treats = new InstancedMesh(treatForm(), m.solid, MAX_TREATS);
     this.treats.count = 0;
     this.treats.castShadow = this.treats.receiveShadow = true;
@@ -138,16 +144,25 @@ export class View {
   private area(p: Placed): Area {
     return p.item.zone === 'cage' ? 'cage' : p.item.zone === 'maze' ? 'maze' : 'room';
   }
-  /** Something still has been gnawed or carried off far enough to look different. */
+  /** Something still has been gnawed, carried off or opened far enough to look different. */
   private worn(): boolean {
     for (const p of this.model.placed)
-      if ((p.kind === 'chewBlock' || p.kind === 'tunnel' || p.kind === 'nesting') && this.stage(p) !== this.stages.get(p.item.id))
+      if ((p.kind === 'chewBlock' || p.kind === 'tunnel' || p.kind === 'nesting' || p.kind === 'nestBox') && this.stage(p) !== this.stages.get(p.item.id))
         return true;
     return false;
   }
   private readonly stages = new Map<string, number>();
   private stage(p: Placed): number {
-    return p.kind === 'nesting' ? Math.round(p.item.amount) : Math.floor(p.item.wear / WEAR_STEP);
+    if (p.kind === 'nesting') return Math.round(p.item.amount) * 2 + (this.lit(p) ? 1 : 0);
+    if (p.kind === 'nestBox') return this.lit(p) ? 1 : 0;
+    return Math.floor(p.item.wear / WEAR_STEP);
+  }
+  /** Does light fall in from above: no roof over it, or one that is lifted? */
+  private lit(p: Placed): boolean {
+    if (p.kind === 'nestBox') return this.model.lidOf(p.item.id) > 0;
+    for (const o of this.model.placed)
+      if (o.kind === 'nestBox' && o.item.zone === p.item.zone && distXZ(o.boxes[0]!, p.x, p.z) < 0) return this.model.lidOf(o.item.id) > 0;
+    return true;
   }
   /** What a still item's shape depends on. */
   private look(p: Placed): string {
@@ -176,7 +191,7 @@ export class View {
       mazeBoard(B, here);
       all.push(B);
     }
-    for (const p of here) all.push(this.piece(p.item.id, this.look(p), B => build(p, B)));
+    for (const p of here) all.push(this.piece(p.item.id, this.look(p), B => build(p, B, this.lit(p), false)));
     for (const mat of ['wood', 'solid', 'fabric', 'card'] as const) {
       const b = all.map(B => B[mat]).filter(q => !q.empty);
       if (b.length) {
@@ -203,39 +218,60 @@ export class View {
   }
 
   private bedding(h: Housing): void {
-    const kind = h.bedding,
-      m = this.materials;
+    const kind = h.bedding;
+    const m = this.materials;
     if (kind !== this.bedKind) {
       this.bedKind = kind;
-      if (this.bed) {
-        this.drop(this.bed);
-        this.bed = null;
-      }
-      if (kind !== 'none') {
-        void m.setBedding(kind);
-        const b = beddingMesh(kind, h);
-        this.bedSurface = b.surface;
-        this.bed = this.mesh(b.geometry, m.bedding);
-        this.bed.castShadow = false;
-        this.root.add(this.bed);
-        this.thin();
-      }
+      if (kind === 'none' || m.laid() === kind) this.strew(h);
+      else
+        // What lay there stays until the new one can be shown.
+        void m.setBedding(kind).then(() => {
+          if (this.bedKind === kind) this.strew(h);
+        });
     }
+    this.spread(h);
     const t = m.u.uShade.value;
     contactShade(this.model.placed, h, t.image.data as unknown as Uint8Array);
     t.needsUpdate = true;
   }
+  /** Puts the bedding in that is wanted now, in place of the last. */
+  private strew(h: Housing): void {
+    if (this.bed) this.drop(this.bed);
+    this.bed = null;
+    if (this.bedKind && this.bedKind !== 'none') {
+      const b = beddingMesh(this.bedKind, h, this.model.bedding);
+      this.strewn = b;
+      this.bed = this.mesh(b.geometry, this.materials.bedding);
+      this.bed.castShadow = false;
+      this.root.add(this.bed);
+      this.thin();
+    }
+    this.spread(h);
+  }
+  /** The loose lumps that paper lies in. */
+  private spread(h: Housing): void {
+    const paper = this.bedKind === 'paper' && this.materials.laid() === 'paper';
+    this.fluff.mesh.visible = paper;
+    if (paper) {
+      this.fluff.level(h);
+      this.fluff.furnish(this.model.placed);
+    } else this.materials.u.uReach.value = 0;
+  }
   private thin(): void {
     if (!this.bed) return;
     const g = this.bed.geometry,
-      all = g.index!.count - this.bedSurface;
-    g.setDrawRange(0, this.bedSurface + Math.floor((all * LOOSE_SHARE[this.quality]) / 3) * 3);
+      { bare, fixed } = this.strewn!,
+      loose = g.index!.count - fixed;
+    // Clean bedding does without the droppings, where they come last.
+    const seen = Math.min(1, Math.max(0, (this.materials.u.uSoil.value - SHOWS[0]) / (SHOWS[1] - SHOWS[0]) + 0.02));
+    g.setDrawRange(0, loose ? fixed + Math.floor((loose * LOOSE_SHARE[this.quality]) / 3) * 3 : bare + Math.ceil(((fixed - bare) * seen) / 3) * 3);
   }
   setQuality(q: QualityLevel): void {
     if (q === this.quality) return;
     const weak = q === 'low',
       was = this.quality === 'low';
     this.quality = q;
+    this.fluff.setQuality(q);
     this.thin();
     if (weak === was) return;
     if (this.bars) this.bars.children[1]!.visible = !weak;
@@ -308,6 +344,16 @@ export class View {
           q.matrixWorldNeedsUpdate = true;
         });
       }
+      case 'nestBox': {
+        const q = this.mesh(F.lid, m.wood),
+          t = new Matrix4(),
+          a = new Matrix4();
+        return one(q, l => {
+          q.updateMatrix();
+          q.matrix.multiply(t.makeTranslation(0, LID.y, LID.z)).multiply(a.makeRotationX(-this.model.lidAngle(l.p)));
+          q.matrixWorldNeedsUpdate = true;
+        });
+      }
       case 'lever': {
         const q = this.mesh(F.paddle, m.solid),
           t = new Matrix4(),
@@ -321,7 +367,7 @@ export class View {
         });
       }
       case 'hammock': {
-        const q = this.mesh(hammockCloth(hammockSag, hash32(p.item.id)), m.fabric);
+        const q = this.mesh(hammockCloth(hash32(p.item.id)), m.fabric);
         q.morphTargetInfluences = [0];
         q.morphTargetDictionary = { load: 0 };
         return one(q, () => {
@@ -406,7 +452,7 @@ export class View {
 
   // ─────────────────────────────── every step
   update(dt: number, state: GameState): void {
-    if (this.seen !== this.model.version) this.sync();
+    if (this.seen !== this.model.version || this.worn()) this.sync();
     // The door swings on its hinge with a soft start and stop.
     const want = state.housing.doorOpen ? CAGE.door.swing : 0;
     if (Math.abs(want - this.doorAngle) > 1e-4) {
@@ -418,11 +464,15 @@ export class View {
     for (const l of this.live.values()) l.tick(dt);
     const u = this.materials.u,
       b = this.model.bedding;
-    u.uSoil.value += (1 - state.housing.beddingClean - u.uSoil.value) * Math.min(1, dt * 1.5);
+    const soiled = 1 - state.housing.beddingClean - u.uSoil.value;
+    if (Math.abs(soiled) > 1e-4) {
+      u.uSoil.value += soiled * Math.min(1, dt * 1.5);
+      this.thin();
+    }
     if (b.version !== this.bedVersion) {
       this.bedVersion = b.version;
       const d = u.uDug.value.image.data as unknown as Uint16Array;
-      for (let i = 0; i < d.length; i++) d[i] = DataUtils.toHalfFloat(b.dug[i]!);
+      for (let i = 0; i < d.length; i++) d[i] = DataUtils.toHalfFloat(b.field[i]!);
       u.uDug.value.needsUpdate = true;
     }
   }
@@ -502,7 +552,7 @@ export class View {
       }
     });
     const m = this.materials;
-    for (const k of [m.wood, m.solid, m.fabric, m.card, m.soil, m.bedding, m.glass, m.water, m.wire]) k.dispose();
+    for (const k of [m.wood, m.solid, m.fabric, m.card, m.soil, m.bedding, m.fluff, m.glass, m.water, m.wire]) k.dispose();
     this.root.removeFromParent();
   }
 }

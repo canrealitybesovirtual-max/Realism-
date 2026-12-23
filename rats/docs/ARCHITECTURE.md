@@ -19,7 +19,7 @@ Source is `rats/app` (Vite + TypeScript + three 0.186). The build goes to `rats/
 - Bed: mattress top y about 0.42-0.52, x -1.16..0.54, z -1.70..0.19, headboard at z -1.74..-1.96, frame to z 0.19.
 - Dressing table (desk) top y 0.73, x -2.87..-1.47, z -1.92..-1.42, with a round vanity lamp at (-2.62, 0.93, -1.67). Red stool (-2.17, 0.49, -1.25). Laptop at (-2.2, 0.73, -1.62) facing +Z.
 - TV wall z 1.46-1.54; TV shelf x -1.22..0.31, y 0.46..0.66, z 1.24..1.54. Door x 0.55..1.32 at z 1.6.
-- Lamps: `Hanging light` pendant over the marble bedside table (0.9, 0.95, -1.48); `roof Light` spots and `Round light` ceiling panel (-0.73, 3.35, -0.2); `Little light` vanity ring.
+- Lamps: `Hanging light` pendant over the marble bedside table (0.9, 0.95, -1.48); `roof Light` spots and `Round light` ceiling panel (-0.73, 3.35, -0.2); `Little light` vanity ring; the brass floor lamp at (-2.62, 0, -0.58) between cage and dressing table, bulb at y 1.35 (`src/render/floorLamp.ts`, its light baked by `tools/room/floorlamp.py`).
 - Cage table: `cage_table.glb` at (-2.54, 0, 0.45) rot Y 90 deg, top y 0.80. Cage: `rat_cage.glb` at (-2.54, 0.80, 0.45) rot Y 90 deg: 1.0 m along world Z, 0.6 along X, 0.4 high. The door faces the room (+X).
 
 ## Modules
@@ -30,7 +30,7 @@ Source is `rats/app` (Vite + TypeScript + three 0.186). The build goes to `rats/
 | `mind/` | `createMinds(deps): Minds` | needs, senses, memory, utility choice, learning, social, body movement along paths |
 | `world/` | `createWorld(assets, bus): World` | cage, items, maze, navigation, affordances |
 | `rig/` | `loadRatModel()`, `RatView`, `Animator` | rigged rat, levels of detail, coat + fur, procedural animation |
-| `render/` | `createStage()` | renderer, room, baked light, day/night, lamps, curtains, dust, post, quality |
+| `render/` | `createStage()` | renderer, room, baked light, day/night, lamps, curtains, dust, post, quality; `contact.ts` is the shade a resting rat leaves on whatever is close to it (a few spheres per rat, worked out per pixel) |
 | `player/` | `createPlayer()` | walking, touch, lean-in, hand, interactions |
 | `ui/` | `createUi()` | HUD, laptop system, rat panel, training, settings, guidance |
 | `audio/` | `createAudio(bus)` | positional sound from one sprite, ambience, interface cues; `game/footsteps.ts` tells it what bodies do. Check with `tools/soundcheck.mjs` |
@@ -45,7 +45,9 @@ Morph targets on the body mesh, every level of detail: `blink_l`, `blink_r`, `pu
 Files: `public/assets/rat/rat_lod0.glb` (~57k tris), `rat_lod1.glb` (~15k), `rat_lod2.glb` (~4k), sharing textures in `public/assets/rat/`: `detail` (neutralised fur detail), `normal`, `orm`, `masks` (R bare skin, G hood region, B belly, A fur length), `flow` (fur direction, tangent space).
 
 ## Time
-`time.speed` scales biology. Behaviour and animation always run at natural pace. Up to 60x needs are lived (they drift with biological seconds and actions satisfy them in biological seconds); above that `sim/care` feeds, waters, ages and socialises statistically and the visible rats keep acting naturally. Time away uses the same statistical step, capped at 3 days, and never kills a rat.
+`time.speed` scales biology. Behaviour and animation always run at natural pace. Up to 60x needs are lived (they drift with biological seconds and actions satisfy them in biological seconds); above that `sim/care` feeds, waters, ages and socialises statistically and the visible rats keep acting naturally. Time away uses the same statistical step, capped at 3 days, and never kills a rat. A tab that was hidden for a minute or longer counts as time away too (`Game.keepTime`); after ten minutes the rats that were out are back in bed.
+
+With the divider in, each side eats and drinks from its own bowls and bottles (`sim/housing` `sides`, `sim/feeding` `tables`); the divider is refused when a side would have none. An empty bowl (3 days) or bottle (1.5 days) brings a neighbour once; the next time the rescue rings, and then takes the rats in (`sim/neighbour`). The rescue looks in every three weeks (`sim/visits`): good keeping is paid, neglect is put right at your cost.
 
 ## Machine etiquette (parallel agents, 4 cores, 15 GB, no GPU)
 - Run every headless browser or Blender command through `tools/gate.sh browser <cmd>` / `tools/gate.sh blender <cmd>`. Close browsers when done; never leave one open while you think or edit.

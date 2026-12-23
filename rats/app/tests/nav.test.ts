@@ -2,6 +2,8 @@ import { Vector3 } from 'three';
 import { describe, expect, it, vi } from 'vitest';
 import { makeRng } from '../src/core/rng';
 import type { GameState, NavHit, PathStep, Where } from '../src/core/types';
+import { openSpot, roomFor } from '../src/mind/crowd';
+import type { Hub } from '../src/mind/hub';
 import { CAGE, D, DECK, DIVIDER_Z, HEADROOM, MAZE, MAZE_X0, MAZE_Z0, cageTop } from '../src/world/kinds';
 import type { WorldModel } from '../src/world/model';
 import { distXZ, type Box } from '../src/world/shapes';
@@ -10,6 +12,7 @@ import { ADULT, PUP, item, setup, wall } from './worldkit';
 // (These play out long stretches of life; a busy machine needs its time.)
 vi.setConfig({ testTimeout: 120000 });
 
+const distXZ2 = (a: Vector3, b: Vector3): number => Math.hypot(a.x - b.x, a.z - b.z);
 const hit = (): NavHit => ({ pos: new Vector3(), normal: new Vector3(), surface: 'floor' });
 const copy = (p: PathStep[]): PathStep[] => p.map((s) => ({ ...s, pos: s.pos.clone(), normal: s.normal.clone() }));
 const length = (p: PathStep[]): number => p.reduce((n, s, i) => (i ? n + s.pos.distanceTo(p[i - 1]!.pos) : 0), 0);
@@ -55,8 +58,34 @@ describe('the furnished cage', () => {
         for (const f of all)
           if (!m.path(a.pos, f.pos, 'cage', ADULT)) throw new Error(`${f.id} not reachable from ${a.pos.toArray().join()}`);
       }
-    });
+    }, 120_000);
   }
+  it('who eats or chews has floor under its whole body', () => {
+    const { m } = setup(),
+      p = new Vector3(),
+      h = hit();
+    const meals = m.affordances('cage').filter((a) => a.kind === 'food' || a.kind === 'chew');
+    expect(meals.filter((a) => a.kind === 'food').length).toBeGreaterThanOrEqual(3);
+    for (const a of meals) {
+      p.set(a.pos.x - Math.sin(a.yaw) * 0.06, a.pos.y, a.pos.z - Math.cos(a.yaw) * 0.06);
+      expect(m.project(p, 'cage', h, 0.05), a.id).toBe(true);
+      expect(distXZ2(p, h.pos), a.id).toBeLessThan(0.012);
+    }
+  });
+  it('finds floor with room to romp, and says where there is none', () => {
+    const { m, s } = setup(),
+      hub = { world: m, hit: hit() } as unknown as Hub,
+      out = new Vector3(),
+      nest = s.items.find((i) => i.kind === 'nestBox')!,
+      inNest = m.affordances('cage').find((a) => a.itemId === nest.id && a.kind === 'sleep')!.pos;
+    expect(roomFor(hub, 'cage', inNest, 0.12)).toBe(false);
+    expect(openSpot(hub, 'floor', new Vector3(0, 0, 0.3), 0.12, out)).toBe(true);
+    expect(roomFor(hub, 'floor', out, 0.12)).toBe(true);
+    const middle = new Vector3(CAGE.x, CAGE.y, 0.5);
+    expect(openSpot(hub, 'cage', middle, 0.09, out)).toBe(true);
+    expect(roomFor(hub, 'cage', out, 0.09)).toBe(true);
+    expect(out.distanceTo(middle)).toBeLessThan(0.42);
+  });
   it('pups that cannot climb or jump still reach food, water, nest and tunnel', () => {
     const { m } = setup(),
       a = hit(),

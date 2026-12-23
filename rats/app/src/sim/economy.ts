@@ -1,9 +1,11 @@
 import { DAY, HOUR, TRICKS, type Bus, type GameState, type HomeRequest, type Rat, type Rng, type TxKind } from '../core/types';
-import { say } from './alerts';
+import { again, say } from './alerts';
 import { phenotype } from './genetics';
-import { crowding } from './housing';
+import { CAGE_LIMIT, crowding, residents } from './housing';
 import { ageDays, clamp, frameWeight, ownWeight, ramp, WEEK } from './lifecycle';
+import { post } from './letters';
 import { dailyListings, newRequest, refreshListings } from './market';
+import type { Mode } from './mode';
 
 export const ALLOWANCE = 10, MAX_LEDGER = 200, MAX_REQUESTS = 4, SHOW_EVERY = 28 * DAY;
 export const SHOW_PRIZES = [20, 12, 7] as const, SHOW_FIELD = 12;
@@ -20,11 +22,19 @@ export function pay(s: GameState, bus: Bus, kind: TxKind, label: string, amount:
 export const addReputation = (s: GameState, by: number): void => { s.economy.reputation = Math.round(clamp(s.economy.reputation + by) * 1000) / 1000; };
 
 /** Everything with a date in the diary. Called on the hour. */
-export function economyTick(s: GameState, rng: Rng, bus: Bus): void {
+export function economyTick(s: GameState, rng: Rng, bus: Bus, mode: Mode): void {
   const e = s.economy, now = s.time.bio;
   while (now >= e.nextAllowance) { e.nextAllowance += WEEK; pay(s, bus, 'allowance', 'Weekly allowance', ALLOWANCE); }
   if (now >= e.listingsUntil) { refreshListings(s, rng); bus.emit('changed', { what: 'economy' }); }
-  if (Math.round(now / HOUR) % 24 === 9) daily(s, rng, bus);
+  const clock = Math.round(now / HOUR) % 24;
+  if (clock === 9) daily(s, rng, bus);
+  if (mode.safe) {
+    // The club waits for whoever is entered; news and invitations keep until somebody is home to read them.
+    if (now >= e.shows.nextBio && !e.shows.entered.length) runShow(s, rng, bus);
+    return;
+  }
+  if (clock === 10) post(s, rng, bus);
+  if (clock === 18) invitation(s, bus);
   if (now >= e.shows.nextBio) runShow(s, rng, bus);
 }
 
@@ -50,9 +60,21 @@ function daily(s: GameState, rng: Rng, bus: Bus): void {
       if (placing) say(bus, 'info', `${r.home} would like ${wish(r)}. Read what they say before you answer.`);
     }
   }
-  if (dailyListings(s, rng)) changed = true;
+  const known = new Set(e.listings.map((l) => l.id));
+  if (dailyListings(s, rng)) {
+    changed = true;
+    newPair(s, known, bus);
+  }
   badges(s, bus);
   if (changed) bus.emit('changed', { what: 'economy' });
+}
+/** Two who belong together have come to a rescue, and there would be room for them here. */
+function newPair(s: GameState, known: ReadonlySet<string>, bus: Bus): void {
+  const { listings } = s.economy;
+  const a = listings.find((l) => l.from === 'rescue' && l.bondedWith && !known.has(l.id));
+  const b = a && listings.find((l) => l.id === a.bondedWith);
+  if (!a || !b || residents(s) + 2 > CAGE_LIMIT[s.housing.cage] || !again(s, 'new-pair', 28 * DAY)) return;
+  say(bus, 'info', `Two ${a.rat.sex === 'f' ? 'sisters' : 'brothers'}, ${a.rat.name} and ${b.rat.name}, have come to ${a.seller} and hope for a home together.`);
 }
 function wish(r: HomeRequest): string {
   const w = r.wants, rat = w.sex === 'f' ? 'a female' : w.sex === 'm' ? 'a male' : 'a rat';
@@ -97,6 +119,28 @@ export function showBar(r: Rat, bio: number): string | null {
   if (r.illness) return `${r.name} is not well. Shows only take healthy rats.`;
   if (r.trust < 0.3) return `${r.name} does not trust hands enough yet. A strange judge would frighten ${r.sex === 'f' ? 'her' : 'him'}.`;
   return null;
+}
+
+/** Three days before a show, for those who have somebody to bring and have not said so yet. */
+function invitation(s: GameState, bus: Bus): void {
+  const show = s.economy.shows;
+  const now = s.time.bio;
+  const near = show.nextBio - now < 3 * DAY;
+  if (!near || show.entered.length || s.marks['invited'] === show.nextBio) return;
+  s.marks['invited'] = show.nextBio;
+  let best: Rat | null = null;
+  let shy: Rat | null = null;
+  for (const id in s.rats) {
+    const r = s.rats[id]!;
+    if (!showBar(r, now)) best = !best || judge(r, now).total > judge(best, now).total ? r : best;
+    else if (!showBar({ ...r, trust: 1 }, now)) shy = !shy || r.trust > shy.trust ? r : shy;
+  }
+  // Whoever lets two invitations pass gets one only now and then.
+  const unanswered = (s.marks['unanswered'] = (s.marks['unanswered'] ?? 0) + 1);
+  if (unanswered > 2 && unanswered % 4) return;
+  const said = 'The rat club holds its friendly show in the village hall in three days.';
+  if (best) say(bus, 'info', `${said} ${best.name} is ready to be shown, if you like. Enter on the laptop, under Homes and shows.`, best.id);
+  else if (shy && again(s, 'shy', 80 * DAY)) say(bus, 'info', `${said} ${shy.name} does not trust hands enough yet to go, but there is one every four weeks.`, shy.id);
 }
 
 type Side = keyof Omit<Judging, 'total'>;

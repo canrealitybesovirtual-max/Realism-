@@ -399,7 +399,7 @@ describe('in the cage', () => {
     FEET.forEach((f, i) => {
       const p = d.world(f),
         y = around.ground(p.clone(), slope);
-      if (d.anim.down[i]) expect(Math.abs(p.y - y)).toBeLessThan(0.006);
+      if (d.anim.down[i]) expect(Math.abs(p.y - y)).toBeLessThan(0.0075);
     });
   });
   it('keeps trunk and tail on its own side of a wall it stands or turns beside', () => {

@@ -1,5 +1,5 @@
 import { Vector3 } from 'three';
-import type { GameState, MazeRun, Rng } from '../core/types';
+import { DAY, type GameState, type MazeNews, type MazeRun, type Rng } from '../core/types';
 import { MAZE, MAZE_GOAL, MAZE_START, MAZE_X0, MAZE_Z0 } from '../world/kinds';
 import type { Agent, Script } from './agent';
 import { fidget } from './daily';
@@ -82,6 +82,9 @@ export interface MazeMemory {
   runs: number;
   best: number;
   /** Smoothed shortest / walked, for the records page. */ skill: number;
+  /** Metres of the very first run, and when it last ran (biological seconds). */
+  first: number;
+  bio: number;
 }
 export const freshMaze = (): MazeMemory => ({
   key: '',
@@ -90,6 +93,8 @@ export const freshMaze = (): MazeMemory => ({
   runs: 0,
   best: 0,
   skill: 0,
+  first: 0,
+  bio: 0,
 });
 export function readMaze(x: unknown): MazeMemory {
   const m = x as Partial<MazeMemory> | null | undefined,
@@ -103,7 +108,7 @@ export function readMaze(x: unknown): MazeMemory {
     f.n[i] = typeof n === 'number' && Number.isFinite(n) ? clamp(n, 0, 999) : 0;
   }
   if (typeof m.key === 'string') f.key = m.key.slice(0, 600);
-  for (const k of ['runs', 'best', 'skill'] as const) {
+  for (const k of ['runs', 'best', 'skill', 'first', 'bio'] as const) {
     const v = m[k];
     if (typeof v === 'number' && Number.isFinite(v) && v >= 0) f[k] = v;
   }
@@ -111,10 +116,19 @@ export function readMaze(x: unknown): MazeMemory {
 }
 
 const GAMMA = 0.93,
-  TRACE = 0.86;
+  TRACE = 0.9;
+/** Share of the way to the truth that one run brings each junction, and visits it takes to rely on what it remembers. */
+const STEP = 0.25,
+  RELY = 16,
+  /** How much worse than the way it knows it takes an untried one to be. */
+  NEW = 0.2;
+/** What a night takes from the certainty about each junction (share a day). */
+const FADE = 0.09;
 /**
- * Learning a maze by running it. The rat never sees the map: it feels which ways are open where it stands, remembers this run well
- * enough not to turn straight back, smells the food in the last few cells, and goes by the value each way out has gathered.
+ * Learning a maze by running it, junction by junction: one good run is a hint, not a map, and it takes ten or so to run a walled one
+ * without a mistake (Tolman and Honzik 1930: a trial a day, errors falling over a week or two). The rat never sees the map: it
+ * feels which ways are open where it stands, remembers this run well enough not to turn straight back, smells the food in the last
+ * few cells, and goes by the value each way out has gathered.
  *
  * Values are filled in afterwards, resting at the goal: the way just walked is replayed backwards from the reward (as the
  * hippocampus does) with a trace that fades with distance, so the stretch before the goal is learned first and the start last.
@@ -123,13 +137,23 @@ export class MazeLearner {
   private readonly seen = new Uint8Array(N * N);
   private readonly done = new Uint8Array(N * N);
   private readonly path: number[] = [];
+  private curious = false;
   constructor(
     readonly mem: MazeMemory,
     private readonly quick = 1,
   ) {}
-  begin(): void {
+  /** `curious`: this time it will look into ways it has never taken. */
+  begin(curious = false): void {
+    this.curious = curious;
     this.seen.fill(0);
     this.path.length = 0;
+  }
+  /** Days without a run: the values stay, the certainty goes. */
+  forget(bio: number): void {
+    const m = this.mem,
+      k = m.bio ? Math.exp(-FADE * Math.max(0, bio - m.bio) / DAY) : 1;
+    if (k < 1) for (let i = 0; i < m.n.length; i++) m.n[i] = m.n[i]! * k;
+    m.bio = bio;
   }
   /** How sure it is of the way from here, 0..1. */
   sure(c: number): number {
@@ -139,7 +163,7 @@ export class MazeLearner {
       if (this.mem.q[c * 4 + d]! > b) b = this.mem.q[c * 4 + d]!;
       n += this.mem.n[c * 4 + d]!;
     }
-    return b > 0 ? 1 - Math.exp(-n / 3) : 0;
+    return b > 0 ? 1 - Math.exp(-n / RELY) : 0;
   }
   /** Choose a way out. `came` is the direction it is heading in (-1 at the start), `whiff(d)` 0..1 how much stronger the food smells that way. */
   choose(c: number, open: Uint8Array, came: number, whiff: (d: number) => number, nerve: number, rng: Rng): number {
@@ -152,7 +176,7 @@ export class MazeLearner {
         ways++;
         bestQ = Math.max(bestQ, m.q[c * 4 + d]!);
       }
-    const beta = 2.6 * this.sure(c),
+    const beta = 4 * this.sure(c),
       w = W;
     let sum = 0;
     for (let d = 0; d < 4; d++) {
@@ -160,8 +184,8 @@ export class MazeLearner {
       if (!open[c * 4 + d]) continue;
       const q = m.q[c * 4 + d]!,
         tried = m.n[c * 4 + d]!;
-      let u = bestQ > 0 ? beta * Math.max(-2.2, (tried ? q - bestQ : -0.45 * bestQ) / (bestQ * 0.12)) : 0;
-      u -= 0.95 * this.seen[step(c, d)]!; // been there a moment ago
+      let u = bestQ > 0 ? beta * Math.max(-2.2, (tried ? q - bestQ : this.curious ? 0 : -NEW * bestQ) / (bestQ * 0.06)) : 0;
+      u -= 1.5 * this.seen[step(c, d)]!; // been there a moment ago
       if (came >= 0) {
         if (d === came) u += 0.5;
         else if (d === (came + 2) % 4) u -= ways > 1 ? 2.6 : 0;
@@ -176,6 +200,8 @@ export class MazeLearner {
         pick = d;
         if ((r -= w[d]!) <= 0) break;
       }
+    // (One new way a run is enough.)
+    if (bestQ > 0 && !m.n[c * 4 + pick]!) this.curious = false;
     this.path.push(c * 4 + pick);
     return pick;
   }
@@ -185,11 +211,13 @@ export class MazeLearner {
     this.done.fill(0);
     let g = 1,
       e = 1;
-    const rate = 0.42 * this.quick * (0.5 + 0.5 * reward);
+    const eager = this.quick * (0.5 + 0.5 * reward);
     for (let i = this.path.length - 1; i >= 0; i--) {
       const k = this.path[i]!,
         c = k >> 2;
       m.n[k] = Math.min(999, m.n[k]! + 1);
+      // The first time counts in full; later runs correct it bit by bit.
+      const rate = Math.max(STEP * eager, 0.7 / m.n[k]!);
       // Only the last leave-taking from a cell led to the goal; what was tried there before was a detour.
       if (this.done[c]) {
         m.q[k] = Math.max(0, m.q[k]! + rate * e * 0.5 * (g * GAMMA * 0.9 - m.q[k]!));
@@ -222,7 +250,7 @@ function inSight(map: MazeMap, c: number, d: number): boolean {
   return false;
 }
 /** One run: from the start piece to the food, at the pace of its confidence. */
-export function* runMaze(a: Agent, map: MazeMap, onDone: (run: MazeRun) => void): Script {
+export function* runMaze(a: Agent, map: MazeMap, onDone: (run: MazeRun, news: MazeNews) => void): Script {
   const { hub } = a,
     r = hub.rng,
     L = new MazeLearner(a.maze, a.learner.quick),
@@ -231,10 +259,20 @@ export function* runMaze(a: Agent, map: MazeMap, onDone: (run: MazeRun) => void)
     w0 = a.mover.walked,
     trail: number[] = [],
     dir = { x: 0, z: 0 };
-  L.begin();
+  // Knowing the board, it now and then tries whether there is a better way; and it has a feeling for where the food lies from here,
+  // though not for what is in between (Tolman, Ritchie and Kalish 1946).
+  L.begin(a.maze.runs > 2 && r.chance(0.45 * Math.exp(-a.maze.runs / 10)));
+  const bearing = 0.4 * Math.min(1, a.maze.runs / 4),
+    gi = map.goal % N,
+    gj = Math.floor(map.goal / N);
+  L.forget(Math.round(hub.state.time.bio));
+  /** Ground it has covered in this run. A wrong turn is counted once, when it finds itself back on it: out of a blind alley, or round in a ring. */
+  const trod = new Uint8Array(N * N);
   let c = map.start,
     came = -1,
-    errors = 0;
+    errors = 0,
+    astray = false;
+  trod[c] = 1;
   const nerve = 1 + 0.8 * a.fear + 0.4 * (1 - a.rat.personality.calm);
   a.rt.mood.arousal = 0.8;
   const note = (p: Vector3): void => {
@@ -250,7 +288,12 @@ export function* runMaze(a: Agent, map: MazeMap, onDone: (run: MazeRun) => void)
         hub.scents.gradient('maze', SMELL.food, a.body.pos.x, a.body.pos.z, dir) *
         hub.scents.smell('maze', SMELL.food, a.body.pos.x, a.body.pos.z),
       sure = L.sure(c),
-      d = L.choose(c, map.open, came, (k) => Math.max(0, DX[k]! * dir.x + DZ[k]! * dir.z) * gx + (inSight(map, c, k) ? 1.5 : 0), nerve, r);
+      ex = gi - (c % N),
+      ez = gj - Math.floor(c / N),
+      away = Math.max(1, len(ex, ez)),
+      pull = (k: number): number =>
+        Math.max(0, DX[k]! * dir.x + DZ[k]! * dir.z) * gx + (inSight(map, c, k) ? 1.5 : 0) + (bearing * (DX[k]! * ex + DZ[k]! * ez)) / away,
+      d = L.choose(c, map.open, came, pull, nerve, r);
     let ways = 0;
     for (let k = 0; k < 4; k++) ways += map.open[c * 4 + k]!;
     // At a fork it does not know: stop, look into the arms (vicarious trial and error), rear, sniff.
@@ -269,7 +312,13 @@ export function* runMaze(a: Agent, map: MazeMap, onDone: (run: MazeRun) => void)
       yield* a.pose('sniff', r.range(0.3, 0.9), { power: 0.9 });
     }
     const n = step(c, d);
-    if (map.far[n]! > map.far[c]!) errors++;
+    if (trod[n]) {
+      if (!astray) errors++;
+      astray = true;
+    } else {
+      trod[n] = 1;
+      astray = false;
+    }
     a.mover.append(centre(n, at), 'wood');
     a.setPace('walk', lerp(1.05, 2.6, sure) * r.range(0.9, 1.12));
     c = n;
@@ -293,6 +342,7 @@ export function* runMaze(a: Agent, map: MazeMap, onDone: (run: MazeRun) => void)
     bio = Math.round(hub.state.time.bio);
   L.replay(value);
   paid(a, value);
+  if (a.maze.runs === 1) a.maze.first = length;
   a.maze.best = a.maze.best ? Math.min(a.maze.best, length) : length;
   a.maze.skill = lerp(a.maze.skill, clamp(short / Math.max(length, 0.01)), a.maze.runs < 2 ? 0.4 : 0.35);
   // The first run is luck; it takes a few good ones to call it knowing the way.
@@ -301,7 +351,10 @@ export function* runMaze(a: Agent, map: MazeMap, onDone: (run: MazeRun) => void)
     trials: a.maze.runs,
     lastBio: bio,
   };
-  onDone({ ratId: a.id, bio, seconds, length, errors, path: thin(trail) });
+  onDone(
+    { ratId: a.id, bio, seconds, length, errors, path: thin(trail) },
+    { no: a.maze.runs, first: a.maze.first, best: a.maze.best, shortest: Math.round(short * 100) / 100 },
+  );
   a.set('eat', { holding: 'treat', power: 0.8, dur: 5 });
   let beat = 0;
   yield (dt) => {

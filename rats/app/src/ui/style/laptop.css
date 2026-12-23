@@ -4,12 +4,14 @@
   pointer-events: auto;
   overflow: hidden;
   container: os / size;
+  border-radius: 5px;
   background: #1d1930;
   animation: sh-in 0.3s;
   user-select: text;
   -webkit-user-select: text;
 }
 .laptop.full {
+  border-radius: 0;
   padding: var(--safe-t) var(--safe-r) 0 var(--safe-l);
 }
 .layer {
@@ -47,8 +49,42 @@
   font-size: 14px;
   background: rgb(20 14 28 / 0.24);
 }
-.osbar .gapfill {
+/* What happens meanwhile: one line in the bar, over nothing one is reading. */
+.barnews {
   flex: 1;
+  min-width: 0;
+  display: flex;
+  justify-content: center;
+}
+.barnews button {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  min-width: 0;
+  min-height: 34px;
+  padding: 2px 14px 2px 11px;
+  border-radius: 9px;
+  background: rgb(255 240 246 / 0.16);
+  animation: sh-in 0.35s;
+}
+.barnews button:hover {
+  background: rgb(255 240 246 / 0.24);
+}
+.barnews span {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  font-size: 13px;
+  line-height: 1.18;
+  text-wrap: balance;
+}
+.barnews .icon {
+  color: #f2bcc6;
+}
+.barnews small {
+  font-size: 12.5px;
+  opacity: 0.8;
 }
 .osbar .purse,
 .osbar .oclock {
@@ -280,27 +316,6 @@
   box-shadow: 0 1px 3px rgb(44 28 50 / 0.14);
 }
 
-.laptop .notices {
-  position: absolute;
-  inset: auto 0 18px;
-  margin: auto;
-  width: max-content;
-  max-width: min(460px, calc(100% - 40px));
-  justify-items: center;
-  z-index: 4;
-}
-.laptop .notice:not(:nth-last-child(-n + 2)) {
-  display: none;
-}
-.laptop .notice {
-  background: #2b2331;
-  color: #f6eff2;
-  padding-right: 20px;
-}
-.laptop .notice .icon {
-  color: #f2bcc6;
-}
-
 @container os (max-width: 900px) {
   .os {
     grid-template-columns: 146px 1fr;
@@ -379,6 +394,12 @@
   .osbar {
     padding: 0 4px;
   }
+  .osbar:has(.barnews button) :is(.purse, .oclock) {
+    display: none;
+  }
+  .barnews button {
+    padding-inline: 9px;
+  }
   .win {
     border-radius: 16px 16px 0 0;
   }
@@ -445,12 +466,6 @@
   }
 }
 /* Fingers need more room than a pointer. */
-/* Small screens have room for one line at a time. */
-@media (max-width: 619px), (max-height: 479px) {
-  .laptop .notice:not(:last-child) {
-    display: none;
-  }
-}
 @media (pointer: coarse) {
   .os {
     grid-template-rows: 44px 1fr;

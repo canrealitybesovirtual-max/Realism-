@@ -150,15 +150,33 @@
 .skills .meter {
   grid-column: 1 / -1;
 }
+.skills small {
+  grid-column: 1 / -1;
+  color: var(--ink-2);
+  font-size: 13.5px;
+}
 .quiet {
   color: var(--ink-2);
 }
+.pupweight {
+  margin: 14px 0 4px !important;
+}
 
+/* A lesson: always room for two lines, so the buttons stay under the finger. */
+.lesson > p {
+  min-height: 2.7em;
+  margin: 12px 16px 0;
+  font-size: 14px;
+  line-height: 1.35;
+}
 .cues {
   display: grid;
   grid-template-columns: repeat(3, 1fr);
   gap: 7px;
-  padding: 13px 14px 0;
+  padding: 8px 14px 0;
+}
+.cues .on {
+  box-shadow: inset 0 0 0 1.5px var(--accent);
 }
 .cues button {
   display: grid;
@@ -279,6 +297,33 @@
 .peek > .icon {
   color: var(--ink-2);
 }
+/* On foot, and beside the maze: one line, so the room keeps its place. */
+.ratstrip.slim .top {
+  height: 48px;
+}
+.ratstrip.slim .portrait {
+  width: 36px !important;
+  height: 36px !important;
+}
+.ratstrip.slim .peek > span:nth-child(2) {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+}
+.ratstrip.slim .peek b {
+  flex: none;
+}
+.ratstrip.slim .peek small {
+  display: block;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.ratstrip .lesson > p {
+  margin: 2px 12px 7px;
+  min-height: 2.5em;
+  font-size: 13.5px;
+  line-height: 1.25;
+}
 .ratstrip .cues {
   grid-template-columns: repeat(6, minmax(0, 1fr));
   gap: 5px;
@@ -287,8 +332,8 @@
 .ratstrip .cues button {
   gap: 6px;
   min-height: 46px;
-  padding: 0 6px;
-  font-size: 13.5px;
+  padding: 0 4px;
+  font-size: 13px;
   text-align: center;
 }
 @media (max-height: 479px) {

@@ -15,13 +15,15 @@ import type {
   Where,
 } from '../core/types';
 import { buildAffordances } from './affordances';
-import { Bedding } from './bedding';
+import { Bedding, openSpot } from './bedding';
 import { FloorGround, GridGround, mazeGround, type Ground } from './ground';
 import { CAGE, CAPACITY, D, MAZE, ZONES, isLoose, isMaze } from './kinds';
 import { Layout, cageParts, type Grounds, type Placed } from './layout';
+import { lidStuck, lidSwing, onLid, openTop, viewInto } from './lid';
 import { buildZone } from './nav/build';
 import type { Graph } from './nav/graph';
-import { distXZ } from './shapes';
+import { distXZ, type Box } from './shapes';
+import { blanket, hammockCloth, soilHeight } from './surfaces';
 
 const NAV_ZONES = ['cage', 'floor', 'bed', 'desk', 'maze'] as const;
 type NavZone = (typeof NAV_ZONES)[number];
@@ -49,10 +51,16 @@ export interface Motion {
   sip: number;
   /** World clock before which no other gulp is heard. */
   gulp: number;
+  /** Roof of a nest box: 0 shut .. 1 open, and seconds left to wait for whoever sits on it. */
+  lid: number;
+  tapped: number;
 }
 
+/** How long the player waits with a hand on the roof of a nest box for a rat to get off it, seconds. */
+const PATIENCE = 15;
+
 const itemKey = (i: PlacedItem): string =>
-  `${i.id}|${i.kind}|${i.variant}|${i.x.toFixed(4)}|${i.y.toFixed(4)}|${i.z.toFixed(4)}|${i.yaw.toFixed(4)}`;
+  `${i.id}|${i.kind}|${i.variant}|${i.lid ? 1 : 0}|${i.x.toFixed(4)}|${i.y.toFixed(4)}|${i.z.toFixed(4)}|${i.yaw.toFixed(4)}`;
 
 /** Everything about the world that is not a picture: where things stand, how rats get about, and what happens when they use things. */
 export class WorldModel {
@@ -71,6 +79,8 @@ export class WorldModel {
   private seen: PlacedItem[] = [];
   private poses = new Float64Array(0);
   private house = '';
+  /** Fixed parts of the cage as it is fitted out now. */
+  private fixed: readonly Box[] = cageParts(this.housing);
   private readonly hides: Record<'floor' | 'bed', Vector3[]> = { floor: [], bed: [] };
   private clock = 0;
   private readonly t = new Vector3();
@@ -84,6 +94,9 @@ export class WorldModel {
     this.grounds = { floor: this.floor, bed: new GridGround(map.bed, 0.03), desk: new GridGround(map.desk, 0.012), maze: mazeGround() };
     this.layout = new Layout(this.grounds);
     this.findHides();
+    bus.on('sound', e => {
+      if (e.id === 'step' && e.surface === 'bedding' && e.pos) this.bedding.tread(e.pos[0], e.pos[2], 0.3 * Math.min(1.4, e.gain * 3));
+    });
   }
   ground(z: Where): Ground | null {
     return z === 'floor' || z === 'bed' || z === 'desk' || z === 'maze' ? this.grounds[z] : null;
@@ -110,13 +123,18 @@ export class WorldModel {
   sync(state: GameState): boolean {
     if (!this.changed(state)) return false;
     this.housing = { ...state.housing };
-    this.bedding.set(state.housing);
+    this.fixed = cageParts(state.housing);
     this.placed = this.layout.all(state.items, state.housing);
+    this.bedding.set(state.housing, this.placed);
+    // Loose things lie on top of the bedding as it is there, except in a box with a floor of its own.
+    for (const p of this.placed)
+      if (isLoose(p.kind) && p.item.zone === 'cage' && p.y < CAGE.y + 0.2 && openSpot(p.x, p.z, 0, this.placed))
+        p.y = p.item.y = CAGE.y + this.bedding.height(p.x, p.z);
     this.remember(state);
     this.byItem.clear();
     for (const p of this.placed) {
       this.byItem.set(p.item.id, p);
-      if (!this.motion.has(p.item.id)) this.motion.set(p.item.id, still());
+      if (!this.motion.has(p.item.id)) this.motion.set(p.item.id, { ...still(), lid: p.item.lid ? 1 : 0 });
     }
     for (const id of this.motion.keys()) if (!this.byItem.has(id)) this.motion.delete(id);
     const h = state.housing,
@@ -129,7 +147,8 @@ export class WorldModel {
       const key = solid.map(p => itemKey(p.item)).join() + (zone === 'cage' ? H : '') + board;
       const nav = this.keys.get(zone) !== key;
       if (nav) {
-        const g = buildZone(zone, board ? [...here, boardAsItem()] : here, h, this.ground(zone), this.bedding);
+        const solidNow = here.map(p => (p.item.lid ? { ...p, boxes: [...p.boxes, openTop(p)] } : p)),
+          g = buildZone(zone, board ? [...solidNow, boardAsItem()] : solidNow, h, this.ground(zone), this.bedding);
         this.graphs.set(zone, g);
         this.keys.set(zone, key);
       }
@@ -233,7 +252,7 @@ export class WorldModel {
     const g = isNav(zone) ? this.graphs.get(zone) : null;
     if (!g) return 0;
     const q = g.find(p, this.uv, 0.02, false, true, 0.12);
-    let c = q ? q.cover : 0;
+    let c = q ? (q.name === 'nest' && this.byItem.get(q.item)?.item.lid ? 0.45 : q.cover) : 0;
     if (c < 1) {
       let near = 0;
       const see = (y: number, hy: number, d: number): void => {
@@ -243,7 +262,7 @@ export class WorldModel {
       };
       for (const i of this.placed) if (i.item.zone === zone) for (const b of i.boxes) see(b.y, b.hy, distXZ(b, p.x, p.z));
       if (zone === 'cage') {
-        for (const b of cageParts(this.housing)) if (b.hx > 0.02) see(b.y, b.hy, distXZ(b, p.x, p.z));
+        for (const b of this.fixed) if (b.hx > 0.02) see(b.y, b.hy, distXZ(b, p.x, p.z));
         const w = Math.min(p.x - CAGE.x0, CAGE.x1 - p.x),
           l = Math.min(p.z - CAGE.z0, CAGE.z1 - p.z);
         near = Math.max(near, 0.35 * Math.max(0, 1 - w / 0.12) + 0.35 * Math.max(0, 1 - l / 0.12));
@@ -256,6 +275,20 @@ export class WorldModel {
       c = Math.min(1, c + near * 0.45 * (1 - c));
     }
     return c;
+  }
+
+  // ─────────────────────────────── drawn surfaces
+  floorAt(zone: Where, x: number, z: number): number {
+    if (zone === 'cage') return CAGE.y + this.bedding.height(x, z);
+    return zone === 'bed' ? blanket(x, z) : (this.ground(zone)?.height(x, z) ?? NaN);
+  }
+  softAt(id: string, x: number, z: number): number {
+    const p = this.byItem.get(id),
+      load = this.motion.get(id)?.load ?? 0;
+    if (p?.kind === 'hammock') return p.y + hammockCloth(id, x, z, load);
+    const d = D.dig;
+    if (p?.kind !== 'digBox' || Math.abs(x) > d.x / 2 - d.t || Math.abs(z) > d.z / 2 - d.t) return NaN;
+    return p.y + soilHeight(x, z, load);
   }
 
   // ─────────────────────────────── using things
@@ -373,6 +406,56 @@ export class WorldModel {
     this.bus.emit('changed', { what: 'housing' });
   }
 
+  setLid(id: string, open: boolean, state: GameState): string | null {
+    const p = this.byItem.get(id);
+    if (p?.kind !== 'nestBox') return 'That has no lid.';
+    if (!!p.item.lid === open) return null;
+    const why = open ? lidStuck(p, this.placed, this.housing) : null;
+    if (why) return why;
+    const m = this.motion.get(id)!;
+    const who = open ? onLid(p, state) : null;
+    if (who) {
+      if (m.tapped <= 0) this.tap(p);
+      m.tapped = PATIENCE;
+      return `${who.name} is sitting on the lid. You tap the wood and wait for ${who.sex === 'f' ? 'her' : 'him'} to climb down.`;
+    }
+    m.tapped = 0;
+    if (open) p.item.lid = true;
+    else delete p.item.lid;
+    this.t.set(p.x, p.y + D.nest.h, p.z);
+    this.sound('door', this.t, 0.4, open ? 0.72 : 0.66);
+    this.house = '';
+    this.sync(state);
+    this.bus.emit('disturb', { what: 'lid', itemId: id, open, pos: [p.x, p.y + 0.05, p.z] });
+    this.bus.emit('changed', { what: 'items' });
+    return null;
+  }
+  /** Asks whoever sits on the roof to get off, and keeps the others from going up. The roof is lifted as soon as it is free (see `update`). */
+  private tap(p: Placed): void {
+    this.offerRoof(p.item.id, 0);
+    this.t.set(p.x, p.y + D.nest.h, p.z);
+    this.sound('lever', this.t, 0.4, 0.7);
+    this.bus.emit('disturb', { what: 'lid', itemId: p.item.id, open: true, pos: [p.x, p.y + D.nest.h, p.z] });
+  }
+  private offerRoof(id: string, room: number): void {
+    const roof = this.things.get('cage')?.find(a => a.id === `${id}:roof`);
+    if (roof) roof.capacity = room;
+  }
+  lidOf(id: string): number {
+    return this.motion.get(id)?.lid ?? 0;
+  }
+  /** Angle of the roof now, eased at both ends. */
+  lidAngle(p: Placed): number {
+    const t = this.lidOf(p.item.id);
+    return t * t * (3 - 2 * t) * lidSwing(p);
+  }
+  nestView(id: string, at: Vector3, from: Vector3): boolean {
+    const p = this.byItem.get(id);
+    if (p?.kind !== 'nestBox') return false;
+    viewInto(p, at, from);
+    return true;
+  }
+
   spawn(kind: ItemKind, zone: Where, p: Vector3, state: GameState, variant = 0): PlacedItem {
     if (!ZONES[kind].includes(zone)) zone = 'cage';
     if (kind === 'nesting') {
@@ -456,9 +539,28 @@ export class WorldModel {
           if (m.bubble > 0) m.bubble = Math.max(0, m.bubble - dt * 1.15);
           break;
         case 'hammock': {
+          // It hangs lower under whoever is in it, asleep there or only passing through.
           let kg = 0;
-          for (const a of this.affordances('cage')) if (a.itemId === p.item.id) for (const u of a.users) kg += state.rats[u]?.weight ?? 0.3;
+          for (const id in state.rats) {
+            const r = state.rats[id]!;
+            if (r.where !== 'cage' || Math.abs(r.pos[1] - p.y + D.hammock.sag / 2) > 0.05) continue;
+            const dx = r.pos[0] - p.x,
+              dz = r.pos[2] - p.z,
+              c = Math.cos(p.yaw),
+              s = Math.sin(p.yaw);
+            if (Math.abs(dx * c - dz * s) < D.hammock.x / 2 && Math.abs(dx * s + dz * c) < D.hammock.z / 2) kg += r.weight;
+          }
           m.load += (Math.min(1, kg / 0.3) - m.load) * Math.min(1, dt * 3.5);
+          break;
+        }
+        case 'nestBox': {
+          const want = p.item.lid ? 1 : 0;
+          if (m.lid !== want) m.lid = want ? Math.min(1, m.lid + dt * 1.1) : Math.max(0, m.lid - dt * 1.4);
+          if (m.tapped > 0) {
+            m.tapped -= dt;
+            if (!onLid(p, state)) this.setLid(p.item.id, true, state);
+            else if (m.tapped <= 0) this.offerRoof(p.item.id, 2);
+          }
           break;
         }
         case 'digBox':
@@ -541,7 +643,7 @@ export class WorldModel {
   }
   /** Height of the ground a loose thing lies on. */
   surface(zone: Where, x: number, z: number, y: number): number {
-    if (zone === 'cage') return y > CAGE.y + 0.2 ? y : this.bedding.height(x, z);
+    if (zone === 'cage') return y > CAGE.y + 0.2 ? y : CAGE.y + this.bedding.height(x, z);
     const h = this.ground(zone)?.height(x, z);
     return h === undefined || Number.isNaN(h) ? y : h;
   }
@@ -583,6 +685,8 @@ const still = (): Motion => ({
   bubble: 0,
   sip: 0,
   gulp: 0,
+  lid: 0,
+  tapped: 0,
 });
 
 /** The maze board is an obstacle for rats on the room floor. */

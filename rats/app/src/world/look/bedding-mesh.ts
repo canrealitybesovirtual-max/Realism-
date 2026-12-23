@@ -1,11 +1,12 @@
-import { BufferAttribute, BufferGeometry, Color, IcosahedronGeometry, Vector3 } from 'three';
+import { BufferAttribute, BufferGeometry, Color, Vector3 } from 'three';
 import { makeRng } from '../../core/rng';
 import type { Housing } from '../../core/types';
+import { BED_CELL, type Bedding } from '../bedding';
 import { CAGE, DIVIDER_Z, cageFloor } from '../kinds';
 import type { Placed } from '../layout';
 import { distXZ, type Box } from '../shapes';
 import { lin } from './bucket';
-import { blob, noise3, shaped, sheet } from './forms';
+import { noise3, sheet } from './forms';
 import { SHADE } from './glsl';
 import { BED } from './litter';
 
@@ -21,17 +22,10 @@ interface Loose {
   lift: number;
   shape: (i: number) => BufferGeometry;
 }
-const LOOSE: Record<Kind, Loose> = {
-  paper: {
-    tint: [lin(0xe6dfd1), lin(0xdcd5c6), lin(0xefe9dc), lin(0xd6cfc1)],
-    many: 520,
-    size: [0.0026, 0.0068],
-    tilt: 0.42,
-    lift: 0.3,
-    shape: i => (i % 5 ? scrap(i) : tuft(i)),
-  },
-  hemp: { tint: [lin(0xcbb48f), lin(0xb99f78), lin(0xdac7a5)], many: 1500, size: [0.009, 0.02], tilt: 0.24, lift: 0.11, shape: hurd },
-  aspen: { tint: [lin(0xd9bf94), lin(0xcba97a), lin(0xe4cfa8)], many: 1500, size: [0.012, 0.024], tilt: 0.24, lift: 0.05, shape: curl },
+/** Paper lies in soft lumps, which are drawn by themselves: see fluff.ts. */
+const LOOSE: Record<Exclude<Kind, 'paper'>, Loose> = {
+  hemp: { tint: [lin(0xcbb48f), lin(0xb99f78), lin(0xdac7a5)], many: 1300, size: [0.009, 0.02], tilt: 0.3, lift: 0.11, shape: hurd },
+  aspen: { tint: [lin(0xd9bf94), lin(0xcba97a), lin(0xe4cfa8)], many: 1300, size: [0.012, 0.024], tilt: 0.3, lift: 0.05, shape: curl },
 };
 const SHAPES = 9;
 /** Share of the loose pieces that lie along the walls, on the lip of the tray and out on the table. */
@@ -54,13 +48,18 @@ class Pile {
     return this.idx.length;
   }
 
-  /** Adds a shape; `place` moves each point and normal, `c` colours it by height above the piece's foot at `y`. */
+  /**
+   * Adds a shape; `place` moves each point and normal, `c` colours it by height above the piece's foot at `y`. Below `edge` the picture
+   * runs on in the direction `over`, as if the sheet were folded down there.
+   */
   add(
     g: BufferGeometry,
     place: (v: Vector3, n: Vector3) => void,
     c: Color,
     y: number,
     bed: (v: Vector3) => [number, number, number, number],
+    over: readonly [number, number] = [0, 0],
+    edge = 0,
   ): void {
     const P = g.attributes.position!;
     const N = g.attributes.normal!;
@@ -74,7 +73,8 @@ class Pile {
       const low = 0.8 + 0.2 * Math.min(1, Math.max(0, (p.y - y) / 0.004));
       this.pos.push(p.x, p.y, p.z);
       this.nor.push(n.x, n.y, n.z);
-      this.uv.push(p.x, p.z);
+      const down = Math.max(0, edge - p.y);
+      this.uv.push(p.x + over[0] * down, p.z + over[1] * down);
       this.col.push(c.r * low, c.g * low, c.b * low);
       this.bed.push(...bed(p));
     }
@@ -94,39 +94,35 @@ class Pile {
   }
 }
 
+/** The mesh and where its parts begin: up to index `bare` the surface, up to `fixed` the droppings (the first to show come first), then loose pieces. */
+export interface Strewn {
+  geometry: BufferGeometry;
+  bare: number;
+  fixed: number;
+}
+/** Soiling at which the first and the last dropping show. */
+export const SHOWS = [0.12, 0.92] as const;
+
 /**
  * The whole bedding layer in one mesh: a soft surface, loose crumbs or curls lying on it, and droppings that show as it gets dirty.
  * Heights are relative to the live bedding surface, which the vertex shader adds.
  */
-export function beddingMesh(kind: Kind, h: Housing): { geometry: BufferGeometry; surface: number } {
+export function beddingMesh(kind: Kind, h: Housing, field: Bedding): Strewn {
   const C = CAGE;
   const rng = makeRng(kind.length * 31 + 5);
   const pile = new Pile();
   const y = cageFloor(h);
 
-  // Surface: kicked up into a soft bank along the walls, then falling to the lip of the tray with a crumbly edge.
-  const m = 0.0035;
-  const w = C.x1 - C.x0 - 2 * m;
-  const d = C.z1 - C.z0 - 2 * m;
-  const surface = sheet(48, 80, (u, v, o) => {
-    const x = C.x0 + m + (1 - u) * w;
-    const z = C.z0 + m + v * d;
-    const e = Math.min(x - C.x0, C.x1 - x, z - C.z0, C.z1 - z);
-    const t = Math.min(1, e / 0.012);
-    const fall = 0.0075 * (1 - t) ** 2 * (0.7 + 0.6 * noise3(x * 60, z * 60, 1));
-    const bank = 0.0042 * Math.exp(-(((e - 0.013) / 0.011) ** 2)) * (0.75 + 0.75 * noise3(x * 24, z * 24, 7));
-    o.set(x, y - fall + bank + 0.0014 * noise3(x * 70, z * 70, 4) * t, z);
-  });
-  pile.add(
-    surface,
-    () => undefined,
-    lin(0xffffff),
-    -1,
-    p => [p.x, p.z, BED.surface, 0],
-  );
+  surface(pile, field, y);
+  const bare = pile.indices;
 
   // Droppings: first the ones that show early, mostly along the walls and in the corners.
-  const pill = blob(1, 1);
+  const pill = sheet(
+    4,
+    6,
+    (u, v, o) => o.set(-Math.cos(u * Math.PI), Math.sin(u * Math.PI) * Math.sin(v * 2 * Math.PI), Math.sin(u * Math.PI) * Math.cos(v * 2 * Math.PI)),
+    true,
+  );
   const dark = [lin(0x3a2c20), lin(0x4a3828), lin(0x2c211a)];
   const near = (a: number, b: number, reach: number): number =>
     rng() < 0.5 ? a + 0.02 + rng() ** 2 * reach : b - 0.02 - rng() ** 2 * reach;
@@ -144,15 +140,17 @@ export function beddingMesh(kind: Kind, h: Housing): { geometry: BufferGeometry;
       (v, n) => {
         const along = v.x * len;
         const across = v.z * r * (1 - 0.25 * v.x * v.x) + v.x * v.x * 0.0011;
-        v.set(x + along * c + across * s, y + 0.0014 + v.y * r * (1 - 0.25 * v.x * v.x), z - along * s + across * c);
+        v.set(x + along * c + across * s, y + (kind === 'paper' ? 0.0032 : 0.0014) + v.y * r * (1 - 0.25 * v.x * v.x), z - along * s + across * c);
         n.set(n.x * 0.4 * c + n.z * s, n.y, -n.x * 0.4 * s + n.z * c).normalize();
       },
       dark[i % 3]!,
       y,
-      () => [x, z, BED.dropping, 0.12 + 0.8 * (i / DROPPINGS)],
+      () => [x, z, BED.dropping, SHOWS[0] + (SHOWS[1] - SHOWS[0]) * (i / DROPPINGS)],
     );
   }
   const fixed = pile.indices;
+
+  if (kind === 'paper') return { geometry: pile.build(), bare, fixed };
 
   // Loose pieces, in random order so that showing fewer thins them out evenly.
   const L = LOOSE[kind];
@@ -196,41 +194,31 @@ export function beddingMesh(kind: Kind, h: Housing): { geometry: BufferGeometry;
       () => [x, z, spilt ? BED.spilt : BED.loose, 0],
     );
   }
-  return { geometry: pile.build(), surface: fixed };
+  return { geometry: pile.build(), bare, fixed };
 }
 
-/** Loose wad of squeezed paper: dished facets with ridges where they meet, as in the baked tile. */
-function tuft(i: number): BufferGeometry {
-  const rng = makeRng(i * 97 + 11);
-  const dents = Array.from({ length: 13 }, () => new Vector3(rng.gauss(0, 1), rng.gauss(0, 1), rng.gauss(0, 1)).normalize());
-  const stretch = new Vector3(rng.range(0.95, 1.4), rng.range(0.5, 0.75), rng.range(0.7, 1));
-  return shaped(
-    new IcosahedronGeometry(1, 2),
-    p => {
-      const q = p.normalize();
-      const near = dents.reduce((d, o) => Math.min(d, q.distanceTo(o)), 2);
-      const r = 0.5 + 0.85 * near + 0.4 * noise3(q.x * 1.6 + i * 5, q.y * 1.6, q.z * 1.6) + 0.2 * noise3(q.x * 5, q.y * 5 + i, q.z * 5);
-      p.multiplyScalar(0.72 * Math.max(0.35, r)).multiply(stretch);
-    },
-    true,
-  );
-}
-/** Torn scrap, bent along a few folds. */
-function scrap(i: number): BufferGeometry {
-  const rng = makeRng(i * 53 + 3);
-  const folds = Array.from(
-    { length: 4 },
-    () => [rng() * 6.283, rng.range(-0.5, 0.5), rng.range(0.35, 0.8) * (rng() < 0.5 ? -1 : 1)] as const,
-  );
-  return sheet(6, 4, (u, v, o) => {
-    const a = u * 2 - 1;
-    const b = v * 2 - 1;
-    const x = a * Math.sqrt(1 - (b * b) / 2);
-    const z = b * Math.sqrt(1 - (a * a) / 2);
-    const k = 1 + 0.4 * noise3(x * 2.2 + i, z * 2.2, 1);
-    const lift = folds.reduce((sum, [t, c, h]) => sum + Math.abs(x * Math.cos(t) + z * Math.sin(t) - c) * h, 0);
-    o.set(x * k * 0.95, lift * 0.6, z * k * 0.8);
-  });
+/** The lip of the tray: how high it is over the table, and how far inside the wire. */
+const RIM = { y: 0.0226, inward: 0.007 } as const;
+/** One vertex on every point of the field, and a skirt round it where the pile leans against the bars, down to the lip of the tray. */
+function surface(pile: Pile, field: Bedding, y: number): void {
+  const { nx, nz } = field;
+  const X = (i: number): number => CAGE.x0 + i * BED_CELL.x;
+  const Z = (j: number): number => CAGE.z0 + j * BED_CELL.z;
+  const white = lin(0xffffff);
+  const top = sheet(nx - 1, nz - 1, (u, v, o) => o.set(X((1 - u) * (nx - 1)), y, Z(v * (nz - 1))));
+  pile.add(top, () => undefined, white, -1, p => [p.x, p.z, BED.surface, 0]);
+  // Each side by itself, from one corner to the next.
+  for (const [at, sign] of [[0, -1], [0, 1], [1, -1], [1, 1]] as const) {
+    const cells = (at ? nz : nx) - 1;
+    const skirt = sheet(cells, 2, (u, v, o) => {
+      const t = Math.round((at ? sign : -sign) * (u - 0.5) * cells + cells / 2);
+      const inward = v > 0.9 ? RIM.inward : 0;
+      const across = (sign < 0 ? (at ? CAGE.x0 : CAGE.z0) : at ? CAGE.x1 : CAGE.z1) - sign * inward;
+      o.set(at ? across : X(t), v ? CAGE.y + RIM.y : y, at ? Z(t) : across);
+    });
+    // The picture runs on over the edge, and only the upper row moves with the field.
+    pile.add(skirt, () => undefined, white, -1, p => [p.x, p.z, BED.surface, p.y < y - 1e-4 ? 1 : 0], at ? [sign, 0] : [0, sign], y);
+  }
 }
 /** Split woody splinter of hemp stem, one unit long. */
 function hurd(i: number): BufferGeometry {

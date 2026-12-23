@@ -1,13 +1,14 @@
 """Step 3b: denoise the raw bakes and write what the game loads: lm2k/, lm1k/ (RGBM on square roots, webp), light.json, probes.bin.
    python3 tools/room/encode.py <work dir> [layer,layer..] [--again]     --again: from the denoised pictures of the last run
    needs numpy, scipy, pillow, pyoidn"""
-import json, os, sys
+import functools, json, os, sys
 import numpy as np
 from PIL import Image
 from scipy import ndimage as nd
 HERE = os.path.dirname(os.path.abspath(__file__)); sys.path.insert(0, HERE)
 import pyoidn
 import probes
+from relief import Relief
 
 work = sys.argv[1]
 OUT = os.path.join(HERE, '..', '..', 'public', 'assets', 'room')
@@ -101,6 +102,7 @@ def raw_of(l, tail):
 
 
 masks = {s: [covered(a, s) for a in (0, 1)] for s in (2048, 1024)}
+relief = functools.cache(lambda size: Relief(room, size))
 guides = {} if again else {s: aux(s) for s in (2048, 1024)}
 os.makedirs(f'{OUT}/lm2k', exist_ok=True); os.makedirs(f'{OUT}/lm1k', exist_ok=True)
 lj = f'{OUT}/light.json'
@@ -126,7 +128,7 @@ for l in LAYERS:
             x = denoise(np.ascontiguousarray(soft_fill(raw, mask)), np.ascontiguousarray(fill(n, mask)), np.ascontiguousarray(fill(c, mask)))
             x = np.clip(fill(x, mask), 0, None)
             np.save(f'{work}/clean_{l}{a}.npy', x.astype(np.float16))
-        if a == 0: x = pale(x, .7 if l.startswith('sun_') else .45)
+        if a == 0: x = pale(relief(size)(x), .7 if l.startswith('sun_') else .45)
         means.append(float((x @ np.array([.2126, .7152, .0722]))[mask].mean()))
         if size == 2048:
             w = mask.astype(np.float32); y = x * w[..., None]

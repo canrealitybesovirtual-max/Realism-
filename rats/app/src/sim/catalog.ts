@@ -21,7 +21,7 @@ export const BOWL_G = CAPACITY.foodBowl!, BOTTLE_ML = CAPACITY.waterBottle!;
 export const CATALOG: readonly CatalogEntry[] = [
   { sku: 'food', name: 'Rat pellets, 1.5 kg', about: 'Complete extruded pellets. Two adults eat this in about six weeks.', price: 9, category: 'food', gives: { food: 1500 } },
   { sku: 'food-large', name: 'Rat pellets, 5 kg', about: 'The same pellets in a sack, for a bigger family.', price: 25, category: 'food', gives: { food: 5000 } },
-  { sku: 'treats', name: 'Sunflower hearts, 40 pieces', about: 'Small, smelly and loved. The best pay for training. Fattening by the handful.', price: 3, category: 'food', gives: { treat: 40 } },
+  { sku: 'treats', name: 'Sunflower hearts, 100 pieces', about: 'Small, smelly and loved. The best pay for training. Fattening by the handful.', price: 4, category: 'food', gives: { treat: 100 } },
   { sku: 'bowl', name: 'Ceramic food bowl', about: 'Heavy enough that nobody can tip it over.', price: 7, category: 'food', gives: { foodBowl: 1 } },
   { sku: 'bottle', name: `Water bottle, ${BOTTLE_ML} ml`, about: 'Steel ball spout that clips to the bars. A second one is good insurance.', price: 6, category: 'food', gives: { waterBottle: 1 } },
   { sku: 'bedding-paper', name: 'Paper bedding, 2 cage-loads', about: 'Soft, almost dust free and good at holding smells down.', price: 8, category: 'bedding', gives: { beddingPaper: 2 } },
@@ -52,4 +52,6 @@ export const BEDDING_STOCK: Record<Exclude<Housing['bedding'], 'none'>, Supply> 
 
 export type VetService = 'checkup' | 'treat' | 'neuter';
 export const VET_CHECKUP = 12, VET_NEUTER = 45;
+/** What the vet asks at most when somebody else has to bring a rat in the night. */
+export const EMERGENCY = 30;
 export const VET_TREAT = { respiratory: 24, mites: 14, 'overgrown-teeth': 16, lump: 55, injury: 16 } as const;

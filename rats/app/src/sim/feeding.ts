@@ -1,7 +1,7 @@
 import type { GameState, PlacedItem, Rat } from '../core/types';
 import { BOTTLE_ML, BOWL_G } from './catalog';
 import { nursing } from './family';
-import { fittings, type Fittings } from './housing';
+import { fittings, sideOf, type Fittings, type Larder } from './housing';
 import { ageDays, ramp, SOLID_FOOD_DAY, WEANED_DAY } from './lifecycle';
 
 /**
@@ -42,9 +42,46 @@ export function fillBowl(s: GameState, bowl: PlacedItem): number {
 }
 export function fillBottle(bottle: PlacedItem): void { bottle.amount = BOTTLE_ML; bottle.wear = 0; }
 
-export interface Supplies { foodDay: number; waterDay: number; bowls: number; bottles: number }
+export interface Supplies {
+  foodDay: number;
+  waterDay: number;
+  bowls: number;
+  bottles: number;
+}
 /** What the cage gets through in a day, and what stands ready. */
-export function supplies(s: GameState, f: Fittings = fittings(s), foodDay = 0): Supplies {
-  if (!foodDay) for (const id in s.rats) foodDay += foodPerDay(s, s.rats[id]!);
+export function supplies(s: GameState, f: Larder = fittings(s), foodDay = foodPerSide(s).reduce((a, b) => a + b)): Supplies {
   return { foodDay, waterDay: waterPerDay(foodDay), bowls: total(f.bowls), bottles: total(f.bottles) };
+}
+/** Pellets (g) a day for the rats of each side of the cage. */
+export function foodPerSide(s: GameState): [number, number] {
+  const out: [number, number] = [0, 0];
+  for (const id in s.rats) {
+    const r = s.rats[id]!;
+    out[sideOf(s, r)] += foodPerDay(s, r);
+  }
+  return out;
+}
+
+/** The rats that eat and drink from the same bowls and bottles, and what those hold. */
+export interface Table extends Supplies {
+  side: 0 | 1;
+  larder: Larder;
+  /** Weaned rats at it. */
+  rats: Rat[];
+}
+/** One table without the divider, two with it. Nobody is counted who lives on milk. */
+export function tables(s: GameState, f: Fittings, food: readonly [number, number] = foodPerSide(s)): Table[] {
+  const split = s.housing.divider;
+  const at: [Rat[], Rat[]] = [[], []];
+  for (const id in s.rats) {
+    const r = s.rats[id]!;
+    if (ageDays(r, s.time.bio) >= WEANED_DAY) at[sideOf(s, r)].push(r);
+  }
+  const out: Table[] = [];
+  for (const side of [0, 1] as const) {
+    if (!at[side].length) continue;
+    const larder = f.sides[side];
+    out.push({ side, larder, rats: at[side], ...supplies(s, larder, split ? food[side] : food[0] + food[1]) });
+  }
+  return out;
 }

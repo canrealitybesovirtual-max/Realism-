@@ -11,25 +11,48 @@
 .sh.idle .stick {
   opacity: 0;
 }
-/* Quieter when nobody moves, but still easy to read over a white wall. */
-.sh.idle .hud .prompts {
-  opacity: 0.8;
+/* While one only watches, the room has the whole picture. A finger has no pointer to wake them with, so there a trace stays. */
+.sh.idle .hud .prompts,
+.sh.idle .hud .clickbtn {
+  opacity: 0;
+}
+.sh.idle .hud .prompts.small,
+.sh.idle .hud .tools.small,
+.sh.idle .hud .clickbtn.touch {
+  opacity: 0.38;
+}
+/* On foot what one points at changes from step to step: worth reading at any time. */
+.sh.idle .hud.in-walk .prompts {
+  opacity: 0.85;
 }
 .timebar,
 .tools,
 .prompts,
+.clickbtn,
 .stick {
   transition: opacity 0.7s;
 }
-.timebar:focus-within,
-.tools:focus-within {
+.timebar:has(:focus-visible),
+.tools:has(:focus-visible) {
   opacity: 1 !important;
 }
 
-.timebar {
+/* The clock, and what is being said beside it, along the top edge. On a narrow screen the words come under the clock. */
+.top-line {
+  --aside: 0px;
   position: absolute;
   top: calc(14px + var(--safe-t));
   left: calc(14px + var(--safe-l));
+  right: calc(14px + var(--safe-r) + var(--aside));
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 8px 10px;
+  pointer-events: none !important;
+}
+.timebar {
+  position: relative;
+  pointer-events: auto;
 }
 .timebar .bar {
   display: flex;
@@ -70,7 +93,7 @@
   font-size: 14.5px;
   white-space: nowrap;
 }
-@media (max-width: 374px) {
+@media (max-width: 440px) {
   .when .daycurve {
     display: none;
   }
@@ -193,16 +216,14 @@
   color: var(--ink-2);
 }
 
-/* Help and news under the clock. On wide screens the help stands in the middle of the top edge. */
+/* Advice and news. */
 .below {
-  position: absolute;
-  top: calc(76px + var(--safe-t));
-  left: calc(14px + var(--safe-l));
+  flex: 1 1 280px;
+  max-width: 460px;
   display: grid;
   gap: 8px;
   justify-items: start;
-  width: min(400px, calc(100% - 28px));
-  pointer-events: none !important;
+  pointer-events: none;
 }
 .notices {
   display: grid;
@@ -238,25 +259,17 @@
   display: flex;
   align-items: center;
   gap: 6px;
-  max-width: 430px;
-  padding: 6px 6px 6px 18px;
+  min-height: 52px;
+  padding: 4px 6px 4px 18px;
   border-radius: 14px;
   background: var(--bg);
   box-shadow: var(--shadow);
   animation: sh-rise 0.5s var(--ease);
 }
 .hint p {
-  font-size: 15.5px;
-  padding: 6px 0;
-}
-@media (min-width: 1330px) {
-  .hint {
-    position: fixed;
-    top: calc(14px + var(--safe-t));
-    left: 50%;
-    translate: -50% 0;
-    width: max-content;
-  }
+  font-size: 15px;
+  line-height: 1.38;
+  padding: 5px 0;
 }
 /* Two lines of news are plenty on a phone, one while there is advice above them. */
 @media (max-width: 619px), (max-height: 479px) {
@@ -444,6 +457,197 @@ kbd {
   height: 50px;
 }
 
+/* The clicker under the thumb. */
+.clickbtn {
+  position: absolute;
+  right: calc(16px + var(--safe-r));
+  bottom: calc(var(--dock, 0px) + 86px + var(--safe-b));
+  display: grid;
+  justify-items: center;
+  align-content: center;
+  width: 76px;
+  height: 76px;
+  border-radius: 50%;
+  background: var(--accent);
+  color: var(--on-accent);
+  box-shadow: var(--shadow);
+  font-weight: 600;
+  font-size: 14px;
+  line-height: 1.1;
+  touch-action: none;
+  transition: scale 0.08s;
+}
+.clickbtn:active {
+  scale: 0.93;
+}
+.prompts.small:not(.walking):has(~ .clickbtn) {
+  right: calc(102px + var(--safe-r));
+  max-width: calc(100% - 116px);
+}
+.prompts.small.walking:has(~ .clickbtn) {
+  bottom: calc(var(--dock, 0px) + 174px + var(--safe-b));
+}
+
+/* ─── sound and picture */
+.quick {
+  display: grid;
+  gap: 4px;
+  width: 292px;
+  padding: 10px 14px 14px;
+}
+.qrow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.quick .slider input {
+  flex: 1;
+  width: auto;
+}
+.quick .slider:has(:disabled) {
+  opacity: 0.4;
+}
+.quick .seg {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+}
+.quick .seg button {
+  padding: 0;
+  text-align: center;
+}
+.quick .seg [aria-checked='true'] {
+  background: var(--raise-2);
+}
+.pop.quick > .btn {
+  justify-content: center;
+  margin-top: 10px;
+  background: var(--raise);
+}
+.dusk .switch i {
+  background: var(--raise-2);
+}
+.dusk .switch[aria-checked='true'] i {
+  background: var(--accent);
+}
+
+/* ─── beside the maze */
+.mazecard {
+  position: absolute;
+  top: calc(14px + var(--safe-t));
+  right: calc(14px + var(--safe-r));
+  width: 264px;
+  display: grid;
+  gap: 10px;
+  padding: 12px 14px 14px;
+  border-radius: 16px;
+  background: var(--bg);
+  box-shadow: var(--shadow);
+  animation: sh-in 0.25s;
+}
+.mazecard header {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+}
+.mazecard header b {
+  display: block;
+  font: 600 18px/1.2 var(--display);
+  font-variant-numeric: tabular-nums;
+}
+.mazecard header small {
+  font-size: 13.5px;
+  color: var(--ink-2);
+  font-variant-numeric: tabular-nums;
+}
+.mazecard p {
+  font-size: 14.5px;
+  line-height: 1.38;
+}
+.runbars {
+  display: flex;
+  gap: 3px;
+}
+.runbars li {
+  flex: 0 1 30px;
+  min-width: 0;
+  display: grid;
+  justify-items: center;
+}
+.runbars button,
+.runbars span {
+  display: flex;
+  align-items: flex-end;
+  width: 100%;
+  height: 58px;
+  padding: 0 2px;
+  border-radius: 6px 6px 0 0;
+}
+.runbars button:hover {
+  background: var(--raise);
+}
+.runbars i {
+  display: block;
+  width: 100%;
+  border-radius: 3px 3px 0 0;
+  background: var(--raise-2);
+}
+.runbars .best i {
+  background: var(--good);
+}
+.runbars .on i {
+  background: var(--accent);
+}
+.runbars .now i {
+  background: var(--soft);
+  box-shadow: inset 0 0 0 1px var(--accent);
+}
+.runbars small {
+  font-size: 12.5px;
+  color: var(--ink-2);
+  font-variant-numeric: tabular-nums;
+}
+.ramp {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--ink-2);
+}
+.ramp i {
+  flex: 1;
+  height: 4px;
+  border-radius: 2px;
+  background: linear-gradient(90deg, #cfd6e6, #f2bcc6 45%, #e2703a);
+}
+/* Upright: the card and the buttons share the foot of the page, however many lines either of them needs. */
+.mazefoot {
+  position: absolute;
+  inset: auto calc(14px + var(--safe-r)) calc(16px + var(--safe-b)) calc(14px + var(--safe-l));
+  display: grid;
+  gap: 12px;
+  pointer-events: none !important;
+}
+.mazefoot .mazecard {
+  position: static;
+  width: auto;
+  pointer-events: auto;
+}
+.mazefoot .prompts {
+  position: static;
+  width: auto;
+  max-width: none;
+  justify-content: center;
+}
+@media (max-height: 479px) {
+  .mazecard {
+    gap: 6px;
+    padding: 10px 12px;
+  }
+  .runbars button,
+  .runbars span {
+    height: 44px;
+  }
+}
+
 /* A card risen from below takes the whole lower half; one at the side moves the buttons over. */
 [data-card='sheet'] .prompts,
 [data-card='sheet'] .tools,
@@ -453,6 +657,20 @@ kbd {
 [data-card='sheet'] .hint,
 [data-card='sheet'] .hud .notice:not(:last-child) {
   display: none;
+}
+[data-card='side'] .top-line {
+  --aside: 340px;
+}
+[data-card='strip'] .hud:not(.narrow) .top-line {
+  --aside: 324px;
+}
+.hud.in-maze:not(.narrow) .top-line {
+  --aside: 276px;
+  flex-wrap: nowrap;
+}
+.hud.in-maze:not(.narrow) .below {
+  flex: 1 1 0;
+  min-width: 0;
 }
 [data-card='side'] .prompts.small {
   right: calc(400px + var(--safe-r));
@@ -512,6 +730,10 @@ kbd {
   left: calc(82px + var(--safe-l));
   flex-direction: row;
 }
+.lefty .prompts.small:not(.walking):has(~ .clickbtn) {
+  right: auto;
+  left: calc(102px + var(--safe-l));
+}
 .lefty .prompts.small.walking {
   right: auto;
   left: calc(16px + var(--safe-l));
@@ -526,21 +748,22 @@ kbd {
   right: auto;
   left: 66px;
 }
-.lefty .timebar {
-  left: auto;
+.lefty .top-line {
+  left: calc(14px + var(--safe-l) + var(--aside));
   right: calc(14px + var(--safe-r));
+  flex-direction: row-reverse;
 }
 .lefty .timebar .pop {
   left: auto;
   right: 0;
 }
-.lefty .below {
-  left: auto;
-  right: calc(14px + var(--safe-r));
-  justify-items: end;
-}
+.lefty .below,
 .lefty .below .notices {
   justify-items: end;
+}
+.lefty .clickbtn {
+  right: auto;
+  left: calc(16px + var(--safe-l));
 }
 .lefty .side {
   right: auto;
@@ -554,4 +777,22 @@ kbd {
 .lefty[data-card='side'] .tools.small {
   right: auto;
   left: calc(334px + var(--safe-l));
+}
+/* The maze on a phone held sideways: between the clock and the card there is no room for words. They stand on the floor beside the board. */
+@media (max-width: 899px) and (max-height: 479px) {
+  .hud.in-maze:not(.narrow) .below {
+    position: fixed;
+    right: calc(14px + var(--safe-r));
+    bottom: calc(76px + var(--safe-b));
+    width: min(400px, 48vw);
+    justify-items: end;
+  }
+  .hud.in-maze:not(.narrow) .below .notices {
+    justify-items: end;
+  }
+  .lefty .hud.in-maze:not(.narrow) .below {
+    right: auto;
+    left: calc(14px + var(--safe-l));
+    justify-items: start;
+  }
 }

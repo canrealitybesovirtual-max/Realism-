@@ -1,5 +1,5 @@
 import { Vector3 } from 'three';
-import type { Act, Affordance, BehaviourId, Body, Needs, NavOptions, PathJob, Rat, RatId, RatRuntime, Where } from '../core/types';
+import type { Act, Affordance, Attempt, BehaviourId, Body, Needs, NavOptions, PathJob, Rat, RatId, RatRuntime, Where } from '../core/types';
 import { askRoom } from './crowd';
 import type { Hub } from './hub';
 import { Learner, readMemory, type CueTrick } from './learning';
@@ -51,6 +51,10 @@ for (let i = 0; i < 12; i++) AVOID.push({ pos: new Vector3(), r: 0.07 });
 /** Things done sitting in one place, for which the whole body wants room; and where nose and rump are from the middle of a grown rat. */
 const SEATED: ReadonlySet<BehaviourId> = new Set(['groomFace', 'groomFlank', 'rest', 'idle', 'rearUp', 'yawn', 'stretch', 'flop']);
 const ENDS = [0.1, -0.085];
+/** Things one can go on doing while turning round. */
+const UPRIGHT: ReadonlySet<BehaviourId> = new Set(['walk', 'idle', 'sniff', 'freeze', 'peek']);
+/** Seconds after which a rat tries again what it could not get at. */
+const RETRY = 60;
 
 export class Agent {
   readonly rt: RatRuntime;
@@ -88,15 +92,13 @@ export class Agent {
   readonly knownItems = new Map<string, number>();
   novel: string | null = null;
   novelty = 0;
-  /** Affordances that could not be reached the way the world is now. */
-  readonly cant = new Set<string>();
+  /** Things that could not be reached or had nothing to give, and until when it does not try them again. */
+  private readonly cant = new Map<string, number>();
   private cantVersion = -1;
   /** With another rat in a joint action: bodies may touch. */
   duet: { over: boolean; a: Agent; b: Agent } | null = null;
   packed = false;
   passing = 0;
-  /** How bodies press on this one (m/s): what the others want of it now, and what it gives way with. */
-  readonly push = { x: 0, z: 0, vx: 0, vz: 0 };
   blocked = 0;
   /** Grams in the mouth or paws. */
   mouthful = 0;
@@ -104,15 +106,23 @@ export class Agent {
   ateAt = -1e9;
   awakeSince = 0;
   asleep = false;
+  sleptAt = -1e9;
   heldFor = 0;
   /** Treats eaten lately (1 = has had enough), and when the last one came. */
   full = 0;
   paidAt = -1e9;
   /** When a click last told it that a treat is coming. */
   clickedAt = -1e9;
+  /** When it last heard a click, whatever that meant to it. */
+  clickAt = -1e9;
   /** A signal given while it was still chewing: answered when it has swallowed. */
   asked: { trick: CueTrick; pos: Vector3; at: number } | null = null;
   chasedAt = -1e9;
+  /** How it answered the last signal, and when it was done (seconds of the clock). */
+  attempt: Attempt | null = null;
+  attemptAt = -1e9;
+  /** Blood still up from a romp, a run or a fright (0..1). Nobody falls asleep on it: first it washes and rests. */
+  heat = 0;
   readonly look = new Vector3();
   readonly gazeAt = new Vector3();
   private gazeUntil = 0;
@@ -127,6 +137,8 @@ export class Agent {
   drive = 0;
   brisk = 1;
   home: string | null = null;
+  /** Where she raises her pups. */
+  litterBed: string | null = null;
 
   constructor(
     readonly hub: Hub,
@@ -281,6 +293,8 @@ export class Agent {
   }
   /** Do something for a while. */
   *pose(id: BehaviourId, seconds: number, o: ActOpts = {}): Script {
+    // (No headroom to rear up under a shelf or in a house.)
+    if (id === 'rearUp' && this.cover > 0.8) id = 'sniff';
     if (seconds > 1.2 && SEATED.has(id)) yield* this.faceIn();
     this.set(id, { ...o, dur: seconds });
     yield () => this.act.t >= seconds;
@@ -290,7 +304,6 @@ export class Agent {
     yield* this.pose('idle', seconds, { power: 0.4 });
   }
   *sniff(seconds: number, look: Vector3 | null = null, power = 0.6): Script {
-    this.hub.sound('sniff', this.body.pos, 0.5, 1);
     yield* this.pose('sniff', seconds, { look, power });
   }
   *turn(to: Vector3, rate = 4.5): Script {
@@ -298,7 +311,8 @@ export class Agent {
     v.addScaledVector(this.body.up, -v.dot(this.body.up));
     if (v.lengthSq() < 1e-8 || v.angleTo(this.body.fwd) < 0.09) return;
     this.mover.face(v, rate * (0.5 + 0.5 * this.brisk));
-    if (this.act.id !== 'walk') this.set('walk', { power: 0.3 });
+    // (The feet step round by themselves; standing or sniffing it simply goes on doing so.)
+    if (!UPRIGHT.has(this.act.id)) this.set('walk', { power: 0.3 });
     const from = this.hub.clock;
     yield () => !this.mover.busy || this.hub.clock - from > 2.5;
     this.mover.stop();
@@ -458,8 +472,17 @@ export class Agent {
       this.cantVersion = this.hub.world.version;
       this.cant.clear();
     }
-    if (this.cant.has(a.id)) return false;
+    const not = this.cant.get(a.id);
+    if (not !== undefined) {
+      if (this.hub.clock < not) return false;
+      this.cant.delete(a.id);
+    }
     return a.users.has(this.id) || (a.users.size < a.capacity && !(a.capacity === 1 && this.taken(a.pos)));
+  }
+  /** Leave this one alone for a while. */
+  shun(a: Affordance): void {
+    this.can(a);
+    this.cant.set(a.id, this.hub.clock + RETRY);
   }
   /** Is somebody sitting right there, though not on account of the thing? */
   private taken(p: Vector3): boolean {
@@ -472,8 +495,7 @@ export class Agent {
     this.leave();
     a.users.add(this.id);
     if (!(yield* this.go(a.pos, { ...o, climb: o.climb || a.kind === 'climb' }))) {
-      this.can(a);
-      if (this.body.pos.distanceTo(a.pos) > 0.05) this.cant.add(a.id);
+      if (this.body.pos.distanceTo(a.pos) > 0.05) this.shun(a);
       this.leave();
       return false;
     }
@@ -530,7 +552,12 @@ export class Agent {
   }
   startle(f: number): void {
     this.rt.mood.fear = clamp(Math.max(this.rt.mood.fear, f));
+    this.warm(f);
     this.rt.mood.arousal = 1;
+  }
+  /** Exertion or excitement: it takes minutes to settle. */
+  warm(by: number): void {
+    this.heat = Math.min(1, this.heat + by);
   }
   calm(by: number): void {
     this.rt.mood.fear = toward(this.rt.mood.fear, 0, by);

@@ -5,7 +5,15 @@ import { Animator, type AnimatorOut } from './animator';
 import { RatBody, type RatAssets } from './model';
 
 /** What each quality level can afford. Shell counts apply to the nearest rats in order. */
-interface FurSpec { shells: readonly number[]; hairLevel: 0 | 1; /** screen pixels per model metre above which a level of detail is used */ lod0: number; lod1: number; whiskers: number; shadow: number }
+interface FurSpec {
+  shells: readonly number[];
+  hairLevel: 0 | 1;
+  /** Screen pixels per model metre above which a level of detail is used. */
+  lod0: number;
+  lod1: number;
+  whiskers: number;
+  shadow: number;
+}
 const SPEC: Record<QualityLevel, FurSpec> = {
   low: { shells: [], hairLevel: 1, lod0: 1e9, lod1: 420, whiskers: 700, shadow: 260 },
   medium: { shells: [16, 12, 8, 8], hairLevel: 1, lod0: 1500, lod1: 420, whiskers: 550, shadow: 200 },
@@ -14,7 +22,8 @@ const SPEC: Record<QualityLevel, FurSpec> = {
 };
 /** Hair spacing at the skin when seen close, metres. */
 const HAIR = 0.00026;
-const size = new THREE.Vector2(), v = new THREE.Vector3(), w = new THREE.Vector3(), camPos = new THREE.Vector3(), q = new THREE.Quaternion(), m4 = new THREE.Matrix4(), frustum = new THREE.Frustum(), ball = new THREE.Sphere();
+const size = new THREE.Vector2(), v = new THREE.Vector3(), w = new THREE.Vector3(), camPos = new THREE.Vector3();
+const q = new THREE.Quaternion(), m4 = new THREE.Matrix4(), frustum = new THREE.Frustum(), ball = new THREE.Sphere();
 
 /** All live rats: shares out shells and detail between them. */
 export class Views {
@@ -23,7 +32,14 @@ export class Views {
   private stamp = 0; private last = 0;
   /** Wall seconds since the last frame: the coat adapts to the camera even while the game is paused. */
   since = 0;
-  constructor(private readonly assets: RatAssets, private readonly renderer: THREE.WebGLRenderer, quality: QualityLevel, readonly envMap: () => THREE.Texture | null) { this.spec = SPEC[quality]; }
+  constructor(
+    private readonly assets: RatAssets,
+    private readonly renderer: THREE.WebGLRenderer,
+    quality: QualityLevel,
+    readonly envMap: () => THREE.Texture | null,
+  ) {
+    this.spec = SPEC[quality];
+  }
 
   create(rat: Rat, morph: Morph): RatView { const o = new View(this, this.assets, rat, morph); this.list.push(o); return o; }
   drop(o: View): void { const i = this.list.indexOf(o); if (i >= 0) this.list.splice(i, 1); }
@@ -39,9 +55,20 @@ export class Views {
     camera.updateWorldMatrix(true, false);
     frustum.setFromProjectionMatrix(m4.multiplyMatrices(camera.projectionMatrix, w4.copy(camera.matrixWorld).invert()));
     camPos.setFromMatrixPosition(camera.matrixWorld);
-    for (const a of this.list) a.measure();
-    for (const a of this.list) { let r = 0; for (const b of this.list) if (b !== a && (b.score > a.score || (b.score === a.score && b.order < a.order))) r++; a.rank = r; }
+    for (let i = 0; i < this.list.length; i++) this.list[i]!.measure();
+    for (let i = 0; i < this.list.length; i++) this.list[i]!.rank = this.larger(this.list[i]!);
   }
+
+  /** How many rats stand larger on screen than this one. */
+  private larger(a: View): number {
+    let n = 0;
+    for (let i = 0; i < this.list.length; i++) {
+      const b = this.list[i]!;
+      if (b !== a && (b.score > a.score || (b.score === a.score && b.order < a.order))) n++;
+    }
+    return n;
+  }
+
   readonly camera = camPos;
   pixel(): number { return this.assets.shared.uPix.value; }
 }
@@ -50,7 +77,10 @@ let count = 0;
 /** One number that changes when a body's proportions or coat condition do (they grow in place, so the object stays the same). */
 const signature = (m: Morph): number => m.scale + m.head * 1.7 + m.ears * 2.3 + m.legs * 3.1 + m.tail * 4.7 + m.fur * 5.9 + m.pink * 7.3 + m.grey * 8.9;
 
-const PICK: readonly [string, number][] = [['pelvis', 0.036], ['spine1', 0.038], ['spine3', 0.036], ['spine4', 0.030], ['neck', 0.026], ['head', 0.022], ['nose', 0.012], ['tail2', 0.012], ['tail5', 0.007], ['tail8', 0.007]];
+const PICK: readonly [string, number][] = [
+  ['pelvis', 0.036], ['spine1', 0.038], ['spine3', 0.036], ['spine4', 0.030], ['neck', 0.026],
+  ['head', 0.022], ['nose', 0.012], ['tail2', 0.012], ['tail5', 0.007], ['tail8', 0.007],
+];
 
 class View implements RatView {
   readonly id: RatId; readonly root: THREE.Object3D;
@@ -64,7 +94,8 @@ class View implements RatView {
   /** Fur grown out 0..1, eased when the budget moves to another rat. */
   private fur = 0; private lodWish = 1;
   private readonly last = new THREE.Vector3(); private readonly speed = new THREE.Vector3(); private fresh = true;
-  private hand = 0; private handOn = false; private readonly handAt = new THREE.Vector3(); private handR = 0.02; private readonly handDir = new THREE.Vector3(0, 0, -1);
+  private hand = 0; private handOn = false; private handR = 0.02;
+  private readonly handAt = new THREE.Vector3(); private readonly handDir = new THREE.Vector3(0, 0, -1);
   private ground = 1;
 
   constructor(private readonly all: Views, assets: RatAssets, rat: Rat, morph: Morph) {
@@ -96,7 +127,9 @@ class View implements RatView {
 
     // Rats that are far, asleep or out of sight are posed less often; the time they miss is made up at once.
     this.wait += dt;
-    const still = Math.abs(rt.body.speed) < 0.01 && rt.body.mode !== 'air' && rt.body.mode !== 'held' && rt.body.mode !== 'ride', asleep = rt.act.id === 'sleepCurl' || rt.act.id === 'sleepPile' || rt.act.id === 'sleepFlat';
+    const mode = rt.body.mode, act = rt.act.id;
+    const still = Math.abs(rt.body.speed) < 0.01 && mode !== 'air' && mode !== 'held' && mode !== 'ride';
+    const asleep = act === 'sleepCurl' || act === 'sleepPile' || act === 'sleepFlat';
     const every = !this.inView ? (this.away < 0.8 ? 2 : 6) : ppm < 260 ? (still ? 4 : 2) : ppm < 900 && asleep ? 3 : 1;
     if (this.fresh || ++this.skipped >= every) {
       this.skipped = 0;
@@ -135,10 +168,17 @@ class View implements RatView {
     const u = this.body.mats.uniforms, p = this.root.position, s = this.root.scale.x;
     q.copy(this.root.quaternion).invert();
     if (this.fresh || dt <= 0) { this.last.copy(p); this.speed.set(0, 0, 0); }
-    else { v.copy(p).sub(this.last).multiplyScalar(1 / dt); if (v.lengthSq() > 9) v.set(0, 0, 0); this.speed.lerp(v, 1 - Math.exp(-dt * 9)); this.last.copy(p); }
+    else {
+      v.copy(p).sub(this.last).multiplyScalar(1 / dt);
+      if (v.lengthSq() > 9) v.set(0, 0, 0);
+      this.speed.lerp(v, 1 - Math.exp(-dt * 9));
+      this.last.copy(p);
+    }
     const sway = u.uSway.value.copy(this.speed).multiplyScalar(-0.34).applyQuaternion(q); if (sway.length() > 0.55) sway.setLength(0.55);
     sway.add(w.set(0, -0.16, 0).applyQuaternion(q));
-    const g = rt.body.mode === 'ground' || rt.body.mode === 'climb' || rt.body.mode === 'wheel' ? 1 : 0.3; this.ground += (g - this.ground) * Math.min(1, dt * 6); u.uGround.value = this.ground;
+    const g = rt.body.mode === 'ground' || rt.body.mode === 'climb' || rt.body.mode === 'wheel' ? 1 : 0.3;
+    this.ground += (g - this.ground) * Math.min(1, dt * 6);
+    u.uGround.value = this.ground;
     this.hand += ((this.handOn ? 1 : 0) - this.hand) * (1 - Math.exp(-dt * (this.handOn ? 14 : 3)));
     if (this.hand < 0.003) this.hand = 0;
     if (this.hand > 0) {

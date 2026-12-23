@@ -7,7 +7,7 @@ import { Icon } from '../icons';
 import { useNav } from '../nav';
 import { Empty, Fact, Portrait } from '../parts';
 import { FamilyTree } from '../pedigree';
-import { HealthLine, knownIllness, NameEdit, SkillList, SocialLines, TrustLine, WHERE_WORD } from '../ratFacts';
+import { HealthLine, isNewborn, knownIllness, NameEdit, PupLines, SkillList, SocialLines, TrustLine, WHERE_WORD } from '../ratFacts';
 import { ago, ageDays, ageOf, cap, grams, ILLNESS, illnessNow, sexWord, span, STAGE_WORD, temperament, until } from '../text';
 import { Tabs, Win } from '../win';
 
@@ -138,7 +138,8 @@ function Profile({ rat }: { rat: Rat }) {
   const app = useApp(),
     nav = useNav(),
     s = app.getState(),
-    now = s.time.bio;
+    now = s.time.bio,
+    newborn = isNewborn(rat, now);
   return (
     <Win title="My rats" back={() => nav.go({ app: 'rats' })} page={rat.id}>
       <div class="profile">
@@ -152,10 +153,12 @@ function Profile({ rat }: { rat: Rat }) {
                 <Icon name="vet" size={18} />
                 Vet
               </button>
-              <button class="btn small" onClick={() => nav.go({ app: 'homes', id: rat.id })}>
-                <Icon name="homes" size={18} />
-                Find a home
-              </button>
+              {!newborn && (
+                <button class="btn small" onClick={() => nav.go({ app: 'homes', id: rat.id })}>
+                  <Icon name="homes" size={18} />
+                  Find a home
+                </button>
+              )}
             </div>
           </div>
         </div>
@@ -168,7 +171,7 @@ function Profile({ rat }: { rat: Rat }) {
           <Fact label="Stage">{STAGE_WORD[stageOf(rat, now)]}</Fact>
           <Fact label="Coat">{rat.coat.name}</Fact>
           <Fact label="Weight">{grams(rat.weight, s.settings.units)}</Fact>
-          <Fact label="Temperament">{temperament(rat.personality)}</Fact>
+          {!newborn && <Fact label="Temperament">{temperament(rat.personality)}</Fact>}
           <Fact label="Came from">{rat.source === 'bred' ? 'Born here' : rat.source === 'rescue' ? 'A rescue' : 'A breeder'}</Fact>
           <Fact label="With you">{now - rat.acquired < DAY ? 'Since today' : span(now - Math.max(rat.acquired, rat.born))}</Fact>
           {rat.showWins > 0 && <Fact label="Show wins">{rat.showWins}</Fact>}
@@ -177,19 +180,29 @@ function Profile({ rat }: { rat: Rat }) {
           <h3>Weight</h3>
           <WeightChart rat={rat} s={s} />
         </section>
-        <section>
-          <h3>Trust and health</h3>
-          <TrustLine rat={rat} />
-          <HealthLine rat={rat} />
-        </section>
-        <section>
-          <h3>In the group</h3>
-          <SocialLines rat={rat} />
-        </section>
-        <section>
-          <h3>Skills</h3>
-          <SkillList rat={rat} />
-        </section>
+        {newborn ? (
+          <section>
+            <h3>In the nest</h3>
+            <PupLines rat={rat} />
+            <HealthLine rat={rat} />
+          </section>
+        ) : (
+          <>
+            <section>
+              <h3>Trust and health</h3>
+              <TrustLine rat={rat} />
+              <HealthLine rat={rat} />
+            </section>
+            <section>
+              <h3>In the group</h3>
+              <SocialLines rat={rat} />
+            </section>
+            <section>
+              <h3>Skills</h3>
+              <SkillList rat={rat} />
+            </section>
+          </>
+        )}
         <section>
           <h3>Medical notes</h3>
           <Notes rat={rat} s={s} />

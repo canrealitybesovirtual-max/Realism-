@@ -7,7 +7,7 @@ sys.path.insert(0, HERE)
 from PIL import Image
 import eyes, mesh, morphs, mouth, pose, skeleton, surface, textures, weights, whiskers, rigdata
 
-MORPHS = ['blink_l', 'blink_r', 'pup', 'fat', 'thin', 'belly']
+MORPHS = ['blink_l', 'blink_r', 'pup', 'fat', 'thin', 'belly', 'newborn']
 LIDS = {'0': 6, '1': 4, '2': 2}                                # lid rows per level of detail
 
 
@@ -50,10 +50,10 @@ def main(work):
     names, par, J, tip = skeleton.build(rat, eye)
     I = {k: i for i, k in enumerate(names)}
     W, f = weights.build(rat, names, J, tip)
-    shapes = morphs.Shapes(rat, W, names, J)
+    shapes = morphs.Shapes(rat, W, names, J, f)
     N = shapes.N
     normals = lambda P: morphs.Shapes._normals(P, rat.T)
-    body = {k: getattr(shapes, k)() for k in ('pup', 'fat', 'thin', 'belly')}
+    body = {k: getattr(shapes, k)() for k in MORPHS[2:]}
     lid = {k: eyes.lids(rat, eye, R, rows) for k, rows in LIDS.items()}
     body['blink_l'] = lid['0']['around']; body['blink_r'] = mirror(body['blink_l'][rat.mir])
     dN = {k: normals(rat.P + body[k]) - N for k in MORPHS}
@@ -113,14 +113,14 @@ def main(work):
         w = np.zeros((2 * len(q), len(names))); w[:len(q), I['eye_l']] = 1; w[len(q):, I['eye_r']] = 1
         back = np.tile(-lid['0']['axis'] * eyes.RETRACT, (len(q), 1)); z = np.zeros_like(q)
         out.part(f'eyes{level}', np.vstack([q, mirror(q)]), np.vstack([nor, mirror(nor)]), np.vstack([tri, tri[:, ::-1] + len(q)]), w,
-                 [(np.vstack([back, z]), None), (np.vstack([z, mirror(back)]), None)] + [(np.vstack([z, z]), None)] * 4, uv=np.vstack([euv, euv]))
+                 [(np.vstack([back, z]), None), (np.vstack([z, mirror(back)]), None)] + [(np.vstack([z, z]), None)] * len(MORPHS[2:]), uv=np.vstack([euv, euv]))
 
         q, col, jaw, tri, lick = mouth.build(rat.P[lips], W[lips, I['jaw']], 2 - int(level))
         w = np.zeros((len(q), len(names))); w[:, I['jaw']] = jaw; w[:, I['head']] = 1 - jaw; w[:len(lips)] = W[lips]
-        pup = shapes.pup_head(q); pup[:len(lips)] = body['pup'][lips]
-        other = [np.vstack([body[k][lips], np.zeros((len(q) - len(lips), 3))]) for k in ('fat', 'thin', 'belly')]
+        young = {'pup': shapes.pup_head(q), 'newborn': shapes.newborn_head(q)}
+        inner = lambda k: np.vstack([body[k][lips], young.get(k, np.zeros_like(q))[len(lips):]])
         z = np.zeros_like(q)
-        out.part(f'mouth{level}', q, morphs.Shapes._normals(q, tri), tri, w, [(z, None), (z, None), (pup, None)] + [(o, None) for o in other] + [(lick, None)],
+        out.part(f'mouth{level}', q, morphs.Shapes._normals(q, tri), tri, w, [(z, None), (z, None)] + [(inner(k), None) for k in MORPHS[2:]] + [(lick, None)],
                  color=col, extra=['lick'])
 
         q, nor, col, tri, w, root = whiskers.build(rat, names, 2 - int(level), rng())

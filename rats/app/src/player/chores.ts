@@ -117,7 +117,7 @@ export function* sweep(c: Ctx): Task {
   }
 }
 
-const LAMP_NAME: Record<LampId, string> = { pendant: 'hanging lamps', ceiling: 'ceiling lights', vanity: 'desk lamp' };
+const LAMP_NAME: Record<LampId, string> = { pendant: 'warm lamps', ceiling: 'ceiling lights', vanity: 'desk lamp' };
 export const lampText = (c: Ctx, id: LampId): string => `Turn the ${LAMP_NAME[id]} ${c.state.room.lamps[id] ? 'off' : 'on'}`;
 
 /** A hand goes to the switch when it is near enough to touch. */

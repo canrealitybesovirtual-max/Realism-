@@ -10,13 +10,15 @@ import { appetite, paid } from './training';
 import { aware } from './memory';
 import { best, nearYou, NO, quietSpot } from './places';
 import { SMELL } from './scent';
-import { dares, handInReach, hide, meetHand, smelt, visitYou } from './trust';
+import { dares, handInReach, hide, meetHand, mostTimid, smelt, visitYou } from './trust';
 import { clamp, ramp } from './util';
 
 /** One thing a rat may decide to do: how much it wants to right now (0 = not at all, about 1 = strongly), and the story of doing it. */
 interface Goal {
   id: string;
   hold: Hold;
+  /** Worth getting up for. */
+  rouses?: boolean;
   want(a: Agent): number;
   run(a: Agent): Script;
 }
@@ -149,15 +151,18 @@ const GOALS: readonly Goal[] = [
     id: 'sleep',
     hold: 0,
     want: (a) =>
-      (1.15 * ramp(a.needs.sleep, 0.45, 0.68) + 0.7 * ramp(a.needs.sleep, 0.7, 0.92)) *
+      (1.15 * ramp(a.needs.sleep, 0.45 + 0.18 * a.hub.lively, 0.68 + 0.18 * a.hub.lively) + 0.7 * ramp(a.needs.sleep, 0.8, 0.96)) *
+      // Nobody drops off with the blood still up: it takes a wash and a rest first.
+      (1 - ramp(a.heat, 0.22, 0.4) * (1 - ramp(a.needs.sleep, 0.85, 0.95))) *
       (a.bored < 0.3 && a.trust > 0.4 && a.hub.player.stir > 0.3 && a.hub.player.pos.distanceTo(a.body.pos) < 1.2 ? 0.6 : 1),
     run: daily.sleep,
   },
-  { id: 'groom', hold: 0, want: (a) => 0.8 * ramp(a.dirt, 0.4, 0.95) * (1 - 0.5 * a.low), run: daily.groom },
+  { id: 'groom', hold: 0, want: (a) => (0.8 * ramp(a.dirt, 0.4, 0.95) + 0.3 * settling(a) * ramp(a.dirt, 0.1, 0.4)) * (1 - 0.5 * a.low), run: daily.groom },
   {
     id: 'rest',
     hold: 0,
-    want: (a) => (0.2 + 0.25 * (1 - a.hub.lively) + 0.35 * a.low + (a.stage === 'senior' ? 0.12 : 0)) * appeal(a, 'rest'),
+    want: (a) =>
+      (0.17 + 0.28 * (1 - a.hub.lively) + 0.35 * a.low + 0.35 * settling(a) + (a.stage === 'senior' ? 0.12 : 0)) * appeal(a, 'rest'),
     run: daily.rest,
   },
   {
@@ -255,7 +260,7 @@ const GOALS: readonly Goal[] = [
         ? partner(
             a,
             'greet',
-            (b) => (social.likes(a, b) < 0.2 ? 0 : (0.48 + 0.4 * a.needs.company) * (0.7 + 0.6 * a.rat.personality.social)),
+            (b) => (social.likes(a, b) < 0.2 ? 0 : (0.56 + 0.4 * a.needs.company) * (0.7 + 0.6 * a.rat.personality.social)),
             0,
           ) * appeal(a, 'greet')
         : 0,
@@ -293,8 +298,11 @@ const GOALS: readonly Goal[] = [
     want: (a) =>
       a.days > 28
         ? partner(a, 'allogroom', (b) =>
-            social.likes(a, b) < 0.3 ? 0 : (0.64 + 0.35 * a.needs.company) * (0.5 + 0.6 * social.likes(a, b)) + 0.1 * b.dirt,
-          ) * appeal(a, 'allogroom')
+            social.likes(a, b) < 0.3 ? 0 : (0.7 + 0.35 * a.needs.company) * (0.66 + 0.4 * social.likes(a, b)) + 0.1 * b.dirt,
+            // (Indoors that is for the sleepy hours; of an evening there is a cage to see to.)
+          ) *
+          appeal(a, 'allogroom') *
+          (a.cover > 0.8 ? 1 - 0.7 * a.hub.lively : 1)
         : 0,
     run: withOther('allogroom', social.allogroom),
   },
@@ -330,10 +338,11 @@ const GOALS: readonly Goal[] = [
     run: withOther('steal', social.steal),
   },
   // ── mothers and pups
-  { id: 'nurse', hold: 1, want: (a) => (family.isNursing(a) ? 1.25 * family.callOfPups(a) : 0), run: family.nurse },
+  { id: 'nurse', hold: 1, rouses: true, want: (a) => (family.isNursing(a) ? 1.25 * family.callOfPups(a) : 0), run: family.nurse },
   {
     id: 'retrieve',
     hold: 2,
+    rouses: true,
     want: (a) => {
       if (!family.isNursing(a)) return 0;
       const p = family.stray(a);
@@ -362,12 +371,14 @@ const GOALS: readonly Goal[] = [
   {
     id: 'treat',
     hold: 2,
+    rouses: true,
     want: (a) => (nimble(a) && treatNear(a) ? (0.75 + 0.5 * a.rat.personality.food) * (0.35 + 0.65 * appetite(a)) * (1 - 0.7 * a.wary) : 0),
     run: fetchTreat,
   },
   {
     id: 'hand',
     hold: 2,
+    rouses: true,
     want: (a) => {
       const o = a.hub.offer;
       if (!o.active || !grown(a) || a.hub.clock - o.since < 0.35 || !smelt(a)) return 0;
@@ -382,7 +393,8 @@ const GOALS: readonly Goal[] = [
     hold: 1,
     want: (a) =>
       grown(a)
-        ? Math.max(1.05 * ramp(a.wary, 0.3, 0.75), 0.9 * ramp(a.needs.safety, 0.72, 0.95)) * (a.cover > 0.9 && a.wary < 0.45 ? 0.7 : 1)
+        ? Math.max(1.05 * ramp(a.wary, 0.25, 0.65) * (mostTimid(a) ? 1 : 0.5), 0.9 * ramp(a.needs.safety, 0.72, 0.95)) *
+          (1 - 0.5 * (a.lately['hide'] ?? 0))
         : 0,
     run: hide,
   },
@@ -402,8 +414,12 @@ const GOALS: readonly Goal[] = [
     run: (a) => visitYou(a, (out) => nearYou(a, out)),
   },
 ];
+/** Excited, and tired of it: time to calm down. */
+const settling = (a: Agent): number => ramp(a.heat, 0.2, 0.5) * (1 - ramp(a.needs.play, 0.5, 0.8));
 /** Restless rats run most. */
 const wheelTaste = (a: Agent): number => clamp(0.5 + 0.5 * (0.5 - a.rat.personality.calm) + 0.3 * (a.rat.personality.bold - 0.5));
+/** Seconds of sleep that nothing small breaks into. */
+const NAP = 150;
 const score = new Float64Array(GOALS.length);
 /**
  * Decide. A running activity keeps a bonus that wears off, so nobody dithers, and something else has to be clearly better to break in.
@@ -413,7 +429,8 @@ export function think(a: Agent): void {
   const { hub } = a,
     idle = a.idle;
   if (a.hold >= 2) return;
-  const r = hub.rng;
+  const r = hub.rng,
+    dozed = a.asleep ? hub.clock - a.sleptAt : 0;
   let top = 0;
   for (let i = 0; i < GOALS.length; i++) {
     const g = GOALS[i]!;
@@ -423,6 +440,7 @@ export function think(a: Agent): void {
     }
     let s = g.want(a);
     if (s > 0) s = Math.max(0, s * r.range(0.88, 1.12));
+    if (s > 0.35 && g.rouses && a.asleep) s += 1.6;
     score[i] = s;
     if (s > top) top = s;
   }
@@ -430,7 +448,8 @@ export function think(a: Agent): void {
     const cur = GOALS.find((g) => g.id === a.goal),
       t = hub.clock - a.since,
       now = Math.max(cur ? cur.want(a) : 0, a.drive * Math.exp(-t / 25)),
-      bar = Math.max(now, 0.3) + 0.22 + 0.3 * Math.exp(-t / 7) + (a.hold === 1 ? 0.2 : 0) + (a.asleep ? 0.45 : 0);
+      // Once at something it stays with it; once asleep, only an empty belly gets it up in the first minutes.
+      bar = Math.max(now, 0.3) + 0.24 + 0.35 * Math.exp(-t / 18) + (a.hold === 1 ? 0.2 : 0) + (a.asleep ? (dozed < NAP ? 0.9 : 0.45) : 0);
     if (top < bar) return;
   } else if (top < 0.08) {
     a.begin('idle', 0, daily.fidget(a));
@@ -452,17 +471,17 @@ export function think(a: Agent): void {
     }
   const g = GOALS[pick]!,
     waking = a.asleep;
-  a.begin(g.id, g.hold, waking ? roused(a, g.run) : idle && r.chance(0.4) ? paused(a, g.run) : g.run(a));
+  a.begin(g.id, g.hold, waking ? roused(a, g.run) : idle && r.chance(0.3) ? paused(a, g.run) : g.run(a));
   a.drive = top;
 }
 function* roused(a: Agent, run: (a: Agent) => Script): Script {
   a.awakeSince = a.hub.clock;
-  yield* a.pose('rest', a.hub.rng.range(0.5, 1.4), { power: 0.3 });
-  if (a.hub.rng.chance(0.5)) yield* a.pose('stretch', a.hub.rng.range(1.2, 1.9));
+  yield* a.pose('rest', a.hub.rng.range(1.2, 2.6), { power: 0.3 });
+  if (a.hub.rng.chance(0.5)) yield* a.pose('stretch', a.hub.rng.range(1.8, 2.6));
   yield* run(a);
 }
 /** A breath between one thing and the next. */
 function* paused(a: Agent, run: (a: Agent) => Script): Script {
-  yield* a.pose(a.hub.rng.chance(0.55) ? 'idle' : 'sniff', a.hub.rng.range(0.4, 1.6), { power: 0.5 });
+  yield* a.pose(a.hub.rng.chance(0.55) ? 'idle' : 'sniff', a.hub.rng.range(1.8, 4), { power: 0.5 });
   yield* run(a);
 }

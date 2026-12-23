@@ -4,7 +4,9 @@ import { CAGE_LIMIT, residents } from '../sim/housing';
 import { SEPARATE_DAY } from '../sim/lifecycle';
 import { ageDays, listWords, plural, them } from './text';
 
+/** `mix`: grown females and males would share one home. */
 export interface Advice {
+  mix?: true;
   tone: 'good' | 'warn' | 'plain';
   text: string;
 }
@@ -40,6 +42,7 @@ export function groupAdvice(s: GameState, news: readonly Rat[]): Advice[] {
         .map(r => r.name);
       const withWhom = other.length ? `, and ${listWords(other)} would live with ${news.length > 1 ? 'them' : them(news[0]!.sex)}` : '';
       out.push({
+        mix: true,
         tone: 'warn',
         text:
           `Females and males together will have pups within weeks${withWhom}. ` +

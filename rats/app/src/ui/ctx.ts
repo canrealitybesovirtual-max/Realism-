@@ -35,6 +35,8 @@ export interface Ask {
   no?: string;
   danger?: boolean;
   onYes: () => void;
+  /** A second way to go on, between the two. */
+  other?: { text: string; act: () => void };
 }
 
 export const Ctx = createContext<AppCtx>(null as unknown as AppCtx);

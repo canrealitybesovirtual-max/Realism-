@@ -59,3 +59,56 @@
     flex: 1 1 auto;
   }
 }
+/* the days one missed, line by line */
+.moment ul {
+  display: grid;
+  gap: 9px;
+  margin-top: 8px;
+  text-align: left;
+}
+.moment li {
+  padding-left: 16px;
+  position: relative;
+}
+.moment li::before {
+  content: '';
+  position: absolute;
+  left: 2px;
+  top: 0.62em;
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--accent);
+}
+.modal:has(.row > :nth-child(3)) {
+  width: min(530px, calc(100vw - 32px));
+}
+.modal .row:has(> :nth-child(3)) {
+  flex-wrap: wrap;
+}
+/* a phone on its side: the picture stands beside the words, and the answer is always in view */
+@media (max-height: 479px) {
+  .modal {
+    width: min(600px, calc(100vw - 32px));
+    padding: 20px 24px 18px;
+  }
+  .modal .row {
+    margin-top: 16px;
+  }
+  .moment:has(> .portrait) {
+    grid-template-columns: auto minmax(0, 1fr);
+    justify-items: start;
+    align-content: start;
+    column-gap: 22px;
+    text-align: left;
+  }
+  .moment > .portrait {
+    grid-row: 1 / span 4;
+    width: 104px !important;
+    height: 104px !important;
+    margin: 0;
+  }
+  .moment > :not(.portrait) {
+    grid-column: 2;
+  }
+}

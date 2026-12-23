@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { BEAM } from './chunks';
 import type { LightMaps } from './lightmaps';
 
 const WIN = { x: 1.8, y0: 0.0, y1: 2.86, z0: -1.21, z1: 1.49 };
@@ -21,9 +22,8 @@ export class Beam {
     l.shadow.needsUpdate = true;
     l.shadow.bias = -0.00045;
     l.shadow.normalBias = 0.0035;
-    l.shadow.radius = -5; // negative: dark outside the map (see chunks.ts)
-    l.shadow.camera.near = 0.5;
-    l.shadow.camera.far = 13;
+    l.shadow.camera.near = BEAM.near;
+    l.shadow.camera.far = BEAM.far;
     l.target.position.copy(this.centre);
     scene.add(l, l.target);
     const wall = new THREE.Mesh(frameGeometry(), new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: false, side: THREE.DoubleSide }));
@@ -41,11 +41,11 @@ export class Beam {
     s.map?.depthTexture?.dispose();
     s.map?.dispose();
     s.map = null;
-    s.radius = (-5 * n) / 2048;
     s.needsUpdate = true;
     return true;
   }
-  aim(dir: THREE.Vector3, colour: THREE.Color, force: boolean, dt: number, every: number): void {
+  /** soft: 1 for the sun; the moon's edges are drawn wider, as an eye that can hardly see them does. */
+  aim(dir: THREE.Vector3, colour: THREE.Color, soft: number, force: boolean, dt: number, every: number): void {
     const l = this.light;
     this.since += dt;
     l.color.copy(colour);
@@ -54,7 +54,7 @@ export class Beam {
     if (!force && this.last.distanceToSquared(dir) < 1e-6 && this.since < every) return;
     this.since = 0;
     this.last.copy(dir);
-    l.position.copy(this.centre).addScaledVector(dir, 4);
+    l.position.copy(this.centre).addScaledVector(dir, BEAM.off);
     l.updateMatrixWorld();
     l.target.updateMatrixWorld();
     const c = l.shadow.camera;
@@ -78,6 +78,7 @@ export class Beam {
     c.bottom = y0 - 0.02;
     c.top = y1 + 0.02;
     c.updateProjectionMatrix();
+    l.shadow.radius = (-2 * soft) / (x1 - x0 + y1 - y0); // read by beamShadow in chunks.ts
     l.shadow.needsUpdate = true;
   }
 }

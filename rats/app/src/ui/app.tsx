@@ -1,9 +1,9 @@
 /** The whole interface as one tree. `ui.ts` owns the changing values and asks for a new pass when one of them moves. */
-import type { Prompt, RatId, ToolId } from '../core/types';
+import type { PlayerMode, Prompt, RatId, ToolId } from '../core/types';
 import type { AppCtx, Ask } from './ctx';
 import { Ctx } from './ctx';
 import { AskDialog, MomentDialog, type Moment } from './dialogs';
-import { Hud, Notices, type Notice } from './hud';
+import { Hud, type Notice, type Pop } from './hud';
 import { Laptop } from './laptop';
 import type { Place } from './nav';
 import { RatPanel, type CardState } from './ratPanel';
@@ -12,7 +12,10 @@ export interface View {
   touch: boolean;
   /** a phone in any position, or a window as small as one */ small: boolean;
   /** upright and narrow */ narrow: boolean;
-  /** on foot in the room */ walking: boolean;
+  mode: PlayerMode;
+  /** what hangs open under the clock */ pop: Pop;
+  /** the maze: who runs, for how many seconds, and which run the card is turned to */
+  maze: { running: RatId | null; since: number; at: number | null };
   started: boolean;
   laptop: boolean;
   place: Place | null;
@@ -30,6 +33,8 @@ export interface Actions {
   closeRat(): void;
   /** Walks over to the laptop and opens it there. */ visit(p: Place): void;
   setTool(t: ToolId): void;
+  setPop(p: Pop): void;
+  pickRun(k: number | null): void;
   closeHint(): void;
   dropNotice(id: number): void;
   closeAsk(): void;
@@ -51,9 +56,14 @@ export function App({ v, a, ctx }: { v: View; a: Actions; ctx: AppCtx }) {
             touch={v.touch}
             small={v.small || v.touch}
             narrow={v.narrow}
-            walking={v.walking}
+            mode={v.mode}
+            pop={v.pop}
+            maze={v.maze}
             hint={v.hint}
             setTool={a.setTool}
+            setPop={a.setPop}
+            pickRun={a.pickRun}
+            onSettings={() => a.visit({ app: 'settings' })}
             closeHint={a.closeHint}
             dropNotice={a.dropNotice}
           />
@@ -63,6 +73,7 @@ export function App({ v, a, ctx }: { v: View; a: Actions; ctx: AppCtx }) {
               id={v.rat}
               form={v.narrow ? 'sheet' : 'side'}
               small={v.small}
+              mode={v.mode}
               onClose={a.closeRat}
               onVet={() => a.visit({ app: 'supplies', page: 'vet', id: v.rat! })}
               onPage={() => a.visit({ app: 'rats', id: v.rat! })}
@@ -73,8 +84,7 @@ export function App({ v, a, ctx }: { v: View; a: Actions; ctx: AppCtx }) {
       )}
       {v.laptop && (
         <div class="laptop day" ref={a.laptopEl}>
-          <Laptop nav={{ at: v.place, go: a.go }} />
-          <Notices list={v.notices} drop={a.dropNotice} />
+          <Laptop nav={{ at: v.place, go: a.go }} news={v.notices} drop={a.dropNotice} />
         </div>
       )}
       {v.ask ? (
@@ -82,7 +92,7 @@ export function App({ v, a, ctx }: { v: View; a: Actions; ctx: AppCtx }) {
       ) : (
         v.moment && (
           <MomentDialog
-            key={v.moment.kind === 'birth' ? v.moment.ids[0] : v.moment.id}
+            key={v.moment.kind === 'birth' ? v.moment.ids[0] : v.moment.kind === 'death' ? v.moment.id : 'away'}
             m={v.moment}
             onClose={a.closeMoment}
             onSee={() => {

@@ -1,5 +1,6 @@
 import { hash32 } from '../../core/rng';
 import type { Placed } from '../layout';
+import { LID } from '../lid';
 import { at } from './bucket';
 import { bottle, bowl } from './feeding';
 import { mazeWall } from './maze';
@@ -8,7 +9,7 @@ import { lever } from './small';
 import { nesting, rope, straps } from './soft';
 import { tunnel } from './tunnel';
 import { wheelStand } from './wheel';
-import { chew, digBox, gap, nest, ramp, shelf } from './wooden';
+import { chew, digBox, gap, nest, nestLid, ramp, shelf } from './wooden';
 
 export { bottleGlass } from './feeding';
 export { mazeBoard } from './maze';
@@ -16,10 +17,11 @@ export { Buckets } from './parts';
 export { ballForm, paddle, treatForm } from './small';
 export { hammockCloth } from './soft';
 export { wheelRotor } from './wheel';
-export { soil } from './wooden';
+export { nestLid, soil } from './wooden';
 
-/** Models the still parts of one item into the shared materials. */
-export function build(p: Placed, B: Buckets): void {
+/** Models the still parts of one item into the shared materials. `open`: the lid of the nest box it is, or lies in, is up.
+ *  `whole`: with parts that move when it stands in the cage, where the view draws them by themselves. */
+export function build(p: Placed, B: Buckets, open = false, whole = true): void {
   const M = at(p.x, p.y, p.z, p.yaw),
     seed = hash32(p.item.id),
     v = p.item.variant;
@@ -40,7 +42,8 @@ export function build(p: Placed, B: Buckets): void {
       straps(B, p, M);
       break;
     case 'nestBox':
-      nest(B, M);
+      nest(B, M, open);
+      if (whole) B.wood.add(nestLid(), M.clone().multiply(at(0, LID.y, LID.z)), { rough: 0.5, uv: 'keep' });
       break;
     case 'chewBlock':
       chew(B, M, p.item.wear, seed);
@@ -64,7 +67,7 @@ export function build(p: Placed, B: Buckets): void {
       gap(B, M, v);
       break;
     case 'nesting':
-      nesting(B, M, p.item.amount, seed);
+      nesting(B, M, p.item.amount, seed, open ? 1 : 0.55);
       break;
     case 'mazeWall':
       mazeWall(B, M);

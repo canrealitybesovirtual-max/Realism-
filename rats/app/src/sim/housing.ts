@@ -1,4 +1,5 @@
 import { DAY, HOUR, type GameState, type Housing, type PlacedItem, type Rat } from '../core/types';
+import { halfOf } from '../world/divide';
 import { ageDays, SEPARATE_DAY } from './lifecycle';
 
 /** Grown rats a cage suits (about 0.05 cubic metres each); pups count once they leave their mother at four weeks. */
@@ -38,14 +39,31 @@ export function soiling(s: GameState): number {
   return (load ** 0.7 / BEDDING_DAYS[s.housing.bedding]) * (s.housing.cage === 'tall' ? 0.62 : 1) * (HOUR / DAY);
 }
 
-export interface Fittings { bowls: PlacedItem[]; bottles: PlacedItem[]; wheel: boolean; chew: boolean; nest: boolean }
+/** The bowls and bottles one group of rats can get at. */
+export interface Larder {
+  bowls: PlacedItem[];
+  bottles: PlacedItem[];
+}
+export interface Fittings extends Larder {
+  /** What each side of the cage has, by `sideOf`. Without the divider both are the whole cage. */
+  sides: readonly [Larder, Larder];
+  wheel: boolean;
+  chew: boolean;
+  nest: boolean;
+}
 export function fittings(s: GameState): Fittings {
-  const f: Fittings = { bowls: [], bottles: [], wheel: false, chew: false, nest: false };
+  const all: Larder = { bowls: [], bottles: [] };
+  const split = s.housing.divider;
+  const sides: [Larder, Larder] = split ? [{ bowls: [], bottles: [] }, { bowls: [], bottles: [] }] : [all, all];
+  const f: Fittings = { ...all, sides, wheel: false, chew: false, nest: false };
   for (const i of s.items) {
     if (i.zone !== 'cage') continue;
-    if (i.kind === 'foodBowl') f.bowls.push(i);
-    else if (i.kind === 'waterBottle') f.bottles.push(i);
-    else if (i.kind === 'wheel') f.wheel = true;
+    if (i.kind === 'foodBowl' || i.kind === 'waterBottle') {
+      const what = i.kind === 'foodBowl' ? 'bowls' : 'bottles';
+      all[what].push(i);
+      // Grown males have the smaller half.
+      if (split) sides[halfOf(i.z) ? 0 : 1][what].push(i);
+    } else if (i.kind === 'wheel') f.wheel = true;
     else if (i.kind === 'chewBlock') f.chew ||= i.wear < 1;
     else if (i.kind === 'nestBox' || i.kind === 'hammock') f.nest = true;
   }

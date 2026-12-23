@@ -1,6 +1,7 @@
 import {
   CylinderGeometry,
   Group,
+  InstancedBufferAttribute,
   InstancedMesh,
   LatheGeometry,
   Matrix4,
@@ -35,12 +36,12 @@ export const CAGE_MATRIX = new Matrix4().makeRotationY(Math.PI / 2).setPosition(
 const BANDS = [0.1343, 0.2697];
 const OUT = 0.0025;
 
-const bar = (): BufferGeometry => new CylinderGeometry(1, 1, 1, 8, 1).translate(0, 0.5, 0);
+const bar = (): BufferGeometry => new CylinderGeometry(1, 1, 1, 8, 1, true).translate(0, 0.5, 0);
 /** Bead of metal where two bars were spot welded: a short swelling along the upright. */
 const bead = (): BufferGeometry =>
   new LatheGeometry(
     BEAD.map(([r, y]) => new Vector2(r, y)),
-    8,
+    5,
   );
 const BEAD = [
   [0.5, 0],
@@ -48,10 +49,33 @@ const BEAD = [
   [0.5, 1],
 ] as const;
 
+/** Between the bars of a wall, and the thinnest bar that belongs to the frame rather than to the mesh. */
+const PITCH = 0.0126;
+const STOUT = 0.0015;
+/**
+ * How long a bar stays in the picture as the cage gets smaller: every second one goes first (0), then every fourth (1) and so on, while those
+ * that stay take over their share of the metal. So a far cage still shows wires instead of an even grey pane. The frame (9) always stays.
+ * With it, the way its neighbours lie, since a wall seen from the side is crowded much sooner than one seen from the front.
+ */
+function rank(b: Bar): [x: number, y: number, z: number, rank: number] {
+  const rise = Math.abs(b[1] - b[4]);
+  const upright = rise > 0.002;
+  const front = Math.abs(b[2]) > 0.29 && Math.abs(b[2] - b[5]) < 0.02;
+  const level = Math.abs(b[0] - b[3]) > 0.02;
+  // Along x on the long walls, along z on the ends, and across whichever way a bar of the roof runs.
+  const way = upright ? (front ? 0 : 2) : front ? 1 : level ? 2 : 0;
+  // The beads of the welds go with the upright they sit on.
+  if (b[6] > STOUT && (rise < 0.002 || rise > 0.02)) return [0, 0, 0, 9];
+  const i = Math.abs(Math.round(b[way]! / PITCH)) % 8;
+  return [+(way === 0), +(way === 1), +(way === 2), i === 0 ? 3 : i === 4 ? 2 : i % 2 === 0 ? 1 : 0];
+}
+
 /** The bars' own shadow material: shared with plain meshes, three would look its program up again at every change between the two. */
 const barDepth = new MeshDepthMaterial();
 function mesh(unit: BufferGeometry, list: readonly Bar[], m: Materials): InstancedMesh {
   const g = new InstancedMesh(unit, m.wire, list.length);
+  g.name = 'wire';
+  unit.setAttribute('aRank', new InstancedBufferAttribute(new Float32Array(list.flatMap(rank)), 4));
   const a = new Vector3();
   const d = new Vector3();
   const q = new Quaternion();

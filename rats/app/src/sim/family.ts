@@ -88,13 +88,29 @@ export function giveBirth(s: GameState, mother: Rat, rng: Rng, bus: Bus): RatId[
 
 // ─────────────────────────────── goodbyes
 export type Cause = 'old age' | 'illness' | 'neglect';
+/** Nobody younger than this dies of age: then it was illness that took the years. */
+export const OLD = 20 * MONTH;
+
+/** How it ended and how long it was: two years are a full life for a rat, one is not. */
+function goodbye(r: Rat, months: number, cause: Cause): string {
+  const [She, her] = r.sex === 'f' ? ['She', 'her'] : ['He', 'his'];
+  const she = She!.toLowerCase();
+  if (cause === 'neglect') return `${r.name} grew too weak and died in ${her} sleep. ${She} needed more than ${she} got.`;
+  if (cause === 'old age') {
+    const slept = `${r.name} went to sleep in the nest and did not wake up, after ${span(months)}.`;
+    if (months >= 32) return `${slept} Few rats see so many seasons.`;
+    return `${slept} ${months >= 24 ? 'A full life for a rat.' : 'Not quite a long life, but a whole one.'}`;
+  }
+  const gone = `${r.name} was tired, and slipped away quietly in the nest after ${span(months)}.`;
+  if (months >= 24) return `${gone} ${She} had been ill, and was old enough to have earned the rest.`;
+  if (months >= 12) return `${gone} ${She} never quite got over being ill, and it was too soon.`;
+  return `${gone} It was far too soon.`;
+}
 
 function memorialWords(r: Rat, bio: number, cause: Cause): string {
   const [she, her] = r.sex === 'f' ? ['She', 'her'] : ['He', 'his'], p = r.personality, m = (bio - r.born) / MONTH;
   const lines: string[] = [];
-  if (cause === 'old age') lines.push(`${r.name} went to sleep in the nest and did not wake up, after ${span(m)}. A full life for a rat.`);
-  else if (cause === 'illness') lines.push(`${r.name} was tired, and slipped away quietly in the nest after ${span(m)}.`);
-  else lines.push(`${r.name} grew too weak and died in ${her} sleep. ${she} needed more than ${r.sex === 'f' ? 'she' : 'he'} got.`);
+  lines.push(goodbye(r, m, cause));
   const top = (Object.keys(p) as (keyof typeof p)[]).sort((a, b) => Math.abs(p[b] - 0.5) - Math.abs(p[a] - 0.5))[0]!, hi = p[top] >= 0.5;
   lines.push({
     bold: hi ? `${she} was always the first to see what the noise was.` : `${she} took ${her} time with everyone, and it was worth the wait.`,

@@ -2,17 +2,25 @@
  * First-time help: one short line at the moment it is useful, and never in the way. What has been done is never explained again; the few
  * things a beginner cannot do without are said a second and a third time, a good while apart.
  */
-import { START } from '../core/state';
-import type { GameState, Player } from '../core/types';
+import type { GameState, Minds, Player } from '../core/types';
 
+/** What a step can look at. */
+interface Now {
+  s: GameState;
+  p: Player;
+  minds: Minds;
+  /** seconds of play so far, and since the present way of looking began */ awake: number;
+  here: number;
+}
 interface Step {
   id: string;
-  when(s: GameState, p: Player, awake: number): boolean;
+  when(n: Now): boolean;
   /** The player has done it: no longer worth saying, now or ever. */
-  done?(s: GameState, p: Player): boolean;
+  done?(n: Now): boolean;
   /** The way in: said again soon, and then it stays until it is done or waved away. */ stay?: boolean;
+  /** Speaks of the buttons on screen: they stay in sight meanwhile. */ points?: boolean;
   /** The moment for it has passed. */
-  over?(p: Player): boolean;
+  over?(n: Now): boolean;
   text(touch: boolean, s: GameState): string;
 }
 const people = (s: GameState) => {
@@ -27,26 +35,40 @@ const residents = (s: GameState): string => {
   return names.length === 2 ? `${names[0]} and ${names[1]} are settling in.` : `${names[0]} is settling in.`;
 };
 
+/** Out of sight, in a box or a tunnel, every one of them. */
+function hidden({ s, minds }: Now): boolean {
+  let any = false;
+  for (const rt of minds.runtimes.values()) {
+    if (rt.rat.where !== 'cage') return false;
+    const { x, y, z } = rt.body.pos;
+    if (!s.items.some(i => (i.kind === 'nestBox' || i.kind === 'tunnel') && Math.hypot(i.x - x, i.z - z) < 0.15 && y < i.y + 0.13)) return false;
+    any = true;
+  }
+  return any;
+}
+const watching = ({ s, p }: Now): boolean => p.mode === 'lean' && people(s),
+  gone = ({ p }: Now): boolean => p.mode !== 'lean';
+
 const STEPS: readonly Step[] = [
   {
     id: 'cage',
     stay: true,
-    when: (s, p) => p.mode === 'walk' && people(s),
-    done: (_, p) => p.mode === 'lean',
+    when: ({ s, p }) => p.mode === 'walk' && people(s),
+    done: ({ p }) => p.mode === 'lean',
     text: (t, s) => `${residents(s)} ${t ? 'Tap' : 'Click'} the cage to lean in and watch.`,
   },
   {
     id: 'laptop',
     stay: true,
-    when: (s, p) => p.mode === 'walk' && !people(s),
-    done: (s, p) => p.mode === 'laptop' && !people(s),
+    when: ({ s, p }) => p.mode === 'walk' && !people(s),
+    done: ({ s, p }) => p.mode === 'laptop' && !people(s),
     text: t => `The cage is empty. ${t ? 'Tap' : 'Click'} the laptop on the desk to find your first rats.`,
   },
   {
+    // Stepping back from the cage for the first time one finds oneself on one's feet. The first look or step of one's own settles it.
     id: 'look',
-    // Only for somebody who has not found out yet.
-    when: (s, p) => p.mode === 'walk' && Math.hypot(s.player.pos[0] - START[0], s.player.pos[2] - START[2]) < 0.3,
-    over: p => p.mode !== 'walk',
+    when: ({ s, p, here }) => p.mode === 'walk' && !!s.seen['cage'] && here > 1.2,
+    over: ({ p }) => p.mode !== 'walk',
     text: (t, s) =>
       t
         ? `Drag anywhere to look around. Your ${s.settings.leftHanded ? 'right' : 'left'} thumb walks.`
@@ -54,34 +76,36 @@ const STEPS: readonly Step[] = [
   },
   {
     id: 'sit',
-    when: (_, p) => p.mode === 'sit',
-    over: p => p.mode !== 'sit',
+    when: ({ p }) => p.mode === 'sit',
+    over: ({ p }) => p.mode !== 'sit',
     text: t => `Make yourself comfortable. ${t ? 'Pinch' : 'Scroll'} to look closer.`,
   },
   {
     id: 'still',
-    when: (s, p) => p.mode === 'lean' && people(s),
-    over: p => p.mode !== 'lean',
+    // Later on they go in and out as they please, and nobody needs an explanation.
+    when: n => watching(n) && n.here > 3 && n.awake < 90 && n.p.tool === 'hand' && hidden(n),
+    over: n => gone(n) || !hidden(n),
     text: () => 'Keep still for a moment. New rats hide at first, and come out again when it is quiet.',
   },
   {
     id: 'near',
-    when: (s, p, t) => p.mode === 'lean' && people(s) && t > 28,
-    over: p => p.mode !== 'lean',
+    when: n => watching(n) && n.awake > 28,
+    over: gone,
     text: t => `${t ? 'Pinch' : 'Scroll'} to go right up to the wire, and drag to look round it.`,
   },
   {
     id: 'select',
-    when: (s, p, t) => p.mode === 'lean' && people(s) && t > 45 && p.selected === null,
-    done: (_, p) => p.selected !== null,
-    over: p => p.mode !== 'lean',
+    when: n => watching(n) && n.awake > 45 && n.p.selected === null,
+    done: ({ p }) => p.selected !== null,
+    over: gone,
     text: t => `${t ? 'Tap' : 'Click'} a rat to read what it is up to and how it feels.`,
   },
   {
     id: 'offer',
-    when: (s, p, t) => p.mode === 'lean' && people(s) && t > 62,
-    done: (_, p) => p.tool === 'treat',
-    over: p => p.mode !== 'lean',
+    points: true,
+    when: n => watching(n) && n.awake > 62,
+    done: ({ p }) => p.tool === 'treat',
+    over: gone,
     text: t =>
       t
         ? 'To make friends, open the door, tap the hand in the corner and take a treat. Hold it out and let them come to you.'
@@ -89,19 +113,36 @@ const STEPS: readonly Step[] = [
   },
   {
     id: 'clicker',
-    when: (_, p) => p.tool === 'clicker',
-    text: () => 'First let them learn what a click means: click, then a treat straight away, ten times or so. After that, try a cue.',
+    points: true,
+    when: ({ p }) => p.tool === 'clicker' && p.mode === 'lean',
+    done: ({ minds }) => {
+      for (const id of minds.runtimes.keys()) if ((minds.lesson?.(id)?.click ?? 0) > 0.12) return true;
+      return false;
+    },
+    over: gone,
+    text: t =>
+      t
+        ? 'A click has to come to mean a treat. Take the treat in your hand, and tap Click just as a rat reaches for it. Ten times or so.'
+        : 'A click has to come to mean a treat. Take the treat (key 2), and press Q to click just as a rat reaches for it. Ten times or so.',
+  },
+  {
+    id: 'walls',
+    when: ({ s, p }) => p.mode === 'maze' && !s.items.some(i => i.kind === 'mazeWall'),
+    done: ({ s, p }) => p.mode === 'maze' && s.items.some(i => i.kind === 'mazeWall'),
+    over: ({ p, minds }) => p.mode !== 'maze' || minds.mazeRat !== null,
+    text: t => `Draw from peg to peg to raise walls. ${t ? 'Tap' : 'Click'} a wall to take it down again.`,
   },
   {
     id: 'desk',
-    when: (s, p, t) => t > 110 && people(s) && (p.mode === 'walk' || p.mode === 'lean'),
-    done: (s, p) => p.mode === 'laptop' && people(s),
+    when: ({ s, p, awake }) => awake > 110 && people(s) && (p.mode === 'walk' || p.mode === 'lean'),
+    done: ({ s, p }) => p.mode === 'laptop' && people(s),
     text: () => 'The laptop on the desk has food, toys, the vet, and a page for each of your rats.',
   },
   {
     id: 'time',
-    when: (s, p, t) => t > 150 && people(s) && p.mode !== 'laptop',
-    done: s => s.time.speed > 10,
+    points: true,
+    when: ({ s, p, awake }) => awake > 150 && people(s) && p.mode !== 'laptop',
+    done: ({ s }) => s.time.speed > 10,
     text: t => `Time can pass faster, or stand still. The pace is beside the clock${t ? '' : ', and P pauses'}.`,
   },
 ];
@@ -112,63 +153,92 @@ const TIMES = 3,
 
 export interface Guide {
   readonly text: string | null;
-  /** seconds; true when the shown line changed */ update(dt: number, s: GameState, p: Player, touch: boolean, busy: boolean): boolean;
+  /** The line speaks of buttons that must not fade now. */ readonly pointing: boolean;
+  /** seconds; true when the shown line changed */
+  update(dt: number, s: GameState, p: Player, minds: Minds, touch: boolean, busy: boolean): boolean;
   close(): void;
 }
 
 export function createGuide(): Guide {
-  let now: Step | null = null,
+  let step: Step | null = null,
     text: string | null = null,
     left = 0,
     rest = 1.4,
-    awake = 0,
     closed = false,
-    fingers = false;
+    fingers = false,
+    mode = '';
+  const now = { awake: 0, here: 0 } as Now,
+    /** Where one stood and looked when one began to walk. */ stood = { x: 0, z: 0, yaw: 0 };
   /** Said but not yet done: how often, and when it may be said again. */
   const said = new Map<string, { times: number; next: number }>();
   const show = (k: Step, s: GameState, touch: boolean): true => {
     const n = said.get(k.id) ?? { times: 0, next: 0 };
     n.times++;
-    n.next = awake + (k.stay ? SOON : AGAIN);
+    n.next = now.awake + (k.stay ? SOON : AGAIN);
     said.set(k.id, n);
     if (!k.done || n.times >= TIMES) s.seen[k.id] = true;
-    now = k;
+    step = k;
     fingers = touch;
     text = k.text(touch, s);
-    left = 5 + text.length * 0.085;
+    left = 5 + text.length * 0.07;
     return true;
   };
   const hide = (s: GameState): true => {
     // Waved away means heard.
-    if (closed && now) s.seen[now.id] = true;
-    now = null;
+    if (closed && step) s.seen[step.id] = true;
+    step = null;
     text = null;
     rest = closed ? 14 : 7;
     closed = false;
     return true;
   };
+  /** Whoever has once walked or looked about needs no telling how. */
+  const walked = (dt: number, s: GameState, p: Player): void => {
+    now.here += dt;
+    const { pos, yaw } = s.player;
+    if (p.mode !== mode || now.here < 0.6) {
+      if (p.mode !== mode) now.here = 0;
+      mode = p.mode;
+      stood.x = pos[0];
+      stood.z = pos[2];
+      stood.yaw = yaw;
+    } else if (mode === 'walk' && (Math.hypot(pos[0] - stood.x, pos[2] - stood.z) > 0.25 || Math.abs(yaw - stood.yaw) > 0.25)) s.seen['look'] = true;
+  };
   return {
     get text() {
       return text;
     },
+    get pointing() {
+      return !!step?.points;
+    },
     close() {
       closed = true;
     },
-    update(dt, s, p, touch, busy) {
-      if (!busy) awake += dt;
-      for (const k of STEPS) if (!s.seen[k.id] && k.done?.(s, p)) s.seen[k.id] = true;
-      if (now) {
-        if (!now.stay || said.get(now.id)!.times < 2) left -= dt;
-        if (closed || left <= 0 || busy || !s.settings.hints || now.done?.(s, p) || now.over?.(p)) return hide(s);
+    update(dt, s, p, minds, touch, busy) {
+      now.s = s;
+      now.p = p;
+      now.minds = minds;
+      if (!busy) now.awake += dt;
+      if (!s.seen['look']) walked(dt, s, p);
+      else if (p.mode !== mode) {
+        mode = p.mode;
+        now.here = 0;
+      } else now.here += dt;
+      for (const k of STEPS) if (!s.seen[k.id] && k.done?.(now)) s.seen[k.id] = true;
+      if (step) {
+        if (!step.stay || said.get(step.id)!.times < 2) left -= dt;
+        const learned = step.id === 'look' && s.seen['look'] && left < 5;
+        if (closed || left <= 0 || busy || learned || !s.settings.hints || step.done?.(now) || step.over?.(now)) return hide(s);
         if (touch === fingers) return false;
         // From the mouse to a finger or back: the same advice, in the right words.
         fingers = touch;
-        text = now.text(touch, s);
+        text = step.text(touch, s);
         return true;
       }
       rest -= dt;
       if (rest > 0 || busy || !s.settings.hints) return false;
-      for (const k of STEPS) if (!s.seen[k.id] && awake >= (said.get(k.id)?.next ?? 0) && k.when(s, p, awake)) return show(k, s, touch);
+      for (const k of STEPS)
+        if (!s.seen[k.id] && now.awake >= (said.get(k.id)?.next ?? 0) && k.when(now)) return show(k, s, touch);
       rest = 1;
       return false;
     },

@@ -1,5 +1,5 @@
 """Body shapes as displacement fields over space, so skin, eyes, teeth and whiskers all move together:
-pup (two weeks old), fat, thin and belly (late pregnancy). Joints, feet, eyes and ear openings stay where the skeleton has them."""
+pup (two weeks old), newborn (on top of pup), fat, thin and belly (late pregnancy). Joints, feet, eyes and ear openings stay where the skeleton has them."""
 import numpy as np
 from scipy.sparse import diags
 from scipy.sparse.linalg import splu
@@ -23,8 +23,8 @@ UNDER = np.array([(-.110, .0150), (-.090, .0200), (-.080, .0213), (-.060, .0190)
 class Shapes:
     """`limb` is each skin vertex's leg share (0 body, 1 leg), used to keep feet planted and to thicken legs round their bones."""
 
-    def __init__(self, rat, W, names, J):
-        self.rat = rat
+    def __init__(self, rat, W, names, J, f):
+        self.rat, self.f = rat, f
         I = {k: i for i, k in enumerate(names)}
         self.legs = [[f'{b}_{s}' for b in c] for c in (('femur', 'tibia', 'foot', 'toes'), ('humerus', 'radius', 'hand', 'fingers')) for s in 'lr']
         self.limb = sum(W[:, I[b]] for leg in self.legs for b in leg)
@@ -95,6 +95,52 @@ class Shapes:
         r = np.interp(z, [-.28, -.10], [0, .10]) * self.tail                             # stubby cone of a tail root
         d[:, 0] += x * r
         d += self.pup_head(P) * (1 - self.ear)[:, None]
+        return self.close_mouth(self.settle(d))
+
+    def close_mouth(self, d):
+        """The adult's chin lies well behind the upper lip; a pup's meets it. Raise the lower lip to the upper and let the chin follow."""
+        P, lips, lower = self.rat.P, self.f['lips'], self.f['lower']
+        up, low = lips[~lower], lips[lower]
+        by_x = up[np.argsort(np.abs(P[up, 0]))]
+        Q = P + d
+        goal = np.stack([np.interp(np.abs(P[low, 0]), np.abs(P[by_x, 0]), Q[by_x, k]) for k in (1, 2)], 1) + [.0003, -.0011]        # just inside it
+        lift = goal - Q[low][:, 1:]
+        far = np.stack([self.rat.geodesic(np.array([v])) for v in low], 1)              # mm from every lower-lip vertex
+        w = np.exp(-(far / 1.2) ** 2) + 1e-12
+        chin = (1 - st(.4, 5., far.min(1))) * np.clip(self.W[:, self.I['jaw']] * 1.6, 0, 1)
+        chin[low] = 1
+        out = d.copy()
+        out[:, 1:] += (w @ lift / w.sum(1, keepdims=True)) * chin[:, None]
+        return (out + out[self.rat.mir] * [-1, 1, 1]) / 2
+
+    def newborn_head(self, P):
+        """What the first days add: a stub of a muzzle as deep as it is long, full cheeks, a low brow. Pure function of position."""
+        x, y, z = P.T
+        d = np.zeros_like(P)
+        f = st(.0740, .1000, z)
+        mid = np.interp(z, [.074, .1065], [.0350, .0300])
+        d[:, 2] = -np.where(z > .0780, (z - .0780) * .30 * st(.0780, .0920, z), 0)
+        d[:, 0] = x * .20 * f
+        d[:, 1] = (y - mid) * .20 * f
+        cheek = bump(z, .066, .016) * bump(y, .032, .014)
+        d[:, 0] += np.sign(x) * .0017 * cheek * st(.006, .016, np.abs(x))
+        eye = np.min([np.linalg.norm(P - self.J[self.I[f'eye_{s}']], axis=1) for s in 'lr'], axis=0)
+        return d * st(.0050, .0100, eye)[:, None]
+
+    def newborn(self):
+        """A smooth sausage: head, neck and back run into each other, the belly is tight with milk."""
+        P, N = self.rat.P, self.N
+        z = P[:, 2]
+        h = self._round(P)
+        trunk = st(-.100, -.075, z) * (1 - st(.036, .060, z)) * (1 - self.low)
+        side = np.clip(np.abs(N[:, 0]), 0, 1)
+        neck = bump(z, .034, .018) * (1 - self.limb) * (1 - self.ear)
+        d = N * (neck * (.0042 + .0020 * h))[:, None]
+        d += N * (trunk * (.0012 + .0022 * bump(z, .000, .030) * side))[:, None]
+        d[:, 1] -= .0040 * bump(z, -.045, .028) * st(.55, 1, h) * (1 - self.tail)       # no hump over the hips
+        d += self.bones_out([.02, .12, .16])
+        d *= (1 - self.tail)[:, None]
+        d += self.newborn_head(P) * (1 - self.ear)[:, None]
         return self.settle(d)
 
     def fat(self):

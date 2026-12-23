@@ -43,6 +43,8 @@ export class Input {
   py = 0;
   touch = false;
   pressed = false;
+  /** The mouse is over a button or outside the window, not on the room. */
+  away = false;
   /** Gathered since the last `take`: view drag in pixels, wheel or pinch steps, two-finger drag in pixels. */
   readonly drag = { x: 0, y: 0 };
   readonly pan = { x: 0, y: 0 };
@@ -94,6 +96,13 @@ export class Input {
     dom.addEventListener('pointermove', e => this.pointerMove(e), s);
     dom.addEventListener('pointerup', e => this.pointerUp(e, false), s);
     dom.addEventListener('pointercancel', e => this.pointerUp(e, true), s);
+    dom.addEventListener(
+      'pointerleave',
+      () => {
+        this.away = true;
+      },
+      s,
+    );
     dom.addEventListener('contextmenu', e => e.preventDefault(), slow);
     dom.addEventListener(
       'wheel',
@@ -108,6 +117,8 @@ export class Input {
       'pointerlockchange',
       () => {
         this.locked = document.pointerLockElement === dom;
+        // The browser may take its time to hand the mouse over. When it is no longer wanted by then, every button would be out of reach.
+        if (this.locked && !this.on.captures()) this.free();
         if (this.locked) this.px = this.py = 0;
         else if (this.mouse) {
           this.mouse = 0;
@@ -183,6 +194,7 @@ export class Input {
   }
 
   private aim(e: PointerEvent): void {
+    this.away = false;
     const r = this.dom.getBoundingClientRect();
     this.px = ((e.clientX - r.left) / r.width) * 2 - 1;
     this.py = 1 - ((e.clientY - r.top) / r.height) * 2;

@@ -14,15 +14,21 @@ interface Opt {
   climb?: boolean;
   snap?: number;
   on?: string;
+  /** Only where the hind part of the body has floor under it too. */
+  whole?: boolean;
 }
 /** Body centre to mouth when a 0.21 m rat leans to something low in front of it. Slightly under half its length. */
 export const REACH = 0.092;
+/** Behind the body centre the floor has to be free as far as this: the rump ends a clearance further on. */
+const HIND = 0.062;
 
 /** Works out where a rat stands to use each thing. Only spots it can stand on are kept. */
 export function buildAffordances(zone: Where, placed: readonly Placed[], h: Housing, g: Graph, hides: readonly Vector3[]): Affordance[] {
   const out: Affordance[] = [],
     hit: NavHit = { pos: new Vector3(), normal: new Vector3(), surface: 'floor' },
-    uv = { u: 0, v: 0 };
+    uv = { u: 0, v: 0 },
+    tail = { u: 0, v: 0 },
+    rump = new Vector3();
   const add = (
     id: string,
     p: Placed | null,
@@ -44,6 +50,10 @@ export function buildAffordances(zone: Where, placed: readonly Placed[], h: Hous
       !o.climb && slid > 0.012 && Math.hypot(focus.x - hit.pos.x, focus.z - hit.pos.z) > 0.03
         ? Math.atan2(focus.x - hit.pos.x, focus.z - hit.pos.z)
         : yaw;
+    if (o.whole) {
+      rump.set(hit.pos.x - Math.sin(face) * HIND, hit.pos.y, hit.pos.z - Math.cos(face) * HIND);
+      if (g.find(rump, tail, 0.026, false, true, 0.012) !== q) return false;
+    }
     const a: Affordance = {
       id,
       itemId: p?.item.id ?? null,
@@ -80,14 +90,17 @@ export function buildAffordances(zone: Where, placed: readonly Placed[], h: Hous
       fill = (): number => Math.min(1, Math.max(0, it.amount / (CAPACITY[it.kind] ?? 1)));
     switch (p.kind) {
       case 'foodBowl': {
-        const n = 5,
+        const n = 15,
           r = D.bowl.r + REACH - 0.022,
-          food = V(p.x, p.y + D.bowl.h * 0.8, p.z);
-        let kept = 0;
-        for (let i = 0; i < n && kept < 4; i++) {
-          const a = (i / n) * 2 * Math.PI;
-          if (at(p, `eat${i}`, 'food', Math.sin(a) * r, Math.cos(a) * r, a + Math.PI, food, { value: fill })) kept++;
-        }
+          food = V(p.x, p.y + D.bowl.h * 0.8, p.z),
+          kept: number[] = [];
+        // All round it where a whole rat fits; in a tight corner where at least its front does.
+        for (const whole of [true, false])
+          for (let i = 0; i < n && kept.length < (whole ? 4 : 1); i++) {
+            if (kept.some((k) => Math.min(Math.abs(i - k), n - Math.abs(i - k)) < 3)) continue;
+            const a = (i / n) * 2 * Math.PI;
+            if (at(p, `eat${i}`, 'food', Math.sin(a) * r, Math.cos(a) * r, a + Math.PI, food, { value: fill, whole })) kept.push(i);
+          }
         break;
       }
       case 'waterBottle': {
@@ -125,10 +138,11 @@ export function buildAffordances(zone: Where, placed: readonly Placed[], h: Hous
           `${it.id}:hide`,
           p,
           'hide',
-          lx(p.x, p.yaw, 0.03, 0),
+          lx(p.x, p.yaw, 0.016, 0),
           y,
-          lz(p.z, p.yaw, 0.03, 0),
-          p.yaw,
+          lz(p.z, p.yaw, 0.016, 0),
+          // Along the box (it is not deep enough to stand across), eyes on the hole.
+          p.yaw + Math.PI / 2,
           V(lx(p.x, p.yaw, D.nest.holeX, D.nest.z / 2), y + 0.03, lz(p.z, p.yaw, D.nest.holeX, D.nest.z / 2)),
           { cap: 4 },
         );
@@ -136,11 +150,12 @@ export function buildAffordances(zone: Where, placed: readonly Placed[], h: Hous
         break;
       }
       case 'chewBlock': {
-        const side = (s: number): boolean =>
+        const side = (s: number, whole: boolean): boolean =>
           at(p, 'chew', 'chew', 0, s * (D.chew.z / 2 + REACH - 0.012), s > 0 ? Math.PI : 0, V(p.x, p.y + D.chew.y * 0.7, p.z), {
             value: () => 1 - it.wear,
+            whole,
           });
-        if (!side(1)) side(-1);
+        if (!side(1, true) && !side(-1, true) && !side(1, false)) side(-1, false);
         break;
       }
       case 'digBox':

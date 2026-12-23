@@ -9,7 +9,6 @@ import type {
   Bus,
   Commands,
   GameState,
-  ItemKind,
   LampId,
   Minds,
   PlacedItem,
@@ -37,7 +36,7 @@ import { Eyes } from './eyes';
 import { Hands } from './hands';
 import { Input } from './input';
 import { Mazing } from './mazing';
-import { ITEM_NAME, Placing } from './placing';
+import { Placing } from './placing';
 import { Prompts, CUES } from './prompts';
 import { CageSpace } from './reach';
 import { Lean } from './lean';
@@ -60,8 +59,6 @@ export interface PlayerOptions {
 export interface FullPlayer extends Player {
   /** Hands and textures are there. Everything but the hands works before. */
   readonly ready: Promise<void>;
-  /** Start setting something from the cupboard down in the cage or on the maze board, with a ghost to aim. */
-  placeItem(kind: ItemKind, variant?: number): void;
   /** Rats out of the cage right now, and the way to bring them all home. */
   readonly roaming: number;
   carryHome(): void;
@@ -96,6 +93,8 @@ export class Act {
   private overX = 9;
   private overY = 9;
   private overAt = 0;
+  /** The rat the pointer was last moved onto. One that merely runs past a resting pointer changes nothing on screen. */
+  private overRat: RatId | null = null;
   /** Stepping back was asked for while the hands were still at work. */
   private leaving = false;
   private opened = false;
@@ -183,6 +182,7 @@ export class Act {
     this.c.input.dispose();
     this.touching.dispose();
     this.placing.dispose();
+    this.maze.dispose();
     this.c.props.dispose();
     this.veil.remove();
   }
@@ -217,10 +217,22 @@ export class Act {
       c.ui().toast('Set your rat down first.');
       return;
     }
-    if (was === 'maze') this.maze.leave();
+    if (was === 'maze') {
+      // Whoever is still on the board is carried home first, behind closed eyes.
+      if (m === 'walk' && !this.fading && this.maze.occupied) {
+        this.dark(() => {
+          this.enter('walk');
+          c.ui().toast('Back home in the cage.', 'info');
+        });
+        return;
+      }
+      this.maze.leave();
+    }
     if (was === 'lean' && !this.carry.holding) {
       this.placing.stop();
       if (this.hands.there) this.touching.stop();
+      // Nobody leaves a nest standing open in the draught.
+      for (const i of c.state.items) if (i.lid) c.world.setLid(i.id, false, c.state);
     }
     if (was === 'laptop') this.opened = false;
     if (was === 'sit' && m === 'walk') {
@@ -231,7 +243,7 @@ export class Act {
     }
     c.mode = m;
     this.leaving = false;
-    this.pick = this.under = null;
+    this.pick = this.under = this.overRat = null;
     this.overX = c.input.px;
     this.overY = c.input.py;
     this.crouched = false;
@@ -279,6 +291,7 @@ export class Act {
       carry.after ?? touching.company,
       this.hands.bound && this.hands.there ? c.main.side : 0,
     );
+    if (c.mode === 'maze') this.maze.frame(c.rig.want, c.stage.camera.aspect, dt);
   }
   sit(s: Seat): void {
     this.eyes.seat = s;
@@ -288,6 +301,10 @@ export class Act {
   // ─────────────────────────────── input
   private grab(touch: boolean): boolean {
     const { c } = this;
+    if (c.mode === 'maze') {
+      this.maze.press();
+      return true;
+    }
     if (!this.hands.there) return false;
     this.cast();
     this.taken = false;
@@ -305,7 +322,8 @@ export class Act {
     return false;
   }
   private release(): void {
-    if (this.hands.letGo()) this.taken = true;
+    if (this.c.mode === 'maze') this.maze.lift();
+    else if (this.hands.letGo()) this.taken = true;
   }
 
   /** A click with the pointer still free: on the cage or the laptop it goes there at once instead of only catching the mouse. */
@@ -322,6 +340,7 @@ export class Act {
 
   private tap(touch: boolean): void {
     const { c } = this;
+    if (c.mode === 'maze') return;
     if (this.taken) {
       this.taken = false;
       return;
@@ -332,13 +351,9 @@ export class Act {
       if (!touch) this.placeHere();
       return;
     }
-    if (c.mode === 'maze') {
-      const r = a.ray.ray,
-        t = (0.06 - r.origin.y) / r.direction.y;
-      if (t > 0) this.maze.tap(r.origin.x + r.direction.x * t, r.origin.z + r.direction.z * t);
-      return;
-    }
-    if (c.tool === 'clicker' && c.mode === 'lean' && a.kind !== 'rat') {
+    // With the clicker in hand every press on the cage or on a rat is a click. The first one on a rat also says whom it is for.
+    if (c.tool === 'clicker' && (c.mode === 'lean' || a.kind === 'rat')) {
+      c.selected ??= a.rat;
       this.click();
       return;
     }
@@ -354,6 +369,11 @@ export class Act {
         return;
       }
       if (a.kind === 'item' && a.item && a.item.kind !== 'treat' && a.item.kind !== 'nesting') {
+        // A second press on a nest box looks inside.
+        if (this.pick === a.item && a.item.kind === 'nestBox' && c.state.housing.doorOpen) {
+          this.lid(a.item);
+          return;
+        }
         this.pick = a.item;
         this.pickFor = 6;
         this.sincePrompt = 9;
@@ -456,7 +476,7 @@ export class Act {
   moveItem(i: PlacedItem): void {
     this.pick = this.under = null;
     this.touching.stop();
-    this.placing.begin(i.kind, i.variant, i, i.zone);
+    this.placing.begin(i);
     this.sincePrompt = 9;
   }
   placeHere(): void {
@@ -477,19 +497,14 @@ export class Act {
     c.bus.emit('sound', { id: 'treat', pos: c.aim.spot.toArray(), gain: 0.5, pitch: 1 });
     c.bus.emit('changed', { what: 'economy' });
   }
-  placeItem(kind: ItemKind, variant = 0): void {
-    const { c } = this,
-      maze = kind === 'mazeWall' || kind === 'mazeStart' || kind === 'mazeGoal';
-    if (!((c.state.economy.stock[kind] ?? 0) >= 1)) {
-      c.ui().toast(`There is no ${ITEM_NAME[kind]} in the cupboard.`);
-      return;
-    }
-    if (this.carry.holding) {
-      c.ui().toast('Set your rat down first.');
-      return;
-    }
-    this.enter(maze ? 'maze' : 'lean');
-    this.placing.begin(kind, variant, null, maze ? 'maze' : 'cage');
+  /** Lift the roof of a nest box, or close it again. */
+  lid(i: PlacedItem): void {
+    const { c } = this;
+    this.wake();
+    this.pick = i;
+    this.pickFor = 6;
+    say(c, c.world.setLid(i.id, !i.lid, c.state));
+    this.sincePrompt = 9;
   }
   chosen(): PlacedItem | null {
     return this.c.tool === 'hand' ? (this.pick ?? this.under) : null;
@@ -503,8 +518,16 @@ export class Act {
       this.overY = input.py;
       this.overAt = clock;
       this.under = !input.touch && aim.kind === 'item' && item && item.kind !== 'treat' && item.kind !== 'nesting' ? item : null;
+      this.overRat = aim.rat;
     }
+    if (this.overRat && (mode !== 'lean' || clock - this.overAt > 9)) this.overRat = null;
     if (this.under && (mode !== 'lean' || clock - this.overAt > 9 || !state.items.includes(this.under))) this.under = null;
+  }
+  /** The rat in the cage that the buttons are about: the chosen one, else the one pointed at. */
+  about(): RatId | null {
+    const { selected, state } = this.c;
+    for (const id of [selected, this.overRat]) if (id && state.rats[id]?.where === 'cage') return id;
+    return null;
   }
   /** Within a few steps of the cage and turned to it, more or less. */
   beforeCage(): boolean {
@@ -562,9 +585,13 @@ export class Act {
     const { c } = this;
     if (!c.state || c.mode === 'laptop' || c.mode === 'intro') return;
     this.wake();
+    // The one asked for last is the one the button repeats.
+    this.trick = t;
+    this.sincePrompt = 9;
+    const to = c.selected ?? c.aim.rat ?? this.carry.shoulder ?? this.carry.holding;
     fromEye(c, 0, -0.15, 0.3, v);
     c.minds().stimulus({ kind: 'sound', what: 'voice', pos: v, loud: 0.35, byPlayer: true });
-    c.minds().stimulus({ kind: 'cue', trick: t, pos: v });
+    c.minds().stimulus(to ? { kind: 'cue', trick: t, pos: v, to } : { kind: 'cue', trick: t, pos: v });
     this.hands.sign(hand => sign(c, t, hand));
   }
   nextTrick(): void {
@@ -572,13 +599,18 @@ export class Act {
     this.sincePrompt = 9;
   }
   /** A short closing of the eyes while everyone is carried back. */
-  home(): void {
-    if (this.fading || (!this.carry.roaming() && !this.carry.holding && !this.carry.shoulder)) return;
+  home(said?: string): void {
+    const { carry, maze } = this;
+    if (this.fading || (!carry.roaming() && !carry.holding && !carry.shoulder && !maze.occupied)) return;
     this.hands.cancel();
     this.dark(() => {
-      const n = this.carry.bringHome();
-      if (n) this.c.ui().toast(n > 1 ? 'Everyone is back in the cage.' : 'Back home in the cage.', 'info');
+      const n = carry.bringHome();
+      if (n) this.c.ui().toast(said ?? (n > 1 ? 'Everyone is back in the cage.' : 'Back home in the cage.'), 'info');
     });
+  }
+  /** When days fly past nobody looks after a rat that sits on the bed or in the maze: everyone goes home first. */
+  private keepHome(speed: Speed): void {
+    if (speed > LIVE_SPEED && !this.fading) this.home('At this pace everyone is better off in the cage.');
   }
   private dark(what: () => void): void {
     this.fading = 1.25;
@@ -614,6 +646,7 @@ export class Act {
     c.state = state;
     c.clock += dt;
     if (state.time.speed) this.pace = state.time.speed <= LIVE_SPEED ? state.time.speed : LIVE_SPEED;
+    this.keepHome(state.time.speed);
     const S = state.settings;
     if (first) {
       walker.stand(state.player.pos[0], state.player.pos[2]);
@@ -689,6 +722,7 @@ export class Act {
     if (this.pick && (!this.pickFor || !state.items.includes(this.pick))) this.pick = null;
     if (c.selected && !state.rats[c.selected]) c.selected = null;
     this.hands.update(dt);
+    if (c.mode === 'maze') this.maze.update(dt);
     if (this.leaving && !this.hands.busy) {
       this.leaving = false;
       this.enter('walk');
@@ -736,6 +770,9 @@ export function createPlayer(o: PlayerOptions): FullPlayer {
     get selected() {
       return c.selected;
     },
+    get trick() {
+      return a.trick;
+    },
     get roaming() {
       return c.state ? a.carry.roaming() : 0;
     },
@@ -748,7 +785,10 @@ export function createPlayer(o: PlayerOptions): FullPlayer {
     cue: t => a.cue(t),
     click: () => a.click(),
     update: (dt, s) => a.update(dt, s),
-    placeItem: (k, n) => a.placeItem(k, n),
+    get runsShown() {
+      return a.maze.showing;
+    },
+    showRuns: runs => a.maze.showRuns(runs),
     carryHome: () => a.home(),
     dispose: () => a.dispose(),
   };

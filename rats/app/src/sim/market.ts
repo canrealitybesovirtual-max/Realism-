@@ -1,4 +1,5 @@
-import { DAY, type GameState, type Genotype, type HomeRequest, type Listing, type Personality, type Rat, type Rng, type Sex, type TrickId } from '../core/types';
+import { DAY, type GameState, type Genotype, type HomeRequest, type Listing, type Rat, type Rng, type Sex, type TrickId } from '../core/types';
+import { characterOf, DETAILS, HANDS, Pen, RAISED, SHE, STORIES, TOGETHER, VET } from './adverts';
 import { coatOf } from './coat';
 import { cross, founderGenome, phenotype } from './genetics';
 import { MONTH, WEEK } from './lifecycle';
@@ -18,27 +19,6 @@ const BREEDERS: readonly Breeder[] = [
   { name: 'Willow End Pets', line: 'plans one litter a year from her own companions', fix: {}, coi: 0, trust: 0.48, price: 22 },
 ];
 const RESCUES = ['Second Chance Small Animals', 'Riverside Rat Rescue', 'The Quiet Barn', 'Whisker Haven'] as const;
-
-const SHE = { f: ['she', 'her', 'her'], m: ['he', 'him', 'his'] } as const;
-const cap = (t: string) => t.charAt(0).toUpperCase() + t.slice(1);
-
-/** Honest words about character, from the numbers the rat really has. */
-export function characterOf(p: Personality, sex: Sex): string {
-  const [she, her, their] = SHE[sex], self = sex === 'f' ? 'herself' : 'himself', out: string[] = [];
-  const by = (Object.keys(p) as (keyof Personality)[]).sort((a, b) => Math.abs(p[b] - 0.5) - Math.abs(p[a] - 0.5));
-  for (const k of by) {
-    if (Math.abs(p[k] - 0.5) < 0.09 || out.length === 2) break;
-    const hi = p[k] > 0.5;
-    out.push({
-      bold: hi ? 'is first out of the nest box when anything happens' : `is shy at first and needs ${their} own time`,
-      curious: hi ? `is into everything, so check pockets before you put ${her} back` : 'likes things to be where they have always been',
-      social: hi ? 'is always somewhere in the middle of the sleeping pile' : `gets on with others but likes a corner to ${self}`,
-      food: hi ? 'will do almost anything for a sunflower heart' : 'is a picky eater, so play works better than treats',
-      calm: hi ? 'sits calmly in the hand' : 'is quick and busy, better at play than at sitting still',
-    }[k]);
-  }
-  return out.length ? out.map((t, i) => `${i ? cap(she) + ' also' : cap(she)} ${t}.`).join(' ') : `${cap(she)} is an easy, even-tempered rat.`;
-}
 
 const weeks = (r: Rat, bio: number) => Math.round((bio - r.born) / WEEK);
 const ageWords = (r: Rat, bio: number) => { const m = (bio - r.born) / MONTH; return m < 4 ? `${weeks(r, bio)} weeks` : `${Math.round(m)} months`; };
@@ -61,55 +41,59 @@ function fromBreeder(s: GameState, b: Breeder, sex: Sex, pair: boolean, rng: Rng
   const bio = s.time.bio, born = bio - rng.int(43, 80) * DAY;
   const dam = founderGenome(rng, b.fix), sire = founderGenome(rng, b.fix);
   const damId = outsider(s, dam, 'f', born - rng.int(150, 300) * DAY, 'breeder', rng), sireId = outsider(s, sire, 'm', born - rng.int(170, 420) * DAY, 'breeder', rng);
-  const made: Listing[] = [];
+  const made: Listing[] = [], pen = new Pen(s, rng);
   for (let i = 0; i < (pair ? 2 : 1); i++) {
     const id = newId(s, 'r');
     const rat = createRat({ id, name: freshName(s, sex, rng, made.map((l) => l.rat.name)), sex, genome: cross(dam, sire, rng), born, source: 'breeder', motherId: damId, fatherId: sireId, coi: b.coi, trust: b.trust + rng.range(-0.08, 0.08) }, bio, rng);
     const rare = phenotype(rat.genome.loci).rex === 1 ? 3 : 0;
-    made.push({ id: newId(s, 'l'), from: 'breeder', seller: b.name, rat, price: b.price + rare + rng.int(-2, 3), note: `${b.name} ${b.line}. ${rat.name} is ${ageWords(rat, bio)} old, weaned and handled every day. ${characterOf(rat.personality, sex)}`, bondedWith: null });
+    const first = made[0]?.rat;
+    const from = first
+      ? pen.pick(TOGETHER.map((f) => f(rat.name, first.name, kinOf(sex))), rat, first)
+      : `${b.name} ${b.line}. ${rat.name} is ${ageWords(rat, bio)} old, ${pen.pick(RAISED, rat)}.`;
+    const note = `${from} ${herself(pen, rat)}`;
+    made.push({ id: newId(s, 'l'), from: 'breeder', seller: b.name, rat, price: b.price + rare + rng.int(-2, 3), note, bondedWith: null });
   }
-  if (made.length === 2) join(made[0]!, made[1]!, bio, `Offered with ${sex === 'f' ? 'her sister' : 'his brother'}, never apart so far.`);
+  if (made.length === 2) join(made[0]!, made[1]!, bio);
   s.economy.listings.push(...made);
 }
 
-/** How a rat came to the rescue. A bonded pair shares one story. */
-const STORIES = [
-  (r: Rat, a: string) => `${r.name}, ${a}, came in when a student moved abroad. Used to people and a radio.`,
-  (r: Rat, a: string) => `${r.name} is ${a} old and was left in a box outside a pet shop. The vet was happy and the volunteers did the rest.`,
-  (r: Rat, a: string) => `${r.name}, ${a}, comes from an accidental litter in a shared house.`,
-  (r: Rat, a: string) => `${r.name} is ${a} old, from a home with forty rats and one kind but overwhelmed owner.`,
-  (r: Rat, a: string) => `${r.name}, ${a}, lost ${SHE[r.sex][2]} owner and still looks up when a door opens.`,
-  (r: Rat, a: string) => `${r.name} is ${a} old. A child in the family turned out to be allergic, and nobody wanted to say goodbye.`,
-  (r: Rat, a: string) => `${r.name}, ${a}, was sold as food for a snake that would not eat. The snake\u2019s owner drove ${SHE[r.sex][1]} here himself.`,
-  (r: Rat, a: string) => `${r.name} is ${a} old and was found in a park, tame as anything. Nobody came to ask.`,
-  (r: Rat, a: string) => `${r.name}, ${a}, arrived with a landlord\u2019s letter and a very sad teenager.`,
-  (r: Rat, a: string) => `${r.name} is ${a} old and retired from a university teaching lab, with a card signed by the whole class.`,
-  (r: Rat, a: string) => `${r.name}, ${a}, came from a pet shop that closed its doors.`,
-  (r: Rat, a: string) => `${r.name} is ${a} old. The cage was too small and the owner knew it, and did the right thing.`,
-] as const;
+const kinOf = (sex: Sex): string => (sex === 'f' ? 'her sister' : 'his brother');
+/** Character, and one thing that is only so of this one. */
+function herself(pen: Pen, r: Rat): string {
+  const [she, , their] = SHE[r.sex];
+  const nature = characterOf(r.personality, r.sex, (lines) => pen.pick(lines, r));
+  return `${nature} ${pen.pick(DETAILS.map((f) => f(r.name, she, their)), r)}`;
+}
 
 function fromRescue(s: GameState, sex: Sex, pair: boolean, rng: Rng): void {
   const bio = s.time.bio, seller = rng.pick(RESCUES), old = rng.chance(0.25), born = bio - (old ? rng.range(15, 21) : rng.range(2, 12)) * MONTH;
   const dam = founderGenome(rng), sire = founderGenome(rng), damId = outsider(s, dam, 'f', born - rng.int(120, 300) * DAY, 'rescue', rng);
-  const made: Listing[] = [], story = rng.pick(STORIES);
+  const made: Listing[] = [], pen = new Pen(s, rng);
+  // Brothers who live together had the operation together.
+  const neutered = sex === 'm' && bio - born > 5 * MONTH && rng.chance(0.6);
   for (let i = 0; i < (pair ? 2 : 1); i++) {
     const id = newId(s, 'r'), trust = rng.range(0.06, 0.4);
     const rat = createRat({ id, name: freshName(s, sex, rng, made.map((l) => l.rat.name)), sex, genome: cross(dam, sire, rng), born, source: 'rescue', motherId: damId, trust, health: rng.range(0.8, 0.98), condition: rng.range(0.9, 1.04) }, bio, rng);
     // An old rat on offer is one of the hardy ones.
     if (old) rat.lifespan = Math.max(rat.lifespan, bio - born + rng.range(6, 11) * MONTH);
-    if (sex === 'm' && bio - born > 5 * MONTH && rng.chance(0.6)) rat.neutered = true;
-    const wary = trust < 0.16 ? ' Still wary of hands: go slowly.' : trust > 0.3 ? ' Climbs straight onto an arm.' : ' Takes food from fingers.';
-    const vet = rat.health < 0.86 ? 'The vet found a slightly dull coat and nothing catching.' : 'Vet checked and well.';
-    const note = `${story(rat, ageWords(rat, bio))} ${characterOf(rat.personality, sex)}${wary}${rat.neutered ? ' Already neutered.' : ''} ${vet}`;
+    rat.neutered = neutered;
+    const [, them, their] = SHE[sex], first = made[0]?.rat;
+    const story = first
+      ? pen.pick(TOGETHER.map((f) => f(rat.name, first.name, kinOf(sex))), rat, first)
+      : pen.pick(STORIES.map((f) => f(rat.name, ageWords(rat, bio), { their, them })), rat);
+    const hands = pen.pick(trust < 0.16 ? HANDS.wary : trust > 0.3 ? HANDS.tame : HANDS.fair, rat);
+    const vet = pen.pick(rat.health < 0.86 ? VET.dull : VET.well, rat);
+    const note = `${story} ${herself(pen, rat)} ${hands}${rat.neutered ? ' Already neutered.' : ''} ${vet}`;
     made.push({ id: newId(s, 'l'), from: 'rescue', seller, rat, price: old ? 6 : rng.int(9, 15), note, bondedWith: null });
   }
-  if (made.length === 2) join(made[0]!, made[1]!, bio, `${sex === 'f' ? 'Sisters' : 'Brothers'} who sleep in one heap, best kept together.`);
+  if (made.length === 2) join(made[0]!, made[1]!, bio);
   s.economy.listings.push(...made);
 }
-function join(a: Listing, b: Listing, bio: number, words: string): void {
+function join(a: Listing, b: Listing, bio: number): void {
   bond(a.rat, b.rat, 0.8, Math.max(a.rat.born, bio - 200 * DAY));
-  a.bondedWith = b.id; b.bondedWith = a.id;
-  a.note += ` ${words}`; b.note += ` ${words}`;
+  a.bondedWith = b.id;
+  b.bondedWith = a.id;
+  a.note += ` Offered with ${b.rat.name}: they are best kept together.`;
 }
 
 /** This week's rats: always at least one bonded pair of each sex, so nobody has to take a single rat home. */

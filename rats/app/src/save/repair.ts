@@ -147,6 +147,7 @@ export function repair(raw: Record<string, unknown>): { state: GameState; mended
         wants: obj<GameState['economy']['requests'][number]['wants']>({ sex: maybe(one(SEX)), maxAgeDays: num(400, 0), minTrust: unit(0.5), trick: maybe(one(TRICKS)), pairs: bool(false) }),
       })),
       shows: obj<GameState['economy']['shows']>({ nextBio: num(bio + 21 * DAY), entered: list(key) }),
+      visits: obj<GameState['economy']['visits']>({ nextBio: num(bio + 7 * DAY, 0, bio + 60 * DAY), kept: unit(0.8) }),
     }),
     alerts: list(obj<GameState['alerts'][number]>({ id: num(0), bio: num(bio), kind: one(['info', 'care', 'birth', 'death', 'health', 'social', 'money', 'training'] as const, 'info'), text: str('', 1000), ratId: maybe(key), read: bool(true) })),
     marks: map(() => num(bio)),

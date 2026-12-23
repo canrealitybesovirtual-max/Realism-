@@ -39,6 +39,8 @@ export function createAudio(bus: Bus): Audio {
   return {
     unlock() {
       if (ctx) { wake(); return; }
+      // Some embedded browsers have no sound at all: the room is silent there, and everything else goes on.
+      if (typeof AudioContext === 'undefined') return;
       ctx = new AudioContext({ latencyHint: 'interactive' });
       graph = buildGraph(ctx, phone);
       ambience = new Ambience(graph, async (n: BedName) => ctx!.decodeAudioData(await bytes(n)));

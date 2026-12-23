@@ -3,11 +3,22 @@
  * never hides it.
  */
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
-import type { Player, Rat, RatId, TrickId } from '../core/types';
+import type { Player, PlayerMode, Rat, RatId, TrickId } from '../core/types';
 import { useApp } from './ctx';
 import { Icon } from './icons';
 import { Meter, Portrait } from './parts';
-import { HealthLine, NameEdit, NeedsList, SkillList, SocialLines, TrustLine, WHERE_WORD } from './ratFacts';
+import {
+  HealthLine,
+  isNewborn,
+  NameEdit,
+  NeedsList,
+  PupLines,
+  SkillList,
+  SocialLines,
+  TrustLine,
+  useClick,
+  WHERE_WORD,
+} from './ratFacts';
 import { ageOf, sexWord, TRICK_SHORT } from './text';
 
 const CUES: readonly TrickId[] = ['come', 'spin', 'stand', 'fetch', 'jump', 'lever'];
@@ -23,26 +34,44 @@ interface Props {
   id: RatId;
   form: CardForm;
   /** a phone: begins as a strip */ small: boolean;
+  mode: PlayerMode;
   onClose(): void;
   onVet(): void;
   onPage(): void;
   onDock(px: number, state: CardState): void;
 }
 
-function Cues({ rat, player }: { rat: Rat; player: Player }) {
+/** Metres over which a word and an open hand still reach a rat. */
+const REACH = 1.6;
+
+/** The line under the name. In a lesson the answer to the cue already stands with the cues, so only what follows it is said here. */
+function sayOf(line: string, did: string | null | undefined) {
+  const rest = did && line.startsWith(did) ? line.slice(did.length + 1).trim() : '';
+  return rest || line;
+}
+
+/** A lesson: what it did about the last cue, whether the click and the treat came in time, and the cues themselves. */
+function Lesson({ rat, player }: { rat: Rat; player: Player }) {
+  const l = useApp().minds().lesson?.(rat.id),
+    click = useClick(rat);
   return (
-    <div class="cues" role="group" aria-label="Give a cue">
-      {CUES.map(t => (
-        <button key={t} onClick={() => player.cue(t)}>
-          <span>{TRICK_SHORT[t]}</span>
-          <Meter v={rat.skills[t]?.level ?? 0} tone="accent" label={`How sure of ${TRICK_SHORT[t]}`} />
-        </button>
-      ))}
+    <div class="lesson">
+      <p role="status">
+        {l?.did ? <b>{l.did}.</b> : <span>Knows the click: {click.word.toLowerCase()}.</span>} {l?.timing ? `${l.timing}.` : l?.did ? '' : click.next}
+      </p>
+      <div class="cues" role="group" aria-label="Give a cue">
+        {CUES.map(t => (
+          <button key={t} class={player.trick === t ? 'on' : ''} aria-pressed={player.trick === t} onClick={() => player.cue(t)}>
+            <span>{TRICK_SHORT[t]}</span>
+            <Meter v={rat.skills[t]?.level ?? 0} tone="accent" label={`How sure of ${TRICK_SHORT[t]}`} />
+          </button>
+        ))}
+      </div>
     </div>
   );
 }
 
-export function RatPanel({ id, form, small, onClose, onVet, onPage, onDock }: Props) {
+export function RatPanel({ id, form, small, mode, onClose, onVet, onPage, onDock }: Props) {
   const app = useApp(),
     s = app.getState(),
     rat = s.rats[id];
@@ -59,7 +88,12 @@ export function RatPanel({ id, form, small, onClose, onVet, onPage, onDock }: Pr
   if (!rat) return null;
   const player = app.player(),
     now = s.time.bio,
-    training = player.tool === 'clicker' || player.tool === 'treat';
+    newborn = isNewborn(rat, now),
+    at = app.minds().runtimes.get(id)?.body.pos,
+    // Standing before the cage there is a wall of wire between the hand and the rat: first one leans in.
+    near = !!at && mode !== 'maze' && (mode !== 'walk' || rat.where !== 'cage') && Math.hypot(at.x - s.player.pos[0], at.z - s.player.pos[2]) < REACH,
+    training = near && !newborn && (player.tool === 'clicker' || player.tool === 'treat'),
+    says = sayOf(app.minds().describe(id), training ? app.minds().lesson?.(id)?.did : null);
 
   const down = (e: PointerEvent) => {
     from.current = e.clientY;
@@ -90,19 +124,23 @@ export function RatPanel({ id, form, small, onClose, onVet, onPage, onDock }: Pr
 
   if (!full)
     return (
-      <aside ref={box} class={`ratstrip ${form} ${form === 'sheet' ? 'ratpanel' : ''}`} aria-label={rat.name}>
+      <aside
+        ref={box}
+        class={`ratstrip ${form} ${form === 'sheet' ? 'ratpanel' : ''} ${mode === 'walk' || mode === 'maze' ? 'slim' : ''}`}
+        aria-label={rat.name}
+      >
         <div class="top">
           <button class="peek" aria-label={`More about ${rat.name}`} {...handle}>
             <Portrait of={id} size={48} />
             <span>
               <b>{rat.name}</b>
-              <small>{app.minds().describe(id)}</small>
+              <small>{says}</small>
             </span>
             <Icon name={form === 'sheet' ? 'up' : 'down'} size={18} />
           </button>
           {shut}
         </div>
-        {training && <Cues rat={rat} player={player} />}
+        {training && <Lesson rat={rat} player={player} />}
       </aside>
     );
   return (
@@ -129,20 +167,31 @@ export function RatPanel({ id, form, small, onClose, onVet, onPage, onDock }: Pr
           shut
         )}
       </header>
-      <p class="says">{app.minds().describe(id)}</p>
-      {training && <Cues rat={rat} player={player} />}
+      <p class="says">{says}</p>
+      {training && <Lesson rat={rat} player={player} />}
       <div class="scroll body">
-        <NeedsList rat={rat} />
-        <section>
-          <TrustLine rat={rat} />
-          <HealthLine rat={rat} />
-        </section>
-        <section>
-          <SocialLines rat={rat} />
-        </section>
-        <section>
-          <SkillList rat={rat} />
-        </section>
+        {newborn ? (
+          <>
+            <PupLines rat={rat} />
+            <section>
+              <HealthLine rat={rat} />
+            </section>
+          </>
+        ) : (
+          <>
+            <NeedsList rat={rat} />
+            <section>
+              <TrustLine rat={rat} />
+              <HealthLine rat={rat} />
+            </section>
+            <section>
+              <SocialLines rat={rat} />
+            </section>
+            <section>
+              <SkillList rat={rat} />
+            </section>
+          </>
+        )}
         <footer>
           <span>{WHERE_WORD[rat.where]}</span>
           <button class="btn small" onClick={onPage}>

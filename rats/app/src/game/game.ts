@@ -27,7 +27,7 @@ import { createPlayer, type FullPlayer } from '../player/player';
 import { createStage } from '../render/stage';
 import { Around } from '../rig/anim/around';
 import { loadRatFactory } from '../rig/model';
-import { advance, timeAway } from '../sim/care';
+import { advance, timeAway, type Away } from '../sim/care';
 import { createCommands } from '../sim/commands';
 import { morphOf } from '../sim/lifecycle';
 import { createUi, type GameUi } from '../ui/ui';
@@ -40,6 +40,10 @@ const STEP = 1 / 60,
 /** Behind the open laptop the room holds still for this long before it is drawn less often, and then this often. */
 const SETTLED = 0.8,
   GLIMPSE = 0.2;
+/** Out of sight for less than this is nothing to speak of (milliseconds). */
+const AWHILE = 60_000;
+/** A rat this hungry or thirsty has had enough of the bed and the floor. */
+const ENOUGH = 0.95;
 /** A graphics context that has not come back by then will not. */
 const GIVE_UP = 10_000;
 
@@ -87,7 +91,7 @@ export class Game {
     readonly commands: Commands,
     readonly ui: GameUi,
     readonly player: FullPlayer,
-    /** What happened while the player was away, in a few sentences. */ readonly news: readonly string[],
+    /** What happened while the player was away. */ readonly news: Away | null,
   ) {
     const { bus, state } = o;
     this.steps = new Footsteps(bus);
@@ -112,7 +116,7 @@ export class Game {
       makeRng(hash32(`shop ${state.seed} ${state.next}`)),
       () => Date.now(),
     );
-    const news = o.returning ? timeAway(state, Date.now(), makeRng(hash32(`away ${state.seed} ${state.time.bio}`)), bus).lines : [];
+    const news = o.returning ? timeAway(state, Date.now(), makeRng(hash32(`away ${state.seed} ${state.time.bio}`)), bus) : null;
     let things: WorldExtras | null = null;
     const stage = await createStage(o.canvas, {
       quality: state.settings.quality,
@@ -208,6 +212,31 @@ export class Game {
       this.resized = true;
     });
     this.keepContext();
+    this.keepTime();
+  }
+
+  /** A page out of sight stands still. The rats do not: what they missed is caught up with when it comes back. */
+  private keepTime(): void {
+    let left = document.hidden ? Date.now() : 0;
+    document.addEventListener('visibilitychange', () => {
+      if (document.hidden) {
+        left = Date.now();
+        return;
+      }
+      if (!left || Date.now() - left < AWHILE) return;
+      const { state, bus, ui, minds } = this;
+      state.time.savedAt = left;
+      left = 0;
+      const away = timeAway(state, Date.now(), this.rng, bus);
+      if (away.moved) {
+        // Bodies begin again where the rats are now, not where they were an hour ago.
+        minds.sync({ ...state, rats: {} });
+        this.syncRats();
+      }
+      this.quiet = 0;
+      bus.emit('changed', { what: 'time' });
+      ui.away(away.lines, away.ratId);
+    });
   }
 
   /** Phones take the graphics away from pages in the background, and drivers restart: the room is then built up again where it was. */
@@ -320,6 +349,7 @@ export class Game {
         this.left -= STEP;
         const bio = STEP * time.speed;
         advance(state, bio, this.rng, this.bus, time.speed <= LIVE_SPEED);
+        if (Math.floor(time.bio / 3600) !== this.hour) this.onHour();
         world.update(STEP, state);
         minds.step(STEP, bio, state);
       }
@@ -331,6 +361,18 @@ export class Game {
     if (live) this.steps.update(dt, stage.camera, minds.runtimes, views);
     ui.update(dt, state);
     this.audio?.update(dt, stage.camera, state);
+  }
+  private hour = 0;
+  /** Nobody is left out on the bed to go hungry, whatever you are busy with. */
+  private onHour(): void {
+    const { state, player } = this;
+    this.hour = Math.floor(state.time.bio / 3600);
+    for (const id in state.rats) {
+      const { where, needs } = state.rats[id]!;
+      if (where === 'cage' || Math.max(needs.hunger, needs.thirst) < ENOUGH) continue;
+      player.carryHome();
+      return;
+    }
   }
   private readonly other = (id: RatId): RatView | null => this.views.get(id) ?? null;
 

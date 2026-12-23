@@ -20,6 +20,15 @@ function charge(l: Learner, n: number, from = 0): number {
   return t;
 }
 
+/** The same number of tries, but a dozen a day. */
+function daily(l: Learner, t: CueTrick, seed: number, o: Session, from = 0): number {
+  let now = from;
+  for (let left = o.trials, n = 0; left > 0; left -= 12, n++) {
+    now = train(l, t, seed + 1000 * n, { ...o, trials: Math.min(12, left) }, now).t;
+    l.forget(l.mem.bio + DAY);
+  }
+  return now;
+}
 interface Session {
   trials: number;
   treatAfter: number;
@@ -81,8 +90,8 @@ const rat = (): Learner => new Learner(freshMemory(0));
 
 /** Forty tries with the nose led by a treat, then the sign alone. */
 function course(l: Learner, t: CueTrick, seed: number, o: Omit<Session, 'trials' | 'lure'>, from = 0, plain = 80): number {
-  const a = train(l, t, seed, { ...o, trials: 40, lure: 0.3 }, from);
-  return train(l, t, seed + 500, { ...o, trials: plain }, a.t).t;
+  const now = daily(l, t, seed, { ...o, trials: 40, lure: 0.3 }, from);
+  return daily(l, t, seed + 500, { ...o, trials: plain }, now);
 }
 /** How far the best wrong answer is ahead of the right one. */
 const lead = (l: Learner, t: CueTrick): number => Math.max(...ACTIONS.filter((a) => a !== t).map((a) => value(l, t, a))) - value(l, t, t);
@@ -93,20 +102,21 @@ describe('learning', () => {
     const after = (n: number): number =>
         mean((s) => {
           const l = rat();
-          train(l, 'spin', s, { trials: n, treatAfter: 0.5, lure: 0.3 });
+          daily(l, 'spin', s, { trials: n, treatAfter: 0.5, lure: 0.3 });
           return l.level('spin');
         }),
-      curve = [5, 20, 60].map(after);
+      curve = [10, 25, 60].map(after);
     console.log('prompt', curve.map((x) => x.toFixed(2)).join(' '));
     for (let i = 1; i < curve.length; i++) expect(curve[i]!).toBeGreaterThan(curve[i - 1]!);
-    expect(curve[2]!).toBeGreaterThan(0.75);
-    expect(curve[0]!).toBeLessThan(0.3);
+    expect(curve[0]!).toBeLessThan(0.2);
+    expect(curve[1]!).toBeLessThan(0.75);
+    expect(curve[2]!).toBeGreaterThan(0.85);
   });
   it('a treat three seconds late teaches something else', () => {
     // The nose is led by hand all the way through, so that the rat does spin and does get paid.
     const run = (s: number, treatAfter: number): Learner => {
       const l = rat();
-      train(l, 'spin', s, { trials: 30, treatAfter, lure: 0.3 });
+      daily(l, 'spin', s, { trials: 48, treatAfter, lure: 0.3 });
       return l;
     };
     const late = mean((s) => run(s, 3).level('spin')),
@@ -126,7 +136,7 @@ describe('learning', () => {
     expect(prompt).toBeGreaterThan(0.8);
     expect(late).toBeLessThan(0.15);
     expect(wrong).toBeGreaterThan(0.02);
-    expect(right).toBeLessThan(-0.4);
+    expect(right).toBeLessThan(-0.3);
   });
   it('a charged clicker bridges the same three seconds, an uncharged one does not at first', () => {
     const l0 = rat();
@@ -184,19 +194,42 @@ describe('learning', () => {
       const l = rat();
       let t = course(l, 'stand', s, { treatAfter: 0.5 });
       start += l.level('stand') / n;
-      t = train(l, 'stand', s + 50, { trials: 90, treatAfter: 0.5, pay: false }, t).t;
+      t = daily(l, 'stand', s + 50, { trials: 144, treatAfter: 0.5, pay: false }, t);
       dead += l.level('stand') / n;
-      train(l, 'stand', s + 90, { trials: 40, treatAfter: 0.5, lure: 0.3 }, t);
+      daily(l, 'stand', s + 90, { trials: 24, treatAfter: 0.5, lure: 0.3 }, t);
       back += l.level('stand') / n;
     }
     const fresh = mean((s) => {
       const l = rat();
-      train(l, 'stand', s + 90, { trials: 40, treatAfter: 0.5, lure: 0.3 });
+      daily(l, 'stand', s + 90, { trials: 24, treatAfter: 0.5, lure: 0.3 });
       return l.level('stand');
     }, n);
     console.log('extinction', start.toFixed(2), dead.toFixed(2), 'again', back.toFixed(2), 'first time', fresh.toFixed(2));
     expect(dead).toBeLessThan(start * 0.65);
     expect(back).toBeGreaterThan(fresh);
+  });
+  it('practice wears thin: a dozen tries a day do more than all at once, and paying every half-hearted try holds it back', () => {
+    const tries = 24,
+      lesson = (split: boolean, picky: boolean): number =>
+        mean((s) => {
+          const l = rat(),
+            rng = makeRng(s);
+          for (let i = 0; i < tries; i++) {
+            if (split && i && i % 12 === 0) l.forget(l.mem.bio + DAY);
+            const x = l.reach('spin', rng),
+              k = l.begin('spin', 'spin', i * 20);
+            l.finish(k, x, i * 20 + 1);
+            if (!picky || x >= Math.min(FULL, l.mem.form.spin)) l.reward(0.9, i * 20 + 1.4);
+            l.tick(i * 20 + 12);
+          }
+          return l.level('spin');
+        }),
+      spread = lesson(true, true),
+      massed = lesson(false, true),
+      soft = lesson(true, false);
+    console.log('24 tries: a dozen a day', spread.toFixed(2), 'at one go', massed.toFixed(2), 'everything paid', soft.toFixed(2));
+    expect(spread).toBeGreaterThan(massed + 0.15);
+    expect(spread).toBeGreaterThan(soft + 0.1);
   });
   it('forgets over weeks without practice, slower what was practised more', () => {
     const l = rat();

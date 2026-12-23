@@ -30,6 +30,21 @@ describe('daylight', () => {
     expect(night.day).toBe(0);
     expect(night.beam.b).toBeGreaterThan(night.beam.r);
   });
+  it('gives the garden sun by day only, and lets it go dark in one long dusk', () => {
+    const day = at(12.3),
+      last = at(19.4),
+      lamps = at(20),
+      late = at(23);
+    expect(day.gardenSun.g).toBeGreaterThan(day.garden.g * 2);
+    expect(day.dusk).toBe(0);
+    expect(last.dusk).toBeLessThan(0.2);
+    expect(lamps.gardenSun.g).toBe(0);
+    expect(lamps.dusk).toBeGreaterThan(0.4);
+    expect(late.dusk).toBe(1);
+    // A full moon is a hint of light, not a floodlight: far less than the sky it stands in gives by day.
+    expect(late.beam.g).toBeLessThan(0.004);
+    expect(late.beam.g).toBeGreaterThan(0.0005);
+  });
   it('bounce layers cross-fade and add to one while the sun is in the room', () => {
     const w = new Float32Array(BOUNCE_HOURS.length);
     for (let h = 13; h < 19.7; h += 0.1) expect(bounceWeights(h, w).reduce((a, b) => a + b, 0)).toBeCloseTo(1, 5);

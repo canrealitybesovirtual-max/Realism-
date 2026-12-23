@@ -1,11 +1,28 @@
 /** Readings of one rat shared by the panel over the room and the profile on the laptop. */
 import { useEffect, useRef, useState } from 'preact/hooks';
-import { NEEDS, TRICKS, type GameState, type Rat, type RatId } from '../core/types';
+import { NEEDS, TRICKS, type GameState, type NeedId, type Rat, type RatId } from '../core/types';
 import { NOTICE } from '../sim/health';
+import { liveTogether } from '../sim/housing';
+import { EYES_DAY, WEANED_DAY } from '../sim/lifecycle';
 import { useApp } from './ctx';
 import { Icon } from './icons';
 import { Meter, satisfied } from './parts';
-import { healthWord, illnessNow, listWords, needWord, NEED_LABEL, skillWord, TRICK_LABEL, trustWord } from './text';
+import {
+  ageDays,
+  cap,
+  grams,
+  healthWord,
+  illnessNow,
+  listWords,
+  needWord,
+  NEED_LABEL,
+  skillWord,
+  their,
+  them,
+  they,
+  TRICK_LABEL,
+  trustWord,
+} from './text';
 
 export const WHERE_WORD: Record<Rat['where'], string> = {
   cage: 'In the cage',
@@ -20,13 +37,34 @@ export const WHERE_WORD: Record<Rat['where'], string> = {
 /** An illness only counts as known once a watchful keeper could have noticed it, or the vet has. */
 export const knownIllness = (r: Rat) => (r.illness && (r.illness.treated || r.illness.severity >= NOTICE) ? r.illness : null);
 
+/** Blind and in the nest: nothing yet to say about play, friends or lessons. */
+export const isNewborn = (r: Rat, now: number): boolean => ageDays(r, now) < EYES_DAY;
+
+/** What a rat has learned to expect of a click. */
+export interface ClickSense {
+  level: number;
+  word: string;
+  /** a hint what to do next */ next: string;
+}
+export function clickSense(level: number): ClickSense {
+  if (level < 0.12) return { level, word: 'Not yet', next: 'Click, then a treat at once. Ten times or so.' };
+  if (level < 0.45) return { level, word: 'Starting to', next: 'A few more clicks, each with a treat.' };
+  return { level, word: 'Sure of it', next: 'Time to try a cue.' };
+}
+/** How surely it expects a treat after a click, 0..1. */
+export function useClick(rat: Rat): ClickSense {
+  const lesson = useApp().minds().lesson?.(rat.id);
+  return clickSense(lesson?.click ?? (rat.learn as { click?: number } | null)?.click ?? 0);
+}
+
 export interface Social {
   friends: { id: RatId; name: string }[];
   rivals: { id: RatId; name: string }[];
   rank: string;
 }
 function socialOf(s: GameState, r: Rat): Social {
-  const met = Object.entries(r.bonds).filter(([id]) => s.rats[id]);
+  const met = Object.entries(r.bonds).filter(([id]) => s.rats[id]),
+    company = Object.values(s.rats).some(o => o.id !== r.id && liveTogether(s, r, o));
   const pick = (f: (a: number) => boolean, dir: number) =>
     met
       .filter(([, b]) => f(b.affinity))
@@ -34,20 +72,22 @@ function socialOf(s: GameState, r: Rat): Social {
       .map(([id]) => ({ id, name: s.rats[id]!.name }));
   const dom = met.length ? met.reduce((n, [, b]) => n + b.dominance, 0) / met.length : 0;
   const rank =
-    met.length === 0
+    !company
       ? 'Lives alone'
-      : dom > 0.3
-        ? 'Tends to lead the group'
-        : dom < -0.3
-          ? 'Gives way to the others'
-          : 'In the middle of the group';
+      : met.length === 0
+        ? 'New to the group'
+        : dom > 0.3
+          ? 'Tends to lead the group'
+          : dom < -0.3
+            ? 'Gives way to the others'
+            : 'In the middle of the group';
   return { friends: pick(a => a > 0.3, 1), rivals: pick(a => a < -0.25, -1), rank };
 }
 
-export function NeedsList({ rat }: { rat: Rat }) {
+export function NeedsList({ rat, only = NEEDS }: { rat: Rat; only?: readonly NeedId[] }) {
   return (
     <ul class="needs">
-      {NEEDS.map(id => (
+      {only.map(id => (
         <li key={id}>
           <span class="nl">{NEED_LABEL[id]}</span>
           <span class="nw">{needWord(id, rat.needs[id])}</span>
@@ -57,6 +97,49 @@ export function NeedsList({ rat }: { rat: Rat }) {
     </ul>
   );
 }
+
+const MILK: readonly [number, string][] = [
+  [0.3, 'A full belly of milk'],
+  [0.6, 'Ready to drink'],
+  [2, 'Hungry for milk'],
+];
+/** A pup in the nest: warm, fed, growing, and who looks after it. */
+export function PupLines({ rat }: { rat: Rat }) {
+  const s = useApp().getState(),
+    days = ageDays(rat, s.time.bio),
+    mum = rat.motherId ? s.rats[rat.motherId] : undefined,
+    litter = Object.values(s.rats).filter(o => o.motherId === rat.motherId && o.born === rat.born).length,
+    eyes = Math.max(1, Math.ceil(EYES_DAY - days)),
+    first = rat.weights[0]?.g;
+  return (
+    <>
+      <ul class="needs pup">
+        <li>
+          <span class="nl">Warmth</span>
+          <span class="nw">{needWord('warmth', rat.needs.warmth)}</span>
+          <Meter v={1 - rat.needs.warmth} tone={satisfied(rat.needs.warmth)} label="Warmth" />
+        </li>
+        <li>
+          <span class="nl">Milk</span>
+          <span class="nw">{MILK.find(([v]) => rat.needs.hunger < v)![1]}</span>
+          <Meter v={1 - rat.needs.hunger} tone={satisfied(rat.needs.hunger)} label="Milk" />
+        </li>
+      </ul>
+      <p class="pupweight">
+        Weighs <b>{pupGrams(rat.weight, s.settings.units)}</b>
+        {first && rat.weight * 1000 > first * 1.15 ? `, up from ${pupGrams(first / 1000, s.settings.units)} at birth` : ''}.
+      </p>
+      <p>
+        {mum
+          ? `${mum.name} keeps ${litter > 1 ? `all ${litter} of them` : them(rat.sex)} warm and fed in the nest.`
+          : `Without a mother ${they(rat.sex)} is kept warm and fed by hand.`}{' '}
+        {cap(their(rat.sex))} eyes open in {eyes === 1 ? 'a day' : `about ${eyes} days`}, and by {Math.round(WEANED_DAY / 7)} weeks{' '}
+        {they(rat.sex)} eats on {their(rat.sex)} own.
+      </p>
+    </>
+  );
+}
+const pupGrams = (kg: number, units: 'metric' | 'imperial'): string => (units === 'metric' ? `${(kg * 1000).toFixed(1)} g` : grams(kg, units));
 
 export function TrustLine({ rat }: { rat: Rat }) {
   return (
@@ -96,10 +179,16 @@ export function SocialLines({ rat }: { rat: Rat }) {
   );
 }
 export function SkillList({ rat }: { rat: Rat }) {
-  const known = TRICKS.filter(t => rat.skills[t] && rat.skills[t]!.trials > 0);
-  if (!known.length) return <p class="quiet">Nothing taught yet. Take the clicker and some treats, and wait for a moment worth marking.</p>;
+  const known = TRICKS.filter(t => rat.skills[t] && rat.skills[t]!.trials > 0),
+    click = useClick(rat);
   return (
     <ul class="skills">
+      <li>
+        <span>Knows the click</span>
+        <span class="nw">{click.word}</span>
+        <Meter v={click.level} tone="accent" label="Knows the click" />
+        {!known.length && <small>{click.next}</small>}
+      </li>
       {known.map(t => {
         const k = rat.skills[t]!;
         return (

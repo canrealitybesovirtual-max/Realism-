@@ -76,7 +76,9 @@ export function createUi(o: UiOptions): GameUi {
     touch: matchMedia('(pointer: coarse)').matches,
     small: false,
     narrow: false,
-    walking: false,
+    mode: 'intro',
+    pop: '',
+    maze: { running: null, since: 0, at: null },
     started: false,
     laptop: false,
     place: null,
@@ -212,6 +214,8 @@ export function createUi(o: UiOptions): GameUi {
   };
   const go = (p: Place | null) => {
     v.place = p;
+    // Another page: what the last press answered is read and done with.
+    v.notices = v.notices.filter(n => n.kind !== 'info');
     openLaptop();
     touchUi();
   };
@@ -253,6 +257,14 @@ export function createUi(o: UiOptions): GameUi {
     go,
     closeRat: () => showRat(null),
     setTool,
+    setPop(p) {
+      v.pop = p;
+      touchUi();
+    },
+    pickRun(k) {
+      v.maze.at = k;
+      touchUi();
+    },
     dropNotice,
     visit(p) {
       const pl = o.player();
@@ -277,6 +289,7 @@ export function createUi(o: UiOptions): GameUi {
       if (px === docked) return;
       docked = px;
       el.style.setProperty('--dock', `${px}px`);
+      restStick();
     },
     laptopEl(e) {
       laptopEl = e;
@@ -294,12 +307,14 @@ export function createUi(o: UiOptions): GameUi {
     t instanceof HTMLElement && (t.tagName === 'INPUT' || t.tagName === 'SELECT' || t.tagName === 'TEXTAREA');
   let before: Exclude<GameState['time']['speed'], 0> = 10;
   const onKey = (e: KeyboardEvent) => {
+    wake();
     if (!v.started || typing(e.target) || e.ctrlKey || e.metaKey || e.altKey || v.ask || v.moment) return;
     if (e.key === 'Escape') {
       if (v.laptop) {
         if (v.place) go(null);
         else leaveLaptop();
       } else if (v.rat) showRat(null);
+      else if (v.mode === 'walk' && !document.pointerLockElement) actions.setPop('menu');
       else return;
       e.preventDefault();
       return;
@@ -343,9 +358,9 @@ export function createUi(o: UiOptions): GameUi {
   /** The ring waits in its corner, and only while there is somewhere to walk. */
   function restStick() {
     const left = v.touch && o.getState().settings.leftHanded;
-    stickEl.hidden = !v.touch || !v.started || !v.walking;
+    stickEl.hidden = !v.touch || !v.started || v.mode !== 'walk';
     stickEl.style.left = left ? `${innerWidth - 96}px` : '96px';
-    stickEl.style.top = `${innerHeight - 104}px`;
+    stickEl.style.top = `${innerHeight - 104 - docked}px`;
     el.classList.toggle('lefty', left);
   }
   const fontReady = () => {
@@ -388,7 +403,10 @@ export function createUi(o: UiOptions): GameUi {
       photos.delete(e.id);
       if (v.rat === e.id) showRat(null);
     }),
-    o.bus.on('mazeDone', touchUi),
+    o.bus.on('mazeDone', () => {
+      v.maze.at = null;
+      touchUi();
+    }),
     o.bus.on('skill', touchUi),
     o.bus.on('adopted', touchUi),
   ];
@@ -402,6 +420,7 @@ export function createUi(o: UiOptions): GameUi {
     idleMinute = -1,
     sinceIdle = 9,
     sincePhoto = 0,
+    ran = 0,
     lastSelected: RatId | null = null,
     mode = '';
   const draw = () => {
@@ -431,11 +450,15 @@ export function createUi(o: UiOptions): GameUi {
       for (let i = 0; same && i < list.length; i++) same = list[i]!.key === v.prompts[i]!.key && list[i]!.text === v.prompts[i]!.text;
       if (same) return;
       v.prompts = [...list] as Prompt[];
-      wake();
       touchUi();
     },
     toast(text, kind = 'info') {
       notice(text, kind, null);
+    },
+    away(lines, ratId = null) {
+      if (!lines.length) return;
+      moments.unshift({ kind: 'away', lines, ratId });
+      nextMoment();
     },
     setScreenRect(x, y, w, hh) {
       if (Math.abs(x - rect.x) + Math.abs(y - rect.y) + Math.abs(w - rect.w) + Math.abs(hh - rect.h) < 0.5) return;
@@ -454,6 +477,7 @@ export function createUi(o: UiOptions): GameUi {
         wake();
       },
       knob(dx, dy) {
+        calm = 0;
         (stickEl.firstElementChild as HTMLElement).style.transform = `translate(${dx}px,${dy}px)`;
       },
       hide() {
@@ -508,15 +532,24 @@ export function createUi(o: UiOptions): GameUi {
       }
       if (p.mode !== mode) {
         mode = p.mode;
+        v.mode = p.mode;
+        v.pop = '';
+        el.dataset.mode = mode;
+        restStick();
+        dirty = true;
         // A page asked for from the room is forgotten when the walk to the laptop is broken off.
         if (mode !== 'laptop' && !v.laptop) v.place = null;
         wake();
       }
-      const walking = p.mode === 'walk',
-        dot = walking && !v.touch && document.pointerLockElement !== null;
-      if (walking !== v.walking) {
-        v.walking = walking;
-        restStick();
+      const dot = p.mode === 'walk' && !v.touch && document.pointerLockElement !== null,
+        running = p.mode === 'maze' ? o.minds().mazeRat : null;
+      if (running !== v.maze.running) {
+        v.maze.running = running;
+        v.maze.since = ran = 0;
+        dirty = true;
+      }
+      if (running && s.time.speed && Math.floor((ran += dt)) !== v.maze.since) {
+        v.maze.since = Math.floor(ran);
         dirty = true;
       }
       if (dot !== v.dot) {
@@ -544,7 +577,7 @@ export function createUi(o: UiOptions): GameUi {
           n.age += dt;
           if (n.age > (n.kind === 'info' ? SAID_FOR : NOTICE_FOR) + n.text.length * 0.02) dropNotice(n.id);
         }
-      if (v.started && guide.update(dt, s, p, v.touch, v.laptop || v.moment !== null || v.ask !== null)) {
+      if (v.started && guide.update(dt, s, p, o.minds(), v.touch, v.laptop || v.moment !== null || v.ask !== null)) {
         v.hint = guide.text;
         dirty = true;
         wake();
@@ -554,7 +587,8 @@ export function createUi(o: UiOptions): GameUi {
         takePhoto(s);
       }
       calm += dt;
-      if (!idleOn && calm > FADE_AFTER && !v.laptop && !v.hint) {
+      if (guide.pointing || v.pop) calm = 0;
+      if (!idleOn && calm > FADE_AFTER && !v.laptop) {
         idleOn = true;
         el.classList.add('idle');
       }

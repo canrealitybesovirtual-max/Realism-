@@ -7,7 +7,7 @@ import { useApp } from '../ctx';
 import { Icon } from '../icons';
 import { useNav } from '../nav';
 import { Empty, Fact, Meter, Portrait } from '../parts';
-import { ageDays, ageOf, grams, healthWord, listWords, money, sexWord, STAGE_WORD, temperament, them, TRAITS, until } from '../text';
+import { ageDays, ageOf, grams, healthWord, listWords, money, sexWord, STAGE_WORD, temperament, their, them, TRAITS, until } from '../text';
 import { Win } from '../win';
 
 type From = 'all' | Listing['from'];
@@ -38,6 +38,7 @@ export function Adopt() {
     [sex, setSex] = useState<SexPick>('all'),
     [age, setAge] = useState<Age>('all'),
     [pairs, setPairs] = useState(false),
+    /** on a narrow screen the filters wait behind a button */ [sift, setSift] = useState(false),
     [sort, setSort] = useState<Sort>('new');
   const open = nav.at?.id ? e.listings.find(l => l.id === nav.at!.id) : null;
   if (open) return <Detail l={open} />;
@@ -50,6 +51,7 @@ export function Adopt() {
   );
   if (sort === 'price') list.sort((a, b) => a.price - b.price);
   if (sort === 'age') list.sort((a, b) => b.rat.born - a.rat.born);
+  const picked = [from !== 'all', sex !== 'all', age !== 'all', pairs].filter(Boolean).length;
   const clear = () => {
     setFrom('all');
     setSex('all');
@@ -63,7 +65,10 @@ export function Adopt() {
       tools={e.listings.length > 0 && <span class="quiet hide-s">New listings {until(e.listingsUntil, now)}</span>}
     >
       {e.listings.length > 0 && (
-        <div class="filters">
+        <div class={`filters ${sift ? 'open' : ''}`}>
+          <button class="btn small sift" aria-expanded={sift} onClick={() => setSift(!sift)}>
+            {picked ? `Filters, ${picked} on` : 'Filters'}
+          </button>
           <button class="check" role="checkbox" aria-checked={pairs} onClick={() => setPairs(!pairs)}>
             <i>{pairs && <Icon name="check" size={16} />}</i>Bonded pairs
           </button>
@@ -136,7 +141,7 @@ function Detail({ l }: { l: Listing }) {
   const mate = l.bondedWith ? (s.economy.listings.find(o => o.id === l.bondedWith || o.rat.id === l.bondedWith) ?? null) : null;
   const poor = s.economy.money < l.price,
     both = mate ? l.price + mate.price : 0;
-  const adopt = (list: Listing[]) => {
+  const bring = (list: Listing[]) => {
     for (const x of list) if (!app.run(app.commands.adopt(x.id))) return;
     app.toast(
       list.length > 1
@@ -144,6 +149,41 @@ function Detail({ l }: { l: Listing }) {
         : `${r.name} is home. Let ${them(r.sex)} settle in.`,
     );
     nav.go({ app: 'rats', id: r.id });
+  };
+  const mixing = (list: Listing[]) =>
+      groupAdvice(
+        s,
+        list.map(x => x.rat),
+      ).find(a => a.mix),
+    advice = groupAdvice(s, mate ? [r, mate.rat] : [r]),
+    mix = mixing([l]) ?? (mate ? mixing([l, mate]) : undefined);
+  /** Who would sit alone behind the divider. */
+  const lonely = (list: Listing[]): string => {
+    const all = [...Object.values(s.rats), ...list.map(x => x.rat)],
+      bucks = all.filter(x => x.sex === 'm' && !x.neutered),
+      rest = all.filter(x => !bucks.includes(x)),
+      one = bucks.length === 1 ? bucks[0]! : rest.length === 1 ? rest[0]! : null;
+    return one
+      ? `${one.name} would be alone on ${their(one.sex)} side, which is fine for a few weeks, until company comes.`
+      : 'Both sides have company.';
+  };
+  /** Females and males under one roof: said once, at the moment it is decided, with the way out beside it. */
+  const adopt = (list: Listing[]) => {
+    if (!mixing(list)) {
+      bring(list);
+      return;
+    }
+    app.ask({
+      title: 'Females and males together?',
+      body: `Left together they will have pups within weeks, often ten at a time. The divider splits the cage in two halves. ${lonely(list)}`,
+      yes: 'Fit the divider',
+      no: 'Cancel',
+      onYes: () => {
+        bring(list);
+        app.run(app.commands.setDivider(true));
+      },
+      other: { text: 'Let them live together', act: () => bring(list) },
+    });
   };
   return (
     <Win title={r.name} back={() => nav.go({ app: 'adopt' })} page={l.id}>
@@ -159,6 +199,7 @@ function Detail({ l }: { l: Listing }) {
             <button class={`btn ${mate ? '' : 'main'}`} disabled={poor} onClick={() => adopt([l])}>
               Adopt {mate ? `only ${r.name}` : r.name} for {money(l.price)}
             </button>
+            {mix && <AdviceList list={[mix]} />}
             {poor && (
               <p class="quiet">
                 You have {money(s.economy.money)}. The next allowance comes {until(s.economy.nextAllowance, now)}.
@@ -218,7 +259,7 @@ function Detail({ l }: { l: Listing }) {
             <Meter v={r.trust} tone="accent" label="Trust in people" />
           </div>
           <h3>Before you say yes</h3>
-          <AdviceList list={groupAdvice(s, mate ? [r, mate.rat] : [r])} />
+          <AdviceList list={advice.filter(a => !a.mix)} />
         </div>
       </div>
     </Win>

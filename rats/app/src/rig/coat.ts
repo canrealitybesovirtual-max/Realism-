@@ -7,41 +7,56 @@ import type { CoatLook, Morph } from '../core/types';
  */
 export interface CoatUniforms {
   [k: string]: THREE.IUniform;
-  uBase: THREE.IUniform<THREE.Color>; uUnder: THREE.IUniform<THREE.Color>; uTickCol: THREE.IUniform<THREE.Color>; uSkin: THREE.IUniform<THREE.Color>; uEye: THREE.IUniform<THREE.Color>;
+  uBase: THREE.IUniform<THREE.Color>;
+  uUnder: THREE.IUniform<THREE.Color>;
+  uTickCol: THREE.IUniform<THREE.Color>;
+  uSkin: THREE.IUniform<THREE.Color>;
+  uEye: THREE.IUniform<THREE.Color>;
   /** tick, hooded, berkshire, points */
   uCoat: THREE.IUniform<THREE.Vector4>;
   /** rex, grey, pink, albino */
   uAge: THREE.IUniform<THREE.Vector4>;
-  /** x: pigment showing through a pup's skin 0..1 (some days before the hair), y: lids shut 0..1 */
-  uPup: THREE.IUniform<THREE.Vector2>;
+  /** x: pigment showing through a pup's skin 0..1 (some days before the hair), y: lids shut 0..1, z: lids still sealed 0..1 */
+  uPup: THREE.IUniform<THREE.Vector3>;
   /** pattern offset in noise space (xyz), share of the spine stripe that is broken (w) */
   uSeed: THREE.IUniform<THREE.Vector4>;
 }
 
 export function coatUniforms(): CoatUniforms {
   return {
-    uBase: { value: new THREE.Color() }, uUnder: { value: new THREE.Color() }, uTickCol: { value: new THREE.Color() }, uSkin: { value: new THREE.Color() }, uEye: { value: new THREE.Color() },
-    uCoat: { value: new THREE.Vector4() }, uAge: { value: new THREE.Vector4() }, uPup: { value: new THREE.Vector2() }, uSeed: { value: new THREE.Vector4() },
+    uBase: { value: new THREE.Color() },
+    uUnder: { value: new THREE.Color() },
+    uTickCol: { value: new THREE.Color() },
+    uSkin: { value: new THREE.Color() },
+    uEye: { value: new THREE.Color() },
+    uCoat: { value: new THREE.Vector4() },
+    uAge: { value: new THREE.Vector4() },
+    uPup: { value: new THREE.Vector3() },
+    uSeed: { value: new THREE.Vector4() },
   };
 }
 
 const fract = (x: number) => x - Math.floor(x);
 
 export function setCoat(u: CoatUniforms, c: CoatLook, m: Morph): void {
-  u.uBase.value.fromArray(c.base); u.uUnder.value.fromArray(c.under); u.uTickCol.value.fromArray(c.tickColor); u.uSkin.value.fromArray(c.skin); u.uEye.value.fromArray(c.eye);
+  u.uBase.value.fromArray(c.base);
+  u.uUnder.value.fromArray(c.under);
+  u.uTickCol.value.fromArray(c.tickColor);
+  u.uSkin.value.fromArray(c.skin);
+  u.uEye.value.fromArray(c.eye);
   u.uCoat.value.set(c.tick, c.hooded, c.berkshire, c.points);
   u.uAge.value.set(c.rex, m.grey, m.pink, c.albino ? 1 : 0);
-  u.uPup.value.x = Math.min(1, Math.max(0, (m.ears - 0.305) / 0.06));
+  u.uPup.value.x = Math.min(1, Math.max(0, (m.ears - 0.303) / 0.045));
   // Himalayan and siamese pups are born pale all over; the cool parts darken over the first five weeks.
   if (c.points > 0) u.uBase.value.lerp(u.uUnder.value, 0.92 * (1 - THREE.MathUtils.smoothstep(m.ears, 0.62, 1)));
   const s = c.seed;
   u.uSeed.value.set(fract(s * 17.31), fract(s * 41.77), fract(s * 89.13), Math.max(0, fract(s * 7.93) * 1.6 - 0.6));
 }
 
-/** Declarations shared by skin and shells. Needs vRest, vRestN, vRegion, uNoise3. */
-export const COAT_PARS = /* glsl */`
+/** Declarations shared by skin and shells. Needs vRest, vRestN, vRegion, vForm, uNoise3. */
+export const COAT_PARS = /* glsl */ `
 uniform vec3 uBase, uUnder, uTickCol, uSkin, uEye;
-uniform vec4 uCoat; uniform vec2 uPup;
+uniform vec4 uCoat; uniform vec3 uPup;
 /** This spot's share of the light and dark locks of the coat, -1..1. */
 float gLock = 0.0;
 const vec3 WHITE_HAIR = vec3( 0.80, 0.765, 0.70 );
@@ -65,8 +80,11 @@ vec3 hairColour( float h, vec4 r, vec4 m, float whole ) {
   float tip = smoothstep( 0.70, 0.86, h + ( r.y - 0.5 ) * 0.22 );
   float bandAt = smoothstep( 0.30, 0.52, h + ( r.y - 0.5 ) * 0.15 ) * ( 1.0 - tip ) * ( 1.0 - guard );
   // Where a lock parts, the warm bands show; where it lies closed one sees the dark tips.
-  float t = mix( bandAt * 0.95, 0.24 + 0.9 * ( r.y - 0.5 ), whole ) * ( 1.0 - 0.35 * dorsal ) + 0.44 * gLock;
+  float t = mix( bandAt * 0.95, 0.30 + 0.5 * ( r.y - 0.5 ), whole ) * ( 1.0 - 0.35 * dorsal ) + mix( 0.36, 0.22, whole ) * gLock;
   vec3 c = mix( top * mix( 1.0, 0.72, tip * uCoat.x * ( 1.0 - whole ) ), band, clamp( t, 0.0, 1.0 ) * min( 1.0, uCoat.x * 1.55 ) );
+  // Dark along the spine, buff and greyer down the flanks.
+  float flank = smoothstep( 0.55, -0.35, vRestN.y + ( n1.z - 0.5 ) * 0.5 ) * min( 1.0, uCoat.x * 1.6 );
+  c = mix( c * mix( 1.0, 0.86, dorsal * uCoat.x ), mix( c, uUnder, 0.26 ), flank * ( 1.0 - 0.4 * tip ) );
   c = mix( c, uUnder, pale * ( 1.0 - 0.10 * tip ) );
   // Roots are a shade greyer and, in pale coats, lighter than the tips.
   vec3 root = mix( c, vec3( lum3( c ) ), 0.45 ) * mix( 0.80, 1.0, lum3( uBase ) );
@@ -96,8 +114,15 @@ vec3 hairColour( float h, vec4 r, vec4 m, float whole ) {
   }
   white = max( white, max( uCoat.y, step( 0.001, uCoat.z ) ) * smoothstep( 0.30, 0.62, vRegion.w + ( r.x - 0.5 ) * 0.3 ) );
   c = mix( c, WHITE_HAIR, white );
+  // Pale coats: a breath of cream along the back, pink skin behind the short hair of muzzle, feet and flanks' folds.
+  float light = smoothstep( 0.25, 0.6, lum3( c ) );
+  c *= mix( vec3( 1.0 ), vec3( 1.0, 0.965, 0.88 ), light * dorsal * n1.w * 0.8 );
+  c = mix( c, c * vec3( 0.98, 0.80, 0.755 ), light * 0.75 * ( 1.0 - smoothstep( 0.06, 0.34, vShell.y ) ) );
   // ── one hair is never quite the colour of the next, and a coat is mottled at the centimetre
   c *= 1.0 + ( r.z - 0.5 ) * 0.20 + ( n2.z - 0.5 ) * 0.16;
+  // Where the body folds in - neck, behind the shoulder, before the haunch - hair closes up and one looks into it; over the bones it lies tight.
+  float hollow = ( vForm.x - 0.44 ) * ( 1.0 - vRegion.w );
+  c *= 1.0 - clamp( hollow * 1.5, -0.10, 0.34 );
   // ── age: dark coats rust toward brown, grey hairs come in
   float g = uAge.y;
   c = mix( c, c * mix( vec3( 1.25, 1.0, 0.80 ), vec3( 1.06, 1.0, 0.92 ), min( 1.0, uCoat.x * 1.6 ) ) + vec3( 0.020, 0.013, 0.007 ), g * 0.85 );
@@ -106,13 +131,32 @@ vec3 hairColour( float h, vec4 r, vec4 m, float whole ) {
   return c;
 }
 
+/**
+ * The outer ear: dull pink, greyer the darker the coat, thinnest and palest at the edge. Two or three vessels leave the root and branch
+ * on the way out; short down lies over it.
+ */
+vec3 earColour( vec3 c ) {
+  float rim = vForm.y, along = vForm.z, turn = vForm.w * 9.0;
+  float dark = 1.0 - smoothstep( 0.04, 0.42, lum3( uBase ) );
+  c = mix( c, vec3( 0.50, 0.350, 0.318 ), 0.62 );
+  c = mix( c, mix( vec3( 0.115, 0.082, 0.074 ), uBase, 0.35 ), dark * mix( 0.56, 0.72, rim ) );
+  float wander = texture( uNoise3, vRest * 55.0 + uSeed.xyz ).x - 0.5;
+  float trunk = abs( texture( uNoise3, vec3( turn * 0.21 + wander * 0.10, along * 0.16, uSeed.x ) ).y - 0.5 );
+  float twig = abs( texture( uNoise3, vec3( turn * 0.52 + wander * 0.16, along * 0.42, uSeed.y ) ).z - 0.5 );
+  float vein = 0.8 * ( 1.0 - smoothstep( 0.0, 0.050, trunk ) ) + 0.5 * ( 1.0 - smoothstep( 0.0, 0.045, twig ) ) * smoothstep( 0.35, 0.7, along );
+  c *= mix( vec3( 1.0 ), vec3( 0.84, 0.69, 0.70 ), min( 1.0, vein ) * smoothstep( 0.15, 0.4, along ) * ( 1.0 - rim ) );
+  c *= mix( 0.80, 1.0, smoothstep( 0.15, 0.75, along ) );                // the cup is deep
+  float down = texture( uNoise3, vRest * vec3( 420.0, 130.0, 420.0 ) ).w;
+  return c * ( 0.88 + 0.24 * down ) + 0.035 * down * ( 1.0 - 0.6 * dark );
+}
+
 /** Bare skin: ears, paws, tail, nose leather, and the whole body of a newborn. */
 vec3 skinColour( vec4 m, float tone ) {
   float bare = uAge.z;
   vec3 pink = vec3( 0.80, 0.375, 0.315 );
   vec3 c = uSkin;
-  c = mix( c, mix( pink, uSkin, 0.45 ), vRegion.x * 0.55 );              // blood shows through the thin ear
-  c = mix( c, mix( vec3( 0.74, 0.33, 0.29 ), uSkin, 0.40 ), vRegion.y );
+  if ( vRegion.x > 0.01 ) c = mix( c, earColour( mix( pink, uSkin, 0.5 ) ), smoothstep( 0.1, 0.8, vRegion.x ) );
+  c = mix( c, mix( vec3( 0.68, 0.345, 0.305 ), uSkin, 0.40 ), vRegion.y );
   if ( bare > 0.0 ) {
     // Newborns are red-pink and glassy; pigment gathers under the skin of the back some days before the hair is through.
     vec3 q = vRest + uSeed.xyz * 0.37;
@@ -120,12 +164,12 @@ vec3 skinColour( vec4 m, float tone ) {
     // Thin skin: blood gathers in the limbs, the muzzle and the folds; fine vessels run over the flanks.
     vec4 fold = texture( uNoise3, q * vec3( 20.0, 20.0, 78.0 ) );
     float vein = 1.0 - smoothstep( 0.0, 0.055, abs( texture( uNoise3, q * vec3( 31.0, 44.0, 31.0 ) ).z - 0.5 ) );
-    vec3 raw = mix( vec3( 0.70, 0.245, 0.205 ), vec3( 0.80, 0.425, 0.355 ), flush * 0.65 + fold.w * 0.35 );
+    vec3 raw = mix( vec3( 0.60, 0.240, 0.225 ), vec3( 0.74, 0.415, 0.380 ), flush * 0.65 + fold.w * 0.35 );
     raw = mix( raw, vec3( 0.66, 0.150, 0.135 ), 0.45 * max( vRegion.w, vRegion.z * 0.7 ) );
     raw = mix( raw, vec3( 0.60, 0.17, 0.20 ), 0.22 * vein );
     // The band of milk in the stomach of a well-fed pup.
-    float milk = 1.0 - smoothstep( 0.006, 0.020, distance( vec3( vRest.x, vRest.y, vRest.z * 0.8 ), vec3( 0.022, 0.030, 0.002 ) ) );
-    raw = mix( raw, vec3( 0.88, 0.74, 0.60 ), milk * 0.42 * smoothstep( 0.35, 1.0, bare ) );
+    float milk = 1.0 - smoothstep( 0.004, 0.019, distance( vec3( vRest.x, vRest.y, vRest.z * 0.75 + ( flush - 0.5 ) * 0.008 ), vec3( 0.024, 0.034, -0.002 ) ) );
+    raw = mix( raw, vec3( 0.88, 0.66, 0.53 ), milk * 0.46 * smoothstep( 0.35, 1.0, bare ) );
     c = mix( c, raw, bare );
   }
   // The pattern is written in the skin before the hair is through.
@@ -133,7 +177,8 @@ vec3 skinColour( vec4 m, float tone ) {
   if ( early > 0.0 ) {
     vec3 ink = hairColour( 0.6, vec4( 0.5 ), m, 1.0 );
     float dark = 1.0 - smoothstep( 0.05, 0.75, lum3( ink ) );
-    c = mix( c, mix( ink * 1.25 + 0.01, c, 0.22 * bare ), dark * early * ( 0.62 + 0.33 * smoothstep( -0.4, 0.6, vRestN.y ) ) );
+    // Under the first velvet it looks slate rather than black.
+    c = mix( c, mix( ink + vec3( 0.042, 0.041, 0.046 ), c, 0.30 * bare ), dark * early * ( 0.62 + 0.33 * smoothstep( -0.4, 0.6, vRestN.y ) ) );
   }
   return c * tone;
 }

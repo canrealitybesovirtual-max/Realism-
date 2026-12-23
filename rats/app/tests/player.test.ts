@@ -4,14 +4,16 @@ import { describe, expect, it } from 'vitest';
 import { makeBus } from '../src/core/bus';
 import { makeRng } from '../src/core/rng';
 import { newGame } from '../src/core/state';
-import type { Minds, RoomMap } from '../src/core/types';
+import type { Minds, RatView, RoomMap } from '../src/core/types';
 import { BODY_R, insideOutline, planOf, room, slide, standable } from '../src/player/collide';
 import { Limb, POINT } from '../src/player/hand/limb';
 import type { Arm } from '../src/player/hand/model';
 import { CageSpace, DOOR, WALL } from '../src/player/reach';
 import { Lean, type Needs } from '../src/player/lean';
 import { facing, introView, mazeView, Rig, SEATS, wrap, type View } from '../src/player/rig';
-import type { Shot } from '../src/player/watching';
+import { PARTS, Sight, partsOf } from '../src/player/sight';
+import { Watching, type Shot } from '../src/player/watching';
+import { house } from './mindkit';
 import { Walker } from '../src/player/walk';
 import { CAGE, cageTop } from '../src/world/kinds';
 import { dist3 } from '../src/world/shapes';
@@ -121,14 +123,18 @@ describe('the camera', () => {
       height: 0.07,
       pace: 0,
       hidden: false,
+      empty: false,
+      parts: PARTS.map(() => new Vector3(-2.5, 0.87, 0.3)),
       chosen: false,
       others: [],
     },
-    needs: Needs = { hands: false, whole: false, still: false, arm: null, side: 0 },
+    needs: Needs = { hands: false, whole: false, still: false, hold: false, arm: null, side: 0 },
     eye = new Vector3(),
     at = new Vector3(),
     S = 1 / 60;
+  const sight = new Sight();
   space.sync(1, state);
+  sight.sync(space);
   /** What each mode asks for; the laptop view is where the stage puts it, in front of the desk. */
   const views: Record<string, (v: View, t: number) => void> = {
     walk: v => {
@@ -140,7 +146,7 @@ describe('the camera', () => {
       v.fov = 62;
     },
     lean: v => {
-      lean.update(S, housing, shot, space.boxes, needs, NO_CARD, 16 / 9);
+      lean.update(S, housing, shot, sight, needs, NO_CARD, 16 / 9);
       lean.view(v, 16 / 9);
     },
     sit: v => {
@@ -214,7 +220,7 @@ describe('the camera', () => {
           camera = new PerspectiveCamera(),
           to = new Vector3(),
           seen = new Vector3(),
-          s: Shot = { ...shot, at: new Vector3(-2.5, 0.85, 0.3), facing: new Vector3(0, 0, 1), chosen, others: [] };
+          s: Shot = { ...shot, at: new Vector3(-2.5, 0.85, 0.3), facing: new Vector3(0, 0, 1), chosen, others: [], parts: PARTS.map(() => new Vector3()) };
         s.others.push(s.at);
         let turn = 0,
           travel = 0,
@@ -231,9 +237,10 @@ describe('the camera', () => {
               s.at.addScaledVector(seen, Math.min(1, (pace * S) / d));
               s.facing.set(seen.x, 0, seen.z).normalize();
             }
+            for (const p of s.parts) p.copy(s.at);
             s.pace = d > 0.01 ? pace / 0.5 : 0;
             const was = { ...v };
-            l.update(S, housing, s, space.boxes, needs, NO_CARD, aspect);
+            l.update(S, housing, s, sight, needs, NO_CARD, aspect);
             l.view(v, aspect);
             expect(v.x).toBeGreaterThanOrEqual(CAGE.x1);
             for (const b of space.boxes) expect(dist3(b, v.x, v.y, v.z)).toBeGreaterThan(-0.001);
@@ -256,6 +263,132 @@ describe('the camera', () => {
         expect(lost / frames).toBeLessThan(0.05);
       }
   }, 30000);
+  /** Views of living rats without pictures: where head and nose would be. */
+  const stand = (minds: Minds): ReadonlyMap<string, RatView> => {
+    const out = new Map<string, RatView>();
+    for (const [id, rt] of minds.runtimes) {
+      const parts = PARTS.map(() => new Vector3()),
+        part = (i: number) => (o: Vector3) => {
+          partsOf(rt, undefined, parts);
+          return o.copy(parts[i]!);
+        };
+      out.set(id, { headPos: part(0), mouthPos: part(1) } as unknown as RatView);
+    }
+    return out;
+  };
+  it('shows a living rat in plain sight and does not wander about', () => {
+    const camera = new PerspectiveCamera(),
+      p = new Vector3();
+    for (const [seed, hour] of [
+      [1, 17.5],
+      [2, 21],
+      [3, 10],
+      [4, 18],
+    ] as const) {
+      const h = house(seed, s => {
+          s.time.bio = hour * 3600;
+        });
+      // They come to life with the first step.
+      h.run(S);
+      const views = stand(h.minds),
+        cage = new CageSpace(),
+        look = new Sight(),
+        w = new Watching(),
+        l = new Lean(),
+        v: View = { x: 0, y: 0, z: 0, yaw: 0, pitch: 0, fov: 0 },
+        from = new Vector3(-1.7, 1.2, 0.5);
+      l.enter(1);
+      w.reset();
+      let all = 0,
+        clear = 0,
+        framed = 0,
+        changes = 0,
+        travel = 0,
+        who: string | null = null;
+      h.run(
+        120,
+        t => {
+          cage.sync(1, h.s);
+          look.sync(cage);
+          w.update(S, h.minds, views, look, from, cage.top, null, false);
+          l.update(S, h.s.housing, w.shot, look, needs, NO_CARD, 1.6);
+          l.view(v, 1.6);
+          travel += t ? from.distanceTo(p.set(v.x, v.y, v.z)) : 0;
+          from.set(v.x, v.y, v.z);
+          if (w.who !== who) changes++;
+          who = w.who;
+          if (t < 3 || w.shot.empty) return;
+          all++;
+          if (look.share(from, w.shot.parts, w.shot.others) > 0.45) clear++;
+          camera.position.copy(from);
+          camera.rotation.set(v.pitch, v.yaw, 0, 'YXZ');
+          camera.fov = v.fov;
+          camera.aspect = 1.6;
+          camera.updateProjectionMatrix();
+          camera.updateMatrixWorld();
+          p.copy(w.shot.parts[0]!).project(camera);
+          if (Math.abs(p.x) < 0.92 && Math.abs(p.y) < 0.92) framed++;
+        },
+        10,
+      );
+      expect(clear / all, `${hour} h`).toBeGreaterThan(0.92);
+      expect(framed / all, `${hour} h`).toBeGreaterThan(0.92);
+      expect(changes).toBeLessThan(14);
+      expect(travel).toBeLessThan(14);
+    }
+  }, 60000);
+  it('shows the whole cage when they are all in hiding, and the doorway of one that is chosen', () => {
+    const h = house(1);
+    h.run(S);
+    const views = stand(h.minds),
+      cage = new CageSpace(),
+      look = new Sight(),
+      w = new Watching(),
+      l = new Lean(),
+      v: View = { x: 0, y: 0, z: 0, yaw: 0, pitch: 0, fov: 0 },
+      from = new Vector3(-1.7, 1.2, 0.5),
+      way = new Vector3(),
+      door = new Vector3();
+    cage.sync(1, h.s);
+    look.sync(cage);
+    const box = cage.placed.find(o => o.kind === 'nestBox')!,
+      see = (seconds: number, chosen: string | null): void => {
+        for (let i = 0; i < seconds * 60; i++) {
+          w.update(S, h.minds, views, look, from, cage.top, chosen, !!chosen);
+          l.update(S, h.s.housing, w.shot, look, needs, NO_CARD, 1.6);
+          l.view(v, 1.6);
+          from.set(v.x, v.y, v.z);
+        }
+      },
+      put = (x: number, z: number): void => {
+        for (const rt of h.minds.runtimes.values()) {
+          rt.body.pos.set(box.x + x * Math.cos(box.yaw) + z * Math.sin(box.yaw), box.y + 0.01, box.z - x * Math.sin(box.yaw) + z * Math.cos(box.yaw));
+          rt.body.fwd.set(-Math.cos(box.yaw), 0, Math.sin(box.yaw));
+        }
+      };
+    // Out in the open before the box, then in its far corner.
+    put(0.055, 0.19);
+    l.enter(1);
+    w.reset();
+    see(4, null);
+    expect(w.shot.empty).toBe(false);
+    put(-0.04, -0.03);
+    see(12, null);
+    expect(w.shot.empty).toBe(true);
+    // The picture is a metre wide and taken from outside, a step back.
+    expect(v.x).toBeGreaterThan(CAGE.x1 + 0.3);
+    const id = [...h.minds.runtimes.keys()][0]!;
+    see(8, id);
+    expect(w.shot.hidden).toBe(true);
+    expect(look.mouth(h.minds.runtimes.get(id)!.body.pos, door, way)).toBe(true);
+    expect(w.shot.at.distanceTo(door)).toBeLessThan(1e-6);
+    expect(look.blocked(from, door.addScaledVector(way, 0.01))).toBe(false);
+    // Out again: the view comes back.
+    put(0.055, 0.19);
+    see(5, null);
+    expect(w.shot.empty).toBe(false);
+    expect(look.share(from, w.shot.parts)).toBeGreaterThan(0.45);
+  });
   it('keeps what one looks at in its place while bending down and rising', () => {
     const w = new Walker(map, makeBus()),
       minds = { runtimes: new Map() } as unknown as Minds,

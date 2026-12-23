@@ -1,16 +1,19 @@
-import { DAY, HOUR, LIVE_SPEED, type Bus, type GameState, type Rat, type Rng } from '../core/types';
+import { DAY, HOUR, LIVE_SPEED, type Bus, type GameState, type Rat, type RatId, type Rng } from '../core/types';
 import { CAGE } from '../world/kinds';
-import { firstTime, say } from './alerts';
-import { BEDDING_STOCK, BOTTLE_ML, BOWL_G } from './catalog';
-import { addReputation, economyTick } from './economy';
-import { die, giveBirth, matingHour } from './family';
-import { fillBottle, fillBowl, foodPerDay, take, waterPerDay } from './feeding';
+import { firstTime, say, together } from './alerts';
+import { BEDDING_STOCK, BOTTLE_ML, BOWL_G, EMERGENCY } from './catalog';
+import { diary } from './diary';
+import { addReputation, economyTick, pay } from './economy';
+import { die, giveBirth, matingHour, OLD } from './family';
+import { fillBottle, fillBowl, foodPerDay, foodPerSide, tables, take, waterPerDay } from './feeding';
 import { burden, catchMites, dailyRisk, fallIll, illnessHour, words } from './health';
 import { crowding, fittings, residents, sideOf, soiling, type Fittings } from './housing';
 import { ageDays, clamp, idealWeight, lifeFraction, litterWeight, ramp, WEANED_DAY, WEEK } from './lifecycle';
 import { AWAY, FAST, LIVE, slow, type Mode } from './mode';
 import { bond } from './rats';
-import { watch } from './watch';
+import { neighbour } from './neighbour';
+import { visits } from './visits';
+import { place, watch } from './watch';
 
 export { foodPerDay, waterPerDay } from './feeding';
 
@@ -27,45 +30,83 @@ export function advance(state: GameState, bioDt: number, rng: Rng, bus: Bus, liv
   run(state, bioDt, rng, bus, live ? LIVE : FAST);
 }
 
-export interface Away { seconds: number; lines: string[] }
-/** Live through the time since the last save (at most three days, at real pace). Nobody dies, falls ill or conceives. */
+export interface Away {
+  seconds: number;
+  lines: string[];
+  /** Whom the lines are most about. */
+  ratId: RatId | null;
+  /** The rats are not where they were: whoever was out has gone to bed. */
+  moved: boolean;
+}
+/** Gone for longer than this, whoever was out on the bed or the floor went home to the nest. */
+const TO_BED = 600;
+/** Live through the time since `savedAt` (at most three days, at real pace). Nobody dies, falls ill or conceives. */
 export function timeAway(state: GameState, nowMs: number, rng: Rng, bus: Bus): Away {
-  const gone = (nowMs - state.time.savedAt) / 1000, paused = state.time.speed === 0, seconds = paused ? 0 : clamp(gone, 0, AWAY_CAP);
-  state.time.savedAt = nowMs;
+  const { time } = state;
+  const gone = (nowMs - time.savedAt) / 1000;
+  const paused = time.speed === 0;
+  const seconds = paused ? 0 : clamp(gone, 0, AWAY_CAP);
+  time.savedAt = nowMs;
   const any = Object.keys(state.rats).length > 0;
-  if (!(seconds > 60)) return { seconds: 0, lines: paused && any && gone > 3 * HOUR ? ['You had stopped the clock, so nothing has changed for them.'] : [] };
-  // Whoever was out on the bed or the floor went to bed when you left.
-  const nest = state.items.find((i) => i.kind === 'nestBox' && i.zone === 'cage') ?? state.items.find((i) => i.zone === 'cage');
-  for (const id in state.rats) {
-    const r = state.rats[id]!;
-    if (r.where === 'cage') continue;
-    r.where = 'cage';
-    if (nest) r.pos = [nest.x, nest.y, nest.z];
+  if (!(seconds > 60)) {
+    const still = paused && any && gone > 3 * HOUR;
+    return { seconds: 0, lines: still ? ['You had stopped the clock, so nothing has changed for them.'] : [], ratId: null, moved: false };
   }
+  const moved = seconds > TO_BED;
+  if (moved) toBed(state);
   const seen = state.alerts.length ? state.alerts[state.alerts.length - 1]!.id : 0;
   run(state, seconds, rng, bus, AWAY);
   const lines = state.alerts.filter((a) => a.id > seen && (a.kind === 'birth' || a.kind === 'money')).map((a) => a.text).slice(-2);
   if (gone > AWAY_CAP + DAY) lines.push(`You were away ${Math.round(gone / DAY)} days. For the rats it has only been three.`);
   if (any && seconds > HOUR) lines.push(...greeting(state));
   // Days that flew past when you left should not fly past while you take your coat off.
-  if (seconds > HOUR / 4 && state.time.speed > LIVE_SPEED) state.time.speed = 10;
-  return { seconds, lines: lines.slice(0, 3) };
+  if (seconds > HOUR / 4 && time.speed > LIVE_SPEED) time.speed = 10;
+  return { seconds, lines: lines.slice(0, 3), ratId: spokesman(state), moved };
+}
+function toBed(s: GameState): void {
+  const nest = s.items.find((i) => i.kind === 'nestBox' && i.zone === 'cage') ?? s.items.find((i) => i.zone === 'cage');
+  for (const id in s.rats) {
+    const r = s.rats[id]!;
+    if (r.where === 'cage') continue;
+    r.where = 'cage';
+    if (nest) r.pos = [nest.x, nest.y, nest.z];
+  }
+}
+/** Whoever trusts you most speaks for the rest. */
+function spokesman(s: GameState): RatId | null {
+  let best: Rat | null = null;
+  for (const id in s.rats) {
+    const r = s.rats[id]!;
+    if (ageDays(r, s.time.bio) >= WEANED_DAY && (!best || r.trust > best.trust)) best = r;
+  }
+  return best?.id ?? null;
 }
 
 /** How you find them: whoever trusts you most speaks for the rest. */
 function greeting(s: GameState): string[] {
-  const rats = Object.values(s.rats).filter((r) => ageDays(r, s.time.bio) >= WEANED_DAY), lines: string[] = [];
-  if (!rats.length) return lines;
-  const one = rats.length === 1 ? rats[0]!.name : null, hungry = rats.some((r) => r.needs.hunger > 0.6), dry = rats.some((r) => r.needs.thirst > 0.6);
-  if (hungry || dry) {
-    const what = hungry && dry ? 'The food bowl and the water bottle are empty' : hungry ? 'The food bowl is empty' : 'The water bottle is empty';
-    lines.push(`${what}. ${one ? `${one} is` : 'Everyone is'} ${hungry ? 'hungry' : 'thirsty'} and very glad to see you.`);
+  const rats = Object.values(s.rats).filter((r) => ageDays(r, s.time.bio) >= WEANED_DAY);
+  if (!rats.length) return [];
+  const lines: string[] = [];
+  const hungry = rats.filter((r) => r.needs.hunger > 0.6);
+  const dry = rats.filter((r) => r.needs.thirst > 0.6);
+  const one = rats.length === 1 ? rats[0]!.name : null;
+  if (hungry.length || dry.length) {
+    const low = tables(s, fittings(s)).filter((t) => t.rats.some((r) => hungry.includes(r) || dry.includes(r)));
+    // Behind a divider only one side may have run out.
+    const where = low.length === 1 && s.housing.divider ? place(s, low[0]!) : '';
+    const both = hungry.length > 0 && dry.length > 0;
+    const what = both ? 'The food bowl and the water bottle' : hungry.length ? 'The food bowl' : 'The water bottle';
+    const all = rats.every((r) => hungry.includes(r) || dry.includes(r));
+    const short = rats.filter((r) => hungry.includes(r) || dry.includes(r)).map((r) => r.name);
+    const who = one ? `${one} is` : all ? 'Everyone is' : `${together(short)} ${short.length > 1 ? 'are' : 'is'}`;
+    lines.push(`${what}${where} ${both ? 'are' : 'is'} empty. ${who} ${hungry.length ? 'hungry' : 'thirsty'} and very glad to see you.`);
   } else {
     const best = rats.reduce((a, b) => (b.trust > a.trust ? b : a));
-    if (best.trust > 0.7) atTheBars(best);
-    lines.push(best.trust > 0.7 ? `${best.name} heard the door and is waiting at the bars.${one ? '' : ' Everyone did fine without you.'}`
-      : best.trust > 0.4 ? `${best.name} looks up as you come in. ${one ? 'All is' : 'Everyone is'} well.`
-        : `${one ?? 'Everyone'} did fine without you.`);
+    if (best.trust > 0.7) {
+      atTheBars(best);
+      lines.push(`${best.name} heard the door and is waiting at the bars.${one ? '' : ' Everyone did fine without you.'}`);
+    } else if (best.trust > 0.4) lines.push(`${best.name} looks up as you come in. ${one ? 'All is' : 'Everyone is'} well.`);
+    else lines.push(`${one ?? 'Everyone'} did fine without you.`);
   }
   if (s.housing.beddingClean < 0.3) lines.push('The cage could do with a clean.');
   return lines;
@@ -95,16 +136,20 @@ function hour(s: GameState, rng: Rng, bus: Bus, mode: Mode): void {
     s.housing.beddingClean = Math.max(0, s.housing.beddingClean - soiling(s));
     for (const b of f.bowls) b.wear = Math.min(1, b.wear + HOUR / (8 * DAY));      // pellets go stale in about a week
     for (const b of f.bottles) b.wear = Math.min(1, b.wear + HOUR / (12 * DAY));    // algae in the bottle
-    const foodDay = mode.live ? 0 : feedHour(s, f, mode, clock);
+    const food = mode.live ? foodPerSide(s) : feedHour(s, f, mode, clock);
     for (const id in s.rats) {
       const r = s.rats[id];
       if (r) ratHour(s, r, f, rng, bus, mode);
     }
     if (!mode.safe && (clock >= 20 || clock < 8)) matingHour(s, rng, bus);
     if (clock === 9) daily(s, f, rng, bus, mode);
-    watch(s, f, foodDay, clock, bus, mode);
+    let at = tables(s, f, food);
+    if (!mode.safe && neighbour(s, at, bus, mode)) at = tables(s, fittings(s));
+    watch(s, f, at, clock, bus, mode);
+    visits(s, f, at, clock, rng, bus, mode);
+    if (!mode.safe) diary(s, clock, bus);
   }
-  economyTick(s, rng, bus);
+  economyTick(s, rng, bus, mode);
 }
 
 /** The keeper's round when days are flying past: top up, change bedding. Uses the real cupboard, so it can run out. */
@@ -121,16 +166,19 @@ function routine(s: GameState, f: Fittings, bus: Bus): void {
 /** Rats eat most of their food in the dark, with a snack or two by day. */
 const appetite = (clock: number): number => (clock >= 19 || clock < 7 ? 1.55 : 0.45);
 
-/** Statistical living: eat and drink from the real bowls, and let the other needs settle where a healthy life keeps them. Returns the day's food for all. */
-function feedHour(s: GameState, f: Fittings, mode: Mode, clock: number): number {
+/**
+ * Statistical living: eat and drink from the real bowls on one's own side of the cage, and let the other needs settle where a healthy life
+ * keeps them. Returns the day's food for each side.
+ */
+function feedHour(s: GameState, f: Fittings, mode: Mode, clock: number): [number, number] {
   const hungerCap = mode.safe ? 0.85 : 1, night = clock >= 19 || clock < 7;
   const company: [number, number] = [0, 0];
-  let foodDay = 0;
+  const foodDay: [number, number] = [0, 0];
   for (const id in s.rats) { const r = s.rats[id]!; if (ageDays(r, s.time.bio) > 14) company[sideOf(s, r)]++; }
   for (const id in s.rats) {
-    const r = s.rats[id]!, n = r.needs, food = foodPerDay(s, r), share = appetite(clock) / 24, friends = company[sideOf(s, r)] > 1;
-    foodDay += food;
-    const ate = take(f.bowls, food * share), drank = take(f.bottles, waterPerDay(food) * share);
+    const r = s.rats[id]!, n = r.needs, side = sideOf(s, r), food = foodPerDay(s, r), share = appetite(clock) / 24, friends = company[side] > 1;
+    foodDay[side] += food;
+    const ate = take(f.sides[side].bowls, food * share), drank = take(f.sides[side].bottles, waterPerDay(food) * share);
     // An empty bowl takes about two and a half days to become desperate, an empty bottle a day and a half.
     n.hunger = ate > 0.99 ? settle(n.hunger, 0.28, 0.25) : Math.min(Math.max(n.hunger, hungerCap), n.hunger + (1 - ate) / 60);
     n.thirst = drank > 0.99 ? settle(n.thirst, 0.25, 0.3) : Math.min(Math.max(n.thirst, hungerCap), n.thirst + (1 - drank) / 36);
@@ -158,16 +206,17 @@ function ratHour(s: GameState, r: Rat, f: Fittings, rng: Rng, bus: Bus, mode: Mo
   if (d < WEANED_DAY || mode.safe) starving = Math.min(starving, 0.35);
   const target = idealWeight(r, bio, f.wheel);
   if (d < 520 || lifeFraction(r, bio) > 0.75) body += (target - idealWeight(r, bio - HOUR, f.wheel)) * (1 - starving);      // still changing
-  body += (target - body) * (1 - starving) * (HOUR / (6 * DAY)) - starving * body * 0.022 * (HOUR / DAY) * (body > 0.62 * target ? 1 : 0);
+  body += (target - body) * (1 - starving) * (HOUR / (6 * DAY)) - starving * body * 0.034 * (HOUR / DAY) * (body > 0.6 * target ? 1 : 0);
   r.weight = body + litterWeight(r.pregnancy, bio);
 
   if (r.illness && !mode.safe) {
     illnessHour(r, bio, bus);
     if (!r.illness) s.marks[`well:${r.id}`] = bio;
   }
-  const parched = !mode.safe && d >= WEANED_DAY && Math.max(r.needs.hunger, r.needs.thirst) > 0.985;
+  // Nothing at all to drink ends a rat in about a week, nothing to eat in about two.
+  const grown = !mode.safe && d >= WEANED_DAY, failing = grown && r.needs.thirst > 0.985 ? 2.6 : grown && r.needs.hunger > 0.985 ? 4.6 : 0;
   const life = lifeFraction(r, bio), well = clamp(1 - burden(r.illness) - 0.45 * starving - 0.22 * ramp(life, 0.8, 1.02) - (s.housing.beddingClean < 0.05 ? 0.12 : 0) - 0.3 * r.coi);
-  r.health = clamp(parched ? r.health * (1 - HOUR / (9 * DAY)) : settle(r.health, well, HOUR / (4 * DAY)));
+  r.health = clamp(failing ? r.health * (1 - HOUR / (failing * DAY)) : settle(r.health, well, HOUR / (4 * DAY)));
   if (mode.safe) return;
 
   // Somebody who cares steps in once: when a rat is nearly gone, or has been left weak and ill for six weeks.
@@ -177,7 +226,8 @@ function ratHour(s: GameState, r: Rat, f: Fittings, rng: Rng, bus: Bus, mode: Mo
     else if (r.health < 0.03) { die(s, r, r.illness && r.illness.severity > 0.5 ? 'illness' : 'neglect', bus); slow(s, bus, mode); return; }
   }
   if (bio - r.born >= r.lifespan) {
-    die(s, r, r.illness && !r.illness.treated && r.illness.severity > 0.6 ? 'illness' : 'old age', bus);
+    const ill = !!r.illness && !r.illness.treated && r.illness.severity > 0.6;
+    die(s, r, ill || bio - r.born < OLD ? 'illness' : 'old age', bus);
     slow(s, bus, mode);
   }
 }
@@ -188,8 +238,10 @@ function rescue(s: GameState, r: Rat, f: Fittings, bus: Bus): void {
   r.health = 0.18; r.needs.hunger = 0.4; r.needs.thirst = 0.3;
   if (r.illness) r.illness.treated = true;
   addReputation(s, -0.12);
-  const w = words(r);
-  say(bus, 'health', `A neighbour heard how weak ${r.name} was and took ${w.them} to the emergency vet. ${w.They} is home, but must eat, drink and rest now.`, r.id);
+  const w = words(r), bill = Math.min(EMERGENCY, Math.max(0, Math.floor(s.economy.money)));
+  if (bill) pay(s, bus, 'vet', `Emergency vet for ${r.name}`, -bill);
+  const vet = `the emergency vet${bill ? `, who sent a bill for $${bill}` : ''}`;
+  say(bus, 'health', `A neighbour heard how weak ${r.name} was and took ${w.them} to ${vet}. ${w.They} is home, but must eat, drink and rest now.`, r.id);
 }
 
 // ─────────────────────────────── once a day

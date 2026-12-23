@@ -1,30 +1,25 @@
-/** The maze board from above: tap a line to raise or fold a wall, move the start and goal, and see a run's real path. */
-import { useMemo, useRef, useState } from 'preact/hooks';
+/**
+ * The maze board from above: draw walls along the lines, tap one to take it away, move the start and goal, and see a run's real path.
+ * It lies the way one sees it from the foot of the bed: the start at the lower right.
+ */
+import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import type { GameState, MazeRun, PlacedItem } from '../core/types';
+import { gapAt, gapKey, gapOf, gapPose, rebuilt, setWall, WallPen, type Gap } from '../player/pegs';
+import { catalogEntry } from '../sim/catalog';
 import { MAZE, MAZE_GOAL, MAZE_START, MAZE_X0, MAZE_Z0 } from '../world/kinds';
 import { useApp } from './ctx';
+import { LAYOUTS, type Layout } from './layouts';
 import { Segmented } from './parts';
-import { plural } from './text';
+import { money, plural } from './text';
 
 const N = MAZE.n,
   U = 100,
-  SIZE = N * U;
-/** Inner grid lines only: `v` stands on the line right of column i, `h` on the line below row j. */
-type Edge = { v: boolean; i: number; j: number };
-const keyOf = (e: Edge) => `${e.v ? 'v' : 'h'}${e.i},${e.j}`;
-const edgePose = (e: Edge) =>
-  e.v
-    ? { x: MAZE_X0 + (e.i + 1) * MAZE.cell, z: MAZE_Z0 + (e.j + 0.5) * MAZE.cell, yaw: Math.PI / 2 }
-    : { x: MAZE_X0 + (e.i + 0.5) * MAZE.cell, z: MAZE_Z0 + (e.j + 1) * MAZE.cell, yaw: 0 };
-function edgeOf(it: PlacedItem): Edge {
-  const u = (it.x - MAZE_X0) / MAZE.cell,
-    w = (it.z - MAZE_Z0) / MAZE.cell;
-  return Math.abs(Math.sin(it.yaw)) > 0.7
-    ? { v: true, i: Math.round(u) - 1, j: Math.floor(w) }
-    : { v: false, i: Math.floor(u), j: Math.round(w) - 1 };
-}
-const cellOf = (it: PlacedItem | undefined, d: { i: number; j: number }) =>
+  SIZE = N * U,
+  /** Room round the board in the drawing, so that a line on the rim is whole. */ PAD = 12;
+type Cell = { i: number; j: number };
+const cellOf = (it: PlacedItem | undefined, d: Cell): Cell =>
   it ? { i: Math.floor((it.x - MAZE_X0) / MAZE.cell), j: Math.floor((it.z - MAZE_Z0) / MAZE.cell) } : d;
+const middle = (c: Cell): { x: number; z: number } => ({ x: MAZE_X0 + (c.i + 0.5) * MAZE.cell, z: MAZE_Z0 + (c.j + 0.5) * MAZE.cell });
 
 export interface MazeInfo {
   walls: Map<string, PlacedItem>;
@@ -39,7 +34,7 @@ export function readMaze(s: GameState): MazeInfo {
   let startItem: PlacedItem | undefined, goalItem: PlacedItem | undefined;
   for (const it of s.items) {
     if (it.zone !== 'maze') continue;
-    if (it.kind === 'mazeWall') walls.set(keyOf(edgeOf(it)), it);
+    if (it.kind === 'mazeWall') walls.set(gapKey(gapOf(it)), it);
     else if (it.kind === 'mazeStart') startItem = it;
     else if (it.kind === 'mazeGoal') goalItem = it;
   }
@@ -52,9 +47,9 @@ export function readMaze(s: GameState): MazeInfo {
     const c = q[h]!,
       i = c % N,
       j = (c / N) | 0;
-    const step = (ni: number, nj: number, e: Edge) => {
+    const step = (ni: number, nj: number, g: Gap) => {
       const k = nj * N + ni;
-      if (ni >= 0 && nj >= 0 && ni < N && nj < N && dist[k]! < 0 && !walls.has(keyOf(e))) {
+      if (ni >= 0 && nj >= 0 && ni < N && nj < N && dist[k]! < 0 && !walls.has(gapKey(g))) {
         dist[k] = dist[c]! + 1;
         q.push(k);
       }
@@ -68,107 +63,112 @@ export function readMaze(s: GameState): MazeInfo {
   return { walls, start, goal, startItem, goalItem, steps: d < 0 ? null : d };
 }
 
+/** The plan is turned half round. */
+const HALF = `rotate(180 ${SIZE / 2} ${SIZE / 2})`;
+const WAIT = 'Wait for the run to finish before changing the maze.';
 type Mode = 'walls' | 'start' | 'goal';
+const lineOf = (g: Gap): string => (g.v ? `M${(g.i + 1) * U} ${g.j * U}v${U}` : `M${g.i * U} ${(g.j + 1) * U}h${U}`);
+const KEYS: Record<string, readonly [number, number]> = { ArrowLeft: [1, 0], ArrowRight: [-1, 0], ArrowUp: [0, 1], ArrowDown: [0, -1] };
+
+function Mark({ at, cls, text }: { at: Cell; cls: string; text: string }) {
+  const x = (at.i + 0.5) * U,
+    y = (at.j + 0.5) * U;
+  return (
+    <g class={cls}>
+      <rect x={x - U / 2 + 10} y={y - U / 2 + 10} width={U - 20} height={U - 20} rx={14} />
+      <text x={x} y={y + 9} text-anchor="middle" transform={`rotate(180 ${x} ${y})`}>
+        {text}
+      </text>
+    </g>
+  );
+}
+
 export function MazeBoard({ run, locked }: { run: MazeRun | null; locked: boolean }) {
   const app = useApp(),
     s = app.getState(),
     m = readMaze(s),
     svg = useRef<SVGSVGElement>(null);
   const [mode, setMode] = useState<Mode>('walls'),
-    [at, setAt] = useState<Edge | null>(null);
-  const stock = s.economy.stock,
-    left = stock['mazeWall'] ?? 0;
+    [at, setAt] = useState<Gap | null>(null);
+  const left = s.economy.stock['mazeWall'] ?? 0;
   const trail = useMemo(() => {
     if (!run) return '';
     let d = '';
-    for (let k = 0; k + 1 < run.path.length; k += 2)
-      d += `${k ? 'L' : 'M'}${(((run.path[k]! - MAZE_X0) / MAZE.cell) * U).toFixed(1)} ${(((run.path[k + 1]! - MAZE_Z0) / MAZE.cell) * U).toFixed(1)}`;
+    for (let k = 0; k + 1 < run.path.length; k += 2) {
+      const x = ((run.path[k]! - MAZE_X0) / MAZE.cell) * U,
+        y = ((run.path[k + 1]! - MAZE_Z0) / MAZE.cell) * U;
+      d += `${k ? 'L' : 'M'}${x.toFixed(1)} ${y.toFixed(1)}`;
+    }
     return d;
   }, [run]);
-
-  const toggle = (e: Edge) => {
-    if (locked) {
-      app.toast('Wait for the run to finish before moving walls.');
-      return;
-    }
-    const there = m.walls.get(keyOf(e));
-    if (there) {
-      app.run(app.commands.store(there.id));
-      return;
-    }
-    const p = edgePose(e);
-    app.run(app.commands.place('mazeWall', 'maze', p.x, MAZE.y, p.z, p.yaw));
+  const free = (): boolean => {
+    if (locked) app.toast(WAIT);
+    return !locked;
   };
-  const setCell = (i: number, j: number) => {
-    if (locked) {
-      app.toast('Wait for the run to finish before moving it.');
-      return;
-    }
-    const other = mode === 'start' ? m.goal : m.start,
-      it = mode === 'start' ? m.startItem : m.goalItem,
-      x = MAZE_X0 + (i + 0.5) * MAZE.cell,
-      z = MAZE_Z0 + (j + 0.5) * MAZE.cell;
-    if (other.i === i && other.j === j) {
+  // One pen for as long as the plan is open; it asks the state, never a picture of it that may be old.
+  const pen = useMemo(
+    () =>
+      new WallPen(
+        g => app.getState().items.some(it => it.kind === 'mazeWall' && it.zone === 'maze' && gapKey(gapOf(it)) === gapKey(g)),
+        (g, up) => app.run(setWall(app.getState(), app.commands, g, up)),
+      ),
+    [],
+  );
+  useEffect(() => () => pen.cancel(), []);
+  const setCell = (which: 'start' | 'goal', c: Cell): boolean => {
+    const other = which === 'start' ? m.goal : m.start,
+      it = which === 'start' ? m.startItem : m.goalItem,
+      { x, z } = middle(c);
+    if (other.i === c.i && other.j === c.j) {
       app.toast('The start and the goal need different places.');
-      return;
+      return false;
     }
-    app.run(
-      it
-        ? app.commands.move(it.id, x, MAZE.y, z, 0)
-        : app.commands.place(mode === 'start' ? 'mazeStart' : 'mazeGoal', 'maze', x, MAZE.y, z, 0),
+    const done = app.run(
+      it ? app.commands.move(it.id, x, MAZE.y, z, 0) : app.commands.place(which === 'start' ? 'mazeStart' : 'mazeGoal', 'maze', x, MAZE.y, z, 0),
     );
+    if (done) rebuilt(s);
+    return done;
   };
-  const find = (e: PointerEvent): { u: number; w: number; edge: Edge | null } => {
+  /** In cells from the start corner. The plan is turned half round, so both ways run backwards. */
+  const find = (e: PointerEvent): { u: number; w: number } => {
     const r = svg.current!.getBoundingClientRect(),
-      pad = 12,
-      u = (((e.clientX - r.left) / r.width) * (SIZE + 2 * pad) - pad) / U,
-      w = (((e.clientY - r.top) / r.height) * (SIZE + 2 * pad) - pad) / U;
-    const ru = Math.round(u),
-      rw = Math.round(w),
-      du = ru >= 1 && ru < N ? Math.abs(u - ru) : 9,
-      dw = rw >= 1 && rw < N ? Math.abs(w - rw) : 9;
-    const edge =
-      Math.min(du, dw) > 0.36 || u < 0 || w < 0 || u >= N || w >= N
-        ? null
-        : du < dw
-          ? { v: true, i: ru - 1, j: Math.floor(w) }
-          : { v: false, i: Math.floor(u), j: rw - 1 };
-    return { u, w, edge };
+      k = (SIZE + 2 * PAD) / U;
+    return { u: N + PAD / U - ((e.clientX - r.left) / r.width) * k, w: N + PAD / U - ((e.clientY - r.top) / r.height) * k };
   };
-  const up = (e: PointerEvent) => {
-    const f = find(e);
+  const down = (e: PointerEvent) => {
+    if (!free() || e.button > 0) return;
+    const { u, w } = find(e);
     if (mode === 'walls') {
-      if (f.edge) toggle(f.edge);
-    } else if (f.u >= 0 && f.w >= 0 && f.u < N && f.w < N) setCell(Math.floor(f.u), Math.floor(f.w));
+      svg.current!.setPointerCapture(e.pointerId);
+      pen.begin(u, w);
+      setAt(null);
+    } else if (u >= 0 && w >= 0 && u < N && w < N) setCell(mode, { i: Math.floor(u), j: Math.floor(w) });
+  };
+  const move = (e: PointerEvent) => {
+    if (mode !== 'walls') return;
+    const { u, w } = find(e);
+    if (pen.drawing) pen.move(u, w);
+    else if (e.pointerType === 'mouse') setAt(gapAt(u, w));
   };
   /** One tab stop; arrows walk from line to line, R swaps between standing and lying, Enter builds. */
   const key = (e: KeyboardEvent) => {
     const c = at ?? { v: true, i: 0, j: 0 },
-      clampE = (n: Edge): Edge => ({
-        v: n.v,
-        i: Math.max(0, Math.min(n.v ? N - 2 : N - 1, n.i)),
-        j: Math.max(0, Math.min(n.v ? N - 1 : N - 2, n.j)),
+      within = (g: Gap): Gap => ({
+        v: g.v,
+        i: Math.max(0, Math.min(g.v ? N - 2 : N - 1, g.i)),
+        j: Math.max(0, Math.min(g.v ? N - 1 : N - 2, g.j)),
       });
-    const mv: Record<string, [number, number]> = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] },
-      d = mv[e.key];
-    if (d) setAt(clampE({ v: c.v, i: c.i + d[0], j: c.j + d[1] }));
-    else if (e.key === 'r' || e.key === 'R') setAt(clampE({ ...c, v: !c.v }));
+    const d = KEYS[e.key];
+    if (d) setAt(within({ v: c.v, i: c.i + d[0], j: c.j + d[1] }));
+    else if (e.key === 'r' || e.key === 'R') setAt(within({ ...c, v: !c.v }));
     else if (e.key === 'Enter' || e.key === ' ') {
-      if (mode === 'walls') toggle(c);
-      else setCell(c.i, c.j);
+      if (!free()) return;
+      if (mode === 'walls') app.run(setWall(s, app.commands, c, !m.walls.has(gapKey(c))));
+      else setCell(mode, c);
     } else return;
     e.preventDefault();
     e.stopPropagation();
   };
-  const line = (e: Edge) => (e.v ? `M${(e.i + 1) * U} ${e.j * U}v${U}` : `M${e.i * U} ${(e.j + 1) * U}h${U}`);
-  const mark = (c: { i: number; j: number }, cls: string, text: string) => (
-    <g class={cls}>
-      <rect x={c.i * U + 10} y={c.j * U + 10} width={U - 20} height={U - 20} rx={14} />
-      <text x={(c.i + 0.5) * U} y={(c.j + 0.5) * U + 9} text-anchor="middle">
-        {text}
-      </text>
-    </g>
-  );
   return (
     <div class="maze">
       <div class="planbar">
@@ -189,34 +189,107 @@ export function MazeBoard({ run, locked }: { run: MazeRun | null; locked: boolea
       </div>
       <svg
         ref={svg}
-        viewBox={`-12 -12 ${SIZE + 24} ${SIZE + 24}`}
+        viewBox={`${-PAD} ${-PAD} ${SIZE + 2 * PAD} ${SIZE + 2 * PAD}`}
         tabindex={0}
         role="application"
         aria-label="Maze board. Arrow keys choose a line, R turns it, Enter raises or folds the wall."
-        onPointerMove={e => {
-          if (e.pointerType === 'mouse' && mode === 'walls') setAt(find(e).edge);
-        }}
+        onPointerDown={down}
+        onPointerMove={move}
         onPointerLeave={() => setAt(null)}
-        onPointerUp={up}
+        onPointerUp={() => pen.end()}
+        onPointerCancel={() => pen.cancel()}
         onKeyDown={key}
         onBlur={() => setAt(null)}
       >
-        <rect class="board" x={0} y={0} width={SIZE} height={SIZE} rx={10} />
-        {Array.from({ length: N - 1 }, (_, k) => (
-          <g key={k}>
-            <path class="cellline" d={`M${(k + 1) * U} 0V${SIZE}M0 ${(k + 1) * U}H${SIZE}`} />
-          </g>
-        ))}
-        {trail && <path class="trail" d={trail} />}
-        {mark(m.start, 'mstart', 'Start')}
-        {mark(m.goal, 'mgoal', 'Goal')}
-        {[...m.walls.keys()].map(k => {
-          const [i, j] = k.slice(1).split(',').map(Number);
-          return <path key={k} class="wall" d={line({ v: k[0] === 'v', i: i!, j: j! })} />;
-        })}
-        {at && mode === 'walls' && <path class={`wall ghost ${m.walls.has(keyOf(at)) ? 'off' : ''}`} d={line(at)} />}
-        <rect class="rim" x={0} y={0} width={SIZE} height={SIZE} rx={10} />
+        <g transform={HALF}>
+          <rect class="board" x={0} y={0} width={SIZE} height={SIZE} rx={10} />
+          {Array.from({ length: N - 1 }, (_, k) => (
+            <path key={k} class="cellline" d={`M${(k + 1) * U} 0V${SIZE}M0 ${(k + 1) * U}H${SIZE}`} />
+          ))}
+          {trail && <path class="trail" d={trail} />}
+          <Mark at={m.start} cls="mstart" text="Start" />
+          <Mark at={m.goal} cls="mgoal" text="Goal" />
+          {[...m.walls.values()].map(it => (
+            <path key={it.id} class="wall" d={lineOf(gapOf(it))} />
+          ))}
+          {at && mode === 'walls' && <path class={`wall ghost ${m.walls.has(gapKey(at)) ? 'off' : ''}`} d={lineOf(at)} />}
+          <rect class="rim" x={0} y={0} width={SIZE} height={SIZE} rx={10} />
+        </g>
       </svg>
+      <p class="quiet">
+        {mode === 'walls'
+          ? 'Drag along the lines to place walls, tap one to remove it.'
+          : `Tap the cell where the ${mode === 'start' ? 'run begins' : 'food waits'}.`}
+      </p>
+    </div>
+  );
+}
+
+/** Mazes that put themselves up. */
+export function ReadyMade({ locked }: { locked: boolean }) {
+  const app = useApp(),
+    s = app.getState(),
+    m = readMaze(s),
+    left = s.economy.stock['mazeWall'] ?? 0;
+  /** Folds what stands and raises the ready-made maze, between the two corners. */
+  const build = (l: Layout): void => {
+    for (const it of m.walls.values()) app.commands.store(it.id);
+    for (const [it, c] of [
+      [m.startItem, MAZE_START],
+      [m.goalItem, MAZE_GOAL],
+    ] as const) {
+      const { x, z } = middle(c);
+      if (it) app.commands.move(it.id, x, MAZE.y, z, 0);
+    }
+    for (const g of l.gaps) {
+      const p = gapPose(g);
+      if (!app.run(app.commands.place('mazeWall', 'maze', p.x, MAZE.y, p.z, p.yaw))) break;
+    }
+    rebuilt(s);
+  };
+  const pick = (l: Layout): void => {
+    if (locked) {
+      app.toast(WAIT);
+      return;
+    }
+    const have = left + m.walls.size,
+      short = l.gaps.length - have,
+      pack = catalogEntry('maze-walls')!,
+      packs = Math.ceil(short / pack.gives['mazeWall']!);
+    if (short <= 0) {
+      build(l);
+      return;
+    }
+    app.ask({
+      title: `${l.name} needs ${l.gaps.length} walls`,
+      body:
+        `${plural(packs * pack.gives['mazeWall']!, 'more wall')} would cost ${money(packs * pack.price)}. ` +
+        `You have ${plural(have, 'wall')} and ${money(s.economy.money)}.`,
+      yes: 'Buy them and build',
+      no: 'Keep my maze',
+      onYes: () => {
+        if (app.run(app.commands.buy(pack.sku, packs))) build(l);
+      },
+    });
+  };
+
+  return (
+    <div class="layouts" role="group" aria-label="Ready-made mazes">
+      {LAYOUTS.map(l => (
+        <button key={l.id} onClick={() => pick(l)}>
+          <svg viewBox={`-30 -30 ${SIZE + 60} ${SIZE + 60}`} aria-hidden="true">
+            <g transform={HALF}>
+              <path d={`M0 0H${SIZE}V${SIZE}H0Z${l.gaps.map(lineOf).join('')}`} />
+            </g>
+          </svg>
+          <span>
+            <b>{l.name}</b>
+            <small>
+              {l.about}, {l.gaps.length} walls
+            </small>
+          </span>
+        </button>
+      ))}
     </div>
   );
 }

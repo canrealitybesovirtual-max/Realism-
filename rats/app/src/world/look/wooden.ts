@@ -1,32 +1,35 @@
 import { BufferGeometry, Color, Matrix4, Vector3 } from 'three';
 import { D } from '../kinds';
+import { LID } from '../lid';
 import { at, Bucket, lin } from './bucket';
 import { board, moved, noise3, outline, rbox, rod, shaped, sheet, steps, turned } from './forms';
 import { BRASS, type Buckets, FLEECE, I4, OAK, PI, PLY, PLY_WARM, STEEL, pick, ply } from './parts';
 
-export function nest(B: Buckets, M: Matrix4): void {
-  const { x: X, z: Z, h, t, holeW, holeH, holeX } = D.nest,
-    w = B.wood,
-    ix = X / 2 - t,
-    iz = Z / 2 - t;
-  // Light only reaches in through the doorway.
+/** Birch ply box with a doorway. Its roof is a part of its own (`nestLid`); `open` tells how the light gets in. */
+export function nest(B: Buckets, M: Matrix4, open: boolean): void {
+  const { x: X, z: Z, h, t, holeW, holeH, holeX } = D.nest;
+  const w = B.wood;
+  const ix = X / 2 - t;
+  const iz = Z / 2 - t;
+  const H = h - t;
+  // Under its roof light only reaches in through the doorway; without it the walls shade the floor a little.
   const dark = (p: Vector3, n: Vector3): number => {
-      const inside = Math.abs(p.x) < ix + 0.0012 && Math.abs(p.z) < iz + 0.0012 && p.y < h - t + 0.0012 && p.y > t - 0.0012;
-      if (!inside) return p.y < 0.012 ? 0.6 : n.y < -0.5 ? 0.5 : 0.95;
-      const d = Math.hypot(p.x - holeX, (p.z - iz) * 0.8, (p.y - 0.04) * 0.8);
-      return Math.max(0.1, 0.55 * Math.exp(-d / 0.085));
-    },
-    panel = (g: BufferGeometry, thin: 'x' | 'y' | 'z', grain: 'x' | 'y' | 'z', color = PLY): void =>
-      ply(w, g, M, { thin, grain, color, ao: dark });
-  const H = h - t,
-    turnY = new Matrix4().makeRotationY(PI / 2);
+    const inside = Math.abs(p.x) < ix + 0.0012 && Math.abs(p.z) < iz + 0.0012 && p.y < H + 0.0012 && p.y > t - 0.0012;
+    if (!inside) return p.y < 0.012 ? 0.6 : n.y < -0.5 ? 0.5 : 0.95;
+    const door = 0.55 * Math.exp(-Math.hypot(p.x - holeX, (p.z - iz) * 0.8, (p.y - 0.04) * 0.8) / 0.085);
+    if (!open) return Math.max(0.1, door);
+    const corner = Math.min(1, 0.55 + Math.min(ix - Math.abs(p.x), iz - Math.abs(p.z)) / 0.05);
+    return Math.min(0.95, (n.y > 0.5 ? 0.78 * corner : 0.5 + (0.45 * p.y) / H) + 0.2 * door);
+  };
+  const panel = (g: BufferGeometry, thin: 'x' | 'y' | 'z', grain: 'x' | 'y' | 'z', color = PLY): void =>
+    ply(w, g, M, { thin, grain, color, ao: dark });
+  const turnY = new Matrix4().makeRotationY(PI / 2);
   panel(moved(board(X, H, t, 0.002, { x: holeX, w: holeW, h: holeH, y: 0.012 }), 0, H / 2, Z / 2 - t / 2), 'z', 'x');
   panel(moved(board(X, H, t, 0.002), 0, H / 2, -Z / 2 + t / 2), 'z', 'x');
   for (const s of [-1, 1])
     panel(moved(board(Z - 2 * t + 0.0006, H, t, 0.001, undefined, 0.0006), s * (X / 2 - t / 2), H / 2, 0, turnY), 'x', 'z');
   panel(moved(rbox(X - 2 * t + 0.001, t, Z - 2 * t + 0.001, 0.0008, 1), 0, t / 2, 0), 'y', 'x', PLY_WARM);
-  panel(moved(rbox(X + 0.012, t, Z + 0.012, 0.003, 3), 0, h - t / 2, 0), 'y', 'x');
-  // Beech dowels where the panels are pinned, two brass hinges along the back of the lid.
+  // Beech dowels where the panels are pinned, two brass hinges along the back.
   for (const s of [-1, 1])
     for (const y of [0.022, 0.065, 0.108])
       w.add(moved(rod(0.0032, 0.0012, 28), s * (X / 2 - t / 2), y, Z / 2 + 0.0002, new Matrix4().makeRotationX(PI / 2)), M, {
@@ -35,9 +38,28 @@ export function nest(B: Buckets, M: Matrix4): void {
         grain: 'z',
       });
   for (const s of [-0.075, 0.075]) {
-    B.solid.add(moved(rod(0.0026, 0.028, 20), s, h - 0.001, -Z / 2 - 0.0075, new Matrix4().makeRotationZ(PI / 2)), M, BRASS);
-    B.solid.add(moved(rbox(0.026, 0.017, 0.0012, 0.0005, 1), s, h - 0.0115, -Z / 2 - 0.0004), M, BRASS);
+    B.solid.add(moved(rod(0.0026, 0.028, 20), s, LID.y, LID.z - 0.0008, new Matrix4().makeRotationZ(PI / 2)), M, BRASS);
+    B.solid.add(moved(rbox(0.026, 0.02, 0.0012, 0.0005, 1), s, LID.y - 0.0115, LID.z - 0.0004), M, BRASS);
   }
+}
+/** The roof, in the frame of its hinge: X along the hinge, +Z toward its front edge, shut when level. */
+export function nestLid(): BufferGeometry {
+  const { t } = D.nest;
+  const b = new Bucket();
+  const shade = (_p: Vector3, n: Vector3): number => (n.y < -0.5 ? 0.72 : 0.95);
+  ply(b, moved(rbox(LID.half * 2, t, LID.deep, 0.003, 3), 0, -t / 2, LID.deep / 2), I4, { thin: 'y', grain: 'x', ao: shade });
+  const knob = [
+    [0.0052, 0],
+    [0.0046, 0.0022],
+    [0.0062, 0.0046],
+    [0.0086, 0.0066],
+    [0.0088, 0.0082],
+    [0.0072, 0.0102],
+    [0.0036, 0.0113],
+    [0, 0.0115],
+  ] as const;
+  b.add(moved(turned(knob, 32), 0, 0, LID.deep - 0.018), I4, { color: OAK, rough: 0.45, grain: 'y', ao: 0.9 });
+  return b.build();
 }
 
 export function chew(B: Buckets, M: Matrix4, wear: number, seed: number): void {
@@ -49,8 +71,8 @@ export function chew(B: Buckets, M: Matrix4, wear: number, seed: number): void {
     bark2 = lin(0xa8998c),
     fresh = lin(0xf6e6cd),
     heart = lin(0xb98a66),
-    nu = steps(80),
-    nw = steps(56),
+    nu = steps(60),
+    nw = steps(40),
     c = new Color(),
     gone = new Float32Array((nu + 1) * (nw + 1));
   const eat = (q: number, a: number): number => {

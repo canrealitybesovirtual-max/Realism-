@@ -9,9 +9,14 @@ import type { Side } from './hand/model';
 import { Lens } from './lens';
 import type { Needs } from './lean';
 import { SEATS, clamp, facing, fovFor, introView, mazeView, smooth, type Seat } from './rig';
+import { Sight } from './sight';
 import { Watching } from './watching';
 
 const SENSE = 0.0021;
+/** Seconds the picture chain takes to follow the focus. */
+const STAGE_LAG = 0.14;
+/** Seconds a picture made for something held out stays when the hand draws back. */
+const WAITS = 5;
 const v = new Vector3(),
   at = new Vector3();
 
@@ -19,14 +24,21 @@ export class Eyes {
   seat: Seat = 'bed';
   readonly watching = new Watching();
   private readonly lens: Lens;
-  private readonly needs: Needs = { hands: false, whole: false, still: false, arm: null, side: 0 };
+  private readonly sight = new Sight();
+  private readonly needs: Needs = { hands: false, whole: false, still: false, hold: false, arm: null, side: 0 };
   private focus = 0;
+  /** Whose eyes are sharp (or that it is the hand), how far the focus still is from them, and how fast it moves, metres a second. */
+  private sharp: RatId | null = null;
+  private slip = 0;
+  private pull = 0;
   private soft = 0;
+  private grip = 0;
+  private waits = 0;
   private sinceCard = 9;
   /** Looking hard at something from where one sits: 0 at ease, 1 as closely as eyes can. */
   private peer = 0;
-  private readonly sight = new Ease(0.76);
-  private readonly arm = { hand: new Vector3(), door: new Vector3() };
+  private readonly angle = new Ease(0.76);
+  private readonly arm = { hand: new Vector3(), door: new Vector3(), there: false };
 
   constructor(private readonly c: Ctx) {
     this.lens = new Lens(c.world.materials.wire);
@@ -87,22 +99,35 @@ export class Eyes {
         w.pitch = walker.pitch;
         // One who sits or crouches down to watch looks at one thing, not at the whole room.
         if (c.mode === 'walk') this.peer = 0;
-        this.sight.to(0.76 - 0.38 * this.peer, 0.3, dt);
-        w.fov = fovFor(fov * (c.mode === 'sit' ? this.sight.x : 1 - 0.3 * smooth(1.35, 0.95, walker.height)), a, 0.8, 92);
+        this.angle.to(0.76 - 0.38 * this.peer, 0.3, dt);
+        w.fov = fovFor(fov * (c.mode === 'sit' ? this.angle.x : 1 - 0.3 * smooth(1.35, 0.95, walker.height)), a, 0.8, 92);
         break;
       case 'lean': {
-        const n = this.needs;
-        this.watching.update(dt, c.minds(), c.views(), c.space, who ?? c.selected, !!c.selected);
+        const n = this.needs,
+          { main, tool } = c;
+        this.sight.sync(c.space);
+        this.watching.update(dt, c.minds(), c.views(), this.sight, c.stage.camera.position, c.space.top, who ?? c.selected, !!c.selected);
         n.hands = hands;
         n.whole = whole;
         n.still = still;
         n.side = side;
-        n.arm = c.main?.inCage && c.main.shown ? this.arm : null;
+        // Something is held out: whoever comes, comes into a picture that waits.
+        const offered =
+          !whole &&
+          !c.busy &&
+          (tool === 'treat'
+            ? main?.inCage || !!who || (!c.state.housing.doorOpen && c.aim.zone === 'cage')
+            : tool === 'hand' && main?.inCage && main.pose === 'offer');
+        // Between two treats the hand is gone for a moment, the picture is not.
+        this.waits = offered ? WAITS : whole || c.busy || !hands ? 0 : Math.max(0, this.waits - dt);
+        n.hold = this.waits > 0;
+        n.arm = main?.inCage && main.shown ? this.arm : null;
         if (n.arm) {
-          c.main.point(POINT.palm, this.arm.hand);
-          this.arm.door.copy(c.main.goal.via);
+          main.point(POINT.palm, this.arm.hand);
+          this.arm.door.copy(main.goal.via);
+          this.arm.there = main.gap < 0.05;
         }
-        lean.update(dt, c.state.housing, this.watching.shot, c.space.boxes, n, c.cover, a);
+        lean.update(dt, c.state.housing, this.watching.shot, this.sight, n, c.cover, a);
         lean.view(w, a);
         break;
       }
@@ -152,29 +177,53 @@ export class Eyes {
       this.lens.set(1, this.soft < 0.02 ? 0 : this.soft);
       return;
     }
-    const cam = c.stage.camera;
+    const cam = c.stage.camera,
+      lean = c.mode === 'lean',
+      { who, shot } = this.watching;
     cam.getWorldDirection(at);
     let want = v
       .set(CAGE.x + 0.1, CAGE.y + 0.12, CAGE.z)
       .sub(cam.position)
       .dot(at);
-    // Of those in the middle of the picture the nearest is the one the eye goes to; the one that is followed has a small advantage.
-    let best = 1e9;
-    for (const [id, view] of c.views()) {
-      const rt = c.minds().runtimes.get(id),
-        followed = c.mode === 'lean' && id === this.watching.who;
-      if (id !== holding && (!rt || rt.rat.where !== 'cage' || (followed && this.watching.shot.hidden && !c.selected))) continue;
-      const along = view.headPos(v).sub(cam.position).dot(at),
-        side = Math.sqrt(Math.max(0, v.lengthSq() - along * along)),
-        off = side + 0.35 * along - (followed ? (id === c.selected ? 9 : 0.05) : 0) - (id === holding ? 99 : 0);
-      if (along > 0.08 && (side < along * 0.6 || id === holding) && off < best) {
-        best = off;
-        want = along;
+    // The one that is followed is sharp, or the doorway it will come out of. When one looks away from it, the nearest in the middle of the picture is.
+    let best = 1e9,
+      sharp: RatId | null = null;
+    if (!lean || !shot.empty || holding)
+      for (const [id, view] of c.views()) {
+        const rt = c.minds().runtimes.get(id),
+          followed = lean && id === who;
+        if (id !== holding && rt?.rat.where !== 'cage') continue;
+        (followed ? v.copy(shot.parts[0]!) : view.headPos(v)).sub(cam.position);
+        const along = v.dot(at),
+          side = Math.sqrt(Math.max(0, v.lengthSq() - along * along)),
+          off = side + 0.35 * along - (followed ? 9 : 0) - (id === holding ? 99 : 0);
+        if (along > 0.08 && (side < along * (followed ? 1.2 : 0.6) || id === holding) && off < best) {
+          best = off;
+          // Of one in its hide what shows is a hand's breadth behind the doorway.
+          want = along + (followed && shot.hidden ? 0.05 : 0);
+          sharp = id;
+        }
       }
+    // Nobody has come yet: then the hand is what one looks at.
+    else if (this.needs.arm) {
+      want = v.copy(this.arm.hand).sub(cam.position).dot(at);
+      sharp = 'hand';
     }
     want = Math.max(0.1, want);
-    this.focus = this.focus ? this.focus + (want - this.focus) * (1 - Math.exp(-dt * 3.2)) : want;
-    c.stage.setFocus(this.focus);
+    // From one to another the focus is pulled gently; once there it stays on the eyes, however fast they come nearer.
+    if (sharp !== this.sharp) this.slip = this.focus ? this.focus - want : 0;
+    this.sharp = sharp;
+    this.slip *= Math.exp(-dt * 3.2);
+    const was = this.focus;
+    this.focus = want + this.slip;
+    if (dt > 0) this.pull += (clamp(was ? (this.focus - was) / dt : 0, -0.6, 0.6) - this.pull) * (1 - Math.exp(-dt * 10));
+    c.stage.setFocus(Math.max(0.1, this.focus + this.pull * STAGE_LAG));
     this.lens.set(this.focus, this.soft < 0.02 ? 0 : this.soft);
+    if (!lean) return;
+    // Bars it holds on to stay, or it would hang in the air.
+    const b = who ? c.minds().runtimes.get(who)?.body : undefined,
+      holds = b?.mode === 'climb' && b.pos.x > CAGE.x1 - 0.06;
+    this.grip += ((holds ? 1 : 0) - this.grip) * (1 - Math.exp(-dt * 3));
+    this.lens.past(shot.empty ? null : v.copy(shot.at).applyMatrix4(cam.matrixWorldInverse), 0.55 * shot.width, this.grip);
   }
 }

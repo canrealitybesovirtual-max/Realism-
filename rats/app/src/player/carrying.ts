@@ -458,7 +458,7 @@ export class Carrying {
     let k = 0;
     for (const id in this.c.state.rats) {
       const w = this.c.state.rats[id]!.where;
-      if (w === 'bed' || w === 'floor' || w === 'desk') k++;
+      if (w === 'bed' || w === 'floor' || w === 'desk' || (w === 'maze' && this.c.mode !== 'maze')) k++;
     }
     return k;
   }
@@ -487,14 +487,17 @@ export class Carrying {
   }
   private homeAt = 0;
   bringHome(): number {
-    let k = 0;
-    for (const id in this.c.state.rats) {
-      const w = this.c.state.rats[id]!.where;
-      if (w !== 'cage' && w !== 'maze' && this.rt(id)) {
-        this.sendHome(id);
-        k++;
-      }
+    const { c } = this;
+    let k = 0,
+      maze = false;
+    for (const id in c.state.rats) {
+      const w = c.state.rats[id]!.where;
+      if (w === 'cage' || !this.rt(id)) continue;
+      if (w === 'maze') maze = true;
+      else this.sendHome(id);
+      k++;
     }
+    if (maze) c.minds().stopMaze(c.state);
     return k;
   }
 }

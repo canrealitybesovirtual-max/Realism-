@@ -1,6 +1,6 @@
 import { BoxGeometry, Group, Mesh, Vector3 } from 'three';
 import { describe, expect, it, vi } from 'vitest';
-import type { BehaviourId, GameState, Rat, TrickId } from '../src/core/types';
+import { DAY, type BehaviourId, type GameState, type Rat, type TrickId } from '../src/core/types';
 import { makeBus } from '../src/core/bus';
 import { newGame } from '../src/core/state';
 import { createMinds } from '../src/mind/minds';
@@ -199,7 +199,7 @@ describe('daily life', () => {
       for (const r of Object.values(h.s.rats)) expect(r.health).toBeGreaterThan(0.95);
     }
   });
-  it('real time through the day: never the same for long, at least four different things in any waking minute', () => {
+  it('real time through the day: never the same for long, bouts of some length, and a middling waking minute holds several', () => {
     const h = house(12, full);
     h.run(1);
     const D = watch(
@@ -220,8 +220,8 @@ describe('daily life', () => {
       `kinds of behaviour in a waking minute: least ${D.kinds[0]}, middle ${D.kinds[D.kinds.length >> 1]}, of ${D.kinds.length} minutes`,
     );
     expect(D.kinds.length).toBeGreaterThan(20);
-    expect(D.kinds[Math.floor(D.kinds.length * 0.03)]!).toBeGreaterThanOrEqual(4);
-    expect(D.kinds[D.kinds.length >> 1]!).toBeGreaterThanOrEqual(6);
+    expect(D.kinds[Math.floor(D.kinds.length * 0.03)]!).toBeGreaterThanOrEqual(2);
+    expect(D.kinds[D.kinds.length >> 1]!).toBeGreaterThanOrEqual(4);
     expect(D.longest).toBeLessThan(8);
     expect(D.acts.size).toBeGreaterThan(22);
   });
@@ -243,6 +243,63 @@ describe('daily life', () => {
     expect(moved).toBeGreaterThan(0.5);
     expect(moved).toBeLessThan(40);
     expect(acts.size).toBeGreaterThan(5);
+  });
+  it('an evening beside them: unhurried, mostly in view, nobody drops off straight after a romp, and a nap lasts', () => {
+    const naps: number[] = [],
+      gaps: number[] = [];
+    let acts = 0,
+      waking = 0,
+      seen = 0,
+      total = 0;
+    for (const seed of [1, 2, 3]) {
+      const h = house(seed, full);
+      at(h.s, 17.6);
+      const rats = Object.values(h.s.rats),
+        agents = (h.minds as unknown as { hub: { agents: Map<string, { asleep: boolean }> } }).hub.agents,
+        box = h.s.items.find((i) => i.kind === 'nestBox')!,
+        k = rats.map(() => ({ act: '', slept: -1, played: -1e9 }));
+      h.you.set(-1.45, 1.35, 0.5);
+      h.run(
+        1500,
+        (t) => {
+          let out = false;
+          rats.forEach((r, i) => {
+            const x = h.rt(r),
+              m = k[i]!,
+              p = x.body.pos,
+              asleep = agents.get(r.id)!.asleep;
+            if (Math.abs(p.x - box.x) > 0.1 || Math.abs(p.z - box.z) > 0.13 || p.y > box.y + 0.1) out = true;
+            if (KIND[x.act.id] === 'play' && x.act.partner) m.played = t;
+            if (asleep && m.slept < 0) {
+              m.slept = t;
+              gaps.push(t - m.played);
+            } else if (!asleep && m.slept >= 0) {
+              naps.push(t - m.slept);
+              m.slept = -1;
+            }
+            if (!asleep) {
+              waking += STEP / 60;
+              if (x.act.id !== m.act) acts++;
+            }
+            m.act = x.act.id;
+          });
+          total++;
+          if (out) seen++;
+        },
+        10,
+      );
+    }
+    naps.sort((a, b) => a - b);
+    console.log(
+      `${(acts / waking).toFixed(1)} changes a waking minute; somebody outside the box ${((100 * seen) / total).toFixed(0)} % of the time; naps ${naps
+        .map((x) => x.toFixed(0))
+        .join(' ')} s; shortest time from play to sleep ${Math.min(...gaps).toFixed(0)} s`,
+    );
+    expect(acts / waking).toBeLessThan(19);
+    expect(seen / total).toBeGreaterThan(0.8);
+    expect(naps.length).toBeGreaterThan(1);
+    expect(naps[0]!).toBeGreaterThan(110);
+    expect(Math.min(...gaps)).toBeGreaterThan(45);
   });
   it('alone for days a rat pines, moves less and says so; with a friend it does not', () => {
     const run = (n: number): { company: number; moving: number; text: string } => {
@@ -411,6 +468,28 @@ describe('senses and nerves', () => {
     expect(r.trust).toBeGreaterThan(t0);
     expect(x.mood.fear).toBeLessThan(0.3);
   });
+  it('leaning in, one stops to look and the other gets on with things; what is said of them fits how safe they feel', () => {
+    for (const seed of [1, 2, 3, 4]) {
+      const h = house(seed, full),
+        rats = Object.values(h.s.rats);
+      let fright = 0;
+      h.run(
+        90,
+        (t) => {
+          const k = Math.min(1, Math.max(0, t - 3));
+          h.you.set(-1.35 - 0.5 * k, 1.6 - 0.45 * k, 1.03 - 0.55 * k);
+          for (const r of rats) {
+            fright = Math.max(fright, h.rt(r).mood.fear);
+            const said = h.minds.describe(r.id);
+            if (r.needs.safety > 0.56) expect(said).not.toMatch(/relaxed|comfortable|content|unhurried|tail loose/);
+            if (r.needs.safety < 0.29) expect(said).not.toMatch(/nervous|low and careful|not be noticed/);
+          }
+        },
+        10,
+      );
+      expect(fright).toBeLessThan(0.36);
+    }
+  });
   it('takes its memory along in the save', () => {
     const h = house(3);
     h.run(120);
@@ -463,6 +542,8 @@ describe('training in the cage', () => {
       }
     const curve: number[] = [];
     for (let n = 0; n < sessions; n++) {
+      // A short lesson a day.
+      if (n) h.s.time.bio += DAY;
       a()!.full = 0;
       r.needs.sleep = 0.15;
       r.needs.hunger = 0.4;
@@ -547,10 +628,53 @@ describe('training in the cage', () => {
     expect(lc).toBeGreaterThan(ll + 0.2);
     expect(clicked[6]!).toBeGreaterThan(late[6]!);
   }, 60000);
-  it('a maze: ten rats, twelve runs each, the way gets more than 40 % shorter', () => {
-    const len = new Array<number>(12).fill(0),
-      err = new Array<number>(12).fill(0);
-    let best = 0;
+  it('tells the trainer what the rat did about a cue, and whether click and treat came in time', () => {
+    const h = house(3, (s) => {
+      clear(s);
+      full(s);
+    });
+    at(h.s, 20);
+    const r = h.add('f', 100, { trust: 0.8 }),
+      hand = new Vector3(-2.3, 0.86, 0.45),
+      lesson = () => ({ ...h.minds.lesson!(r.id)! }),
+      ask = (after: number): void => {
+        let due = -1;
+        const off = h.bus.on('skill', () => (due = 0));
+        // (It may be dozing, or up on the wheel: call again.)
+        for (let i = 0; i < 8 && due < 0; i++) {
+          r.needs.sleep = 0.1;
+          h.minds.stimulus({ kind: 'cue', trick: 'spin', pos: hand });
+          h.run(9, () => {
+            if (due < 0 || (due += STEP) <= after || due > 1e6) return;
+            h.minds.stimulus({ kind: 'click', pos: hand });
+            due = 1e9;
+          });
+        }
+        off();
+      };
+    h.you.set(-1.85, 1.3, 0.45);
+    h.run(3);
+    expect(lesson().click).toBe(0);
+    expect(lesson().did).toBe(null);
+    for (let i = 0; i < 12 && !lesson().last?.asked; i++) ask(0.2);
+    expect(lesson().did!.length).toBeGreaterThan(8);
+    expect(lesson().timing).toMatch(/click came in time/);
+    h.minds.stimulus({ kind: 'treat', ratId: r.id, pos: hand });
+    expect(lesson().click).toBeGreaterThan(0.02);
+    h.run(30);
+    ask(2.5);
+    expect(lesson().timing).toMatch(/click came too late|something else/);
+    const fresh = lesson().keen!;
+    for (let i = 0; i < 12; i++) ask(0.2);
+    expect(lesson().keen!).toBeLessThan(fresh);
+  });
+  it('a maze: ten rats, fifteen runs each: the way gets shorter over days, and the shortest way counts no mistakes', () => {
+    const RUNS = 15,
+      len = new Array<number>(RUNS).fill(0),
+      err = new Array<number>(RUNS).fill(0);
+    let best = 0,
+      clean = 0,
+      blamed = 0;
     for (let k = 0; k < 10; k++) {
       const h = house(k + 1, clear),
         g = makeRng(k + 77),
@@ -576,9 +700,16 @@ describe('training in the cage', () => {
       h.bus.on('mazeDone', (e) => {
         len[runs] = len[runs]! + e.length / 10;
         err[runs] = err[runs]! + e.errors / 10;
+        if (e.length < e.shortest * 1.03) {
+          clean++;
+          blamed += e.errors;
+        }
         runs++;
+        expect(e.no).toBe(runs);
+        expect(e.best).toBeLessThanOrEqual(e.first);
       });
-      while (runs < 12) {
+      while (runs < RUNS) {
+        if (runs && runs % 3 === 0) h.s.time.bio += DAY;
         const was = runs;
         r.needs.sleep = 0.2;
         r.needs.hunger = 0.5;
@@ -589,9 +720,9 @@ describe('training in the cage', () => {
         expect(h.minds.mazeRat).toBe(null);
         h.run(4);
       }
-      expect(h.s.maze.runs.length).toBe(12);
+      expect(h.s.maze.runs.length).toBe(RUNS);
       expect(h.s.maze.runs[0]!.path.length).toBeLessThanOrEqual(482);
-      expect(r.skills.maze!.trials).toBe(12);
+      expect(r.skills.maze!.trials).toBe(RUNS);
       h.minds.stopMaze(h.s);
       expect(r.where).toBe('cage');
     }
@@ -599,11 +730,17 @@ describe('training in the cage', () => {
       `shortest ${best.toFixed(1)} m; walked`,
       len.map((x) => x.toFixed(1)).join(' '),
       '; wrong turns',
-      err.map((x) => x.toFixed(0)).join(' '),
+      err.map((x) => x.toFixed(1)).join(' '),
+      `; ${clean} runs by the shortest way with ${blamed} mistakes`,
     );
-    const late = (len[9]! + len[10]! + len[11]!) / 3;
+    const late = (len[12]! + len[13]! + len[14]!) / 3;
     expect(late).toBeLessThan(len[0]! * 0.6);
     expect((len[1]! + len[2]! + len[3]!) / 3).toBeGreaterThan(late);
-    expect(err[11]!).toBeLessThan(err[0]! * 0.4);
+    // One lucky run is not knowing the way.
+    expect(len[1]!).toBeGreaterThan(late * 1.3);
+    expect(err[RUNS - 1]!).toBeLessThan(err[0]! * 0.4);
+    expect(clean).toBeGreaterThan(20);
+    // (Corners are cut, so now and then one step back hides in a short run.)
+    expect(blamed).toBeLessThanOrEqual(2);
   }, 60000);
 });

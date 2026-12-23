@@ -49,3 +49,9 @@ export function nag(s: GameState, key: string, on: boolean, every: number, most 
 }
 /** The wording for the nth time: the first line first, after that the others in turn. */
 export const turn = (n: number, lines: readonly string[]): string => (n === 1 || lines.length < 2 ? lines[0]! : lines[1 + ((n - 2) % (lines.length - 1))]!);
+/** "Pip and Moss", "Pip, Moss and 4 others". */
+export function together(names: readonly string[]): string {
+  const [a, b, c] = names;
+  if (names.length < 4) return c ? `${a}, ${b} and ${c}` : b ? `${a} and ${b}` : a!;
+  return `${a}, ${b} and ${names.length - 2} others`;
+}

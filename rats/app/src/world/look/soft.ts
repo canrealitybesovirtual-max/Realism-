@@ -2,36 +2,34 @@ import { BufferGeometry, Color, Euler, Matrix4, TorusGeometry, Vector3 } from 't
 import { makeRng, hash32 } from '../../core/rng';
 import { D } from '../kinds';
 import type { Placed } from '../layout';
+import { clothHeight, hammockFolds } from '../surfaces';
 import { at, Bucket, lin } from './bucket';
-import { cord, loop, metric, moved, noise3, pipe, rbox, sheet, steps, stitches } from './forms';
+import { cord, loop, metric, moved, pipe, rbox, sheet, steps, stitches } from './forms';
 import { Buckets, CREAM, FLEECE, I4, PI, STEEL, pick } from './parts';
 
 const { x: HX, z: HZ } = D.hammock;
 
 /** Fleece bed of the hammock: rest shape, with a second shape for a sleeping rat's weight. Own frame, y 0 at the corners. */
-export function hammockCloth(sag: (s: number, t: number) => number, seed: number): BufferGeometry {
-  const rest = hammockShape(sag, seed, 0);
-  const full = hammockShape(sag, seed, 1);
+export function hammockCloth(seed: number): BufferGeometry {
+  const rest = hammockShape(seed, 0);
+  const full = hammockShape(seed, 1);
   rest.morphAttributes.position = [full.attributes.position!];
   rest.morphAttributes.normal = [full.attributes.normal!];
   return rest;
 }
-function hammockShape(sag: (s: number, t: number) => number, seed: number, load: number): BufferGeometry {
+function hammockShape(seed: number, load: number): BufferGeometry {
   const colour = pick(FLEECE, seed);
   const b = new Bucket();
   /** Point of the cloth at s, t (0..1 each way), `drop` below its top face. */
   const point = (s: number, t: number, drop: number, o: Vector3): Vector3 => {
-    // Edges pull in between the corners; folds run from corner to corner and flatten under weight.
+    // Edges pull in between the corners.
     const c = 4 * s * (1 - s);
     const d = 4 * t * (1 - t);
-    const inner = Math.min(1, 6 * Math.min(s, 1 - s, t, 1 - t) + 0.2);
-    const long = Math.sin((s + t) * 21 + 1.4 * noise3(s * 3, t * 3, 2)) * (1 - Math.abs(s - t));
-    const folds =
-      (0.0034 * long + 0.0034 * noise3(s * 7, t * 7, seed % 13) + 0.0016 * noise3(s * 17, t * 17, 3)) * (1 - load * 0.7) * inner;
-    return o.set((s - 0.5) * (HX - 0.018 * d), -sag(s, t) * (0.62 + 0.38 * load) + folds - drop, (t - 0.5) * (HZ - 0.016 * c));
+    const y = clothHeight(s, t, load, hammockFolds(s, t, seed));
+    return o.set((s - 0.5) * (HX - 0.018 * d), y - drop, (t - 0.5) * (HZ - 0.016 * c));
   };
-  const nu = steps(44);
-  const nv = steps(34);
+  const nu = steps(36);
+  const nv = steps(28);
   b.add(
     sheet(nu, nv, (u, w, o) => void point(1 - u, w, 0, o)),
     I4,
@@ -80,7 +78,7 @@ export function straps(B: Buckets, p: Placed, M: Matrix4): void {
         const run = h - 0.057;
         for (const s of [-1, 1]) {
           const line = (k: number, o: Vector3): Vector3 => o.set(s * 0.0042, 0.012 + k * run, face * 0.00125);
-          B.fabric.add(stitches(line, run, 0.0066, 0.00032), T, { color: thread, rough: 0.7 });
+          B.fabric.add(stitches(line, run, 0.0105, 0.00036), T, { color: thread, rough: 0.7 });
         }
         const box = (k: number, o: Vector3): Vector3 => {
           const q = k * 4;
@@ -90,7 +88,7 @@ export function straps(B: Buckets, p: Placed, M: Matrix4): void {
         };
         B.fabric.add(stitches(box, 0.041, 0.0045, 0.00032), T, { color: thread, rough: 0.7 });
       }
-      B.solid.add(moved(new TorusGeometry(0.0062, 0.0011, 9, 32), X, h - 0.036, Z), M, STEEL);
+      B.solid.add(moved(new TorusGeometry(0.0062, 0.0011, 7, 24), X, h - 0.036, Z), M, STEEL);
       const clip = [
         [X, h - 0.031, Z],
         [X + 0.0036, h - 0.022, Z],
@@ -100,7 +98,7 @@ export function straps(B: Buckets, p: Placed, M: Matrix4): void {
         [X - 0.003, h - 0.017, Z],
         [X, h - 0.029, Z],
       ] as const;
-      B.solid.add(pipe(clip, 0.0012, 30, 9), M, STEEL);
+      B.solid.add(pipe(clip, 0.0012, 24, 7), M, STEEL);
     }
   }
 }
@@ -201,8 +199,8 @@ export function rope(B: Buckets, p: Placed): void {
 /** Undoes the brown of the card texture, so that its pulp can be shown as white paper. */
 const BLEACH = new Color(0.8 / 0.55, 0.79 / 0.41, 0.755 / 0.275);
 
-/** Curled strips of white paper; `grams` decides how many. */
-export function nesting(B: Buckets, M: Matrix4, grams: number, seed: number): void {
+/** Curled strips of white paper; `grams` decides how many, `light` how much of it reaches them. */
+export function nesting(B: Buckets, M: Matrix4, grams: number, seed: number, light = 1): void {
   const rng = makeRng(seed);
   const n = Math.min(150, Math.round(8 + grams * 9));
   const R = D.nesting.r * Math.min(1.1, 0.55 + grams / 26);
@@ -210,10 +208,12 @@ export function nesting(B: Buckets, M: Matrix4, grams: number, seed: number): vo
   for (let i = 0; i < n; i++) {
     // Each strip is a piece of a helix, as paper keeps the bend of the shredder, tipped any way up and settled into the heap.
     const a = rng() * 6.283;
-    const q = Math.sqrt(rng()) * R * 0.85;
-    const y = rng() * H * (1 - (q / R) ** 2);
-    const L = rng.range(0.04, 0.085);
-    const w = rng.range(0.003, 0.005);
+    // A big heap is a nest: hollow where they lie, with a rim round it.
+    const nest = Math.min(1, grams / 9);
+    const q = Math.sqrt(nest * 0.2 + (1 - nest * 0.2) * rng()) * R * 0.95;
+    const y = rng() * H * (1 - (q / R) ** 2 + nest * 1.6 * (q / R) ** 3) * 0.8;
+    const L = rng.range(0.045, 0.1);
+    const w = rng.range(0.0034, 0.0078);
     const turn = rng.range(1.2, 6);
     const rad = L / turn;
     const rise = L * rng.range(0.1, 0.45);
@@ -231,7 +231,7 @@ export function nesting(B: Buckets, M: Matrix4, grams: number, seed: number): vo
       color: BLEACH.clone().multiplyScalar(rng.range(0.86, 1)),
       rough: 0.85,
       uv: 'box',
-      ao: k => 0.5 + 0.5 * Math.min(1, Math.max(0, k.y) / (H * 0.7)),
+      ao: k => light * (0.5 + 0.5 * Math.min(1, Math.max(0, k.y) / (H * 0.7))),
     });
   }
 }

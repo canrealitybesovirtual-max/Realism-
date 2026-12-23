@@ -113,6 +113,25 @@ export class Limb {
     return out.copy(this.foot).applyQuaternion(q).negate().add(toe);
   }
 
+  /** How far to swing the knee about the line from hip to ankle, on top of `out`, so that it comes to lie toward `to` (all in model space). */
+  swivel(top: THREE.Vector3, to: THREE.Vector3, knee: THREE.Vector3, ankle: THREE.Vector3): number {
+    axis.subVectors(ankle, top);
+    const l = axis.length();
+    if (l < 1e-5) return 0;
+    axis.multiplyScalar(1 / l);
+    a.subVectors(knee, top);
+    a.addScaledVector(axis, -a.dot(axis));
+    b.subVectors(to, top);
+    b.addScaledVector(axis, -b.dot(axis));
+    return Math.atan2(c.crossVectors(a, b).dot(axis), a.dot(b)) * this.side;
+  }
+  /** Knee (elbow) and ankle (wrist) of the last solution, model space. */
+  bend(top: THREE.Vector3, qTop: THREE.Quaternion, legs: number, knee: THREE.Vector3, ankle: THREE.Vector3): void {
+    q1.copy(qTop).multiply(this.qu);
+    knee.copy(this.o1).applyQuaternion(q1).multiplyScalar(legs).add(top);
+    ankle.copy(this.o2).applyQuaternion(q1.multiply(this.ql)).multiplyScalar(legs).add(knee);
+  }
+
   /**
    * top: upper joint and qTop: rotation of the bone above it (model space); toe: target of the toe joint; qFoot: flat-foot orientation;
    * out: knee swung outward about the hip-ankle line; lift: wanted heel lift; curl: toe curl;

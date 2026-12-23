@@ -43,6 +43,7 @@ describe('mover', () => {
       r = makeRng(4),
       hit = { pos: new Vector3(), normal: new Vector3(), surface: 'floor' as const };
     let runs = 0,
+      swerve = 0,
       turn = 0,
       acc = 0,
       stray = 0,
@@ -75,6 +76,7 @@ describe('mover', () => {
         M.step(STEP);
         if (motion !== 'air' && M.motion !== 'air' && motion !== 'land') {
           turn = Math.max(turn, f0.angleTo(B.fwd) / STEP);
+          if (B.speed > 0.55) swerve = Math.max(swerve, f0.angleTo(B.fwd) / STEP);
           acc = Math.max(acc, Math.abs(B.speed - v0) / STEP);
           stray = Math.max(stray, off(B.pos, line));
           expect(Math.abs(B.turn - w0) / STEP).toBeLessThan(60);
@@ -90,11 +92,12 @@ describe('mover', () => {
     }
     expect(runs).toBeGreaterThan(40);
     expect(turn).toBeLessThan(11);
+    expect(swerve).toBeLessThan(8.5);
     expect(acc).toBeLessThan(12);
     expect(stray).toBeLessThan(0.045);
     expect(miss).toBeLessThan(0.012);
     console.log(
-      `${runs} walks: turning at most ${turn.toFixed(1)} rad/s, speeding up ${acc.toFixed(1)} m/s2, ${(stray * 1000).toFixed(0)} mm off the way, ${(miss * 1000).toFixed(1)} mm from the goal`,
+      `${runs} walks: turning at most ${turn.toFixed(1)} rad/s (${swerve.toFixed(1)} at a run), speeding up ${acc.toFixed(1)} m/s2, ${(stray * 1000).toFixed(0)} mm off the way, ${(miss * 1000).toFixed(1)} mm from the goal`,
     );
   });
   it('leaps on a true throwing curve', () => {
@@ -194,6 +197,60 @@ describe('bodies in the cage', () => {
     console.log(
       `longest step ${(step * 1000).toFixed(1)} mm; overlapping ${((100 * close) / pairs).toFixed(2)} % of the time two rats shared a level`,
     );
+  });
+  it('twelve in one cage: nobody stands in another, is thrown about, or stays stuck behind a mate', () => {
+    const h = house(5);
+    at(h.s, 19);
+    for (let i = 0; i < 10; i++) h.add('f', 90 + i * 5, { trust: 0.6 });
+    h.run(5);
+    const L = [...h.minds.runtimes.values()],
+      stuck = L.map(() => 0),
+      SPOTS = [0.05, 0.018, -0.018, -0.054],
+      p = new Vector3(),
+      q = new Vector3();
+    let frames = 0,
+      inside = 0,
+      spin = 0,
+      jump = 0,
+      jams = 0,
+      walked = 0;
+    h.run(180, () => {
+      frames++;
+      L.forEach((x, i) => {
+        const B = x.body;
+        if (B.mode !== 'ground') return;
+        const step = B.pos.distanceTo(B.prevPos);
+        walked += step;
+        spin = Math.max(spin, B.fwd.angleTo(B.prevFwd) / STEP);
+        jump = Math.max(jump, step);
+        stuck[i] = (x.act.id === 'walk' || x.act.id === 'chase') && step < 0.0002 ? stuck[i]! + 1 : 0;
+        if (stuck[i] === 300) jams++;
+      });
+      if (frames % 3) return;
+      for (let i = 1; i < L.length; i++)
+        for (let j = 0; j < i; j++) {
+          const a = L[i]!,
+            b = L[j]!;
+          if (a.rat.where !== b.rat.where || a.body.mode !== 'ground' || b.body.mode !== 'ground' || a.mount || b.mount) continue;
+          if (a.act.partner || b.act.partner || a.body.pos.distanceToSquared(b.body.pos) > 0.04) continue;
+          let d = 9;
+          for (const k of SPOTS)
+            for (const l of SPOTS) {
+              p.copy(a.body.pos).addScaledVector(a.body.fwd, k * a.morph.scale);
+              q.copy(b.body.pos).addScaledVector(b.body.fwd, l * b.morph.scale);
+              d = Math.min(d, p.distanceTo(q));
+            }
+          if (d < 0.03 * (a.morph.scale + b.morph.scale) * 0.6) inside += 3 * STEP;
+        }
+    });
+    console.log(
+      `12 rats walk ${(walked / 3).toFixed(0)} m a minute; ${(inside / 3).toFixed(2)} s a minute one in another, ${jams} jams of 5 s, turning at most ${spin.toFixed(1)} rad/s`,
+    );
+    expect(walked).toBeGreaterThan(30);
+    expect(inside / 3).toBeLessThan(1);
+    expect(jams).toBeLessThan(4);
+    expect(spin).toBeLessThan(26);
+    expect(jump).toBeLessThan(0.055);
   });
   it('wheel: the runner stays on the rim and the wheel turns at its speed', () => {
     const h = house(3);

@@ -1,56 +1,104 @@
-import { DAY, type Bus, type GameState, type Rat } from '../core/types';
-import { again, firstTime, nag, say, turn } from './alerts';
+import { DAY, type Bus, type GameState, type Rat, type Where } from '../core/types';
+import { again, firstTime, nag, say, together, turn } from './alerts';
 import { BEDDING_STOCK, BOTTLE_ML, BOWL_G } from './catalog';
-import { supplies } from './feeding';
-import { signOf, words } from './health';
+import type { Table } from './feeding';
+import { NOTICE, signOf, words } from './health';
 import { crowding, residents, type Fittings } from './housing';
 import { ageDays, idealWeight, lifeFraction, MONTH, ownWeight, SEPARATE_DAY, WEANED_DAY, WEEK } from './lifecycle';
 import { slow, type Mode } from './mode';
 
 /** Speaks up before something runs out. Each warning waits twice as long as the last before it is said again, in other words. */
-export function watch(s: GameState, f: Fittings, foodDay: number, clock: number, bus: Bus, mode: Mode): void {
+export function watch(s: GameState, f: Fittings, at: readonly Table[], clock: number, bus: Bus, mode: Mode): void {
   if (mode.safe) return;
-  larder(s, f, foodDay, bus, mode);
-  if (clock === 18) enough(s, f, foodDay, bus);
+  larder(s, at, bus, mode);
+  if (clock === 18) for (const t of at) enough(s, t, bus);
   home(s, f, bus);
-  if (clock % 6 !== 3) return;       // each rat is looked over four times a day
-  for (const id in s.rats) { lookOver(s, s.rats[id]!, f, bus, mode); growingUp(s, s.rats[id]!, bus); }
+  if (clock % 6 !== 3) return; // each rat is looked over four times a day
+  for (const id in s.rats) {
+    const r = s.rats[id]!;
+    if (r.where === 'cage') hungry(s, r, at, bus);
+    else left(s, r, bus);
+    lookOver(s, r, bus, mode);
+    growingUp(s, r, bus);
+  }
   mixedSexes(s, bus, mode);
 }
 
+/** " on Harvey's side" behind a divider, nothing in an undivided cage. */
+export function place(s: GameState, t: Table): string {
+  if (!s.housing.divider) return '';
+  if (t.rats.length === 1) return ` on ${t.rats[0]!.name}'s side`;
+  return t.side ? ' on the males\' side' : t.rats.every((r) => r.sex === 'f') ? ' on the females\' side' : ' on the larger side';
+}
+
 /** Food and water. On the daily round the cupboard is what counts; otherwise the bowl itself. */
-function larder(s: GameState, f: Fittings, foodDay: number, bus: Bus, mode: Mode): void {
-  const u = supplies(s, f, foodDay), stock = s.economy.stock['food'] ?? 0;
-  if (u.foodDay <= 0) return;
-  const days = (stock + u.bowls) / u.foodDay, empty = u.bowls < 1, dry = u.bottles < 1;
+function larder(s: GameState, at: readonly Table[], bus: Bus, mode: Mode): void {
+  const stock = s.economy.stock['food'] ?? 0;
   if (mode.routine) {
-    if (firstTime(s, 'food-low', days < 8 && !empty)) say(bus, 'care', `About ${daysOf(days)} of food left in the house. Time to order more.`);
-    if (firstTime(s, 'food-last', days < 2 && !empty)) {
+    let days = 0;
+    let need = 0;
+    for (const t of at) {
+      days += t.bowls;
+      need += t.foodDay;
+    }
+    days = need > 0 ? (days + stock) / need : 99;
+    const some = at.some((t) => t.bowls >= 1);
+    if (firstTime(s, 'food-low', days < 8 && some)) say(bus, 'care', `About ${daysOf(days)} of food left in the house. Time to order more.`);
+    if (firstTime(s, 'food-last', days < 2 && some)) {
       say(bus, 'care', `The last of the food is in the bowl: ${daysOf(days)} at most.`);
       slow(s, bus, mode);
     }
-  } else if (u.bowls < Math.min(0.75 * u.foodDay, 0.4 * BOWL_G * f.bowls.length) && !empty && again(s, 'bowl-low', 1.5 * DAY)) {
-    say(bus, 'care', stock < u.foodDay ? 'The food bowl is nearly empty and so is the cupboard. Order pellets.' : 'The food bowl is nearly empty.');
   }
-  if (nag(s, 'food-out', empty, DAY, 3 * DAY)) {
-    say(bus, 'care', !f.bowls.length ? 'There is no food bowl in the cage.' : stock > 0 ? 'The food bowl is empty.' : 'The food bowl is empty and so is the cupboard. Order pellets.');
-    slow(s, bus, mode);
-  }
-  const low = u.bottles < Math.min(0.75 * u.waterDay, 0.4 * BOTTLE_ML * f.bottles.length);
-  if (low && !dry && !mode.routine && again(s, 'water-low', 1.5 * DAY)) say(bus, 'care', 'The water bottle is running low.');
-  if (nag(s, 'water-out', dry, DAY / 2, 2 * DAY)) {
-    say(bus, 'care', `${f.bottles.length ? 'The water bottle is empty.' : 'There is no water bottle in the cage.'} Rats cannot go long without water.`);
-    slow(s, bus, mode);
+  for (const side of [0, 1] as const) {
+    const key = side ? ':males' : '';
+    table(s, at.find((t) => t.side === side) ?? null, key, stock, bus, mode);
   }
 }
 
+/** One bowl and one bottle: running low, empty, or not there at all. */
+function table(s: GameState, t: Table | null, key: string, stock: number, bus: Bus, mode: Mode): void {
+  const empty = !!t && t.bowls < 1;
+  const dry = !!t && t.bottles < 1;
+  const there = t ? place(s, t) : '';
+  if (t && !empty && !mode.routine && t.bowls < Math.min(0.75 * t.foodDay, 0.4 * BOWL_G * t.larder.bowls.length) && again(s, `bowl-low${key}`, 1.5 * DAY)) {
+    const low = `The food bowl${there} is nearly empty`;
+    say(bus, 'care', stock < t.foodDay ? `${low} and so is the cupboard. Order pellets.` : `${low}.`);
+  }
+  const missing = nag(s, `food-out${key}`, empty, DAY, 3 * DAY);
+  if (missing) {
+    const who = missing > 1 ? searching(t!, 'hunger') : '';
+    if (!t!.larder.bowls.length) say(bus, 'care', `There is no food bowl${there || ' in the cage'}. Put one down there today.${who}`);
+    else say(bus, 'care', `The food bowl${there} is ${who ? 'still ' : ''}empty${stock > 0 ? '.' : ' and so is the cupboard. Order pellets.'}${who}`);
+    slow(s, bus, mode);
+  }
+  const low = t ? Math.min(0.75 * t.waterDay, 0.4 * BOTTLE_ML * t.larder.bottles.length) : 0;
+  if (t && !dry && !mode.routine && t.bottles < low && again(s, `water-low${key}`, 1.5 * DAY)) {
+    say(bus, 'care', `The water bottle${there} is running low.`);
+  }
+  const parched = nag(s, `water-out${key}`, dry, DAY / 2, 2 * DAY);
+  if (parched) {
+    const who = parched > 1 ? searching(t!, 'thirst') : '';
+    const what = t!.larder.bottles.length ? `The water bottle${there} is ${who ? 'still ' : ''}empty.` : `There is no water bottle${there || ' in the cage'}.`;
+    say(bus, 'care', `${what}${who || ' Rats cannot go long without water.'}`);
+    slow(s, bus, mode);
+  }
+}
+/** Who suffers from it by now, as a sentence. */
+function searching(t: Table, need: 'hunger' | 'thirst'): string {
+  const them = t.rats.filter((r) => r.where === 'cage' && r.needs[need] > 0.9);
+  if (!them.length) return '';
+  const how = need === 'thirst' ? 'badly thirsty' : 'very hungry';
+  return ` ${together(them.map((r) => r.name))} ${them.length > 1 ? 'are' : 'is'} ${how} and searching the cage.`;
+}
+
 /** What a full round of bowls and bottles should last: a day at least. */
-function enough(s: GameState, f: Fittings, foodDay: number, bus: Bus): void {
-  const u = supplies(s, f, foodDay), n = residents(s);
-  const thirsty = f.bottles.length > 0 && u.waterDay > BOTTLE_ML * f.bottles.length, hungry = f.bowls.length > 0 && u.foodDay > BOWL_G * f.bowls.length;
-  if (!nag(s, 'fittings', thirsty || hungry, 14 * DAY)) return;
-  const what = thirsty && hungry ? 'The bowl and the bottle do' : thirsty ? 'The water bottle does' : 'The food bowl does';
-  say(bus, 'care', `${what} not last ${n} rats a day any more. Add another${thirsty && hungry ? ' of each' : ''}.`);
+function enough(s: GameState, t: Table, bus: Bus): void {
+  const { bowls, bottles } = t.larder;
+  const thirsty = bottles.length > 0 && t.waterDay > BOTTLE_ML * bottles.length;
+  const hungry = bowls.length > 0 && t.foodDay > BOWL_G * bowls.length;
+  if (!nag(s, `fittings${t.side ? ':males' : ''}`, thirsty || hungry, 14 * DAY)) return;
+  const what = thirsty && hungry ? 'A full bowl and a full bottle no longer last' : `A full ${thirsty ? 'water bottle' : 'food bowl'} no longer lasts`;
+  say(bus, 'care', `${what} everybody${place(s, t)} a day. Add another${thirsty && hungry ? ' of each' : ''}.`);
 }
 
 /** The cage itself. */
@@ -81,21 +129,40 @@ function home(s: GameState, f: Fittings, bus: Bus): void {
   }
 }
 
-/** Why this rat goes short: nothing is there, or the others never let it have a turn. */
-function cannotGet(r: Rat, thirsty: boolean, f: Fittings): string {
-  const from = thirsty ? f.bottles : f.bowls;
-  if (!from.some((i) => i.amount > 5)) return `${r.name} is ${thirsty ? 'badly thirsty' : 'very hungry'} and searching the cage.`;
-  return thirsty
-    ? `${r.name} cannot get a turn at the bottle and is badly thirsty. Hang another one well away from the first.`
-    : `${r.name} is pushed away from the bowl and is very hungry. Put another one down well away from the first.`;
+/** There is food and water, but does this one get its share? */
+function hungry(s: GameState, r: Rat, at: readonly Table[], bus: Bus): void {
+  const t = at.find((x) => x.rats.includes(r));
+  const thirsty = r.needs.thirst > 0.93 && !!t && t.bottles > 5;
+  const starving = r.needs.hunger > 0.93 && !!t && t.bowls > 5;
+  if (!nag(s, `starving:${r.id}`, thirsty || starving, DAY, 4 * DAY)) return;
+  const { name } = r;
+  const took = thirsty ? 'drunk' : 'eaten';
+  if (t!.rats.length < 2) say(bus, 'care', `${name} has not ${took} for a long time, though ${words(r).they} could. Look what is in the way.`, r.id);
+  else if (thirsty) say(bus, 'care', `${name} cannot get a turn at the bottle and is badly thirsty. Hang another one well away from the first.`, r.id);
+  else say(bus, 'care', `${name} is pushed away from the bowl and is very hungry. Put another one down well away from the first.`, r.id);
 }
 
-/** One rat: is it fed, well and in company? */
-function lookOver(s: GameState, r: Rat, f: Fittings, bus: Bus, mode: Mode): void {
+const OUT: Record<Exclude<Where, 'cage'>, string> = {
+  bed: 'on the bed',
+  floor: 'out on the floor',
+  desk: 'on the desk',
+  maze: 'on the maze board',
+  hand: 'in your hands',
+  shoulder: 'on your shoulder',
+};
+/** Out of the cage there is nothing to eat or drink: whoever has been out for long asks to go home. */
+function left(s: GameState, r: Rat, bus: Bus): void {
+  const { hunger, thirst } = r.needs;
+  if (r.where === 'cage' || !nag(s, `out:${r.id}`, thirst > 0.7 || hunger > 0.7, DAY / 4, DAY)) return;
+  const what = thirst > 0.7 && hunger > 0.7 ? 'hungry and thirsty' : thirst > 0.7 ? 'thirsty' : 'hungry';
+  const w = words(r);
+  say(bus, 'care', `${r.name} is still ${OUT[r.where]}, and ${what} by now. Carry ${w.them} home to the bowl and the bottle.`, r.id);
+}
+
+/** One rat: is it well and in company? */
+function lookOver(s: GameState, r: Rat, bus: Bus, mode: Mode): void {
   const now = s.time.bio, id = r.id, d = ageDays(r, now), w = words(r);
-  const thirsty = r.needs.thirst > 0.93, starving = r.needs.hunger > 0.93;
-  if (nag(s, `starving:${id}`, d >= WEANED_DAY && (thirsty || starving), DAY, 4 * DAY))
-    say(bus, 'care', cannotGet(r, thirsty, f), id);
+  if (r.where === 'cage') nag(s, `out:${id}`, false, DAY);
   if (nag(s, `thin:${id}`, d > 30 && ownWeight(r, now) < 0.8 * idealWeight(r, now, true), 5 * DAY))
     say(bus, 'health', `${r.name} is getting thin. You can feel ${w.their} backbone.`, id);
 
@@ -115,7 +182,7 @@ function lookOver(s: GameState, r: Rat, f: Fittings, bus: Bus, mode: Mode): void
     `${r.name} has been unwell for ${Math.round((now - i!.since) / WEEK)} weeks. ${w.They} needs the vet.`,
   ]), id);
 
-  if (firstTime(s, `old:${id}`, lifeFraction(r, now) > 0.93)) {
+  if (firstTime(s, `old:${id}`, lifeFraction(r, now) > 0.93 && now - r.born > 20 * MONTH)) {
     say(bus, 'info', `${r.name} is ${Math.round((now - r.born) / MONTH)} months old and slowing down. ${w.They} sleeps a lot and is wobbly behind. Low, soft beds and your company help most.`, id);
   }
   const alone = nag(s, `alone:${id}`, r.needs.company > 0.85 && d > WEANED_DAY, 14 * DAY, 56 * DAY);
@@ -133,7 +200,9 @@ function lookOver(s: GameState, r: Rat, f: Fittings, bus: Bus, mode: Mode): void
 /** Milestones worth a word: eyes open, weaned, birthdays. */
 function growingUp(s: GameState, r: Rat, bus: Bus): void {
   const now = s.time.bio, d = ageDays(r, now), year = Math.floor(d / 365);
-  if (year > 0 && d - 365 * year < 1 && firstTime(s, `birthday${year}:${r.id}`, true)) {
+  // Nobody sings to a rat that is starving or ill.
+  const merry = r.health > 0.65 && r.needs.hunger < 0.9 && r.needs.thirst < 0.9 && !(r.illness && !r.illness.treated && r.illness.severity > NOTICE);
+  if (year > 0 && d - 365 * year < 1 && merry && firstTime(s, `birthday${year}:${r.id}`, true)) {
     const w = words(r);
     say(bus, 'info', year === 1
       ? `${r.name} is one year old today, and in ${w.their} prime.`

@@ -26,6 +26,7 @@ const store = createStore({
     if (game) game.ui.toast(text);
     else late.push(text);
   },
+  flush: async () => saving?.now(),
 });
 
 const progress = (text?: string): void => {
@@ -115,7 +116,7 @@ async function boot(): Promise<void> {
   g.begin();
   saving = autosave(() => state, store, bus);
   for (const text of late.splice(0)) g.ui.toast(text);
-  for (const line of g.news) g.ui.toast(line);
+  if (g.news) g.ui.away(g.news.lines, g.news.ratId);
 }
 
 boot().catch(giveUp);

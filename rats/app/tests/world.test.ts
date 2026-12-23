@@ -3,8 +3,9 @@ import { describe, expect, it } from 'vitest';
 import { makeBus } from '../src/core/bus';
 import { makeRng } from '../src/core/rng';
 import { newGame } from '../src/core/state';
-import type { Affordance, GameState, ItemKind, MazeRun, SoundEvent, World } from '../src/core/types';
+import type { Affordance, GameState, ItemKind, MazeRun, NavHit, Rat, SoundEvent, World } from '../src/core/types';
 import { CAGE, CAPACITY, D, MAZE, MAZE_X0, MAZE_Z0, cageFloor } from '../src/world/kinds';
+import { halfOf, planDivider, type Share } from '../src/world/divide';
 import { createWorld, type WorldExtras } from '../src/world/world';
 import { item, map } from './worldkit';
 
@@ -117,16 +118,26 @@ describe('using things', () => {
     expect(k.w.use(a, 'r', 1 / 30, k.s)).toBe(1);
     expect(k.heard.filter(h => h === 'lever')).toHaveLength(2);
   });
-  it('digging hollows the bedding, cleaning levels it', async () => {
+  it('digging hollows the bedding where the rats walk on it, cleaning puts it back', async () => {
     const k = await make(),
-      a = k.w.affordances('cage').find(q => q.kind === 'dig' && !q.itemId)!;
+      a = k.w.affordances('cage').find(q => q.kind === 'dig' && !q.itemId)!,
+      hit: NavHit = { pos: new Vector3(), normal: new Vector3(), surface: 'floor' },
+      height = (): number => {
+        k.w.project(a.pos, 'cage', hit);
+        return hit.pos.y;
+      },
+      field = k.w.materials.u.uDug.value.image.data as unknown as Uint16Array;
+    run(k, 0.1);
+    const flat = height(),
+      was = [...field];
     for (let i = 0; i < 200; i++) k.w.use(a, 'r', 0.1, k.s);
     run(k, 0.1);
-    const dug = k.w.materials.u.uDug.value.image.data as unknown as Uint16Array;
-    expect(dug.some(v => v !== 0)).toBe(true);
+    expect(field.some((v, i) => v !== was[i])).toBe(true);
+    expect(Math.abs(height() - flat)).toBeGreaterThan(0.002);
     k.w.rake();
     run(k, 0.1);
-    expect(dug.some(v => (v & 0x7fff) !== 0)).toBe(false);
+    expect([...field]).toEqual(was);
+    expect(height()).toBeCloseTo(flat, 6);
   });
   it('chewing wears the block; treats and nesting are taken away', async () => {
     const k = await make(),
@@ -288,5 +299,77 @@ describe('picture', () => {
     expect(((bottle.z + 0.054) / 0.012575) % 1).toBeCloseTo(0.5, 3);
     expect(CAPACITY.waterBottle).toBe(250);
     expect(k.w.preview('wheel', 'bed', new Vector3(0, 1, 0), 0, k.s)).toBeNull();
+  });
+});
+
+describe('sharing out the cage', () => {
+  it('refuses to split it while a half would have no water, and uses spares when there are some', () => {
+    const s = newGame(5);
+    s.economy.stock = {};
+    expect(planDivider(s)).toMatch(/neither food nor water/);
+    s.economy.stock.waterBottle = 1;
+    expect(planDivider(s)).toMatch(/no food/);
+    s.economy.stock.foodBowl = 1;
+    const plan = planDivider(s) as Share[];
+    expect(plan.map(q => q.kind).sort()).toEqual(['foodBowl', 'waterBottle']);
+    for (const q of plan) {
+      const twin = s.items.find(i => i.kind === q.kind)!;
+      expect(q.item).toBeNull();
+      expect(halfOf(q.z)).not.toBe(halfOf(twin.z));
+    }
+    // One already standing in the cage goes over before the cupboard is opened.
+    item(s, 'foodBowl', 'cage', -2.4, 0.83, 0.5);
+    expect((planDivider(s) as Share[]).find(q => q.kind === 'foodBowl')!.item?.kind).toBe('foodBowl');
+    expect(s.housing.divider).toBe(false);
+  });
+});
+
+describe('nest box', () => {
+  const settle = (k: Kit): void => run(k, 2);
+  it('opens and shuts its lid, tells the minds and keeps rats off a raised roof', async () => {
+    const k = await make();
+    const box = byKind(k.s, 'nestBox');
+    const roof = (): boolean => k.w.affordances('cage').some(a => a.itemId === box.id && a.kind === 'perch');
+    expect(roof()).toBe(true);
+    expect(k.w.setLid(box.id, true, k.s)).toBeNull();
+    expect(box.lid).toBe(true);
+    expect(roof()).toBe(false);
+    settle(k);
+    expect(k.w.lidOf(box.id)).toBe(1);
+    const at = new Vector3();
+    const from = new Vector3();
+    expect(k.w.nestView(box.id, at, from)).toBe(true);
+    expect(from.y).toBeGreaterThan(0.8);
+    expect(k.w.setLid(box.id, false, k.s)).toBeNull();
+    settle(k);
+    expect(k.w.lidOf(box.id)).toBe(0);
+    expect('lid' in box).toBe(false);
+    expect(roof()).toBe(true);
+    expect(k.w.setLid(byKind(k.s, 'wheel').id, true, k.s)).toMatch(/no lid/);
+  });
+  it('waits for whoever sits on the lid, then lifts it; gives up after a while', async () => {
+    const k = await make();
+    const box = byKind(k.s, 'nestBox');
+    const rat = Object.values(k.s.rats)[0]!;
+    const roof = () => k.w.affordances('cage').find(a => a.itemId === box.id && a.kind === 'perch')!;
+    const up: Rat['pos'] = [box.x, box.y + D.nest.h, box.z];
+    rat.pos = up;
+    expect(k.w.setLid(box.id, true, k.s)).toMatch(rat.name);
+    expect(roof().capacity).toBe(0);
+    run(k, 3);
+    expect(box.lid).toBeUndefined();
+    rat.pos = [box.x + 0.25, box.y, box.z];
+    run(k, 2);
+    expect(box.lid).toBe(true);
+    expect(k.w.lidOf(box.id)).toBe(1);
+    k.w.setLid(box.id, false, k.s);
+    run(k, 2);
+    rat.pos = up;
+    k.w.setLid(box.id, true, k.s);
+    run(k, 20);
+    rat.pos = [box.x + 0.25, box.y, box.z];
+    run(k, 1);
+    expect(box.lid).toBeUndefined();
+    expect(roof().capacity).toBe(2);
   });
 });

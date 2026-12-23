@@ -17,10 +17,14 @@ float vn(vec3 p){
 
 /** Inputs of the materials that change while the game runs. */
 export interface Live {
+  /** Height field of the bedding. */
   uDug: IUniform<DataTexture>;
   uShade: IUniform<DataTexture>;
   uSoil: IUniform<number>;
   uRes: IUniform<number>;
+  /** Level of the bedding in the world, and how far from the eye its loose lumps are drawn. */
+  uLevel: IUniform<number>;
+  uReach: IUniform<number>;
 }
 
 /** Size of the contact shade map of the bedding. */

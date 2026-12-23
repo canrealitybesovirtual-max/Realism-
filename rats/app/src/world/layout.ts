@@ -38,7 +38,7 @@ export function perches(h: Housing): { a: [number, number, number]; b: [number, 
     a: [cx(x0, -PERCH_END), CAGE.y + y, gapAt(cz(x0, 0), FRONT_BARS)],
     b: [cx(x1, PERCH_END), CAGE.y + y, gapAt(cz(x1, 0), FRONT_BARS)],
   });
-  return [perch(0.0426, 0.1708, 0.225), perch(-0.2159, -0.3811, 0.1895 + lift)];
+  return [perch(0.1, 0.19, 0.225), perch(-0.13, -0.35, 0.1895 + lift)];
 }
 export const PERCH_R = 0.0052;
 /** Half the length of a perch across the cage. */

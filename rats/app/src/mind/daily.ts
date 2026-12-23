@@ -2,10 +2,12 @@ import { Vector3 } from 'three';
 import type { Affordance } from '../core/types';
 import { foodPerDay, waterPerDay } from '../sim/care';
 import type { Agent, Script } from './agent';
+import { openSpot, roomFor } from './crowd';
+import { isNursing, nursery, pupsOf } from './family';
 import { aware, remember } from './memory';
 import { HUNGER_RISE, THIRST_RISE } from './needs';
 import { besideOthers, NO, best, quietSpot, wander } from './places';
-import { clamp, toward } from './util';
+import { clamp, ramp, toward } from './util';
 
 /** Rates of `World.use`: grams and millilitres per second. */
 const GRAMS = 0.018,
@@ -16,17 +18,15 @@ const GRAMS = 0.018,
 export function* fidget(a: Agent, holding: 'pellet' | null = null): Script {
   const r = a.hub.rng,
     k = r();
-  if (k < 0.34) yield* a.pose('idle', r.range(0.7, 2), { power: 0.35, holding });
-  else if (k < 0.72 || holding) {
-    a.hub.sound('sniff', a.body.pos, 0.5, 1);
-    yield* a.pose('sniff', r.range(0.9, 2.2), { power: r.range(0.4, 0.9), holding });
-  } else if (k < 0.8) yield* scratch(a);
-  else if (k < 0.93 && a.body.up.y > 0.9) yield* a.pose('rearUp', r.range(1.2, 2.6), { power: r.range(0.4, 0.8) });
+  if (k < 0.34) yield* a.pose('idle', r.range(2.2, 5.5), { power: 0.35, holding });
+  else if (k < 0.72 || holding) yield* a.pose('sniff', r.range(2.2, 5.5), { power: r.range(0.4, 0.9), holding });
+  else if (k < 0.8) yield* scratch(a);
+  else if (k < 0.93 && a.body.up.y > 0.9) yield* a.pose('rearUp', r.range(2, 4.5), { power: r.range(0.4, 0.8) });
   else yield* a.turn(new Vector3(r.range(-1, 1), 0, r.range(-1, 1)).add(a.body.pos), 2.5);
 }
 export function* scratch(a: Agent): Script {
   const r = a.hub.rng;
-  a.set('scratch', { power: r.range(0.6, 1), side: r.chance(0.5) ? 1 : -1, dur: r.range(0.9, 2.2) });
+  a.set('scratch', { power: r.range(0.6, 1), side: r.chance(0.5) ? 1 : -1, dur: r.range(1.8, 3.4) });
   let beat = 0;
   yield (dt) => {
     if ((beat -= dt) <= 0) {
@@ -64,7 +64,7 @@ export function* eatHeld(a: Agent, holding: 'pellet' | 'treat' = 'pellet'): Scri
   let left = secs,
     beat = 0;
   while (left > 0.2 && a.mouthful > 0) {
-    const bite = Math.min(left, r.range(6, 14));
+    const bite = Math.min(left, r.range(9, 22));
     a.set('eat', { holding, power: r.range(0.5, 0.85), dur: bite });
     yield (dt) => {
       const g = Math.min(a.mouthful, (all / secs) * dt);
@@ -79,8 +79,8 @@ export function* eatHeld(a: Agent, holding: 'pellet' | 'treat' = 'pellet'): Scri
     left -= bite;
     if (left > 2)
       yield* r.chance(0.6)
-        ? a.pose('sniff', r.range(0.8, 1.8), { holding, power: 0.4 })
-        : a.pose('idle', r.range(0.6, 1.4), { holding, power: 0.3 });
+        ? a.pose('sniff', r.range(2, 3.6), { holding, power: 0.4 })
+        : a.pose('idle', r.range(2, 3.2), { holding, power: 0.3 });
   }
   a.mouthful = 0;
 }
@@ -103,7 +103,7 @@ export function* eat(a: Agent): Script {
         has = hub.live ? hub.world.use(bowl, a.id, want / GRAMS, hub.state) : want;
       if (has < 0.05) {
         remember(a, 'food', bowl.focus, -0.12);
-        a.cant.add(bowl.id);
+        a.shun(bowl);
         yield* a.pose('sniff', r.range(1.5, 3), { look: bowl.focus, power: 0.9 });
         break;
       }
@@ -122,8 +122,7 @@ export function* eat(a: Agent): Script {
     }
     if (got > 0 && start - n.hunger > 0.02) {
       a.leave();
-      yield* a.pause(r.range(0.4, 1.1));
-      yield* a.pose('groomFace', r.range(4, 9) * k, { power: 0.7 });
+      yield* a.pose('groomFace', r.range(6, 14) * k, { power: 0.7 });
       a.dirt = Math.max(0, a.dirt - 0.12);
       if (r.chance(0.3 * k)) yield* a.pose('groomFlank', r.range(4, 8), { side: r.chance(0.5) ? 1 : -1 });
     }
@@ -149,7 +148,7 @@ export function* drink(a: Agent): Script {
     let left = secs,
       dry = false;
     while (left > 0.3 && !dry) {
-      const bout = Math.min(left, r.range(4, 11));
+      const bout = Math.min(left, r.range(7, 16));
       a.set('drink', { look: w.focus, power: 0.7, dur: bout });
       yield (dt) => {
         const want = (ml / secs) * dt,
@@ -160,26 +159,33 @@ export function* drink(a: Agent): Script {
       };
       left -= bout;
       if (left > 1.5 && !dry)
-        yield* r.chance(0.5) ? a.pose('idle', r.range(0.6, 1.5), { power: 0.3 }) : a.pose('sniff', r.range(0.7, 1.4), { power: 0.5 });
+        yield* r.chance(0.5) ? a.pose('idle', r.range(1.6, 2.8), { power: 0.3 }) : a.pose('sniff', r.range(1.6, 2.8), { power: 0.5 });
     }
     remember(a, 'water', w.focus, dry ? -0.12 : 0.3);
     if (dry) {
-      a.cant.add(w.id);
+      a.shun(w);
       yield* a.pose('sniff', r.range(1, 2), { look: w.focus, power: 0.9 });
-    } else if (r.chance(0.6)) yield* a.pose('groomFace', r.range(2, 4), { power: 0.5 });
+    } else if (r.chance(0.6)) {
+      // (Off the spout first: somebody else may be waiting.)
+      a.leave();
+      yield* a.pose('groomFace', r.range(3, 6), { power: 0.5 });
+    }
   } finally {
     a.leave();
   }
 }
 
 // ─────────────────────────────── sleep
-/** Warm, covered, familiar, and best of all already full of friends. */
+/** Warm, covered, familiar, and best of all already full of friends. A rat that trusts you lies down where you can see it, too. */
 export function bedPick(a: Agent): Affordance | null {
-  const hot = a.needs.warmth < 0.12 ? 0.12 : 0;
+  // A mother sleeps where her pups are.
+  if (isNursing(a)) return nursery(a, pupsOf(a));
+  const hot = a.needs.warmth < 0.12 ? 0.12 : 0,
+    shelter = 0.5 - 0.6 * ramp(a.trust, 0.25, 0.7);
   return best(a, 'sleep', (o, d) => {
-    let s = 0.55 * o.value() + 0.5 * a.hub.coverOf(o) - 0.22 * d + (a.home === o.id ? 0.18 : 0) + a.hub.rng.range(0, 0.22);
+    let s = 0.55 * o.value() + shelter * a.hub.coverOf(o) - 0.22 * d + (a.home === o.id ? 0.18 : 0) + a.hub.rng.range(0, 0.22);
     for (const f of a.hub.list)
-      if (f !== a && f.zone === a.zone && f.asleep && f.body.pos.distanceTo(o.pos) < 0.16) {
+      if (f !== a && f.zone === a.zone && (o.users.has(f.id) || (f.asleep && f.body.pos.distanceTo(o.pos) < 0.16))) {
         const like = a.rat.bonds[f.id]?.affinity ?? -0.15;
         s += like < 0.1 ? 1.3 * (like - 0.4) : (like + 0.15) * (0.3 + 0.4 * a.rat.personality.social) - hot;
       }
@@ -199,13 +205,15 @@ export function* sleep(a: Agent): Script {
       besideOthers(a, bed.pos, at);
       a.packed = true;
       if (!(yield* a.go(at, { gait: 'amble' })) && a.body.pos.distanceTo(bed.pos) > 0.12) {
-        a.cant.add(bed.id);
+        a.shun(bed);
         return;
       }
       a.home = bed.id;
       remember(a, 'nest', bed.pos, 0.2);
     }
     a.packed = true;
+    // (In bed nobody is asked to step aside.)
+    a.hold = 1;
     // Turn round once or twice, tuck the bedding in, wash, and only then lie down.
     const drowsy = n.sleep > 0.75,
       k = hub.short;
@@ -219,21 +227,24 @@ export function* sleep(a: Agent): Script {
       yield* a.pose('groomFlank', r.range(3, 8) * k, { side: r.chance(0.5) ? 1 : -1, power: 0.5 });
       a.dirt = Math.max(0, a.dirt - 0.12);
     }
-    yield* a.pose('rest', r.range(1.5, 4) * k, { power: 0.2 });
+    yield* a.pose('rest', r.range(4, 9) * k, { power: 0.2 });
     // A contented rat grinds its teeth softly as it drifts off.
     if (a.rt.mood.joy > 0.2 && a.fear < 0.1 && r.chance(0.4)) yield* brux(a, r.range(2.5, 6) * k);
     a.asleep = true;
-    const wake = r.range(0.12, 0.22);
-    while (n.sleep > wake) {
+    a.sleptAt = hub.clock;
+    // At dusk they get up although they could sleep on; at noon they sleep themselves out.
+    const early = r.range(0.06, 0.14),
+      rested = (): boolean => n.sleep <= early + 0.2 * hub.lively;
+    while (!rested()) {
       const mate = a.hub.list.find((o) => o !== a && o.zone === a.zone && o.packed && o.body.pos.distanceTo(a.body.pos) < 0.13 * a.size);
       a.set(mate ? 'sleepPile' : n.warmth > 0.3 || r.chance(0.6) ? 'sleepCurl' : 'sleepFlat', {
         partner: mate?.id ?? null,
         power: 0.1,
         side: r.chance(0.5) ? 1 : -1,
       });
-      const until = r.range(70, 260) / Math.sqrt(hub.pace);
-      yield () => n.sleep <= wake || a.act.t > until;
-      if (n.sleep > wake && r.chance(0.5)) {
+      const until = r.range(90, 300) / Math.pow(hub.pace, 0.3);
+      yield () => a.act.t > until || rested();
+      if (!rested() && r.chance(0.5)) {
         a.mover.spin(r.range(-0.9, 0.9), 1);
         yield () => !a.mover.busy;
       } // shifts in its sleep
@@ -250,14 +261,14 @@ export function* wakeUp(a: Agent): Script {
   const r = a.hub.rng;
   a.asleep = false;
   a.awakeSince = a.hub.clock;
-  yield* a.pose('rest', r.range(0.8, 2.2), { power: 0.2 });
-  yield* a.pose('yawn', r.range(1.3, 1.9));
-  if (r.chance(0.85)) yield* a.pose('stretch', r.range(1.5, 2.4), { power: 0.8 });
+  yield* a.pose('rest', r.range(2, 5), { power: 0.2 });
+  yield* a.pose('yawn', r.range(1.5, 2.1));
+  if (r.chance(0.85)) yield* a.pose('stretch', r.range(2, 3), { power: 0.8 });
   if (r.chance(0.8)) {
-    yield* a.pose('groomFace', r.range(3, 8), { power: 0.6 });
+    yield* a.pose('groomFace', r.range(5, 12), { power: 0.6 });
     a.dirt = Math.max(0, a.dirt - 0.1);
   }
-  yield* a.sniff(r.range(0.8, 1.8));
+  yield* a.sniff(r.range(2, 4));
 }
 
 // ─────────────────────────────── washing, resting
@@ -265,30 +276,51 @@ export function* groom(a: Agent): Script {
   const r = a.hub.rng,
     spot = new Vector3();
   if (a.cover < 0.3 && r.chance(0.45) && quietSpot(a, spot)) yield* a.go(spot, { gait: 'walk' });
+  yield* flatter(a);
   // Always from the nose backwards: paws, face, behind the ears, flanks, belly, tail.
   const clean = function* (id: 'groomFace' | 'groomFlank', secs: number, side = 0): Script {
     yield* a.faceIn();
     a.set(id, { side, power: r.range(0.55, 0.9), dur: secs });
     yield (dt) => {
-      a.dirt = Math.max(0, a.dirt - (dt * a.hub.tempo) / 45);
+      a.dirt = Math.max(0, a.dirt - (dt * a.hub.tempo) / 75);
       return a.act.t >= secs;
     };
   };
   for (let round = 0; round < 3 && (round === 0 || a.dirt > 0.18); round++) {
     const k = Math.max(0.6, a.hub.short);
-    yield* clean('groomFace', r.range(3.5, 9) * k);
+    yield* clean('groomFace', r.range(6, 15) * k);
     const side = r.chance(0.5) ? 1 : -1;
-    yield* clean('groomFlank', r.range(4, 11) * k, side);
-    if (r.chance(0.6)) yield* clean('groomFlank', r.range(3, 9) * k, -side);
+    yield* clean('groomFlank', r.range(8, 20) * k, side);
+    if (r.chance(0.6)) yield* clean('groomFlank', r.range(6, 16) * k, -side);
     if (r.chance(0.35)) yield* scratch(a);
-    yield* fidget(a);
+    if (r.chance(0.5)) yield* fidget(a);
   }
 }
-/** Lying about awake, on a shelf, in the hammock, or against a friend. */
+/** Free floor one needs round it to sit or lie down for a while (m). */
+const SEAT = 0.06;
+/** Off a rod or the rim of the hammock, on to something it can sit down on, if there is any close by. */
+function* flatter(a: Agent): Script {
+  const { hub, body, zone } = a,
+    to = new Vector3();
+  if (body.mode !== 'ground' || !hub.nav(zone) || roomFor(hub, zone, body.pos, SEAT)) return;
+  if (!openSpot(hub, zone, body.pos, SEAT, to, 0.18)) {
+    const bed = best(a, 'sleep', (_o, d) => (d < 0.3 ? -d : NO));
+    if (!bed) return;
+    besideOthers(a, bed.pos, to);
+  }
+  yield* a.go(to, { gait: 'walk' });
+}
+/** Lying about awake, on a shelf, in the hammock, on the bedding, or against a friend: the better it knows you, the more in view. */
 export function* rest(a: Agent): Script {
   const { hub } = a,
     r = hub.rng,
-    spot = best(a, r.chance(0.5) ? 'perch' : 'sleep', (o, d) => 0.5 * o.value() + 0.4 * hub.coverOf(o) - 0.5 * d + r.range(0, 0.4)),
+    shy = 0.5 - ramp(a.trust, 0.15, 0.6),
+    // (A rod is no place to lie down on.)
+    spot = best(a, r.chance(0.5) ? 'perch' : 'sleep', (o, d) =>
+      o.kind === 'perch' && !roomFor(hub, a.zone, o.pos, SEAT)
+        ? NO
+        : 0.5 * o.value() + 0.8 * shy * hub.coverOf(o) - 0.4 * d + r.range(0, 0.5),
+    ),
     at = new Vector3();
   try {
     if (spot && a.low < 0.7 && r.chance(0.75)) {
@@ -296,17 +328,17 @@ export function* rest(a: Agent): Script {
       besideOthers(a, spot.pos, at);
       yield* a.go(at, { gait: 'amble' });
     }
-    a.packed = !!spot && spot.kind === 'sleep';
+    a.packed = spot?.kind === 'sleep' && a.body.pos.distanceTo(spot.pos) < 0.12;
+    if (!a.packed) yield* flatter(a);
     for (let i = 0, k = r.int(2, 4); i < k; i++) {
-      yield* a.pose(r.chance(0.25) && a.fear < 0.1 ? 'flop' : 'rest', r.range(6, 16), { power: 0.2 });
+      yield* a.pose(r.chance(0.3) && a.fear < 0.1 ? 'flop' : 'rest', r.range(9, 24), { power: 0.2 });
       const c = r();
       // Often when life is good, now and then whenever nothing is wrong.
-      if (c < (a.rt.mood.joy > 0.42 ? 0.4 : a.rt.mood.joy > 0.2 && a.fear < 0.1 ? 0.2 : 0)) yield* brux(a, r.range(3, 7));
-      else if (c < 0.55) yield* a.pose('yawn', r.range(1.2, 1.8));
-      else if (c < 0.8) yield* a.pose('groomFace', r.range(2, 6), { power: 0.4 });
-      else yield* fidget(a);
+      if (c < (a.rt.mood.joy > 0.42 ? 0.4 : a.rt.mood.joy > 0.2 && a.fear < 0.1 ? 0.2 : 0)) yield* brux(a, r.range(4, 9));
+      else if (c < 0.5) yield* a.pose('yawn', r.range(1.5, 2.1));
+      else if (c < 0.8) yield* a.pose('groomFace', r.range(4, 10), { power: 0.4 });
     }
-    if (r.chance(0.5)) yield* a.pose('stretch', r.range(1.4, 2.2));
+    if (r.chance(0.5)) yield* a.pose('stretch', r.range(2, 3));
   } finally {
     a.packed = false;
     a.leave();
@@ -337,12 +369,12 @@ export function* explore(a: Agent): Script {
     n = a.needs,
     to = new Vector3(),
     base = a.body.pos.clone(),
-    stops = r.int(3, 7);
-  let was = a.zone;
-  for (let i = 0; i < stops; i++) {
-    if (!wander(a, to, 0.35 + 0.18 * i)) return;
+    was = a.zone,
+    stops = r.int(3, 6);
+  for (let i = 0; i < stops && a.zone === was; i++) {
+    if (!wander(a, to, 0.45 + 0.18 * i, 0.24)) return;
     const ok = yield* a.go(to, {
-      gait: r.chance(0.2 + 0.25 * a.rat.personality.bold) ? 'trot' : r.chance(0.65) ? 'walk' : 'amble',
+      gait: r.chance(0.1 + 0.2 * a.rat.personality.bold) ? 'trot' : r.chance(0.6) ? 'walk' : 'amble',
       climb: a.canClimb && r.chance(0.12),
     });
     if (!ok) {
@@ -352,13 +384,11 @@ export function* explore(a: Agent): Script {
     }
     a.mark(a.body.pos);
     n.curiosity = clamp(n.curiosity - 0.075);
+    // Often it only slows and goes on; where it stops, it stops for good reason.
     const k = r();
-    if (k < 0.36) yield* a.sniff(r.range(1, 3), null, r.range(0.5, 1));
-    else if (k < 0.64) yield* a.pose('rearUp', r.range(1.4, 3.4), { power: r.range(0.5, 1), look: r.chance(0.4) ? hub.player.pos : null });
-    else if (k < 0.78) yield* a.pause(r.range(0.8, 2.4));
-    else yield* fidget(a);
-    if (a.zone !== was) return;
-    was = a.zone;
+    if (k < 0.42) yield* a.sniff(r.range(2.4, 6), null, r.range(0.5, 1));
+    else if (k < 0.66) yield* a.pose('rearUp', r.range(2.2, 5), { power: r.range(0.5, 1), look: r.chance(0.4) ? hub.player.pos : null });
+    else if (k < 0.8) yield* fidget(a);
     if (n.curiosity < 0.12 && i > 1) break;
   }
   if (r.chance(0.35 + 0.4 * (1 - a.rat.personality.bold))) yield* a.go(base, { gait: 'trot' });

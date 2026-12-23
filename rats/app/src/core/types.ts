@@ -146,7 +146,12 @@ export interface Memorial { rat: Pick<Rat, 'id' | 'name' | 'sex' | 'coat' | 'bor
 export type ItemKind =
   | 'foodBowl' | 'waterBottle' | 'wheel' | 'tunnel' | 'hammock' | 'nestBox' | 'chewBlock' | 'digBox' | 'shelf' | 'ramp' | 'rope' | 'lever' | 'gap'
   | 'mazeWall' | 'mazeGoal' | 'mazeStart' | 'ball' | 'treat' | 'nesting';
-export interface PlacedItem { id: string; kind: ItemKind; zone: Where; x: number; y: number; z: number; yaw: number; wear: number; /** food g, water ml, bedding depth... */ amount: number; variant: number; }
+export interface PlacedItem {
+  id: string; kind: ItemKind; zone: Where; x: number; y: number; z: number; yaw: number; wear: number;
+  /** food g, water ml, bedding depth... */ amount: number; variant: number;
+  /** Nest box only: its hinged roof stands open (missing = shut). Change it through `World.setLid`. */
+  lid?: boolean;
+}
 export interface Housing {
   /** 'standard' is rat_cage.glb; 'tall' adds a second storey (needs the bigger-housing purchase). */
   cage: 'standard' | 'tall';
@@ -156,7 +161,10 @@ export interface Housing {
 }
 export type TxKind = 'allowance' | 'adopt' | 'supplies' | 'vet' | 'rehome' | 'show' | 'training';
 export interface Tx { bio: number; kind: TxKind; label: string; amount: number; }
-export interface Economy { money: number; ledger: Tx[]; nextAllowance: number; listings: Listing[]; listingsUntil: number; stock: Record<string, number>; reputation: number; requests: HomeRequest[]; shows: { nextBio: number; entered: RatId[] } }
+export interface Economy { money: number; ledger: Tx[]; nextAllowance: number; listings: Listing[]; listingsUntil: number; stock: Record<string, number>; reputation: number; requests: HomeRequest[]; shows: { nextBio: number; entered: RatId[] };
+  /** The rescue looks in now and then. `kept`: 0..1 how the rats have been looked after lately, the average she goes by. */
+  visits: { nextBio: number; kept: number };
+}
 export interface Listing { id: string; from: 'breeder' | 'rescue'; seller: string; rat: Rat; price: number; note: string; bondedWith: string | null }
 export interface HomeRequest { id: string; home: string; about: string; wants: { sex: Sex | null; maxAgeDays: number; minTrust: number; trick: TrickId | null; pairs: boolean }; pays: number; until: number; good: boolean }
 
@@ -164,6 +172,8 @@ export type AlertKind = 'info' | 'care' | 'birth' | 'death' | 'health' | 'social
 export interface Alert { id: number; bio: number; kind: AlertKind; text: string; ratId: RatId | null; read: boolean }
 
 export interface MazeRun { ratId: RatId; bio: number; seconds: number; length: number; errors: number; path: number[] /* x,z pairs, decimated */ }
+/** How a run stands among this rat's others on the same board: which one it was, metres of its first and of its best so far, and of the shortest way there is. */
+export interface MazeNews { no: number; first: number; best: number; shortest: number }
 export interface MazeState { layout: number; runs: MazeRun[] }
 
 export interface Settings {
@@ -262,6 +272,12 @@ export interface RatRuntime {
   gaze: THREE.Vector3 | null;
   /** The place it is in, as its paws, flanks and tail feel it. Without it the ground is the plane under the body. */
   around?: Surroundings;
+  /** Mates within reach of its body right now, kept by the minds. */
+  near?: RatRuntime[];
+  /** Clambering over a mate: how far that lifts the ground under its middle (m), and how it slopes along the body (rad, nose up +). */
+  mount?: { lift: number; slope: number } | undefined;
+  /** Its trunk and head as last posed: balls in the world, x y z r each. Written by the animator for the others to keep out of. */
+  flesh?: Float64Array;
 }
 /** Asked by the animator every frame, for one rat at a time. Points are in the world; vectors handed in are written to. */
 export interface Surroundings {
@@ -269,10 +285,12 @@ export interface Surroundings {
   enter(rt: RatRuntime): void;
   /** Turns heading `fwd` and moves ground point `pos` (world) as a narrow tube makes a rat of this scale lie; `was` is the way it lies now. */
   snug(pos: THREE.Vector3, fwd: THREE.Vector3, was: THREE.Vector3, scale: number): void;
-  /** Height of the ground at a point within 6 cm of it (NaN: none there), and its slope. */
+  /** The ground here is folded cloth: a body lies on ridges narrower than itself. */
+  readonly rough: boolean;
+  /** Height of the highest thing at (x, z) that is no higher than y: ground, board, cloth or tube as it is drawn (-Infinity: none). The ground of the zone counts even above y. */
+  height(x: number, y: number, z: number): number;
+  /** The same for a point (NaN: none there), with the slope over a paw's length. */
   ground(p: THREE.Vector3, normal: THREE.Vector3): number;
-  /** Nothing lies lower than this. */
-  floor(): number;
   /** Is it standing on a round perch, thinner than its stance? */
   readonly onPole: boolean;
   /** Put a paw that lands near `at` onto the perch, `out` radians down the side that `normal` points to; writes both. False when it stands on no perch. */
@@ -310,11 +328,28 @@ export interface World {
   randomPoint(zone: Where, rng: Rng, out: NavHit): boolean;
   /** 0..1 how covered / enclosed a point is (rats feel safe in cover). */
   cover(p: THREE.Vector3, zone: Where): number;
+  /** Height of the ground of a zone as it is drawn, straight under (x, z): bedding as it lies now, the folds of the blanket. NaN beyond its edge. */
+  floorAt(zone: Where, x: number, z: number): number;
+  /** World height of the soft face of an item (hammock cloth as it hangs now, soil of a dig box) at a place in its own axes (m); NaN past its edge. */
+  softAt(itemId: string, x: number, z: number): number;
   /** Use an affordance for dt seconds: eats food, drains water, spins the wheel, presses the lever, digs. Returns the amount taken (g, ml, or 1/0). */
   use(a: Affordance, by: RatId, dt: number, state: GameState): number;
   /** Items for picking and hover. */
   pick(ray: THREE.Raycaster): { kind: 'door' | 'item' | 'cage'; item: PlacedItem | null; point: THREE.Vector3; distance: number } | null;
   setDoor(open: boolean, state: GameState): void;
+  /**
+   * Lift or shut the roof of a nest box. Null when done, or a plain sentence saying why not (something above it is in the way, a rat sits on it, it is
+   * no nest box). A rat that sits there is asked to get off, and the roof lifts by itself once it has, if that takes no more than a few seconds.
+   * It swings up about the hinges at its back; while it is open nobody can sit on the roof. Tells the minds through the `disturb` event.
+   */
+  setLid(itemId: string, open: boolean, state: GameState): string | null;
+  /** How far a nest box's roof is open now, 0 shut .. 1 wide (it takes about a second to swing). */
+  lidOf(itemId: string): number;
+  /**
+   * For looking into a nest box: `at` = middle of the nest on its floor, `from` = unit direction from there out through the open top
+   * toward the room (the raised roof stands on the other side). False when there is no such box.
+   */
+  nestView(itemId: string, at: THREE.Vector3, from: THREE.Vector3): boolean;
   /** Put a loose thing down (treat, ball, nesting); returns its placed item. */
   spawn(kind: ItemKind, zone: Where, p: THREE.Vector3, state: GameState, variant?: number): PlacedItem;
   remove(id: string, state: GameState): void;
@@ -337,6 +372,33 @@ export type Stimulus =
   | { kind: 'release'; ratId: RatId; zone: Where }
   | { kind: 'light'; level: number };
 
+/** How training goes for one rat, for the interface. */
+export interface Lesson {
+  /** 0..1 how surely it expects a treat after a click. */
+  click: number;
+  /** What it did about the last cue, in plain words ("Turned half way round"), null when that is a while ago. */
+  did: string | null;
+  /** Whether the last click and treat came in time to mean something ("In time", "The treat came late"), null when that is a while ago. */
+  timing: string | null;
+  /** 0..1 how much of a lesson still goes in: tired of practice, or full of treats, below about 0.4 a break of some hours teaches more. */
+  keen?: number;
+  /** It is busy with a cue at this moment. */
+  busy?: boolean;
+  /** The last answer in figures, however long ago. */
+  last?: Attempt | null;
+}
+/** How a rat answered the last signal it was given, and whether the reward came while it still knew what for. */
+export interface Attempt {
+  trick: TrickId;
+  /** What it did, in plain words without a full stop: "Half a turn", "Sniffed about instead". */
+  did: string;
+  /** It tried what was asked, and how far it got (0..1 of the whole trick; from 0.8 on it counts). */
+  asked: boolean; reach: number;
+  /** null: none came. A treat after a click in time is in time as well: that is what the click is for (once it knows the click). */
+  click: 'inTime' | 'late' | null; treat: 'inTime' | 'late' | null;
+  /** Biological seconds. */
+  bio: number;
+}
 export interface Minds {
   /** Make / drop runtimes to match state.rats. */
   sync(state: GameState): void;
@@ -348,6 +410,8 @@ export interface Minds {
   describe(id: RatId): string;
   /** Start / stop a maze run for a rat. */
   startMaze(id: RatId, state: GameState): boolean; stopMaze(state: GameState): void; readonly mazeRat: RatId | null;
+  /** null for a rat that is not here or too young to learn. The object is reused: read it at once. */
+  lesson?(id: RatId): Lesson | null;
 }
 
 // ───────────────────────────────────────────── events
@@ -371,10 +435,13 @@ export interface Events {
   died: { id: RatId; cause: string };
   adopted: { id: RatId };
   rehomed: { id: RatId };
-  skill: { id: RatId; trick: TrickId; success: boolean };
+  /** A signal was answered. `did`: what the rat made of it, in plain words ("Half a turn"). */
+  skill: { id: RatId; trick: TrickId; success: boolean; did?: string };
   /** A rat puts its mouth to the treat you hold out, or its paws on your open hand. Answer with a `treat` stimulus, or a gentle `grab`; without an answer it gives up after a moment. */
   reach: { id: RatId; what: 'treat' | 'hand' };
-  mazeDone: MazeRun;
+  mazeDone: MazeRun & MazeNews;
+  /** The player opened or shut something the rats live in. `pos` = middle of it. */
+  disturb: { what: 'lid'; itemId: string; open: boolean; pos: [number, number, number] };
   changed: { what: 'rats' | 'items' | 'housing' | 'economy' | 'settings' | 'time' };
 }
 export interface Bus {
@@ -445,10 +512,14 @@ export interface Player {
   readonly holding: RatId | null; readonly shoulder: RatId | null;
   /** Rat under the pointer or last chosen. */
   readonly selected: RatId | null;
+  /** The cue given last, or picked with R. */ readonly trick: TrickId;
   setTool(t: ToolId): void; select(id: RatId | null): void;
   enter(mode: PlayerMode): void;
   /** Give a trained cue now. */
   cue(t: TrickId): void; click(): void;
+  /** Draw these runs on the maze board, first to last from pale to warm; null takes the lines away. */
+  showRuns(runs: readonly MazeRun[] | null): void;
+  readonly runsShown: readonly MazeRun[] | null;
   update(dt: number, state: GameState): void;
 }
 
@@ -459,6 +530,8 @@ export interface Ui {
   /** Up to four things the player can do right now. */
   prompts(list: readonly Prompt[]): void;
   toast(text: string, kind?: AlertKind): void;
+  /** "While you were away": all the lines on one card that stays until it is closed, with the portrait of the rat it is most about. */
+  away(lines: readonly string[], ratId?: RatId | null): void;
   /** Rat panel with body-language reading, needs, trust, skills. null closes. */
   showRat(id: RatId | null): void;
   openLaptop(): void; closeLaptop(): void; readonly laptopOpen: boolean;
@@ -480,6 +553,7 @@ export interface Commands {
   cleanCage(): string | null;
   setBedding(kind: Housing['bedding']): string | null;
   upgradeCage(): string | null;
+  /** Putting it in first shares out bowls and bottles (`world/divide.planDivider`) or says what is missing. */
   setDivider(on: boolean): string | null;
   vet(id: RatId, service: 'checkup' | 'treat' | 'neuter'): string | null;
   rename(id: RatId, name: string): string | null;

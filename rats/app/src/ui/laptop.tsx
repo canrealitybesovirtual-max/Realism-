@@ -3,6 +3,7 @@ import type { FunctionComponent } from 'preact';
 import { useEffect, useRef } from 'preact/hooks';
 import { useApp } from './ctx';
 import { upcoming } from './events';
+import type { Notice } from './hud';
 import { ALERT_ICON, Icon } from './icons';
 import { APPS, APP_NAME, NavCtx, useNav, type AppId, type Nav } from './nav';
 import { DayCurve, Portrait } from './parts';
@@ -149,7 +150,31 @@ function Home() {
   );
 }
 
-export function Laptop({ nav }: { nav: Nav }) {
+/** One line of news in the bar at the top, where it covers nothing one is reading. */
+function BarNews({ list, drop }: { list: readonly Notice[]; drop(id: number): void }) {
+  const app = useApp(),
+    n = list[list.length - 1];
+  return (
+    <div class="barnews" role="status" aria-live="polite">
+      {n && (
+        <button
+          key={n.id}
+          class={`n-${n.kind}`}
+          onClick={() => {
+            drop(n.id);
+            if (n.ratId && app.getState().rats[n.ratId]) app.openRat(n.ratId);
+          }}
+        >
+          <Icon name={ALERT_ICON[n.kind]} size={18} />
+          <span>{n.text}</span>
+          {list.length > 1 && <small>+{list.length - 1}</small>}
+        </button>
+      )}
+    </div>
+  );
+}
+
+export function Laptop({ nav, news, drop }: { nav: Nav; news: readonly Notice[]; drop(id: number): void }) {
   const app = useApp(),
     s = app.getState(),
     View = nav.at ? VIEW[nav.at.app] : Home,
@@ -162,7 +187,7 @@ export function Laptop({ nav }: { nav: Nav }) {
           <button class="osbtn" onClick={() => nav.go(null)} aria-label="Desktop">
             <Icon name="desktop" size={19} />
           </button>
-          <span class="gapfill" />
+          <BarNews list={news} drop={drop} />
           <span class="purse">{money(s.economy.money)}</span>
           <span class="oclock">{clock(s.time.bio)}</span>
           <button class="osbtn leave" onClick={app.closeLaptop}>

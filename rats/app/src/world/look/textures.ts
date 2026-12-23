@@ -9,6 +9,8 @@ const RELIEFS = ['wood_d', 'fleece_d', 'card_d'] as const;
 export type Textures = Record<(typeof NAMES)[number] | (typeof RELIEFS)[number], Texture> & {
   /** Colour and normal tile of a bedding kind, fetched when first needed. */
   litter(kind: Litter): Promise<readonly [Texture, Texture]>;
+  /** Sixteen single lumps of paper bedding, mapped from the crown: colour with the distance from the middle in alpha; normal. */
+  lumps(): Promise<readonly [Texture, Texture]>;
 };
 /** Metres one texture tile covers. */
 export const TILE = { wood: 0.6, fleece: 0.2, card: 0.24, soil: 0.2, bedding: 0.24 };
@@ -59,6 +61,8 @@ export async function loadTextures(base: string): Promise<Textures> {
     }
     return p;
   };
+  let lumps: Promise<readonly [Texture, Texture]> | null = null;
+  out.lumps = () => (lumps ??= Promise.all([get('fluff_c', 1), get('fluff_n', 1)]));
   return out;
 }
 
@@ -102,6 +106,6 @@ export function blankTextures(): Textures {
   const pair = [flat(200, 195, 185), flat(128, 128, 128)] as const;
   for (const n of NAMES) out[n] = n.endsWith('_c') ? flat(150, 140, 125) : flat(128, 128, 255);
   for (const n of RELIEFS) out[n] = flat(128, 128, 128);
-  out.litter = () => Promise.resolve(pair);
+  out.litter = out.lumps = () => Promise.resolve(pair);
   return out;
 }

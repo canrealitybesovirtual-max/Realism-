@@ -136,6 +136,51 @@ def lend(cloths, under):
 lend([pillow, blanket, weave], sheet)
 
 
+def rounded(q, longest, rounds=2):
+    """Splits every edge of folded cloth longer than `longest` and bends the new points out along the normals at its ends (the curve a PN
+    triangle gives), so folds are round where the simplified model had flat facets and straight creases."""
+    for _ in range(rounds):
+        v, t = q['v'], q['t']
+        weld = np.unique(np.round(v, 5), axis=0, return_inverse=True)[1].reshape(-1)
+        fn = np.cross(v[t[:, 1]] - v[t[:, 0]], v[t[:, 2]] - v[t[:, 0]])
+        # One normal per place, whatever the seams: both sides of an edge must bend it the same way.
+        acc = np.zeros((weld.max() + 1, 3))
+        for k in range(3): np.add.at(acc, weld[t[:, k]], fn)
+        n = (acc / (np.linalg.norm(acc, axis=1, keepdims=True) + 1e-12))[weld]
+        E = np.concatenate([t[:, [0, 1]], t[:, [1, 2]], t[:, [2, 0]]])
+        long_ = np.linalg.norm(v[E[:, 0]] - v[E[:, 1]], axis=1) > longest
+        und = np.sort(E[long_], 1); uniq, inv = np.unique(und, axis=0, return_inverse=True)
+        a, b = uniq.T; d = v[b] - v[a]
+        bend = ((d * n[b]).sum(1)[:, None] * n[b] - (d * n[a]).sum(1)[:, None] * n[a]) / 8
+        flat = (n[a] * n[b]).sum(1) < .2                              # a hem or a hard fold stays where it is
+        bend[flat] = 0
+        mid = {k: (q[k][a] + q[k][b]) / 2 for k in q if k not in ('t', 'm')}
+        mid['v'] = mid['v'] + bend
+        for k in ('n', 'base'): mid[k] /= np.linalg.norm(mid[k], axis=1, keepdims=True) + 1e-12
+        at = np.full(len(E), -1); at[long_] = inv.reshape(-1) + len(v)
+        m0, m1, m2 = at.reshape(3, -1)
+        T, M = [], []
+        for i, (x, y, z) in enumerate(t):
+            p, r, s = m0[i], m1[i], m2[i]; c = sum(int(k >= 0) for k in (p, r, s))
+            if c == 0: new = [(x, y, z)]
+            elif c == 3: new = [(x, p, s), (p, y, r), (s, r, z), (p, r, s)]
+            else:
+                while not (p >= 0 and (c == 1 or r >= 0)): x, y, z, p, r, s = y, z, x, r, s, p
+                new = [(x, p, z), (p, y, z)] if c == 1 else [(p, y, r), (x, p, r), (x, r, z)]
+            T += new; M += [q['m'][i]] * len(new)
+        q = dict(q, **{k: np.concatenate([q[k], mid[k]]) for k in mid}, t=np.array(T), m=np.array(M))
+    v, t = q['v'], q['t']
+    weld = np.unique(np.round(v, 5), axis=0, return_inverse=True)[1].reshape(-1)
+    fn = np.cross(v[t[:, 1]] - v[t[:, 0]], v[t[:, 2]] - v[t[:, 0]]); acc = np.zeros((weld.max() + 1, 3))
+    for k in range(3): np.add.at(acc, weld[t[:, k]], fn)
+    n = acc[weld] / (np.linalg.norm(acc[weld], axis=1, keepdims=True) + 1e-12)
+    # The model's own normals where they agree with the surface as it now is.
+    q['n'] = np.where(((n * q['n']).sum(1) > .3)[:, None], n * .7 + q['n'] * .3, q['n'])
+    q['n'] /= np.linalg.norm(q['n'], axis=1, keepdims=True) + 1e-12
+    print('rounded to', len(t), 'triangles')
+    return q
+
+
 def cloth_uv(q, period):
     """The sheet and the white pillows have no usable texture scale: planar-map them from their own surface."""
     n = np.abs(q['n'])
@@ -158,7 +203,7 @@ for q, c in ((sheet, (.86, .85, .83)), (pillow, (.84, .81, .77)), (blanket, lin(
     q['c'] = np.tile(c, (len(q['v']), 1))
 meshes['sheet'] = sheet                                    # smooth percale, no weave texture
 del sheet['c']
-b_, p_, w_ = blanket, pillow, weave
+b_, p_, w_ = rounded(blanket, .045, 1), pillow, rounded(weave, .028)
 s = uv_period(pillow) / max(uv_period(weave), 1e-6)
 if s > 3 or s < .3: pillow['uv'] *= s
 meshes['linen'] = join([b_, p_, w_])

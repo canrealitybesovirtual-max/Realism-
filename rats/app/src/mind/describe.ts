@@ -39,15 +39,17 @@ export function describe(a: Agent): string {
   if (a.rat.illness && a.rat.illness.severity > 0.45 && (id === 'rest' || id === 'idle'))
     return `Sitting hunched with a rough coat: ${she} is not well.`;
   if (a.goal === 'flee') return `On the run for cover.`;
+  // Just asked for something: what it made of that, and the look at you that means "was that it?".
+  if (a.goal === 'cue' && a.attempt && (id === 'idle' || id === 'beg')) return `${a.attempt.did}. Now looking up at you: was that it?`;
   switch (id) {
     case 'brux':
-      return 'Bruxing softly: content.';
+      return mind(n.safety, 'Bruxing softly: content.', 'Bruxing softly: content.', 'Grinding the teeth: calming down.');
     case 'eat':
       return a.act.holding === 'treat'
         ? `Enjoying a treat, held in both paws.`
         : n.hunger > 0.6
           ? 'Eating fast: that was real hunger.'
-          : 'Eating with both paws, unhurried.';
+          : mind(n.safety, 'Eating with both paws, unhurried.', 'Eating with both paws, eyes on the room.', 'Eating in a hurry, ready to run.');
     case 'drink':
       return 'Lapping at the bottle.';
     case 'carry':
@@ -60,7 +62,7 @@ export function describe(a: Agent): string {
             : `Carrying something.`;
     case 'groomFace':
     case 'groomFlank':
-      return `Washing, nose to tail: relaxed.`;
+      return mind(n.safety, 'Washing, nose to tail: relaxed.', 'Washing, with one ear on the room.', 'A quick, nervous wash.');
     case 'scratch':
       return a.rat.illness?.kind === 'mites' ? `Scratching again: something is itching badly.` : 'Scratching an itch.';
     case 'wrestle':
@@ -88,8 +90,9 @@ export function describe(a: Agent): string {
     case 'nurse':
       return `Nursing ${her} pups.`;
     case 'yawn':
+      return a.hub.clock - a.awakeSince < 30 ? 'Just up, still a little sleepy.' : 'A yawn: winding down.';
     case 'stretch':
-      return `Just up, still a little sleepy.`;
+      return a.hub.clock - a.awakeSince < 30 ? 'Just up, still a little sleepy.' : 'A good long stretch.';
     case 'beg':
       return `Looking at you and waiting: is there something for ${them}?`;
     case 'climb':
@@ -111,7 +114,12 @@ export function describe(a: Agent): string {
   if (n.hunger > 0.75) return `Restless and searching: hungry.`;
   if (a.wary > 0.35) return `One eye on you: not sure of you yet.`;
   if (m.sleepiness > 0.55 || id === 'rest' || id === 'flop')
-    return m.joy > 0.4 ? 'Lying about, eyes half shut: comfortable.' : 'Taking it easy.';
+    return mind(
+      n.safety,
+      m.joy > 0.4 ? 'Lying about, eyes half shut: comfortable.' : 'Taking it easy.',
+      'Resting, but not asleep: keeping an ear out.',
+      `Lying low: ${she} would rather not be noticed.`,
+    );
   if (a.goal === 'visitor') return a.wary > 0.2 ? `Drawn to you and not at all sure about it.` : `Nose working: who is that?`;
   if (id === 'sniff') return a.metAt > a.hub.clock - 6 ? 'Whiskers going, reading you by nose.' : 'Whiskers going, following a scent.';
   if (id === 'walk' || id === 'squeeze')
@@ -121,8 +129,12 @@ export function describe(a: Agent): string {
         ? 'Coming over to see you.'
         : a.goal === 'follow' || a.goal === 'greet'
           ? 'Off to see a friend.'
-          : 'On the move, ears up and tail loose.';
-  return 'Alert and calm, listening.';
+          : mind(n.safety, 'On the move, ears up and tail loose.', 'On the move, stopping to listen.', 'Slinking along, low and careful.');
+  return mind(n.safety, 'Alert and calm, listening.', 'Listening: something has caught the ear.', 'Tense, and listening hard.');
+}
+/** The same words for ease and worry as in the panel's Safety line: under 0.3 at ease, up to 0.55 watchful, above that uneasy. */
+function mind(safety: number, easy: string, watchful: string, uneasy: string): string {
+  return safety < 0.3 ? easy : safety < 0.55 ? watchful : uneasy;
 }
 const cap = (s: string): string => s[0]!.toUpperCase() + s.slice(1);
 /** How well it knows the trick it is busy with. */

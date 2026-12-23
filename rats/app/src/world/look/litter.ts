@@ -1,44 +1,66 @@
-import type { Texture } from 'three';
+import type { IUniform, Texture } from 'three';
 import { CAGE } from '../kinds';
-import { ROLL_GLSL, type Bedding } from '../bedding';
+import { BED_CELL, type Bedding } from '../bedding';
 import { NOISE, type Live, type Shader } from './glsl';
 import { TILE } from './textures';
 
 /** What the parts of the bedding mesh are, in aBed.z. */
 export const BED = { surface: 0, loose: 1, spilt: 1.25, dropping: 2 } as const;
 /** How deep the gaps between the pieces look, metres. */
-const DEPTH = 0.0052;
+const DEPTH = 0.0075;
+/** The surface lies this much lower where loose lumps cover it, so that a paw stands level with their tops. */
+const SINK = 0.0032;
+/** Lumps are thinned out over the last part of their reach, so that no line shows where they end: the last stands this much nearer than the first. */
+export const THIN = 1.3;
+/** The maps of the baked lumps (bake_fluff.py): how far from the crown they reach, the part of a cell they fill, the distance alpha 1 means. */
+const FORM = { reach: (125 / 180) * Math.PI, fill: 0.92, far: 1.8 } as const;
 
 const C = CAGE;
 const SCALE = `vec2(${(1 / (C.x1 - C.x0)).toFixed(5)},${(1 / (C.z1 - C.z0)).toFixed(5)})`;
 const ORIGIN = `vec2(${C.x0.toFixed(4)},${C.z0.toFixed(4)})`;
 
+/** Height of the bedding over its level: the same field the rats walk on, read between its points as they do. */
+const field = (f: Bedding): string => `
+uniform sampler2D uDug; uniform float uReach;
+float bedAt(vec2 p){
+  vec2 q=(p-${ORIGIN})*${SCALE}, n=vec2(${f.nx}.,${f.nz}.);
+  return texture2D(uDug,(q*(n-1.)+.5)/n).r;
+}
+/** Is the lump whose turn to go is given (0..1) still there at p, and how much of the surface do they cover? */
+float stands(vec3 p, float turn){ return smoothstep(uReach,uReach*.88,-(viewMatrix*vec4(p,1.)).z*(1.+${THIN.toFixed(1)}*turn)); }
+float covered(vec3 p){ return clamp((uReach/max(.01,-(viewMatrix*vec4(p,1.)).z)-1.)/${THIN.toFixed(1)},0.,1.); }`;
+/** Rats choose corners: soiling spreads from there and darkens what it wets. */
+const SOILED = `
+float soiled(vec2 cage, vec2 at){
+  float corner=smoothstep(.62,.12,length((min(cage,1.-cage))*vec2(1.,1.65)/.42));
+  return smoothstep(.0,.35,uSoil*(.35+corner*1.1)+(vn(vec3(at*19.,2.))-.75)*.55)*min(1.,uSoil*2.2);
+}
+vec3 stain(vec3 c, vec2 at, float wet){
+  return c*mix(vec3(1.),vec3(.60,.49,.31),wet)*mix(1.,.93,uSoil*vn(vec3(at*7.,1.)));
+}`;
+
 /** The bedding's own shading: a dug height field, pieces with real depth between them, soiling and droppings. */
-export function litterShader(u: Live, pulp: Texture, field: Bedding): (s: Shader) => void {
+export function litterShader(u: Live, pulp: Texture, heights: Bedding): (s: Shader) => void {
   return s => {
     s.uniforms.uDug = u.uDug;
+    s.uniforms.uReach = u.uReach;
     s.uniforms.uShade = u.uShade;
     s.uniforms.uSoil = u.uSoil;
     s.uniforms.uFine = { value: pulp };
-    // aBed: anchor x,z of a loose piece (or the vertex itself), kind (see BED), soiling at which a dropping shows.
+    // aBed: anchor x,z of a loose piece (or the vertex itself), kind (see BED), soiling at which a dropping shows (surface: 1 on the lip of the tray).
     s.vertexShader = s.vertexShader
       .replace(
         '#include <common>',
         `#include <common>
-        attribute vec4 aBed; uniform sampler2D uDug, uShade; uniform float uSoil;
+        attribute vec4 aBed; uniform sampler2D uShade; uniform float uSoil;
         varying vec2 vCage; varying float vKind; varying vec3 vObj; varying vec3 vAt; varying float vWall;
-        ${ROLL_GLSL}
-        float dugAt(vec2 p){
-          vec2 q=(p-${ORIGIN})*${SCALE}, n=vec2(${field.nx}.,${field.nz}.);
-          return texture2D(uDug,(q*(n-1.)+.5)/n).r;
-        }
-        float bedAt(vec2 p){ return roll(p)+dugAt(p); }`,
+        ${field(heights)}`,
       )
       .replace(
         '#include <beginnormal_vertex>',
         `#include <beginnormal_vertex>
         if(aBed.z<.5){
-          vec2 a=aBed.xy, e=vec2(.012,0.);
+          vec2 a=aBed.xy, e=vec2(${BED_CELL.x.toFixed(5)},0.);
           float gx=bedAt(a+e)-bedAt(a-e), gz=bedAt(a+e.yx)-bedAt(a-e.yx);
           objectNormal=normalize(objectNormal+vec3(-gx,0.,-gz)/(2.*e.x));
         }`,
@@ -51,7 +73,8 @@ export function litterShader(u: Live, pulp: Texture, field: Bedding): (s: Shader
         if(aBed.z>1.5) transformed=mix(vec3(aBed.x,0.,aBed.y),position,smoothstep(aBed.w,aBed.w+.06,uSoil));
         // A loose piece under something heavy is pressed flat, so none sticks up through a tunnel's floor.
         if(aBed.z>.5&&aBed.z<1.1) transformed=mix(vec3(aBed.x,${C.y.toFixed(4)},aBed.y),transformed,smoothstep(.25,.32,texture2D(uShade,vCage).r));
-        if(abs(aBed.z-1.25)>.1) transformed.y+=bedAt(aBed.xy);
+        if(abs(aBed.z-1.25)>.1&&(aBed.z>.5||aBed.w<.5)) transformed.y+=bedAt(aBed.xy);
+        if(aBed.z<.5) transformed.y-=${SINK}*covered(transformed)*smoothstep(0.,.02,vWall);
         vAt=transformed;`,
       );
     s.fragmentShader = s.fragmentShader
@@ -61,6 +84,7 @@ export function litterShader(u: Live, pulp: Texture, field: Bedding): (s: Shader
         uniform sampler2D uShade, uFine; uniform float uSoil;
         varying vec2 vCage; varying float vKind; varying vec3 vObj; varying vec3 vAt; varying float vWall;
         ${NOISE}
+        ${SOILED}
         // Two offset samples blended by soft noise hide the ${TILE.bedding * 100} cm repeat.
         vec2 uvB(vec2 p){ return vec2(p.y,-p.x)*.93+vec2(.37,.71); }`,
       )
@@ -74,7 +98,7 @@ export function litterShader(u: Live, pulp: Texture, field: Bedding): (s: Shader
       )
       .replace(
         '#include <map_fragment>',
-        `float mixB=smoothstep(.36,.64,vn(vec3(vObj.xz*13.,3.))), patchy=vn(vec3(vObj.xz*7.,1.));
+        `float mixB=smoothstep(.36,.64,vn(vec3(vObj.xz*13.,3.)));
         vec2 muv=vMapUv; vec3 pulp=vec3(.5);
         #ifdef FINE
           vec3 toEye=cameraPosition-vAt; float away=length(toEye); toEye/=away;
@@ -97,24 +121,103 @@ export function litterShader(u: Live, pulp: Texture, field: Bedding): (s: Shader
         if(vKind<.5){
           diffuseColor.rgb*=mix(texture2D(map,muv).rgb,texture2D(map,uvB(muv)).rgb,mixB)*(1.+(pulp.b-.5)*.22);
         } else if(vKind<1.5) diffuseColor.rgb*=.9+.2*vn(vObj*330.)+(pulp.b-.5)*.3;
-        // Rats choose corners: soiling spreads from there and darkens the crumbs it wets.
-        float corner=smoothstep(.62,.12,length((min(vCage,1.-vCage))*vec2(1.,1.65)/.42));
-        float wet=smoothstep(.0,.35,uSoil*(.35+corner*1.1)+(vn(vec3(vObj.xz*19.,2.))-.75)*.55)*min(1.,uSoil*2.2);
-        if(vKind>1.1) wet=0.;
-        diffuseColor.rgb*=mix(vec3(1.),vec3(.60,.49,.31),wet)*mix(1.,.93,uSoil*patchy);`,
+        float wet=vKind>1.1?0.:soiled(vCage,vObj.xz);
+        diffuseColor.rgb=stain(diffuseColor.rgb,vObj.xz,wet);`,
       )
       .replace('#include <roughnessmap_fragment>', 'float roughnessFactor=vKind>1.5?.7:mix(.96,.62,wet);')
       .replace(
         '#include <normal_fragment_maps>',
         `if(vKind<.5){
           vec2 na=texture2D(normalMap,muv).rg*2.-1., nb=texture2D(normalMap,uvB(muv)).rg*2.-1.;
-          vec2 q=mix(na,vec2(-nb.y,nb.x),mixB)*1.1+(pulp.rg*2.-1.)*.12;
+          vec2 q=mix(na,vec2(-nb.y,nb.x),mixB)*.44+(pulp.rg*2.-1.)*.09;
           normal=normalize(tbn*vec3(q,1.));
         } else if(vKind<1.5) normal=normalize(normal+tbn*vec3((pulp.rg*2.-1.)*.55,0.));`,
       )
       .replace(
         '#include <aomap_fragment>',
         `float bedAO=vKind>1.1&&vKind<1.5?.85:(.12+.88*texture2D(uShade,vCage).r)*mix(.7,1.,smoothstep(0.,.03,vWall));
+        reflectedLight.indirectDiffuse*=bedAO;
+        reflectedLight.indirectSpecular*=bedAO;
+        reflectedLight.directDiffuse*=mix(.6,1.,bedAO);`,
+      );
+  };
+}
+
+/** Loose lumps of paper (fluff.ts): each a small dome bent to its baked shape, turned, tipped and set in the bedding. */
+export function fluffShader(u: Live, form: IUniform<Texture>, shape: IUniform<Texture>, grain: Texture, heights: Bedding): (s: Shader) => void {
+  return s => {
+    Object.assign(s.uniforms, {
+      uDug: u.uDug,
+      uReach: u.uReach,
+      uLevel: u.uLevel,
+      uShade: u.uShade,
+      uSoil: u.uSoil,
+      uForm: form,
+      uShape: shape,
+      uFine: { value: grain },
+    });
+    // aAt: x, height over the bedding (over the floor of the room when it lies on the table), z, turn. aForm: size, shape + when it goes, tilt, shade.
+    s.vertexShader = s.vertexShader
+      .replace(
+        '#include <common>',
+        `#include <common>
+        attribute vec4 aAt, aForm; uniform sampler2D uForm; uniform float uLevel;
+        varying vec3 vForm; varying vec2 vCage; varying vec4 vLie; varying vec3 vSpot;
+        ${field(heights)}`,
+      )
+      .replace(
+        '#include <beginnormal_vertex>',
+        `vec4 lie=vec4(cos(aAt.w),sin(aAt.w),cos(aForm.z),sin(aForm.z));
+        vec3 objectNormal=vec3(lie.w*lie.y,lie.z,lie.w*lie.x);`,
+      )
+      .replace(
+        '#include <begin_vertex>',
+        `float kind=floor(aForm.y); vec2 cell=vec2(mod(kind,4.),floor(kind*.25));
+        vec2 from=vec2(position.x,-position.z)/max(1e-4,length(position.xz));
+        vForm.xy=(cell+.5+from*acos(clamp(position.y,-1.,1.))*${((FORM.fill / FORM.reach) * 0.5).toFixed(5)})*.25;
+        vec3 rise=position*textureLod(uForm,vForm.xy,2.).a*${FORM.far.toFixed(2)};
+        bool out_=aAt.y>.1;
+        vec3 foot=vec3(aAt.x,out_?aAt.y:uLevel+bedAt(aAt.xz)+aAt.y,aAt.z);
+        float shown=stands(foot,fract(aForm.y));
+        rise.yz=vec2(rise.y*lie.z-rise.z*lie.w,rise.y*lie.w+rise.z*lie.z);
+        vForm.z=rise.y;
+        rise*=aForm.x*shown;
+        vec3 transformed=foot+vec3(rise.x*lie.x+rise.z*lie.y,rise.y-(1.-shown)*.005,rise.z*lie.x-rise.x*lie.y);
+        vLie=lie; vCage=(aAt.xz-${ORIGIN})*${SCALE}; vSpot=vec3(aAt.x,aForm.w,aAt.z); if(out_) vSpot.y=-aForm.w;`,
+      );
+    s.fragmentShader = s.fragmentShader
+      .replace(
+        '#include <common>',
+        `#include <common>
+        uniform sampler2D uForm, uShape, uShade, uFine; uniform float uSoil;
+        varying vec3 vForm; varying vec2 vCage; varying vec4 vLie; varying vec3 vSpot;
+        ${NOISE}
+        ${SOILED}`,
+      )
+      .replace(
+        '#include <map_fragment>',
+        `vec3 pulp=mix(vec3(.74,.70,.61),texture2D(uForm,vForm.xy).rgb,.6)*1.08;
+        // Matted fibres.
+        vec3 felt=texture2D(uFine,vForm.xy*5.5).rgb;
+        pulp*=1.+(felt.b-.5)*.26;
+        // Low down between its neighbours a lump is dim, and warm with light that has passed through paper.
+        float deep=smoothstep(-.45,.3,vForm.z);
+        float wet=vSpot.y<0.?0.:soiled(vCage,vSpot.xz);
+        diffuseColor.rgb*=stain(pulp*abs(vSpot.y)*mix(vec3(.92,.86,.76),vec3(1.),deep),vSpot.xz,wet);`,
+      )
+      .replace('#include <roughnessmap_fragment>', 'float roughnessFactor=mix(.97,.66,wet);')
+      .replace(
+        '#include <normal_fragment_maps>',
+        `vec3 lump=(texture2D(uShape,vForm.xy).xzy*2.-1.)*vec3(1.,1.,-1.);
+        lump.yz=vec2(lump.y*vLie.z-lump.z*vLie.w,lump.y*vLie.w+lump.z*vLie.z);
+        lump=vec3(lump.x*vLie.x+lump.z*vLie.y,lump.y,lump.z*vLie.x-lump.x*vLie.y);
+        // Soft pulp passes light on, so its shading is never as hard as its shape.
+        lump=normalize(lump+vec3(felt.r-.5,.75,felt.g-.5)*vec3(.35,1.,.35));
+        normal=normalize((viewMatrix*vec4(lump,0.)).xyz);`,
+      )
+      .replace(
+        '#include <aomap_fragment>',
+        `float bedAO=(vSpot.y<0.?.9:.12+.88*texture2D(uShade,vCage).r)*mix(.78,1.,deep);
         reflectedLight.indirectDiffuse*=bedAO;
         reflectedLight.indirectSpecular*=bedAO;
         reflectedLight.directDiffuse*=mix(.6,1.,bedAO);`,

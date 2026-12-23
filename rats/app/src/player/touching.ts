@@ -234,8 +234,9 @@ export class Touching {
       if (c.off.inside) return this.ready(0.02);
       m.into(c.space, p, POINT.pinch, UP, 0.24);
     } else if (go === 'bars') {
-      f.set(-1, -0.12, 0);
-      m.to(p, POINT.pinch, f, UP);
+      // From below and edge on, so that whoever comes for it is seen over the fingertips and not hidden by the back of the hand.
+      level(c, -0.3 * m.side, 0.82, 0.5, f);
+      m.to(p, POINT.pinch, f, level(c, 0.94 * m.side, 0.3, 0.1, v));
     } else {
       f.subVectors(p, c.stage.camera.position);
       f.y *= 0.55;
@@ -251,9 +252,14 @@ export class Touching {
     const { c } = this,
       a = c.aim;
     if (c.mode === 'lean') {
-      const { touch, pressed } = c.input,
+      const { touch, pressed, away } = c.input,
         { x, y } = a.ndc,
         to = this.target;
+      // Over a button the pointer shows the cage nothing: the hand waits below, out of the picture.
+      if (away && !touch) {
+        to.on = false;
+        return 'near';
+      }
       // The view may drift while the pointer rests: the hand then stays with the rat or the spot it was shown.
       if (!to.on || ((!touch || pressed) && Math.hypot(x - to.x, y - to.y) > 0.012)) {
         to.on = false;

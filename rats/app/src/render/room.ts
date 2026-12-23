@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import type { LampId, RoomMap, Stage } from '../core/types';
 import { roomMaterial, reflective, type RoomUniforms } from './roomMaterial';
+import { velvet } from './velvet';
 
 /** Everything static in the room, built from the packed model: about twenty draw calls. */
 export interface Room {
@@ -105,6 +106,7 @@ export function buildRoom(gltf: THREE.Object3D, u: RoomUniforms, maps: [THREE.Te
     mat.side = name === 'wall' || name === 'moulding' || name === 'floor' ? THREE.FrontSide : THREE.DoubleSide;
     // Metal and the laptop have no light map: the probe grid lights them like moving things.
     m.material = look.atlas === null ? reflective(mat, u) : roomMaterial(mat, u, maps[look.atlas], look.atlas === 0);
+    if (name === 'velvet') velvet(mat);
     shiny.push(mat);
     m.receiveShadow = true;
     m.castShadow = !NO_SHADOW.has(name);

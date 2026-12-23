@@ -11,10 +11,30 @@ import { Studio } from './portrait';
 import { Views } from './view';
 
 /** One level of detail. The furred triangles follow the full skin in the same index, so skin and shells share buffers and morph texture. */
-export interface Level { body: THREE.InstancedBufferGeometry; skinCount: number; furStart: number; furCount: number; eyes: THREE.BufferGeometry; mouth: THREE.BufferGeometry; whiskers: THREE.BufferGeometry; }
-export interface RatAssets { levels: Level[]; rig: RigInfo; shared: SharedUniforms; normalMap: THREE.Texture; morphs: Record<string, number>; dispose(): void; }
+export interface Level {
+  body: THREE.InstancedBufferGeometry;
+  skinCount: number;
+  furStart: number;
+  furCount: number;
+  eyes: THREE.BufferGeometry;
+  mouth: THREE.BufferGeometry;
+  whiskers: THREE.BufferGeometry;
+}
+export interface RatAssets {
+  /** Finest first. Until `finest` has fetched the real one, the first entry is the second. */
+  levels: Level[];
+  rig: RigInfo;
+  shared: SharedUniforms;
+  normalMap: THREE.Texture;
+  morphs: Record<string, number>;
+  /** Fetches the finest level, which low quality never draws, once. */
+  finest(): Promise<void>;
+  dispose(): void;
+}
 
-interface LookFile { levels: { vertices: number; lie: number; region: number; index?: number; indices?: number; wide?: boolean }[] }
+interface LookFile {
+  levels: { vertices: number; lie: number; region: number; form: number; index?: number; indices?: number; wide?: boolean }[];
+}
 
 export interface RatFactoryOptions {
   renderer: THREE.WebGLRenderer;
@@ -27,80 +47,166 @@ export interface RatFactoryOptions {
 }
 
 export async function loadRatFactory(o: RatFactoryOptions): Promise<RatFactory> {
-  const assets = await loadRatAssets(o.renderer, o.base, o.onProgress);
+  const assets = await loadRatAssets(o.renderer, o.base, o.onProgress, o.quality === 'low');
   const views = new Views(assets, o.renderer, o.quality ?? 'high', o.envMap ?? (() => null));
   const studio = new Studio(assets, o.renderer);
   return {
     create: (rat, morph) => views.create(rat, morph),
     portrait: (rat, morph, size) => studio.portrait(rat, morph, size),
-    setQuality: q => views.setQuality(q),
+    setQuality: q => {
+      views.setQuality(q);
+      if (q !== 'low') void assets.finest();
+    },
   };
 }
 
 const TEXTURES = ['detail', 'normal', 'orm', 'masks'] as const;
 
-export async function loadRatAssets(renderer: THREE.WebGLRenderer, base = `${import.meta.env.BASE_URL}assets/rat/`, onProgress?: (share: number) => void): Promise<RatAssets> {
-  let done = 0; const total = 6 + TEXTURES.length;
-  const step = <T>(p: Promise<T>): Promise<T> => p.then(v => { onProgress?.(++done / total); return v; });
-  const get = (f: string) => fetch(base + f).then(r => { if (!r.ok) throw new Error(`${f}: ${r.status}`); return r; });
+export async function loadRatAssets(
+  renderer: THREE.WebGLRenderer,
+  base = `${import.meta.env.BASE_URL}assets/rat/`,
+  onProgress?: (share: number) => void,
+  coarse = false,
+): Promise<RatAssets> {
+  let done = 0;
+  const total = (coarse ? 5 : 6) + TEXTURES.length;
+  const step = <T>(p: Promise<T>): Promise<T> =>
+    p.then(v => {
+      onProgress?.(++done / total);
+      return v;
+    });
+  const get = (f: string) =>
+    fetch(base + f).then(r => {
+      if (!r.ok) throw new Error(`${f}: ${r.status}`);
+      return r;
+    });
   // Written without `..`: under the very name the room asked for it, it is not fetched a second time.
   const ktx = new KTX2Loader().setTranscoderPath(base.replace(/[^/]+\/$/, 'room/basis/')).detectSupport(renderer);
   const gltf = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
   // Compressed textures keep video memory at a quarter.
   const texture = async (name: string): Promise<THREE.Texture> => {
     const t: THREE.Texture = await ktx.loadAsync(`${base}${name}.ktx2`);
-    t.flipY = false; t.colorSpace = THREE.NoColorSpace; t.wrapS = t.wrapT = THREE.ClampToEdgeWrapping; t.anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy());
+    t.flipY = false;
+    t.colorSpace = THREE.NoColorSpace;
+    t.wrapS = t.wrapT = THREE.ClampToEdgeWrapping;
+    t.anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy());
     return t;
   };
+  const model = (i: number) => gltf.loadAsync(`${base}rat_lod${i}.glb`);
   const [rig, look, bin, models, maps] = await Promise.all([
-    step(get('rig.json').then(r => r.json() as Promise<RigInfo>)), step(get('look.json').then(r => r.json() as Promise<LookFile>)), step(get('look.bin').then(r => r.arrayBuffer())),
-    Promise.all([0, 1, 2].map(i => step(gltf.loadAsync(`${base}rat_lod${i}.glb`)))), Promise.all(TEXTURES.map(n => step(texture(n)))),
+    step(get('rig.json').then(r => r.json() as Promise<RigInfo>)),
+    step(get('look.json').then(r => r.json() as Promise<LookFile>)),
+    step(get('look.bin').then(r => r.arrayBuffer())),
+    Promise.all((coarse ? [1, 2] : [0, 1, 2]).map(i => step(model(i)))),
+    Promise.all(TEXTURES.map(n => step(texture(n)))),
   ]);
   ktx.dispose();
 
   let morphs: Record<string, number> = {};
-  const levels = models.map((m, i): Level => {
-    const part = (n: string): THREE.SkinnedMesh => { const o = m.scene.getObjectByName(n) as THREE.SkinnedMesh | undefined; if (!o?.isSkinnedMesh) throw new Error(`rat_lod${i}: mesh ${n} is missing`); return o; };
-    const skin = part('body'), src = skin.geometry, extra = look.levels[i]!, n = src.getAttribute('position').count;
+  const build = (m: { scene: THREE.Group }, i: number): Level => {
+    const part = (n: string): THREE.SkinnedMesh => {
+      const o = m.scene.getObjectByName(n) as THREE.SkinnedMesh | undefined;
+      if (!o?.isSkinnedMesh) throw new Error(`rat_lod${i}: mesh ${n} is missing`);
+      return o;
+    };
+    const skin = part('body'),
+      src = skin.geometry,
+      extra = look.levels[i]!,
+      n = src.getAttribute('position').count;
     if (extra.vertices !== n) throw new Error('look.bin does not match the GLBs: run tools/look/bake.mjs');
-    if (i === 0) morphs = { ...part('mouth').morphTargetDictionary! };
+    if (i === 1) morphs = { ...part('mouth').morphTargetDictionary! };
     const g = new THREE.InstancedBufferGeometry();
     for (const [k, a] of Object.entries(src.attributes)) g.setAttribute(k, a);
-    g.morphAttributes = src.morphAttributes; g.morphTargetsRelative = src.morphTargetsRelative; g.instanceCount = 1;
+    g.morphAttributes = src.morphAttributes;
+    g.morphTargetsRelative = src.morphTargetsRelative;
+    g.instanceCount = 1;
     g.setAttribute('lie', new THREE.BufferAttribute(new Int8Array(bin, extra.lie, n * 4), 4, true));
     g.setAttribute('region', new THREE.BufferAttribute(new Uint8Array(bin, extra.region, n * 4), 4, true));
-    const a = src.index!.array, furCount = extra.indices ?? 0;
+    g.setAttribute('form', new THREE.BufferAttribute(new Uint8Array(bin, extra.form, n * 4), 4, true));
+    const a = src.index!.array,
+      furCount = extra.indices ?? 0;
     if (furCount) {
       const b = extra.wide ? new Uint32Array(bin, extra.index!, furCount) : new Uint16Array(bin, extra.index!, furCount);
       const both = n > 65535 ? new Uint32Array(a.length + furCount) : new Uint16Array(a.length + furCount);
-      both.set(a); both.set(b, a.length); g.setIndex(new THREE.BufferAttribute(both, 1));
+      both.set(a);
+      both.set(b, a.length);
+      g.setIndex(new THREE.BufferAttribute(both, 1));
     } else g.setIndex(src.index);
-    return { body: g, skinCount: a.length, furStart: a.length, furCount, eyes: part('eyes').geometry, mouth: part('mouth').geometry, whiskers: part('whiskers').geometry };
-  });
-  const noise = noiseTextures(), eye = rig.joints.find(j => j.name === 'eye_l')!.at;
+    return {
+      body: g,
+      skinCount: a.length,
+      furStart: a.length,
+      furCount,
+      eyes: part('eyes').geometry,
+      mouth: part('mouth').geometry,
+      whiskers: part('whiskers').geometry,
+    };
+  };
+  const levels = models.map((m, i) => build(m, coarse ? i + 1 : i));
+  if (coarse) levels.unshift(levels[0]!);
+  let fetching: Promise<void> | null = null;
+  const finest = (): Promise<void> => {
+    if (levels[0] !== levels[1]) return Promise.resolve();
+    // Without a connection the rats simply stay as they are, and the next change of quality tries again.
+    fetching ??= model(0).then(
+      m => {
+        levels[0] = build(m, 0);
+      },
+      () => {
+        fetching = null;
+      },
+    );
+    return fetching;
+  };
+  const noise = noiseTextures(),
+    eye = rig.joints.find(j => j.name === 'eye_l')!.at;
   const shared: SharedUniforms = {
-    uDetail: { value: maps[0]! }, uOrm: { value: maps[2]! }, uMasks: { value: maps[3]! }, uHash: { value: noise.hash }, uNoise3: { value: noise.smooth },
-    uEyeAt: { value: new THREE.Vector4(eye[0], eye[1], eye[2], rig.eye.radius) }, uPix: { value: 0.001 },
+    uDetail: { value: maps[0]! },
+    uOrm: { value: maps[2]! },
+    uMasks: { value: maps[3]! },
+    uHash: { value: noise.hash },
+    uNoise3: { value: noise.smooth },
+    uEyeAt: { value: new THREE.Vector4(eye[0], eye[1], eye[2], rig.eye.radius) },
+    uPix: { value: 0.001 },
   };
   return {
-    levels, rig, shared, normalMap: maps[1]!, morphs,
-    dispose() { for (const l of levels) for (const g of [l.body, l.eyes, l.mouth, l.whiskers]) g.dispose(); for (const t of maps) t.dispose(); noise.hash.dispose(); noise.smooth.dispose(); },
+    levels,
+    rig,
+    shared,
+    normalMap: maps[1]!,
+    morphs,
+    finest,
+    dispose() {
+      for (const l of levels) for (const g of [l.body, l.eyes, l.mouth, l.whiskers]) g.dispose();
+      for (const t of maps) t.dispose();
+      noise.hash.dispose();
+      noise.smooth.dispose();
+    },
   };
 }
 
-const BOUNDS = new THREE.Sphere(new THREE.Vector3(0, 0.05, -0.06), 0.30);
-const noRay = (): void => { /* picking goes through RatView.raycast */ };
-const toJoint = new THREE.Matrix4(), DIR = new THREE.Vector3();
+const BOUNDS = new THREE.Sphere(new THREE.Vector3(0, 0.05, -0.06), 0.3);
+const noRay = (): void => {
+  /* picking goes through RatView.raycast */
+};
+const toJoint = new THREE.Matrix4(),
+  DIR = new THREE.Vector3();
 
 /** The visible body of one rat: skeleton, meshes and materials. Knows how it looks, not what it does. */
 export class RatBody {
   readonly root = new THREE.Group();
   readonly bones: Record<string, THREE.Bone> = {};
   readonly mats: RatMaterials;
-  readonly skin: THREE.SkinnedMesh; readonly shells: THREE.SkinnedMesh; readonly eyes: THREE.SkinnedMesh; readonly mouth: THREE.SkinnedMesh; readonly whiskers: THREE.SkinnedMesh;
+  readonly skin: THREE.SkinnedMesh;
+  readonly shells: THREE.SkinnedMesh;
+  readonly eyes: THREE.SkinnedMesh;
+  readonly mouth: THREE.SkinnedMesh;
+  readonly whiskers: THREE.SkinnedMesh;
   /** Weights shared by all meshes, by name in assets.morphs. */
   readonly weights: number[];
-  level = 0; shellCount = 0;
+  level = 0;
+  shellCount = 0;
+  private shown: Level;
   /** The camera the picture is made for; others get a thinner coat. */
   eye: THREE.Camera | null = null;
   private readonly skeleton: THREE.Skeleton;
@@ -109,73 +215,157 @@ export class RatBody {
 
   constructor(private readonly assets: RatAssets) {
     this.root.name = 'rat';
-    const { rig } = assets, list: THREE.Bone[] = [];
+    const { rig } = assets,
+      list: THREE.Bone[] = [];
     for (const j of rig.joints) {
-      const b = new THREE.Bone(), p = new THREE.Vector3(...j.at); b.name = j.name; this.bones[j.name] = b; this.at.set(j.name, p); list.push(b);
-      const up = j.parent ? this.at.get(j.parent)! : null; b.position.copy(p); if (up) b.position.sub(up);
+      const b = new THREE.Bone(),
+        p = new THREE.Vector3(...j.at);
+      b.name = j.name;
+      this.bones[j.name] = b;
+      this.at.set(j.name, p);
+      list.push(b);
+      const up = j.parent ? this.at.get(j.parent)! : null;
+      b.position.copy(p);
+      if (up) b.position.sub(up);
       (j.parent ? this.bones[j.parent]! : this.root).add(b);
     }
-    this.skeleton = new THREE.Skeleton(list, list.map(b => new THREE.Matrix4().setPosition(this.at.get(b.name)!.clone().negate())));
+    this.skeleton = new THREE.Skeleton(
+      list,
+      list.map(b => new THREE.Matrix4().setPosition(this.at.get(b.name)!.clone().negate())),
+    );
     this.mats = ratMaterials(assets.shared, assets.normalMap);
     this.weights = new Array<number>(Object.keys(assets.morphs).length).fill(0);
     const mk = (g: THREE.BufferGeometry, m: THREE.Material, name: string, order = 0): THREE.SkinnedMesh => {
-      const o = new THREE.SkinnedMesh(g, m); o.name = name; o.bind(this.skeleton, new THREE.Matrix4()); o.boundingSphere = BOUNDS; o.receiveShadow = true; o.renderOrder = order;
-      o.morphTargetInfluences = this.weights; o.raycast = noRay; this.root.add(o); return o;
+      const o = new THREE.SkinnedMesh(g, m);
+      o.name = name;
+      o.bind(this.skeleton, new THREE.Matrix4());
+      o.boundingSphere = BOUNDS;
+      o.receiveShadow = true;
+      o.renderOrder = order;
+      o.morphTargetInfluences = this.weights;
+      o.raycast = noRay;
+      this.root.add(o);
+      return o;
     };
-    const L = assets.levels[0]!;
-    this.skin = mk(L.body, this.mats.body, 'skin'); this.skin.castShadow = true; this.skin.customDepthMaterial = this.mats.depth;
-    this.eyes = mk(L.eyes, this.mats.eyes, 'eyes'); this.mouth = mk(L.mouth, this.mats.mouth, 'mouth'); this.shells = mk(L.body, this.mats.shells, 'fur'); this.whiskers = mk(L.whiskers, this.mats.whiskers, 'whiskers', 2);
+    const L = (this.shown = assets.levels[0]!);
+    this.skin = mk(L.body, this.mats.body, 'skin');
+    this.skin.castShadow = true;
+    this.skin.customDepthMaterial = this.mats.depth;
+    this.eyes = mk(L.eyes, this.mats.eyes, 'eyes');
+    this.mouth = mk(L.mouth, this.mats.mouth, 'mouth');
+    this.shells = mk(L.body, this.mats.shells, 'fur');
+    this.whiskers = mk(L.whiskers, this.mats.whiskers, 'whiskers', 2);
     this.shells.visible = this.mouth.visible = false;
     // Skin and shells are two ranges of one geometry: choose the range just before each draw.
-    const whole = (): void => { const l = this.assets.levels[this.level]!; l.body.setDrawRange(0, l.skinCount); l.body.instanceCount = 1; };
-    this.skin.onBeforeRender = whole; this.skin.onBeforeShadow = whole;
+    const whole = (): void => {
+      const l = this.shown;
+      l.body.setDrawRange(0, l.skinCount);
+      l.body.instanceCount = 1;
+    };
+    this.skin.onBeforeRender = whole;
+    this.skin.onBeforeShadow = whole;
     // Mirrors and reflection probes see a thin coat: they are small, and there are many of them.
     this.shells.onBeforeRender = (_r, _s, camera) => {
-      const l = this.assets.levels[this.level]!, n = camera === this.eye ? this.shellCount : Math.min(8, this.shellCount);
-      l.body.setDrawRange(l.furStart, l.furCount); l.body.instanceCount = n; this.mats.uniforms.uHair.value.z = n;
+      const l = this.shown,
+        n = camera === this.eye ? this.shellCount : Math.min(8, this.shellCount);
+      l.body.setDrawRange(l.furStart, l.furCount);
+      l.body.instanceCount = n;
+      this.mats.uniforms.uHair.value.z = n;
     };
     this.parts = [this.skin, this.shells, this.eyes, this.mouth, this.whiskers];
   }
 
   setLevel(i: number): void {
-    if (i === this.level) return;
-    this.level = i; const l = this.assets.levels[i]!;
-    this.skin.geometry = this.shells.geometry = l.body; this.eyes.geometry = l.eyes; this.mouth.geometry = l.mouth; this.whiskers.geometry = l.whiskers;
+    this.level = i;
+    const l = this.assets.levels[i]!;
+    if (l === this.shown) return;
+    this.shown = l;
+    this.skin.geometry = this.shells.geometry = l.body;
+    this.eyes.geometry = l.eyes;
+    this.mouth.geometry = l.mouth;
+    this.whiskers.geometry = l.whiskers;
   }
 
   /** Coat and body proportions. The animator moves the joints together for short legs and tails; the skin between them shrinks here, in the bind matrices. */
   dress(coat: CoatLook, m: Morph): void {
-    const u = this.mats.uniforms; setCoat(u, coat, m);
+    const u = this.mats.uniforms;
+    setCoat(u, coat, m);
     // Hair length: rex is short and stands off, old coats are thinner.
     u.uFur.value.w = Math.max(0, m.fur) * (1 - 0.12 * coat.rex) * (1 - 0.08 * m.grey);
     u.uHair.value.w = 1 - 0.26 * m.grey;
     u.uWhisk.value = 0.34 + 0.66 * Math.min(1, Math.max(0, 1 - m.pink) * 0.5 + m.ears * 0.5);
-    const inv = (name: string, sx: number, sy: number, sz: number) => { const i = this.skeleton.bones.indexOf(this.bones[name]!), p = this.at.get(name)!; this.skeleton.boneInverses[i]!.makeScale(sx, sy, sz).multiply(toJoint.makeTranslation(-p.x, -p.y, -p.z)); };
-    for (let i = 1; i <= 12; i++) { const thick = THREE.MathUtils.lerp(1, m.tail, Math.min(1, (i - 1) / 3) * 0.55); inv(`tail${i}`, thick, thick, m.tail); }
+    const inv = (name: string, sx: number, sy: number, sz: number) => {
+      const i = this.skeleton.bones.indexOf(this.bones[name]!),
+        p = this.at.get(name)!;
+      this.skeleton.boneInverses[i]!.makeScale(sx, sy, sz).multiply(toJoint.makeTranslation(-p.x, -p.y, -p.z));
+    };
+    for (let i = 1; i <= 12; i++) {
+      const thick = THREE.MathUtils.lerp(1, m.tail, Math.min(1, (i - 1) / 3) * 0.55);
+      inv(`tail${i}`, thick, thick, m.tail);
+    }
     for (const s of ['l', 'r']) {
-      this.limb(`humerus_${s}`, `radius_${s}`, m.legs); this.limb(`radius_${s}`, `hand_${s}`, m.legs); this.limb(`femur_${s}`, `tibia_${s}`, m.legs); this.limb(`tibia_${s}`, `foot_${s}`, m.legs);
-      if (coat.dumbo) inv(`ear_${s}`, 1.12, 1.0, 1.06); else inv(`ear_${s}`, 1, 1, 1);
+      this.limb(`humerus_${s}`, `radius_${s}`, m.legs);
+      this.limb(`radius_${s}`, `hand_${s}`, m.legs);
+      this.limb(`femur_${s}`, `tibia_${s}`, m.legs);
+      this.limb(`tibia_${s}`, `foot_${s}`, m.legs);
+      if (coat.dumbo) inv(`ear_${s}`, 1.12, 1.0, 1.06);
+      else inv(`ear_${s}`, 1, 1, 1);
     }
   }
   private limb(name: string, next: string, k: number): void {
-    const p = this.at.get(name)!, i = this.skeleton.bones.indexOf(this.bones[name]!), t = THREE.MathUtils.lerp(1, k, 0.45), s = k - t;
-    DIR.copy(this.at.get(next)!).sub(p).normalize(); const { x, y, z } = DIR;
-    this.skeleton.boneInverses[i]!.set(t + s * x * x, s * x * y, s * x * z, 0, s * x * y, t + s * y * y, s * y * z, 0, s * x * z, s * y * z, t + s * z * z, 0, 0, 0, 0, 1).multiply(toJoint.makeTranslation(-p.x, -p.y, -p.z));
+    const p = this.at.get(name)!,
+      i = this.skeleton.bones.indexOf(this.bones[name]!),
+      t = THREE.MathUtils.lerp(1, k, 0.45),
+      s = k - t;
+    DIR.copy(this.at.get(next)!).sub(p).normalize();
+    const { x, y, z } = DIR;
+    this.skeleton.boneInverses[i]!.set(
+      t + s * x * x,
+      s * x * y,
+      s * x * z,
+      0,
+      s * x * y,
+      t + s * y * y,
+      s * y * z,
+      0,
+      s * x * z,
+      s * y * z,
+      t + s * z * z,
+      0,
+      0,
+      0,
+      0,
+      1,
+    ).multiply(toJoint.makeTranslation(-p.x, -p.y, -p.z));
   }
 
   /** breath swells the chest a little; lids and tongue come from the animator. */
   setMorphs(m: Morph, blinkL: number, blinkR: number, breath: number, lick: number): void {
-    const w = this.weights, k = this.assets.morphs, f = m.fat + breath * 0.075;
-    w[k.blink_l!] = blinkL; w[k.blink_r!] = blinkR; w[k.pup!] = m.pup; w[k.fat!] = Math.max(0, f); w[k.thin!] = Math.max(0, -f); w[k.belly!] = Math.min(1, m.belly + breath * 0.03); w[k.lick!] = lick;
+    const w = this.weights,
+      k = this.assets.morphs,
+      f = m.fat + breath * 0.075;
+    w[k.blink_l!] = blinkL;
+    w[k.blink_r!] = blinkR;
+    w[k.pup!] = m.pup;
+    w[k.newborn!] = m.pink;
+    w[k.fat!] = Math.max(0, f);
+    w[k.thin!] = Math.max(0, -f);
+    w[k.belly!] = Math.min(1, m.belly + breath * 0.03);
+    w[k.lick!] = lick;
     this.mats.uniforms.uPup.value.y = 0.5 * (blinkL + blinkR);
+    this.mats.uniforms.uPup.value.z = 1 - m.eyesOpen;
     this.eyes.visible = Math.min(blinkL, blinkR) < 0.97;
-    const jaw = this.bones.jaw!.quaternion; this.mouth.visible = this.level < 2 && (lick > 0.01 || Math.abs(jaw.x) > 0.008);
+    const jaw = this.bones.jaw!.quaternion;
+    this.mouth.visible = this.level < 2 && (lick > 0.01 || Math.abs(jaw.x) > 0.008);
   }
 
   /** Rest position of a named joint in model space. */
-  joint(name: string): THREE.Vector3 { return this.at.get(name)!; }
+  joint(name: string): THREE.Vector3 {
+    return this.at.get(name)!;
+  }
   dispose(): void {
-    this.root.removeFromParent(); this.skeleton.dispose();
+    this.root.removeFromParent();
+    this.skeleton.dispose();
     for (const m of this.mats.all) m.dispose();
     for (const p of this.parts) p.removeFromParent();
   }

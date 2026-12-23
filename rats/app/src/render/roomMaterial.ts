@@ -45,6 +45,9 @@ vec3 mainLightDir() {
 }
 `;
 
+/** Profiles finer than a pixel would break up into dashes: from afar they melt into the wall, as they do for the eye. */
+const FAR = 'vec3 foot = fwidth( vRoomPos ); turned = mix( 1.0, turned, 1.0 / ( 1.0 + dot( foot, foot ) * 5.0e3 ) );';
+
 /**
  * Turns a standard / physical material into a light-mapped room material: baked irradiance (with normal-map response and
  * soft shadows from moving things), live sun through the shadow map, box-projected reflections that die out in dark corners.
@@ -93,7 +96,9 @@ export function roomMaterial<T extends THREE.MeshStandardMaterial>(m: T, u: Room
 		vec3 ngW = ${relief ? 'normalize( vBase )' : 'normalize( ( vec4( nonPerturbedNormal, 0.0 ) * viewMatrix ).xyz )'};
 		vec3 npW = normalize( ( vec4( geometryNormal, 0.0 ) * viewMatrix ).xyz ), lW = mainLightDir();
 		float g0 = dot( ngW, lW ) * 0.5 + 0.5, g1 = dot( npW, lW ) * 0.5 + 0.5;
-		lightMapIrradiance *= clamp( ( 0.22 + g1 * g1 ) / ( 0.22 + g0 * g0 ), 0.45, 1.8 ) * mix( 1.0, keyShadow, uKeyShare ) * bodyShade( vRoomPos, ngW );
+		float turned = clamp( ( 0.22 + g1 * g1 ) / ( 0.22 + g0 * g0 ), 0.45, 1.8 );
+		${relief ? FAR : ''}
+		lightMapIrradiance *= turned * mix( 1.0, keyShadow, uKeyShare ) * bodyShade( vRoomPos, ngW );
 		roomOcc = clamp( dot( lightMapIrradiance, vec3( 0.2126, 0.7152, 0.0722 ) ) / uEnvE, 0.0, 1.0 );
 		float pool = max( 1.0, dot( lightMapIrradiance, vec3( 0.2126, 0.7152, 0.0722 ) ) * uKnee );
 		irradiance += lightMapIrradiance * ( 1.0 + 0.6 * log( pool ) ) / pool;`,

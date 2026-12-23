@@ -4,7 +4,7 @@
 //   NODE_TOOLS=/path/to/folder node tools/room/pack.mjs <work dir>
 import { createRequire } from 'node:module';
 import { createHash } from 'node:crypto';
-import { copyFileSync, existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 const tools = resolve(process.env.NODE_TOOLS), here = dirname(fileURLToPath(import.meta.url)), work = process.argv[2];
@@ -33,7 +33,7 @@ for (const t of doc.getRoot().listTextures()) {
 doc.createExtension(ext.KHRTextureBasisu).setRequired(true);
 await doc.transform(fn.prune({ keepAttributes: true, keepLeaves: true }),
   fn.meshopt({ encoder: MeshoptEncoder, level: 'high', quantizePosition: 16, quantizeNormal: 10, quantizeTexcoord: 16, quantizeColor: 8, quantizationVolume: 'mesh' }));
-const dst = resolve(here, '../../public/assets/room'); mkdirSync(`${dst}/basis`, { recursive: true });
+const dst = resolve(here, '../../public/assets/room');
 await io.write(`${dst}/room.glb`, doc);
-for (const f of ['basis_transcoder.js', 'basis_transcoder.wasm']) copyFileSync(resolve(here, '../../node_modules/three/examples/jsm/libs/basis', f), `${dst}/basis/${f}`);
+await import('../transcoder.mjs');      // the texture transcoder, changed to run without 'unsafe-eval'
 console.log('room.glb', (statSync(`${dst}/room.glb`).size / 1048576).toFixed(2), 'MB');

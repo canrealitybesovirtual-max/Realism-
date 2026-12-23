@@ -1,11 +1,14 @@
 /** How the clicker works, how sure each rat is of each cue, and the maze with every run on record. */
 import { useState } from 'preact/hooks';
 import { TRICKS, type MazeRun, type Rat, type TrickId } from '../../core/types';
+import { runsHere } from '../../player/pegs';
+import { catalogEntry } from '../../sim/catalog';
 import { LineChart } from '../chart';
 import { useApp } from '../ctx';
-import { MazeBoard, readMaze } from '../mazeBoard';
+import { MazeBoard, ReadyMade, readMaze } from '../mazeBoard';
 import { useNav } from '../nav';
 import { Empty, Meter, Portrait } from '../parts';
+import { isNewborn, useClick } from '../ratFacts';
 import { ago, nameOf, plural, skillWord, TRICK_LABEL } from '../text';
 import { Tabs, Win } from '../win';
 
@@ -80,17 +83,30 @@ const HOW: Record<TrickId, string> = {
 function Cues() {
   const s = useApp().getState(),
     [rat, pick] = useRat(),
-    now = s.time.bio;
+    now = s.time.bio,
+    click = useClick(rat);
   return (
     <div class="cuespage">
       <ol class="howto">
-        <li>First teach what the click means: click, then give a treat straight away. Do this ten or fifteen times.</li>
-        <li>Hold a treat near the nose, give a cue and wait. Click the very moment it happens. A small beginning counts.</li>
-        <li>Follow every click with a treat within a second or two. A late treat teaches whatever came last.</li>
-        <li>Stop after about twenty tries, while it is still fun. A little every evening beats one long session.</li>
+        <li><span>
+          First teach what the click means. Take a treat in your hand and press <kbd>Q</kbd>, or the round Click button on a touch screen, just as the rat
+          reaches for it. Ten times or so.
+        </span></li>
+        <li><span>
+          Once a rat is sure of the click, pick a cue on its card and lead the nose with the treat. Click the very moment it happens. A small
+          beginning counts.
+        </span></li>
+        <li><span>Let the treat follow every click within a second or two. A late treat teaches whatever came last.</span></li>
+        <li><span>Stop after about twenty tries, while it is still fun. A little every evening beats one long session.</span></li>
       </ol>
       <section>
         <RatPick rat={rat} onPick={pick} />
+        <div class="clicksense">
+          <b>Knows the click</b>
+          <span>{click.word}</span>
+          <Meter v={click.level} tone="accent" label="Knows the click" />
+          <small>{isNewborn(rat, now) ? 'Too young for lessons. The nest is all it needs.' : click.next}</small>
+        </div>
         <table class="cuetable">
           <thead>
             <tr>
@@ -162,6 +178,7 @@ function Runs({ runs, shown, onShow }: { runs: readonly MazeRun[]; shown: MazeRu
   );
 }
 
+const KIT = catalogEntry('maze')!.gives['mazeWall'];
 function Maze() {
   const app = useApp(),
     nav = useNav(),
@@ -174,13 +191,14 @@ function Maze() {
   if (!has)
     return (
       <Empty title="A maze starts with the kit">
-        <p>Twelve walls, a start and a goal. Build it on the floor and watch the way get shorter run by run.</p>
+        <p>{KIT} walls, a start and a goal. Build it on the floor and watch the way get shorter run by run.</p>
         <button class="btn main" onClick={() => nav.go({ app: 'supplies' })}>
           See the maze kit
         </button>
       </Empty>
     );
-  const runs = s.maze.runs.filter(r => r.ratId === rat.id),
+  const runs = runsHere(s, rat.id),
+    elsewhere = !runs.length && s.maze.runs.some(r => r.ratId === rat.id),
     shown = show && runs.includes(show) ? show : (runs[runs.length - 1] ?? null),
     info = readMaze(s);
   const start = () => {
@@ -227,7 +245,11 @@ function Maze() {
           )}
         </div>
         {runs.length === 0 ? (
-          <p class="quiet">{rat.name} has not run this maze. The first run is always the longest.</p>
+          <p class="quiet">
+            {elsewhere
+              ? `The maze has changed since ${rat.name} ran it, so everything is new again.`
+              : `${rat.name} has not run this maze. The first run is always the longest.`}
+          </p>
         ) : (
           <>
             <h3>Time to the goal</h3>
@@ -252,6 +274,8 @@ function Maze() {
             <Runs runs={runs} shown={shown} onShow={setShow} />
           </>
         )}
+        <h3>Ready-made mazes</h3>
+        <ReadyMade locked={running !== null} />
       </div>
     </div>
   );

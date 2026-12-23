@@ -108,17 +108,15 @@ export function* hide(a: Agent): Script {
   }
 }
 
-/** Does this one slip away when somebody comes up to the cage? Of a group it is mostly the most timid, while the others look on. */
-export function slipsAway(a: Agent): boolean {
-  let last = true,
-    company = false;
-  for (const o of a.hub.list) {
-    if (o === a || o.zone !== a.zone || o.asleep || o.days < 21) continue;
-    company = true;
-    if (nerve(o) < nerve(a)) last = false;
-  }
-  return a.hub.rng.chance(!company ? 0.6 : last ? 0.85 : 0.15);
+/** Of those awake here, is this the one with the least nerve? (By nature, not by the fright of the moment.) */
+export function mostTimid(a: Agent): boolean {
+  const own = a.trust + 0.1 * a.rat.personality.bold;
+  for (const o of a.hub.list)
+    if (o !== a && o.zone === a.zone && !o.asleep && o.days >= 21 && o.trust + 0.1 * o.rat.personality.bold < own) return false;
+  return true;
 }
+/** Does this one slip away when somebody comes up to the cage? Of a group only the most timid, now and then, while the others look on. */
+export const slipsAway = (a: Agent): boolean => mostTimid(a) && a.hub.rng.chance(0.6);
 /**
  * Somebody they hardly know comes up to the cage. Everything stops for a moment; then one makes for the nest and watches from the hole,
  * and another cannot help it and comes to see, low and long, ready to turn back at any step.
@@ -132,7 +130,7 @@ export function* visitor(a: Agent, away: boolean, near: (out: Vector3) => boolea
   yield* a.pose('freeze', r.range(0.6, 1.5), { look: you, power: 0.4 });
   a.hold = 1;
   if (away) {
-    a.startle(0.2);
+    a.startle(0.12);
     yield* hide(a);
     return;
   }
