@@ -99,6 +99,13 @@ async function tile(parts, F, ppm) {
     if (!m) continue; a[o] = m / (SS * SS); const l = Math.hypot(S[3], S[4], S[5]) || 1; for (let q = 0; q < 3; q++) { c[o * 3 + q] = S[q] / m; n[o * 3 + q] = S[3 + q] / l; } }
   return { w, h, c, a, n, x0, y0, x1: x0 + w / ppm, y1: y0 + h / ppm, F };   // extents in the frame's units
 }
+// islands of a tile smaller than a twelfth of its largest one go: offcuts of neighbouring boughs, which would hang in the air
+function islands(t) {
+  const own = new Int32Array(t.w * t.h), size = [0];
+  for (let i = 0; i < own.length; i++) if (!own[i] && t.a[i] > 0.12) { const id = size.length, S = [i]; own[i] = id; size.push(0);
+    while (S.length) { const p = S.pop(), x = p % t.w, y = p / t.w | 0; size[id]++; for (let v = Math.max(0, y - 1); v <= Math.min(t.h - 1, y + 1); v++) for (let u = Math.max(0, x - 1); u <= Math.min(t.w - 1, x + 1); u++) { const q = v * t.w + u; if (!own[q] && t.a[q] > 0.12) { own[q] = id; S.push(q); } } } }
+  const min = Math.max(...size) / 12; for (let i = 0; i < own.length; i++) if (size[own[i]] < min) t.a[i] = 0;
+}
 // rectangles into the square atlas: tallest first, each at the lowest place along the skyline
 function pack(tiles) {
   const sky = new Int32Array(ATLAS);
@@ -198,6 +205,23 @@ const PR = twigs(S.pine0), add = async (parts, F, ppm) => { const t = await tile
 for (const p of PR) { p.F = axes(p.pos); p.tiles = [await add([p], p.F, 880), await add([p], { x: p.F.x, y: p.F.z, z: p.F.y.map(v => -v) }, 880)]; }
 const at = {}; for (const id of ['pine0', 'pine1', 'pine2']) { at[id] = placed(S[id], PR).map(i => ({ ...i, c: i.at(PR[i.k].F.c) })); S[id].tw = null; }
 
+// The scan's leaders carry few twigs: from afar the top of a crown was four or five lumps on bare rods. More of its own twigs
+// close the top 2.6 m to a dome: one every 0.2 m of bough, its woody end on the bough, turned about the vertical only.
+// woody[k]: which end of twig k is that, the one nearer to the trunk
+for (const id of Object.keys(S)) S[id].prof = /sap/.test(id) ? null : trunkProfile(S[id].wood.find(w => /trunk/.test(w.mn)));
+const ends = i => { const { F, tiles: [t] } = PR[i.k]; return [t.x0, t.x1].map(x => i.at(mad(F.c, F.x, x - dot(F.c, F.x)))); };
+const woody = PR.map((_, k) => { let d = 0; for (const i of at.pine0) if (i.k === k) { const [a, b] = ends(i).map(p => { const q = S.pine0.prof(p[1]); return Math.hypot(p[0] - q.x, p[2] - q.z); }); d += Math.sign(b - a); } return d > 0 ? 0 : 1; });
+function crest(id) {
+  const I = at[id], top = Math.max(...I.map(i => i.c[1])), from = I.filter(i => i.c[1] > top - 4 && !SMALL.has(i.k)), out = [];
+  for (const b of boughs(S[id].wood.find(w => /^(bark|branches)$/.test(w.mn)), S[id].prof, true)) for (let i = 1, l = 0; i < b.R.length; i++) {
+    const p = b.R[i].p; l += len(sub(p, b.R[i - 1].p)); if (p[1] < top - 2.6 || (l < 0.2 && i < b.R.length - 1)) continue; l = 0;
+    const s = from[Math.floor(rnd() * from.length)], e = ends(s)[woody[s.k]], a = out.length * 2.4, c = Math.cos(a), n = Math.sin(a), turn = v => [v[0] * c + v[2] * n, v[1], v[2] * c - v[0] * n];
+    const q = { k: s.k, s: s.s, at: v => { const t = turn(sub(s.at(v), e)); return [p[0] + t[0], p[1] + t[1], p[2] + t[2]]; }, dir: v => turn(s.dir(v)) }; q.c = q.at(PR[s.k].F.c); if (q.c[1] < top + 0.1) out.push(q);
+  }
+  I.push(...out); console.log(id, 'crest', out.length, 'twigs'); return Math.round(out.length / 8);
+}
+const CREST = { pine0: crest('pine0'), pine1: crest('pine1'), pine2: crest('pine2') };
+
 // mid: groups of twigs. Frame of a group: outward along its longest axis; the card leans so that it shows from beside and below
 function groups(id, K) {
   const I = at[id], prof = S[id].prof; return kmeans(I.map(i => i.c), K).map(g => {
@@ -207,8 +231,7 @@ function groups(id, K) {
     return { g, c, F, e, l: Math.min(...Array.from({ length: P.length / 3 }, (_, i) => dot(sub([P[i * 3], P[i * 3 + 1], P[i * 3 + 2]], c), F.x))) };
   });
 }
-for (const id of Object.keys(S)) S[id].prof = /sap/.test(id) ? null : trunkProfile(S[id].wood.find(w => /trunk/.test(w.mn)));
-const G = { pine0: groups('pine0', 300), pine1: groups('pine1', 230), pine2: groups('pine2', 280) };
+const G = { pine0: groups('pine0', 300 + CREST.pine0), pine1: groups('pine1', 230 + CREST.pine1), pine2: groups('pine2', 280 + CREST.pine2) };
 const typical = G.pine0.filter(q => q.g.length >= 4).sort((a, b) => a.e[0] / a.e[1] - b.e[0] / b.e[1]), protos = [0.1, 0.3, 0.5, 0.7, 0.9].map(f => typical[Math.floor(f * typical.length)]);
 for (const q of protos) {
   const parts = q.g.map(j => { const i = at.pine0[j], p = PR[i.k], pos = new Float32Array(p.pos.length), nor = new Float32Array(p.pos.length); for (let v = 0; v < pos.length; v += 3) { pos.set(sub(i.at([p.pos[v], p.pos[v + 1], p.pos[v + 2]]), q.c), v); nor.set(i.dir([p.nor[v], p.nor[v + 1], p.nor[v + 2]]), v); } return { ...p, pos, nor }; });
@@ -217,6 +240,7 @@ for (const q of protos) {
   for (let v = 0; v < pos.length; v += 3) { pos.set(sub([w.pos[v], w.pos[v + 1], w.pos[v + 2]], q.c), v); nor.set(q.F.z, v); }
   for (let i = 0; i < w.idx.length; i += 3) if (inside(w.idx[i]) && inside(w.idx[i + 1]) && inside(w.idx[i + 2])) idx.push(w.idx[i], w.idx[i + 1], w.idx[i + 2]);
   q.t = await add([...parts, { pos, nor, uv: w.uv, idx, diff: w.diff }], q.F, 400);
+  islands(q.t);
 }
 // the fir sapling: its needles in ~44 sprays, six of them as tiles
 const FS = (() => { const s = S.sapFir, C = components(s.tw).map(c => ({ c, m: mean(Float32Array.from(c.flatMap(i => [s.tw.pos[i * 3], s.tw.pos[i * 3 + 1], s.tw.pos[i * 3 + 2]]))) })), own = new Int32Array(s.tw.pos.length / 3), L = kmeans(C.map(c => c.m), 44, 2);
