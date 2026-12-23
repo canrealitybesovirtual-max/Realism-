@@ -4,7 +4,8 @@
 // env: OUT (dir, default ./photo), PORT (8811), W, H (1280 x 720), QUALITY (pc | quest), AT (stage metres, 400), FRAMES (undrawn settle frames per shot, 40)
 // Shot: { n: name, f: 'car' | 'road', p: [x, y, z], l: [x, y, z], fov, cam: 'cockpit' | 'chase' | 'free', s }
 //   car frame: x left, y up from the ground, z forward (m from the car's centre); road frame: [side (+ = left), height above
-//   the ground there, metres ahead of the car]. cam cockpit / chase: the game's own camera (p, l unused).
+//   the ground there, metres ahead of the car]. cam cockpit / chase: the game's own camera (p, l unused); cockpit takes
+//   yaw (deg, + = left), pitch (deg, + = up) and fov. dirt: 0..1, how dirty the car is from this shot on.
 const { chromium } = require('playwright');
 const path = require('path'), fs = require('fs');
 const PRESETS = [
@@ -27,7 +28,7 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
 (async () => {
   const b = await chromium.launch({ args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--disable-background-timer-throttling', '--disable-renderer-backgrounding', '--autoplay-policy=no-user-gesture-required'] });
   const page = await (await b.newContext({ viewport: { width: +(process.env.W || 1280), height: +(process.env.H || 720) } })).newPage(), errs = [];
-  page.on('pageerror', e => errs.push(e.message));
+  page.on('pageerror', e => { if (!errs.includes(e.message)) console.log('page error:', e.message); errs.push(e.message); });   // at once: a stage that cannot start would only time out
   page.on('console', m => { if (m.type() === 'error' && !/favicon|AudioContext|Autoplay|speech|peerjs/i.test(m.text())) errs.push(m.text().slice(0, 300)); });
   await page.goto(`http://localhost:${process.env.PORT || 8811}/index.html?auto&nocount&nosw&km=4&seed=1977&quality=${process.env.QUALITY || 'pc'}&at=${process.env.AT || 400}&cam=chase&${query}`);
   const t0 = Date.now();
@@ -43,7 +44,10 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
     const carPt = ([x, y, z]) => { const f = G.veh.forward, l = new V(f.z, 0, -f.x), p = G.veh.p.clone().addScaledVector(l, x).addScaledVector(f, z); p.y = G.veh.p.y - 0.5 + y; return p; };
     window.__n = 0; window.__shot = null; window.__draw = false;
     const draw = G.renderer.render.bind(G.renderer); G.renderer.render = (...a) => { if (window.__draw) draw(...a); };   // software rendering is slow: only the last frames of a shot are drawn
-    G.view.update = (dt, veh, mode) => { window.__n++; const S = window.__shot; if (!S || S.cam === 'chase' || S.cam === 'cockpit') return upd(dt, veh, S?.cam === 'cockpit' ? 0 : 1);
+    const mir = G.mirrors.update.bind(G.mirrors); G.mirrors.update = c => { if (window.__draw) mir(c); };   // (else it clears its image and draws nothing: black mirrors)
+    G.view.update = (dt, veh, mode) => { window.__n++; const S = window.__shot; if (!S || S.cam === 'chase' || S.cam === 'cockpit') { upd(dt, veh, S?.cam === 'cockpit' ? 0 : 1);
+        if (S?.yaw || S?.pitch) { G.camera.rotateY((S.yaw || 0) * Math.PI / 180); G.camera.rotateX((S.pitch || 0) * Math.PI / 180); }
+        if (S?.fov) { G.camera.fov = S.fov; G.camera.updateProjectionMatrix(); } return; }
       const P = S.f === 'car' ? carPt : roadPt, c = G.camera; c.position.copy(P(S.p)); c.up.set(0, 1, 0); c.lookAt(P(S.l)); c.fov = S.fov || 50; c.updateProjectionMatrix(); };
   });
   const frames = async n => { const a = await page.evaluate(() => window.__n); for (;;) { await sleep(250); if (await page.evaluate(() => window.__n) >= a + n) return; } };
@@ -51,7 +55,7 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
   for (const s of shots) {
     const w = s.cam === 'cockpit' ? 0 : 1;   // the cockpit model shows only in the cockpit view
     while (mode !== w) { await page.keyboard.press('KeyC'); await frames(2); mode = await page.evaluate(() => __rally().getCam()); }
-    await page.evaluate(x => { window.__shot = x; }, s); await frames(s.frames || FR);
+    await page.evaluate(x => { window.__shot = x; if (x.dirt !== undefined) __rally().car.setDirt(x.dirt); }, s); await frames(s.frames || FR);
     for (let k = 0; k < 60 && await page.evaluate(() => __rally().chunks.stats.queued) > 0; k++) await frames(2);   // the view cone streams in for this camera
     await page.evaluate(() => { __rally().renderer.setSize(64, 36, false); window.__draw = true; }); await frames(3);   // tiny frames refresh every shadow cascade
     await page.evaluate(() => { window.__draw = false; __rally().renderer.setSize(innerWidth, innerHeight, false); }); await frames(1); await page.evaluate(() => { window.__draw = true; }); await frames(1); await page.evaluate(() => { window.__draw = false; });

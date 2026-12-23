@@ -1,0 +1,95 @@
+// What a stage leaves on a car: one small tileable texture (made once, at load) and the shader that lays it where a
+// rally car really gets dirty. docs/VISUALS.md "Dirt".
+//   Texture (256 x 256, one tile = 0.8 m): R fine droplets of spray, G ragged clods and splats, B soft film (smooth
+//   noise), A fine grain (flocking, suede, rubber). R, G and B are equalised (every value equally common), so
+//   "value > 1 - a" covers exactly the fraction a of the surface: more dirt = more and bigger spots, never a wash.
+//   Mipmaps pull every channel to 0.5; cover() widens its edge with the pixel size, so from afar the spots melt into
+//   the film of the same average and nothing shimmers.
+import * as THREE from 'three';
+
+const N = 256;
+let tex = null;
+export function grimeTexture() {
+  if (tex) return tex;
+  let s = 0x2f6e2b1; const rnd = () => { s = (s + 0x6D2B79F5) | 0; let t = Math.imul(s ^ (s >>> 15), 1 | s); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+  // tileable smooth noise: octaves of a random lattice [cells per tile, weight]
+  const smooth = octaves => {
+    const f = new Float32Array(N * N);
+    for (const [n, w] of octaves) {
+      const L = Float32Array.from({ length: n * n }, rnd), k = n / N;
+      for (let y = 0; y < N; y++) { const v = y * k, j = v | 0, fy = v - j, ty = fy * fy * (3 - 2 * fy), a = j * n, b = ((j + 1) % n) * n;
+        for (let x = 0; x < N; x++) { const u = x * k, i = u | 0, fx = u - i, tx = fx * fx * (3 - 2 * fx), i1 = (i + 1) % n;
+          f[y * N + x] += w * ((L[a + i] * (1 - tx) + L[a + i1] * tx) * (1 - ty) + (L[b + i] * (1 - tx) + L[b + i1] * tx) * ty); } }
+    }
+    return f;
+  };
+  // spots: each has its own turn to appear (its height) and grows from its middle; `rag` frays the outline
+  const spots = (n, r0, r1, rag, ragged) => {
+    const f = new Float32Array(N * N);
+    for (let i = 0; i < n; i++) {
+      const cx = rnd() * N, cy = rnd() * N, t = rnd(), r = r0 + (r1 - r0) * t * t * t, h = rnd() + 0.2, R = Math.ceil(r * 1.6);
+      for (let dy = -R; dy <= R; dy++) for (let dx = -R; dx <= R; dx++) {
+        const o = ((Math.floor(cy + dy) + N) % N) * N + (Math.floor(cx + dx) + N) % N, d = Math.hypot(dx, dy) / r + (ragged[o] - 0.5) * rag;
+        if (d < 1) f[o] = Math.max(f[o], h + (1 - d) * 0.5);
+      }
+    }
+    for (let i = 0; i < f.length; i++) f[i] += ragged[i] * 0.02;   // the bare rest fills in last, unevenly
+    return f;
+  };
+  const bytes = f => {   // equalise: value -> its rank
+    const B = 4096, H = new Uint32Array(B + 1); let lo = Infinity, hi = -Infinity; for (const v of f) { if (v < lo) lo = v; if (v > hi) hi = v; }
+    const k = (B - 1) / (hi - lo), q = v => ((v - lo) * k) | 0; for (const v of f) H[q(v) + 1]++;
+    for (let i = 1; i <= B; i++) H[i] += H[i - 1];
+    return v => (H[q(v)] + H[q(v) + 1]) / 2 / f.length * 255;
+  };
+  const rag = smooth([[32, 0.5], [64, 0.5]]), fine = spots(2600, 1.1, 3.4, 0.3, rag), clods = spots(420, 1.6, 10, 1.7, rag), film = smooth([[4, 0.45], [9, 0.3], [20, 0.17], [48, 0.08]]);
+  const bF = bytes(fine), bC = bytes(clods), bS = bytes(film), d = new Uint8Array(N * N * 4);
+  for (let i = 0; i < N * N; i++) { d[i * 4] = bF(fine[i]); d[i * 4 + 1] = bC(clods[i]); d[i * 4 + 2] = bS(film[i]); d[i * 4 + 3] = rnd() * 255; }
+  tex = new THREE.DataTexture(d, N, N, THREE.RGBAFormat);
+  tex.wrapS = tex.wrapT = THREE.RepeatWrapping; tex.magFilter = THREE.LinearFilter; tex.minFilter = THREE.LinearMipmapLinearFilter;
+  tex.generateMipmaps = true; tex.anisotropy = 4; tex.needsUpdate = true;
+  return tex;
+}
+
+// The texture on whichever plane of the box (x, y, z) the surface faces most, gradients explicit (no mip seam where
+// the plane changes). p: metres, n: unit normal, same frame. Leaves the pixel's size (texels of the fine layer) in grimePx.
+export const GRIME_GLSL = /* glsl */`
+uniform sampler2D uGrime; float grimePx;
+vec4 grimeAt(vec3 p, vec3 n) {
+  vec3 a = abs(n), X = dFdx(p), Y = dFdy(p); vec2 q, dx, dy;
+  if (a.x >= a.y && a.x >= a.z) { q = p.zy; dx = X.zy; dy = Y.zy; }
+  else if (a.z >= a.y) { q = p.xy + .31; dx = X.xy; dy = Y.xy; }
+  else { q = p.xz + .57; dx = X.xz; dy = Y.xz; }
+  q *= 1.25; dx *= 1.25; dy *= 1.25;
+  grimePx = max(length(dx), length(dy)) * 666.;
+  return vec4(textureGrad(uGrime, q * 2.6 + .17, dx * 2.6, dy * 2.6).r, textureGrad(uGrime, q, dx, dy).gba);
+}
+// the fraction a of the surface where the layer's value v is highest; e: edge width (0.5: the average, spots under a pixel)
+float cover(float v, float a, float e) { return smoothstep(1. - a - e, 1. - a + e, v) * clamp(a * 12., 0., 1.); }
+`;
+
+// Where the dirt lands on the body (car's model frame, ground at y 0, wheels at |z| 1.24): the wheels throw it back
+// and up in fans that climb along the flanks; the wake lays it on the tail up to the wing; arches' lips, sills and the
+// lower bumpers get the spray of the road; the bonnet, the roof and the glass line stay nearly clean.
+export const BODY_GRIME_GLSL = /* glsl */`
+float grimeClod;
+float thrown(vec3 p) {
+  float low = 1. - smoothstep(.12, .6, p.y), side = smoothstep(.5, .72, abs(p.x));
+  float tail = smoothstep(-1.2, -1.85, p.z) * (1. - smoothstep(.35, 1.5, p.y)), nose = smoothstep(1.6, 2., p.z) * (1. - smoothstep(.2, .75, p.y));
+  vec2 b = vec2(1.24, -1.24) - p.z, top = .3 + .3 * b;   // metres behind the front / rear axle, the fan's upper edge there
+  vec2 fan = smoothstep(vec2(.12), vec2(.4), b) * (1. - smoothstep(vec2(.6), vec2(1.8), b)) * (1. - smoothstep(top - .22, top + .24, vec2(p.y)));
+  float lip = 1. - smoothstep(.34, .47, length(vec2(abs(p.z) - 1.24, p.y - .32)));
+  return low * .5 + tail * .85 + side * (max(fan.x, fan.y) * .75 + lip * .55) + nose * .35;
+}
+// amount of dirt at p (0..1) for the car's overall uDirt: a thin film, clods and splats, droplets of spray round them.
+// The film runs in streaks down the panels (rain, washing, brushing past branches): a stretched copy of the noise.
+float bodyGrime(vec3 p, vec3 n, float dirt) {
+  vec4 g = grimeAt(p, n);
+  float streak = texture2D(uGrime, vec2((abs(p.z) - abs(p.x)) * .55 + p.x * .07, p.y * .11 + .4)).b;
+  float a = min(dirt * (thrown(p) * (.45 + 1.1 * streak) + .025 + .07 * max(n.y, 0.)), 1.1);
+  float film = min(a * (.35 + .8 * g.z), 1.); film *= film * 1.15 / (film + .3);   // slow to start: a washed car shows spots before it greys over
+  float clod = cover(g.y + (g.x - .5) * .14, a * 1.1 - .12, mix(.05, .5, smoothstep(1., 5., grimePx)));
+  float spray = cover(g.x, sqrt(a) * .5 - .09, mix(.06, .5, smoothstep(.8, 3., grimePx)));
+  grimeClod = clod;
+  return min(1. - (1. - film) * (1. - clod * .92) * (1. - spray * .6), .96);
+}`;

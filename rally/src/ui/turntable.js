@@ -145,7 +145,7 @@ export class Turntable {
     });
     const tl = TYRE_LOOK[S.tyre] || TYRE_LOOK.gravelSoft;
     if (M.tyre && M.tyre !== M.rim && this.carId === 'fabia') { M.tyre.color.setHex(tl.c); M.tyre.roughness = tl.r; M.tyre.metalness = tl.m || 0; }
-    this.contact.position.set(0, -CAR.cogH - rh + 0.012, -0.12);
+    this.contact.position.set(0, -CAR.cogH - rh + 0.012, 0);
   }
   _input() {
     const el = this.renderer.domElement, pts = new Map(); let pinch = 0;

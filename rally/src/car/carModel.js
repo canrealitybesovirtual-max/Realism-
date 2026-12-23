@@ -22,6 +22,8 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { U as MU } from '../render/materials.js';   // shared weather uniforms (rain, wetness, time): wet paint, drops and wipers
 import { carLamps } from './lamps.js';   // head / tail / brake lamps, glare, the light on the world
 import { LAMPS } from '../render/lamps.js';
+import { markPanelGaps } from './gaps.js';   // the dark shut lines between the panels
+import { grimeTexture, GRIME_GLSL, BODY_GRIME_GLSL } from './grime.js';   // dirt: where it lands, what it looks like
 
 const BASE = new URL('../../assets/cars/', import.meta.url).href;
 export const CARS = {
@@ -52,26 +54,14 @@ function load(id, lod) {
 const cockpitMasks = id => { const k = id + ':cockpit'; if (!cache.has(k)) cache.set(k, fetch(`${BASE}${id}_cockpit.json`).then(r => (r.ok ? r.json() : null)).catch(() => null)); return cache.get(k); };
 export const preloadCar = (id = DEFAULT_CAR, lod = 0) => load(CARS[id] ? id : DEFAULT_CAR, lod);
 
-// ---- dirt: mixes a surface colour into paint / trim / tyres, heavy low on the body and at the back,
-// broken up by noise; kills the clear coat and raises roughness where it lies. Positions in the car's
-// model frame (metres, ground at y = 0) through uCarInv, so quantized meshes work.
+// ---- dirt (src/car/grime.js): mixes the road's colour into paint / trim / wheels where it is thrown, kills the clear
+// coat and raises roughness where it lies. Positions in the car's model frame (metres, ground at y = 0) through
+// uCarInv, so quantized meshes work.
 const DIRT_PARS = /* glsl */`
-uniform float uDirt, uRainC, uWetC, uTimeC, uCarV; uniform vec3 uDirtCol; uniform mat4 uCarInv; varying vec3 vDirtP;
+uniform float uDirt, uDirtW, uRainC, uWetC, uTimeC, uCarV; uniform vec3 uDirtCol; uniform mat4 uCarInv; varying vec3 vDirtP, vDirtN;
 uniform vec4 uRoadF, uCorrC; uniform vec3 uRoadA, uVergeL, uCarPos; uniform float uGroundE; uniform mat4 uCarM;
 float dHash(vec3 p) { p = fract(p * 0.3183099 + 0.1); p *= 17.0; return fract(p.x * p.y * p.z * (p.x + p.y + p.z)); }
-float dNoise(vec3 x) { vec3 i = floor(x), f = fract(x); f = f * f * (3.0 - 2.0 * f);
-  return mix(mix(mix(dHash(i), dHash(i + vec3(1,0,0)), f.x), mix(dHash(i + vec3(0,1,0)), dHash(i + vec3(1,1,0)), f.x), f.y),
-             mix(mix(dHash(i + vec3(0,0,1)), dHash(i + vec3(1,0,1)), f.x), mix(dHash(i + vec3(0,1,1)), dHash(i + vec3(1,1,1)), f.x), f.y), f.z); }
-float dirtMask(vec3 p, float k) {
-  float n = dNoise(p * 4.3) * 0.55 + dNoise(p * 16.0) * 0.3 + dNoise(p * 47.0) * 0.15;
-  float low = 1.0 - smoothstep(0.08, 0.75 + 0.45 * n, p.y);            // sills, bumpers, arches
-  float rear = smoothstep(-0.6, -2.0, p.z) * 0.55;                      // rear end catches the wake
-  float arch = (1.0 - smoothstep(0.0, 0.55, min(length(p.xz - vec2(sign(p.x) * 0.78, 1.24)), length(p.xz - vec2(sign(p.x) * 0.78, -1.24))))) * 0.5;
-  // tyre throw: speckled spray fanning up and back behind each wheel, along the sills to the rear bumper
-  float behind = max(smoothstep(1.24, 0.6, p.z) * smoothstep(-0.2, 0.9, p.z), smoothstep(-1.24, -1.7, p.z) + smoothstep(-0.9, -1.24, p.z) * 0.6);
-  float spray = behind * (1.0 - smoothstep(0.15, 0.9, p.y)) * smoothstep(0.55, 0.85, dNoise(p * vec3(9.0, 22.0, 3.0)) + n * 0.3);
-  return clamp(uDirt * (low * 1.25 + rear + arch + spray * 0.9 + 0.12) * (0.45 + 0.85 * n) * k, 0.0, 0.92);
-}`;
+${GRIME_GLSL}`;
 // ---- what the paint and glass mirror (no extra pass): the env map holds the sky, a ring of treeline and flat
 // ground. Close to the car the real surroundings are a corridor: the road under and around it, the verge, the
 // forest edge hw + 6 m from the centre line (crowns up to uCorr.w, the same wall the road's reflections use,
@@ -98,7 +88,7 @@ vec3 carIBL(const in vec3 viewDir, const in vec3 normal, const in float roughnes
     // the forest edge (a ray running along the road never reaches it)
     float tw = 1e6, wall = 0.;
     if (uCorrC.w >= 1. && abs(rl) > .02) { float uw = sign(rl) * (uRoadF.w + 6.); tw = (uw - uf) / rl;
-      vec2 wp = pw.xz + Rw.xz * tw; float top = uCorrC.w * (.55 + .9 * dNoise(vec3(dot(wp, rd) * .09, uw, 1.3)));
+      vec2 wp = pw.xz + Rw.xz * tw; float top = uCorrC.w * (.55 + .9 * textureLod(uGrime, vec2(dot(wp, rd) * .022, uw * .1), 1.).b);
       wall = tw > 0. ? (1. - smoothstep(-bl * tw, bl * tw, h + Rw.y * tw - top)) : 0.; }
     // the ground: road / verge where the ray lands, dark under the floor pan, the wet road mirrors the sky
     if (Rw.y < 0.) { float tg = h / -Rw.y;
@@ -121,99 +111,150 @@ vec3 carIBL(const in vec3 viewDir, const in vec3 normal, const in float roughnes
   #endif
 }
 #endif
+// How much of the sky's light a panel gets (no GTAO in VR, and the env map knows neither the forest close by nor the
+// car's own shade): the walls of trees take the low sky from the flanks, faces turned down and the bottom of the doors
+// see the dark ground beside and under the car, and the wheel arches are holes.
+float carSky(vec3 n) {
+  vec3 w = inverseTransformDirection(n, viewMatrix); float y = vDirtP.y, ax = abs(vDirtP.x);
+  float s = 1. - .3 * step(1., uCorrC.w) * step(.5, uRoadF.w) * (1. - abs(w.y)) * abs(dot(w.xz, vec2(-uRoadF.y, uRoadF.x)));
+  float gb = dot(uRoadA, vec3(.333));   // bright ground (snow) fills the lower half
+  s *= mix(1., mix(mix(.3, .8, smoothstep(.15, 1.1, y)), 1., gb), smoothstep(.3, -.6, w.y)) * mix(mix(.6, .9, gb), 1., smoothstep(.05, .85, y + max(w.y, 0.) * .8));
+  float arch = 1. - smoothstep(.4, .5, length(vec2(abs(vDirtP.z) - 1.24, y - .32)));
+  return s * mix(1., mix(.18, 1., smoothstep(.56, .84, ax)), arch);
+}
 `;
 function carEnv(sh) {
   sh.fragmentShader = sh.fragmentShader.replace('#include <envmap_physical_pars_fragment>', '#include <envmap_physical_pars_fragment>\n' + CAR_ENV)
-    .replace('#include <lights_fragment_maps>', THREE.ShaderChunk.lights_fragment_maps.replaceAll('getIBLRadiance(', 'carIBL('));
+    .replace('#include <lights_fragment_maps>', THREE.ShaderChunk.lights_fragment_maps.replaceAll('getIBLRadiance(', 'carIBL(')
+      .replace('getIBLIrradiance( geometryNormal );', 'getIBLIrradiance( geometryNormal ) * carSky( geometryNormal );'));
 }
-function addDirt(mat, U, k = 1) {
+// what the dirt does per kind of part: the GLSL that sets dirtM (0..1) and dirtC (its colour)
+const GRIME = {
+  // clear-coated livery / black plastic and lamps. Paint white is ~0.75, not paper: the texture's 0.93 leaves no room for form
+  paint: 'diffuseColor.rgb *= .82 * (1. - .9 * vGap); dirtM = bodyGrime(vDirtP, normalize(vDirtN), uDirt); dirtC *= mix(1., uDirtW, grimeClod);',
+  trim: 'dirtM = bodyGrime(vDirtP, normalize(vDirtN), uDirt); dirtC *= mix(1., uDirtW, grimeClod);',
+  // wheels, in the wheel's own frame (the dirt turns with it): rims film over from the lip inward, thicker in the corners
+  rim: `{ vec4 g = grimeAt(vTy, normalize(vTyN)); float r = length(vTy.yz), a = uDirt * (.35 + .5 * smoothstep(.12, .22, r)) * (.45 + .9 * g.z);
+    dirtM = min(1. - (1. - min(a, .85)) * (1. - .8 * cover(g.x, a * .8 - .04, mix(.06, .5, smoothstep(.8, 3., grimePx)))), .94); diffuseColor.rgb *= .85; }`,
+  // tyres: black rubber; grit (snow) packed in the grooves and on the shoulders, a thin film on the walls, the blocks scrubbed
+  tyre: `{ vec4 g = grimeAt(vTy, normalize(vTyN)); float d = .25 + .75 * uDirt;
+    dirtM = min((tyG * (.35 + .5 * d) + (1. - tyG) * mix(d * (.03 + .22 * tyS), d * .08, tyF)) * (.5 + g.z) * (1. - .5 * carW), .92); dirtC *= mix(1., uDirtW, tyG); }`,
+};
+// kind: see GRIME; M (wheel parts): the geometry's matrix into the wheel's frame (x along the axle)
+function addDirt(mat, U, kind, M) {
+  const wheel = !!M, paint = kind === 'paint', uM = { value: M };
   mat.onBeforeCompile = sh => {
-    Object.assign(sh.uniforms, U);
-    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nuniform mat4 uCarInv; varying vec3 vDirtP;')
-      .replace('#include <worldpos_vertex>', '#include <worldpos_vertex>\n{ vec4 dP = vec4(transformed, 1.0);\n#ifdef USE_INSTANCING\n dP = instanceMatrix * dP;\n#endif\n vDirtP = (uCarInv * modelMatrix * dP).xyz; }');
+    Object.assign(sh.uniforms, U); if (wheel) sh.uniforms.uTyreM = uM;
+    sh.vertexShader = sh.vertexShader.replace('#include <common>', `#include <common>\nuniform mat4 uCarInv; varying vec3 vDirtP, vDirtN;${wheel ? ' uniform mat4 uTyreM; varying vec3 vTy, vTyN;' : ''}${paint ? ' attribute float aGap; varying float vGap;' : ''}`)
+      .replace('#include <worldpos_vertex>', `#include <worldpos_vertex>
+        { vec4 dP = vec4(transformed, 1.0);
+        #ifdef USE_INSTANCING
+          dP = instanceMatrix * dP;
+        #endif
+        vDirtP = (uCarInv * modelMatrix * dP).xyz; vDirtN = mat3(uCarInv) * inverseTransformDirection(transformedNormal, viewMatrix);
+        ${wheel ? 'vTy = (uTyreM * vec4(transformed, 1.)).xyz; vTyN = mat3(uTyreM) * objectNormal;' : ''}${paint ? 'vGap = aGap;' : ''} }`);
     // wet (rain): the dirt soaks dark and glossy, bare paint beads (water drops on the clear coat, close up only)
-    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\n' + DIRT_PARS + '\nfloat dirtM, carW;')
-      .replace('#include <map_fragment>', `#include <map_fragment>\n carW = max(uRainC, uWetC * .5); dirtM = dirtMask(vDirtP, ${k.toFixed(2)}); diffuseColor.rgb = mix(diffuseColor.rgb, uDirtCol * (0.8 + 0.4 * dNoise(vDirtP * 31.0)) * (1. - .45 * carW), dirtM);`)
+    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>\n${DIRT_PARS}\n${wheel ? 'varying vec3 vTy, vTyN; float tyG = 0., tyS = 0., tyF = 0.;' : BODY_GRIME_GLSL}${paint ? '\nvarying float vGap;' : ''}\nfloat dirtM, carW;`)
+      .replace('#include <map_fragment>', `#include <map_fragment>
+        { carW = max(uRainC, uWetC * .5); vec3 dirtC = uDirtCol * (1. - .45 * carW);
+          ${GRIME[kind]}
+          diffuseColor.rgb = mix(diffuseColor.rgb, dirtC, dirtM); }`)
       .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\n roughnessFactor = mix(roughnessFactor, mix(0.97, 0.45, carW), dirtM);')
+      .replace('#include <metalnessmap_fragment>', '#include <metalnessmap_fragment>\n metalnessFactor *= 1. - dirtM;')
       .replace('#include <clearcoat_normal_fragment_maps>', `#include <clearcoat_normal_fragment_maps>
         #ifdef USE_CLEARCOAT
         if (carW > .01) { vec3 bp = vDirtP * 110.; vec3 bi = floor(bp), o = fract(bp) - .5 - (vec3(dHash(bi + 1.3), dHash(bi + 2.7), dHash(bi + 4.9)) - .5) * .3;
           float bh = dHash(bi + 3.1), br = .2 + .2 * bh, bd = length(o) / br, px = length(fwidth(bp));
           float bead = step(bh, .6 * carW) * (1. - smoothstep(.7, 1., bd)) * (1. - smoothstep(.35, .9, px)) * (1. - dirtM);
-          clearcoatNormal = normalize(clearcoatNormal + (viewMatrix * vec4(transpose(mat3(uCarInv)) * (o / br), 0.)).xyz * bead * 1.3); }
+          clearcoatNormal = normalize(clearcoatNormal + (viewMatrix * vec4(transpose(mat3(uCarInv)) * (o / br), 0.)).xyz * bead * 1.3);
+          // a bead's far side turns away from the eye: held at a grazing angle, or the coat's Fresnel blacks out the pixel
+          vec3 bv = normalize(vViewPosition); clearcoatNormal = normalize(clearcoatNormal + bv * max(0., .35 - dot(clearcoatNormal, bv))); }
         #endif`)
-      .replace('#include <lights_physical_fragment>', '#include <lights_physical_fragment>\n#ifdef USE_CLEARCOAT\n material.clearcoat *= 1.0 - dirtM * 1.05 * (1. - .6 * carW); material.clearcoatRoughness = mix(mix(material.clearcoatRoughness, 0.02, carW), mix(0.7, 0.15, carW), dirtM);\n#endif');
+      // the coat over the base coat: a little stronger than a single glass surface (F0 0.04), as polished lacquer and vinyl read in photos
+      .replace('#include <lights_physical_fragment>', `#include <lights_physical_fragment>\n#ifdef USE_CLEARCOAT\n material.clearcoatF0 = vec3(.06); material.clearcoat *= 1.0 - dirtM * 1.05 * (1. - .6 * carW);${paint ? ' material.clearcoat *= 1. - vGap; material.specularColor *= 1. - vGap;' : ''} material.clearcoatRoughness = mix(mix(material.clearcoatRoughness, 0.02, carW), mix(0.7, 0.15, carW), dirtM);\n#endif`);
     carEnv(sh);
   };
-  mat.customProgramCacheKey = () => 'cardirt3' + k;
+  mat.customProgramCacheKey = () => 'cardirt5' + kind;
 }
-// ---- tyre detail: the GLB's tyres are plain colour. In the wheel's own frame (uTyreM: tyre0 geometry -> wheel centre,
-// x along the axle) a gravel tread (staggered blocks, ~4.5 cm pitch, 9 mm grooves: dark, rough, a bump from the
-// block edges) on the running face and, on the outer sidewall, fine moulding ribs, the bead ring and a band of raised
-// lettering. Everything fades to its mean once a block gets under ~3 px (no shimmer from the chase camera).
-function tyreDetail(mat, M, R, W, outer) {
-  const prev = mat.onBeforeCompile, uM = { value: M };
+// ---- tyre detail: the GLB's tyres are plain colour. In the wheel's own frame (addDirt's vTy: x along the axle) a
+// gravel tread (staggered blocks, ~4.5 cm pitch, 9 mm grooves: dark, rough, a bump from the block edges) on the
+// running face, its lugs wrapping over the shoulder, and on the outer sidewall fine moulding ribs and
+// the bead ring. Everything fades to its mean once a block gets under ~3 px (no shimmer from the chase camera).
+function tyreDetail(mat, R, W, outer) {
+  const prev = mat.onBeforeCompile, plain = !mat.map;
   mat.onBeforeCompile = (sh, r) => {
-    prev(sh, r); sh.uniforms.uTyreM = uM;
-    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nuniform mat4 uTyreM; varying vec3 vTy;')
-      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvTy = (uTyreM * vec4(transformed, 1.)).xyz;');
-    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vTy; float tyH, tyB, face, blk;')
+    prev(sh, r);
+    // an untextured tyre (fabia.glb) has broken normals at the tread (black patches): outside, take them from the tyre's
+    // own section (flat running face, 35 mm round shoulder, slightly bulged wall)
+    if (plain) sh.vertexShader = sh.vertexShader.replace('#include <beginnormal_vertex>', `#include <beginnormal_vertex>
+      { const float R = ${R.toFixed(4)}, W = ${(W / 2).toFixed(4)}; vec3 q = (uTyreM * vec4(position, 1.)).xyz; float r = length(q.yz);
+        if (abs(q.x) > W - .03 || r > R - .045) { vec2 s = vec2(max(abs(q.x) - W + .035, 0.), r - R + .035); s.y = s.y > 0. ? s.y : clamp((r - R + .07) * .3, -.02, 0.) * step(W - .05, abs(q.x)); if (s.x + abs(s.y) < 1e-5) s.y = 1.;
+          objectNormal = transpose(mat3(uTyreM)) * vec3(s.x * sign(q.x), q.yz / r * s.y); } }`);
+    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nfloat tyH, face, blk;')
       .replace('#include <map_fragment>', `#include <map_fragment>
         { const float R = ${R.toFixed(4)}, W = ${(W / 2).toFixed(4)};
-          float r = length(vTy.yz), cs = atan(vTy.z, vTy.y) * R, x = vTy.x; face = smoothstep(R - .022, R - .012, r) * step(abs(x), W);
+          float r = length(vTy.yz), cs = atan(vTy.z, vTy.y) * R, x = vTy.x;
+          face = max(smoothstep(R - .022, R - .012, r) * step(abs(x), W), smoothstep(W - .012, W - .022, abs(x)) * step(R - .06, r));   // (the mesh is dented by up to 2 cm)
           float row = floor((x + W) / (W * .5)), u = cs / .045 + row * .5, v = (x + W) / (W * .5);
           float au = fwidth(u) + .03, av = fwidth(v) + .03, fu = fract(u), fv = fract(v);
-          blk = smoothstep(.1 - au, .1 + au, fu) * smoothstep(.1 - au, .1 + au, 1. - fu) * smoothstep(.08 - av, .08 + av, fv) * smoothstep(.08 - av, .08 + av, 1. - fv);
+          float lug = smoothstep(.1 - au, .1 + au, fu) * smoothstep(.1 - au, .1 + au, 1. - fu);
+          blk = lug * smoothstep(.08 - av, .08 + av, fv) * smoothstep(.08 - av, .08 + av, 1. - fv);
           float fadeT = 1. - smoothstep(.12, .35, max(fwidth(u), fwidth(v)));
           blk = mix(.8, blk, fadeT);
-          // outer sidewall: moulding ribs, bead ring, a band of raised letters (blocky glyph cells)
-          float side = (1. - face) * step(0., x * ${outer.toFixed(1)});
-          float lb = step(R - .078, r) * step(r, R - .052), gc = floor(cs / .011), gr = floor((r - R + .078) / .0052);
-          float glyph = lb * step(.45, fract(sin(gc * 12.9898 + gr * 78.233) * 43758.5453)) * step(.25, fract(cs / .11 + .3)) * (1. - smoothstep(.3, .8, fwidth(cs / .011)));
+          // sidewalls: the lugs run ~2.5 cm down the shoulder; outside also fine ribs and the bead ring
+          float side = 1. - face, sh = side * smoothstep(R - .05, R - .03, r), out1 = side * step(0., x * ${outer.toFixed(1)});
+          float rib = (.5 + .5 * cos((r - R) * 1571.)) * smoothstep(R - .09, R - .085, r) * (1. - smoothstep(R - .058, R - .052, r)) * (1. - smoothstep(.0008, .0016, fwidth(r)));
           float bead = smoothstep(.006, .0, abs(r - (R - .118)));
-          tyH = face * blk * .009 + side * (glyph * .0008 + bead * .002);
-          tyB = face * blk + side * glyph;
-          diffuseColor.rgb *= mix(1., mix(.5, 1., blk), face) * (1. + side * (glyph * .45 + bead * .15)); }`)
+          tyH = face * blk * .009 + sh * mix(.8, lug, fadeT) * .005 + out1 * (rib * .0006 + bead * .002);
+          tyF = face; tyG = max(face * (1. - blk), sh * (1. - mix(.8, lug, fadeT))); tyS = side * smoothstep(R - .1, R - .02, r);
+          diffuseColor.rgb *= mix(1., mix(.5, 1., blk), face); }`)
       .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\n roughnessFactor = mix(roughnessFactor, .97, face * (1. - blk));   // grooves: packed grit, the blocks scrubbed smoother')
       .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
+        #if ${+plain} && defined(DOUBLE_SIDED)
+        normal *= faceDirection;   // some of the tread's triangles are wound the wrong way; the section's normal points outward for all
+        #endif
         { vec3 dpx = dFdx(-vViewPosition), dpy = dFdy(-vViewPosition); float dhx = dFdx(tyH), dhy = dFdy(tyH);
           vec3 r1 = cross(dpy, normal), r2 = cross(normal, dpx); float det = dot(dpx, r1);
           normal = normalize(abs(det) * normal - sign(det) * (dhx * r1 + dhy * r2)); }`);
   };
-  const key = mat.customProgramCacheKey; mat.customProgramCacheKey = () => key() + 'tyre1';
+  const key = mat.customProgramCacheKey; mat.customProgramCacheKey = () => key() + 'tyre7' + plain;
 }
-// ---- windscreen dirt: the film of dust / mud spray the stage leaves on the glass, wiped clean in the
-// wiper's arc (one central wiper, as on R5 cars) with smeared streaks along the arc; the corners and the
-// band along the bottom stay dirty. Seen from inside (the inner shell, eye in the cabin) the glass is nearly invisible except for
-// the dirt, which lights up when the sun is ahead (forward scattering: the real "dirty windscreen into the
-// sun" glare). Side / rear windows get a lighter film. Model frame: windscreen bottom edge at y 0.92,
-// z 1.10, rising back to y 1.32 (measured from fabia.glb).
+// ---- glass: what a real pane does. Light through it is tinted by the plastic (rally cars: polycarbonate, the rear ones
+// filmed darker), and both its faces mirror the surroundings by Fresnel: ~8 % looking straight in, everything at
+// grazing angles, whatever the tint. So opacity and reflection are kept apart: alpha = 1 - (1 - tint) (1 - Fresnel),
+// colour = (tint x diffuse + reflection) / alpha. On it the stage's dirt: a film of dust and dried droplets, wiped clean
+// in the wiper's arc (one central wiper, as on R5 cars) with a rim of muck along the arc's edge; the tail pane, in the
+// wake, is the dirtiest. From inside (the inner shell, eye in the cabin) the glass is nearly invisible except for the
+// dirt, which lights up when the sun is ahead (forward scattering: the "dirty windscreen into the sun" glare). The lamp
+// covers and the sliding vent of the front windows (rails, scoop: the same material in the GLB) are told apart by place.
+// Model frame: windscreen bottom edge at y 0.92, z 1.10, rising back to y 1.32 (measured from fabia.glb).
 function glassDirt(mat, U) {
   mat.onBeforeCompile = sh => {
     Object.assign(sh.uniforms, U);
-    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nuniform mat4 uCarInv; varying vec3 vDirtP;')
-      .replace('#include <worldpos_vertex>', '#include <worldpos_vertex>\nvDirtP = (uCarInv * modelMatrix * vec4(transformed, 1.0)).xyz;');
-    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\n' + DIRT_PARS + '\nfloat gDirt, gInner, gDrop, gDropC;')
+    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nuniform mat4 uCarInv; varying vec3 vDirtP, vDirtN;')
+      .replace('#include <worldpos_vertex>', '#include <worldpos_vertex>\nvDirtP = (uCarInv * modelMatrix * vec4(transformed, 1.0)).xyz; vDirtN = mat3(uCarInv) * inverseTransformDirection(transformedNormal, viewMatrix);');
+    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\n' + DIRT_PARS + '\nfloat gDirt, gInner, gDrop, gDropC, gFrame, gVent;')
       .replace('#include <map_fragment>', `#include <map_fragment>
-        { vec3 gn = normalize(cross(dFdx(vDirtP), dFdy(vDirtP)));   // geometric normal, model frame (sign free)
-          float screen = smoothstep(.25, .45, abs(gn.z)) * step(.85, vDirtP.y) * step(.0, vDirtP.z);   // forward-raked glass above the bonnet
-          vec2 w = vec2(vDirtP.x, length(vDirtP.yz - vec2(.918, 1.104)) + .04);   // on the glass: across, up the slope from the pivot
+        { vec3 p = vDirtP, gn = normalize(cross(dFdx(p), dFdy(p)));   // geometric normal, model frame (sign free)
+          float ax = abs(p.x), lamp = step(.38, ax) * step(p.y, .92) * step(1.5, abs(p.z)) + step(1.3, p.y) * step(p.z, -1.34);   // covers of the lamps
+          float screen = smoothstep(.25, .45, abs(gn.z)) * step(.85, p.y) * step(.0, p.z);   // forward-raked glass above the bonnet
+          float rear = (1. - lamp) * smoothstep(-1.2, -1.36, p.z), back = smoothstep(-.2, -.4, p.z);
+          vec2 w = vec2(p.x, length(p.yz - vec2(.918, 1.104)) + .04);   // on the glass: across, up the slope from the pivot
           float r = length(w), ang = atan(w.y, w.x);
-          float n = dNoise(vDirtP * 23.) * .6 + dNoise(vDirtP * 71.) * .4;
-          float swept = smoothstep(.8, .74, r + (n - .5) * .03) * smoothstep(.1, .16, r) * smoothstep(.0, .05, w.y - .04);
-          float streak = dNoise(vec3(r * 60., ang * 2., 3.)) * smoothstep(.55, .78, r);   // smears along the arc, heavier at its edge
-          float edge = smoothstep(.7, .79, r) * (1. - smoothstep(.79, .86, r));          // the rim of muck the blade pushes out
-          float speck = smoothstep(.62, .8, dNoise(vDirtP * vec3(40., 90., 90.)));       // spray droplets dried to spots
-          float film = mix(.16, 1., 1. - swept) * (.65 + .5 * n) + streak * .25 * swept + edge * .5 + speck * .45;
-          float side = .3 * (.6 + .6 * n) + speck * .3;                                  // side / rear windows: lighter, low down more
-          gDirt = clamp(uDirt * mix(side * (1.3 - smoothstep(.9, 1.3, vDirtP.y)), film, screen) * .9, 0., .85);
+          vec4 g = grimeAt(p * 1.5, gn);
+          float swept = screen * smoothstep(.79, .75, r + (g.z - .5) * .03) * smoothstep(.1, .16, r) * smoothstep(.0, .05, w.y - .04);
+          float edge = screen * smoothstep(.72, .79, r) * (1. - smoothstep(.79, .85, r)) * smoothstep(.0, .06, w.y - .04);   // the rim of muck the blade pushes out
+          // how dirty: the unwiped screen, the tail pane, the side panes low down and toward the back; lamp covers little
+          float a = (uDirt + .06 * rear) * mix(mix(.12 + .35 * (1. - smoothstep(.9, 1.2, p.y)) + .25 * back, .9, rear), mix(.8 + .5 * edge, .05, swept), screen) * (1. - .6 * lamp);
+          float film = a * (.3 + .5 * g.z), spots = cover(g.x, a * .5 - .01, mix(.12, .5, smoothstep(.6, 2.5, grimePx)));
+          gDirt = clamp(film + spots * (.35 + .3 * g.z) * (1. - film), 0., .85);
           // rain: drops land on the glass (more the longer since the blade passed; stretched up by the airflow at speed),
           // the wiper sweeps the arc (out, back, a short park) and clears it
           gDrop = 0.; gDropC = 0.; float blade = 0.;
           if (uRainC > 0.) {
             const float WT = 1.5; float t = mod(uTimeC, WT), th = t < .5 ? PI * t / .5 : t < 1. ? PI * (1. - (t - .5) / .5) : 0.;
             float a01 = clamp(ang / PI, 0., 1.), tOut = .5 * a01, tBack = .5 + .5 * (1. - a01);
-            float age = mix(20., t >= tBack ? t - tBack : t >= tOut ? t - tOut : t + WT - tBack, swept * screen);
+            float age = mix(20., t >= tBack ? t - tBack : t >= tOut ? t - tOut : t + WT - tBack, swept);
             vec2 dc = vec2(w.x, w.y / (1. + uCarV * .05)) * mix(55., 40., screen); vec2 ci = floor(dc), cf = fract(dc) - .5;
             float h = dHash(vec3(ci, 1.7)), h2 = dHash(vec3(ci, 5.3)), h3 = dHash(vec3(ci, 9.1)), rad = .1 + .22 * h3 * h3;
             float dd = length(cf + (vec2(h2, h3) - .5) * (.8 - 2. * rad)) / rad, on = step(h * 3., age * uRainC * (1. + uCarV * .03)) * step(h2, .55);   // jittered, mostly small drops
@@ -222,23 +263,38 @@ function glassDirt(mat, U) {
           }
           diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.03), gDrop * smoothstep(.45, 1., 1. - gDropC * 2.) * .6);
           vec3 ce = (uCarInv * vec4(cameraPosition, 1.)).xyz;   // eye inside the cabin: the glass's inner shell faces it
-          gInner = step(abs(ce.x), .78) * step(.35, ce.y) * step(ce.y, 1.4) * step(-1.6, ce.z) * step(ce.z, 1.15); float inner = gInner;
-          diffuseColor.a = mix(diffuseColor.a * (1. - inner * .6), .9, gDirt);
-          diffuseColor.rgb = mix(diffuseColor.rgb, uDirtCol * 1.15, gDirt);
-          diffuseColor.a = max(diffuseColor.a, gDrop * .45); diffuseColor = mix(diffuseColor, vec4(.015, .015, .016, 1.), blade); }`)
-      .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\n roughnessFactor = mix(roughnessFactor, .85, gDirt);')
+          gInner = step(abs(ce.x), .78) * step(.35, ce.y) * step(ce.y, 1.4) * step(-1.6, ce.z) * step(ce.z, 1.15);
+          float tint = mix(mix(mix(.34, .66, back), .58, rear), .1, max(screen, lamp)) * (1. - gInner * .78);
+          // the sliding vent: two rails and the clear moulded scoop standing in from the glass
+          gVent = step(.58, ax) * step(-.068, p.z) * step(p.z, .331) * step(.4, abs(gn.x) + abs(gn.y)) * (1. - screen);
+          gFrame = gVent * max(step(abs(p.y - 1.063), .0105), step(abs(p.y - 1.1595), .0105)) * .5;   // smoked plastic, not a black bar
+          float vent = gVent * step(1.05, p.y) * step(p.y, 1.17) * step(p.z, .045) * step(.016, 1.105 - .3817 * p.y - ax), rimV = 1. - abs(dot(gn, normalize(ce - p)));
+          tint = max(tint, max(vent * (.12 + .55 * rimV * rimV), gFrame)); diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.03), max(gFrame, vent * rimV));   // clear plastic: darkest seen edge on
+          gDirt *= 1. - max(vent, step(.01, gFrame));
+          diffuseColor.a = mix(tint, .92, gDirt);
+          diffuseColor.rgb = mix(diffuseColor.rgb, uDirtCol * 1.1, gDirt);
+          diffuseColor.a = max(diffuseColor.a, gDrop * .45); diffuseColor = mix(diffuseColor, vec4(.015, .015, .016, 1.), blade); gFrame = max(gFrame, blade); }`)
+      .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\n roughnessFactor = mix(roughnessFactor, .85, max(gDirt, gFrame * .7));')
       .replace('#include <aomap_fragment>', `#include <aomap_fragment>
         reflectedLight.indirectDiffuse += iblIrradiance * RECIPROCAL_PI * gDropC * 1.1;   // a drop is a lens: the bright sky inverted in its core
-        { float inner = gInner;
-          reflectedLight.indirectSpecular *= mix(1. - inner * .5, .15, gDirt); reflectedLight.directSpecular *= mix(1. - inner * .4, .2, gDirt);
+        { float k = mix(1. - gInner * .75, .15, gDirt) * (1. - gVent * gInner); reflectedLight.indirectSpecular *= k; reflectedLight.directSpecular *= k * (1. - .9 * gInner);   // seen from inside the pane mirrors the dark cabin
           #if NUM_DIR_LIGHTS > 0
           float c = dot(-geometryViewDir, directLight.direction), g = .6, hg = (1. - g * g) / pow(1. + g * g - 2. * g * c, 1.5);
           reflectedLight.directDiffuse += diffuseColor.rgb * directLight.color * hg * gDirt * .18 * RECIPROCAL_PI;   // glare into the sun
           #endif
-        }`);
+        }`)
+      .replace('#include <opaque_fragment>', `{
+        float f = 1. - saturate(dot(normal, geometryViewDir)), Fr = (.08 + .92 * f * f * f * f * f) * mix(1., .2, gInner) * (1. - max(gDirt, gFrame));
+        float ad = diffuseColor.a, a = 1. - (1. - ad) * (1. - Fr);
+        #ifdef TONE_MAPPING
+        // drawn straight to the display (Quest): blended after tone mapping, so a bright reflection (sky, sun) must also cover
+        a = max(a, min(1., dot(totalSpecular, vec3(.333)) * toneMappingExposure * 1.2));
+        #endif
+        outgoingLight = (totalDiffuse * ad + totalSpecular) / max(a, .01) + totalEmissiveRadiance; diffuseColor.a = a; }
+        #include <opaque_fragment>`);
     carEnv(sh);
   };
-  mat.customProgramCacheKey = () => 'glassdirt3';
+  mat.customProgramCacheKey = () => 'glassdirt8';
 }
 // ---- brake discs glow when hot: per-wheel temperature (instance attribute aHeat, C above ambient) drives a
 // blackbody-like emission on the friction ring (not the hat): dull red from ~550 C, orange-yellow toward 900 C.
@@ -289,29 +345,45 @@ function exhaustFlame(at, model) {
     update(dt) { if (k <= 0) { m.visible = false; return; } t += dt; k -= dt / 0.11; mat.uniforms.uK.value = Math.max(0, k); mat.uniforms.uT.value = t; m.visible = k > 0; },
   };
 }
-// ---- cabin: matte powder-coat / padded finishes instead of showroom gloss, and a cockpit occlusion
-// term (no GTAO in VR): the footwell, under the dash and the seat bottoms see little of the sky, the
-// upper cage and dash top see the windows. Bounce light from the bright outside lifts the upper half.
+// ---- cabin: what a stripped rally cockpit is made of, told apart by the atlas colour: black flocked dash and matt
+// trim (never pure black: ~3 % grey, a fine fuzz that lightens toward grazing angles), painted cage and floor (satin,
+// chipped here and there). Light (no GTAO in VR): it comes in through the windscreen and the side windows, so faces
+// turned to the glass are lit and those turned to the seats or the roof are not; the footwell and the seat bottoms are
+// caves. The bright road outside bounces a little back up onto the lower half.
 function cabinLook(m, U) {
   m.roughness = Math.max(m.roughness ?? 0.5, m.metalness > 0.5 ? 0.42 : 0.62);
-  m.envMapIntensity = Math.min(m.envMapIntensity ?? 1, 0.55);
+  m.envMapIntensity = Math.min(m.envMapIntensity ?? 1, 0.8); m.metalness = Math.min(m.metalness, 0.6);
   if ('clearcoat' in m) m.clearcoat = 0;
   m.onBeforeCompile = sh => {
     Object.assign(sh.uniforms, U);
-    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nuniform mat4 uCarInv; varying vec3 vCabP;')
-      .replace('#include <worldpos_vertex>', '#include <worldpos_vertex>\nvCabP = (uCarInv * modelMatrix * vec4(transformed, 1.0)).xyz;');
-    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vCabP;')
+    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nuniform mat4 uCarInv; varying vec3 vCabP, vCabN;')
+      .replace('#include <worldpos_vertex>', '#include <worldpos_vertex>\nvCabP = (uCarInv * modelMatrix * vec4(transformed, 1.0)).xyz; vCabN = mat3(uCarInv) * inverseTransformDirection(transformedNormal, viewMatrix);');
+    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>\nvarying vec3 vCabP, vCabN; float cabMatt; vec3 cabN;\n${GRIME_GLSL}`)
+      .replace('#include <map_fragment>', `#include <map_fragment>
+        { cabN = normalize(vCabN) * (gl_FrontFacing ? 1. : -1.);
+          float l = dot(diffuseColor.rgb, vec3(.3, .6, .1)); cabMatt = 1. - smoothstep(.02, .07, l);
+          vec4 g = grimeAt(vCabP * 9., cabN); float grain = (g.a - .5) * (1. - smoothstep(1., 9., grimePx));   // ~0.35 mm grain, gone before it could shimmer
+          vec4 c = grimeAt(vCabP * 7. + 3.1, cabN); float chip = cover(c.g, .02, mix(.03, .5, smoothstep(1., 5., grimePx))) * smoothstep(.2, .4, l);
+          diffuseColor.rgb = max(diffuseColor.rgb, vec3(.03, .031, .033)) * (1. + grain * mix(.12, .9, cabMatt)) * (1. - .5 * chip) * (.94 + .12 * c.b); }`)
+      .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\n roughnessFactor = mix(roughnessFactor * .85, .95, cabMatt);')
+      .replace('#include <metalnessmap_fragment>', '#include <metalnessmap_fragment>\n metalnessFactor *= 1. - cabMatt;')
       .replace('#include <aomap_fragment>', `#include <aomap_fragment>
-        { float h = smoothstep(.25, 1.15, vCabP.y), side = smoothstep(.72, .5, abs(vCabP.x));
-          float cav = mix(.28, 1., h) * mix(1., .8, side * (1. - h));
-          reflectedLight.indirectDiffuse *= cav * 1.35; reflectedLight.indirectSpecular *= cav * cav; reflectedLight.directDiffuse *= mix(.6, 1., h); }`);
+        { float h = smoothstep(.25, 1.1, vCabP.y), lit = dot(cabN, normalize(vec3(clamp(vCabP.x * 2.5, -.8, .8), .45, .75)));
+          float cav = mix(.45, 1., h) * mix(.7, 1.2, smoothstep(-.7, .9, lit)), nv = 1. - saturate(dot(normal, geometryViewDir));
+          #ifndef TONE_MAPPING
+          cav *= 1.7;   // PC: the screen-space occlusion pass (1.6 m radius) finds everything in a cabin occluded; this carries the light the windows let in
+          #endif
+          reflectedLight.indirectDiffuse *= cav * mix(1.4, 2.4, cabMatt); reflectedLight.indirectSpecular *= cav * cav * .6; reflectedLight.directDiffuse *= mix(.6, 1., h);
+          reflectedLight.indirectDiffuse += iblIrradiance * RECIPROCAL_PI * cav * cabMatt * .07 * nv * nv * nv; }`);   // the fuzz of the flocking
   };
-  m.customProgramCacheKey = () => 'cabin1';
+  m.customProgramCacheKey = () => 'cabin3';
 }
-// dirt rates: metres of driving to fully coat, and the colour each surface leaves
+// dirt rates: metres of driving to fully coat, the colour of the film each surface leaves, and the clods' brightness
+// against it (gravel: damp lumps, darker than the dry dust; snow: white powder over the grey film of melt and salt)
 const DIRT = {
-  gravel: { m: 9000, c: [0.47, 0.39, 0.30] }, mud: { m: 2600, c: [0.20, 0.15, 0.10] }, sand: { m: 6000, c: [0.62, 0.46, 0.32] },
-  snow: { m: 16000, c: [0.52, 0.52, 0.53] }, grass: { m: 7000, c: [0.25, 0.22, 0.15] },
+  gravel: { m: 9000, c: [0.47, 0.39, 0.30], w: 0.8 }, mud: { m: 2600, c: [0.20, 0.15, 0.10], w: 0.8 }, sand: { m: 6000, c: [0.62, 0.46, 0.32], w: 0.9 },
+  snow: { m: 11000, c: [0.50, 0.52, 0.55], w: 1.6 }, ice: { m: 16000, c: [0.50, 0.52, 0.55], w: 1.5 }, grass: { m: 7000, c: [0.25, 0.22, 0.15], w: 0.85 },
+  asphalt: { m: 40000, c: [0.17, 0.165, 0.155], w: 0.8 },
 };
 
 // road albedo per surface (what the paint mirrors below the car: carEnv)
@@ -350,29 +422,35 @@ export async function buildCar(seedText = '1977', opts = {}) {
   // model frame (ground, axle midpoint) -> cog frame
   const wf = (info.wheels[0].c[2] + info.wheels[1].c[2]) / 2;
   const model = new THREE.Group(); model.position.set(0, -CAR.cogH, CAR.front - wf); root.add(model);
-  const U = { uDirt: { value: 0 }, uDirtCol: { value: new THREE.Color(0.47, 0.39, 0.30) }, uCarInv: { value: new THREE.Matrix4() }, uRainC: MU.uRain, uWetC: MU.uWet, uTimeC: MU.uTime, uCarV: { value: 0 },
+  const U = { uGrime: { value: grimeTexture() }, uDirt: { value: 0 }, uDirtW: { value: DIRT.gravel.w }, uDirtCol: { value: new THREE.Color().fromArray(DIRT.gravel.c) }, uCarInv: { value: new THREE.Matrix4() }, uRainC: MU.uRain, uWetC: MU.uWet, uTimeC: MU.uTime, uCarV: { value: 0 },
     // carEnv: road frame at the car (direction x / z, the car's offset across, half width; w = 0: no road), road albedo, car pose
     uRoadF: { value: new THREE.Vector4(1, 0, 0, 0) }, uRoadA: { value: new THREE.Color(0.36, 0.3, 0.23) }, uCarM: { value: new THREE.Matrix4() }, uCarPos: { value: new THREE.Vector3() },
     uCorrC: MU.uCorr, uGroundE: MU.uGroundE, uVergeL: MU.uVergeL };
-  const mats = new Map(), once = (m, f) => { if (!mats.has(m)) mats.set(m, f(m)); return mats.get(m); };
+  const mats = {}, once = (m, f, kind = '') => { const k = m.uuid + kind; return mats[k] ??= f(m); };   // (rallycar: one source material on tyres, hubs and brakes, each kind gets its own)
   // ---- paint: clear coat over the livery, dirt; own float geometry per car (dents)
   const paint = new THREE.Group(), deformables = [], srcPaint = part('paint'); paint.name = 'paint';
   if (srcPaint) {
     src.updateMatrixWorld(true); const ms = []; srcPaint.traverse(o => { if (o.isMesh) ms.push(o); });
     for (const o of ms) {
-      o.material = once(o.material, m => { const p = new THREE.MeshPhysicalMaterial({ map: m.map, normalMap: m.normalMap, roughness: 0.3, metalness: 0.0, clearcoat: 1, clearcoatRoughness: 0.035, envMapIntensity: 1.0 }); p.name = 'paint'; addDirt(p, U, 1); return p; });
-      const mw = o.matrixWorld.clone(); toFloat(o, mw); paint.add(o);   // own float geometry per car (dents)
+      o.material = once(o.material, m => { const p = new THREE.MeshPhysicalMaterial({ map: m.map, normalMap: m.normalMap, roughness: 0.3, metalness: 0.0, clearcoat: 1, clearcoatRoughness: 0.035, envMapIntensity: 1.15 }); p.name = 'paint'; addDirt(p, U, 'paint'); return p; });
+      const mw = o.matrixWorld.clone(); toFloat(o, mw); paint.add(o); if (lod === 0) markPanelGaps(o);   // own float geometry per car (dents)
       if (lod === 0) deformables.push({ geo: o.geometry, rest: o.geometry.attributes.position.array.slice() });   // geo: the whole mesh (the cockpit view may draw a subset)
     }
     model.add(paint);
   }
   // ---- glass: reflective tinted glass, no transmission pass (Quest)
   const glass = part('glass');
-  if (glass) { glass.traverse(o => { if (o.isMesh) { o.material = once(o.material, () => { const g = new THREE.MeshPhysicalMaterial({ color: 0x1c2328, roughness: 0.03, metalness: 0, transparent: true, opacity: 0.3, envMapIntensity: 1.7, specularIntensity: 1, depthWrite: false, side: THREE.FrontSide }); if (lod === 0) glassDirt(g, U); return g; }); o.renderOrder = 2; o.castShadow = false; } }); model.add(glass); }
+  let windows = null;   // the windows' material (the GLB has a second one for the lamp covers)
+  if (glass) { glass.traverse(o => { if (o.isMesh) { o.material = once(o.material, m => { const g = new THREE.MeshPhysicalMaterial({ color: 0x1c2328, roughness: 0.03, metalness: 0, transparent: true, opacity: 0.3, envMapIntensity: 2, specularIntensity: 1, depthWrite: false, side: THREE.FrontSide }); if (lod === 0) glassDirt(g, U); if (m.name === 'mat_25') windows = g; return g; }); o.renderOrder = 2; o.castShadow = false; } }); model.add(glass); }
   // ---- body trim, interior, driver
   const body = part('body'), interior = part('interior'), driver = part('driver');
-  const tweak = (k) => o => { if (!o.isMesh) return; o.material = once(o.material, m => { const c = m.clone(); if (c.transmission) c.transmission = 0; if (k) addDirt(c, U, k); return c; }); };
-  if (body) { body.traverse(tweak(0.9)); model.add(body); }
+  // kind: which dirt it gets (GRIME; null: none), M: a wheel part's frame. The GLB's untextured black parts are pure
+  // black: black plastic and rubber return 2-3 % of the light, or their form is lost
+  const tweak = (kind, M) => o => { if (!o.isMesh) return; o.material = once(o.material, m => {
+    const c = m.clone(); if (c.transmission) c.transmission = 0; if (kind) addDirt(c, U, kind, M);
+    if (!c.map && c.color.r + c.color.g + c.color.b < 0.02) { c.color.setScalar(kind === 'tyre' ? 0.028 : 0.022); c.metalness = 0; if (kind === 'tyre') c.roughness = 0.85; }
+    return c; }, kind); };
+  if (body) { body.traverse(tweak('trim')); if (lod === 0 && id === 'fabia') hideVentKnob(body); model.add(body); }
   if (interior) { interior.traverse(o => { if (!o.isMesh) return; o.material = once(o.material, m => { const c = m.clone(); if (c.transmission) c.transmission = 0; cabinLook(c, U); return c; }); }); model.add(interior); }
   if (driver) model.add(driver);
   // pedals, handbrake and shift lever cut out of the interior so they can move (player car only)
@@ -397,19 +475,20 @@ export async function buildCar(seedText = '1977', opts = {}) {
   const instKinds = {};
   for (const n of ['tyre', 'rim', 'disc']) {
     const ps = [0, 1, 2, 3].map(i => part(n + i)); if (!ps.every(p => p?.isMesh)) continue;
-    tweak(n === 'disc' ? 0 : 0.8)(ps[0]);
+    const WM = new THREE.Matrix4().makeTranslation(-c0[0], -c0[1], -c0[2]).multiply(ps[0].matrixWorld);   // geometry -> wheel centre
+    tweak(n === 'disc' ? null : n, WM)(ps[0]);
     const geo = n === 'disc' && lod === 0 ? ps[0].geometry.clone() : ps[0].geometry;
     const im = instKinds[n] = wheelIM(geo, ps[0].material, ps[0].matrixWorld.clone());
     im.castShadow = !proxied; im.receiveShadow = true;
     if (n === 'disc' && lod === 0) discGlow(im, ps[0].matrixWorld, c0);
-    if (n === 'tyre' && lod === 0) tyreDetail(im.material, new THREE.Matrix4().makeTranslation(-c0[0], -c0[1], -c0[2]).multiply(ps[0].matrixWorld), info.wheels[0].r, info.wheels[0].width, Math.sign(c0[0]) || 1);
+    if (n === 'tyre' && lod === 0) tyreDetail(im.material, info.wheels[0].r, info.wheels[0].width, Math.sign(c0[0]) || 1);
   }
   for (let i = 0; i < 4; i++) {
     const w = new THREE.Group(), spinner = new THREE.Group(), c = info.wheels[i].c;
     const off = new THREE.Group(); off.position.set(-c[0], -c[1], -c[2]); spinner.add(off);
     const hubOff = new THREE.Group(); hubOff.position.copy(off.position);
-    for (const n of ['tyre', 'rim', 'disc']) { if (instKinds[n]) continue; const p = part(n + i); if (p) { p.traverse(tweak(n === 'disc' ? 0 : 0.8)); off.add(p); } }
-    const hub = part('hub' + i); if (hub) { hub.traverse(tweak(0.8)); hubOff.add(hub); }
+    for (const n of ['tyre', 'rim', 'disc']) { if (instKinds[n]) continue; const p = part(n + i); if (p) { p.traverse(tweak(n === 'disc' ? null : 'trim')); off.add(p); } }
+    const hub = part('hub' + i); if (hub) { hub.traverse(tweak('trim')); hubOff.add(hub); }
     w.add(spinner, hubOff); w.userData.spinner = spinner;
     w.traverse(o => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } });
     w.position.set((i % 2 === 0 ? 1 : -1) * CAR.track / 2, CAR.wheelR - CAR.cogH, i < 2 ? CAR.front : -CAR.rear);
@@ -419,7 +498,7 @@ export async function buildCar(seedText = '1977', opts = {}) {
   const S = info.sw, sw = new THREE.Group(); sw.name = 'steering';
   sw.position.set(S.hub[0], S.hub[1], S.hub[2]).add(model.position); sw.rotation.x = S.tilt;
   const swa = new THREE.Group(); swa.rotation.x = -S.tilt; const swb = new THREE.Group(); swb.position.set(-S.hub[0], -S.hub[1], -S.hub[2]); swa.add(swb); sw.add(swa);
-  const swNode = part('sw'); if (swNode) { swNode.traverse(tweak(0)); swb.add(swNode); }
+  const swNode = part('sw'); if (swNode) { swNode.traverse(tweak(null)); swb.add(swNode); }
   root.add(sw);
   // ---- eye: the driver's head, from the steering hub
   const e = CARS[id].eye, eye = new THREE.Vector3(S.hub[0] + e[0], S.hub[1] + e[1], S.hub[2] + e[2]).add(model.position);
@@ -447,7 +526,10 @@ export async function buildCar(seedText = '1977', opts = {}) {
     lo.scene.updateMatrixWorld(true);
     const hull = [], under = (o, n) => { for (let x = o; x; x = x.parent) if (x.name === n) return true; return false; };
     lo.scene.traverse(o => { if (o.isMesh && (under(o, 'paint') || under(o, 'body') || o.name === 'interior')) hull.push(bakeGeo(o, ['position'])); });
-    const g = hull.length ? mergeGeometries(hull) : null;
+    // a floor pan (the LOD1 hull has none): no light through the windows onto the road inside the car's own shadow
+    const pan = new THREE.BoxGeometry(1.5, 0.05, 3.7).translate(0, 0.21, 0.02); pan.deleteAttribute('normal'); pan.deleteAttribute('uv'); hull.push(pan);
+    for (const s of [-1, 1]) { const m = new THREE.BoxGeometry(0.13, 0.075, 0.02).translate(s * 0.834, 0.945, 0.6); m.deleteAttribute('normal'); m.deleteAttribute('uv'); hull.push(m); }   // the mirrors' glasses
+    const g = hull.length > 3 ? mergeGeometries(hull) : null;
     if (g) {
       g.computeBoundingSphere();
       const proxy = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ side: THREE.DoubleSide })); proxy.name = 'shadow-proxy';
@@ -476,7 +558,8 @@ export async function buildCar(seedText = '1977', opts = {}) {
   if (lite && lo && interior?.isMesh && swNode) {
     const li = lo.scene.getObjectByName('interior'), ls = lo.scene.getObjectByName('sw');
     if (li?.isMesh && ls?.isMesh) {
-      const gi = bakeGeo(li, ['position', 'normal', 'uv']); gi.setAttribute('aCtl', new THREE.BufferAttribute(new Uint8Array(gi.attributes.position.count), 1)); gi.setAttribute('aDoor', new THREE.BufferAttribute(new Uint8Array(gi.attributes.position.count), 1));   // controls shader (src/car/controls.js): part 0, at rest
+      const gi = bakeGeo(li, ['position', 'normal', 'uv']).scale(.993, 1, 1);   // 4 mm in on each side: the decimated flanges poke through the black trim over the rear windows
+      gi.setAttribute('aCtl', new THREE.BufferAttribute(new Uint8Array(gi.attributes.position.count), 1)); gi.setAttribute('aDoor', new THREE.BufferAttribute(new Uint8Array(gi.attributes.position.count), 1));   // controls shader (src/car/controls.js): part 0, at rest
       const mi = new THREE.Mesh(gi, interior.material), ms = new THREE.Mesh(bakeGeo(ls, ['position', 'normal', 'uv']), swNode.isMesh ? swNode.material : ls.material);
       for (const x of [mi, ms]) { x.visible = false; x.receiveShadow = true; }
       model.add(mi); swb.add(ms); lowCab = { interior: mi, sw: ms };
@@ -489,8 +572,8 @@ export async function buildCar(seedText = '1977', opts = {}) {
   const crew = opts.crew !== false && lod === 0 ? await makeCrew(root, sw, eye, !!driver, { ...opts, controls, model }) : null;
   // ---- dents: push paint vertices near the impact toward the car's centre
   const _d = new THREE.Vector3(), centre = new THREE.Vector3(0, 0.65, 0);
-  const DIRT0 = 0.3;   // start of a stage: dust from the liaison and the stages before (never showroom clean)
-  let lastT = 0, lastHeatT = 0, dirt = DIRT0; U.uDirt.value = DIRT0;
+  const DIRT0 = 0.12;   // start of a stage: washed at service, dust from the liaison (never showroom clean)
+  let lastT = 0, lastHeatT = 0, dirt = DIRT0, dirtSet = false; U.uDirt.value = DIRT0;
   const col = U.uDirtCol.value, tmpC = new THREE.Color();
   // ---- lamps: glowing lamp glass, brake lamps, glare, the light they throw on the world (src/car/lamps.js)
   const lamps = carLamps({ id, model, groups: [paint, body, glass] }), own = player && !String(seedText).startsWith('ghost');
@@ -520,6 +603,9 @@ export async function buildCar(seedText = '1977', opts = {}) {
       if (mode === view) return; view = mode;
       const cp = mode === 'cockpit';
       if (driver) driver.visible = !cp; if (crew) crew.view = cp ? 'cockpit' : 'chase';
+      // from outside the windows are in the depth buffer (PC): the occlusion pass must see the pane, not darken its
+      // reflections by the cabin behind it
+      if (windows && !lite) windows.depthWrite = !cp;
       const cull = cp && !this.otherSeat;   // the masks are measured from the driver's seat: the co-driver's seat (main.js sets otherSeat) sees the whole body
       for (const [o, g, cg] of cockpitSet) { o.geometry = cull && cg ? cg : g; o.visible = !cull || !!cg; }
       if (wheelsHidden) for (const { im } of wInst) if (!shadowOnly.includes(im)) im.visible = !cull;
@@ -545,9 +631,10 @@ export async function buildCar(seedText = '1977', opts = {}) {
       // dirt from distance driven on loose surfaces (wheels in contact), colour drifts to the surface's
       const now = performance.now(), dt = lastT ? Math.min(0.1, (now - lastT) / 1000) : 0; lastT = now;
       const sp = Math.abs(veh.speed || 0); U.uCarV.value = sp;
+      if (!dirtSet && !veh.wheels.some(wh => wh.contact === false)) { const D = DIRT[veh.wheels[0]?.surf]; if (D) { dirtSet = true; col.setRGB(D.c[0], D.c[1], D.c[2]); U.uDirtW.value = D.w; } }   // the start's dust is this stage's own
       if (dt && sp > 0.5) {
         let rate = 0, n = 0;
-        for (const wh of veh.wheels) { const D = wh.contact !== false && DIRT[wh.surf]; if (!D) continue; rate += 1 / D.m; tmpC.setRGB(D.c[0], D.c[1], D.c[2]); col.lerp(tmpC, Math.min(1, sp * dt / 400)); n++; }
+        for (const wh of veh.wheels) { const D = wh.contact !== false && DIRT[wh.surf]; if (!D) continue; rate += 1 / D.m; tmpC.setRGB(D.c[0], D.c[1], D.c[2]); { const k = Math.min(1, sp * dt / 400); col.lerp(tmpC, k); U.uDirtW.value += (D.w - U.uDirtW.value) * k; } n++; }
         if (n) { dirt = Math.min(1, dirt + rate / 4 * sp * dt * (0.6 + Math.min(1, sp / 25))); U.uDirt.value = dirt; }
       }
       model.updateWorldMatrix(true, false); U.uCarM.value.copy(model.matrixWorld); U.uCarInv.value.copy(model.matrixWorld).invert();
@@ -576,6 +663,23 @@ function bakeGeo(o, keys) {
     g.setAttribute(k, new THREE.BufferAttribute(f, n)); }
   if (o.geometry.index) g.setIndex(new THREE.BufferAttribute(new Uint32Array(o.geometry.index.array), 1));
   g.applyMatrix4(o.matrixWorld); g.computeBoundingSphere(); return g;
+}
+// The knob of the front windows' sliding vent stands on a pane whose inner face the GLB leaves out: from the seat it is
+// a black blob floating beside the mirror. Its triangles are folded into one point (never rasterized).
+function hideVentKnob(body) {
+  const v = new THREE.Vector3();
+  body.traverse(o => {
+    const p = o.geometry?.attributes.position; if (!p || o.geometry.userData.knob) return;
+    o.geometry.userData.knob = true; o.updateWorldMatrix(true, false);   // (geometry is shared between cars: once)
+    const first = [-1, -1];   // per side
+    for (let i = 0; i < p.count; i++) {
+      v.fromBufferAttribute(p, i).applyMatrix4(o.matrixWorld);
+      if (Math.abs(v.x) < 0.65 || Math.abs(v.x) > 0.69 || v.y < 1.095 || v.y > 1.12 || v.z < 0.108 || v.z > 0.127) continue;
+      const k = +(v.x > 0); if (first[k] < 0) first[k] = i;
+      p.setXYZ(i, p.getX(first[k]), p.getY(first[k]), p.getZ(first[k]));
+    }
+    p.needsUpdate = true;
+  });
 }
 // ---- crew ---------------------------------------------------------------------------------------------
 // The rigged driver / co-driver (src/people/driver.js). The driver's eyes are at the car's eye point (the

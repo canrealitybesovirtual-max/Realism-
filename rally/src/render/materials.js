@@ -706,8 +706,11 @@ export function roadMaterial(biome, surface = BIOMES[biome].surface) {
           // under the car, so it lies on the ruts and windrows instead of being cut by them
           gCar = 0.;
           if (uCarAO > .01) { vec3 o = (uCarW * vec4(vW, 1.)).xyz;
-            if (dot(o.xz, o.xz) < 12.) { vec2 qd = max(abs(o.xz + vec2(0., .12)) - vec2(.72, 1.75), 0.); float dc = 1. - smoothstep(0., .62, length(qd)), wh = 1. - smoothstep(.22, 1., length((abs(o.xz) - vec2(.75, 1.25)) / vec2(.22, .34)));
-              gCar = min(1., max(dc * .82, wh * .9)) * uCarAO * (1. - smoothstep(.15, .5, o.y)); } }
+            if (dot(o.xz, o.xz) < 12.) {   // the share of the sky the floor (a slab 20 cm up) and the car's sides hide: the same sums as look.js makeContactShadow
+              const vec2 hb = vec2(.86, 1.9); vec2 a = (hb - o.xz) / .2, b = (hb + o.xz) / .2, g = .5 * (a / sqrt(1. + a * a) + b / sqrt(1. + b * b));
+              float d = max(length(max(abs(o.xz) - hb + .15, 0.)) - .15, 0.), open = (1. - g.x * g.y) * (1. - .48 * (1. - d / sqrt(d * d + .16)) * smoothstep(.75, .1, d));
+              vec2 w = (abs(o.xz) - vec2(.79, 1.24)) / vec2(.15, .17); open *= 1. - .85 * exp(-dot(w, w));
+              gCar = .94 * (1. - open) * uCarAO * (1. - smoothstep(.15, .5, o.y)); } }
           diffuseColor.rgb = gAlb;
           // the outer edge: past eg = 0 only the stones that stand highest are left, fewer and fewer; the verge (terrain
           // ribbon underneath) shows between them. Snow: the bank runs to the ribbon's end (it comes back down to the verge there)

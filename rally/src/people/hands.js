@@ -26,11 +26,13 @@ const PARENT = JOINTS.map((n, i) => (i === 0 ? -1 : /metacarpal/.test(n) ? 0 : i
 const FINGER0 = { index: 5, middle: 10, ring: 15, pinky: 20 };   // metacarpal joint index per finger
 // Poses: per finger the flexion (rad) at the knuckle (proximal), middle (intermediate) and end (distal) joints;
 // thumb: [radial abduction of the metacarpal (+ out to the side, - across toward the fingers), its roll toward the
-// fingers (opposition), flexion at the proximal and distal joints]
+// fingers (opposition), flexion at the proximal and distal joints, sideways swing of the proximal joint, extension of
+// the metacarpal]
 const POSE = {
   open: { f: [0.12, 0.18, 0.1], thumb: [0.1, 0, 0.05, 0.05] },
-  // round the rim (a ~32 mm grip tube): the fingers wrap the rim, the thumb lies along it on top
-  rim: { f: [0.95, 1.3, 0.75], thumb: [0.6, 0, 0.2, 0.25] },
+  // round the rim at 9 / 3: each finger closed until its joints lie on the ~28 mm grip tube (solved against the wheel's
+  // geometry: 20-24 mm from the tube's centre line), the thumb hooked over the rim toward the spoke
+  rim: { f: [0.38, 1.9, 0.78], fi: { index: [0.26, 1.89, 0.6], ring: [0.13, 1.76, 0.78], pinky: [-0.13, 0.94, 1.14] }, thumb: [-0.07, 1.2, 0.3, 0.6, -0.31, -0.4] },
   // a lever knob / handbrake grip: a fist round the handle, the thumb over the fingers
   lever: { f: [1.15, 1.35, 0.85], thumb: [-0.3, 0.6, 0.7, 0.5] },
   // the co-driver's pacenote book: fingers flat under the cover, the thumb across the page on top
@@ -55,7 +57,7 @@ const _q = new THREE.Quaternion(), _q2 = new THREE.Quaternion(), _e = new THREE.
 const _x = new THREE.Vector3(), _y = new THREE.Vector3(), _z = new THREE.Vector3();
 
 class HandRig {
-  constructor(scene, side, { back = 0x1d5fae, palm = 0x262321, cuff = 0x121314 } = {}) {
+  constructor(scene, side, { back = 0x1c3f73, palm = 0x2c2826, cuff = 0x17181a } = {}) {
     this.side = side;
     this.group = new THREE.Group(); this.group.name = side > 0 ? 'glove-left' : 'glove-right'; this.group.matrixAutoUpdate = false;
     scene.updateMatrixWorld(true);
@@ -107,9 +109,9 @@ class HandRig {
       // thumb: the metacarpal swings out / across the palm (about its own Y) and rolls toward the fingers, then flexion
       if (spec.thumbEuler) { for (let j = 0; j < 3; j++) T[1 + j].copy(this.loc0[1 + j].q).multiply(_q.setFromEuler(_e.fromArray(spec.thumbEuler[j]))); thumb = null; }
       if (thumb) {
-      const [abd, roll, f1, f2] = thumb;
-      T[1].copy(this.loc0[1].q).multiply(_q.setFromEuler(_e.set(0, this.side * -abd, this.side * roll)));
-      T[2].copy(this.loc0[2].q).multiply(_q.setFromAxisAngle(_x.set(1, 0, 0), -f1));
+      const [abd, roll, f1, f2, swing = 0, ext = 0] = thumb;
+      T[1].copy(this.loc0[1].q).multiply(_q.setFromEuler(_e.set(ext, this.side * -abd, this.side * roll)));
+      T[2].copy(this.loc0[2].q).multiply(_q.setFromEuler(_e.set(-f1, this.side * swing, 0)));
       T[3].copy(this.loc0[3].q).multiply(_q.setFromAxisAngle(_x.set(1, 0, 0), -f2));
       }
     }
@@ -143,12 +145,14 @@ const clamp01 = x => (x < 0 ? 0 : x > 1 ? 1 : x);
 const mix3 = (a, b, t) => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t];
 
 // Racing glove by vertex colour (bind pose, wrist frame): the back of the hand and fingers coloured, palm and
-// finger pads dark suede, fingertips dark (wrapped pads), a black cuff with a lighter strap edge
+// finger pads dark suede, fingertips dark (wrapped pads), a black cuff with a lighter strap edge. The shader makes it
+// cloth: a knitted back (1 mm mesh), suede nap, soft creases across the joints, a sewn seam where the two meet, and
+// the fuzz of the fibres that lightens toward grazing angles, all fixed to the bind pose, so it bends with the hand
 function gloveMaterial(mesh, wrist, W0i, side, back, palm, cuff) {
   const g = mesh.geometry, pos = g.attributes.position, nor = g.attributes.normal, n = pos.count;
   const M = new THREE.Matrix4().multiplyMatrices(W0i, mesh.matrixWorld), N = new THREE.Matrix3().getNormalMatrix(M);
   const cB = new THREE.Color(back), cP = new THREE.Color(palm), cC = new THREE.Color(cuff), cS = new THREE.Color(0x3a3d40), c = new THREE.Color();
-  const col = new Float32Array(n * 3), p = new THREE.Vector3(), nn = new THREE.Vector3();
+  const col = new Float32Array(n * 3), glv = new Float32Array(n * 4), p = new THREE.Vector3(), nn = new THREE.Vector3();
   for (let i = 0; i < n; i++) {
     p.fromBufferAttribute(pos, i).applyMatrix4(M); nn.fromBufferAttribute(nor, i).applyMatrix3(N).normalize();
     // dorsal (+Y) vs palmar; the thumb's back faces sideways (toward the thumb side, +X for the left hand)
@@ -159,7 +163,28 @@ function gloveMaterial(mesh, wrist, W0i, side, back, palm, cuff) {
     if (p.z > -0.012) c.copy(cC);                                             // cuff
     if (p.z > 0.012 && p.z < 0.02) c.copy(cS);                                // strap edge
     col[i * 3] = c.r; col[i * 3 + 1] = c.g; col[i * 3 + 2] = c.b;
+    glv[i * 4] = p.x; glv[i * 4 + 1] = p.y; glv[i * 4 + 2] = p.z; glv[i * 4 + 3] = k;   // place on the hand (m), knit back 1 .. suede palm 0
   }
-  g.setAttribute('color', new THREE.BufferAttribute(col, 3));
-  return new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.78, metalness: 0, name: 'racing-glove' });
+  g.setAttribute('color', new THREE.BufferAttribute(col, 3)); g.setAttribute('aGlove', new THREE.BufferAttribute(glv, 4));
+  const m = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.93, metalness: 0, name: 'racing-glove' });
+  m.onBeforeCompile = sh => {
+    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute vec4 aGlove; varying vec4 vGlove;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvGlove = aGlove;');
+    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>\nvarying vec4 vGlove; float glH;
+      float glHash(vec3 p) { p = fract(p * .3183 + .1); p *= 17.; return fract(p.x * p.y * p.z * (p.x + p.y + p.z)); }`)
+      .replace('#include <color_fragment>', `#include <color_fragment>
+        { vec3 p = vGlove.xyz * 1000.; float px = length(fwidth(p)), near = 1. - smoothstep(.2, .7, px), knit = smoothstep(.55, .8, vGlove.w);   // mm; mm per pixel
+          float rib = .5 + .5 * sin(p.x * 6.) * sin(p.z * 4.), nap = glHash(floor(p * 2.5));
+          float seam = smoothstep(.12, .0, abs(vGlove.w - .5)), stitch = step(.45, fract(p.z / 3.2)) * seam * near;
+          float crease = sin(p.z * .16 + sin(p.x * .11) * .9) * sin(p.z * .07 + p.x * .05 + 1.);   // soft folds, 2-4 cm apart
+          diffuseColor.rgb *= 1. + near * mix((nap - .5) * .5, (rib - .5) * .4, knit) - .35 * seam + .07 * crease;
+          diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.24), stitch * .5);
+          glH = (crease * .5 + near * mix(nap * .08, rib * .14, knit) - seam * .5) * .001; }`)
+      .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
+        { vec3 dpx = dFdx(-vViewPosition), dpy = dFdy(-vViewPosition); float dhx = dFdx(glH), dhy = dFdy(glH);
+          vec3 r1 = cross(dpy, normal), r2 = cross(normal, dpx); float det = dot(dpx, r1); normal = normalize(abs(det) * normal - sign(det) * (dhx * r1 + dhy * r2)); }`)
+      .replace('#include <aomap_fragment>', `#include <aomap_fragment>
+        { float nv = 1. - saturate(dot(normal, geometryViewDir)); reflectedLight.indirectDiffuse += iblIrradiance * RECIPROCAL_PI * .09 * nv * nv * nv; }`);
+  };
+  m.customProgramCacheKey = () => 'racing-glove2';
+  return m;
 }

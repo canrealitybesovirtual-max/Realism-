@@ -510,38 +510,41 @@ function softBloom(b) {
   if (h.fragmentShader.includes(k)) h.fragmentShader = h.fragmentShader.replace(k, 'texel.rgb *= min( 1.0, 14.0 / max( v, 1e-4 ) );\n' + k); else console.warn('look: bloom high-pass layout changed');
   return b;
 }
-// Contact shadow under the car: the sky cannot reach the ground under the floor pan, which the
-// sun shadow (offset by the sun angle) does not cover. A soft occlusion footprint (dark core,
-// smooth falloff ~0.35 m past the body), multiplied by how many wheels touch the ground so it
-// fades when the car is in the air. Works on Quest (no GTAO there). Parent it to the car root.
-// wheels (the car's wheel groups): a darker patch where each tyre meets the ground (the tyre's own occlusion of the
-// sky around its contact patch), following steering and suspension; read in the plane's frame every draw.
-export function makeContactShadow(width = 1.85, length = 4.1, wheels = null) {
-  const c = document.createElement('canvas'); c.width = 64; c.height = 128; const x = c.getContext('2d'), img = x.createImageData(64, 128);
-  for (let j = 0; j < 128; j++) for (let i = 0; i < 64; i++) {
-    // signed distance to a rounded rectangle (inner core), in units of the texture
-    const u = (i + 0.5) / 64 * 2 - 1, v = (j + 0.5) / 128 * 2 - 1, qx = Math.abs(u) - 0.62, qy = Math.abs(v) - 0.78;
-    const d = Math.hypot(Math.max(qx, 0), Math.max(qy, 0)) + Math.min(Math.max(qx, qy), 0);
-    const a = Math.max(0, Math.min(1, 1 - (d + 0.06) / 0.34)); const o = (j * 64 + i) * 4;
-    img.data[o] = img.data[o + 1] = img.data[o + 2] = 0; img.data[o + 3] = Math.round(255 * a * a * (3 - 2 * a));
-  }
-  x.putImageData(img, 0, 0); const t = new THREE.CanvasTexture(c);
-  const m = new THREE.MeshBasicMaterial({ map: t, color: 0x000000, transparent: true, opacity: 0.82, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -6, polygonOffsetUnits: -12, fog: false, toneMapped: false });
-  const mesh = new THREE.Mesh(new THREE.PlaneGeometry(width * 1.45, length * 1.22).rotateX(-Math.PI / 2), m);
-  mesh.renderOrder = 1; mesh.castShadow = mesh.receiveShadow = false; mesh.userData.base = 0.82;
-  if (wheels?.length === 4) {
-    const uWh = { value: [0, 1, 2, 3].map(() => new THREE.Vector3()) }, wp = new THREE.Vector3();
-    m.onBeforeCompile = sh => {
-      sh.uniforms.uWh = uWh;
-      sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec2 vLP;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvLP = position.xz;');
-      sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec2 vLP; uniform vec3 uWh[4];')
-        .replace('#include <alphamap_fragment>', `#include <alphamap_fragment>
-          { float wb = 0.; for (int i = 0; i < 4; i++) { float d = length((vLP - uWh[i].xy) / vec2(.2, .3)); wb = max(wb, uWh[i].z * (1. - smoothstep(.25, 1., d))); }
-            diffuseColor.a = max(diffuseColor.a, opacity * wb * 1.1); }`);
-    };
-    m.customProgramCacheKey = () => 'contact-wheels';
-    mesh.onBeforeRender = () => { for (let i = 0; i < 4; i++) { wheels[i].getWorldPosition(wp); mesh.worldToLocal(wp); uWh.value[i].set(wp.x, wp.z, 1); } };
-  }
+// Contact shadow under the car: the sky cannot reach the ground under the floor pan, which the sun shadow (offset by
+// the sun angle) does not cover. Computed, not painted: how much of the sky dome the floor (a slab hc above the ground)
+// and the car's sides hide from each point. So it is darkest under the middle, already half gone at the sills, and
+// melts away within ~0.6 m of the body, with no outline of its own; and each tyre sits in its own small dark patch.
+// It takes sky light only: in sunshine, where most light is the sun's, the part beside the car is weaker. Multiplied by
+// how many wheels touch the ground, so it fades when the car is in the air. Works on Quest (no GTAO there). Parent it to
+// the car root. width, length: the floor pan; wheels (the car's wheel groups): follow steering and suspension.
+export function makeContactShadow(width = 1.72, length = 3.8, wheels = null) {
+  const A = LOOK.atmo, sunH = A ? Math.max(...A.sunE) * Math.max(0, A.sunDir.y) : 0, skyShare = A ? A.skyE / (A.skyE + sunH) : 1;
+  const track = [0.79, 1.24], uWh = { value: [0, 1, 2, 3].map(i => new THREE.Vector2(i % 2 ? -track[0] : track[0], i < 2 ? track[1] : -track[1])) };
+  const m = new THREE.ShaderMaterial({ transparent: true, depthWrite: false, fog: false, toneMapped: false,
+    uniforms: { opacity: { value: 1 }, uHalf: { value: new THREE.Vector2(width / 2, length / 2) }, uSide: { value: 0.18 + 0.3 * skyShare }, uWh },
+    // drawn as if a little nearer to the eye (the depth of a point further up the view ray): the road under a car is
+    // never the flat plane this is, and its bumps cut straight-edged wedges out of the shadow. 14 cm at the wheels
+    // (more would darken the tyres' feet), 36 cm between them, where snow and gravel lie heaped between the ruts
+    vertexShader: `varying vec2 vP; void main() { vP = position.xz; vec4 mv = modelViewMatrix * vec4(position, 1.); gl_Position = projectionMatrix * mv;
+      vec4 n = projectionMatrix * vec4(mv.xyz * (1. - min((abs(position.x) < .55 ? .36 : .14) / length(mv.xyz), .5)), 1.); gl_Position.z = n.z / n.w * gl_Position.w; }`,
+    fragmentShader: `uniform float opacity, uSide; uniform vec2 uHalf, uWh[4]; varying vec2 vP;
+      void main() {
+        const float hc = .2; vec2 a = (uHalf - vP) / hc, b = (uHalf + vP) / hc;
+        vec2 g = .5 * (a / sqrt(1. + a * a) + b / sqrt(1. + b * b));   // share of the sky the floor pan hides, per axis
+        vec2 q = abs(vP) - uHalf + .15; float d = max(length(max(q, 0.)) - .15, 0.);   // metres outside the body
+        float open = (1. - g.x * g.y) * (1. - uSide * (1. - d / sqrt(d * d + .16)) * smoothstep(.75, .1, d));
+        for (int i = 0; i < 4; i++) { vec2 w = (vP - uWh[i]) / vec2(.15, .17); open *= 1. - .85 * exp(-dot(w, w)); }
+        float k = (1. - open) * opacity;
+        // blended after the display's gamma (Quest) the same light takes a smaller step
+        if (linearToOutputTexel(vec4(.5)).r > .6) k = 1. - pow(1. - k, .4545);
+        gl_FragColor = vec4(0., 0., 0., k);
+      }` });
+  Object.defineProperty(m, 'opacity', { get: () => m.uniforms.opacity.value, set: v => { m.uniforms.opacity.value = v; } });   // set by main.js as on any material
+  const geo = new THREE.PlaneGeometry(width + 1.5, length + 1.5, 5, 1).rotateX(-Math.PI / 2), gx = geo.attributes.position;
+  for (let i = 0; i < gx.count; i++) { const c = i % 6; if (c > 0 && c < 5) gx.setX(i, [-0.62, -0.5, 0.5, 0.62][c - 1]); }   // columns between the wheels
+  const mesh = new THREE.Mesh(geo, m);
+  mesh.renderOrder = 1; mesh.castShadow = mesh.receiveShadow = false; mesh.userData.base = 0.94; m.opacity = 0.94;
+  if (wheels?.length === 4) { const p = new THREE.Vector3(); mesh.onBeforeRender = () => { for (let i = 0; i < 4; i++) { wheels[i].getWorldPosition(p); mesh.worldToLocal(p); uWh.value[i].set(p.x, p.z); } }; }
   return mesh;
 }
 // Kept for callers (chunks.onAdd, car): the shadow / fog patches are global, so nothing per material.
