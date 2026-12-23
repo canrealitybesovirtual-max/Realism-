@@ -6,6 +6,7 @@
 // wave. The two portcullises are drawn here (a lattice of square iron bars; their colliders stay in build.mjs).
 import { buildBoat } from './boats.mjs';
 
+import { WATER } from './watersim.mjs';
 export function makeCruiser(THREE, scene, P, BOATS, LOCK, ROW) {
   const C = P.CANAL, W = C.water, B = { id: 'cruiser', kind: 'cruiser', len: 9.3, beam: 3.0, dir: 1 };
   const geo = buildBoat(THREE, B), hl = B.len / 2;
@@ -94,7 +95,7 @@ export function makeCruiser(THREE, scene, P, BOATS, LOCK, ROW) {
     const y = LOCK.levelAt(boat.x), k = 1 / Math.sqrt(B.len);
     g.position.set(boat.x, y + 0.02 * Math.sin(t * 1.4 + 1.3), boat.z);
     g.rotation.y = boat.yaw; g.rotation.z = 0.04 * k * Math.sin(t * 1.1) + ST.v * 0.012; g.rotation.x = 0.02 * k * Math.sin(t * 0.8);
-    wm.opacity = Math.min(1, ST.v / 1.2) * 0.8; wave.scale.set(1, 1, 0.6 + ST.v * 0.4);
+    wm.opacity = Math.min(1, ST.v / 1.2) * 0.8 * (1 - 0.8 * WATER.k(boat.x)); wave.scale.set(1, 1, 0.6 + ST.v * 0.4);
   }
   return { update, boat, ST, gates };
 }

@@ -6,6 +6,7 @@ import * as P from './plan.mjs';
 import { testGoods } from './goodstest.mjs';
 import { testSeats } from './seatstest.mjs';
 import { testAngling } from './anglingtest.mjs';
+import { testWater } from './watertest.mjs';
 
 let bad = 0; const fail = (...m) => { console.log('FAIL', ...m); bad++; };
 // the layout checker and the walk routes run beside the build checks (three processes, the slowest sets the time)
@@ -125,7 +126,7 @@ console.log(`props: ${P.PROPS.length} placed (${P.PROPS.filter(e => !e.wall).len
 testGoods(THREE, P, T, fail);
 (await import('./seasontest.mjs')).testSeasons(P, fail);
 testSeats(P, T, fail);
-testAngling(THREE, fail);
+testWater(fail); testAngling(THREE, fail);
 // walking: the game's own character controller over scripted routes (stairs, wharves, bridges, the lock, the hill)
 for (const p of [CHECK, LAND, ...WALKS, ...UPPER]) { const r = await p; process.stdout.write(r.out); if (r.bad) fail(r.f); }
 console.log(bad ? `TESTS FAIL (${bad})` : 'TESTS OK');

@@ -65,7 +65,8 @@ export function makeLock(THREE, scene, P, M, sfx = {}) {
     for (let y = 0; y < 64; y++) for (let x = 0; x < 64; x++) { let v = 0; for (const [bx, by, br] of blobs) for (const ox of [-64, 0, 64]) for (const oy of [-64, 0, 64]) { const d = Math.hypot(x - bx - ox, y - by - oy) / br; if (d < 1) v += 1 - d; } im.data.set([236, 240, 238, Math.min(255, v * 140)], (y * 64 + x) * 4); }
     cx.putImageData(im, 0, 0); const t = new THREE.CanvasTexture(cv); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.colorSpace = THREE.SRGBColorSpace; return t;
   })();
-  const foam = new THREE.Mesh(new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ map: foamTex, transparent: true, depthWrite: false, opacity: 0 }));
+  const fmG = new THREE.PlaneGeometry(1, 1, 8, 6).rotateX(-Math.PI / 2); { const p = fmG.attributes.position, c = new Float32Array(p.count * 4); for (let i = 0; i < p.count; i++) { const e = Math.max(0, Math.min(1, (0.5 - p.getX(i)) / 0.75)) * Math.min(1, (0.5 - Math.abs(p.getZ(i))) / 0.16); c.set([1, 1, 1, e * e * (3 - 2 * e)], i * 4); } fmG.setAttribute('color', new THREE.BufferAttribute(c, 4)); }   // it dies away downstream and toward the walls
+  const foam = new THREE.Mesh(fmG, new THREE.MeshBasicMaterial({ vertexColors: true, map: foamTex, transparent: true, depthWrite: false, opacity: 0 }));
   foam.renderOrder = 4; scene.add(foam);
   const gushes = [-1, 1].map(() => { const m = new THREE.Mesh(new THREE.PlaneGeometry(0.7, 1.2), new THREE.MeshBasicMaterial({ map: foamTex, transparent: true, depthWrite: false, opacity: 0, side: THREE.DoubleSide })); m.renderOrder = 4; scene.add(m); return m; });
   // the keeper's control posts: cast-iron pillars with a windlass, a painted number plate

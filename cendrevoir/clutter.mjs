@@ -23,6 +23,7 @@ function terraceTick(TER, dt, isOpen, night) {
   if (dirty) { TER.canopy.instanceMatrix.needsUpdate = TER.ribs.instanceMatrix.needsUpdate = TER.furl.instanceMatrix.needsUpdate = true; }
   return done;                                                                     // a parasol has just gone up or come down: the rain asks again what is under cover
 }
+import { WATER, WAVE_GLSL } from './watersim.mjs';
 export function makeClutter(THREE, scene, P, T, M, mergeGeometries) {
   const hs = (a, b) => { const h = Math.sin(a * 127.1 + b * 311.7) * 43758.5453; return h - Math.floor(h); };
   const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler(), sc = new THREE.Vector3(), ps = new THREE.Vector3(), cc = new THREE.Color();
@@ -422,15 +423,20 @@ export function makeClutter(THREE, scene, P, T, M, mergeGeometries) {
   for (let i = 0; i < NF; i++) { const edge = R(i, 101) < 0.55; fA.set([-108 + R(i, 102) * 204, (edge ? (R(i, 103) < 0.5 ? -1 : 1) * (4.2 + R(i, 104) * 0.7) : (R(i, 105) - 0.5) * 8.6), Math.floor(R(i, 106) * 4), R(i, 107)], i * 4); }
   const flInst = new THREE.InstancedMesh(flGeo, new THREE.MeshLambertMaterial({ map: flTex, alphaTest: 0.5, side: THREE.DoubleSide }), NF);
   flGeo.setAttribute('aF', new THREE.InstancedBufferAttribute(fA, 4));
-  flInst.material.onBeforeCompile = sh => { sh.uniforms.uT = clothU.uT;
-    sh.vertexShader = 'uniform float uT; attribute vec4 aF;\n' + sh.vertexShader
+  flInst.material.onBeforeCompile = sh => { sh.uniforms.uT = clothU.uT; Object.assign(sh.uniforms, WATER.U);
+    sh.vertexShader = 'uniform float uT, uWvD; attribute vec4 aF;\n' + WAVE_GLSL + '\n' + sh.vertexShader
       .replace('#include <uv_vertex>', '#include <uv_vertex>\n vMapUv = vec2((uv.x + aF.z) / 4.0, uv.y);')
       .replace('#include <begin_vertex>', `#include <begin_vertex>
         float sp = mix(0.035, 0.12, 1.0 - smoothstep(3.5, 4.6, abs(aF.y)));      // slower where they collect along the walls
-        float x = mod(aF.x + 108.0 + uT * sp, 204.0) - 108.0, a = aF.w * 6.283 + uT * 0.03 * (aF.w - 0.5);
+        float x = mod(aF.x + 108.0 + uT * sp + uWvD, 204.0) - 108.0,        // (uWvD: carried on by the lock's surge)
+          a = aF.w * 6.283 + uT * 0.03 * (aF.w - 0.5);
         transformed = vec3(transformed.x * cos(a) - transformed.z * sin(a), 0.0, transformed.x * sin(a) + transformed.z * cos(a)) * (0.7 + aF.w * 0.6);
-        transformed += vec3(x, -3.88 + 0.008 * sin(uT * 1.3 + aF.x), aF.y + 0.15 * sin(uT * 0.1 + aF.w * 9.0));`); };
-  flInst.material.customProgramCacheKey = () => 'floatleaf1';
+        transformed += vec3(x, -3.88 + 0.008 * sin(uT * 1.3 + aF.x), aF.y + 0.15 * sin(uT * 0.1 + aF.w * 9.0));
+        { vec2 lc = vec2(x, aF.y); float ey = fract(aF.w * 91.7);           // one in fourteen has been caught in the slack water behind a pier and goes round and round there
+          if (ey < 0.07) { float bi = floor(fract(aF.w * 517.3) * 3.0), r = 0.15 + 0.75 * fract(aF.x * 3.71), w = uT * 0.16 / (0.35 + r) + aF.w * 40.0, sd = aF.y < 0.0 ? -1.0 : 1.0; vec3 bx = vec3(${P.BRIDGES.map(b => (b.x + b.w / 2 + 1.15).toFixed(2)).join(', ')});
+            vec2 q = vec2((bi < 0.5 ? bx.x : bi < 1.5 ? bx.y : bx.z) + r * cos(w * sd), sd * 3.95 - r * 0.95 * sin(w * sd)); transformed.xz += q - lc - vec2(0.0, 0.15 * sin(uT * 0.1 + aF.w * 9.0)); lc = q; }
+          float lf = wvF(lc.x); if (lf > 0.001) { transformed.y += wvH(transformed.xz); transformed.xz -= lf * wvS(lc).yz * 0.35; } }`); };
+  flInst.material.customProgramCacheKey = () => 'floatleaf2';
   flInst.frustumCulled = false; flInst.receiveShadow = true; flInst.count = NF0; scene.add(flInst);
 
   // ------------------------------------------------ courtyards: firewood stacked against a wall under a lean-to, wheelie bins

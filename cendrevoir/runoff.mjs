@@ -201,7 +201,7 @@ export function makeRunoff(THREE, o) {
     const dx = pos.x - S.x, dz = pos.z - S.z, d = Math.hypot(dx, dz); if (d > 1.5) { S.x = pos.x; S.z = pos.z; S.d = 0; return; } if (d < 1e-5) return;
     S.d += d; const sp = d / Math.max(dt, 1e-3); S.x = pos.x; S.z = pos.z;
     if (!grounded || S.d < (sp > 4 ? 1.05 : 0.72)) return; S.d = 0; S.foot = -S.foot;
-    const ux = dx / d, uz = dz / d, fx = pos.x + ux * 0.18 - uz * 0.1 * S.foot, fz = pos.z + uz * 0.18 + ux * 0.1 * S.foot, w = depthAt(fx, fz, pos.y); if (w > 0.03) step(fx, pos.y, fz, ux * sp, uz * sp, (0.45 + 0.55 * w) * (sp > 4 ? 1.35 : 1)); }
+    const ux = dx / d, uz = dz / d, fx = pos.x + ux * 0.18 - uz * 0.1 * S.foot, fz = pos.z + uz * 0.18 + ux * 0.1 * S.foot, w = depthAt(fx, fz, pos.y); if (w > 0.03) step(fx, pos.y, fz, ux * sp, uz * sp, (0.3 + 0.7 * w) * Math.min(1.5, 0.45 + 0.21 * sp)); }
   function update(dt, s) {                 // s: { I, runoff, pud, sky, air, pos, grounded, wet, halfH }
     U.uFlow.value = s.runoff; U.uPour.value = Math.max(0, (s.I - 0.34) / 0.66) * 1.2; U.uSky.value.copy(s.sky); U.uAir.value.copy(s.air); WU.uPudL.value = s.pud;
     streams.visible = s.runoff > 0.03; spill.visible = U.uPour.value > 0.03; if (gush) gush.visible = s.runoff > 0.04;

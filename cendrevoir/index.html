@@ -71,6 +71,9 @@ import { makeBoats } from './boats.mjs';
 import { makeRowing } from './row.mjs';
 import { makeLock } from './lock.mjs';
 import { makeCruiser } from './cruiser.mjs';
+import { makeWaterSurface } from './watersurf.mjs';
+import { WATER } from './watersim.mjs';
+import { makeDunk } from './dunk.mjs';
 import { makeDroppings } from './droppings.mjs';
 import { makeWebs } from './webs.mjs';
 import { makeGraffiti } from './graffiti.mjs';
@@ -638,7 +641,7 @@ for (let i = 0; i < 2; i++) {
 world.step();                                                            // (scene queries need one step before the rays below)
 const MAP = makeMap(THREE, P, T, camera);
 const SET = makeSettings({   // settings and the pause menu (Esc on a computer, MENU on a phone)
-  apply: (S, k) => { if (k === 'fov' && !renderer.xr.isPresenting) { camera.fov = S.fov; camera.updateProjectionMatrix(); } if (k === 'vol' && actx?.master) actx.master.gain.value = S.vol; if (k === 'pixel') { pixel = S.pixel; setRes(); } if (k === 'film') POST.on = S.film; if (k === 'hud') { showHud = S.hud; hud.style.display = showHud && !TOUCHDEV ? '' : 'none'; } },
+  apply: (S, k) => { if (k === 'fov' && !renderer.xr.isPresenting) { camera.fov = S.fov; camera.updateProjectionMatrix(); } if (k === 'vol' && actx?.master) actx.master.gain.value = S.vol; if (k === 'pixel') { pixel = S.pixel; setRes(); } if (k === 'film') POST.on = S.film; if (k === 'water') waterQ(S.water); if (k === 'hud') { showHud = S.hud; hud.style.display = showHud && !TOUCHDEV ? '' : 'none'; } },
   resume: () => { if (!TOUCHDEV) canvas.requestPointerLock(); }, map: () => MAP.toggle(false), calendar: () => CAL.open(), save: () => saveGame(), newDay: () => { try { localStorage.removeItem('cdv.save.v1'); } catch { } location.href = location.pathname + '?new'; },
   status: () => DAY.label() + ' · ' + whereIs(PL.pos.x, PL.pos.z, PL.pos.y) + ' · ' + SHOP.euro(SHOP.S.wallet) });   // the town plan you carry: N / MAP / the left trigger
 const BELLS = makeBells(THREE, scene, P, mergeGeometries);   // the belfry's slatted louvres; three bells that swing in the Angelus peal, the clock hammer
@@ -717,7 +720,7 @@ const NLIFE = makeNightLife(THREE, scene, P); const MURM = makeMurmur(THREE, sce
    // bats at dusk, moths round the lamps   // two grey herons fishing from the wharf edges
 const FISH = makeFish(THREE, scene, P, BOATS.list, REEDS, { plop: (x, z) => VIBES.splash?.(x, z, 0.3) });   // roach, perch and carp under the surface; frogs on the lily pads
 const BUGS = makeInsects(THREE, scene, P);   // wasps at the bins and fruit stalls, butterflies on the asters (sunny, mild hours)
-const LIFE = makeLife(THREE, scene, P, T, groundAt, { flutter: VIBES.flutter, coo: VIBES.coo, quack: VIBES.quack, splash: VIBES.splash }, BOATS.list);   // pigeons on the squares, ducks on the canal
+const LIFE = makeLife(THREE, scene, P, T, groundAt, { flutter: VIBES.flutter, coo: VIBES.coo, quack: VIBES.quack, splash: (x, z, k = 0.5) => { VIBES.splash?.(x, z, k); WATER.drop(x, z, 0.3, 0.07 * k); } }, BOATS.list);   // pigeons on the squares, ducks on the canal
 const SWANS = makeSwans(THREE, scene, P, BOATS.list);                         // a swan family between the Pont-Neuf and the Pont des Tanneurs
 const CATS = makeCats(THREE, scene, P, groundAt);   // the town's six cats
 const YEAR = wireSeasons(THREE, SEAS, { P, T, M, tex, scene, TREEY, CLUT, FACADE, VIBES, FALL, SHROOMS, GRAVES, REEDS, STORKS, SWANS, NLIFE, WEBS, BUGS, FISH, CROPS, WEEDS, GRASS, GRASSOUT, PLOTCROPS, OUTSIDE, VFOG, DEW, MURM, DRIPS, RUN, FURN, stallCols: STALLCOLS, dirty: () => { WEATHER.fall.R.dirty = true; sun.shadow.needsUpdate = true; renderer.shadowMap.needsUpdate = true; if (YEAR.MARKET.up && PL.pos.y < 2 && YEAR.MARKET.near(PL.pos.x, PL.pos.z)) teleport(PL.pos.x, -54.5, renderer.xr.isPresenting ? rig.rotation.y : PL.yaw); } });   // the calendar's year in the town and on the land
@@ -745,6 +748,9 @@ let mouseL = false; addEventListener('mousedown', e => { if (e.button === 0) mou
 const FISHING = makeFishing(THREE, { scene, camera, renderer, P, PL, ITEMS, SHOP, BOATS, LOCK, ROW, XR, M, say, touch: TOUCHDEV, ducks: LIFE.ducks, swans: SWANS.list, saved: saveGame, hush: () => { msgT = 0; msgEl.style.opacity = 0; }, day: () => DAY.D.day, el: () => DAY.D.el, night: () => DAY.night(), rain: () => WEATHER.W.I, over: () => WEATHER.W.rk, storm: () => WEATHER.W.storm, wind: () => WEATHER.W.wind,
   held: () => renderer.xr.isPresenting ? !!XR.hold : keys.has('KeyE') || mouseL && locked || TOUCH.T.use });   // a rod at the canal
 CRUISE.ST.hold = FISHING.holdBoat;
+const SURF = makeWaterSurface(THREE, { scene, P, M, LOCK, BOATS, ROW, CRUISE, ducks: LIFE.ducks, swans: SWANS.list, rain: () => WEATHER.W.I });   // the live surface of the canal near you
+const waterQ = v => SURF.build(v === 'auto' ? (LITE ? 'lite' : 'full') : v); waterQ(SET.S.water);
+const DUNK = makeDunk(THREE, { P, PL, LOCK, camera, POST, xr: () => renderer.xr.isPresenting, freeSpot, say, sky: M.water.userData.u.uSkyHor, spray: (x, y, z) => RUN.step(x, y, z, 0, 0, 2.4), place: (x, z, y) => teleport(x, z, renderer.xr.isPresenting ? rig.rotation.y : PL.yaw, y) });   // into the canal and out again
 const clock = new THREE.Clock(); let fpsT = 0, fpsN = 0, fps = 0;
 const wish = new THREE.Vector3(), head = new THREE.Vector3(), headQ = new THREE.Quaternion(), eul = new THREE.Euler(), desired = new THREE.Vector3();
 // the place name sits between the stats and the clock; where it would touch either (a long name, a narrow window, rain in the clock line) it goes under them
@@ -800,6 +806,10 @@ function step(dt) {
     PL.pos.set(PL.sit.s.x, PL.sit.s.y, PL.sit.s.z); body.setNextKinematicTranslation(PL.pos); world.step();
     if (xr) { headW(head); rig.position.x += PL.pos.x - head.x; rig.position.z += PL.pos.z - head.z; rig.position.y = PL.pos.y - PL.sit.drop; }
     else { rig.position.copy(PL.pos); camera.position.set(0, PL.eye, 0); camera.rotation.set(PL.pitch, PL.yaw, 0, 'YXZ'); }
+  } else if (DUNK.ride(dt)) {                                 // over the edge: down, under and out again
+    stepLeaves(dt); wish.set(0, 0, 0); body.setNextKinematicTranslation(PL.pos); world.step();
+    if (xr) { headW(head); rig.position.x += PL.pos.x - head.x; rig.position.z += PL.pos.z - head.z; }
+    else { rig.position.copy(PL.pos); camera.position.set(0, PL.eye, 0); camera.rotation.set(PL.pitch, PL.yaw, 0, 'YXZ'); }
   } else if (ROW?.R.on) {                                     // rowing: the boat carries you; you turn with it
     stepLeaves(dt);
     const dy = ROW.update(dt, rowF, rowR); PL.yaw += dy;
@@ -810,6 +820,7 @@ function step(dt) {
     if (xr) { headW(head); rig.position.x += PL.pos.x - head.x; rig.position.z += PL.pos.z - head.z; rig.position.y = PL.pos.y + 0.1; }
     else { rig.position.copy(PL.pos); camera.position.set(0, PL.eye, 0); camera.rotation.set(PL.pitch, PL.yaw, 0, 'YXZ'); }
   } else {
+    DUNK.press(dt, wish, speed);
     // character controller: the capsule slides along walls, steps up kerbs and stairs, never walks off a drop it can't step down
     desired.copy(wish).multiplyScalar(speed * dt);
     if (xr) { headW(head); desired.x += head.x - PL.pos.x; desired.z += head.z - PL.pos.z; }
@@ -828,7 +839,7 @@ function step(dt) {
   TABLE.update(dt); SEATS.ease(dt); FISHING.update(dt);                                      // the view settles onto a seat and up from it
   tex.water.offset.x = (tex.water.offset.x + dt * 0.012) % 1;
   if (MAP.on) { let my = PL.yaw; if (xr) { eul.setFromQuaternion(headQ.copy(rig.quaternion).multiply(renderer.xr.getCamera().quaternion), 'YXZ'); my = eul.y; } MAP.update(dt, PL.pos, my, xr); }
-  M.water.userData.u.uTime.value += dt; WIND.update(dt, WEATHER.W.wind); VANE.update(dt); REEDS.update(dt); BELLS.update(dt); SHUT?.update(DAY.D.min, sunShift(DAY.D.day).a * 60, sunShift(DAY.D.day).b * 60); BOATS.update(dt, M.water.userData.u.uTime.value);
+  M.water.userData.u.uTime.value += dt; SURF.update(dt, PL.pos); DUNK.update(dt); WIND.update(dt, WEATHER.W.wind); VANE.update(dt); REEDS.update(dt); BELLS.update(dt); SHUT?.update(DAY.D.min, sunShift(DAY.D.day).a * 60, sunShift(DAY.D.day).b * 60); BOATS.update(dt, M.water.userData.u.uTime.value);
   { const WB = M.water.userData.u; BOATS.list.slice(0, 8).forEach((b, i) => { const c = Math.abs(Math.cos(b.g.rotation.y)), sn = Math.abs(Math.sin(b.g.rotation.y)), hl = b.len / 2, hb = b.beam / 2;   /* boats in the canal's mirror */
     WB.uBoat.value[i].set(b.g.position.x, b.g.position.z, c * hl + sn * hb, sn * hl + c * hb); WB.uBoatC.value[i].set(b.len > 10 ? 2.6 : b.B.kind === 'cruiser' ? 1.9 : 0.75, b.len > 10 ? 0.16 : 0.26, b.len > 10 ? 0.2 : 0.24, b.len > 10 ? 0.24 : 0.22); }); } BOATS.light(1 - 0.92 * DAY.night());
   camera.getWorldPosition(_icp); icull(_icp.x, _icp.y, _icp.z); UP.update(dt, _icp, PL.pos, { night: DAY.night(), min: DAY.D.min, rain: WEATHER.W.rk, sunDir: DAY.D.sunDir, sunK: SUNP.shared.uPK.value, sunCol: sun.color });
@@ -863,14 +874,14 @@ function step(dt) {
   const here = whereIs(PL.pos.x, PL.pos.z, PL.pos.y); if (whereEl.textContent !== here) { whereEl.textContent = here; hudAt = ''; }
   const ck = DAY.label() + ' \u00b7 ' + WEATHER.label() + ' \u00b7 ' + SHOP.euro(SHOP.S.wallet); if (clockEl.textContent !== ck) clockEl.textContent = ck;
   if (!xr) placeName(ck);
-  if (showHud && !xr) hud.textContent = `draws ${POST.stat.calls} · tris ${(POST.stat.triangles / 1000).toFixed(1)}k · ${fps.toFixed(0)} fps${pixel ? ' · pixel view' : ''}\n` +
+  if (showHud && !xr) hud.textContent = `draws ${POST.stat.calls} · tris ${(POST.stat.triangles / 1000).toFixed(1)}k · ${fps.toFixed(0)} fps${pixel ? ' · pixel view' : ''}${SURF.S.on ? ` · water ${SURF.S.q} ${SURF.S.ms.toFixed(1)} ms` : ''}\n` +
     `pos ${PL.pos.x.toFixed(1)}, ${PL.pos.y.toFixed(2)}, ${PL.pos.z.toFixed(1)} · build ${buildMs.toFixed(0)} ms`;
 }
 
 // ---------------------------------------------------------------- saving: your place, the day, the weather, wallet and bag (autosaved; the start card offers a new day)
 const SAVE_K = 'cdv.save.v1';
 function saveGame() {
-  if (QS.has('nosave') || ROW?.R.on || document.getElementById('start').style.display !== 'none') return;   // not while rowing (the boat is not kept): the last save on land stands
+  if (QS.has('nosave') || ROW?.R.on || DUNK.S.on || document.getElementById('start').style.display !== 'none') return;   // not while rowing (the boat is not kept): the last save on land stands
   try {
     const [x, y, z] = PL.sit?.from ?? [PL.pos.x, PL.pos.y, PL.pos.z];
     localStorage.setItem(SAVE_K, JSON.stringify({ v: 1, at: Date.now(), pos: [x, y, z], yaw: renderer.xr.isPresenting ? rig.rotation.y : PL.yaw, day: DAY.D.day, min: DAY.D.min, speed: DAY.D.speed,
@@ -893,7 +904,7 @@ setInterval(saveGame, 20000);
 addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') saveGame(); });
 addEventListener('pagehide', saveGame);
 renderer.setAnimationLoop(frame);
-window.__THREE = THREE; window.__cdv = { OUTSIDE, GATES, GRASSOUT, SEAS, YEAR, CAL, TREEY, renderer, ROW, UP, FACADE, ITEMS, STREET, RUN, COVER, STORM, WIND, hemi, ICULL, RUST, MOSS, PUD, STAIRS, FOUNT, CORV, BUGS, FISH, SUNP, STAIN, STEPS, DSIGN, DIAL, GARG, VENTS, SET, saveGame, loadGame, MAP, SEATS, TABLE, FISHING, BELLS, GRAF, BIRDH, HFRONT, REEDS, SHROOMS, FALL, WEBS, DROPS, CRUISE, CIVIC, VANE, ROOFS, CROPS, GARD, SQUIR, DOGS, SWANS, LITTER, groundAt, FLAGS, SHUT, GRASS, DEW, VFOG, DRIPS, CONTR, MURM, POST, NLIFE, HERONS, STORKS, CATS, CLUT, MYSH, CLOUDS, WEATHER, SHOP, DAY, VIBES, LIFE, BOATS, ROW, LOCK, use, P, T, PL, LEAVES, toggleLeaf, M, sun, teleport, keys, renderer, scene, camera, world, frame, step, rig, XR, headW, setPose: (yaw, pitch) => { PL.yaw = yaw; PL.pitch = pitch; } };
+window.__THREE = THREE; window.__cdv = { SURF, WATER, DUNK, OUTSIDE, GATES, GRASSOUT, SEAS, YEAR, CAL, TREEY, renderer, ROW, UP, FACADE, ITEMS, STREET, RUN, COVER, STORM, WIND, hemi, ICULL, RUST, MOSS, PUD, STAIRS, FOUNT, CORV, BUGS, FISH, SUNP, STAIN, STEPS, DSIGN, DIAL, GARG, VENTS, SET, saveGame, loadGame, MAP, SEATS, TABLE, FISHING, BELLS, GRAF, BIRDH, HFRONT, REEDS, SHROOMS, FALL, WEBS, DROPS, CRUISE, CIVIC, VANE, ROOFS, CROPS, GARD, SQUIR, DOGS, SWANS, LITTER, groundAt, FLAGS, SHUT, GRASS, DEW, VFOG, DRIPS, CONTR, MURM, POST, NLIFE, HERONS, STORKS, CATS, CLUT, MYSH, CLOUDS, WEATHER, SHOP, DAY, VIBES, LIFE, BOATS, ROW, LOCK, use, P, T, PL, LEAVES, toggleLeaf, M, sun, teleport, keys, renderer, scene, camera, world, frame, step, rig, XR, headW, setPose: (yaw, pitch) => { PL.yaw = yaw; PL.pitch = pitch; } };
 if (QS.has('nostart')) document.getElementById('start').style.display = 'none';
 </script>
 </body>

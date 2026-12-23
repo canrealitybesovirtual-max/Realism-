@@ -2,6 +2,7 @@
 // dagger of a yellow beak). They stand still for minutes, stalk a few slow steps along the edge, now and then strike
 // at the water. Come within 10 m on the wharf (7 m from the street above) and one takes off with slow deep beats,
 // neck drawn in and legs trailing, low along the canal to another quiet stretch of wharf, and lands there.
+import { WATER } from './watersim.mjs';
 export function makeHerons(THREE, scene, P) {
   const C = P.CANAL, yW = C.yWharf, yWater = C.yWater, edge = C.water + 0.18, [wx0, wx1] = C.wharfX;
   const quiet = (x, s) => (P.BOATS ?? []).every(b => Math.abs(b.x - x) > b.len / 2 + 5 || Math.sign(b.z) !== s) && (P.BRIDGES ?? []).every(b => Math.abs(b.x - x) > b.w / 2 + 5)
@@ -61,7 +62,7 @@ export function makeHerons(THREE, scene, P) {
       const want = h.st === 'stalk' ? (h.dir > 0 ? Math.PI / 2 : -Math.PI / 2) : h.s > 0 ? Math.PI : 0;     // along the edge while stalking, else facing the water
       { let d = want - h.yaw; d = Math.atan2(Math.sin(d), Math.cos(d)); h.yaw += Math.sign(d) * Math.min(Math.abs(d), dt * 1.4); }
       if (h.st === 'stalk') { h.x += h.dir * 0.22 * dt; neck = 0.5; if (!quiet(h.x + h.dir * 1.5, h.s)) h.dir = -h.dir; }
-      if (h.st === 'strike') { const u = 1 - h.t / 1.1; neck = u < 0.25 ? -0.3 * (u / 0.25) : u < 0.4 ? -0.3 + 2.0 * ((u - 0.25) / 0.15) : 1.7 * (1 - (u - 0.4) / 0.6); }   // draw back, stab at the water, lift
+      if (h.st === 'strike') { const u = 1 - h.t / 1.1; if (u > 0.38 && !h.hit) { h.hit = true; WATER.drop(h.x, h.s * (C.water - 0.3), 0.2, 0.04); } else if (u < 0.3) h.hit = false; neck = u < 0.25 ? -0.3 * (u / 0.25) : u < 0.4 ? -0.3 + 2.0 * ((u - 0.25) / 0.15) : 1.7 * (1 - (u - 0.4) / 0.6); }   // draw back, stab at the water, lift
       h.N.rotation.x += (neck - h.N.rotation.x) * Math.min(1, dt * (h.st === 'strike' ? 20 : 3));
       place(h);
     }

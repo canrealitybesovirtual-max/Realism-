@@ -3,6 +3,7 @@
 // the square, perches on the chimneys a while, then drops back down. Each part (body, head, two wings) is one
 // InstancedMesh for every bird, so the whole town's pigeons are four draw calls.
 
+import { WATER } from './watersim.mjs';
 export function makeLife(THREE, scene, P, T, groundY, sfx = {}, boats = []) {
   // ------------------------------------------------ a pigeon (metres; its nose to -z): body, neck and head, tail, wings
   const paint = (g, c) => { const n = g.getAttribute('position').count, a = new Float32Array(n * 3); for (let i = 0; i < n; i++) a.set(c(g.getAttribute('position'), i), i * 3); g.setAttribute('color', new THREE.BufferAttribute(a, 3)); return g; };
@@ -187,7 +188,7 @@ function makeDucks(THREE, scene, P, paint, mat, wmat, sfx, boats) {
       const k = d.k, im = IM[k], fly = d.st === 'fly', bob = fly ? 0 : Math.sin(d.t * 1.9 + d.ph) * 0.008;
       const dab = d.dab > 0 ? Math.min(1, Math.min(d.dab, 3 - d.dab) * 3) : 0;
       Q.setFromEuler(E.set(fly ? -0.12 : -dab * 1.25 + Math.sin(d.t * 1.3 + d.ph) * 0.03, d.yaw, Math.sin(d.t * 1.1 + d.ph) * 0.03, 'YXZ'));
-      V.set(d.x, d.y + bob + dab * 0.06, d.z); S.setScalar(d.size); M4.compose(V, Q, S); im.body.setMatrixAt(d.i, M4);
+      V.set(d.x, d.y + bob + dab * 0.06 + (fly ? 0 : WATER.h(d.x, d.z)), d.z); S.setScalar(d.size); M4.compose(V, Q, S); im.body.setMatrixAt(d.i, M4);
       const pre = d.preen > 0 ? Math.sin(d.t * 3) : 0, look = Math.sin(d.t * 0.7 + d.ph) * 0.4 * (1 - dab);
       Mh.makeRotationFromEuler(E.set(-0.15 + (fly ? -0.6 : 0) + pre * 0.4 + dab * 0.3, look + pre * 1.8, 0, 'YXZ')); Mh.setPosition(0, 0.1, -0.2 + (fly ? -0.05 : 0)); im.head.setMatrixAt(d.i, Mt.copy(M4).multiply(Mh));
       const beat = fly ? Math.sin(d.t * 38 + d.ph) * 0.95 + 0.15 : 0;
@@ -197,7 +198,7 @@ function makeDucks(THREE, scene, P, paint, mat, wmat, sfx, boats) {
         m.setMatrixAt(d.i, Mt.copy(M4).multiply(Mw));
       }
       const w = fly ? 0 : Math.min(1, d.sp / 0.9);
-      Q.setFromAxisAngle(V.set(0, 1, 0), d.yaw); S.set(0.35 + w * 1.4, 1, 0.3 + w * 2.6); V.set(d.x, Y + 0.012, d.z); wakes.setMatrixAt(d.j, M4.compose(V, Q, S.multiplyScalar(w > 0.05 ? 1 : 0)));
+      Q.setFromAxisAngle(V.set(0, 1, 0), d.yaw); S.set(0.35 + w * 1.4, 1, 0.3 + w * 2.6 * (1 - 0.4 * WATER.k(d.x))); V.set(d.x, Y + 0.012 + WATER.h(d.x, d.z), d.z); wakes.setMatrixAt(d.j, M4.compose(V, Q, S.multiplyScalar(w > 0.05 ? 1 : 0)));
     }
     for (const m of DPARTS) m.instanceMatrix.needsUpdate = true;
     wakes.instanceMatrix.needsUpdate = true;

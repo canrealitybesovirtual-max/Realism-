@@ -3,6 +3,7 @@
 // wind (wind.mjs); water-lily pads in rafts on the still water between the reeds and the boats' lane (they lie on the
 // water and lift and fall a little with it), a few late white flowers among them. Crossed alpha cards for the reeds,
 // flat cards for the pads; one draw each.
+import { WATER, WAVE_GLSL } from './watersim.mjs';
 export function makeReeds(THREE, scene, P, WIND) {
   const H = (a, b) => { const h = Math.sin(a * 77.3 + b * 157.9) * 43758.5453; return h - Math.floor(h); };
   const C = P.CANAL, Y = C.yWater, W = C.water, x0 = C.gates[0][1] + 0.8;                    // from the water gate's inner face
@@ -52,10 +53,10 @@ export function makeReeds(THREE, scene, P, WIND) {
   const pgeo = new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2), aC = new Float32Array(pads.length); pads.forEach((d, i) => aC[i] = d.c);
   pgeo.setAttribute('aC', new THREE.InstancedBufferAttribute(aC, 1));
   const uT = { value: 0 };
-  lmat.onBeforeCompile = sh => { sh.uniforms.uT = uT; sh.vertexShader = 'attribute float aC; uniform float uT;\n' + sh.vertexShader
+  lmat.onBeforeCompile = sh => { sh.uniforms.uT = uT; Object.assign(sh.uniforms, WATER.U); sh.vertexShader = 'attribute float aC; uniform float uT;\n' + WAVE_GLSL + '\n' + sh.vertexShader
     .replace('#include <uv_vertex>', '#include <uv_vertex>\n#ifdef USE_MAP\nvMapUv.x = (vMapUv.x + aC) / 2.0;\n#endif')
-    .replace('#include <begin_vertex>', '#include <begin_vertex>\n{ vec2 ip = vec2(instanceMatrix[3][0], instanceMatrix[3][2]); transformed.y += (0.012 * sin(uT * 1.3 + ip.x * 0.7) + 0.006 * sin(uT * 2.1 + ip.y * 1.9)); }'); };
-  lmat.customProgramCacheKey = () => 'lily1';
+    .replace('#include <begin_vertex>', '#include <begin_vertex>\n{ vec2 ip = vec2(instanceMatrix[3][0], instanceMatrix[3][2]); transformed.y += (0.012 * sin(uT * 1.3 + ip.x * 0.7) + 0.006 * sin(uT * 2.1 + ip.y * 1.9)) + 0.6 * wvH(ip + (modelMatrix * instanceMatrix * vec4(position, 0.0)).xz); }'); };
+  lmat.customProgramCacheKey = () => 'lily2';
   const pim = new THREE.InstancedMesh(pgeo, lmat, pads.length);
   pads.forEach((d, i) => pim.setMatrixAt(i, m4.compose(new THREE.Vector3(d.x, Y + 0.006, d.z), q.setFromAxisAngle(up, d.r), new THREE.Vector3(d.s, 1, d.s))));
   pim.receiveShadow = true; pim.computeBoundingSphere(); scene.add(pim);

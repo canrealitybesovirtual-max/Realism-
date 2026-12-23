@@ -8,6 +8,7 @@ import { TILE } from './build.mjs';
 import { LEAF, BARK } from './photo.mjs';
 import { SIGNS } from './plan.mjs';
 import { rainUniforms, RAIN_DECL, RINGS } from './rainglsl.mjs';
+import { WATER, WAVE_GLSL } from './watersim.mjs';
 import { PROP_ATLAS, propAtlasRGBA } from './props.mjs';
 
 const PX = 32;
@@ -528,13 +529,26 @@ if (gGlass > 0.5 && vMapUv.x >= 1.0) { int wc = int(floor(vMapUv.x)); if (texelF
   WU.uBoatC = { value: Array.from({ length: 8 }, () => new THREE.Vector4(0, 0, 0, 0)) };   // height over the water, colour
   M.water.userData.u = WU;
   M.water.onBeforeCompile = (sh) => {
-    Object.assign(sh.uniforms, WU);
+    Object.assign(sh.uniforms, WU, WATER.U);
     if (M.weatherU) { sh.uniforms.uLmp = M.weatherU.uLmp; sh.uniforms.uLmpK = M.weatherU.uLmpK; for (const k of ['uRainI', 'uRT', 'uPudL', 'uGustB', 'uPud', 'uStep', 'uRoof', 'uRoofB', 'uRoofOn']) sh.uniforms[k] = M.weatherU[k]; }
-    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vWPos;')
+    sh.vertexShader = sh.vertexShader.replace('#include <common>', `#include <common>\nvarying vec3 vWPos;
+      #ifdef WV_PATCH
+      ${WAVE_GLSL}
+      #endif`)
+      .replace('#include <uv_vertex>', `#include <uv_vertex>
+      #ifdef WV_PATCH
+      { vec2 wq = (modelMatrix * vec4(position, 1.0)).xz; vMapUv = (mapTransform * vec3(wq / ${TILE.water.toFixed(1)}, 1.0)).xy; }
+      #endif`)
+      .replace('#include <begin_vertex>', `#include <begin_vertex>
+      #ifdef WV_PATCH
+      transformed.y += wvH((modelMatrix * vec4(position, 1.0)).xz);        // the live surface near you (watersurf.mjs)
+      #endif`)
       .replace('#include <project_vertex>', '#include <project_vertex>\nvWPos = (modelMatrix * vec4(transformed, 1.0)).xyz;');
     sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>
       varying vec3 vWPos; uniform float uTime, uRain; uniform vec3 uSun, uSkyTop, uSkyHor, uSunCol, uQuay, uCrA, uCrB; uniform float uCrL; uniform sampler2D uLine;
       uniform vec3 uLmp[8]; uniform float uLmpK; uniform vec2 uBr[3]; uniform vec4 uBoat[8], uBoatC[8];
+      ${WAVE_GLSL}
+      float gSt = 0.0, gLt = 0.0;                      // how steep the live waves are here
       float fh(vec2 p) { return fract(sin(dot(p, vec2(269.5, 183.3))) * 43758.5453); }
       vec2 fish(vec2 p, float t) {          // now and then a fish rises: a ring spreading slowly from where it took a fly
         vec2 q = p / 3.2, c = floor(q), f = fract(q) - 0.5; float h = fh(c + 21.7), cyc = t / 11.0 + h * 17.0, k = floor(cyc), ph = fract(cyc);
@@ -560,7 +574,18 @@ if (gGlass > 0.5 && vMapUv.x >= 1.0) { int wc = int(floor(vMapUv.x)); if (texelF
         if (uRain > 0.01) { float wh0 = wetHere(vec3(p.x, 0.0, p.y)); if (wh0 > 0.0) { float bd = gustBand(p); g += rainRings(p, t, uRain * bd) * (0.9 + 0.5 * uRain * bd) * (1.0 - smoothstep(14.0, 45.0, distance(cameraPosition.xz, p))); } }
         if (uGustB.w > 0.01) { float gb = gustBand(p) * uGustB.w; g += vec2(sin(p.x * 7.0 + p.y * 3.0 - t * 6.0), cos(p.y * 8.0 - p.x * 4.0 - t * 5.0)) * 0.05 * gb; }   // cat's-paws under the squalls
         if (abs(p.y) < 4.6 && uRain < 0.3) g += fish(p, t);
+        float wf = wvF(p.x); if (wf > 0.001 && abs(vWPos.y - uWvW.z) < 0.35) { vec2 s = wvS(p).yz * wf; gSt = length(s); g += s * 1.15; vec2 lw = normalize(uSun.xz + vec2(1e-3)); gLt = -dot(s, lw); }
         return normalize(vec3(-g.x, 1.0, -g.y)); }`)
+      .replace('#include <clipping_planes_fragment>', `#include <clipping_planes_fragment>
+      if (vWPos.x < uWvC.x || vWPos.x > uWvC.y || uWvW.w <= 0.0) {
+        #ifdef WV_PATCH
+        discard;
+        #endif
+      } else {
+        #ifndef WV_PATCH
+        if (abs(vWPos.z) < 5.01 && abs(vWPos.y - uWvW.z) < 0.02) discard;       // the patch lies here
+        #endif
+      }`)
       .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
       vec3 nW = wN(vWPos.xz, uTime); normal = normalize((viewMatrix * vec4(nW, 0.0)).xyz);`)
       .replace('#include <opaque_fragment>', `#include <opaque_fragment>
@@ -598,12 +623,14 @@ if (gGlass > 0.5 && vMapUv.x >= 1.0) { int wc = int(floor(vMapUv.x)); if (texelF
         float glint = pow(max(dot(Rg, normalize(uSun)), 0.0), 380.0) * step(0.0, uSun.y);
         if (uRain > 0.05) sky = mix(sky, uSkyHor * 0.5, clamp(uRain * gustBand(vWPos.xz) * 0.62, 0.0, 0.75) * wetHere(vWPos));                       // a beaten surface no longer mirrors the town: it goes grey and matt
         gl_FragColor.rgb = mix(gl_FragColor.rgb * 0.85, sky, clamp(fr * 0.85, 0.0, 0.62)) + uSunCol * glint * 2.2;
+        gl_FragColor.rgb *= 1.0 + clamp(gLt * 5.0, -0.55, 1.6); gl_FragColor.rgb += uSkyHor * 0.16 * max(gLt - 0.015, 0.0) * 5.0;       // faces of the live waves turned to the bright side of the sky catch it, their backs go dark: seen from above too
+        gl_FragColor.rgb = mix(gl_FragColor.rgb, uSkyHor * 0.55, 0.55 * smoothstep(0.2, 0.5, gSt) * step(0.45, rh(floor(vWPos.xz * 14.0) + floor(uTime * 5.0))));       // broken water: flecks of white where it is steep
         if (uRain > 0.08) { float wd = distance(cameraPosition, vWPos), bd = gustBand(vWPos.xz) * wetHere(vWPos);
           gl_FragColor.rgb += uSkyHor * bounce(vWPos.xz, uTime, uRain * bd, wd) * 0.42;
           gl_FragColor.rgb = mix(gl_FragColor.rgb, uSkyHor * 0.72, uRain * uRain * bd * 0.4 * pow(1.0 - max(V.y, 0.0), 5.0)); }       // spray over the water, seen edge-on
         gl_FragColor.a = mix(opacity, 1.0, fr); }`);
   };
-  M.water.customProgramCacheKey = () => 'water7b' + (WU.uLine ? 'l' : '');
+  M.water.customProgramCacheKey = () => 'water8a' + (WU.uLine ? 'l' : '');
   M.bark = new THREE.MeshLambertMaterial({ map: tex.barkp });
   M.leafp = new THREE.MeshLambertMaterial({ map: tex.leafp, alphaTest: 0.5, side: THREE.DoubleSide });
   M.leaf = new THREE.MeshLambertMaterial({ map: tex.leaf });

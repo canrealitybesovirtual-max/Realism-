@@ -12,6 +12,7 @@ import { dateOf } from './season.mjs';
 import { ANGLER } from './fishkit.mjs';
 
 const ROD = 3.9, BLANK = ROD - 0.07, NR = 18, NS = 6, NL = 18, TAU = Math.PI * 2, clamp = (a, b, x) => Math.max(a, Math.min(b, x)), sm = (a, b, x) => { const t = clamp(0, 1, (x - a) / (b - a)); return t * t * (3 - 2 * t); };
+import { WATER } from './watersim.mjs';
 export function makeFishing(THREE, o) {
   const { scene, camera, renderer, P, PL, ITEMS, SHOP, BOATS, LOCK, ROW, XR, M, say } = o, C = P.CANAL, xrOn = () => renderer.xr.isPresenting, U = M.water.userData.u, bag = () => SHOP.S.bag, rnd = Math.random, V3 = () => new THREE.Vector3();
   // st: off | out (the rod is out, the float hangs) | cast | wait | nibble | bite | fight | land | show | drop | bag
@@ -41,7 +42,7 @@ export function makeFishing(THREE, o) {
   }` });
   const rings = new THREE.InstancedMesh(ringG, ringM, NRG); rings.frustumCulled = false; rings.renderOrder = 3; rings.instanceMatrix.setUsage(THREE.DynamicDrawUsage); rings.userData.goods = 1; scene.add(rings);
   const _m = new THREE.Matrix4(), _q = new THREE.Quaternion(), _p = V3(), _s = V3(), _e = new THREE.Euler(), ZERO = new THREE.Matrix4().makeScale(0, 0, 0); for (let i = 0; i < NRG; i++) rings.setMatrixAt(i, ZERO); rings.visible = false;
-  function ring(x, z, size = 0.8, k = 1, len = 1.6) { const i = ringI = (ringI + 1) % NRG, d = ringD[i]; d.t = 0; d.len = len; d.k = k; rings.setMatrixAt(i, _m.makeScale(size * 2, 1, size * 2).setPosition(x, yW(x) + 0.014, z)); rings.instanceMatrix.needsUpdate = true; rings.visible = true; }
+  function ring(x, z, size = 0.8, k = 1, len = 1.6) { WATER.drop(x, z, 0.16 + size * 0.12, 0.03 * size * k); const i = ringI = (ringI + 1) % NRG, d = ringD[i]; d.t = 0; d.len = len; d.k = k; rings.setMatrixAt(i, _m.makeScale(size * 2, 1, size * 2).setPosition(x, yW(x) + 0.014, z)); rings.instanceMatrix.needsUpdate = true; rings.visible = true; }
   const ND = 26, DR = [...Array(ND)].map(() => ({ y: -99, x: 0, z: 0, vx: 0, vy: 0, vz: 0, w: 0 })), drops = new THREE.InstancedMesh(new THREE.OctahedronGeometry(0.008), new THREE.MeshBasicMaterial({ color: 0xffffff }), ND); drops.frustumCulled = false; drops.visible = false; drops.userData.goods = 1; drops.instanceMatrix.setUsage(THREE.DynamicDrawUsage); scene.add(drops); let dropI = 0, dropLive = 0;
   function splash(x, z, n, v) { const w = yW(x); for (let i = 0; i < n; i++) { const d = DR[dropI = (dropI + 1) % ND], a = rnd() * TAU, r = v * (0.3 + rnd() * 0.5); d.x = x; d.z = z; d.y = w + 0.01; d.w = w; d.vx = Math.cos(a) * r; d.vz = Math.sin(a) * r; d.vy = v * (0.7 + rnd() * 0.9); } dropLive = 1.2; drops.visible = true; }
   // the fish at the line's end
@@ -166,7 +167,7 @@ export function makeFishing(THREE, o) {
     const moved = ROW?.R.on ? 0 : Math.hypot(PL.pos.x - S.x0, PL.pos.z - S.z0); if (moved > 0.7 && S.st !== 'out') { if (moved > 4 || !busy()) { away('Rod folded'); return; } } if (S.st === 'out' && moved > 2.2) { away('Rod folded'); return; }
     // the hour, a storm, the lock at work, a boat coming through
     if (S.st === 'wait' || S.st === 'nibble' || S.st === 'bite' || S.st === 'cast') { if ((S.over -= dt) <= 0) { S.over = 0.5; const no = o.el() < -5.3 ? 'Too dark to fish on: line in' : o.storm() > 0.35 ? 'Thunder: line in' : S.at[0] > C.lock.x0 - 6 && !lockQuiet() ? 'The lock is working: line in' : inHull(S.at[0], S.at[1], 1.6)?.B.kind === 'cruiser' ? 'A boat is coming through: line in' : ''; if (no) { ring(S.at[0], S.at[1], 0.4, 0.7); lineIn(no); } } }
-    hold(dt); const t = S.t, w = yW(S.at[0]), wv = wave(S.at[0], time); S.pull = null; let sag = 0.05, end = Bp; bob.visible = hook.visible = true; let hid = false;
+    hold(dt); const t = S.t, w = yW(S.at[0]), wv = wave(S.at[0], time) + WATER.h(S.at[0], S.at[1]); S.pull = null; let sag = 0.05, end = Bp; bob.visible = hook.visible = true; let hid = false;
     if (S.st === 'out') { S.load = 0.05; swing(false, dt); Fp.copy(Bp); card('hint', `${E()}: cast${Q() ? ` · ${Q()}: fold the rod` : ''}`); }
     else if (S.st === 'cast') {
       const rel = xrOn() ? 0.18 : 0.6, fly = 0.35 + 0.055 * Math.hypot(S.at[0] - PL.pos.x, S.at[1] - PL.pos.z); card(null); if (t < rel) { S.load = 0.12; swing(false, dt, 1.0, 0.8); Fp.copy(Bp); S.f0 = null; } else { S.f0 ??= [Bp.x, Bp.y, Bp.z]; const k = Math.min(1, (t - rel) / fly); S.load = 0.16 * (1 - k); Fp.set(S.f0[0] + (S.at[0] - S.f0[0]) * k, S.f0[1] + (w - S.f0[1]) * k + 4 * 0.9 * k * (1 - k), S.f0[2] + (S.at[1] - S.f0[2]) * k); sag = -0.25 * (1 - k) + 0.3 * k;

@@ -5,6 +5,7 @@
 // (one instanced draw: depth tints and blurs them), so they cost nothing on the Quest. And green frogs on the lily
 // pads at the quiet west end: crouched, throat pulsing; come close and they leap into the water with a plop and a
 // ring, climbing back onto a pad a while later.
+import { WATER } from './watersim.mjs';
 export function makeFish(THREE, scene, P, boats = [], reeds = null, sfx = {}) {
   const C = P.CANAL, Y = C.yWater, W = C.water, rnd = (() => { let s = 9; return () => ((s = (s * 16807) % 2147483647) / 2147483647); })();
   const X0 = C.gates[0][1] + 2, X1 = (C.lock?.x0 ?? 96) - 6;
@@ -117,12 +118,13 @@ export function makeFish(THREE, scene, P, boats = [], reeds = null, sfx = {}) {
     if (awake) for (const fr of frogs) {
       const pd = pads[fr.pad], d = pos ? Math.hypot(pos.x - pd.x, pos.z - pd.z) : 99;
       if (fr.st === 'sit') {
+        fr.g.position.y = Yp + 0.6 * WATER.h(pd.x, pd.z);
         fr.g.userData.throat && fr.g.children[2].scale.setScalar(1 + 0.25 * Math.max(0, Math.sin((t + fr.ph) * 5)));   // the throat pulsing
         if (d < 2.4) { fr.st = 'leap'; fr.t = 0; fr.from.copy(fr.g.position); const a = Math.atan2(pd.z - pos.z, pd.x - pos.x); fr.to.set(pd.x + Math.cos(a) * 0.7, Y - 0.05, pd.z + Math.sin(a) * 0.7); fr.g.rotation.y = -a - Math.PI / 2; }
       } else if (fr.st === 'leap') {
         fr.t += dt * 2.4; const u = Math.min(1, fr.t);
         fr.g.position.lerpVectors(fr.from, fr.to, u); fr.g.position.y += Math.sin(u * Math.PI) * 0.22;
-        if (u >= 1) { fr.st = 'gone'; fr.g.visible = false; fr.back = 25 + rnd() * 40; splash(fr.to.x, fr.to.z); }
+        if (u >= 1) { fr.st = 'gone'; fr.g.visible = false; fr.back = 25 + rnd() * 40; splash(fr.to.x, fr.to.z); WATER.drop(fr.to.x, fr.to.z, 0.22, 0.05); }
       } else if (fr.st === 'gone') {
         fr.back -= dt;
         if (fr.back < 0 && d > 6) { let best = fr.home; const near = pads.map((p, j) => [j, Math.hypot(p.x - pads[fr.home].x, p.z - pads[fr.home].z)]).filter(([j, dd]) => dd < 2 && pads[j].s > 0.22 && !frogs.some(o => o !== fr && o.pad === j)); if (near.length) best = near[Math.floor(rnd() * near.length)][0];

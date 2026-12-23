@@ -6,6 +6,7 @@
 // bumps off the moored boats, and can't go through the lock until the lock works. Bring it alongside a wharf and
 // E / trigger again to step out; it stays where you left it, drifting on the water.
 
+import { WATER } from './watersim.mjs';
 export function makeRowing(THREE, scene, P, boats, sfx = {}, lock = null) {
   const b = boats.list.find(x => x.B.hire); if (!b) return null;
   const Y = P.CANAL.yWater, L = b.len, W = b.beam / 2, F = b.F, ZM = P.CANAL.water - W - 0.08;
@@ -32,7 +33,7 @@ export function makeRowing(THREE, scene, P, boats, sfx = {}, lock = null) {
   wake.renderOrder = 3; wake.visible = false; scene.add(wake);
   const seat = new THREE.Vector3();
 
-  function seatWorld(out = seat) { return out.set(b.x, lvl(b.x), b.z); }           // the middle thwart (the rower's eye is added by the game)
+  function seatWorld(out = seat) { return out.set(b.x, lvl(b.x) + (R.hy ?? 0) * 0.6, b.z); }           // the middle thwart (the rower's eye is added by the game)
   function canBoard(pos) { return !R.on && pos.y < -2.4 && Math.hypot(pos.x - b.x, pos.z - b.z) < 2.6 && Math.abs(b.z) + W > P.CANAL.water - 0.7; }
   function board() {
     R.on = true; b.free = true; for (const l of b.lines) { l.lg.setDrawRange(0, 0); } b.lines.length = 0;   // untied
@@ -58,8 +59,8 @@ export function makeRowing(THREE, scene, P, boats, sfx = {}, lock = null) {
     // thrust on the drive, the water's drag always
     R.v += (pP + pS) * 0.5 * 2.6 * prof * dt; R.w += -(pP - pS) * 1.5 * prof * dt;
     R.v -= (R.v * 0.38 + Math.sign(R.v) * R.v * R.v * 0.22) * dt; R.w -= R.w * 1.7 * dt; R.u -= R.u * 0.9 * dt;   // sideways the hull grips the water
-    b.yaw += R.w * dt; const c = Math.cos(b.yaw), s = Math.sin(b.yaw);
-    let nx = b.x + (c * R.v + s * R.u) * dt, nz = b.z + (-s * R.v + c * R.u) * dt;
+    b.yaw += R.w * dt; const cur = WATER.flow(b.x, b.z), c = Math.cos(b.yaw), s = Math.sin(b.yaw);
+    let nx = b.x + (c * R.v + s * R.u + cur) * dt, nz = b.z + (-s * R.v + c * R.u) * dt;
     // the walls: the boat's ends must stay clear of the quay walls; bumping slows it and turns it off the wall
     const ext = Math.abs(s) * L / 2 + Math.abs(c) * W;
     // under a bridge its piers stand 0.6 m out from the walls: met end-on they stop the boat, inside it they are the wall
@@ -80,8 +81,11 @@ export function makeRowing(THREE, scene, P, boats, sfx = {}, lock = null) {
     b.x = nx; b.z = nz;
     // the boat: surge squat on the drive, roll from uneven pulls, a little heave
     const t = performance.now() / 1000;
-    b.g.position.set(b.x, lvl(b.x) + 0.02 * Math.sin(t * 1.7) - prof * 0.012, b.z);
-    b.g.rotation.set(0.01 * Math.sin(t * 1.1) - prof * 0.015, b.yaw, (pP - pS) * prof * 0.03 + 0.02 * Math.sin(t * 1.3));
+    // she rides the live water a hand's breadth out from her sides (her own bow wave does not lift her)
+    { const l = L * 0.4, q = W + 0.35, e = (a, d) => WATER.h(b.x + c * a + s * d, b.z - s * a + c * d), p1 = e(0, q), p2 = e(0, -q), y = (p1 + p2 + e(l, q) + e(-l, q) + e(l, -q) + e(-l, -q)) / 6, k = Math.min(1, dt * 6);
+      R.hy = (R.hy ?? 0) + (y - (R.hy ?? 0)) * k; R.hr = (R.hr ?? 0) + ((p2 - p1) / (2 * q) - (R.hr ?? 0)) * k; }
+    b.g.position.set(b.x, lvl(b.x) + 0.02 * Math.sin(t * 1.7) - prof * 0.012 + R.hy, b.z);
+    b.g.rotation.set(0.01 * Math.sin(t * 1.1) - prof * 0.015 + R.hr, b.yaw, (pP - pS) * prof * 0.03 + 0.02 * Math.sin(t * 1.3));
     // the oars through the stroke: catch near the bow (a +), drive to the stern in the water, release, feathered back
     [pS, pP].forEach((p, k) => {
       const o = oars[k]; let a, e;
@@ -96,8 +100,8 @@ export function makeRowing(THREE, scene, P, boats, sfx = {}, lock = null) {
     });
     // the wake follows the stern
     const sp = Math.abs(R.v); wake.position.set(b.x - c * L * 0.45 * Math.sign(R.v || 1), lvl(b.x) + 0.015, b.z + s * L * 0.45 * Math.sign(R.v || 1)); wake.rotation.y = b.yaw + (R.v < 0 ? Math.PI : 0);
-    wake.scale.set(0.6 + sp * 4, 1, 0.6 + sp * 2.2); wake.material.opacity = Math.min(0.6, sp * 0.8);
+    wake.scale.set(0.6 + sp * 4, 1, 0.6 + sp * 2.2); wake.material.opacity = Math.min(0.6, sp * 0.8) * (1 - 0.85 * WATER.k(b.x));   // the live water draws the real one
     return R.w * dt;                                                                     // the yaw turned this frame (the rower turns with it)
   }
-  return { R, canBoard, board, leave, exitPoint, update, seatWorld, boat: b };
+  return { R, oars, canBoard, board, leave, exitPoint, update, seatWorld, boat: b };
 }

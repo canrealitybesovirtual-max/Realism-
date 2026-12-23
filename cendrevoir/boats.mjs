@@ -32,6 +32,7 @@ export function makeBoats(THREE, scene, P) {
     list.push({ B, g, lines, x: B.x, z: B.z, yaw: g.rotation.y, len: B.len, beam: B.beam, F: geo.F, ph: (B.x * 0.37) % 6.28, heave: 0, free: false });
   }
   const V = new THREE.Vector3();
+  const api = { list, mat, ride: null };
   function update(dt, t) {
     for (const b of list) {
       if (b.free) continue;                                   // a boat being rowed is posed by its rower
@@ -40,6 +41,7 @@ export function makeBoats(THREE, scene, P) {
       b.g.rotation.z = 0.06 * k * Math.sin(t * 1.1 + ph) + 0.03 * k * Math.sin(t * 2.3 + ph * 3);
       b.g.rotation.x = 0.025 * k * Math.sin(t * 0.9 + ph * 1.7);
       b.g.rotation.y = b.yaw + 0.01 * Math.sin(t * 0.21 + ph);
+      if (api.ride) { const w = api.ride(b, Math.min(dt, 0.05)); b.g.position.x += w.x; b.g.position.y += w.y; b.g.position.z += w.z; b.g.rotation.z += w.p; b.g.rotation.x -= w.r; }   // the live water (watersurf.mjs)
       if (b.lines.length) sagLines(b);
     }
   }
@@ -53,7 +55,7 @@ export function makeBoats(THREE, scene, P) {
   }
   // the lines are unlit (1 px), so the day sets their shade: hemp in daylight, dark in the night and the fog
   function light(k) { ropeM.color.copy(ROPE).multiplyScalar(Math.max(0.06, Math.min(1, k))); }
-  return { list, update, sagLines, light };
+  return Object.assign(api, { update, sagLines, light });
 }
 
 // ------------------------------------------------ geometry
