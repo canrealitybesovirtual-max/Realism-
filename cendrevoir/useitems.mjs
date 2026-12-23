@@ -295,7 +295,8 @@ export function makeItems(THREE, o) {
     // a word when you look at something of yours
     if ((nearT -= dt) <= 0) { nearT = 0.2; const w = S.mode || SHOP.S.open || S.placing || !S.put.length ? null : aimed(REACH, null, pace > 0.6); if (w !== near0) { near0 = w; if (w) say(o.word?.(w) ?? `${title(kids(w)[0]?.it ?? w.it)} (${xrOn() ? 'trigger' : o.touch ? 'USE' : 'E'}: pick it up)`); } }
     // the cafes clear their tables once you have gone; the street is swept in the night
-    if ((clearT -= dt) <= 0) { clearT = 2; const now = o.now(), day = o.day(); for (let i = S.put.length - 1; i >= 0; i--) { const w = S.put[i], sp = specOf(w.it), R = roomOf(...w.at), empty = isRubbish(w.it) || sp.crock && (w.it.k || finished(w.it)); if (!empty || R && R.id === 'home') continue; const shop = R && SHOP.shopOf(R.id); if (shop ? I !== R && now - w.t > 20 : !R && day > S.day && Math.hypot(w.at[0] - PL.pos.x, w.at[2] - PL.pos.z) > 12) { const G = groups.get(keyOf(w)); S.put.splice(i, 1); if (G) drop(G, w); } } S.day = day; }
+    if ((clearT -= dt) <= 0) { clearT = 2; const now = o.now(), day = o.day(); for (let i = S.put.length - 1; i >= 0; i--) { const w = S.put[i], sp = specOf(w.it), R = roomOf(...w.at); if (o.gone?.(...w.at)) { const G = groups.get(keyOf(w)); S.put.splice(i, 1); if (G) drop(G, w); bag().push(w.it); bagN = bag().length; continue; }     // left on a market table that has been packed up: back in the bag
+      const empty = isRubbish(w.it) || sp.crock && (w.it.k || finished(w.it)); if (!empty || R && R.id === 'home') continue; const shop = R && SHOP.shopOf(R.id); if (shop ? I !== R && now - w.t > 20 : !R && day > S.day && Math.hypot(w.at[0] - PL.pos.x, w.at[2] - PL.pos.z) > 12) { const G = groups.get(keyOf(w)); S.put.splice(i, 1); if (G) drop(G, w); } } S.day = day; }
   }
   // ------------------------------------------------ saving
   const save = () => ({ v: 1, uid: S.uid, held: bag().indexOf(S.held), put: S.put.slice(-MAXPUT) });

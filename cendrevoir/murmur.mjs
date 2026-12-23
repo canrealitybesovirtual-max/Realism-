@@ -48,11 +48,11 @@ export function makeMurmur(THREE, scene, P) {
     fragmentShader: `uniform vec3 uCol; varying float vA; void main() { gl_FragColor = vec4(uCol, 0.95 * vA); }` });
   const pts = new THREE.Points(G, mat); pts.frustumCulled = false; pts.visible = false; scene.add(pts);
   const sm = (e0, e1, x) => { const t = Math.max(0, Math.min(1, (x - e0) / (e1 - e0))); return t * t * (3 - 2 * t); };
-  const M = { pts, U, force: null };
+  const M = { pts, U, force: null, k: 1 };                                  // k: the season (they gather from October to early March)
   // min: local minutes; sunsetMin: today's sunset; fog: the fog colour (the birds go grey in haze); mist: 0..1; rain: 0..1
   M.update = (dt, min, sunsetMin, fog, mist, rain) => {
     const rel = (M.force ?? min) - sunsetMin;                            // minutes after sunset
-    const k = sm(-34, -24, rel) * (1 - sm(22, 30, rel)) * (1 - sm(0.2, 0.6, mist)) * (1 - rain);
+    const k = sm(-34, -24, rel) * (1 - sm(22, 30, rel)) * (1 - sm(0.2, 0.6, mist)) * (1 - rain) * M.k;
     U.uDrop.value = sm(14, 28, rel);
     U.uK.value = k; pts.visible = k > 0.01;
     if (!pts.visible) return;

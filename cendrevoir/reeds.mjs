@@ -44,7 +44,7 @@ export function makeReeds(THREE, scene, P, WIND) {
     for (let k = 0; k < n; k++) { const a = H(r * 40 + k, 54) * 6.28, d = Math.sqrt(H(k, r + 55)) * 1.4, x = cx + Math.cos(a) * d, z = cz + Math.sin(a) * d * 0.6;
       if (Math.abs(z) < 2.6 || Math.abs(z) > W - 0.2) continue;
       pads.push({ x, z, s: 0.18 + H(k, r + 56) * 0.14, r: H(k, r + 57) * 6.28, c: H(k, r + 58) < 0.25 ? 1 : 0 });
-      if (H(k, r + 59) < 0.07) flowers.push({ x: x + 0.05, z: z + 0.04, s: 0.7 + H(k, 60) * 0.4 }); }
+      const fl = H(k, r + 59); if (fl < 0.42) flowers.push({ x: x + 0.05, z: z + 0.04, s: 0.7 + H(k, 60) * 0.4, late: fl < 0.07 }); }   // seven in a hundred pads still flower in October, six times as many in July
   }
   const pgeo = new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2), aC = new Float32Array(pads.length); pads.forEach((d, i) => aC[i] = d.c);
   pgeo.setAttribute('aC', new THREE.InstancedBufferAttribute(aC, 1));
@@ -63,5 +63,11 @@ export function makeReeds(THREE, scene, P, WIND) {
   const fim = new THREE.InstancedMesh(fg, new THREE.MeshLambertMaterial({ color: 0xf2efe6, emissive: 0x222222 }), Math.max(1, flowers.length));
   flowers.forEach((d, i) => fim.setMatrixAt(i, m4.compose(new THREE.Vector3(d.x, Y + 0.01, d.z), q.identity(), new THREE.Vector3(d.s, d.s, d.s))));
   fim.count = flowers.length; fim.computeBoundingSphere(); scene.add(fim);
-  return { update: dt => { uT.value += dt; }, reeds: reeds.length, pads: pads.length, flowers: flowers.length, padList: pads, Y };
+  // the year (seasonlooks.mjs): green reeds shoot up from April among the cut-down straw and are straw again by October
+  const season = (S, sift) => { const x = S.sd, s = x < 50 || x >= 163 ? 1 : x < 95 ? 1 - 0.7 * (x - 50) / 45 : Math.max(0.3, 0.3 + 0.7 * (x - 105) / 58),       // the dead stems break down in March, the new ones are up by June
+      g = S.amt.reedgreen, w = x < 100 || x > 320 ? 1 : 0;
+    rim.scale.y = s; rim.position.y = Y * (1 - s); rim.updateMatrixWorld(); rmat.color.setRGB(1 - 0.42 * g + 0.2 * w, 1 + 0.12 * g - 0.04 * w, 1 - 0.35 * g - 0.12 * w);
+    sift(pim, (i, h) => h < S.amt.pad); lmat.color.setRGB(1, 1, 1).lerp(new THREE.Color(0.75, 0.72, 0.62), 1 - S.amt.pad);
+    sift(fim, i => S.amt.lily <= 1 ? flowers[i].late && H(i, 77) < S.amt.lily : flowers[i].late || H(i, 78) < (S.amt.lily - 1) / 5); };
+  return { update: dt => { uT.value += dt; }, reeds: reeds.length, pads: pads.length, flowers: flowers.length, padList: pads, Y, season };
 }

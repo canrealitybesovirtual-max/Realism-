@@ -9,7 +9,7 @@ export function makeInsects(THREE, scene, P) {
   // ---------------------------------------------------------------- the wasps
   const spots = [];
   for (const b of P.BINS ?? []) spots.push({ x: b.p[0], y: 0.97, z: b.p[1], r: 0.24, n: 3 });
-  for (const m of P.MARKET ?? []) if (m.kind === 'fruit' || m.kind === 'honey') spots.push({ x: m.x, y: 1.05, z: m.z - (m.face ?? 1) * 0.35, r: 0.55, n: 4 });
+  for (const m of P.MARKET ?? []) if (m.kind === 'fruit' || m.kind === 'honey') spots.push({ x: m.x, y: 1.05, z: m.z - (m.face ?? 1) * 0.35, r: 0.55, n: 4, stall: true });
   const W = [];
   for (const s of spots) for (let i = 0; i < s.n; i++) W.push({ s, a: rnd() * 6.28, ph: rnd() * 100, land: 0, lx: 0, lz: 0, p: new THREE.Vector3(s.x, s.y + 0.3, s.z), hd: 0 });
   const wb = []; const add = (geo, col) => { const c = new THREE.Color(col); const n = geo.attributes.position.count, arr = new Float32Array(n * 3); for (let i = 0; i < n; i++) arr.set([c.r, c.g, c.b], i * 3); geo.setAttribute('color', new THREE.BufferAttribute(arr, 3)); wb.push(geo.toNonIndexed ? (geo.index ? geo.toNonIndexed() : geo) : geo); };
@@ -50,7 +50,7 @@ export function makeInsects(THREE, scene, P) {
   for (let i = flowers.length - 1; i >= 0; i--) if (!flowers[i].ok) flowers.splice(i, 1);                 // bare soil between the clumps: no flower to land on
   const B = [], groupsOf = {};
   for (const f of flowers) (groupsOf[f[3]] ??= []).push(f);
-  for (const key in groupsOf) { const list = groupsOf[key], n = key === 'park' ? 7 : 1; for (let i = 0; i < n; i++) { const f = list[Math.floor(rnd() * list.length)]; B.push({ list, sp: Math.floor(rnd() * 3), p: new THREE.Vector3(f[0], f[1], f[2]), to: f, st: 'rest', t: rnd() * 6, ph: rnd() * 100, open: rnd() < 0.6, hd: rnd() * 6.28, s: 0.85 + rnd() * 0.3 }); } }
+  for (const key in groupsOf) { const list = groupsOf[key], n = key === 'park' ? 7 : 1; for (let i = 0; i < n; i++) { const f = list[Math.floor(rnd() * list.length)]; B.push({ list, stall: key !== 'park', sp: Math.floor(rnd() * 3), p: new THREE.Vector3(f[0], f[1], f[2]), to: f, st: 'rest', t: rnd() * 6, ph: rnd() * 100, open: rnd() < 0.6, hd: rnd() * 6.28, s: 0.85 + rnd() * 0.3 }); } }
   const bgeo = new THREE.PlaneGeometry(0.03, 0.03).translate(0.015, 0, 0).rotateX(Math.PI / 2);    // one wing flat, its hinge along the body (local z), the forewing forward
   const ua = new Float32Array(B.length * 2 * 2);
   const bmat = new THREE.MeshLambertMaterial({ map: btex, alphaTest: 0.5, side: THREE.DoubleSide });
@@ -66,15 +66,15 @@ export function makeInsects(THREE, scene, P) {
   void ua;
   // ---------------------------------------------------------------- update
   const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler(), v = new THREE.Vector3(), one = new THREE.Vector3(1, 1, 1), zero = new THREE.Vector3(0, 0, 0);
-  let t = 0, act = 0;
+  let t = 0, act = 0; const Y = { wasp: 1, butterfly: 1, stalls: true, up: 0, down: 0 };   // the year (seasonlooks.mjs): how many are about, whether the market stands, hours the warm part of the day starts earlier / ends later than in October
   function update(dt, pos, min, sunK, rain) {
     t += dt;
-    const h = (min % 1440) / 60, warm = Math.max(0, Math.min(1, (h - 10.5) / 1.2, (16.8 - h) / 1.2)) * Math.max(0, Math.min(1, (sunK - 0.35) / 0.4)) * (rain ? 0 : 1);
+    const h = (min % 1440) / 60, warm = Math.max(0, Math.min(1, (h - 10.5 + Y.up) / 1.2, (16.8 + Y.down - h) / 1.2)) * Math.max(0, Math.min(1, (sunK - 0.35) / 0.4)) * (rain ? 0 : 1);
     act += (warm - act) * Math.min(1, dt * 0.2);
     const near = (x, z, r) => !pos || Math.hypot(pos.x - x, pos.z - z) < r;
     // wasps: a jittery orbit over their spot, landing for a moment, off again
     W.forEach((w, i) => {
-      const s = w.s, on = act > 0.1 && near(s.x, s.z, 25) && ((i * 0.37) % 1) < act;
+      const s = w.s, on = act > 0.1 && near(s.x, s.z, 25) && ((i * 0.37) % 1) < act * Y.wasp && (Y.stalls || !s.stall);
       if (!on) { wim.setMatrixAt(i, m4.compose(v, q, zero)); wwi.setMatrixAt(i * 2, m4); wwi.setMatrixAt(i * 2 + 1, m4); return; }
       let x, y, z, fly = true;
       if (w.land > 0) { w.land -= dt; x = s.x + w.lx; z = s.z + w.lz; y = s.y + 0.005; fly = false; }
@@ -95,7 +95,7 @@ export function makeInsects(THREE, scene, P) {
     wim.instanceMatrix.needsUpdate = true; wwi.instanceMatrix.needsUpdate = true;
     // butterflies: rest on a flower basking (wings open) or closed, then flutter to another flower, bobbing
     B.forEach((b, i) => {
-      const on = act > 0.1 && near(b.p.x, b.p.z, 35) && ((i * 0.53) % 1) < act;
+      const on = act > 0.1 && near(b.p.x, b.p.z, 35) && ((i * 0.53) % 1) < act * Y.butterfly && (Y.stalls || !b.stall);
       if (!on) { for (const k of [0, 1]) bim.setMatrixAt(i * 2 + k, m4.compose(v, q, zero)); bbody.setMatrixAt(i, m4); return; }
       b.t -= dt; let flap;
       if (b.st === 'rest') {
@@ -116,7 +116,7 @@ export function makeInsects(THREE, scene, P) {
     });
     bim.instanceMatrix.needsUpdate = true; bbody.instanceMatrix.needsUpdate = true;
   }
-  return { update, wasps: W, butterflies: B, get act() { return act; } };
+  return { update, Y, wasps: W, butterflies: B, get act() { return act; } };
 }
 function mergeAll(THREE, list) {
   let n = 0; for (const g of list) n += g.attributes.position.count;

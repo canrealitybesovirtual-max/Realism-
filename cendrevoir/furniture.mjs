@@ -111,13 +111,15 @@ export function makeFurniture(THREE, scene, P, T) {
   const pst = DOORS.find(d => d.id === 'poste');
   if (pst) { const n = pst.n, r = [-n[1], n[0]], b = box(group, pst.p[0] - r[0] * 1.15, 1.05 + P.terrainY(pst.p[0], pst.p[1]), pst.p[1] - r[1] * 1.15); b.rotation.y = Math.atan2(n[0], n[1]); }
   if (P.FURNITURE?.postbox) { const [x, z] = P.FURNITURE.postbox, y0 = P.terrainY(x, z); const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.05, 1.05, 6).translate(0, 0.525, 0), black); pole.position.set(x, y0, z); group.add(pole); box(group, x, y0 + 1.05, z - 0.13); }
+  let morris = null;
   // ------------------------------------------------ the Morris column
   if (P.FURNITURE?.morris) {
     const [x, z] = P.FURNITURE.morris, y0 = P.terrainY(x, z), cv = document.createElement('canvas'); cv.width = 512; cv.height = 128; const c = cv.getContext('2d');
-    c.fillStyle = '#d8d0bc'; c.fillRect(0, 0, 512, 128);
+
     const posters = [['#8a2a2a', '#f2d9a0', 'FÊTE DES', 'VENDANGES', '3-4 OCT'], ['#1f2f4a', '#e8e2d0', 'RÉCITAL', "D'ORGUE", 'ST-VAL 20H'], ['#e0b040', '#202020', 'CINÉ-CLUB', 'JOUR DE FÊTE', 'VEN 21H'], ['#f2f0ea', '#222', 'CHAT', 'PERDU', 'MINOU'], ['#3a5a3a', '#f0eedc', 'MARCHÉ', 'DU SAMEDI', '7H-13H'], ['#6a2a5a', '#f2e6d0', 'BAL', 'MUSETTE', 'SALLE DES FÊTES']];
-    posters.forEach(([bg, fg, a, b, d], i) => { const x0 = i * 85 + 3; c.fillStyle = bg; c.fillRect(x0, 8 + (i % 2) * 6, 78, 104); c.fillStyle = fg; c.textAlign = 'center'; c.font = 'bold 12px sans-serif'; c.fillText(a, x0 + 39, 36 + (i % 2) * 6); c.font = 'bold 11px sans-serif'; c.fillText(b, x0 + 39, 56 + (i % 2) * 6); c.font = '10px sans-serif'; c.fillText(d, x0 + 39, 90 + (i % 2) * 6); });
-    const t = new THREE.CanvasTexture(cv); t.colorSpace = THREE.SRGBColorSpace; t.wrapS = THREE.RepeatWrapping;
+    const paste = L => { c.fillStyle = '#d8d0bc'; c.fillRect(0, 0, 512, 128); L.forEach(([bg, fg, a, b, d], i) => { const x0 = i * 85 + 3; c.fillStyle = bg; c.fillRect(x0, 8 + (i % 2) * 6, 78, 104); c.fillStyle = fg; c.textAlign = 'center'; c.font = 'bold 12px sans-serif'; c.fillText(a, x0 + 39, 36 + (i % 2) * 6, 74); c.font = 'bold 11px sans-serif'; c.fillText(b, x0 + 39, 56 + (i % 2) * 6, 74); c.font = '10px sans-serif'; c.fillText(d, x0 + 39, 90 + (i % 2) * 6, 74); }); };
+    paste(posters);
+    const t = new THREE.CanvasTexture(cv); t.colorSpace = THREE.SRGBColorSpace; t.wrapS = THREE.RepeatWrapping; morris = { base: posters, set: L => { paste(L); t.needsUpdate = true; } };
     const green = addDetail(THREE, new THREE.MeshLambertMaterial({ color: 0x2e4a36 }), 1, 3, 0.55), M = new THREE.Group(); M.position.set(x, y0, z); group.add(M);
     const add = (geo, mt, yy) => { const me = new THREE.Mesh(geo, mt); me.position.y = yy; me.castShadow = true; M.add(me); return me; };
     add(new THREE.CylinderGeometry(0.62, 0.68, 0.35, 16), green, 0.175); add(new THREE.CylinderGeometry(0.58, 0.58, 2.4, 16, 1, true), new THREE.MeshLambertMaterial({ map: t }), 1.55);
@@ -144,5 +146,5 @@ export function makeFurniture(THREE, scene, P, T) {
   }
   group.traverse(o => { if (o.isMesh) o.receiveShadow = true; });
   function update(dt, t) { for (const s of signs) s.S.rotation.z = 0.06 * Math.sin(t * 0.9 + s.ph) + 0.03 * Math.sin(t * 2.3 + s.ph * 2); }
-  return { update, signs };
+  return { update, signs, morris };
 }

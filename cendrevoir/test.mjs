@@ -123,6 +123,7 @@ console.log(`props: ${P.PROPS.length} placed (${P.PROPS.filter(e => !e.wall).len
 { const { readFileSync } = await import('node:fs'), W = readFileSync(new URL('weather.mjs', import.meta.url), 'utf8'), S = readFileSync(new URL('stormsky.mjs', import.meta.url), 'utf8');
   if (!W.includes('uVC * stormAir(') || !W.includes('uVR.y, vViewPosition.z)') || !S.includes('STORM_AIR + `') || !S.includes('uAir * stormTone(d)') || !S.includes('mistAir(d))')) fail('the hills and the storm sky no longer share their air'); }
 testGoods(THREE, P, T, fail);
+(await import('./seasontest.mjs')).testSeasons(P, fail);
 testSeats(P, T, fail);
 testAngling(THREE, fail);
 // walking: the game's own character controller over scripted routes (stairs, wharves, bridges, the lock, the hill)

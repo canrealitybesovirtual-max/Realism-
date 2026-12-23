@@ -42,6 +42,7 @@ export function makeSettings(a) {
   const M = { S, on: false };
   btn('Resume', () => { M.close(); a.resume(); }, true);
   btn('Town map', () => { M.close(); a.map(); });
+  btn('Calendar', () => { M.close(); a.calendar?.(); });
   const sv = btn('Save now', () => { a.save(); sv.textContent = 'Saved'; setTimeout(() => { sv.textContent = 'Save now'; }, 1400); });
   let armed = 0; const nd = btn('Start a new day', () => { if (performance.now() - armed < 3000) a.newDay(); else { armed = performance.now(); nd.textContent = 'Sure? Press again'; setTimeout(() => { nd.textContent = 'Start a new day'; }, 3000); } });
   M.open = () => { if (M.on) return; M.on = true; sub.textContent = a.status(); for (const k in sliders) sliders[k].value = S[k]; for (const k in shows) shows[k](); el.style.display = 'flex'; };

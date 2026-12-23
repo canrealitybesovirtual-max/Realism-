@@ -13,6 +13,8 @@
 //   (22:30, dense). Changes tween smoothly.
 // Everything here runs after daytime.mjs each frame and scales what it set.
 
+import { sunTimes } from './daytime.mjs';
+import { tzOf, dateOf, seasonOf, MO } from './season.mjs';
 import { MODES as RAIN, MODE_LEVEL, LEVELS as RL, auto, settle, stepGround, stepRunoff, rainName } from './climate.mjs';
 import { makeRainfall } from './rainfall.mjs';
 import { STORM_AIR, SAIR } from './stormsky.mjs';
@@ -24,13 +26,17 @@ const sm = (a, b, x) => { const t = Math.max(0, Math.min(1, (x - a) / (b - a)));
 const lerp = (a, b, t) => a + (b - a) * t;
 const addS = (c, g, k) => { c.r += g.r * k; c.g += g.g * k; c.b += g.b * k; return c; };   // colour + colour * k
 
-// the fog in Auto: the valley's October pattern by the clock (minutes after midnight)
-function autoFog(min) {
-  const h = min / 60;
-  if (h < 8.5) return lerp(0.62, 0.74, sm(4, 7, h));
-  if (h < 12) return lerp(0.74, 0.04, sm(8.5, 11.5, h));
-  if (h < 18.5) return 0.04;
-  return lerp(0.04, 0.6, sm(19, 23.5, h));
+// the fog in Auto: the valley's October pattern by the clock (minutes after midnight), moved with the sunrise and the
+// sunset of the date and scaled by the season: thick November mornings that hardly lift before Christmas, clear summer dawns
+const SUN0 = sunTimes(275), _sh = { day: -1, a: 0, b: 0 };
+export function sunShift(day) {            // hours the date's sunrise and sunset lie after those of 2 October, on the clock
+  if (_sh.day !== day) { const s = sunTimes(dateOf(day).doy), k = 2 - tzOf(day); _sh.a = (s.up - SUN0.up) / 60 - k; _sh.b = (s.down - SUN0.down) / 60 - k; _sh.day = day; } return _sh; }
+export function autoFog(min, day = 0) {
+  const h = min / 60, S = seasonOf(day), { a, b } = sunShift(day), lo = 0.04 + S.fogHold, F = S.fog, hm = h - a, he = h - b;
+  if (hm < 8.5) return Math.max(lo, F * lerp(0.62, 0.74, sm(4, 7, hm)));
+  if (hm < 12) return lerp(Math.max(lo, F * 0.74), lo, sm(8.5, 11.5, hm));
+  if (he < 18.5) return lo;
+  return lerp(lo, Math.max(lo, F * 0.6), sm(19, 23.5, he));
 }
 
 export function makeWeather(THREE, o) {
@@ -122,7 +128,7 @@ export function makeWeather(THREE, o) {
 
   // ------------------------------------------------ the frame (after daytime.mjs)
   const target = (min) => {
-    const base = W.mode === 0 ? autoFog(min) * (1 - 0.8 * Math.min(1, W.I * 1.6)) : LEVELS[W.mode - 1][1];
+    const base = W.mode === 0 ? autoFog(min, o.day ? o.day.D.day : 0) * (1 - 0.8 * Math.min(1, W.I * 1.6)) : LEVELS[W.mode - 1][1];
     return Math.min(1, base + 0.12 * Math.min(1, W.I * 6) * (1 - W.I));                         // a drizzle comes with its own murk; hard rain washes the air (it hides things itself)
   };
   function update(dt, pos, inside, min, nightK, dmin) {
@@ -190,10 +196,10 @@ export function makeWeather(THREE, o) {
     }
   }
   function cycle() { W.mode = (W.mode + 1) % MODES.length; return 'Mist: ' + MODES[W.mode]; }
-  function cycleRain() { W.rainMode = (W.rainMode + 1) % RAIN.length; if (W.rainMode === 0) auto(W.seed, week(), now); return 'Rain: ' + RAIN[W.rainMode] + (W.rainMode === 0 ? ' (October weather)' : ''); }
+  function cycleRain() { W.rainMode = (W.rainMode + 1) % RAIN.length; if (W.rainMode === 0) auto(W.seed, week(), now); return 'Rain: ' + RAIN[W.rainMode] + (W.rainMode === 0 ? ` (${MO[(o.day?.date().m ?? 10) - 1]} weather)` : ''); }
   function mood(day) {                     // the chat's three presets, one after another
     W.mood = (W.mood + 1) % MOODS.length; const [name, h, m, lvl] = MOODS[W.mood];
-    day.setTime(h, m); W.mode = lvl; W.rainMode = 5; return name;
+    day.setTime(h, m + (h > 12 ? Math.round(sunShift(day.D.day).b * 60) : 0)); W.mode = lvl; W.rainMode = 5; return name;   // (the dusk and the night come with the date's sunset)
   }
   function label() { const n = W.mode === 0 ? (W.k < 0.18 ? 'Clear' : W.k < 0.5 ? 'Light mist' : W.k < 0.86 ? 'Dense fog' : 'Pea-soup') : MODES[W.mode], r = rainName(W.I, W.storm);
     return r ? (n === 'Clear' ? r[0].toUpperCase() + r.slice(1) : n + ', ' + r) : n === 'Clear' && W.rk > 0.55 ? 'Overcast' : n; }

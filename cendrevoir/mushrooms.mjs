@@ -43,12 +43,12 @@ export function makeMushrooms(THREE, scene, P, M) {
     cep: merge([stem(0.022, 0.016, 0.06, [0.86, 0.8, 0.66]), col(lathe([[0, 0.092], [0.03, 0.088], [0.048, 0.076], [0.052, 0.066], [0.014, 0.058]]), [0.45, 0.28, 0.14]),
       col(lathe([[0.014, 0.059], [0.05, 0.066], [0.049, 0.064], [0.014, 0.058]]), [0.82, 0.78, 0.5])]),
   };
-  const mat = new THREE.MeshLambertMaterial({ vertexColors: true }), m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler(), counts = {};
+  const mat = new THREE.MeshLambertMaterial({ vertexColors: true }), m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler(), counts = {}, meshes_ = [];
   for (const k of Object.keys(out)) {
     const L = out[k]; counts[k] = L.length; if (!L.length) continue;
     const im = new THREE.InstancedMesh(G[k], mat, L.length);
     L.forEach((d, i) => { const s = d.s * (k === 'ink' && d.t < 0.3 ? 0.8 : 1); im.setMatrixAt(i, m4.compose(new THREE.Vector3(d.x, d.y - 0.004, d.z), q.setFromEuler(e.set(d.lean, d.r, d.lean * 0.5)), new THREE.Vector3(s, s, s))); });
-    im.receiveShadow = true; im.castShadow = true; im.computeBoundingSphere(); scene.add(im);
+    im.receiveShadow = true; im.castShadow = true; im.computeBoundingSphere(); scene.add(im); meshes_.push(im);
   }
-  return { counts, at: Object.fromEntries(Object.entries(out).map(([k, L]) => [k, L.slice(0, 2).map(d => [+d.x.toFixed(2), +d.y.toFixed(2), +d.z.toFixed(2)])])) };
+  return { counts, meshes: meshes_, at: Object.fromEntries(Object.entries(out).map(([k, L]) => [k, L.slice(0, 2).map(d => [+d.x.toFixed(2), +d.y.toFixed(2), +d.z.toFixed(2)])])) };
 }

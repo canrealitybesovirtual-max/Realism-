@@ -28,7 +28,7 @@ export function makeGraves(THREE, scene, P, tex, mergeGeometries) {
     if (!list.length) return;
     const im = new THREE.InstancedMesh(g, mat, list.length);
     list.forEach((it, k) => { place(it, p, q, s); im.setMatrixAt(k, m4.compose(p, q, s)); if (col) im.setColorAt(k, col(it, k, c)); });
-    im.castShadow = im.receiveShadow = true; im.computeBoundingSphere(); scene.add(im);
+    im.castShadow = im.receiveShadow = true; im.computeBoundingSphere(); scene.add(im); return im;
   };
   const y0 = g => P.terrainY(g.p[0], g.p[1]);
   const bedAt = (g, pp, qq, ss) => { pp.set(g.p[0], y0(g), g.p[1] + 0.97); qq.identity(); ss.set(1, 1, 1); };
@@ -71,10 +71,16 @@ export function makeGraves(THREE, scene, P, tex, mergeGeometries) {
   G.forEach((g, gi) => { if (!g.flowers) return; const two = hm(gi + 0.3) < 0.42, onSlab = g.kind === 3;
     const xs = two ? [-0.2, 0.2] : [(hm(gi + 0.7) - 0.5) * 0.2];
     xs.forEach(dx => pots.push({ x: g.p[0] + dx + (hm(pi * 1.3) - 0.5) * 0.04, y: y0(g) + (onSlab ? 0.2 : 0.14), z: g.p[1] + (onSlab ? 0.62 : 0.42) + (hm(pi * 2.9) - 0.5) * 0.08, s: 0.85 + hm(pi * 3.7) * 0.32, rot: hm(pi * 5.1) * 6.28, pc: hm(pi * 7.3), fc: Math.floor(hm(pi * 11.9) * 7), i: pi++ })); });
+  // All Saints' brings a pot or two to nearly every grave (the rest of the year only the first ones: seasonlooks.mjs)
+  const potsNow = pots.length;
+  G.forEach((g, gi) => { const have = !!g.flowers, n = have ? (hm(gi + 5.3) < 0.4 ? 1 : 0) : hm(gi + 6.1) < 0.85 ? (hm(gi + 7.7) < 0.35 ? 2 : 1) : 0;
+    for (let k = 0; k < n; k++) pots.push({ x: g.p[0] + (n > 1 ? (k ? 0.2 : -0.2) : (hm(gi + 8.9) - 0.5) * 0.22), y: y0(g) + (g.kind === 3 ? 0.2 : 0.14), z: g.p[1] + (g.kind === 3 ? 0.62 : 0.42) + (have ? 0.5 : 0) + (hm(pi * 2.9) - 0.5) * 0.08, s: 0.85 + hm(pi * 3.7) * 0.32, rot: hm(pi * 5.1) * 6.28, pc: hm(pi * 7.3), fc: Math.floor(hm(pi * 11.9) * 7), i: pi++ }); });
   const MUM = ['#b8642a', '#e2b030', '#efebe2', '#7c1f30', '#a6508c', '#d87a98', '#de7a2a'], POT = ['#a85a36', '#b8683e', '#3c5a40', '#26282a'];
   const potAt = (o, pp, qq, ss) => { pp.set(o.x, o.y, o.z); qq.setFromEuler(e.set(0, o.rot, 0)); ss.set(1, 1, 1); };
   const mumAt = (o, pp, qq, ss) => { pp.set(o.x, o.y, o.z); qq.setFromEuler(e.set(0, o.rot, 0)); ss.set(o.s, o.s * (0.92 + (o.i % 3) * 0.05), o.s); };
-  add(potG, new THREE.MeshLambertMaterial({ map: tex.stone, color: 0xffffff }), pots, potAt, (o, k, cc) => cc.set(POT[o.pc < 0.45 ? 0 : o.pc < 0.7 ? 1 : o.pc < 0.82 ? 2 : 3]));
-  add(leafG, new THREE.MeshLambertMaterial({ vertexColors: true }), pots, mumAt);
-  add(flowerG, new THREE.MeshLambertMaterial({ vertexColors: true, color: 0xffffff }), pots, mumAt, (o, k, cc) => cc.set(MUM[o.fc]));
+  const mums = [];
+  mums.push(add(potG, new THREE.MeshLambertMaterial({ map: tex.stone, color: 0xffffff }), pots, potAt, (o, k, cc) => cc.set(POT[o.pc < 0.45 ? 0 : o.pc < 0.7 ? 1 : o.pc < 0.82 ? 2 : 3])));
+  mums.push(add(leafG, new THREE.MeshLambertMaterial({ vertexColors: true }), pots, mumAt));
+  mums.push(add(flowerG, new THREE.MeshLambertMaterial({ vertexColors: true, color: 0xffffff }), pots, mumAt, (o, k, cc) => cc.set(MUM[o.fc])));
+  return { mums, potsNow };
 }

@@ -59,5 +59,7 @@ export function makeStorks(THREE, scene, T) {
       b.H.rotation.set(px, ry, rz, 'YXZ');
     }
   };
-  return { update, nests: nests.map(n => n.c.map(v => +v.toFixed(1))), birds: birds.length };
+  // how many are home (season.mjs storksHere: they leave for Africa at the end of August, in 2026 in the first week of October)
+  const season = n => birds.forEach((b, i) => { b.S.visible = n >= 3 || i < n; });
+  return { update, season, nests: nests.map(n => n.c.map(v => +v.toFixed(1))), birds: birds.length };
 }

@@ -80,5 +80,6 @@ export function makeGrass(THREE, scene, P, T, uTime, opts = {}) {
   mat.customProgramCacheKey = () => 'grass1' + (lite ? 'l' : '');
   const mesh = new THREE.Mesh(geo, mat); mesh.frustumCulled = false; mesh.receiveShadow = true; mesh.name = 'grass';
   scene.add(mesh);
-  return { mesh, tufts: nT, U };
+  const at = (x, z) => { const i = Math.floor((x - x0) / C), j = Math.floor((z - z0) / C); return i >= 0 && j >= 0 && i < NX && j < NZ && data[(j * NX + i) * 4 + 2] > 0; };   // is it lawn here?
+  return { mesh, tufts: nT, U, at };
 }

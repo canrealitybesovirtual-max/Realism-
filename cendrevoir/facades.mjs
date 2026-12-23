@@ -5,6 +5,7 @@
 // the morning, taken in one by one before dusk, or when it has rained long enough for that household; all on the GPU.
 // The morning's bread bags and milk are two small instanced sets; the bags follow the door leaves they hang on.
 import { PLANT, hash, at } from './facade-plan.mjs';
+import { deadDay, holiday } from './season.mjs';
 import { buildRide, lean, rideMatrix } from './bikes.mjs';
 
 const CLOTHS = ['shirt', 'check', 'tee', 'breton', 'jeans', 'trousers', 'dress', 'skirt', 'towel', 'stripe', 'kelsch', 'pillow', 'sheet', 'duvet', 'socks', 'baby'];
@@ -74,11 +75,15 @@ export function makeFacades(THREE, scene, P, T, { steps, leaves, avoid = [], cat
 
   // ------------------------------------------------ mesh collectors, one mesh a 60 m square
   const NF = '#include <normal_fragment_begin>', NOFLIP = 'float faceDirection = 1.0; vec3 normal = normalize(vNormal); vec3 nonPerturbedNormal = normal;';      // both sides of a leaf or a cloth are lit alike
-  const mat = new THREE.MeshLambertMaterial({ map: tex, vertexColors: true, alphaTest: 0.42, side: THREE.DoubleSide }); mat.onBeforeCompile = sh => { sh.fragmentShader = sh.fragmentShader.replace(NF, NOFLIP); }; mat.customProgramCacheKey = () => 'facade1';
-  const FAR = 30, GONE = 120, Q = 48, bins = new Map(), nm = new THREE.Matrix3(), v = V(0, 0, 0), WU = uvIn('white')(0.5, 0.5); let tris = 0, SMALL = false;
-  const bin = m => { const e = m.elements, k = Math.floor(e[12] / Q) * 1000 + Math.floor(e[14] / Q); let b = bins.get(k); if (!b) bins.set(k, b = [0, 1].map(() => ({ p: [], n: [], u: [], c: [] }))); return b[SMALL ? 1 : 0]; };
+  const mat = new THREE.MeshLambertMaterial({ map: tex, vertexColors: true, alphaTest: 0.42, side: THREE.DoubleSide }); // (aS: the days of the year a plant stands there, from .. until in 365ths of 255; 0 0 = always. Out of season it folds away)
+  const uSd = { value: 275 }, seasonal = sh => { sh.uniforms.uSd = uSd; sh.vertexShader = 'uniform float uSd; attribute vec2 aS;\n' + sh.vertexShader.replace('#include <project_vertex>', `#include <project_vertex>
+      if (aS.x + aS.y > 0.0) { vec2 s = aS * 365.0; bool on = s.x < s.y ? uSd >= s.x && uSd < s.y : uSd >= s.x || uSd < s.y; if (!on) gl_Position = vec4(2.0, 2.0, 2.0, 1.0); }`); };
+  mat.onBeforeCompile = sh => { seasonal(sh); sh.fragmentShader = sh.fragmentShader.replace(NF, NOFLIP); }; mat.customProgramCacheKey = () => 'facade2';
+  const dmat = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking, map: tex, alphaTest: 0.42, side: THREE.DoubleSide }); dmat.onBeforeCompile = seasonal; dmat.customProgramCacheKey = () => 'facadeD';
+  const FAR = 30, GONE = 120, Q = 48, bins = new Map(), nm = new THREE.Matrix3(), v = V(0, 0, 0), WU = uvIn('white')(0.5, 0.5); let tris = 0, SMALL = false, WHEN = [0, 0];
+  const bin = m => { const e = m.elements, k = Math.floor(e[12] / Q) * 1000 + Math.floor(e[14] / Q); let b = bins.get(k); if (!b) bins.set(k, b = [0, 1].map(() => ({ p: [], n: [], u: [], c: [], s: [] }))); return b[SMALL ? 1 : 0]; };
   const add = (geo, m, col, cell = null, clamp = null) => { const G = geo.index ? geo.toNonIndexed() : geo, ps = G.attributes.position, ns = G.attributes.normal, us = G.attributes.uv, B = bin(m), c = Array.isArray(col) ? col : lin(col), uv = cell ? uvIn(cell) : null; nm.getNormalMatrix(m);
-    for (let i = 0; i < ps.count; i++) { v.fromBufferAttribute(ps, i); if (clamp) clamp(v); v.applyMatrix4(m); B.p.push(v.x, v.y, v.z); v.fromBufferAttribute(ns, i).applyMatrix3(nm).normalize(); B.n.push(v.x, v.y, v.z); if (uv) B.u.push(...uv(us.getX(i), us.getY(i))); else B.u.push(...WU); B.c.push(c[0], c[1], c[2]); } tris += ps.count / 3; };
+    for (let i = 0; i < ps.count; i++) { v.fromBufferAttribute(ps, i); if (clamp) clamp(v); v.applyMatrix4(m); B.p.push(v.x, v.y, v.z); v.fromBufferAttribute(ns, i).applyMatrix3(nm).normalize(); B.n.push(v.x, v.y, v.z); if (uv) B.u.push(...uv(us.getX(i), us.getY(i))); else B.u.push(...WU); B.c.push(c[0], c[1], c[2]); B.s.push(WHEN[0], WHEN[1]); } tris += ps.count / 3; };
   // a frame on a facade: x along the wall (to the left of whoever faces it), y up, z out of it
   const on = (F, s, y, d, yaw = 0, sc = 1) => { const m = new THREE.Matrix4().makeBasis(V(-F.r[0], 0, -F.r[1]), V(0, 1, 0), V(F.n[0], 0, F.n[1])), [x, z] = at(F, s, d); m.setPosition(x, y, z); return m.multiply(new THREE.Matrix4().makeRotationY(yaw)).multiply(new THREE.Matrix4().makeScale(sc, sc, sc)); };
   const T3 = (x, y, z) => new THREE.Matrix4().makeTranslation(x, y, z), bx = (w, h, d, x = 0, y = 0, z = 0) => new THREE.BoxGeometry(w, h, d).translate(x, y, z), rod = (a, b, r, n = 4) => { const d = b.clone().sub(a), l = d.length(); return new THREE.CylinderGeometry(r, r, l, n).translate(0, l / 2, 0).applyQuaternion(new THREE.Quaternion().setFromUnitVectors(V(0, 1, 0), d.normalize())).translate(a.x, a.y, a.z); };
@@ -98,7 +103,20 @@ export function makeFacades(THREE, scene, P, T, { steps, leaves, avoid = [], cat
     else up(k, w * 2, h * 1.15, -0.03, k === 'dead' ? 3 : 4, k === 'chives' ? 0.2 : 0.45, k === 'basil' ? 0.018 : 0);
     return out; })();
   const FLOW = new Set(['geraF', 'heatherF', 'cyclF']);
-  function plant(m, k, seed, fc, clamp = null) { if (!PLANT[k]) return; const va = Math.floor(H(seed, 'va') * 3), b = 0.82 + 0.26 * H(seed, 'b'), dry = H(seed, 'dry') < 0.25 ? 0.12 : 0; for (const [cell, G] of cardsOf(k, va)) add(G, m, cell === null ? '#6a5844' : FLOW.has(cell) ? shade(fc ?? '#ffffff', 0.9 + 0.1 * H(seed, 'f')) : [b + dry, b, b * 0.92 - dry * 0.6], cell, clamp); }
+  function grow(m, k, seed, fc, clamp = null) { if (!PLANT[k]) return; const va = Math.floor(H(seed, 'va') * 3), b = 0.82 + 0.26 * H(seed, 'b'), dry = H(seed, 'dry') < 0.25 ? 0.12 : 0; for (const [cell, G] of cardsOf(k, va)) add(G, m, cell === null ? '#6a5844' : FLOW.has(cell) ? shade(fc ?? '#ffffff', 0.9 + 0.1 * H(seed, 'f')) : [b + dry, b, b * 0.92 - dry * 0.6], cell, clamp); }
+  // the year in a pot: what stands there on 2 October (its own days), and what the household puts in for the rest. Tender
+  // things go out after the Ice Saints and in before the frost, October's heather and cyclamen take over from geraniums,
+  // winter leaves most pots bare or with heather, March brings primroses and pansies
+  const SPR = ['#e2c23a', '#ece6d6', '#6a52ac', '#d9a03a', '#b8486a'];
+  const YEAR = { gera: [136, 300], basil: [134, 292], cycl: [250, 326], heather: [252, 72], dead: [258, 92], chives: [74, 322], parsley: [88, 340] }, REST = new Set(['gera', 'cycl', 'heather', 'dead', 'basil']);
+  function plant(m, k, seed, fc, clamp = null, big = false) {
+    const y = YEAR[k]; if (!y) return grow(m, k, seed, fc, clamp); const j = Math.round((H(seed, 'yj') - 0.5) * 12), on = (a, b, fn) => { WHEN = [Math.round(a / 365 * 255), Math.round(b / 365 * 255)]; fn(); WHEN = [0, 0]; }, u = H(seed, 'yr'), out = y[1] + j, inn = y[0] + j;
+    on(inn, out, () => grow(m, k, seed, fc, clamp)); if (!REST.has(k)) return;
+    const spring = [70 + j, k === 'dead' ? 250 : 134 + j], sm = k === 'cycl' || k === 'heather';
+    if (u < (big ? 0.7 : 0.4) && k !== 'heather' && k !== 'dead') on(out + 3, 66 + j, () => grow(m, 'heather', seed, u < 0.2 ? '#c98aa8' : '#d9cdd2', clamp));             // (heather stays till March by itself)
+    if (H(seed, 'ys') < (big ? 0.85 : 0.6)) on(k === 'heather' ? 76 + j : k === 'dead' ? 96 + j : spring[0], 131 + j, () => grow(m, 'cycl', seed, SPR[Math.floor(H(seed, 'yc') * SPR.length)], clamp));
+    if (sm || k === 'dead') on(138 + j, k === 'dead' ? 254 + j : inn - 2, () => grow(m, 'gera', seed, ['#c02a26', '#d8607a', '#ece2dc', '#c02a26'][Math.floor(H(seed, 'yg') * 4)], clamp));
+  }
   function pot(F, s, y, d, r, h, o) {
     const m = on(F, s, y + (o.saucer ? 0.008 : 0), d, o.yaw), k = 0.86 + 0.22 * H(o.seed, 'pc'), S = new THREE.Matrix4().makeScale(r, h, r); SMALL = false; const cl = o.back === undefined ? null : (() => { const c = Math.cos(o.yaw), q = Math.sin(o.yaw), lim = (o.back - d) / (o.sc ?? 1); return p => { const z = p.z * c - p.x * q; if (z < lim) { const e = lim - z; p.z += e * c; p.x -= e * q; } }; })();   // leaves lie against the pane, never through it
     add(o.tin ? tinG : potG, m.clone().multiply(S), o.tin ? shade(['#8f9698', '#a0503e', '#58707a'][Math.floor(H(o.seed, 'tin') * 3)], k) : shade(o.c, k)); SMALL = true; add(soilG, m.clone().multiply(S), '#3b2f24'); if (o.saucer) add(saucerG, on(F, s, y, d).multiply(new THREE.Matrix4().makeScale(r * 0.92, 0.05, r * 0.92)), shade(o.c, k * 0.9)); SMALL = false;
@@ -110,8 +128,8 @@ export function makeFacades(THREE, scene, P, T, { steps, leaves, avoid = [], cat
   for (const b of L.boxes) {
     const m = on(b.F, b.s, b.y, b.d), k = 0.88 + 0.2 * H(b.key, 'k'); add(boxG(b.w), m, shade(b.box, k)); add(bx(b.w + 0.016, 0.022, 0.186, 0, -0.008, 0.085), m, shade(b.box, k * 0.88)); add(bx(b.w - 0.03, 0.004, 0.14, 0, 0.004, 0.085), m, '#3a2e23');
     SMALL = true; for (const s of [-1, 1]) add(bx(0.018, 0.09, 0.012, s * b.w * 0.36, 0.0, b.d > 0.7 || b.d < 0.4 ? -0.006 : 0.178), m, '#2a2c2e'); SMALL = false;
-    const n = Math.max(2, Math.round(b.w / 0.2)); for (let i = 0; i < n; i++) { const x = (i + 0.5) / n * (b.w - 0.08) - b.w / 2 + 0.04, u = H(b.key, i); if (b.k !== 'dead' && u < 0.06) continue; plant(m.clone().multiply(T3(x, 0, 0.085)).multiply(new THREE.Matrix4().makeRotationY(u * 6.28)).multiply(new THREE.Matrix4().makeScale(0.86 + u * 0.26, 0.86 + H(i, b.key) * 0.3, 0.86 + u * 0.2)), b.k, b.key + i, b.c); }
-    if (b.k !== 'dead' && b.k !== 'heather' && H(b.key, 'tr') < 0.6) { const G = new THREE.PlaneGeometry(b.w * 0.92, 0.3, 4, 2), p = G.attributes.position; for (let j = 0; j < p.count; j++) { const t = (0.15 - p.getY(j)) / 0.3; p.setXYZ(j, p.getX(j), 0.03 - t * 0.3, 0.19 + 0.02 * Math.sin(p.getX(j) * 17) + t * 0.02); } add(G, m, [0.9, 0.95, 0.85], 'trail'); }
+    const n = Math.max(2, Math.round(b.w / 0.2)); for (let i = 0; i < n; i++) { const x = (i + 0.5) / n * (b.w - 0.08) - b.w / 2 + 0.04, u = H(b.key, i); if (b.k !== 'dead' && u < 0.06) continue; plant(m.clone().multiply(T3(x, 0, 0.085)).multiply(new THREE.Matrix4().makeRotationY(u * 6.28)).multiply(new THREE.Matrix4().makeScale(0.86 + u * 0.26, 0.86 + H(i, b.key) * 0.3, 0.86 + u * 0.2)), b.k, b.key + i, b.c, null, true); }
+    if (b.k !== 'dead' && b.k !== 'heather' && H(b.key, 'tr') < 0.6) { const G = new THREE.PlaneGeometry(b.w * 0.92, 0.3, 4, 2), p = G.attributes.position; for (let j = 0; j < p.count; j++) { const t = (0.15 - p.getY(j)) / 0.3; p.setXYZ(j, p.getX(j), 0.03 - t * 0.3, 0.19 + 0.02 * Math.sin(p.getX(j) * 17) + t * 0.02); } if (b.k !== 'ivy') WHEN = [Math.round(142 / 365 * 255), Math.round(300 / 365 * 255)]; add(G, m, [0.9, 0.95, 0.85], 'trail'); WHEN = [0, 0]; }
   }
   // ---- on the balcony floors
   for (const b of L.balcony) {
@@ -163,8 +181,8 @@ export function makeFacades(THREE, scene, P, T, { steps, leaves, avoid = [], cat
   // ------------------------------------------------ into meshes: near parts after the rest in one buffer, a draw range by distance
   const meshes = []; const f3 = (a, n) => new THREE.BufferAttribute(new Float32Array(a), n), cat = (a, b) => { const o = new Float32Array(a.length + b.length); o.set(a); o.set(b, a.length); return o; };
   const gate = (mesh, far, all, ranged) => { const G = mesh.geometry, c = G.boundingSphere.center, r = G.boundingSphere.radius; mesh.onBeforeRender = (_r, _s, cam) => { const e = cam.matrixWorld.elements, d = Math.hypot(e[12] - c.x, e[13] - c.y, e[14] - c.z) - r; G.setDrawRange(0, d > GONE ? 0 : ranged && d > FAR ? far : all); }; if (ranged) mesh.onBeforeShadow = () => G.setDrawRange(0, far); };
-  for (const [B0, B1] of bins.values()) { const G = new THREE.BufferGeometry(); G.setAttribute('position', new THREE.BufferAttribute(cat(B0.p, B1.p), 3)); G.setAttribute('normal', new THREE.BufferAttribute(cat(B0.n, B1.n), 3)); G.setAttribute('uv', new THREE.BufferAttribute(cat(B0.u, B1.u), 2)); G.setAttribute('color', new THREE.BufferAttribute(cat(B0.c, B1.c), 3)); G.computeBoundingSphere();
-    const m = new THREE.Mesh(G, mat); m.castShadow = m.receiveShadow = true; m.matrixAutoUpdate = false; m.name = 'facades'; gate(m, B0.p.length / 3, (B0.p.length + B1.p.length) / 3, true); scene.add(m); meshes.push(m); }
+  for (const [B0, B1] of bins.values()) { const G = new THREE.BufferGeometry(); G.setAttribute('position', new THREE.BufferAttribute(cat(B0.p, B1.p), 3)); G.setAttribute('normal', new THREE.BufferAttribute(cat(B0.n, B1.n), 3)); G.setAttribute('uv', new THREE.BufferAttribute(cat(B0.u, B1.u), 2)); G.setAttribute('color', new THREE.BufferAttribute(cat(B0.c, B1.c), 3)); G.setAttribute('aS', new THREE.BufferAttribute(new Uint8Array(cat(B0.s, B1.s)), 2, true)); G.computeBoundingSphere();
+    const m = new THREE.Mesh(G, mat); m.customDepthMaterial = dmat; m.castShadow = m.receiveShadow = true; m.matrixAutoUpdate = false; m.name = 'facades'; gate(m, B0.p.length / 3, (B0.p.length + B1.p.length) / 3, true); scene.add(m); meshes.push(m); }
 
   // ------------------------------------------------ the washing
   const U = { uMin: { value: 720 }, uDay: { value: 0 }, uWetK: { value: 0 }, uT: { value: 0 }, uW: uW ?? { value: new THREE.Vector4(1, 0, 0.5, 0) } };
@@ -216,7 +234,7 @@ export function makeFacades(THREE, scene, P, T, { steps, leaves, avoid = [], cat
   const out = (e, min) => min >= e.from && min < e.until;
   function morning(day, min) {
     if (day !== day0) { day0 = day; MB = []; MM = []; const wd = ((day % 7) + 7) % 7;                                      // day 0 is a Friday: the bakery is shut on Mondays (3), the dairy brings nothing on Sundays (2)
-      doors.forEach(d => { const u = H(d.q.id, day, 'am'), from = 305 + H(d.q.id, 'am1') * 70 + H(d.q.id, day, 'f') * 14, until = 415 + H(d.q.id, 'am2') * 105 + H(d.q.id, day) * 12; if (d.D && wd !== 3 && u < 0.2 && MB.length < NB) MB.push({ d, from, until }); else if (d.st && wd !== 2 && u > 0.84 && MM.length < NB) MM.push({ d, from, until }); }); sig = ''; }
+      doors.forEach(d => { const u = H(d.q.id, day, 'am'), from = 305 + H(d.q.id, 'am1') * 70 + H(d.q.id, day, 'f') * 14, until = 415 + H(d.q.id, 'am2') * 105 + H(d.q.id, day) * 12; if (d.D && wd !== 3 && !deadDay(day) && u < 0.2 && MB.length < NB) MB.push({ d, from, until }); else if (d.st && wd !== 2 && !holiday(day) && u > 0.84 && MM.length < NB) MM.push({ d, from, until }); }); sig = ''; }
     if ((min > 545 || min < 300) && bags.count + milks.count === 0) return;
     let s = ''; for (const e of MB) s += out(e, min) ? e.d.D.ang.toFixed(2) + ',' : '-'; for (const e of MM) s += out(e, min) ? '1' : '0'; if (s === sig) return; sig = s;
     let n = 0; for (const e of MB) { if (!out(e, min)) continue; const D = e.d.D, yaw = D.g.rotation.y, side = -Math.sign(Math.sin(D.base) * D.L.inward[0] + Math.cos(D.base) * D.L.inward[1]) || 1;   // the street side of the leaf
@@ -225,7 +243,7 @@ export function makeFacades(THREE, scene, P, T, { steps, leaves, avoid = [], cat
     for (const e of MM) { if (!out(e, min)) continue; const { q, st } = e.d, sg = -q.sg, s1 = sg > 0 ? st.s1 - 0.125 : st.s0 + 0.125, [x, z] = at(q.F, s1, st.d0 + 0.075); M4.makeRotationY(Math.atan2(q.F.n[0], q.F.n[1])).setPosition(x, st.y - 0.004, z); milks.setMatrixAt(n++, M4); } milks.count = n; milks.instanceMatrix.needsUpdate = true;
   }
   let min0 = null;
-  return { L, meshes, mats, tris, wtris, rests, U, bags, milks, mat, wmat,
+  return { L, year: uSd, meshes, mats, tris, wtris, rests, U, bags, milks, mat, wmat,
     update(dt, day, min, rain, wet) {                                     // the clock, and how wet the washing has got: a drizzle soaks it in a few minutes, it goes out again an hour after
       let gm = min0 === null ? 0 : min - min0; if (gm < 0) gm += 1440; min0 = min; const K = U.uWetK; K.value = rain ? Math.min(1, K.value + Math.min(gm, 30) / 9 + dt * 0.02) : Math.max(0, K.value - (wet > 0.45 ? 0 : Math.min(gm, 120) / 45));
       U.uMin.value = min; U.uDay.value = day; U.uT.value += dt; morning(day, min); } };

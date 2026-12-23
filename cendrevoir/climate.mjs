@@ -5,6 +5,9 @@
 // the same weather. Friday the 2nd stays dry through the market and the early afternoon.
 //   intensity I (0..1): drizzle 0.14 (~0.5 mm/h), steady rain 0.42 (~4 mm/h), downpour 0.85 (~25 mm/h), thunderstorm 1.
 //   over: how closed the cloud deck is (it comes in before the rain and leaves after it); storm: how thundery; wind 0..1.
+// The other months follow Colmar's year: grey, drizzly high-pressure days and Atlantic fronts from November to February,
+// April's showers, thunderstorms on close afternoons from May to August.
+import { dateOf } from './season.mjs';
 export const LEVELS = [
   { n: 'Dry', I: 0, over: 0, storm: 0, wind: 0 }, { n: 'Drizzle', I: 0.14, over: 1, storm: 0, wind: 0.12 },
   { n: 'Steady rain', I: 0.42, over: 1, storm: 0, wind: 0.32 }, { n: 'Downpour', I: 0.85, over: 1, storm: 0, wind: 0.66 },
@@ -18,13 +21,17 @@ export function rng(seed, day) {              // a small integer hash: its own s
 }
 // the kind of day: settled (mist, then sun), showers, a front crossing, a grey drizzly day, a thundery evening. Weather
 // has a memory: the day after a front or a storm is showery more often than not.
-const KINDS = ['settled', 'showers', 'front', 'grey', 'thunder'], P0 = [0.56, 0.21, 0.12, 0.06, 0.05], P1 = [0.42, 0.37, 0.12, 0.07, 0.02];
+const KINDS = ['settled', 'showers', 'front', 'grey', 'thunder'];
+const OCT0 = [0.56, 0.21, 0.12, 0.06, 0.05], OCT1 = [0.42, 0.37, 0.12, 0.07, 0.02];
+const MONTH = [null, [0.5, 0.12, 0.18, 0.2, 0], [0.55, 0.14, 0.17, 0.14, 0], [0.56, 0.2, 0.15, 0.08, 0.01], [0.53, 0.28, 0.12, 0.04, 0.03], [0.48, 0.27, 0.1, 0.03, 0.12], [0.5, 0.22, 0.08, 0.02, 0.18],
+  [0.54, 0.18, 0.07, 0.01, 0.2], [0.55, 0.18, 0.08, 0.02, 0.17], [0.58, 0.2, 0.1, 0.04, 0.08], OCT0, [0.46, 0.18, 0.18, 0.17, 0.01], [0.47, 0.13, 0.2, 0.2, 0]];
+const AFTER = MONTH.map((p, m) => { if (!p) return p; if (m === 10) return OCT1; const q = [p[0] * 0.75, p[1] + 0.16, p[2], p[3] * 1.1, p[4] * 0.4], s = q.reduce((a, b) => a + b); return q.map(v => v / s); });
 export function dayKind(seed, day) {
   if (day < 0) return 'settled';
   if (day === 0) return 'showers';                                       // Friday the 2nd: a shower late in the afternoon (after the market)
-  const raw = d => { const r = rng(seed ^ 0x5bd1, d)(); let a = 0; for (let i = 0; i < 5; i++) if (r < (a += P0[i])) return KINDS[i]; return 'settled'; };
+  const raw = d => { const r = rng(seed ^ 0x5bd1, d)(); const P = MONTH[dateOf(d).m]; let a = 0; for (let i = 0; i < 5; i++) if (r < (a += P[i])) return KINDS[i]; return 'settled'; };
   const y = raw(day - 1); if (y !== 'front' && y !== 'thunder') return raw(day);
-  const r = rng(seed ^ 0x9e37, day)(); let a = 0; for (let i = 0; i < 5; i++) if (r < (a += P1[i])) return KINDS[i];
+  const r = rng(seed ^ 0x9e37, day)(); const P = AFTER[dateOf(day).m]; let a = 0; for (let i = 0; i < 5; i++) if (r < (a += P[i])) return KINDS[i];
   return 'settled';
 }
 // the day's rain: events in absolute minutes from Friday 00:00: { a, b, up, down (how fast it comes on and eases off), I, storm, wind, lead, trail }

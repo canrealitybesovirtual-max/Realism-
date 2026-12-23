@@ -40,6 +40,13 @@ export function makeSwans(THREE, scene, P, boats = []) {
   const mk = (g, n) => { const o = new THREE.InstancedMesh(g, mat, n); o.instanceMatrix.setUsage(THREE.DynamicDrawUsage); o.frustumCulled = false; o.castShadow = true; scene.add(o); return o; };
   const B = mk(bodyG, 5), H = mk(headG, 2), HC = mk(cygBill, 3), WL = mk(wingG, 5), WR = mk(wingG, 5), c = new THREE.Color();
   list.forEach((d, i) => { c.setRGB(...d.col); B.setColorAt(i, c); WL.setColorAt(i, c); WR.setColorAt(i, c); if (d.k === 'cyg') HC.setColorAt(i - 2, c.setRGB(d.col[0] * 1.05, d.col[1] * 1.05, d.col[2])); else H.setColorAt(i, c); });
+  // the brood through the year (season.mjs cygnets): grey down in May, full grown by October, whitening over the winter, gone by spring
+  const base = list.map(d => d.size), cB = new THREE.Color();
+  function season(C) {
+    list.forEach((d, i) => { if (d.k !== 'cyg') return; d.gone = i - 2 >= C.n; d.size = base[i] * C.k; const w = C.white, down = C.age < 40 ? 1 - C.age / 40 : 0, v = [0, 1, 2].map(j => (d.col[j] + (0.96 - d.col[j]) * w) * (1 + 0.45 * down));
+      cB.setRGB(...v); B.setColorAt(i, cB); WL.setColorAt(i, cB); WR.setColorAt(i, cB); HC.setColorAt(i - 2, cB.setRGB(v[0] * 1.05, v[1] * 1.05, v[2])); });
+    for (const m of [B, WL, WR, HC]) m.instanceColor.needsUpdate = true;
+  }
   // wakes: a soft V behind each, longer with speed (same look as the ducks')
   const wt = (() => { const cv = document.createElement('canvas'); cv.width = cv.height = 64; const cx = cv.getContext('2d'), im = cx.createImageData(64, 64);
     for (let y = 0; y < 64; y++) for (let x = 0; x < 64; x++) { const u = (x - 32) / 32, v = y / 63, arm = Math.abs(Math.abs(u) - v * 0.55), a = Math.max(0, 1 - arm * 12) * (1 - v) * Math.min(1, v * 6); im.data.set([235, 240, 242, Math.min(255, a * 190)], (y * 64 + x) * 4); }
@@ -73,17 +80,17 @@ export function makeSwans(THREE, scene, P, boats = []) {
       // pose: body on the water, gently bobbing; the neck dips to feed (head under), turns to preen, draws back in the display
       const i = d.j, bob = Math.sin(d.t * 1.4 + d.ph) * 0.01, fd = d.feed > 0 ? Math.min(1, Math.min(d.feed, 2) * 1.2) : 0, pr = d.preen > 0 ? Math.sin(d.t * 2.2) : 0;
       Q.setFromEuler(E.set(fd * 0.22 + Math.sin(d.t * 0.9 + d.ph) * 0.02, d.yaw, Math.sin(d.t * 0.7 + d.ph) * 0.025, 'YXZ'));
-      V.set(d.x, Y + bob, d.z); S.setScalar(d.size); M4.compose(V, Q, S); B.setMatrixAt(i, M4);
+      V.set(d.x, Y + bob, d.z); S.setScalar(d.gone ? 0 : d.size); M4.compose(V, Q, S); B.setMatrixAt(i, M4);
       Mh.makeRotationFromEuler(E.set(-fd * 2.15 + d.busk * 0.45 + (d.preen > 0 ? 0.35 : 0), pr * 2.2 + Math.sin(d.t * 0.5 + d.ph) * 0.25 * (1 - fd), 0, 'YXZ')); Mh.setPosition(0, 0.06, -0.33);
       if (d.k === 'cyg') HC.setMatrixAt(i - 2, Mt.copy(M4).multiply(Mh)); else H.setMatrixAt(i, Mt.copy(M4).multiply(Mh));
       const up = d.busk * 0.85;                                             // busking: both wings lifted and arched off the back (folded, they lie inside the back's arch)
       for (const [m, sd] of [[WR, 1], [WL, -1]]) { Mw.makeRotationFromEuler(E.set(-up * 0.35, 0, 0.18 + up * 0.95)); if (sd < 0) Mw.premultiply(MX); Mw.setPosition(sd * 0.01, 0.06 + up * 0.1, 0.0);
         if (up < 0.02) Mw.scale(S.set(0.01, 0.01, 0.01)); m.setMatrixAt(i, Mt.copy(M4).multiply(Mw)); }
-      const w = Math.min(1, d.sp / 0.45); Q.setFromAxisAngle(V.set(0, 1, 0), d.yaw); V.set(d.x, Y + 0.012, d.z); WK.setMatrixAt(i, M4.compose(V, Q, S.set(0.6 + w * 1.6, 1, 0.5 + w * 3.2).multiplyScalar(w > 0.05 ? 1 : 0)));
+      const w = Math.min(1, d.sp / 0.45); Q.setFromAxisAngle(V.set(0, 1, 0), d.yaw); V.set(d.x, Y + 0.012, d.z); WK.setMatrixAt(i, M4.compose(V, Q, S.set(0.6 + w * 1.6, 1, 0.5 + w * 3.2).multiplyScalar(w > 0.05 && !d.gone ? Math.min(1, d.size * 1.1) : 0)));
     }
     for (const m of [B, H, HC, WL, WR, WK]) m.instanceMatrix.needsUpdate = true;
     void cob;
   }
   update(0, new THREE.Vector3(0, 50, 0));
-  return { update, list };
+  return { update, season, list };
 }

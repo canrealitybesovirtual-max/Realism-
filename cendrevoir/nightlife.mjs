@@ -37,12 +37,14 @@ export function makeNightLife(THREE, scene, P) {
   let T = 0;
   const update = (dt, night, halfH = 540) => {                  // night: 0 day .. 1 dark (DAY.night())
     T += dt; U.uT.value = T; U.uK.value = night; mothMat.uniforms.uH.value = halfH;
-    moths.visible = night > 0.3; const batK = night > 0.15;      // bats from dusk on
+    moths.visible = night > 0.3 && mothK > 0.02; const batK = night > 0.15 && bats.count > 0;      // bats from dusk on
     bats.visible = batK; if (!batK) return;
-    for (let i = 0; i < N; i++) { const b = B[i]; at(b, T, p0); at(b, T + 0.05, p1); v.subVectors(p1, p0);
+    for (let i = 0; i < bats.count; i++) { const b = B[i]; at(b, T, p0); at(b, T + 0.05, p1); v.subVectors(p1, p0);
       e.set(Math.atan2(-v.y, Math.hypot(v.x, v.z)) * 0.6, Math.atan2(v.x, v.z), Math.sin(T * 2 + b.p[0]) * 0.4, 'YXZ'); q.setFromEuler(e);
       bats.setMatrixAt(i, m4.compose(p0, q, one)); }
     bats.instanceMatrix.needsUpdate = true;
   };
-  return { update, bats: N, moths: mp.length / 3 };
+  // the year: bats hibernate from November to March, moths thin out in the cold
+  let mothK = 1; const season = (bat, moth) => { bats.count = Math.round(N * bat); mothK = moth; mg.setDrawRange(0, Math.round(mp.length / 3 * Math.min(1, moth))); };
+  return { update, season, bats: N, moths: mp.length / 3 };
 }

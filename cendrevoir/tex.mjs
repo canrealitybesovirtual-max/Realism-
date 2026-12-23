@@ -430,7 +430,7 @@ export function makeMaterials(THREE, renderer, P = null) {
   // moving water (step 8a): the surface is bent by six travelling wave trains (long swell along the canal, short
   // wind ripples, a cross chop off the walls) so the sun's glints run and break; seen at a slant it mirrors the sky
   // (Fresnel), looking down it shows its dark green depth; sparkles where the waves face the sun. uTime / uSun from the game.
-  const WU = { uTime: { value: 0 }, uSun: { value: new THREE.Vector3(0.4, 0.5, -0.3) }, uSkyTop: { value: new THREE.Color(0x6f88a3) }, uSkyHor: { value: new THREE.Color(0xc4ccd0) }, uSunCol: { value: new THREE.Color(0xffe3c4) }, uQuay: { value: new THREE.Vector3(8.6, 21, 15) }, uRain: { value: 0 } };
+  const WU = { uTime: { value: 0 }, uSun: { value: new THREE.Vector3(0.4, 0.5, -0.3) }, uSkyTop: { value: new THREE.Color(0x6f88a3) }, uSkyHor: { value: new THREE.Color(0xc4ccd0) }, uSunCol: { value: new THREE.Color(0xffe3c4) }, uQuay: { value: new THREE.Vector3(8.6, 21, 15) }, uRain: { value: 0 }, uCrA: { value: new THREE.Vector3(0.16, 0.17, 0.07) }, uCrB: { value: new THREE.Vector3(0.42, 0.32, 0.1) }, uCrL: { value: 1 } };
   // a room behind every pane (interior mapping, no geometry): the fragment's place in its window from the atlas cell,
   // a 2.8 m high room 4 m deep and at least 3.2 m wide behind it, the view ray traced to its walls, floor or ceiling;
   // each window its own wallpaper or paint (hashed from where the window is), plank floor, white ceiling, daylight
@@ -526,7 +526,7 @@ if (gGlass > 0.5 && vMapUv.x >= 1.0) { int wc = int(floor(vMapUv.x)); if (texelF
     sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vWPos;')
       .replace('#include <project_vertex>', '#include <project_vertex>\nvWPos = (modelMatrix * vec4(transformed, 1.0)).xyz;');
     sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>
-      varying vec3 vWPos; uniform float uTime, uRain; uniform vec3 uSun, uSkyTop, uSkyHor, uSunCol, uQuay; uniform sampler2D uLine;
+      varying vec3 vWPos; uniform float uTime, uRain; uniform vec3 uSun, uSkyTop, uSkyHor, uSunCol, uQuay, uCrA, uCrB; uniform float uCrL; uniform sampler2D uLine;
       uniform vec3 uLmp[8]; uniform float uLmpK; uniform vec2 uBr[3]; uniform vec4 uBoat[8], uBoatC[8];
       float fh(vec2 p) { return fract(sin(dot(p, vec2(269.5, 183.3))) * 43758.5453); }
       vec2 fish(vec2 p, float t) {          // now and then a fish rises: a ring spreading slowly from where it took a fly
@@ -573,7 +573,7 @@ if (gGlass > 0.5 && vMapUv.x >= 1.0) { int wc = int(floor(vMapUv.x)); if (texelF
               // the quay trees stand in front of the houses (rows 4 / 5: crown centre height, half height)
               float t3 = (sd * 10.4 - vWPos.z) / R.z, x3 = vWPos.x + R.x * t3, y3 = vWPos.y + R.y * t3;
               if (t3 > 0.0 && t3 < t2) { vec4 tr = texture2D(uLine, vec2((x3 + 120.0) / 240.0, ((sd < 0.0 ? 4.0 : 5.0) + 0.5) / 6.0));
-                if (tr.b > 0.5 && abs(y3 - tr.r * 16.0) < tr.g * 8.0 * (0.8 + 0.4 * rh(floor(vec2(x3, y3) * 1.5)))) sky = mix(vec3(0.16, 0.17, 0.07), vec3(0.42, 0.32, 0.1), rh(floor(vec2(x3, y3) * 2.0))) * lit * 0.6; } } } }
+                if (tr.b > 0.5 && abs(y3 - tr.r * 16.0) < tr.g * 8.0 * (0.8 + 0.4 * rh(floor(vec2(x3, y3) * 1.5))) && rh(floor(vec2(x3, y3) * 3.0) + 5.0) <= uCrL) sky = mix(uCrA, uCrB, rh(floor(vec2(x3, y3) * 2.0))) * lit * 0.6; } } } }       // (their colours and how full they are: landyear.mjs)
         // the bridges: the near face of each in the ray's way, stone except where the arches open
         if (abs(R.x) > 1e-3 && R.y > -0.2) { float best = 1e9;
           for (int i = 0; i < 3; i++) { if (uBr[i].y < 0.1) continue; float xf = uBr[i].x - sign(R.x) * uBr[i].y * 0.5, tb = (xf - vWPos.x) / R.x;
@@ -596,7 +596,7 @@ if (gGlass > 0.5 && vMapUv.x >= 1.0) { int wc = int(floor(vMapUv.x)); if (texelF
           gl_FragColor.rgb = mix(gl_FragColor.rgb, uSkyHor * 0.72, uRain * uRain * bd * 0.4 * pow(1.0 - max(V.y, 0.0), 5.0)); }       // spray over the water, seen edge-on
         gl_FragColor.a = mix(opacity, 1.0, fr); }`);
   };
-  M.water.customProgramCacheKey = () => 'water7a' + (WU.uLine ? 'l' : '');
+  M.water.customProgramCacheKey = () => 'water7b' + (WU.uLine ? 'l' : '');
   M.bark = new THREE.MeshLambertMaterial({ map: tex.barkp });
   M.leafp = new THREE.MeshLambertMaterial({ map: tex.leafp, alphaTest: 0.5, side: THREE.DoubleSide });
   M.leaf = new THREE.MeshLambertMaterial({ map: tex.leaf });

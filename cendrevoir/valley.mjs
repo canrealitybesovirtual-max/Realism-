@@ -434,7 +434,7 @@ export function makeValley(THREE, scene, P, M) {
   const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), s = new THREE.Vector3(), p = new THREE.Vector3(), c = new THREE.Color(), Yax = new THREE.Vector3(0, 1, 0);
   for (const [kind, list] of Object.entries(V.inst)) {
     if (!list.length) continue;
-    const im = new THREE.InstancedMesh(geo[kind], M.valley, list.length);
+    const im = new THREE.InstancedMesh(geo[kind], M.valley, list.length); im.userData.kind = kind;       // (landyear.mjs recolours them)
     list.forEach((e, i) => {
       const [x, y, z, w, h, yaw, r, g, b] = e;
       p.set(x, y, z); q.setFromAxisAngle(Yax, kind === 'hedge' ? -yaw : yaw); s.set(w, h, kind === 'hedge' ? 1.6 : w);

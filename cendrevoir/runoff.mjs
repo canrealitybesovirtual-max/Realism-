@@ -119,6 +119,7 @@ export function makeRunoff(THREE, o) {
       const y = r.e + r.tv - 0.02, g = groundAt(p[0], p[1]); if (y - g < 2 || g > 1.5 && y - g < 2.5) return;
       if (nearDoor(p[0], p[1], 1.5) || Math.abs(p[1]) < P.CANAL.wharf + 0.6) return;
       pours.push({ x: p[0], y, z: p[1], n, H: y - g, w: 0.1 + 0.32 * hs(r.c[0], ei + 9), v0: 0.25 + 0.3 * h, th: 0.2 + 1.5 * h }); }); }
+  const nRoof = pours.length;                                                   // the market's come last: left out while the stalls are away
   for (const m of P.MARKET ?? []) { const f = m.face > 0 ? 1 : -1, y0 = P.terrainY(m.x, m.z);                                  // the canopies slope back: their low edge empties behind the stall
     for (const s of [-0.95, 0.75]) if (hs(m.x, s) < 0.8) pours.push({ x: m.x + f * (s + hs(m.x, s + 1) * 0.3), y: y0 + 2.09, z: m.z - f * 0.88, n: [0, -f], H: 2.09, w: 0.05 + 0.1 * hs(s, m.x), v0: 0.3, th: 0.1 + 0.35 * hs(m.x + s, 2) }); }
   const spill = (() => {
@@ -205,5 +206,5 @@ export function makeRunoff(THREE, o) {
     U.uFlow.value = s.runoff; U.uPour.value = Math.max(0, (s.I - 0.34) / 0.66) * 1.2; U.uSky.value.copy(s.sky); U.uAir.value.copy(s.air); WU.uPudL.value = s.pud;
     streams.visible = s.runoff > 0.03; spill.visible = U.uPour.value > 0.03; if (gush) gush.visible = s.runoff > 0.04;
     if (s.pos) feet(dt, s.pos, s.grounded); spray.visible = U.uT.value - (S.last?.t ?? -9) < 1; spray.material.uniforms.uHalfH.value = s.halfH ?? 450; }
-  return { LS, runs, pours, gushes, streams, spill, gush, spray, depthAt, update, S, U, step };
+  return { market: up => { spill.geometry.instanceCount = up ? pours.length : nRoof; }, LS, runs, pours, gushes, streams, spill, gush, spray, depthAt, update, S, U, step };
 }

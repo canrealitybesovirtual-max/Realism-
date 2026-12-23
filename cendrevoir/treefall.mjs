@@ -52,13 +52,13 @@ export function makeTreefall(THREE, scene, P, crowns) {
     conker: t => [0.38 + 0.08 * t, 0.16 + 0.04 * t, 0.07], acorn: t => t < 0.5 ? [0.55, 0.42, 0.22] : [0.5, 0.55, 0.28],
     apple: t => t < 0.12 ? [0.36, 0.24, 0.12] : t < 0.6 ? [0.72, 0.12 + t * 0.12, 0.08] : [0.84, 0.66, 0.18], crownApple: t => t < 0.6 ? [0.74, 0.14, 0.08] : [0.86, 0.7, 0.2],
   };
-  const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler(), c = new THREE.Color(), counts = {};
+  const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler(), c = new THREE.Color(), counts = {}, meshOf = {};
   for (const k of Object.keys(kinds)) {
     const L = kinds[k]; counts[k] = L.length; if (!L.length) continue;
     const im = new THREE.InstancedMesh(G[k], MAT[k], L.length);
     L.forEach((d, i) => { const tilt = k === 'acorn' || k === 'conker' ? 0.2 : 0; q.setFromEuler(e.set((H(d.seed, 1) - 0.5) * tilt, d.r, (H(d.seed, 2) - 0.5) * tilt));
       const s = 0.85 + 0.3 * d.t; im.setMatrixAt(i, m4.compose(new THREE.Vector3(d.x, d.y, d.z), q, new THREE.Vector3(s, s, s))); if (COL[k]) im.setColorAt(i, c.setRGB(...COL[k](d.t))); });
-    im.receiveShadow = true; im.castShadow = k === 'crownApple'; im.computeBoundingSphere(); scene.add(im);
+    im.receiveShadow = true; im.castShadow = k === 'crownApple'; im.computeBoundingSphere(); scene.add(im); meshOf[k] = im;
   }
-  return { counts, at: Object.fromEntries(Object.entries(kinds).map(([k, L]) => [k, L.slice(0, 3).map(d => [+d.x.toFixed(2), +d.y.toFixed(3), +d.z.toFixed(2)])])) };
+  return { counts, meshOf, at: Object.fromEntries(Object.entries(kinds).map(([k, L]) => [k, L.slice(0, 3).map(d => [+d.x.toFixed(2), +d.y.toFixed(3), +d.z.toFixed(2)])])) };
 }

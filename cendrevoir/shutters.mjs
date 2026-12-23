@@ -43,5 +43,6 @@ export function makeShutters(THREE, scene, T, map) {
   };
   mat.customProgramCacheKey = () => 'shutters3';
   const mesh = new THREE.Mesh(g, mat); mesh.receiveShadow = true; mesh.frustumCulled = false; mesh.name = 'shutters'; scene.add(mesh);
-  return { mesh, U, count: list.length, update(min) { U.uMin.value = min; } };
+  return { mesh, U, count: list.length, update(min, up = 0, down = 0) {                    // up / down: how much later (minutes) than on 2 October the sun rises and sets: people close them when it gets dark, and hardly open them later on a dark winter morning
+    U.uMin.value = min > 720 ? min - Math.max(-155, Math.min(95, down * 0.85)) : min - Math.max(-50, Math.min(25, up * 0.4)); } };
 }

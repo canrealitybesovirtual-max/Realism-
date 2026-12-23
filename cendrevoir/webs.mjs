@@ -55,5 +55,5 @@ export function makeWebs(THREE, scene, P, T) {
     const dew = Math.max(0, Math.min(1, (min - 300) / 60)) * Math.max(0, Math.min(1, (660 - min) / 90));
     mat.opacity = Math.min(0.95, 0.28 + 0.6 * Math.max(dew, wet * 0.8)); mat.emissive.setScalar(0.06 + 0.12 * dew * sunK);
   }
-  return { update, n: mats.length, at: mats.filter((m, i) => i % 9 === 0).map(m => { const e = m.elements; return [+e[12].toFixed(2), +e[13].toFixed(2), +e[14].toFixed(2), aC[mats.indexOf(m)]]; }) };
+  return { update, im, n: mats.length, at: mats.filter((m, i) => i % 9 === 0).map(m => { const e = m.elements; return [+e[12].toFixed(2), +e[13].toFixed(2), +e[14].toFixed(2), aC[mats.indexOf(m)]]; }) };
 }

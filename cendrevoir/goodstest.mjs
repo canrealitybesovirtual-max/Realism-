@@ -2,13 +2,16 @@
 // real size that stands on y 0, in every state from whole to empty; and the rules for where a thing may stand.
 import { specOf, buildItem, title, shopName, lies, BOARD } from './goods.mjs';
 import { chunk } from './goodskit.mjs';
+import { shopList, stallList } from './seasonshop.mjs';
 import { makeSurfaces } from './surfaces.mjs';
 
 export function testGoods(THREE, P, T, fail) {
   const atlas = { tile: () => [0, 0, 1, 1], label: () => [0, 0, 1, 1], pic: () => [0, 0, 1, 1] }, SH = { ...P.SHOPS };
   for (const [i, m] of P.MARKET.entries()) SH['marche-' + i] = { title: 'Marché · ' + (P.MARKET_NAMES[m.kind] ?? m.kind), list: P.MARKET_LISTS[m.kind] };
   let n = 0, tris = 0, most = 0, whole = null; const kinds = new Set();
-  for (const id in SH) for (const [name, price] of (Array.isArray(SH[id].list) ? SH[id].list : P.SIGNS[SH[id].list].list)) {
+  // every list as it is through a whole year (seasonshop.mjs), each product once
+  const yearOf = id => { const b = Array.isArray(SH[id].list) ? SH[id].list : P.SIGNS[SH[id].list].list, L = new Map(b.map(r => [r[0], r])), m = id.startsWith('marche-') && P.MARKET[+id.slice(7)]; for (let d = 0; d < 366; d += 2) for (const r of m ? stallList(m.kind, b, d) : shopList(id, b, d)) if (!L.has(r[0])) L.set(r[0], r); return [...L.values()]; };
+  for (const id in SH) for (const [name, price] of yearOf(id)) {
     if (!/^\d+,\d\d$/.test(price)) continue; const it = { n: name, from: SH[id].title, p: 1, i: n + 1, d: 0 }, sp = specOf(it), who = id + ' ' + name;
     if (sp.unknown) { fail('nothing to hold for', who); continue; } if (!title(it) || !shopName(it.from)) fail('no name for', who);
     for (let b = 0; b <= (sp.n ?? 0); b++) { let B; try { B = buildItem(THREE, atlas, { ...it, b }); } catch (e) { fail('model breaks', who, 'after', b, e.message); break; }

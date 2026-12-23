@@ -4,6 +4,13 @@
 // Every plant has its sowing day, the days it takes to mature, the day it is picked and a fallow before the bed is sown
 // again; on the GPU its size follows the game's day (uDay = days since Friday 2 Oct, from daytime D.day + D.min) along a
 // growth curve, young plants paler, picked ones gone. One instanced mesh per crop, flat-shaded vertex colours: five draws.
+import { dateOf, dayOf } from './season.mjs';
+// Growth through the year: a growing day counts fully from late March to the end of October and hardly at all in the
+// winter (the plants stand still in the cold ground), so uDay is the days grown since 2 October, not the calendar's.
+const RATE = x => x >= 85 && x <= 305 ? 1 : x > 305 && x < 335 ? 1 - (x - 305) / 31.5 : x > 55 && x < 85 ? 0.05 + 0.95 * (x - 55) / 30 : 0.05, GD = [0];
+const grownDays = d => { while (GD.length <= d + 1) GD.push(GD[GD.length - 1] + RATE(dateOf(GD.length - 1).sd)); return GD[d]; };
+// when each crop is in the ground (day of the year sown out, day cleared; past the new year for leeks and winter cabbages)
+const SEASON = { leek: [140, 455], cabbage: [135, 392], chard: [108, 330], lettuce: [92, 320], carrot: [100, 338] };
 export function makeCrops(THREE, scene, P, T, avoid = []) {
   const KG = T.kgardens ?? [], S = T.surf; if (!KG.length || !S) return null;
   const R = (a, b) => { const h = Math.sin(a * 91.7 + b * 47.13) * 43758.5453; return h - Math.floor(h); };
@@ -118,9 +125,17 @@ export function makeCrops(THREE, scene, P, T, avoid = []) {
       const m = new THREE.InstancedMesh(g, mat, L.length);
       L.forEach((o, i) => { q.setFromAxisAngle(Y, o.yaw); m.setMatrixAt(i, m4.compose(p.set(o.x, o.y, o.z), q, s.setScalar(o.sz)));
         c.setRGB(0.9 + R(o.x, 7) * 0.2, 0.9 + R(o.z, 7) * 0.2, 0.9 + R(o.x, o.z) * 0.15); m.setColorAt(i, c); });
-      m.computeBoundingSphere(); m.receiveShadow = true; scene.add(m); G.meshes.push(m); meshes.push(m);
+      m.computeBoundingSphere(); m.receiveShadow = true; scene.add(m); G.meshes.push(m); meshes.push(m); m.userData.crop = { name, at: g.attributes.aG, first: aG.slice(), sow: null, n: L.length };
     } }
   const FAR = 70;
-  return { U, counts, gardens: gardens.length, meshes: meshes.length, update: (day, min, eye) => { U.uDay.value = day + min / 1440;
-    if (eye) for (const G of gardens) { const v = Math.hypot(eye.x - G.c[0], eye.z - G.c[1]) < FAR; for (const m of G.meshes) m.visible = v; } } };
+  // which sowing stands in the beds today: October's as drawn until it is cleared, then each spring's own, a row a few days after the other
+  function season(S, day) {
+    for (const m of meshes) { const C = m.userData.crop, [a, b] = SEASON[C.name], y = S.date.y; let sow = null, k = 0;
+      for (const yy of [y, y - 1]) { const d0 = dayOf(yy, 1, 1) + a - 1, d1 = d0 + b - a; if (day >= d0 && day < d1 + 12) { sow = d0; k = day > d1 ? (day - d1) / 12 : 0; break; } }
+      if (sow !== null && sow < 0) sow = 'first';
+      if (sow !== null && C.sow !== sow) { C.sow = sow; const A = C.at.array; if (sow === 'first') A.set(C.first); else { const g0 = grownDays(sow); for (let i = 0; i < C.n; i++) A[i * 4] = g0 + (C.name === 'lettuce' ? Math.floor(R(i >> 4, 3) * 7) * 7 : R(i >> 4, 5) * 18) + R(i, 6) * 3; } C.at.needsUpdate = true; }
+      m.count = sow === null ? 0 : Math.round(C.n * (1 - k)); m.userData.off = m.count === 0; }
+  }
+  return { U, counts, season, grownDays, gardens: gardens.length, meshes: meshes.length, update: (day, min, eye) => { const g0 = grownDays(day); U.uDay.value = g0 + (grownDays(day + 1) - g0) * min / 1440;
+    if (eye) for (const G of gardens) { const v = Math.hypot(eye.x - G.c[0], eye.z - G.c[1]) < FAR; for (const m of G.meshes) m.visible = v && !m.userData.off; } } };
 }

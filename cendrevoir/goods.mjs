@@ -3,6 +3,7 @@
 // in how many bites or sips, and what is left over (a napkin, a core, an empty cup or bottle). test.mjs checks that no
 // product is missing and that each has a real size. Services give their ticket or receipt.
 import { Kit, F, VASE_RIM } from './goodskit.mjs';
+import { yearGoods, YEARSAME, YEARNAME } from './goodsyear.mjs';
 import { FISH, KINDS } from './angling.mjs';
 import { poisson, canne } from './fishkit.mjs';
 Object.assign(F, { poisson, canne });
@@ -88,6 +89,7 @@ const LIST = {
 const SAME = { 'POMMES 1KG': 'POMMES KG', 'POMMES': 'POMMES KG', 'POIRES 1KG': 'POIRES', 'RAISIN 500G': 'RAISIN', 'POMMES DE TERRE 2KG': 'POMMES DE TERRE', 'BAGUETTE TRADITION': 'TRADITION' };
 // one word, another thing in another shop
 const IN = { 'CREME|FROMAGERIE': 'CREME@FROMAGERIE', 'RIESLING|EPICERIE SCHMITT': 'RIESLING@EPICERIE', 'CHOUCROUTE|EPICERIE SCHMITT': 'CHOUCROUTE@EPICERIE', 'SORBET|GLACIER': 'SORBET@GLACIER', 'PICHET|ATELIER TERRE ET FEU': 'PICHET@TERRE' };
+Object.assign(LIST, yearGoods({ E, X, gl, jar, sack, box })); Object.assign(SAME, YEARSAME);     // the other seasons
 const CAFE = { KOUGLOF: E('wedge', { lay: [['#ebd08e', 5], ['#b87631', 0.5]], dust: 0.8, side: '#a8682e', in: '#ebd08e', h: 0.08, a: 0.55 }, 5, 'a slice of kougelhopf', 'plate'), TARTE: E('wedge', { lay: [['#c98f4a', 1], ['#e3b34e', 1.1], ['#8a3a4a', 0.6]], h: 0.032, a: 0.7, side: '#b9793a', topc: '#7a2f44' }, 5, "a slice of the day's tart", 'plate'), CREME: LIST.CREME };
 for (const s of ['CAFE LE PETRIN', "L'ORANGERIE"]) for (const k in CAFE) { LIST[k + '@' + s] = CAFE[k]; IN[k + '|' + s] = k + '@' + s; }
 // what is left: rubbish for a bin, crockery to put down
@@ -104,7 +106,7 @@ export function specOf(it) {
   if (it.k) return OWN[it.k] ?? OWN['~crumple'];
   const key = it.n + '|' + (it.from ?? ''); let s = memo.get(key); if (s) return s;
   const full = norm(it.n), base = norm(String(it.n).replace(/\s*\(.*\)\s*$/, '')), sh = norm(it.from ?? '');
-  for (const n of [full, base, SAME[full], SAME[base]]) { if (!n) continue; s = LIST[IN[n + '|' + sh] ?? n]; if (s) break; }
+  for (const n of [full, base, SAME[full], SAME[base], base.replace(/ \d+ ?K?G$/, '')]) { if (!n) continue; s = LIST[IN[n + '|' + sh] ?? n]; if (s) break; }
   if (!s) s = { ...box(0.12, 0.08, 0.08, KRAFTC, it.n.slice(0, 16) + '|' + (it.from ?? ''), 'a parcel', { tile: 'kraft' }), unknown: 1 };
   memo.set(key, s); return s;
 }
@@ -119,6 +121,7 @@ const NAME = { 'CANNE A PECHE': 'Canne à pêche', 'CANNE 1 JOUR': 'Canne louée
   'COMTE 18M': 'Comté 18 mois', 'COMTE 200G': 'Comté, 200 g', 'CHEVRE': 'Chèvre', 'POMMES KG': 'Pommes, 1 kg', 'CONFITURE': 'Confiture de quetsches', 'TABLETTE NOIR': 'Tablette de chocolat noir', 'POP-CORN': 'Pop-corn', '1 BOULE': 'Glace, une boule', '2 BOULES': 'Glace, deux boules', '3 BOULES': 'Glace, trois boules', 'ORCHIDEE': 'Orchidée', 'CHRYSANTHEME': 'Chrysanthème', 'BULBES TULIPES': 'Bulbes de tulipes',
   'LETTRE VERTE': 'Timbre, lettre verte', 'LETTRE': 'Timbre, lettre', 'INTERNATIONAL': 'Timbre international', 'RECOMMANDE': 'Recommandé', 'CARNET X12': 'Carnet de douze timbres', 'COLIS 1 KG': 'Colis, 1 kg', 'COLIS 5 KG': 'Colis, 5 kg', 'EMPRUNT LIVRE': 'Livre emprunté', 'CARTE LECTEUR': 'Carte de lecteur', 'ROMAN POCHE': 'Roman de poche', 'GUIDE ALSACE': "Guide d'Alsace", 'CARTE IGN': 'Carte IGN', 'CARTE RANDO': 'Carte de randonnée', 'BD': 'Bande dessinée', 'LIVRE ENFANT': "Livre d'enfant", 'CARTE ART': "Carte d'art", 'PASS MUSEES': 'Pass musées', 'BILLET': 'Cinéma', 'TARIF REDUIT': 'Cinéma, tarif réduit', 'ENTREE': 'Entrée', 'REDUIT': 'Tarif réduit', 'ENFANTS': 'Enfant', 'GROUPES': 'Groupe', 'VISITE GUIDEE': 'Visite guidée', 'DEMI-JOURNEE': 'Demi-journée', 'JOURNEE': 'Journée',
   'DOLIPRANE': 'Paracétamol', 'CREME MAINS': 'Crème pour les mains', 'VITAMINE C': 'Vitamine C', 'CLE ANCIENNE': 'Clé ancienne', 'GRAVURE SIGNEE': 'Gravure signée', 'PIECE 1 FRANC': "Pièce d'un franc", 'TASSE FAIENCE': 'Tasse en faïence', 'COUPE HOMME': 'Coupe homme', 'TAILLE BARBE': 'Taille de barbe', 'BILLARD 1 H': 'Billard, une heure', 'BABYFOOT': 'Jeton de babyfoot', 'ETUI': 'Étui à lunettes', 'LUNETTES SOLEIL': 'Lunettes de soleil', 'LUNETTES LECTURE': 'Lunettes de lecture', 'CORDON': 'Cordon à lunettes', 'PILE MONTRE': 'Pile de montre', 'BRACELET CUIR': 'Bracelet en cuir', 'BOUCLES D OREILLE': "Boucles d'oreilles", 'NETTOYAGE': 'Nettoyage de montre', 'ECHARPE': 'Écharpe', 'JEU DE SOCIETE': 'Jeu de société', 'CHAMBRE A AIR': 'Chambre à air', 'REPARATION': 'Réparation', 'LOCATION 1 JOUR': 'Vélo, un jour', 'FIL': 'Fil à coudre', 'DOUBLE DE CLE': 'Double de clé', 'LAVAGE 7KG': 'Jeton de lavage, 7 kg', 'SECHAGE 15 MIN': 'Jeton de séchage, 15 min', 'COURS 1 H': 'Cours de poterie, une heure', 'PHOTO IDENTITE': "Photos d'identité", 'TIRAGE 10X15': 'Tirage 10 × 15', 'COUPE ENFANT': 'Coupe enfant' };
+Object.assign(NAME, YEARNAME);
 const nmemo = new Map(), plain = it => { const key = it.n + '|' + (it.from ?? ''); let t = nmemo.get(key); if (t) return t; const u = norm(it.n); if (it.n !== it.n.toUpperCase()) t = it.n; else t = NAME[IN[u + '|' + norm(it.from ?? '')]] ?? NAME[u] ?? (it.n.charAt(0) + it.n.slice(1).toLowerCase()).replace(/ (\d+) ?(kg|g|cl|l|m)$/, ', $1 $2'); nmemo.set(key, t); return t; };
 export function title(it) { if (it.k) return it.t ?? restName(it.k.slice(1)); return (specOf(it).read === 'ticket' ? 'Ticket · ' : '') + plain(it) + (finished(it) && specOf(it).left === 'self' ? ' (empty)' : ''); }
 // the same for the shop it came from

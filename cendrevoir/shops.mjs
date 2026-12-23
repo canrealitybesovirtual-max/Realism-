@@ -1,4 +1,6 @@
-// Cendrevoir: the shops (step 11). Every shop keeps Friday's hours (plan.mjs SHOPS): shut, its door stays locked
+import { hoursOn as calHours, whyShut, stallList, stallName, shopList } from './seasonshop.mjs';
+import { dateOf, WD, MO } from './season.mjs';
+// Cendrevoir: the shops (step 11). Every shop keeps its hours (plan.mjs SHOPS, by the calendar: seasonshop.mjs): shut, its door stays locked
 // ("Ferme" and when it opens again); open, the counter serves you (there are no people in the town).
 // Step up to the counter (E / trigger) and the price board's
 // list opens on a panel in front of you: choose (W / S, arrows or the right stick), buy (E / Enter / trigger), close
@@ -11,19 +13,21 @@ export function makeShops(THREE, scene, camera, P, T, sfx = {}) {
   const S = { wallet: P.WALLET0, bag: [], open: null, sel: 0, inside: null, said: 0, hired: false, min: 0, menu: null, extra: null };
   const euro = v => v.toFixed(2).replace('.', ',') + ' €';
   const price = s => /^\d+,\d\d$/.test(s) ? parseFloat(s.replace(',', '.')) : null;
-  const listOf = sh => (Array.isArray(sh.list) ? sh.list : P.SIGNS[sh.list].list).map(([n, p]) => ({ n, p: price(p) })).filter(r => r.p !== null);
+  const baseOf = sh => Array.isArray(sh.list) ? sh.list : P.SIGNS[sh.list].list, today = () => dayOf(S.min);
+  const listOf = sh => (sh.stall ? stallList(sh.stall.kind, sh.list, today()) : shopList(sh.id, baseOf(sh), today())).map(([n, p]) => ({ n, p: price(p) })).filter(r => r.p !== null);
   // what the open panel lists: the price list; at a table only what is served there (tableservice.mjs sets S.menu); and what
   // this shop buys from you (S.extra, set by fishing.mjs: rows { n, p, sell })
   const linesOf = id => { const L = listOf(SH[id]); return S.menu ? L.filter(S.menu.ok) : S.extra ? [...L, ...S.extra(id)] : L; };
   const hour = min => (min % 1440) / 60;
-  // min counts from Friday 00:00 (day 0): Saturday has its own hours (default Friday's), Sunday mostly shut (sun: [] or a morning)
-  const WD = ['Friday', 'Saturday', 'Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday'];
-  const hoursOn = (sh, d) => { const w = ((d % 7) + 7) % 7; return w === 1 ? sh.sat ?? sh.hours : w === 2 ? sh.sun ?? [] : sh.hours; };
+  // min counts from Friday 2 October 2026, 00:00 (day 0): Saturday has its own hours (default Friday's), Sunday mostly shut (sun: [] or a morning), holidays as a Sunday
+  for (const id in SH) SH[id] = { ...SH[id], id };
+  const titleOf = sh => sh.stall ? 'Marché · ' + stallName(sh.stall.kind, P.MARKET_NAMES?.[sh.stall.kind] ?? sh.stall.kind, today()) : sh.title;
+  const hoursOn = (sh, d) => calHours(sh.id, sh, d);
   const dayOf = min => Math.floor(min / 1440);
   const isOpen = (sh, min) => hoursOn(sh, dayOf(min)).some(([a, b]) => hour(min) >= a && hour(min) < b);
   const nextOpen = (sh, min) => {            // 'at 09:00', 'tomorrow at 07:00' or 'Monday at 08:30'
     const d0 = dayOf(min), h = hour(min);
-    for (let k = 0; k < 8; k++) { const n = hoursOn(sh, d0 + k).find(([a]) => k > 0 || a > h); if (n) return (k === 0 ? '' : k === 1 ? 'tomorrow ' : WD[(d0 + k) % 7] + ' ') + 'at ' + hhmm(n[0]); }
+    for (let k = 0; k < 200; k++) { const n = hoursOn(sh, d0 + k).find(([a]) => k > 0 || a > h); if (n) { const t = dateOf(d0 + k); return (k === 0 ? '' : k === 1 ? 'tomorrow ' : k < 7 ? WD[t.wd] + ' ' : `on ${t.d} ${MO[t.m - 1]} `) + 'at ' + hhmm(n[0]); } }
     return 'another day';
   };
   const hhmm = h => `${String(Math.floor(h)).padStart(2, '0')}:${String(Math.round((h % 1) * 60)).padStart(2, '0')}`;
@@ -47,7 +51,7 @@ export function makeShops(THREE, scene, camera, P, T, sfx = {}) {
   function draw(note = '') {
     const id = S.open, sh = SH[id], all = linesOf(id), V = 8, top = Math.max(0, Math.min(all.length - V, S.sel - 4)), L = all.slice(top, top + V); S.sel = Math.max(0, Math.min(all.length - 1, S.sel));
     cx.clearRect(0, 0, 512, 384); cx.fillStyle = 'rgba(28,30,28,0.92)'; cx.fillRect(0, 0, 512, 384); cx.strokeStyle = '#c9a24a'; cx.lineWidth = 4; cx.strokeRect(6, 6, 500, 372);
-    cx.fillStyle = '#f2ecd8'; cx.font = 'bold 26px serif'; cx.fillText(sh.title, 22, 44);
+    cx.fillStyle = '#f2ecd8'; cx.font = 'bold 26px serif'; cx.fillText(titleOf(sh), 22, 44);
     cx.font = '16px sans-serif'; cx.fillStyle = '#b9b09a'; cx.fillText(sh.keeper + ' · today ' + hoursOn(sh, dayOf(S.min)).map(([a, b]) => hhmm(a) + '–' + hhmm(b)).join(', '), 22, 68);
     L.forEach((r, i) => { const y = 102 + i * 30; if (i + top === S.sel) { cx.fillStyle = '#4a5a3a'; cx.fillRect(16, y - 21, 480, 28); }
       cx.fillStyle = '#f2ecd8'; cx.font = 'bold 18px sans-serif'; if (r.sell) cx.fillStyle = '#cfe0a8'; cx.fillText(r.n, 26, y, 350); cx.textAlign = 'right'; cx.fillText((r.sell ? '+ ' : '') + euro(r.p), 486, y); cx.textAlign = 'left'; });
@@ -62,7 +66,7 @@ export function makeShops(THREE, scene, camera, P, T, sfx = {}) {
     const I = T.interiors.find(x => shopOf(x.id) === id || x.id === doorId); if (I && pos.x > I.rect[0] && pos.x < I.rect[2] && pos.z > I.rect[1] && pos.z < I.rect[3] && Math.abs(pos.y - (I.floor ?? 0)) < 2.6) return true;
     return isOpen(sh, min);
   }
-  const closedMsg = (doorId, min) => { const sh = SH[shopOf(doorId)]; return `${sh.title}: Fermé · opens ${nextOpen(sh, min)}`; };
+  const closedMsg = (doorId, min) => { const sh = SH[shopOf(doorId)]; const w = whyShut(sh.id, sh, dayOf(min)); return `${sh.title}: Fermé${w ? ' (' + w + ')' : ''} · opens ${nextOpen(sh, min)}`; };
   // in front of an open stall (null: not there), the same rule for its prompt and for E
   const atStall = (k, pos) => { const d = Math.hypot(pos.x - k.stall.x, pos.z - (k.stall.z + k.stall.face * 1.1)); return d < 2.3 && Math.abs(pos.x - k.stall.x) < 1.5 && Math.abs(pos.y - k.g.position.y) < 1.5 ? d : null; };
   // E at the counter: open the panel
@@ -75,7 +79,7 @@ export function makeShops(THREE, scene, camera, P, T, sfx = {}) {
     if (r.sell) { const t = r.sell(); sfx.coin?.(); draw('Merci !'); return t; }                    // the shop buys from you
     if (r.p > S.wallet + 1e-9) { draw('Pas assez d’argent'); return 'Not enough money'; }
     if (S.menu && !S.menu.order(r)) { draw('Plus de place'); return 'No room left on the table'; }
-    S.wallet = Math.round((S.wallet - r.p) * 100) / 100; if (!S.menu) S.bag.push({ n: r.n, from: sh.title, p: r.p });
+    S.wallet = Math.round((S.wallet - r.p) * 100) / 100; if (!S.menu) S.bag.push({ n: r.n, from: titleOf(sh), p: r.p });
     if (S.open === 'barques' && /HEURE|JOURN/.test(r.n)) S.hired = true;
     sfx.coin?.(); draw('Merci ! ' + r.n); return `${r.n} · ${euro(r.p)} · left ${euro(S.wallet)}`;
   }
@@ -91,12 +95,12 @@ export function makeShops(THREE, scene, camera, P, T, sfx = {}) {
       const d = atStall(k, pos); if (d !== null && d < bd) { bd = d; here = id; } } }
     if (here !== S.inside) {
       S.inside = here;
-      if (here && keepers[here]?.g.visible) say?.(`${SH[here].title} (E${keepers[here].stall ? '' : ' at the counter'}: buy)`);
+      if (here && keepers[here]?.g.visible) say?.(`${titleOf(SH[here])} (E${keepers[here].stall ? '' : ' at the counter'}: buy)`);
       if (!here) close();
     }
   }
   const row = () => { if (!S.open) return null; const sh = SH[S.open], r = linesOf(S.open)[S.sel]; return r ? r.it ?? { n: r.n, from: sh.title, p: r.p, i: 3 } : null; };   // the thing chosen in the list (useitems.mjs shows it)
   // are this interior's lights on? (shops by their hours; rooms that are not shops always)
   const litNow = (intId, min) => { const sh = SH[shopOf(intId)]; return sh ? isOpen(sh, min) : true; };
-  return { S, update, litNow, doorOK, closedMsg, nearKeeper, openPanel, close, move, buy, row, bagText, euro, keepers, shopOf };
+  return { S, SH, listOf, titleOf, hoursOn, update, litNow, doorOK, closedMsg, nearKeeper, openPanel, close, move, buy, row, bagText, euro, keepers, shopOf };
 }

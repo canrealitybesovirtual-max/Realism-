@@ -65,6 +65,7 @@ export function makeWeeds(THREE, scene, P, T, uTime) {
     sh.fragmentShader = sh.fragmentShader.replace('#include <normal_fragment_begin>', '#include <normal_fragment_begin>\n normal = normalize(vNormal); nonPerturbedNormal = normal;');   // both faces lit like the ground (DoubleSide would flip the back face's normal down)
   };
   const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), sc = new THREE.Vector3(), p = new THREE.Vector3(), up = new THREE.Vector3(0, 1, 0), col = new THREE.Color();
+  const ims = [];
   KINDS.forEach((geo, kind) => {
     const list = pts.filter(t => Math.floor(((t[3] * 7.31) % 1) * 4) === kind); if (!list.length) return;
     const im = new THREE.InstancedMesh(geo, mat, list.length);
@@ -72,9 +73,9 @@ export function makeWeeds(THREE, scene, P, T, uTime) {
       const sz = 0.55 + ((r * 13.7) % 1) * 0.8; q.setFromAxisAngle(up, r * 40); p.set(x, y, z); sc.set(sz, sz * (0.75 + ((r * 5.3) % 1) * 0.5), sz);
       im.setMatrixAt(k, m4.compose(p, q, sc)); im.setColorAt(k, col.setRGB(0.78 + r * 0.25, 0.8 + r * 0.2, 0.72 + r * 0.2));
     });
-    im.receiveShadow = true; im.computeBoundingSphere(); scene.add(im);
+    im.receiveShadow = true; im.computeBoundingSphere(); scene.add(im); ims.push(im);
   });
-  return { count: pts.length };
+  return { count: pts.length, ims, mat, pts };
 }
 function mergeCards(THREE, gs) {                    // normals straight up: tufts lit like the ground they stand on
   const pos = [], uv = [];

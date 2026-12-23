@@ -85,6 +85,7 @@ export function makeFish(THREE, scene, P, boats = [], reeds = null, sfx = {}) {
   const splash = (x, z) => { const r = ring.find(r => r.t > 1.6) ?? ring[0]; r.t = 0; r.m.position.set(x, Y + 0.004, z); r.m.visible = true; sfx.plop?.(x, z); };
   // ---------------------------------------------------------------- update
   let t = 0;
+  let awake = true;
   function update(dt, pos, light = 1) {
     t += dt; im.material.uniforms.uT.value = t; im.material.uniforms.uLight.value = light;
     const onEdge = pos && pos.y > C.yWharf - 0.5 && pos.y < C.yWharf + 1.5 ? pos : null;          // someone on the wharf (or the street above: no)
@@ -113,7 +114,7 @@ export function makeFish(THREE, scene, P, boats = [], reeds = null, sfx = {}) {
     });
     im.instanceMatrix.needsUpdate = true; geo.attributes.aD.needsUpdate = true; geo.attributes.aC.needsUpdate = true;
     // frogs
-    for (const fr of frogs) {
+    if (awake) for (const fr of frogs) {
       const pd = pads[fr.pad], d = pos ? Math.hypot(pos.x - pd.x, pos.z - pd.z) : 99;
       if (fr.st === 'sit') {
         fr.g.userData.throat && fr.g.children[2].scale.setScalar(1 + 0.25 * Math.max(0, Math.sin((t + fr.ph) * 5)));   // the throat pulsing
@@ -130,5 +131,7 @@ export function makeFish(THREE, scene, P, boats = [], reeds = null, sfx = {}) {
     }
     for (const r of ring) { if (r.t > 1.6) { r.m.visible = false; continue; } r.t += dt; const s = 0.05 + r.t * 0.35; r.m.scale.set(s, 1, s); r.m.material.opacity = 0.55 * (1 - r.t / 1.6); }
   }
-  return { update, fish: F, groups, frogs };
+  // frogs sleep in the mud from the end of October to mid-March, and need a pad to sit on
+  const season = on => { if (on === awake) return; awake = on; for (const fr of frogs) { fr.g.visible = on; fr.st = on ? 'sit' : 'gone'; fr.back = on ? 0 : 1e9; } }; 
+  return { update, season, fish: F, groups, frogs };
 }

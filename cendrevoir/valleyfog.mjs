@@ -23,11 +23,11 @@ export function makeValleyFog(THREE, scene) {
   const geo = new THREE.PlaneGeometry(4800, 4800, 1, 1).rotateX(-Math.PI / 2);
   const layers = [2, 6, 11].map((y, i) => { const m = new THREE.Mesh(geo, mat); m.position.y = y; m.renderOrder = 3 + i * 0.01; m.frustumCulled = false; m.visible = false; scene.add(m); return m; });
   const sm = (a, b, x) => { const t = Math.max(0, Math.min(1, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
-  const F = { U, layers, force: null };
+  const F = { U, layers, force: null, k: 1, late: 0 };                         // k, late: the season's share of October's fog, hours the sun rises later (seasonlooks.mjs)
   // min: local minutes; mode: the mist setting (1 = Clear: none); rain 0..1; fog, sun: colours; sunUp 0..1
   F.update = (dt, cam, min, mode, rain, fog, sunCol, sunUp) => {
-    const t = (min + 1440 - 120) % 1440;                                   // from 02:00
-    const k = F.force ?? (sm(0, 180, t) * (1 - sm(510, 645, t)) * (mode === 1 ? 0 : 1) * (1 - 0.6 * rain));   // forms after 02:00, thickest at dawn, gone by 12:45
+    const t = (min + 1440 - 120 - F.late * 60) % 1440;                      // from 02:00
+    const k = F.force ?? (sm(0, 180, t) * (1 - sm(510, 645, t)) * (mode === 1 ? 0 : 1) * (1 - 0.6 * rain) * F.k);   // forms after 02:00, thickest at dawn, gone by 12:45
     U.uK.value = k; const on = k > 0.01; for (const l of layers) l.visible = on; if (!on) return;
     U.uT.value += dt; cam.getWorldPosition(U.uCam.value);
     U.uCol.value.copy(fog).multiplyScalar(0.9);
@@ -58,8 +58,8 @@ export function addDew(THREE, mat) {
   };
   mat.customProgramCacheKey = () => k0 + '|dew'; mat.needsUpdate = true;
   const sm = (a, b, x) => { const t = Math.max(0, Math.min(1, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
-  return { U, update(min, sunEl, rain, sunK) {          // dew from 03:00, gone by about 10:00 (sooner in full sun); glints need the sun
-    U.uDew.value = Math.max(rain * 0.5, sm(180, 300, min) * (1 - sm(540, 610, min)));
+  return { U, k: 1, late: 0, update(min, sunEl, rain, sunK) {          // dew from 03:00, gone by about 10:00 (sooner in full sun); glints need the sun
+    const m = min - this.late * 60; U.uDew.value = Math.max(rain * 0.5, sm(180, 300, m) * (1 - sm(540, 610, m)) * this.k);
     U.uDewSun.value = sm(0.5, 4, sunEl) * sunK;
   } };
 }
