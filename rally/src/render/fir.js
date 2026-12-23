@@ -74,6 +74,14 @@ export function firModel(id, t, L) {
       prev = v;
     }
   };
+  // twigs hanging across the bough, from edge to edge of its roof: a bough that points at the viewer is only an edge on both its
+  // other cards, and the trunk stood bare behind it
+  const across = (at, q, len, c, fold, roll, deep) => {
+    const [x0, y0, l, h] = CARDS.fringe[c], [p, d] = at(q), side0 = unit(cross(d, [0, 1, 0])), up0 = cross(side0, d), cr = Math.cos(roll), sr = Math.sin(roll), side = add(side0.map(x => x * cr), up0, sr), up = add(up0.map(x => x * cr), side0, -sr), w = lerpT(OUT.bough, q) * CARDS.bough[0][3] / CARDS.bough[0][2] * len, n = add([d[0], 0, d[2]], [0, 0.3, 0]);
+    const v = [leafVert(add(p, [0, -0.012, 0]), n, x0 + 0.5 * l, y0, 0.84)];
+    for (const e of [-1, 1]) { const f = fold[e > 0 ? 1 : 0], E = add(add(p, side, e * w * Math.cos(f)), up, -w * Math.sin(f)), x = x0 + (0.5 + e * 0.2) * l; v.push(leafVert(E, n, x, y0, 0.84), leafVert(add(E, [0, -deep, 0]), n, x, y0 + 0.9 * h, 0.72)); }
+    leaf.idx.push(...(L > 1 ? [v[1], v[2], v[4], v[1], v[4], v[3]] : [v[0], v[1], v[2], v[0], v[2], v[4], v[0], v[4], v[3]]));
+  };
   const tube = (at, r0, r1, ts, sides) => { const b0 = bark.pos.length / 3; ts.forEach((q, j) => { const [p, d] = at(q), x = unit(cross(d, Math.abs(d[1]) > 0.9 ? [1, 0, 0] : [0, 1, 0])), y = cross(x, d), r = r0 + (r1 - r0) * j / (ts.length - 1);
     for (let i = 0; i < sides; i++) { const a = i / sides * 2 * Math.PI, n = add(x.map(v => v * Math.cos(a)), y, Math.sin(a)); bark.pos.push(...add(p, n, r)); bark.nor.push(...n); bark.uv.push(i / sides, q); if (j) { const o = b0 + (j - 1) * sides, k = (i + 1) % sides; bark.idx.push(o + i, o + sides + i, o + k, o + k, o + sides + i, o + sides + k); } } }); };
 
@@ -93,7 +101,7 @@ export function firModel(id, t, L) {
       const big = long > 1.05, f = 0.3 - 0.25 * h, fold = [f + (rnd() - 0.4) * 0.6, f + (rnd() - 0.4) * 0.6], roll = (rnd() - 0.5) * 0.6, c = rnd() < 0.5 ? 0 : 1;
       if (!small && L < 2 && long > 0.7) tube(at, 0.007 + 0.0075 * long, 0.003, L ? [0, 0.5] : [0, 0.3, 0.6], 3);
       if (!big) { roof(at, long, 'spray', Math.floor(rnd() * 3), L ? P3 : P5, fold, roll); if (small || h > 0.93) continue; }
-      else { roof(at, long, 'bough', c, L ? S3 : S5, fold, roll); fringe(at, long, 1 - c, L ? S3 : S5, (0.55 + 0.3 * rnd()) * Math.min(0.9, long / BOUGH) * (1.1 - 0.5 * h), (rnd() - 0.5) * 0.7); }
+      else { const deep = (0.55 + 0.3 * rnd()) * Math.min(0.9, long / BOUGH) * (1.1 - 0.5 * h); roof(at, long, 'bough', c, L ? S3 : S5, fold, roll); fringe(at, long, 1 - c, L ? S3 : S5, deep, (rnd() - 0.5) * 0.7); across(at, 0.4 + 0.25 * rnd(), long, c, fold, roll, deep * 0.8); }
       // side boughs, alternating, a little above the roof near the tip and hanging beside it further in
       const nS = L === 2 ? 0 : L ? (big ? 2 : long > 0.45 ? 2 : 0) : big ? 6 : 3; let e = rnd() < 0.5 ? 1 : -1;
       for (let j = 0; j < nS; j++) { const q = (L ? 0.36 : 0.2) + (0.8 - (L ? 0.36 : 0.2)) * (j + 0.3 + 0.5 * rnd()) / nS, [p, d] = at(q), a = Math.atan2(d[2], d[0]) + e * (0.65 + 0.35 * rnd()), sl = long * (0.42 - 0.2 * q) * (0.85 + 0.3 * rnd()); e = -e;

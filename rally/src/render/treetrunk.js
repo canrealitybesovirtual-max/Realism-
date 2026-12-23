@@ -58,13 +58,14 @@ export function birchCrown({ pos: P, nor, uv, idx, all = idx, crown, shade }, ba
   const n = P.length / 3, up = Int32Array.from({ length: n }, (_, i) => i), find = a => { while (up[a] !== a) a = up[a] = up[up[a]]; return a; }, cp = t.crown, H = cp.y1 - cp.y0, foot = i => isFoot(uv[i * 2], uv[i * 2 + 1]);
   for (let i = 0; i < all.length; i += 3) { if (foot(all[i])) continue; for (const q of [1, 2]) up[find(all[i])] = find(all[i + q]); }
   const S = new Map(); for (let i = 0; i < n; i++) if (!foot(i)) { const k = find(i); (S.get(k) || S.set(k, []).get(k)).push(i); }
-  const fill = Math.min(1.2, (170 / S.size) ** 0.25);   // the lighter models have fewer sprays: larger ones
+  const fill = Math.min(1.35, (170 / S.size) ** 0.35);   // the lighter models have fewer sprays: larger ones
   for (const I of S.values()) {
     if (I.length < 8) continue;
     const first = uv[I[0] * 2 + 1] < 0.5, at = (u, v) => { let b = 9, k = 0; for (const i of I) { const d = Math.hypot(uv[i * 2] - u, uv[i * 2 + 1] - v); if (d < b) { b = d; k = i; } } return [P[k * 3], P[k * 3 + 1], P[k * 3 + 2]]; };
     const A = first ? at(0.887, 0.008) : at(0.418, 0.508), B = first ? at(0.648, 0.469) : at(0.151, 0.928), D = [B[0] - A[0], B[1] - A[1], B[2] - A[2]], L = Math.hypot(...D), h = Math.hypot(D[0], D[2]) || 1e-3, X = D[0] / h, Z = D[2] / h;   // from the stem's start to its tip
     const r = k => { const q = Math.sin(A[0] * 127.1 + A[1] * 311.7 + A[2] * 74.7 + D[1] * 41.3 + k * 17.7) * 43758.5453; return q - Math.floor(q); }, hf = Math.min(1, Math.max(0, (A[1] - cp.y0) / H));   // its own numbers, the same on every LOD
-    let el = -0.6 + 1.05 * hf + (r(1) - 0.5) * 1.2, k = (0.72 + 0.24 * r(2)) * fill; const sag = (0.15 + 0.3 * r(3)) * L * k;
+    let el = -0.75 + 1.35 * hf + (r(1) - 0.5) * 1.2, k = (0.72 + 0.24 * r(2)) * fill; const sag = (0.1 + 0.22 * r(3)) * L * k;
+    if (el > 0) k = Math.max(0.5 * k, Math.min(k, (t.height - A[1] - 0.1) / (L * Math.sin(el))));   // short ones in the top, which stays pointed; bent down to fit, they were a flat roof
     el = Math.min(el, Math.asin(Math.min(1, Math.max(-1, (t.height - A[1] - 0.1 + sag * 0.6) / (L * k)))));   // not over the top
     k *= Math.min(1, Math.max(0.3, (t.radius - Math.hypot(A[0], A[2])) / (Math.cos(el) * L * k)));
     const w = el - Math.atan2(D[1], h), c = Math.cos(w), s = Math.sin(w), turn = (x, y, z) => { const a = x * X + z * Z, b = a * c - y * s; return [x + (b - a) * X, a * s + y * c, z + (b - a) * Z]; };
@@ -73,11 +74,12 @@ export function birchCrown({ pos: P, nor, uv, idx, all = idx, crown, shade }, ba
     let mu = 0, mv = 0; for (const i of I) { const m = turn(nor[i * 3], nor[i * 3 + 1], nor[i * 3 + 2]); mu += dot(m, U); mv += dot(m, V); } if (mu < 0) { mu = -mu; mv = -mv; }
     const e = (r(4) - 0.5) * 1.3 - Math.atan2(mv, mu), ce = Math.cos(e), se = Math.sin(e), roll = p => { const t = dot(p, T), u = dot(p, U), v = dot(p, V), a = u * ce - v * se, b = u * se + v * ce; return [0, 1, 2].map(k => t * T[k] + a * U[k] + b * V[k]); };
     let near = 9, w0 = 0; for (const i of wood) { const d = Math.hypot(W[i] - A[0], (W[i + 1] - A[1]) * (W[i + 1] > A[1] ? 3 : 1), W[i + 2] - A[2]); if (d < near) { near = d; w0 = i; } }   // from below rather than from above
+    const reach = Math.hypot(W[w0] - A[0], W[w0 + 1] - A[1], W[w0 + 2] - A[2]), G = A.map((a, q) => W[w0 + q] + (a - W[w0 + q]) * Math.min(1, 1.25 / reach));   // where it is held now: no spray further out than a thin twig reaches, or it hangs in the air
     if (near > 0.08) { const j = tw.pos.length / 3, d = [A[0] - W[w0], A[2] - W[w0 + 2]], l = Math.hypot(...d) || 1, x = 0.025 * d[1] / l, z = -0.025 * d[0] / l;
-      tw.pos.push(W[w0] + x, W[w0 + 1], W[w0 + 2] + z, W[w0] - x, W[w0 + 1], W[w0 + 2] - z, ...A); tw.nor.push(...Array(3).fill([-d[1] / l * 0.6, 0.6, d[0] / l * 0.6]).flat()); tw.uv.push(0, 0, 0.05, 0, 0, near * 0.4); tw.uv2.push(0, 1, 0, 1, 0, 1); tw.idx.push(j, j + 1, j + 2); }
+      tw.pos.push(W[w0] + x, W[w0 + 1], W[w0 + 2] + z, W[w0] - x, W[w0 + 1], W[w0 + 2] - z, ...G); tw.nor.push(...Array(3).fill([-d[1] / l * 0.6, 0.6, d[0] / l * 0.6]).flat()); tw.uv.push(0, 0, 0.05, 0, 0, Math.min(near, 1.25) * 0.4); tw.uv2.push(0, 1, 0, 1, 0, 1); tw.idx.push(j, j + 1, j + 2); }
     for (const i of I) {
       const j = i * 3, q = roll(turn(P[j] - A[0], P[j + 1] - A[1], P[j + 2] - A[2])), f = Math.min(1.2, Math.hypot(...q) / L), m = roll(turn(nor[j], nor[j + 1], nor[j + 2]));
-      P[j] = A[0] + q[0] * k; P[j + 1] = Math.min(t.height, A[1] + q[1] * k - sag * f * f); P[j + 2] = A[2] + q[2] * k; nor.set(m, j);
+      P[j] = G[0] + q[0] * k; P[j + 1] = Math.min(t.height, G[1] + q[1] * k - sag * f * f); P[j + 2] = G[2] + q[2] * k; nor.set(m, j);
       const g = Math.min(cp.B - 1.001, Math.max(0, (P[j + 1] - cp.y0) / H * cp.B - 0.5)), o = Math.floor(g), R = Math.max(0.3, cp.R[o] + (cp.R[Math.min(cp.B - 1, o + 1)] - cp.R[o]) * (g - o)), y = Math.min(1, Math.max(0, (P[j + 1] - cp.y0) / H)), C = [P[j] / R, 0.25 + 0.55 * y, P[j + 2] / R], l = Math.hypot(...C);
       crown.set([C[0] / l, C[1] / l, C[2] / l], j); shade[i] = Math.max(0.3, Math.min(1, 1.02 - 0.62 * Math.max(0, 1 - Math.hypot(P[j], P[j + 2]) / R) ** 1.3 - 0.22 * (1 - y)));
     }

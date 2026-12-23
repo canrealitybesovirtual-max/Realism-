@@ -163,7 +163,7 @@ function mergedMaterials(m, birch, ms, cutoff, winter) {
   const [bC, bN] = birch ? [tex(m.bark.c, tq, { srgb: true }), tex(m.bark.n, tq)] : [VEG.vtex('fir_bark_diff', { srgb: true, q: tq }), VEG.vtex('fir_bark_nor', { q: tq })];
   const mat = new THREE.MeshStandardMaterial({ map: lC, normalMap: lN, alphaTest: cutoff, side: THREE.DoubleSide, roughness: 1, metalness: 0, alphaToCoverage: ms });
   mat.normalScale.set(1, -1);   // glTF UVs (flipY false) with derivative tangents: green flipped, as GLTFLoader does
-  snowify(windMat(mat, 0.0011, birch ? 0.03 : 0.012, 'lpboth6-' + sp, s => {
+  snowify(windMat(mat, 0.0011, birch ? 0.03 : 0.012, 'lpboth7-' + sp, s => {
     s.uniforms.tBarkC = { value: bC }; s.uniforms.tBarkN = { value: bN };
     // the lowest ring of the trunk reaches 0.6 m into the ground: no gap on the downhill side of a slope
     s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute vec3 crown; attribute float shade; attribute float aBark; varying vec3 vCrownV; varying float vShade; varying float vBark; varying float vTrH;' + SHAPE_GLSL)
@@ -195,7 +195,7 @@ function mergedMaterials(m, birch, ms, cutoff, winter) {
         #ifdef USE_INSTANCING
         bn_ = mat3(instanceMatrix) * bn_;
         #endif
-        vSnowN = (${birch ? '.95 + .3' : '.78 + .4'} * dot(normalize(mat3(modelMatrix) * bn_), normalize(vec3(uSun.x, .3, uSun.z)))) * mix(.45, 1., smoothstep(-.1, .7, position.y));${birch ? '' : ` vLoad = mix(1., clamp(.42 + .3 * treeSnowN(position * .7), .12, .8), smoothstep(.4, 2.4, position.y));`} }`)
+        vSnowN = (${birch ? '.95 + .3' : '.78 + .4'} * dot(normalize(mat3(modelMatrix) * bn_), normalize(vec3(uSun.x, .3, uSun.z)))) * mix(.45, 1., smoothstep(-.1, .7, position.y));${birch ? '' : ` float in_ = smoothstep(.4, 2.4, position.y); vSnowN *= 1. - .5 * in_; vLoad = mix(1., clamp(.34 + .3 * treeSnowN(position * .7), .08, .7), in_);   // among its boughs`} }`)
       .replace('#include <common>', '#include <common>\nuniform vec3 uSun;');
     if (!birch) s.vertexShader = s.vertexShader.replace('#include <shadowmap_vertex>', `#ifdef USE_SHADOWMAP
         vec4 wp_ = worldPosition; worldPosition.xyz += normalize(uSun) * 2.5 * aBark;

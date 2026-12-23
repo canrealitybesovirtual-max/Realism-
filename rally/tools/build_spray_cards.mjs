@@ -4,7 +4,8 @@
 // from a car. Here every shoot and leaf has its true size:
 //  fir    shoots 3 cm wide, set with single needles; three layers, the lower ones dark, so a spray has depth inside; dark
 //         and brown toward the bough, light at the young tips; every shoot is round in the normal map
-//  birch  leaves of 3 to 5 cm on thin hanging twigs, gaps between the strands, each leaf at its own angle and tone
+//  birch  leaves of 3 to 5 cm on thin twigs to both sides of the stem, gaps between the strands, each leaf at its own angle and
+//         tone. The cards are turned every way (treetrunk.js birchCrown): twigs drawn hanging down made palm fronds of them
 // The stems run where the pack draws them and nothing leaves the pack's outline, so the cards of every LOD fit. Colours are
 // scaled to the mean of the pack's (the grade in src/render/treelook.js stays valid). The birch atlas keeps its trunk foot.
 import sharp from 'sharp';
@@ -95,16 +96,16 @@ async function birch() {
   const SPRAYS = [{ poly: [[657, 4], [888, 44], [968, 240], [980, 372], [905, 480], [812, 496], [660, 491], [530, 330], [541, 128]], stem: [[934, 8], [885, 85], [822, 200], [757, 310], [713, 398], [690, 445], [672, 484]] },
     { poly: [[125, 590], [302, 633], [370, 600], [433, 660], [440, 996], [223, 951], [145, 980], [10, 790], [22, 690]], stem: [[437, 530], [382, 625], [352, 672], [292, 742], [254, 800], [200, 890], [158, 956]] }];
   const inside = (P, x, y) => { let c = false; for (let i = 0, j = P.length - 1; i < P.length; j = i++) if ((P[i][1] > y) !== (P[j][1] > y) && x < (P[j][0] - P[i][0]) * (y - P[i][1]) / (P[j][1] - P[i][1]) + P[i][0]) c = !c; return c; };
-  // a leaf: a broad base drawn out to a point, hanging from its stalk, a pale midrib, tilted its own way
+  // a leaf: a broad base drawn out to a point, a pale midrib, tilted its own way
   function leaf(x, y, a, L, v) {
     const dx = Math.cos(a), dy = Math.sin(a), sq = 0.55 + 0.45 * rnd(), w = L * 0.4 * sq, h = rnd(), nx = (rnd() - 0.5) * 1.1, ny = (rnd() - 0.5) * 1.1, c = A.map((p, k) => mix(p, B[k], h)), q = 0.7 / S;
     for (let s = 0; s <= L; s += q) { const t = s / L, half = w * Math.min(1, (t * 4.5) ** 0.6) * (1 - t) ** 0.72 * 1.25 * (1 + 0.1 * Math.sin(s * 5)); for (let k = -half; k <= half; k += q) K.put(x + dx * s - dy * k, y + dy * s + dx * k, c, v * (Math.abs(k) < 0.28 ? 1.25 : k > 0 ? 1.06 : 0.92), nx, ny); }
   }
   for (const { poly, stem } of SPRAYS) {
     const strands = [];   // twigs first, then all leaves back to front, so that no strand is a flat layer of its own
-    const twig = (x, y, a, l, r, depth) => { const P = []; let side = rnd() < 0.5 ? 1 : -1, next = l * 0.18; for (let s = 0; s < l; s++) { a += (Math.PI / 2 - a) * 0.006 * (1 + depth) + (rnd() - 0.5) * 0.09; x += Math.cos(a); y += Math.sin(a); if (!inside(poly, x, y)) break; P.push([x, y, a, Math.max(0.35, r * (1 - 0.7 * s / l))]); if (depth < 1 + (l > 150) && s > next) { twig(x, y, a + side * (0.5 + 0.4 * rnd()), (l - s) * (0.5 + 0.4 * rnd()) + 25, r * 0.6, depth + 1); side = -side; next = s + 24 + 22 * rnd(); } } if (P.length > 8) strands.push(P); };
+    const twig = (x, y, a, l, r, depth) => { const P = []; let side = rnd() < 0.5 ? 1 : -1, next = l * 0.18; for (let s = 0; s < l; s++) { a += (rnd() - 0.5) * 0.09; x += Math.cos(a); y += Math.sin(a); if (!inside(poly, x, y)) break; P.push([x, y, a, Math.max(0.35, r * (1 - 0.7 * s / l))]); if (depth < 1 + (l > 150) && s > next) { twig(x, y, a + side * (0.5 + 0.4 * rnd()), (l - s) * (0.5 + 0.4 * rnd()) + 25, r * 0.6, depth + 1); side = -side; next = s + 24 + 22 * rnd(); } } if (P.length > 8) strands.push(P); };
     let side = 1, next = 60; const S_ = along(stem); for (const p of S_) { if (p.l < next) continue; next = p.l + 14 + 11 * rnd(); side = -side; twig(p.x, p.y, p.a + side * (0.7 + 0.5 * rnd()), (300 - 200 * p.t) * (0.55 + 0.45 * rnd()), 1.3, 0); }
-    const leaves = []; for (const P of strands) { let s = rnd() < 0.5 ? 1 : -1; const z0 = rnd(); for (let i = 5; i < P.length; i += 7.5 + 5.5 * rnd()) { const [x, y, a] = P[i | 0]; s = -s; const b = mix(a + s * (0.5 + 0.6 * rnd()), Math.PI / 2, 0.35); leaves.push([x + Math.cos(b) * 2.5, y + Math.sin(b) * 2.5, b, 9.5 + 6 * rnd(), z0 * 0.7 + rnd() * 0.3]); } }
+    const leaves = []; for (const P of strands) { let s = rnd() < 0.5 ? 1 : -1; const z0 = rnd(); for (let i = 5; i < P.length; i += 7.5 + 5.5 * rnd()) { const [x, y, a] = P[i | 0]; s = -s; const b = a + s * (0.5 + 0.6 * rnd()); leaves.push([x + Math.cos(b) * 2.5, y + Math.sin(b) * 2.5, b, 9.5 + 6 * rnd(), z0 * 0.7 + rnd() * 0.3]); } }
     for (const p of S_) K.line(p.x, p.y, p.a, 1.4, 3 * (1 - 0.75 * p.t), p.t < 0.5 ? BARK : TWIG, 0.8, 0, 0);
     for (const P of strands) for (const [x, y, a, r] of P) K.line(x, y, a, 1.3, r, TWIG, 1, 0, 0);
     leaves.sort((p, q) => p[4] - q[4]).forEach(([x, y, a, L, z]) => leaf(x, y, a, L, (0.36 + 0.8 * z) * (0.8 + 0.4 * rnd())));

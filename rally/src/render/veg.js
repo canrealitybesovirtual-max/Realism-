@@ -273,9 +273,9 @@ function impostorArrayMaterial(cArr, nArr, dTex, A, my, q, winter, depth = false
         vec3 imT_ = texture(tImpD, vD).rgb; float imBk_ = max(${winter ? 'imBi_ ? 1. : (1. - imSn_) * ' : 'imBi_ ? smoothstep(.5, .66, imC_.b / (imC_.g + 1e-4)) : '}smoothstep(.96, 1.12, imC_.r / (imC_.g + 1e-4)), abs(vIm.z - 1.) > .5 && vC0.y < 1.5 && vQ.y < .14 && abs(vQ.x) < .16 ? 1. : 0.), imLf_ = 1. - max(imBk_, imSn_), imPx_ = fwidth(vD.x) * 512.;
         // how far in front a needle stands: small mip levels average that away, so it is spread again; the front ones are bright and the last to go where the crown is thin, the gaps between them are dark and open first
         float imFr_ = clamp(.5 + ((vIm.z < .5 ? imT_.r : vIm.z < 1.5 ? imT_.g : vIm.z < 2.5 ? imT_.b : .5) - .5) * min(1. + .09 * imPx_, 2.2), 0., 1.), imCut_ = mix(.4, 1. - imFr_, imLf_);
-        float imMag_ = 1. - (vIm.z < .5 ? smoothstep(3., 13., imPx_) : smoothstep(6., 20., imPx_)), imSd_ = imC_.a - (.2 + (vIm.z < .5 ? .84 : .76) * imCut_);   // from .2: thinner than that the front needles would be loose specks in the sky
-          // imMag_ 1: the needles of the detail texture are resolved; a pine's are thin, cut out of their average they were leaves with hard outlines
-        diffuseColor = vec4(imC_.rgb * mix(1., vIm.z < 1.5 ? .45 + .9 * imFr_ : .62 + .68 * imFr_, imLf_), mix(clamp((imC_.a - .16) / .5, 0., 1.), clamp(imSd_ / max(fwidth(imSd_), .1) + .5, 0., 1.), imMag_));${winter ? '\n        if (imBi_) diffuseColor.a = clamp((imC_.a - .02) / .9, 0., 1.);   // bare twigs are thinner than a texel: no cut' : ''}
+        float imMag_ = 1. - smoothstep(8., 22., imPx_), imSd_ = imC_.a - (.12 + .76 * imCut_);   // 1: the brushes of the detail texture are resolved
+        // a soft cut: a texel of the atlas is 8 cm of tree, and cut hard its smooth outlines were leaves the size of a hand; so the needles are feathery at the rim and thin boughs stay
+        diffuseColor = vec4(imC_.rgb * mix(1., vIm.z < 1.5 ? .45 + .9 * imFr_ : .62 + .68 * imFr_, imLf_), mix(clamp((imC_.a - .16) / .5, 0., 1.), imC_.a > .04 ? clamp(imSd_ / .55 + .5, 0., 1.) : 0., imMag_));${winter ? '\n        if (imBi_) diffuseColor.a = clamp((imC_.a - .02) / .9, 0., 1.);   // bare twigs are thinner than a texel: no cut' : ''}
         tlBark = imBk_ > .5 ? 1. : 0.; float imOp_ = smoothstep(.02, .07, dot(imC_.rgb, vec3(.3, .59, .11)));   // open to the sky: the crown shade baked into the colour`)
       .replace('#include <color_fragment>', `#ifdef USE_INSTANCING_COLOR
         diffuseColor.rgb *= mix(mix(vColor, vec3(dot(vColor, vec3(.333))), imBk_), vec3(1.), imSn_);
@@ -295,7 +295,7 @@ function impostorArrayMaterial(cArr, nArr, dTex, A, my, q, winter, depth = false
   // the shadow pass draws the depth material with shadowSide[material.side] (FrontSide -> BackSide),
   // which culled every camera-facing impostor quad: far trees cast no shadow at all
   if (!depth) m.shadowSide = THREE.DoubleSide;
-  m.customProgramCacheKey = () => 'impE' + A.length + (depth ? 'd' : winter ? 'w' : '');
+  m.customProgramCacheKey = () => 'impF' + A.length + (depth ? 'd' : winter ? 'w' : '');
   return m;
 }
 // Build the texture arrays for every kind whose last band is an impostor and swap in the shared material / quad / layer.

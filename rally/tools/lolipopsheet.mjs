@@ -1,5 +1,5 @@
 // Contact sheet of the LOLIPOP tree library: node tools/lolipopsheet.mjs [out.jpg] [hi|lo]
-// One row per tree: LOD0, LOD1, LOD2, far tier (octahedral impostor; small firs: the pack's billboard LOD3), drawn by
+// One row per tree: LOD0, LOD1, LOD2, far tier (octahedral impostor; small firs have none: their mid tier), drawn by
 // tools/lolipopsheet.html with the game's vegetation materials. Needs the static server on http://localhost:8811/
 // (serving rally/) and Playwright (global install, PW_ROOT).
 import { createRequire } from 'node:module';
@@ -13,9 +13,9 @@ const page = await browser.newPage(); page.on('pageerror', e => console.error('p
 await page.goto(`http://localhost:8811/tools/lolipopsheet.html?q=${qq}`); await page.waitForFunction(() => window.ready, null, { timeout: 120000 });
 const keys = await page.evaluate(() => window.keys), tiles = [], W = 360, Ht = 480;
 for (const k of keys) for (const tier of ['lod0', 'lod1', 'lod2', 'far']) {
-  const small = /lpFir[789]/.test(k), t = small && tier === 'far' ? 'lod3' : tier;
+  const small = /lpFir[789]/.test(k), t = small && tier === 'far' ? 'q1' : tier;
   const r = await page.evaluate(([k, t]) => window.shot(k, t), [k, t]);
-  const label = `${k} ${t === 'far' ? 'impostor' : t === 'lod3' ? 'LOD3 billboard' : t.toUpperCase()}  ${r.tris} tris  ${r.h} m`;
+  const label = `${k} ${t === 'far' ? 'impostor' : t === 'q1' ? 'mid tier' : t.toUpperCase()}  ${r.tris} tris  ${r.h} m`;
   const svg = Buffer.from(`<svg width="${W}" height="${Ht}"><rect x="0" y="${Ht - 26}" width="${W}" height="26" fill="#000" fill-opacity="0.6"/><text x="6" y="${Ht - 8}" font-family="sans-serif" font-size="14" fill="#fff">${label}</text></svg>`);
   tiles.push(await sharp(Buffer.from(r.img.split(',')[1], 'base64')).composite([{ input: svg }]).jpeg().toBuffer());
   console.log(label);

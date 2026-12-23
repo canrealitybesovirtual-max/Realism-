@@ -1,6 +1,6 @@
 // The birches' winter foliage (snow stages): node tools/build_birch_winter.mjs
 // Writes assets/veg/lolipop/tex/{hi,lo}/birch_winter_c.webp: the leaf atlas with its two leaved sprays replaced by bare ones,
-// so the same cards carry a leafless crown. The stem runs where the pack draws it; fine hanging twigs grow on it inside
+// so the same cards carry a leafless crown. The stem runs where the pack draws it; fine twigs grow on it inside
 // the outline of each spray, dark red-brown with a little hoar frost on their upper side. The trunk foot is unchanged.
 import sharp from 'sharp';
 import { join, dirname } from 'node:path';
@@ -8,17 +8,17 @@ import { fileURLToPath } from 'node:url';
 const TEX = join(dirname(fileURLToPath(import.meta.url)), '..', 'assets', 'veg', 'lolipop', 'tex'), N = 1024, S = 4, M = N * S;
 let sd = 11; const rnd = () => { sd = (sd + 0x6d2b79f5) >>> 0; let t = Math.imul(sd ^ (sd >>> 15), sd | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
 const { data: src } = await sharp(join(TEX, 'hi', 'birch_leaves_c.webp')).ensureAlpha().raw().toBuffer({ resolveWithObject: true });
-// sprays: outline of the cards (px of the 1024 atlas) and the direction the twigs hang in
+// sprays: outline of the cards (px of the 1024 atlas) and the stem
 const SPRAYS = [{ poly: [[657, 4], [888, 44], [968, 240], [970, 372], [842, 508], [660, 491], [516, 320], [541, 128]], stem: [[908, 8], [885, 75], [822, 150], [757, 280], [713, 368], [690, 415], [664, 480]] },
   { poly: [[125, 590], [302, 633], [370, 600], [433, 660], [433, 996], [223, 951], [145, 964], [4, 773], [41, 650]], stem: [[428, 520], [370, 602], [345, 660], [292, 718], [254, 786], [191, 882], [155, 950]] }];
 const inside = (P, x, y) => { let c = false; for (let i = 0, j = P.length - 1; i < P.length; j = i++) if ((P[i][1] > y) !== (P[j][1] > y) && x < (P[j][0] - P[i][0]) * (y - P[i][1]) / (P[j][1] - P[i][1]) + P[i][0]) c = !c; return c; };
 const A = new Float32Array(M * M), F = new Float32Array(M * M);   // coverage; frost
 function dab(x, y, r) { for (let j = Math.floor((y - r) * S); j <= (y + r) * S; j++) for (let i = Math.floor((x - r) * S); i <= (x + r) * S; i++) { if (i < 0 || j < 0 || i >= M || j >= M) continue; const dx = i / S - x, dy = j / S - y; if (dx * dx + dy * dy > r * r) continue; A[j * M + i] = 1; F[j * M + i] = Math.max(0, -dy / r * 0.8 + 0.25); } }
-// a twig from (x, y) at angle a, l px long: it curves down under its own weight and branches alternately
+// a twig from (x, y) at angle a, l px long: it branches alternately; the card is turned every way, so nothing hangs
 function twig(P, x, y, a, l, r, depth) {
   let side = rnd() < 0.5 ? 1 : -1, next = l * (0.12 + 0.1 * rnd());
   for (let s = 0; s < l; s += 0.35) {
-    const t = s / l; a += (Math.PI / 2 - a) * 0.0016 * (1 + depth) + (rnd() - 0.5) * 0.05; x += Math.cos(a) * 0.35; y += Math.sin(a) * 0.35;
+    const t = s / l; a += (rnd() - 0.5) * 0.05; x += Math.cos(a) * 0.35; y += Math.sin(a) * 0.35;
     if (!inside(P, x, y)) return; dab(x, y, Math.max(0.42, r * (1 - 0.65 * t)));
     if (depth < 3 && s > next) { twig(P, x, y, a + side * (0.45 + 0.4 * rnd()), (l - s) * (0.45 + 0.35 * rnd()) + 14, r * 0.62, depth + 1); side = -side; next = s + (depth > 1 ? 12 : 18) + 13 * rnd(); }
   }

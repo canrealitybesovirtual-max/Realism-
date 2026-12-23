@@ -109,13 +109,13 @@ export const snowGLSL = 'float snowDepth(float load, float n, float h, float ud,
 export const snowDepth = (load, n, h, ud) => (h + 0.5 * load + 0.1 * n - 0.82 + 0.3 * Math.min(ud - 0.35, 0) + Math.min(ud, 0)) / 0.42;   // snow stages: uSnowCov 0.9
 export const snowCover = t => smooth(-0.12, 0.1, t);
 // colour under a depth t of snow; a: coverage of the needles there (between them the snow reaches a little further)
-export const snowGrade = (c, t, a) => { const l = lum(c), w = smooth(0, 0.7, t), k = snowOver(t, a); return c.map((x, i) => mix(mix(x, l, 0.31) * mix(1, COLD[i], 0.9), mix(PAD_LO[i], PAD_HI[i], w), k)); };
+export const snowGrade = (c, t, a) => { const l = lum(c), w = smooth(0, 1.3, t), k = snowOver(t, a); return c.map((x, i) => mix(mix(x, l, 0.31) * mix(1, COLD[i], 0.9), mix(PAD_LO[i], PAD_HI[i], w), k)); };
 export const snowOver = (t, a) => smooth(0, 0.28, t + 0.25 * (1 - a));
 // after the leaf's own colour is in diffuseColor
 const PAD_FRAG = `if (tlBark < .5) pad_ = 0.;
   { float cov_ = min(1., max(uSnowCov, uSnow)); if (cov_ > .02) {
     padT_ = snowDepth(vLoad, vSnowN, texture2D(normalMap, vMapUv).a, dot(normalize(vNormal) * (dot(vNormal, vViewPosition) < 0. ? -1. : 1.), normalize((viewMatrix * vec4(0., 1., 0., 0.)).xyz)), cov_);
-    float t_ = 1. - clamp(padT_, 0., 1.); t_ = .05 * (1. - t_ * t_); padG_ = vec2(dFdx(t_), dFdy(t_));   // a cushion 5 cm thick
+    float t_ = .09 * (1. - exp(-1.4 * max(padT_, 0.))); padG_ = vec2(dFdx(t_), dFdy(t_));   // a cushion of 7 cm, steep at its rim, lumpy on top
     if (tlBark < .5) { pad_ = smoothstep(-.12, .1, padT_); padK_ = smoothstep(0., .28, padT_ + .25 * (1. - min(diffuseColor.a, 1.)));
       diffuseColor = vec4(mix(diffuseColor.rgb, vec3(dot(diffuseColor.rgb, ${V(LUMA)})), .34 * cov_) * mix(vec3(1.), ${V(COLD)}, cov_), max(diffuseColor.a, pad_)); } } }`;
 // load per vertex: needle area above it, from 0.2 to 2.5 m up and within ~0.4 m sideways, as light left over
@@ -157,7 +157,7 @@ export function treeSnow(m, U, { bark = '0.', up = 'normal', open = '1.', baked 
           if (padK_ > 0.) {   // the cushion's own normal: the card's, bent up, less the slope of the snow
             vec3 n_ = normalize(mix(normalize(vNormal) * faceDirection, up_, .5)), a_ = cross(dy_, n_), b_ = cross(n_, dx_); float d_ = dot(dx_, a_);
             n_ = normalize(abs(d_) * n_ + sign(d_) * (padG_.x * a_ + padG_.y * b_));
-            diffuseColor.rgb = mix(diffuseColor.rgb, mix(${V(PAD_LO)}, ${V(PAD_HI)}, smoothstep(0., .7, padT_)), padK_); normal = normalize(mix(normal, n_, padK_));
+            diffuseColor.rgb = mix(diffuseColor.rgb, mix(${V(PAD_LO)}, ${V(PAD_HI)}, smoothstep(0., 1.3, padT_)), padK_); normal = normalize(mix(normal, n_, padK_));
           }
           #endif
         }

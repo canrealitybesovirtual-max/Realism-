@@ -465,7 +465,7 @@ interior. The Fabia's body mesh had lost its livery map in the Sketchfab export;
   look real; recommended to build them in code (simple geometry) with the sign faces and prop textures above.
 
 ## Vegetation in the game (step 3, Dec 4): assets/veg/
-Built by `node --max-old-space-size=10000 tools/build_trees.mjs prep`, the bake page `tools/bake/vegbake.html` (driver: one headless Chromium, renders the real needle geometry), `tools/build_trees.mjs pack`, then `node --max-old-space-size=1400 tools/build_sprays.mjs` (the conifers' final cards, wood and atlas `cards_c` / `cards_n`, from the needle geometry `prep` leaves in assets-src/veg/bake; ~1 min, no browser), `node tools/build_birch_winter.mjs`, `node tools/build_spray_cards.mjs`, `node tools/build_veg.mjs`, `python3 tools/build_blades.py`. Preview: `tools/preview.html?scene=forest|row|grass|props`.
+Built by `node --max-old-space-size=10000 tools/build_trees.mjs prep`, the bake page `tools/bake/vegbake.html` (driver: one headless Chromium, renders the real needle geometry), `tools/build_trees.mjs pack`, then `node --max-old-space-size=1400 tools/build_sprays.mjs` (the conifers' final cards, wood and atlas `cards_c` / `cards_n`, from the needle geometry `prep` leaves in assets-src/veg/bake; ~1 min, no browser), `node tools/build_birch_winter.mjs`, `node tools/build_spray_cards.mjs` (both conifer atlases carry the height of lying snow in the alpha of `_n`: tools/snow_height.mjs), `node tools/build_veg.mjs`, `python3 tools/build_blades.py`. Preview: `tools/preview.html?scene=forest|row|grass|props`.
 No generated trees: every tree is the real Poly Haven geometry; its needles are rendered from the real twig meshes into card atlases.
 Impostors of every tree kind: `node tools/bake_impostors.mjs` (no browser, ~5 min, ~250 MB) rasterises the shipped LOD0 models (the CC0 Poly Haven and the CC BY 4.0 LOLIPOP trees below, same credits) into `assets/veg/tex/imp/` (15 kinds, `<kind>_c.webp` 768 colour + coverage, `<kind>_n.webp` 384 normal + depth, the snow stages' set in `winter/`, `detail.webp` painted needles / twigs / leaves, `imp.json` sizes), one set for Quest and PC. The colours come from src/render/treelook.js: bake again after changing it. Tree LOD sheet: `tools/treesheet.html`.
 
@@ -584,7 +584,7 @@ server on :8811 and Playwright; bake page tools/bake/lolipopbake.html). Runtime:
   (birch atlas bark tiles excluded). Positions / normals / UVs in [0,1] quantized (KHR_mesh_quantization, no decoder).
   glTF validator: 0 errors (warning: tangents generated at runtime).
 - Far tier: impostors from tools/bake_impostors.mjs, as the PH trees; the impostor looks up its received shadow one tree size toward
-  the sun (no self-shadow of its own quad). The old 8 x 8 octahedral atlases (`tex/*/imp_*`) are used by tools only. The pack's fir billboards (4 side views + top, 512 / 256 px) are kept as `fir*_lod3.glb` (fallback only).
+  the sun (no self-shadow of its own quad). The old 8 x 8 octahedral atlases (`tex/*/imp_*`) are used by tools only. The pack's fir billboards (4 side views + top, 512 / 256 px) are `fir*_lod3.glb`; since the game grows its own spruces to the measurements below (src/render/fir.js), no `fir*.glb` or `fir*_bb_*` is loaded any more, and the triangle and size columns of the firs are the pack's.
 - Small firs (fir7-9, 1.3-1.5 m) have no impostor and no obstacle (sapling bands).
 
 | tree | height m | crown r (95 %) m | trunk r @1.3 m | tris LOD0 / LOD1 / LOD2 / LOD3 | KB LOD0 / 1 / 2 |
