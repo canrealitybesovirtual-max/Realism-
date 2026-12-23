@@ -18,7 +18,7 @@ import { LOOK } from './look.js';
 import { KIND } from '../gen/chunk.js';
 import { loadLolipopLibrary } from './lolipop.js';
 import { BIOMES } from '../gen/world.js';
-import { SCRUB_KIND } from '../gen/scrub.js';
+import { SCRUB, SCRUB_KIND, FADE_GLSL } from '../gen/scrub.js';
 import { VIEWU, VIEW_GLSL } from '../world/viewcone.js';
 import { LEAF, leafLook, leafLight, barkGLSL, depthGLSL, treeSnow, skyLoad, SHAPE_GLSL, SHAPE_VERT } from './treelook.js';
 import { SWU, SWARD_GLSL, setSward } from './sward.js';
@@ -318,9 +318,10 @@ let impQuad; const quad = () => impQuad || (impQuad = (() => { const g = new THR
 
 // ---------- sward cover: patches of blade cards ----------
 // Row (strip of sward_c.webp, tools/build_sward.py) and height come per instance in aInst.x = row + height fraction.
-// Per row: height (m) and the tone it leans to (rgb, share): meadow = the ground's own tone, seed heads straw,
+// Per row: height (m), width and the tone it leans to (rgb, share): meadow = the ground's own tone, seed heads straw,
 // dwarf shrubs dark green, desert bunch grass pale straw, the flower strip has its own.
 const COVER = { h: [0.20, 0.40, 0.48, 0.80, 0.26, 0.42, 0.42, 0.60],
+  u: [1, 1, 1.3, 1.9, 1, 1.6, 1, 1],   // how often the strip repeats across a card: the drawn stalks, heads and broad leaves are wider than life
   tone: [[0, 0, 0, 0], [0.105, 0.140, 0.032, 0.25], [0.250, 0.205, 0.085, 0.55], [0.235, 0.195, 0.080, 0.5], [0.056, 0.082, 0.024, 0.75], [0.075, 0.124, 0.028, 0.6], [0.330, 0.262, 0.145, 0.8], [0.200, 0.232, 0.150, 1]] };
 // n cards ~w m wide scattered over a 1.5 m patch, each leaning outward; aLean: m sideways per m of height, side of the card (-1 .. 1)
 // each card's blades lean (sh) and curl (cu) their own way in the picture
@@ -343,10 +344,10 @@ function coverMaterial(map, fadeEnd, ms, B) {
   map.wrapT = THREE.ClampToEdgeWrapping;
   const m = new THREE.MeshStandardMaterial({ map, alphaTest: 0.5, alphaToCoverage: ms, side: THREE.DoubleSide, roughness: 1, metalness: 0 });
   m.onBeforeCompile = s => {
-    Object.assign(s.uniforms, U, VU, SWU, { uCvH: { value: COVER.h }, uCvT: { value: tone } });
+    Object.assign(s.uniforms, U, VU, SWU, { uCvH: { value: COVER.h }, uCvU: { value: COVER.u }, uCvT: { value: tone } });
     s.vertexShader = s.vertexShader.replace('#include <common>', `#include <common>
-        attribute vec2 aInst; attribute vec3 aLean; uniform float uCvH[8]; uniform vec4 uCvT[8]; uniform float uTime; uniform vec2 uWind; varying vec3 vTone, vCv;` + SWARD_GLSL)
-      .replace('#include <uv_vertex>', '#include <uv_vertex>\n float cR = swH(floor(instanceMatrix[3].xz * 8.)); vMapUv = vec2(uv.x * length(instanceMatrix[1].xyz) * (cR > .5 ? 1. : -1.) + cR * 7.3, (floor(aInst.x) + 1. - uv.y) * .125);')
+        attribute vec2 aInst; attribute vec3 aLean; uniform float uCvH[8], uCvU[8]; uniform vec4 uCvT[8]; uniform float uTime; uniform vec2 uWind; varying vec3 vTone, vCv;` + SWARD_GLSL)
+      .replace('#include <uv_vertex>', '#include <uv_vertex>\n float cR = swH(floor(instanceMatrix[3].xz * 8.)); vMapUv = vec2(uv.x * length(instanceMatrix[1].xyz) * uCvU[int(aInst.x)] * (cR > .5 ? 1. : -1.) + cR * 7.3, (floor(aInst.x) + 1. - uv.y) * .125);')
       .replace('#include <begin_vertex>', `
         int row = int(aInst.x); vec3 wp0 = instanceMatrix[3].xyz; float d0 = distance(wp0, cameraPosition);
         float H = uCvH[row] * (.6 + .8 * fract(aInst.x)) * smoothstep(${fadeEnd.toFixed(1)}, ${(fadeEnd * 0.66).toFixed(1)}, d0);
@@ -356,7 +357,7 @@ function coverMaterial(map, fadeEnd, ms, B) {
         // ones lose their foot (fragment shader), far ones sink into the terrain's own grass; the few cards of the far
         // patches do so on any ground that faces the eye (a hillside across the valley), and stay on what is seen edge-on.
         vec3 toE = (cameraPosition - wp0) / d0; float sc = length(instanceMatrix[1].xyz);
-        H *= 1. - max(smoothstep(.24, .48, toE.y) * smoothstep(8., 18., d0), smoothstep(.12, .3, dot(toE, instanceMatrix[1].xyz) / sc) * smoothstep(${(fadeEnd * 0.28).toFixed(1)}, ${(fadeEnd * 0.5).toFixed(1)}, d0));
+        ${B.dryness > 0.8 || snowy ? '' : 'H *= min(1., .3 + 1.4 * sc);   // a small patch is a young or grazed plant, not a full-grown one squeezed together\n        '}H *= 1. - max(smoothstep(.24, .48, toE.y) * smoothstep(8., 18., d0), smoothstep(.12, .3, dot(toE, instanceMatrix[1].xyz) / sc) * smoothstep(${(fadeEnd * 0.28).toFixed(1)}, ${(fadeEnd * 0.5).toFixed(1)}, d0));
         vec3 up = mix(vec3(0., 1., 0.), vec3(instanceMatrix[0].y, instanceMatrix[1].y, instanceMatrix[2].y) / sc, .75) / sc;
         vec3 transformed = vec3(position.x, position.y > 0. ? 0. : -.07, position.z) + up * (position.y * H); H /= sc; transformed.xz += aLean.xy * H;
         // gusts travel across the sward with the wind; tall thin stems move most
@@ -383,7 +384,7 @@ function coverMaterial(map, fadeEnd, ms, B) {
           reflectedLight.directDiffuse *= 1. + vec3(.75, .95, .35) * b * .9 * vCv.x; reflectedLight.indirectDiffuse *= 1. + vec3(.42, .5, .2) * vCv.x;   // thin blades also pass on the sky light that falls on their other side: shade stays green, not black
           reflectedLight.directSpecular *= .3; reflectedLight.indirectSpecular *= .3; }`);
   };
-  m.customProgramCacheKey = () => 'cover7' + fadeEnd.toFixed(1) + snowy;
+  m.customProgramCacheKey = () => 'cover8' + fadeEnd.toFixed(1) + snowy;
   return m;
 }
 
@@ -404,14 +405,14 @@ function bushGeo(n, seg) {
   const g = new THREE.BufferGeometry(); for (const [k, v, z] of [['position', pos, 3], ['normal', nor, 3], ['uv', uv, 2]]) g.setAttribute(k, new THREE.Float32BufferAttribute(v, z));
   g.setIndex(idx); g.computeBoundingSphere(); return g;
 }
-// aInst.x: species = cell of desert_shrubs_c.webp (tools/build_desert_shrubs.py), its proportions from src/gen/scrub.js
+// aInst.x: species = cell of desert_shrubs_c.webp (tools/build_desert_shrubs.py), its proportions from src/gen/scrub.js, + 0.4 x how far it has dried out
 function bushMaterial(map, ms) {
   map.wrapT = THREE.ClampToEdgeWrapping;
   const m = new THREE.MeshStandardMaterial({ map, alphaTest: 0.4, alphaToCoverage: ms, side: THREE.DoubleSide, roughness: 0.9, metalness: 0 });
   m.onBeforeCompile = s => {
     Object.assign(s.uniforms, U, VU, { uBush: { value: SCRUB_KIND.map(k => new THREE.Vector2(k[2], k[1])) } });
-    s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute vec2 aInst; uniform vec2 uBush[4], uWind; uniform vec3 uSun; uniform float uTime; varying float vBH;')
-      .replace('#include <uv_vertex>', '#include <uv_vertex>\n vMapUv = vec2((uv.x + floor(aInst.x + .5)) * .25, 1. - uv.y);')
+    s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute vec2 aInst; uniform vec2 uBush[4], uWind; uniform vec3 uSun; uniform float uTime; varying float vBH, vPale;')
+      .replace('#include <uv_vertex>', '#include <uv_vertex>\n float bk = floor(aInst.x + .5); vMapUv = vec2((uv.x + bk) * .25, 1. - uv.y); vPale = (aInst.x - bk) * 2.5;')
       .replace('#include <begin_vertex>', `vec2 bs = uBush[int(aInst.x + .5)]; vec3 transformed = position * bs.xyx; vBH = uv.y;
         { vec2 c = instanceMatrix[3].xz; float gu = sin(uTime * 2.3 + c.x * 1.7 + c.y * 2.1 + position.x * 3.) * .5 + .5; transformed.xz += uWind * gu * uv.y * uv.y * .012 * step(aInst.x, 2.5); }`)
       // the bush's own cards threw ruled shadows across each other, one half dark: what shades it is looked for outside its crown, on the sun's side
@@ -419,8 +420,8 @@ function bushMaterial(map, ms) {
           worldPosition.xyz = mix(instanceMatrix[3].xyz + vec3(0., worldPosition.y - instanceMatrix[3].y, 0.), worldPosition.xyz, .4) + uSun * bs.x * length(instanceMatrix[0].xyz) * 1.3;
         #endif
         #include <shadowmap_vertex>`);
-    s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying float vBH; uniform vec3 uSun; uniform float uWet;')
-      .replace('#include <map_fragment>', '#include <map_fragment>\n diffuseColor.rgb *= mix(.5, 1.12, smoothstep(0., .75, vBH)) * (1. - uWet * .2);')   // little light reaches the stems inside
+    s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying float vBH, vPale; uniform vec3 uSun; uniform float uWet;\n' + FADE_GLSL)
+      .replace('#include <map_fragment>', '#include <map_fragment>\n diffuseColor.rgb = scrubFade(diffuseColor.rgb, vPale) * mix(.5, 1.12, smoothstep(0., .75, vBH)) * (1. - uWet * .2);')   // little light reaches the stems inside
       .replace('#include <alphatest_fragment>', `#ifdef ALPHA_TO_COVERAGE
           diffuseColor.a = clamp((diffuseColor.a - mix(.18, .36, smoothstep(.25, .5, vBH))) / .34, 0., 1.); if (diffuseColor.a < .03) discard;   // sky between the leaves; the thin stems stay whole
         #else
@@ -430,7 +431,7 @@ function bushMaterial(map, ms) {
       .replace('#include <lights_fragment_end>', `#include <lights_fragment_end>
         { vec3 V = normalize(vViewPosition), L = normalize((viewMatrix * vec4(uSun, 0.)).xyz); reflectedLight.directDiffuse *= 1. + vec3(.75, .85, .3) * pow(max(-dot(V, L), 0.), 4.) * .45 * vBH; reflectedLight.directSpecular *= .3; reflectedLight.indirectSpecular *= .3; }`);
   };
-  m.customProgramCacheKey = () => 'bush4';
+  m.customProgramCacheKey = () => 'bush5';
   return m;
 }
 
@@ -512,7 +513,7 @@ function brushMaterial(map, fadeEnd, ms, snowy) {
 
 // distance bands per kind group (metres, PC; multiplied by q.lodScale)
 const BANDS = {
-  tree: [40, 95, Infinity], sap: [30, 70], deadTree: [45, 120], cover: [17, 44, 92], brush: [24, 130], grass: [20], fern: [22, 50], shrub: [32, 90],
+  tree: [40, 95, Infinity], sap: [30, 70], deadTree: [45, 120], cover: [17, 44, 92], brush: [24, 130], grass: [20], fern: [22, 50], shrub: [32, SCRUB.far[1]],
   rock: [35, 120], log: [35, 110], small: [18, 40], litter: [55],
 };
 // kind -> asset
@@ -649,7 +650,7 @@ export async function buildVegLib(renderer, q, world) {
     });
   }
   if (desert) {   // bushes: the generator's scrub (it bends under the car, src/world/solids.js) and the soft ones of the shared grid
-    const mat = bushMaterial(vtex('desert_shrubs_c', { srgb: true, q: tq }), ms), mk = (sx, sy) => band('shrub', [bushGeo(lite ? 11 : 16, 2), bushGeo(lite ? 6 : 9, 1)].map((geo, i) => [{ geo: geo.scale(sx, sy, sx), mat, shadow: i === 0 }]));
+    const map = U.uBushT.value = vtex('desert_shrubs_c', { srgb: true, q: tq }), mat = bushMaterial(map, ms), mk = (sx, sy) => band('shrub', [bushGeo(lite ? 11 : 16, 2), bushGeo(lite ? 6 : 9, 1)].map((geo, i) => [{ geo: geo.scale(sx, sy, sx), mat, shadow: i === 0 }]));
     lib.scrub = { bands: mk(0.55, 0.92), obst: null, size: new THREE.Vector3(1.3, 1.2, 1.3) };   // 1.2 m high at scale 1, as its collider
     lib.desertBush = { bands: mk(1, 1), obst: null, size: new THREE.Vector3(2.2, 1.4, 2.2) };
   }

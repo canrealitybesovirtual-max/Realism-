@@ -275,8 +275,8 @@ function relief(P, r, n, t, u) {
 // per surface code (gen/road.js SURF): stones per 2 m sample, radius range (m), roughness, height / width, softness
 // (0 broken rock, 1 rounded crumb); colour: 0 rock of the biome, 1 snow, 2 the biome's wet earth
 const BITS = { 0: { n: 34, s: [0.009, 0.04], r: 0.92, f: 0.72, soft: 0.1, c: 0 }, 1: { n: 6, s: [0.005, 0.016], r: 0.88, f: 0.75, soft: 0.25, c: 0 },
-  2: { n: 22, s: [0.01, 0.042], r: 0.6, f: 0.6, soft: 0.35, c: 2 }, 3: { n: 34, s: [0.006, 0.032], r: 0.95, f: 0.62, soft: 0.2, c: 1 },
-  4: { n: 10, s: [0.006, 0.025], r: 0.7, f: 0.7, soft: 0.5, c: 1 }, 5: { n: 18, s: [0.008, 0.032], r: 0.9, f: 0.7, soft: 0.25, c: 0 } };
+  2: { n: 22, s: [0.01, 0.042], r: 0.6, f: 0.6, soft: 0.35, c: 2 }, 3: { n: 34, s: [0.006, 0.032], r: 0.95, f: 0.62, soft: 0.85, c: 1 },
+  4: { n: 10, s: [0.006, 0.025], r: 0.7, f: 0.7, soft: 0.85, c: 1 }, 5: { n: 18, s: [0.008, 0.032], r: 0.9, f: 0.7, soft: 0.25, c: 0 } };
 const SNOW = [0.88, 0.89, 0.91], NONE = new THREE.Matrix4().makeScale(0, 0, 0);
 const LIP = 16;   // lumps around each tyre
 const BACK = 10, AHEAD = 44, WIN = Math.ceil((BACK + AHEAD) / DS) + 2, BURY = 0.5, TURF = 10;
@@ -311,11 +311,11 @@ class RoadBits {
     const stone = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 1, metalness: 0 });
     stone.onBeforeCompile = s => {
       Object.assign(s.uniforms, { tNz: { value: noiseTex() }, uWet: U.uWet, uSoft: { value: B.soft }, uRg: { value: B.r }, uFine: { value: new THREE.Vector3(...dirt.fine) }, uDust: { value: B.c === 0 ? 1 : 0 }, uSoak: { value: B.c === 1 ? 0 : 1 } });
-      // broken rock: the ball is cut by five planes of its own (seeded by where it lies), so no two stones match
+      // broken rock: the ball is cut by five planes of its own (seeded by where it lies), so no two stones match; snow lumps are only dented by them
       s.vertexShader = s.vertexShader.replace('#include <common>', `#include <common>
         varying vec3 vO; varying float vSd; uniform float uSoft; vec3 h31(float n) { return fract(sin(vec3(n, n + 11.7, n + 27.1) * 12.9898) * 43758.5453); }`)
         .replace('#include <begin_vertex>', `vec3 transformed = position; vSd = fract(dot(instanceMatrix[3].xz, vec2(7.13, 5.37)));
-          for (int i = 0; i < 5; i++) { vec3 r = h31(vSd * 91. + float(i) * 3.1), n = normalize(r - .5 + vec3(0., .12, 0.)); transformed -= n * max(dot(transformed, n) - mix(.44, .8, r.x) - uSoft * .1, 0.) * mix(1., .75, uSoft); }
+          for (int i = 0; i < 5; i++) { vec3 r = h31(vSd * 91. + float(i) * 3.1), n = normalize(r - .5 + vec3(0., .12, 0.)); transformed -= n * max(dot(transformed, n) - mix(.44, .8, r.x) - uSoft * .1, 0.) * mix(1., .75, uSoft) * (1. - .7 * smoothstep(.5, .85, uSoft)); }
           vO = transformed;`);
       s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vO; varying float vSd; uniform sampler2D tNz; uniform float uWet, uSoft, uRg, uDust, uSoak; uniform vec3 uFine; float gGr;')
         .replace('#include <map_fragment>', `{ vec4 g1 = texture2D(tNz, vO.xy * .11 + vSd * 7.), g2 = texture2D(tNz, vO.zy * .23 + vSd * 3.); gGr = g1.r * .5 + g2.g * .5;
@@ -325,7 +325,7 @@ class RoadBits {
         .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = mix(uRg, .4, smoothstep(0., .6, uWet) * uSoak);')
         .replace('#include <normal_fragment_maps>', '{ vec3 fn = normalize(cross(dFdx(vViewPosition), dFdy(vViewPosition))); normal = normalize(mix(fn, normal, uSoft) + (viewMatrix * vec4(0., mix(.4, 1.5, 1. - uSoak), 0., 0.)).xyz + (vec3(gGr, texture2D(tNz, vO.xz * .3 + vSd).ba) - .5) * mix(1.1, .4, uSoak)); }');
     };
-    stone.customProgramCacheKey = () => 'road-stone2';
+    stone.customProgramCacheKey = () => 'road-stone3';
     this.ring = WIN * this.per; this.lipOn = 0; this.lipAt = new THREE.Vector3(0, -1e9, 0);
     const M = this.ring + LIP * 4, mesh = this.mesh = new THREE.InstancedMesh(ball(quest ? new THREE.OctahedronGeometry(1, 1) : new THREE.IcosahedronGeometry(1, 1)), stone, M);
     // shade: a soft dark footprint under each stone, drawn out away from the sun (a multiplier on the road)
@@ -414,9 +414,9 @@ class RoadBits {
         // eight long ones overlap into a ridge along both sidewalls and three into the bank it pushes ahead (they hide its lower edge, so it reads as sunk in); the rest are crumbs
         const ridge = j < 8, bow = j >= 8 && j < 11, sd = j & 1 ? 1 : -1;
         const al = ridge ? ((j >> 1) - 1.2) * 0.09 + (a - 0.5) * 0.04 : bow ? 0.15 + 0.03 * a : (a - 0.62) * 0.5, ac = ridge ? sd * (0.116 + 0.014 * b) : bow ? (j - 9) * 0.075 + (b - 0.5) * 0.03 : sd * (0.13 + 0.1 * b * b);
-        const rad = (ridge || bow ? 0.03 + 0.012 * c : 0.008 + 0.018 * c * c) * (0.4 + 0.6 * h) * k;
+        const snow = B.c === 1, rad = (ridge || bow ? (snow ? 0.019 + 0.013 * c : 0.03 + 0.012 * c) : 0.008 + (snow ? 0.01 : 0.018) * c * c) * (0.4 + 0.6 * h) * k;   // snow: soft crumbs of the packed top, sunk in to their widest part
         const x = wh.cp.x + wh.ef.x * al + wh.el.x * ac, z = wh.cp.z + wh.ef.z * al + wh.el.z * ac; fx.edge(e, x, z, 1, 0, wh, veh.s, 0.001);
-        this.v.set(x, e[1] - 0.012 - rad * 0.1, z); this.e.set((a - 0.5) * (ridge ? 0.3 : 1), ridge ? Math.atan2(wh.ef.x, wh.ef.z) + (b - 0.5) * 0.5 : b * 6.283, (c - 0.5) * 0.6); this.qt.setFromEuler(this.e); this.s.set(rad * (ridge ? 0.85 : 1 + a), rad * (ridge ? 1.1 : 0.85), rad * (ridge ? 1.7 + 0.7 * t : 1 + b * 0.6));
+        this.v.set(x, e[1] - 0.012 - rad * (snow ? -0.1 : 0.1), z); this.e.set((a - 0.5) * (ridge ? 0.3 : 1), ridge ? Math.atan2(wh.ef.x, wh.ef.z) + (b - 0.5) * 0.5 : b * 6.283, (c - 0.5) * 0.6); this.qt.setFromEuler(this.e); this.s.set(rad * (ridge ? 0.85 : 1 + a), rad * (ridge ? 1.1 : 0.85), rad * (ridge ? 1.7 + 0.7 * t : 1 + b * 0.6));
         // darker than loose ground in the open: damp from below, and the tyre and the sill hide half the sky (most of it on the inner side)
         const D = B.c === 1 ? SNOW : this.dirt.fine, l = (B.c === 1 ? 0.62 : B.c === 2 ? 0.3 : 0.5) * (0.85 + 0.3 * t) * (ac * (wh.left ? 1 : -1) < 0 ? 0.55 : 1); M.setMatrixAt(i, this.m.compose(this.v, this.qt, this.s)); M.setColorAt(i, this.c.setRGB(D[0] * l, D[1] * l, D[2] * l));
       }
