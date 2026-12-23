@@ -311,7 +311,7 @@ function buildCanal(A, cols) {
       A.quad('quay', [c0, yWharf, sz(0)], [c0, ch, sz(0)], [c0, ch, sz(rd)], [c0, yWharf, sz(rd)], WHITE, [1, 0, 0]);
       A.quad('quay', [c1, yWharf, sz(0)], [c1, ch, sz(0)], [c1, ch, sz(rd)], [c1, yWharf, sz(rd)], WHITE, [-1, 0, 0]);
       A.quad('quay', [c0, ch, sz(0)], [c1, ch, sz(0)], [c1, ch, sz(rd)], [c0, ch, sz(rd)], WHITE, DOWN);
-      const zb = (a, b, x0, x1, ya, yb, f) => abox(A, 'stone', x0, Math.min(sz(a), sz(b)), x1, Math.max(sz(a), sz(b)), ya, yb, WHITE, f);
+      const zb = (a, b, x0, x1, ya, yb, f) => abox(A, 'stone', x0, Math.min(sz(a), sz(b)), x1, Math.max(sz(a), sz(b)), ya, yb, STEP, f);
       const face = s > 0 ? 'stwe' : 'ntwe';                                                                                                 // the side toward the canal
       for (const [a, b, ya, yb] of [[c0 - 0.22, c0, yWharf, ch], [c1, c1 + 0.22, yWharf, ch], [c0 - 0.22, c1 + 0.22, ch, ch + 0.32]]) zb(-0.04, 0, a, b, ya, yb, face);
       zb(-0.06, 0, K.door.p[0] - 0.14, K.door.p[0] + 0.14, ch - 0.02, ch + 0.38, face);                                                    // keystone
@@ -330,16 +330,10 @@ function buildCanal(A, cols) {
     // no falling into the water from the wharf (boats and ladders come with step 5)
     colABox(cols, wx0, s < 0 ? -water - 0.1 : water - 0.05, wx1, s < 0 ? -water + 0.05 : water + 0.1, yWharf, yWharf + 1.1, 'water edge');
     // parapet along the street, open at the bridges and the stair landings
-    const gaps = [...BRIDGES.map(b => [b.x - b.w / 2, b.x + b.w / 2]), ...STAIRS.filter(t => t.side === s).map(t => [t.xs - STAIR.w, t.xs])].sort((a, b) => a[0] - b[0]);
-    let x = wx0;
-    for (const [g0, g1] of [...gaps, [wx1, Infinity]]) {
-      if (g0 - x > 0.05) {
-        const zz = s * (wharf + parapetT / 2);
-        obox(A, 'stone', (x + g0) / 2, zz, 1, 0, (g0 - x) / 2, parapetT / 2, 0, parapetH, PARA, 'tnsew');
-        colBox(cols, (x + g0) / 2, zz, 1, 0, (g0 - x) / 2, parapetT / 2, 0, parapetH + 0.3, 'parapet');
-      }
-      x = Math.max(x, g1);
-    }
+    // (its top courses are canalkit.mjs's granite capstones)
+    for (const [a, b] of P.parapetRuns(s)) { const zz = s * (wharf + parapetT / 2);
+      obox(A, 'stone', (a + b) / 2, zz, 1, 0, (b - a) / 2, parapetT / 2, -0.06, parapetH - 0.1, PARA, 'nsew');   // (its foot a little behind the cordon: met edge to edge, the lamplit ground inside showed through as a dashed line)
+      colBox(cols, (a + b) / 2, zz, 1, 0, (b - a) / 2, parapetT / 2, 0, parapetH + 0.3, 'parapet'); }
     // the parapet turns along the lock chamber as a railing (gaps for the two footbridges)
     const L = CANAL.lock, rz = s * (water + 0.08);
     for (const [r0, r1] of [[wx1, L.x0 - L.walk / 2], [L.x0 + L.walk / 2, L.x1 - L.walk / 2], [L.x1 + L.walk / 2, lx1]]) railing(A, cols, r0, rz, r1, rz, 0, 0);
@@ -396,11 +390,10 @@ function buildBridges(A, cols, THREE) {
       const xc = b.x + sx * (b.w / 2 - parapetT / 2), h2 = parapetT / 2, Z1 = wharf + parapetT, n = 14;
       for (let k = 0; k < n; k++) {
         const za = -Z1 + 2 * Z1 * k / n, zb = -Z1 + 2 * Z1 * (k + 1) / n, ya = deckY(za), yb = deckY(zb);
-        A.quad('stone', [xc - h2, ya, za], [xc - h2, ya + 0.95, za], [xc - h2, yb + 0.95, zb], [xc - h2, yb, zb], PARA, [-1, 0, 0]);
-        A.quad('stone', [xc + h2, ya, za], [xc + h2, ya + 0.95, za], [xc + h2, yb + 0.95, zb], [xc + h2, yb, zb], PARA, [1, 0, 0]);
-        A.quad('stone', [xc - h2, ya + 0.95, za], [xc + h2, ya + 0.95, za], [xc + h2, yb + 0.95, zb], [xc - h2, yb + 0.95, zb], PARA, UP);
+        A.quad('stone', [xc - h2, ya, za], [xc - h2, ya + 0.85, za], [xc - h2, yb + 0.85, zb], [xc - h2, yb, zb], PARA, [-1, 0, 0]);
+        A.quad('stone', [xc + h2, ya, za], [xc + h2, ya + 0.85, za], [xc + h2, yb + 0.85, zb], [xc + h2, yb, zb], PARA, [1, 0, 0]);
       }
-      for (const s of [-1, 1]) A.quad('stone', [xc - h2, 0, s * Z1], [xc - h2, 0.95, s * Z1], [xc + h2, 0.95, s * Z1], [xc + h2, 0, s * Z1], PARA, [0, 0, s]);
+      for (const s of [-1, 1]) A.quad('stone', [xc - h2, 0, s * Z1], [xc - h2, 0.85, s * Z1], [xc + h2, 0.85, s * Z1], [xc + h2, 0, s * Z1], PARA, [0, 0, s]);
       colBox(cols, xc, 0, 1, 0, h2, Z1, -0.2, hump + 1.25, 'bridge parapet');
     }
   }

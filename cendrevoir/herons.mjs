@@ -11,7 +11,7 @@ export function makeHerons(THREE, scene, P) {
   const spots = []; for (const s of [-1, 1]) for (let x = wx0 + 6; x < wx1 - 6; x += 3) if (quiet(x, s)) spots.push({ x, s });
   const near = (x, s) => spots.filter(p => p.s === s).sort((a, b) => Math.abs(a.x - x) - Math.abs(b.x - x))[0];
   const L = m => new THREE.MeshLambertMaterial({ color: m });
-  const grey = L(0x8e9296), dark = L(0x4e5257), pale = L(0xd8d8d4), black = L(0x1a1a1c), yel = L(0xc8a43a), leg = L(0x8a7a52);
+  const grey = L(0x7c8288), dark = L(0x4e5257), pale = L(0xb9bab4), black = L(0x1a1a1c), yel = L(0xb0923e), leg = L(0x5f5a47);
   const ell = (sx, sy, sz, x, y, z, m, rx = 0) => { const o = new THREE.Mesh(new THREE.SphereGeometry(1, 9, 6), m); o.scale.set(sx, sy, sz); o.position.set(x, y, z); o.rotation.x = rx; o.castShadow = true; return o; };
   const make = () => {
     const G = new THREE.Group(), B = new THREE.Group(); G.add(B); B.position.y = 0.62;                       // B: body, pivots for flight

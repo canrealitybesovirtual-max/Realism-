@@ -111,7 +111,8 @@ export function makePost(THREE, renderer) {
         U.uSun.value.set(v.x * 0.5 + 0.5, v.y * 0.5 + 0.5, front && Math.abs(v.x) < 1.3 && Math.abs(v.y) < 1.3 ? 1 : -1);
         U.uRayK.value *= front ? Math.max(0, Math.min(1, 1.6 - 0.5 * Math.max(Math.abs(v.x), Math.abs(v.y)))) : 0;   // the rays fade as the sun leaves the view
       } else U.uRayK.value = 0;
-      if (!on || renderer.xr.isPresenting) { renderer.render(scene, camera); stat.calls = renderer.info.render.calls; stat.triangles = renderer.info.render.triangles; return; }
+      if (!on || renderer.xr.isPresenting) { renderer.info.render.frame++;   // three uploads moved instances once per frame number, and a shadow redraw leaves its number to the next frame: without this a tree could stand on the bridge for a frame
+        renderer.render(scene, camera); stat.calls = renderer.info.render.calls; stat.triangles = renderer.info.render.triangles; return; }
       renderer.getDrawingBufferSize(sz);
       if (rt.width !== sz.x || rt.height !== sz.y) {
         rt.setSize(sz.x, sz.y); U.uRes.value.copy(sz);

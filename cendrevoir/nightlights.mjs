@@ -61,7 +61,7 @@ export function makeNight(THREE, scene, P, T, M = null) {
     const BRs = P.BRIDGES.map(b => `abs(vPW.x - ${b.x.toFixed(1)}) < ${(b.w / 2).toFixed(2)}`).join(' || ');
     pm.onBeforeCompile = sh => {                 // the pool stops at the quay's edge: no light lying in the air over the canal (bridge decks keep it)
       sh.vertexShader = 'varying vec3 vPW;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n vPW = (modelMatrix * vec4(position, 1.0)).xyz;');
-      sh.fragmentShader = 'varying vec3 vPW;\n' + sh.fragmentShader.replace('void main() {', `void main() { if (abs(vPW.z) < ${P.CANAL.wharf.toFixed(2)} && vPW.x > ${P.CANAL.gates[0][0].toFixed(1)} && vPW.x < ${P.CANAL.gates[1][1].toFixed(1)} && !(${BRs})) discard;`);
+      sh.fragmentShader = 'varying vec3 vPW;\n' + sh.fragmentShader.replace('void main() {', `void main() { if (abs(vPW.z) < ${(P.CANAL.wharf + 0.12).toFixed(2)} && vPW.x > ${P.CANAL.gates[0][0].toFixed(1)} && vPW.x < ${P.CANAL.gates[1][1].toFixed(1)} && !(${BRs})) discard;`);
       sh.fragmentShader = sh.fragmentShader.replace('#include <fog_fragment>', '#ifdef USE_FOG\n  gl_FragColor.rgb *= 1.0 - smoothstep(fogNear, fogFar, vFogDepth);\n#endif'); };   // added light fades into the fog (to black, not to grey)
     pm.customProgramCacheKey = () => 'pool6d';
     const pos = [], uv = []; let base = [0, 0, 0];             // the light lies on whatever is under it: the street, and the raised pavements 12 cm up
@@ -157,14 +157,15 @@ export function makeNight(THREE, scene, P, T, M = null) {
   // the three nearest lamps light their surroundings for real (the count never changes, so nothing recompiles)
   const real = [0, 1, 2].map(() => { const l = new THREE.PointLight(0xffc68a, 0, 16, 1.6); scene.add(l); return l; });
   // up on the wall-walk the lanterns under its roofs are among them (the wet streets mirror only the street lamps)
-  const hi = (T?.high?.lamps ?? []).map(l => [l.p[0], l.p[1] - 0.45 - 3.9, l.p[2], l.k ?? 6]), all = [...lamps, ...hi]; let near = [];
+  const hi = (T?.high?.lamps ?? []).map(l => [l.p[0], l.p[1] - 0.45 - 3.9, l.p[2], l.k ?? 6]), wl = (P.WHARF_LAMPS ?? []).map(l => [0, 1, 2].map(k => l.p[k] + l.n[k] * 0.3)), all = [...lamps, ...hi, ...wl.map(([x, y, z]) => [x, y - 3.9, z, 4.5])], img = [...lamps.map(([x, y, z]) => [x, y + 4.03, z]), ...wl];   // (wl: down on the wharves, wharflamps.mjs)
+  let near = [];
   function update(dt, pos, night, min, halfH) {
     U.uNight.value = night; U.uMin.value = min; U.uTime.value += dt; U.uHalfH.value = halfH;
     U.pools.opacity = night * 0.55;
     if ((U.t = (U.t || 0) + dt) > 0.5 || !near.length) { U.t = 0; near = all.map((l, i) => [Math.hypot(l[0] - pos.x, (l[1] + 2.5 - pos.y) * (l[3] ? 1.5 : 0.5), l[2] - pos.z), i]).sort((a, b) => a[0] - b[0]).slice(0, 3); }
     near.forEach(([d, i], k) => { const [x, y, z, f] = all[i]; real[k].position.set(x, y + 3.9, z); real[k].intensity = night * (f ?? 14); });
     if (WU) {
-      if (U.t === 0) { const n8 = lamps.map((l, i) => [Math.hypot(l[0] - pos.x, l[2] - pos.z), i]).sort((a, b) => a[0] - b[0]).slice(0, 8); n8.forEach(([, i], k) => WU.uLmp.value[k].set(lamps[i][0], lamps[i][1] + 4.03, lamps[i][2])); }
+      if (U.t === 0) { const n8 = img.map((l, i) => [Math.hypot(l[0] - pos.x, l[2] - pos.z), i]).sort((a, b) => a[0] - b[0]).slice(0, 8); n8.forEach(([, i], k) => WU.uLmp.value[k].set(...img[i])); }
       WU.uLmpK.value = night;                                       // lamps mirrored in wet ground
       WU.uFlood.value = night * (min >= 60 && min < 300 ? 0 : 1) * (1 - smoothstep01(50, 60, min) * (min < 300 ? 1 : 0));   // off at one in the morning
     }
@@ -172,5 +173,5 @@ export function makeNight(THREE, scene, P, T, M = null) {
   }
   function smoothstep01(a, b, x) { const t = Math.max(0, Math.min(1, (x - a) / (b - a))); return t * t * (3 - 2 * t); }
   function setFog(k, far) { U.uFog.value = k; U.uFogFar.value = far; }
-  return { update, setFog, lift: y => { for (const m of LOW) m.position.y = y; } };                          // the light lies on the snow, not under it (snow.mjs)
+  return { update, setFog, U, lift: y => { for (const m of LOW) m.position.y = y; } };                          // the light lies on the snow, not under it (snow.mjs)
 }

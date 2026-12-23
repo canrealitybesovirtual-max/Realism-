@@ -40,8 +40,18 @@ export function makeCanalKit(THREE, scene, P, { BOATS, CRUISE, uW, shade = m => 
     // the cordon: a stone course between the brick and the parapet, broken by the bridges, the stair landings and the lavoir
     const gaps = [...P.BRIDGES.map(b => [b.x - b.w / 2, b.x + b.w / 2]), ...P.STAIRS.filter(t => t.side === s).map(t => [t.xs - P.STAIR.w, t.xs]), ...(lav && lav.side === s ? [[lav.x - lav.w / 2 - 0.4, lav.x + lav.w / 2 + 0.4]] : []), [wx1, 1e9]].sort((a, b) => a[0] - b[0]);
     let x = wx0; for (const [g0, g1] of gaps) { while (x < g0 - 0.02) { id++; const l = Math.min(1.1 + 0.5 * H(id, 8), g0 - x), c = tone(id, [0.46, 0.44, 0.4]), z = s * C.wharf, zf = s * (C.wharf - 0.045), a = x + J / 2, b = x + l - J / 2; x += l;
-      quad('stone', [a, -0.12, zf], [b, -0.12, zf], [b, 0, zf], [a, 0, zf], [0, 0, -s], c); quad('stone', [a, 0, zf], [b, 0, zf], [b, 0, z], [a, 0, z], [0, 1, 0], c); quad('stone', [a, -0.16, z], [b, -0.16, z], [b, -0.12, zf], [a, -0.12, zf], [0, -0.8, -s * 0.6], c.map(v => v * 0.6)); } x = Math.max(x, g1); }
+      quad('stone', [a, -0.12, zf], [b, -0.12, zf], [b, 0, zf], [a, 0, zf], [0, 0, -s], c); quad('stone', [a, 0, zf], [b, 0, zf], [b, 0, z], [a, 0, z], [0, 0.3, -s * 0.954], c.map(v => v * 0.45));   // (grimy; lit from the canal's side: the street lamps behind the parapet have no shadows)
+      quad('stone', [a, -0.16, z], [b, -0.16, z], [b, -0.12, zf], [a, -0.12, zf], [0, -0.8, -s * 0.6], c.map(v => v * 0.6)); } x = Math.max(x, g1); }
   }
+  // capstones on the parapets: granite slabs 10 cm thick, a hair proud of the wall under them, the arrises taken off; over the bridges they follow the hump
+  const T = C.parapetT / 2, cap = (len, at, key) => { const G = [[-T - 0.006, -0.1], [-T - 0.006, -0.016], [-T + 0.012, 0], [T - 0.012, 0], [T + 0.006, -0.016], [T + 0.006, -0.1]];   // the section: across, up
+    const face = (t0, t1, u, v, c) => { const a = at(t0, ...u), b = at(t1, ...u), d = at(t1, ...v), e = at(t0, ...v), p = b.map((q, k) => q - a[k]), r = e.map((q, k) => q - a[k]), n = [p[1] * r[2] - p[2] * r[1], p[2] * r[0] - p[0] * r[2], p[0] * r[1] - p[1] * r[0]], m = at((t0 + t1) / 2, 0, -0.05), sg = n[0] * (a[0] - m[0]) + n[1] * (a[1] - m[1]) + n[2] * (a[2] - m[2]) < 0 ? -1 : 1, h = Math.hypot(...n) * sg; quad('stone', a, b, d, e, n.map(q => q / h), c); };
+    face(0, len, [-T, -0.012], [T, -0.012], [0.09, 0.088, 0.08]);
+    for (let t = 0, k = 0; t < len - 1e-4; k++) { let l = 0.95 + 0.5 * H(k + key, 11); if (len - t - l < 0.6) l = len - t; const a = t + J / 2, b = t + l - J / 2, c = tone(k * 1.7 + key, [0.53, 0.505, 0.455]); t += l;
+      for (let i = 0; i < 5; i++) face(a, b, G[i], G[i + 1], i === 2 ? c : i === 1 || i === 3 ? c.map(v => v * 1.1) : c.map(v => v * 0.9));
+      for (const e of [a, b]) if (e < J || e > len - J) quad('stone', at(e, -T, -0.1), at(e, T, -0.1), at(e, T, -0.006), at(e, -T, -0.006), at(e === a ? 0 : 1, 0, 0).map((v, q) => (e === a ? -1 : 1) * Math.abs(at(1, 0, 0)[q] - at(0, 0, 0)[q])), c.map(v => v * 0.88)); } };
+  for (const s of [-1, 1]) P.parapetRuns(s).forEach(([x0, x1], i) => cap(x1 - x0, (t, u, y) => [x0 + t, C.parapetH + y, s * (C.wharf + T) + u], 100 * i + 37 * s));
+  { const h = P.BRIDGE.hump, Z = C.wharf + C.parapetT; for (const b of P.BRIDGES) for (const sx of [-1, 1]) cap(2 * Z, (t, u, y) => { const z = t - Z; return [b.x + sx * (b.w / 2 - T) + u, 0.95 + h * Math.cos(Math.PI * Math.min(C.wharf, Math.abs(z)) / (2 * C.wharf)) ** 2 + y, z]; }, b.x * 3 + sx * 51); }
   // ------------------------------------------------ the bridges: voussoirs round the arches (build.mjs shapes), a cordon under the parapet
   const BR = P.BRIDGE, zp = C.water - BR.pier, rise = BR.waterCrown - BR.waterSpring, R = (zp * zp + rise * rise) / (2 * rise), cy = BR.waterCrown - R, aw = Math.asin(zp / R), deckY = z => BR.hump * Math.cos(Math.PI * z / (2 * C.wharf)) ** 2;
   const ring = (xf, sx, cz, cy, r, th, a0, a1, n, key) => { for (let k = 0; k < n; k++) {

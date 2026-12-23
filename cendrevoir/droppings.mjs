@@ -32,8 +32,8 @@ export function makeDroppings(THREE, scene, P) {
   const zc = P.CANAL.wharf + P.CANAL.parapetT / 2;
   for (const sd of [-1, 1]) for (let x = -108; x < 94; x += 2.3) {
     if (H(x, sd) > 0.3) continue;
-    const xx = x + H(x, sd + 5) * 1.4, z = sd * (zc + (H(x, sd + 9) - 0.5) * 0.16), y = surf(xx, z, 2.4);
-    if (y != null && y > 0.6 && y < 1.2) put(xx, y, z, 0.045 + H(x, sd + 3) * 0.05, x * 7 + sd);
+    const xx = x + H(x, sd + 5) * 1.4, z = sd * (zc + (H(x, sd + 9) - 0.5) * 0.16), y = P.CANAL.parapetH;
+    if (P.parapetRuns(sd).some(([a, b]) => xx > a + 0.1 && xx < b - 0.1)) put(xx, y, z, 0.045 + H(x, sd + 3) * 0.05, x * 7 + sd);
   }
   // bench seats (the middle slat, 0.4675 m up) and wharf bollard tops
   P.BENCHES.forEach((b, i) => {

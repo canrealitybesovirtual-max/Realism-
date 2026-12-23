@@ -42,6 +42,15 @@ export const STAIRS = BRIDGES.flatMap(b => [-1, 1].map(side => ({ id: `${b.id}-$
 export const copingAt = (x, z, h) => { const a = Math.abs(z), W = CANAL.wharf; if (h === null || a > W + CANAL.parapetT + 0.02 || h < 0.5) return h;
   for (const b of BRIDGES) { const e = b.w / 2 - Math.abs(x - b.x); if (e > -0.02 && e < CANAL.parapetT + 0.02) return 0.95 + BRIDGE.hump * Math.cos(Math.PI * Math.min(W, a) / (2 * W)) ** 2; }
   return a > W - 0.02 && h > CANAL.parapetH + 0.2 && h < CANAL.parapetH + 0.4 ? CANAL.parapetH : h; };
+// the quay parapets of one side: [x0, x1] between the bridges and the stair landings
+export const parapetRuns = s => { const g = [...BRIDGES.map(b => [b.x - b.w / 2, b.x + b.w / 2]), ...STAIRS.filter(t => t.side === s).map(t => [t.xs - STAIR.w, t.xs]), [CANAL.wharfX[1], Infinity]].sort((a, b) => a[0] - b[0]), out = []; let x = CANAL.wharfX[0]; for (const [a, b] of g) { if (a - x > 0.05) out.push([x, a]); x = Math.max(x, b); } return out; };
+// the bulkhead lamps down on the wharves (wharflamps.mjs): p on the wall or vault, n out of it, top = where the conduit goes, half = half the arch's length
+export const WHARF_LAMPS = [
+  ...BRIDGES.flatMap(b => [-1, 1].map(s => ({ p: [b.x, -0.402, s * (CANAL.wharf + CANAL.water) / 2], n: [0, -1, 0], half: b.w / 2, run: b.x + b.w / 2 }))),
+  ...STAIRS.map(t => ({ p: [t.xs + 19 * STAIR.tread + 0.75, -0.95, t.side * CANAL.wharf], n: [0, 0, -t.side], top: -0.16 })),
+  { p: [-31.45, -0.95, -CANAL.wharf], n: [0, 0, 1], top: -0.16 }, { p: [31.45, -0.95, CANAL.wharf], n: [0, 0, -1], top: -0.16 },
+  { p: [-38, -1.02, CANAL.wharf], n: [0, 0, -1], lav: true }, { p: [CANAL.wharfX[0], -0.7, 6.9], n: [1, 0, 0] },
+];
 export const stairRun = () => (STAIR.risers - 1) * STAIR.tread;
 
 // ---------------------------------------------------------------- terrain: the Belvedere hill

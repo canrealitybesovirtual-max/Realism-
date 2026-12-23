@@ -115,6 +115,7 @@ import { uvOf, TILE } from './build.mjs';
 import { makeBirdhouses } from './birdhouse.mjs';
 import { makeDay } from './daytime.mjs';
 import { makeNight } from './nightlights.mjs';
+import { makeWharfLamps } from './wharflamps.mjs';
 import { makeFurniture } from './furniture.mjs';
 import { makeShops } from './shops.mjs';
 import { makeTouch } from './touch.mjs';
@@ -772,6 +773,7 @@ WEATHER.attach({ run: RUN, cover: COVER, sky: STORM, snow: SNOW });
 const LOCK = makeLock(THREE, scene, P, M, { creak: VIBES.creak, clank: VIBES.clank, roar: VIBES.roar });   // the working lock
 const ROW = makeRowing(THREE, scene, P, BOATS, { splash: VIBES.splash, bump: VIBES.bump, creak: VIBES.creak }, LOCK);   // the hire rowboat you can take out
 const CRUISE = makeCruiser(THREE, scene, P, BOATS, LOCK, ROW);   // a hire cruiser passing through by day, through the water gates and the lock
+const WLAMP = makeWharfLamps(THREE, scene, P, NIGHT.U);                     // bulkhead lamps on the wharves and under the bridges
 const CKIT = makeCanalKit(THREE, scene, P, { BOATS, CRUISE, uW: WIND.U.uW, shade: m => { CLOUDS.shade(m); return m; } });   // the canal's granite edges, arch stones, ladders and boards; the boats' names and ensigns
 T.chimneys = T.chimneys.filter(c => !T.village.vchim.includes(c));
 const STORKS = noSnow(scene, M, () => makeStorks(THREE, scene, T));   // stork nests on three chimneys (taken out of the pigeons' perches)
@@ -925,7 +927,7 @@ function step(dt) {
   { const WB = M.water.userData.u; BOATS.list.slice(0, 8).forEach((b, i) => { const c = Math.abs(Math.cos(b.g.rotation.y)), sn = Math.abs(Math.sin(b.g.rotation.y)), hl = b.len / 2, hb = b.beam / 2;   /* boats in the canal's mirror */
     WB.uBoat.value[i].set(b.g.position.x, b.g.position.z, c * hl + sn * hb, sn * hl + c * hb); WB.uBoatC.value[i].set(b.len > 10 ? 2.6 : b.B.kind === 'cruiser' ? 1.9 : 0.75, b.len > 10 ? 0.16 : 0.26, b.len > 10 ? 0.2 : 0.24, b.len > 10 ? 0.24 : 0.22); }); } BOATS.light(1 - 0.92 * DAY.night());
   camera.getWorldPosition(_icp); icull(_icp.x, _icp.y, _icp.z); CAVE.update(dt, _icp, PL.pos, { night: DAY.night(), rain: WEATHER.W.rk }); UP.update(dt, _icp, PL.pos, { night: DAY.night(), min: DAY.D.min, rain: WEATHER.W.rk, sunDir: DAY.D.sunDir, sunK: SUNP.shared.uPK.value, sunCol: sun.color });
-  HIGH.update(DAY.night()); HIGH.step(dt); FARROOMS.update(DAY.night());
+  HIGH.update(DAY.night()); WLAMP.update(DAY.night()); HIGH.step(dt); FARROOMS.update(DAY.night());
   SWING.update(dt, _icp, WEATHER.W.wet); SHOP.update(dt, PL.pos, DAY.week(), insideOf(PL.pos.x, PL.pos.z), say); ITEMS.update(dt); BOOK.update(dt); THROW.update(dt); DSIGN.update(dt, DAY.week());
   { const wk = DAY.week(), nk = DAY.night(); for (const L of SHOPLIT) { const t = SHOP.litNow(L.id, wk) ? 1 : 0.62 - 0.54 * nk; L.k += (t - L.k) * Math.min(1, dt * 3); L.m.color.copy(L.base.color).multiplyScalar(L.k); } }   /* closed shops: daylight only, dark at night */
   LOCK.update(dt, PL.pos); CRUISE.update(dt, DAY.D.min, Math.abs(PL.pos.x) > 119 && Math.abs(PL.pos.z) < 60, SEAS.S.date.m > 3 && SEAS.S.date.m < 11); if (ROW?.R.on) LOCK.keeper(ROW.boat, say);

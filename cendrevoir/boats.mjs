@@ -87,6 +87,7 @@ export function buildBoat(THREE, B) {
       quad(pt(i, j), pt(i + 1, j), pt(i + 1, j + 1), pt(i, j + 1), col.map(c => c * (0.75 + 0.25 * Math.cos(2 * Math.PI * j / m))));
     }
   }
+  const torusY = (x, y, z, R, r, col, n = 14, m = 4) => { for (let i = 0; i < n; i++) for (let j = 0; j < m; j++) { const pt = (ii, jj) => { const u = 6.28319 * ii / n, v = 6.28319 * jj / m, q = R + r * Math.cos(v); return [x + q * Math.cos(u), y + r * Math.sin(v), z + q * Math.sin(u)]; }; quad(pt(i, j), pt(i, j + 1), pt(i + 1, j + 1), pt(i + 1, j), col.map(c => c * (0.8 + 0.2 * Math.sin(6.28319 * j / m)))); } };   // rope lying flat
   const K = B.kind, L = B.len, W = B.beam / 2;
   const S = {
     barge: { D: 0.75, F: 0.75, sheer: 0.12, bow: 0.13, stern: 0.1, bowPow: 2.2, sternPow: 2.4, flat: 0.25, tr: 0.0, rocker: 0.08, top: [0.07, 0.07, 0.08], stripe: [0.88, 0.88, 0.84], boot: [0.55, 0.12, 0.1], inside: null },
@@ -149,17 +150,36 @@ export function buildBoat(THREE, B) {
       if (!B.hire) box(-L * 0.3, S.F - 0.16, sd * 0.25, L * 0.32, S.F - 0.13, sd * 0.25 + 0.06, wood.map(v => v * 1.1)); }       // oars, shipped (the hire boat's are in its rowlocks)
     cleats.push([L * 0.5 - 0.15, S.F + S.sheer, 0], [-L * 0.5 + 0.1, S.F, 0]);
   } else if (K === 'launch') {
-    const w = W - 0.12, seat = [0.75, 0.72, 0.66];
-    box(-L * 0.4, 0.05, -w, -L * 0.05, 0.12, w, [0.55, 0.45, 0.32]);                                       // cockpit sole
-    box(-L * 0.42, 0.12, -w, -L * 0.3, 0.42, w, seat); box(-L * 0.12, 0.12, -w * 0.9, 0.05, 0.4, w * 0.9, seat);   // seats
+    const w = W - 0.12, seat = [0.74, 0.73, 0.69], vinyl = [0.17, 0.25, 0.36], teak = [0.47, 0.35, 0.22], x0 = -L * 0.4, xs = -L * 0.05;
+    for (let k = 0; k < 11; k++) { const z = -w * 0.82 + k * w * 1.64 / 11; box(x0, 0.05, z, xs, 0.1, z + w * 1.64 / 11 - 0.012, teak.map(v => v * (0.9 + 0.2 * ((k * 7) % 5) / 5))); }   // the sole: teak slats over the bilge
+    box(x0, 0.03, -w * 0.9, xs, 0.052, w * 0.9, [0.12, 0.11, 0.1]);
+    const cushion = (a, b, z0, z1, y) => { box(a + 0.015, y, z0 + 0.015, b - 0.015, y + 0.055, z1 - 0.015, vinyl); box(a + 0.04, y + 0.055, z0 + 0.04, b - 0.04, y + 0.075, z1 - 0.04, vinyl.map(v => v * 1.18)); };   // piped cushions, softened at the top
+    box(-L * 0.42, 0.1, -w * 0.86, -L * 0.33, 0.36, w * 0.86, seat); for (const z of [-1, 0, 1]) cushion(-L * 0.42, -L * 0.33, z * w * 0.573 - w * 0.286, z * w * 0.573 + w * 0.286, 0.36);   // the stern bench
+    for (const z of [-0.42, 0.42]) { box(-L * 0.17, 0.1, z - 0.2, -L * 0.1, 0.34, z + 0.2, seat); cushion(-L * 0.18, -L * 0.09, z - 0.22, z + 0.22, 0.34);                      // two seats, their backs aft
+      box(-L * 0.185, 0.36, z - 0.21, -L * 0.172, 0.68, z + 0.21, seat); box(-L * 0.172, 0.42, z - 0.19, -L * 0.162, 0.67, z + 0.19, vinyl); }
+    box(-0.02, 0.1, -w * 0.9, 0.1, S.F + 0.01, w * 0.9, [0.8, 0.8, 0.77]); box(-0.1, S.F - 0.13, 0.18, -0.02, S.F + 0.02, 0.66, [0.14, 0.14, 0.15]);                                  // bulkhead and the black dash
+    for (const [z, r] of [[0.3, 0.035], [0.54, 0.035]]) cyl(-0.106, S.F - 0.05, z, r, 0.007, [0.75, 0.74, 0.68], 10, 'x');                                                       // two dials
+    box(-L * 0.3, 0.1, -w * 0.78, -L * 0.24, 0.32, -w * 0.4, [0.5, 0.11, 0.09]); cyl(-L * 0.27, 0.32, -w * 0.6, 0.035, 0.035, [0.1, 0.1, 0.1]);   // the red petrol can
+    for (let k = 0; k < 3; k++) torusY(-L * 0.265, 0.115 + k * 0.022, w * 0.55, 0.15 - k * 0.012, 0.014, [0.62, 0.57, 0.45]);                                                       // a line coiled down
+    box(-L * 0.38, S.F - 0.12, w * 0.84, -L * 0.1, S.F - 0.09, w * 0.84 + 0.03, teak); box(-L * 0.42, S.F - 0.16, w * 0.83, -L * 0.38, S.F - 0.03, w * 0.83 + 0.02, teak);        // the paddle on its hooks
     for (let k = 0; k < 10; k++) { const s0 = 0.5 + 0.05 / L + (0.485 - 0.05 / L) * k / 10, s1 = 0.5 + 0.05 / L + (0.485 - 0.05 / L) * (k + 1) / 10, y = S.F + 0.02, h = q => Math.max(0.01, half(q) - 0.02), x0 = L * (s0 - 0.5), x1 = L * (s1 - 0.5);   // foredeck, narrowing with the bow
       quad([x0, y, -h(s0)], [x0, y, h(s0)], [x1, y, h(s1)], [x1, y, -h(s1)], [0.9, 0.9, 0.88]); if (!k) quad([x0, y - 0.07, -h(s0)], [x0, y - 0.07, h(s0)], [x0, y, h(s0)], [x0, y, -h(s0)], [0.74, 0.74, 0.72]); }
-    box(0.08, S.F, -w * 0.85, 0.12, S.F + 0.34, w * 0.85, [0.85, 0.86, 0.85]);                                // windscreen frame
-    GP.push(...wind(0.1, S.F + 0.02, w * 0.8, 0.3));
-    box(-L * 0.5 - 0.28, -0.4, -0.12, -L * 0.5 + 0.05, 0.62, 0.12, [0.25, 0.27, 0.3]);                       // the outboard
-    box(-L * 0.5 - 0.3, 0.45, -0.16, -L * 0.5 + 0.1, 0.78, 0.16, [0.5, 0.52, 0.55]);
-    cyl(-L * 0.08, S.F + 0.02, 0, 0.13, 0.04, [0.1, 0.1, 0.1], 10, 'x');                                     // the wheel, on the console
-    cleats.push([L * 0.47, S.F + S.sheer * 1.2, 0], [-L * 0.47, S.F, 0]);
+    { const al = [0.62, 0.63, 0.62], zz = w * 0.86, y0 = S.F + 0.02, y1 = S.F + 0.36; box(0.1, y0, -zz, 0.13, y0 + 0.03, zz, al); box(0.1, y1, -zz, 0.13, y1 + 0.025, zz, al); for (const z of [-zz, -0.012, zz - 0.025]) box(0.1, y0, z, 0.13, y1, z + 0.025, al);   // the windscreen's thin frame
+      for (const sd of [1, -1]) { const a = sd * zz, b = a - sd * 0.02; box(-0.2, y0, Math.min(a, b), 0.1, y0 + 0.02, Math.max(a, b), al); quad([0.1, y1 + 0.02, a], [0.1, y1, a], [-0.2, y0, a], [-0.2, y0 + 0.02, a], al); quad([0.1, y1, a], [0.1, y1 + 0.02, a], [-0.2, y0 + 0.02, a], [-0.2, y0, a], al); } }   // its stays
+    GP.push(...wind(0.115, S.F + 0.05, w * 0.84, 0.31));
+    box(-L * 0.49, 0.28, -w * 0.78, -L * 0.42, 0.36, w * 0.78, [0.8, 0.8, 0.77]);                        // the motor well's lid
+    // the outboard: a clamp on the transom, the leg, a rounded cowl with its band, the cavitation plate and propeller under water
+    { const xo = -L * 0.5, dk = [0.16, 0.17, 0.18], gr = [0.36, 0.375, 0.39], sect = [[0.5, 0.16, 0.1], [0.54, 0.2, 0.13], [0.66, 0.215, 0.14], [0.68, 0.21, 0.136], [0.78, 0.19, 0.12], [0.84, 0.13, 0.08], [0.855, 0.05, 0.03]], xc = xo - 0.17;
+      box(xo - 0.05, 0.3, -0.09, xo + 0.05, S.F + 0.04, 0.09, dk); for (const z of [-0.06, 0.06]) { cyl(xo + 0.05, S.F - 0.1, z, 0.012, 0.07, gr, 6, 'x'); box(xo + 0.115, S.F - 0.115, z - 0.03, xo + 0.125, S.F - 0.085, z + 0.03, gr); }   // clamp screws
+      box(xo - 0.24, -0.42, -0.035, xo - 0.1, 0.5, 0.035, dk); box(xo - 0.27, 0.2, -0.05, xo - 0.05, 0.5, 0.05, dk); box(xo - 0.33, -0.28, -0.1, xo - 0.07, -0.265, 0.1, dk); cyl(xo - 0.32, -0.38, 0, 0.045, 0.26, dk, 8, 'x');
+      for (let k = 0; k + 1 < sect.length; k++) for (let q = 0; q < 12; q++) { const p = (i, m) => { const a = 6.28319 * m / 12, [y, rx, rz] = sect[i], c = Math.cos(a), v = Math.sin(a); return [xc + rx * Math.sign(c) * Math.pow(Math.abs(c), 0.7), y, rz * Math.sign(v) * Math.pow(Math.abs(v), 0.7)]; }, a = p(k, q), b = p(k, q + 1), d = p(k + 1, q + 1), e = p(k + 1, q), sh = 0.78 + 0.22 * Math.sin(6.28319 * (q + 0.5) / 12 + 0.7), c = k === 2 ? [0.72, 0.72, 0.7] : k < 2 ? dk : gr; quad(a, e, d, b, c.map(v => v * sh * (0.9 + 0.05 * k))); }
+      box(xo - 0.36, 0.7, -0.03, xo - 0.33, 0.74, 0.03, dk); }
+    // the wheel: a rim on three spokes, tilted to the helmsman, on the starboard seat's side
+    { const cx = -0.17, cy = S.F + 0.07, cz = 0.42, R = 0.155, tl = 0.45, pt = (a, r, o) => [cx - Math.sin(tl) * r * Math.sin(a) * -1 - o, cy + Math.cos(tl) * r * Math.sin(a), cz + r * Math.cos(a)];
+      for (let k = 0; k < 14; k++) { const a = 6.28319 * k / 14, b = 6.28319 * (k + 1) / 14; for (const [r0, o0, r1, o1] of [[R - 0.012, 0, R, 0.012], [R, 0.012, R + 0.012, 0], [R + 0.012, 0, R, -0.012], [R, -0.012, R - 0.012, 0]]) { quad(pt(a, r0, o0), pt(b, r0, o0), pt(b, r1, o1), pt(a, r1, o1), [0.1, 0.1, 0.1]); quad(pt(b, r0, o0), pt(a, r0, o0), pt(a, r1, o1), pt(b, r1, o1), [0.1, 0.1, 0.1]); } }
+      for (const a of [1.57, 3.66, 5.76]) { const n = [-Math.sin(a) * 0.011, Math.cos(a) * 0.011], f = (r, e) => { const q = pt(a, r, 0.004); return [q[0], q[1] + n[1] * e, q[2] + n[0] * e]; }; quad(f(0, 1), f(R, 1), f(R, -1), f(0, -1), [0.6, 0.6, 0.6]); quad(f(0, -1), f(R, -1), f(R, 1), f(0, 1), [0.6, 0.6, 0.6]); }
+      cyl(cx, cy - 0.01, cz, 0.022, 0.16, [0.12, 0.12, 0.12], 8, 'x'); }
+    cleats.push([L * 0.47, S.F + S.sheer * 1.2, 0], [-L * 0.47, S.F + 0.02, -w * 0.72]);   // (the stern line clear of the motor, on the wharf's side)
   } else if (K === 'cruiser') {
     // a hire cruiser (a 9 m canal holiday boat): deck, the long cabin with its window band, the open steering position
     // aft under a blue bimini, guard rails, blue fenders, a bicycle on the roof, the tricolour on the stern
