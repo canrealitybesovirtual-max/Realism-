@@ -13,7 +13,7 @@
 // - the sleeves from the upper arm down are new: a tube that follows the model's arm, gathers above a knitted cuff and
 //   closes round the glove. The model's sleeve ended in a blunt wide opening, its mitten hidden by a zero scale.
 import * as THREE from 'three';
-import { matteIBL } from './hands.js';
+import { GLOW, GLOW_GLSL, glowOn, matteIBL } from './hands.js';
 
 const url = new URL('../../assets/characters/suit_cloth.webp', import.meta.url).href;
 let sheet = null;
@@ -150,9 +150,9 @@ function sleeve(P, b, bones, D) {
 // The cloth in the material: one texture read a pixel, as before (the sheet on the overalls, the model's texture on
 // helmet, neck and shoes). Colours are linear.
 export function wearSuit(sh, cloth) {
-  sh.uniforms.uCloth = { value: cloth };
+  Object.assign(sh.uniforms, GLOW, { uCloth: { value: cloth } });
   sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute vec4 aSuit; varying vec4 vSuit;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvSuit = aSuit;');
-  sh.fragmentShader = matteIBL(sh.fragmentShader).replace('#include <common>', '#include <common>\nuniform sampler2D uCloth; varying vec4 vSuit; vec2 suitSlope = vec2(0.);')
+  sh.fragmentShader = matteIBL(sh.fragmentShader).replace('#include <common>', `#include <common>\nuniform sampler2D uCloth; uniform mat4 uGlowInv; varying vec4 vSuit; vec2 suitSlope = vec2(0.);\n${GLOW_GLSL}`)
     .replace('#include <map_fragment>', `if (vSuit.w > 0.) {
         vec3 t = texture2D(uCloth, vSuit.xy).xyz; suitSlope = (t.xy - .5) * 3.;   // (1.8 is the sheet's own scale: the cabin's light is soft, the folds need the help)
         float px = fwidth(vSuit.z) + 1e-5, pipe = 1. - smoothstep(.0016, .0016 + px, abs(vSuit.z));
@@ -167,5 +167,6 @@ export function wearSuit(sh, cloth) {
         vec3 q0 = dFdx(-vViewPosition), q1 = dFdy(-vViewPosition), a = cross(q1, normal), b = cross(normal, q0); vec2 s0 = dFdx(vSuit.xy), s1 = dFdy(vSuit.xy);
         vec3 T = a * s0.x + b * s1.x, V = a * s0.y + b * s1.y;
         normal = normalize(normal - faceDirection * (T * suitSlope.x * inversesqrt(dot(T, T) + 1e-20) + V * suitSlope.y * inversesqrt(dot(V, V) + 1e-20)));
-      }`);
+      }`)
+    .replace('#include <aomap_fragment>', `#include <aomap_fragment>\n${glowOn('(diffuseColor.rgb + .012)')}`);   // + .012: the cloth's fuzz, all that is left of navy in the dark
 }

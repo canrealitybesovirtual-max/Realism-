@@ -224,7 +224,7 @@ function gloveMaterial(mesh, W0i, side, rel0, uGrip) {
       .replace('#include <aomap_fragment>', `#include <aomap_fragment>
         { float nv = 1. - saturate(dot(normal, geometryViewDir)); reflectedLight.indirectDiffuse += iblIrradiance * RECIPROCAL_PI * .06 * nv * nv * nv;
           reflectedLight.indirectDiffuse *= glAO; reflectedLight.indirectSpecular *= glAO * glAO; reflectedLight.directDiffuse *= .5 + .5 * glAO;
-          if (uGlowI > 0.) reflectedLight.directDiffuse += diffuseColor.rgb * glAO * dashGlow((uGlowInv * vec4(cameraPosition - inverseTransformDirection(vViewPosition, viewMatrix) * length(vViewPosition), 1.)).xyz, mat3(uGlowInv) * inverseTransformDirection(normal, viewMatrix)); }`);
+          ${glowOn('diffuseColor.rgb * glAO')} }`);
   };
   m.customProgramCacheKey = () => 'racing-glove5';
   return m;
@@ -235,7 +235,7 @@ function gloveMaterial(mesh, W0i, side, rel0, uGrip) {
 export const matteIBL = frag => frag.replace('#include <lights_fragment_maps>', THREE.ShaderChunk.lights_fragment_maps.replace('getIBLRadiance( geometryViewDir, geometryNormal, material.roughness )', 'iblIrradiance * RECIPROCAL_PI'));
 
 // The light of the car's screens at night (and what the lamps' road sends back in through the windscreen), on whatever
-// is near them: gloves, steering wheel, dash. p, n in the car's model frame. uGlowI: 0 by day; set by src/car/carModel.js
+// is near them: gloves, sleeves, steering wheel, dash. p, n in the car's model frame. uGlowI: 0 by day; set by src/car/carModel.js
 export const GLOW = { uGlowI: { value: 0 }, uGlowInv: { value: new THREE.Matrix4() } };   // uGlowInv: world -> car frame (the gloves)
 export const GLOW_GLSL = /* glsl */`uniform float uGlowI;
 vec3 dashGlow(vec3 p, vec3 n) {
@@ -244,3 +244,5 @@ vec3 dashGlow(vec3 p, vec3 n) {
   vec3 L = vec3(.72, .88, 1.) * (.3 + .7 * max(dot(n, d) * inversesqrt(q + 1e-4), 0.)) * smoothstep(.62, .53, p.z) * .036 / (.024 + q);
   return uGlowI * (L + vec3(1., .88, .7) * .055 * max(dot(n, vec3(0., .35, .94)), 0.));
 }`;
+// the same on a skinned mesh, which has no place in the car of its own: found again from the view (needs uniform mat4 uGlowInv)
+export const glowOn = albedo => `if (uGlowI > 0.) reflectedLight.directDiffuse += ${albedo} * dashGlow((uGlowInv * vec4(cameraPosition - inverseTransformDirection(vViewPosition, viewMatrix) * length(vViewPosition), 1.)).xyz, mat3(uGlowInv) * inverseTransformDirection(normal, viewMatrix));`;

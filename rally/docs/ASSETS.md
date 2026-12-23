@@ -556,7 +556,7 @@ clips play on it directly (src/people/driver.js adaptClip scales the Hips transl
   drops the mittens and the sleeves below the upper arm, puts a glove hand on each wrist and a new sleeve round it
   (src/people/suit.js). With gloves the model's texture shows on helmet, neck and shoes only.
 
-### Cloth of the overalls -> assets/characters/suit_cloth.webp (512 x 1024, 185 KB, own work)
+### Cloth of the overalls -> assets/characters/suit_cloth.webp (512 x 1024, 84 KB, own work)
 Made by tools/build_suit.py (numpy, no source pictures): bands for sleeve, trouser leg and body, each wrapping round
 its limb. R, G = slope of the cloth round / along the limb (+-0.9), B = light in the folds, seams and knit. Used linear.
 - Runtime: src/people/driver.js (loadDriver, setPose, playClip, setHands(left, right, {center, normal}) two-bone IK

@@ -81,9 +81,9 @@ for (rows, length, girth), zones in zip(BANDS, Z):
     threads = lambda a, b: gaussian_filter(rng.normal(size=(n, W)), (a, b), mode='wrap')
     grain = threads(.35, 1.5) + threads(1.1, .45); grain /= grain.std()
     twill = np.sin((np.arange(W)[None, :] / 4 + np.arange(n)[:, None] * pv / pu / 4) * 2 * np.pi)   # diagonal ribs, 4 pixels round the limb
-    out[rows[0]:rows[1], :, 2] = np.clip(.8 * ao * (1 + .075 * grain + .05 * twill), 0, 1)
-    out[rows[0]:rows[1], :, 0] += (.028 * grain + .02 * twill) * (1 - .7 * (ao_extra < 1))
-    out[rows[0]:rows[1], :, 1] += .028 * np.roll(grain, 1, 0) * (1 - .7 * (ao_extra < 1))
+    out[rows[0]:rows[1], :, 2] = np.clip(.8 * ao * (1 + .05 * grain + .035 * twill), 0, 1)
+    # hardly any slope with it: a texel is a millimetre, three threads wide, and low sun on slopes that coarse reads as fur
+    out[rows[0]:rows[1], :, 0] += .006 * grain * (1 - .7 * (ao_extra < 1))
 
 p = sys.argv[1] if len(sys.argv) > 1 else __file__.rsplit('/tools/', 1)[0] + '/assets/characters/suit_cloth.webp'
 Image.fromarray((np.clip(out, 0, 1) * 255 + .5).astype('uint8')).save(p, quality=92, method=6)
