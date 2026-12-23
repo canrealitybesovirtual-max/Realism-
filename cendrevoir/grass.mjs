@@ -18,6 +18,7 @@ export function makeGrass(THREE, scene, P, T, uTime, opts = {}) {
     const inPark = x > PK.x0 && x < PK.x1 && z > PK.z0 - 1.2 && z < PK.z1;
     if (inPark) grass = !(x > PR.gravel[0] - 0.3 && x < PR.gravel[2] + 0.3 && z > PR.gravel[1] - 1.6 && z < PR.gravel[3] + 0.3)   // the parterre's gravel
       && !(Math.abs(x - st.x) < st.w / 2 + 0.5 && z < PK.zFoot + 1.2 && z > PK.zTop - 0.5) && z > PK.z0 + 0.2;          // the grand stair, the wall
+    if ((z > 97 && Math.abs(Math.abs(x) - 78) < 3) || (z < -121.5 && Math.abs(x - 69.4) < 1)) grass = false;   // the roads out through the gates and the postern: gravel and earth, seen from inside
     if (sv === 6) grass = false;                                                   // a slanting lane's setts lie on it
     const y = Math.max(0, Math.min(65535, Math.round((P.terrainY(x, z) + 2) * 4096)));
     data[k * 4] = y >> 8; data[k * 4 + 1] = y & 255; data[k * 4 + 2] = grass ? 255 : 0; data[k * 4 + 3] = 255;

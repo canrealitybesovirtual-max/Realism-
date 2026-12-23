@@ -15,7 +15,8 @@ export function plainMetal(d) {
     d[(y * W + x) * 4 + 1] = v; }
   for (let i = 0; i < W * W; i++) now += d[i * 4 + 1]; for (let i = 0; i < W * W; i++) d[i * 4 + 1] = Math.min(255, d[i * 4 + 1] * old / now);   // the same mean: everything keeps its tone
 }
-export function addDetail(THREE, mat, ch, perM = 1.5, amt = 0.5) {
+// grain: the geometry brings its own coordinates in metres (attribute aG: along the piece, across it), so posts, rails and boards all have their grain lengthwise
+export function addDetail(THREE, mat, ch, perM = 1.5, amt = 0.5, grain = false) {
   if (!TEX) {
     const bin = atob(DETAIL.rgba), d = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) d[i] = bin.charCodeAt(i);
     plainMetal(d);
@@ -23,10 +24,16 @@ export function addDetail(THREE, mat, ch, perM = 1.5, amt = 0.5) {
     TEX.wrapS = TEX.wrapT = THREE.RepeatWrapping; TEX.magFilter = THREE.NearestFilter; TEX.minFilter = THREE.LinearMipmapLinearFilter;
     TEX.generateMipmaps = true; TEX.needsUpdate = true;
   }
-  const prev = mat.onBeforeCompile, key = `det${ch}_${perM}_${amt}`, oldKey = mat.customProgramCacheKey?.bind(mat);
+  const prev = mat.onBeforeCompile, key = `det${ch}_${perM}_${amt}${grain ? 'g' : ''}`, oldKey = mat.customProgramCacheKey?.bind(mat);
   mat.onBeforeCompile = (s, r) => {
     prev?.(s, r);
     s.uniforms.uDet = { value: TEX };
+    if (grain) {
+      s.vertexShader = 'attribute vec2 aG; varying vec2 vG;\n' + s.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n vG = aG;');
+      s.fragmentShader = 'uniform sampler2D uDet; varying vec2 vG;\n' + s.fragmentShader.replace('#include <map_fragment>', `#include <map_fragment>
+      diffuseColor.rgb *= mix(1.0, (vG.x > 1000.0 ? texture2D(uDet, vG * ${(perM * 1.4).toFixed(3)}).b : texture2D(uDet, vG * ${perM.toFixed(3)})[${ch}]) * 2.0, ${amt.toFixed(3)});   // (past 1000: stone and hay, a plain speckle)`);
+      return;
+    }
     s.vertexShader = 'varying vec3 vDP; varying vec3 vDN;\n' + s.vertexShader.replace('#include <begin_vertex>',
       `#include <begin_vertex>\n vDP = position; vDN = normal;\n#ifdef USE_INSTANCING\n vDP = (instanceMatrix * vec4(position, 1.0)).xyz; vDN = mat3(instanceMatrix) * normal;\n#endif`);
     s.fragmentShader = 'uniform sampler2D uDet; varying vec3 vDP; varying vec3 vDN;\n' + s.fragmentShader.replace('#include <map_fragment>',

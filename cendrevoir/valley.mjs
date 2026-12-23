@@ -254,7 +254,7 @@ function buildRoads(gy, A) {
       const L = Math.hypot(bx - ax, bz - az), nx = -(bz - az) / L * hw, nz = (bx - ax) / L * hw;
       const lift = d => d < 300 ? 0.06 : 0.35 + (d - 300) / 400;
       const v = (x, z) => [x, gy(x, z) + lift(Math.hypot(x, z)), z];
-      A.quad(v(ax - nx, az - nz), v(ax + nx, az + nz), v(bx + nx, bz + nz), v(bx - nx, bz - nz), farHazed(hexRGB(i % 7 ? '#b5a88c' : '#aa9d82'), Math.max(300, Math.hypot(ax, az))), UP);
+      A.quad(v(ax - nx, az - nz), v(ax + nx, az + nz), v(bx + nx, bz + nz), v(bx - nx, bz - nz), farHazed(hexRGB(i % 7 ? '#968a70' : '#8c8067'), Math.max(300, Math.hypot(ax, az))), UP);
     }
   }
 }
@@ -373,7 +373,7 @@ export function buildValley(P) {
   // the field and orchard trees near the town (seen from the walls and the gardens) get a trunk under a rounded crown
   out.inst.tree = out.inst.broad.filter(e => Math.hypot(e[0], e[2]) < 500); out.inst.broad = out.inst.broad.filter(e => Math.hypot(e[0], e[2]) >= 500);
   const n = o => o.p.length / 9;
-  out.tris = n(out.hills) + n(out.vines) + n(out.mesh) + out.inst.fir.length * 5 + out.inst.broad.length * 15 + out.inst.tree.length * 21 + out.inst.poplar.length * 15 + out.inst.hedge.length * 6;
+  out.tris = n(out.hills) + n(out.vines) + n(out.mesh) + out.inst.fir.length * 5 + out.inst.broad.reduce((t, e) => t + (Math.hypot(e[0], e[2]) < 600 ? 106 : Math.hypot(e[0], e[2]) < 760 ? 66 : 15), 0) + out.inst.tree.length * 106 + out.inst.poplar.length * 15 + out.inst.hedge.length * 6;
   return out;
 }
 
@@ -412,9 +412,16 @@ export function makeValley(THREE, scene, P, M) {
     hedge: (() => { const o = new G(); o.box(-0.5, -0.5, 0.5, 0.5, 0, 1, [0.9, 0.9, 0.9], 'tns'); const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(o.p, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(o.n, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(o.c, 3)); return g; })(),
   };
   const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), s = new THREE.Vector3(), p = new THREE.Vector3(), c = new THREE.Color(), Yax = new THREE.Vector3(0, 1, 0);
-  for (const [kind, list] of Object.entries(V.inst)) {
+  // the hillside trees you see from the wine road and the towpaths: a trunk under five uneven leaf masses instead of one cut stone
+  const lumpy = (v, nb = 5) => { const o = new G(), R = k => { const h = Math.sin(k * 127.1 + v * 311.7) * 43758.5453; return h - Math.floor(h); }, I = new THREE.IcosahedronGeometry(1, 0).attributes.position, key = (x, y, z) => Math.round(x * 50) * 7 + Math.round(y * 50) * 131 + Math.round(z * 50) * 1009;
+    for (let k = 0; k < 3; k++) { const a = 2.1 * k, b = a + 2.1, q = (t, y, r) => [r * Math.cos(t), y, r * Math.sin(t)]; o.tri(q(a, -0.02, 0.07), q(b, 0.4, 0.05), q(b, -0.02, 0.07), [0.3, 0.3, 0.3], [Math.cos(a + 1), 0, Math.sin(a + 1)]); o.tri(q(a, -0.02, 0.07), q(a, 0.4, 0.05), q(b, 0.4, 0.05), [0.3, 0.3, 0.3], [Math.cos(a + 1), 0, Math.sin(a + 1)]); }
+    for (let b = 0; b < nb; b++) { const t = b * 2.4 + v, rr = b === nb - 1 ? 0.12 : 0.34 + 0.16 * R(b), cx = rr * Math.cos(t), cz = rr * Math.sin(t), cy = b === nb - 1 ? 0.72 : 0.44 + 0.2 * R(b + 9), sx = (nb < 5 ? 0.56 : 0.46) + 0.16 * R(b + 20), sy = 0.2 + 0.07 * R(b + 30);
+      for (let i = 0; i < 60; i += 3) { const T = [0, 1, 2].map(j => { const x = I.getX(i + j), y = I.getY(i + j), z = I.getZ(i + j), m = 0.78 + 0.4 * R(key(x, y, z) + b * 17); return [cx + x * sx * m, cy + y * sy * m, cz + z * sx * m]; }), n = [0, 1, 2].map(d => (T[0][d] + T[1][d] + T[2][d]) / 3 - [cx, cy, cz][d]); n[1] *= 4; const l = Math.hypot(...n); const sh = 0.42 + 0.95 * Math.min(1, Math.max(0, ((T[0][1] + T[1][1] + T[2][1]) / 3 - 0.24) / 0.7)); o.tri(T[0], T[1], T[2], [sh, sh, sh], n.map(c => c / l)); } }
+    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(o.p, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(o.n, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(o.c, 3)); g.userData.trunk = 18; return g; };
+  const rr = e => Math.hypot(e[0], e[2]), nearW = e => rr(e) < 760, sets = Object.entries(V.inst).flatMap(([k, l]) => k === 'broad' || (k === 'tree') ? [[k, l.filter(e => !nearW(e)), geo[k]], ...[0, 1, 2, 3, 4].map(v => [k, l.filter(e => (v < 3 ? rr(e) < 600 : nearW(e) && rr(e) >= 600) && Math.floor(Math.abs(e[0] * 7.3 + e[2] * 3.1)) % (v < 3 ? 3 : 2) === v % 3), lumpy(v, v < 3 ? 5 : 3)])] : [[k, l, geo[k]]]);
+  for (const [kind, list, shp] of sets) {
     if (!list.length) continue;
-    const im = new THREE.InstancedMesh(geo[kind], M.valley, list.length); im.userData.kind = kind;       // (landyear.mjs recolours them)
+    const im = new THREE.InstancedMesh(shp, M.valley, list.length); im.userData.kind = kind;       // (landyear.mjs recolours them)
     list.forEach((e, i) => {
       const [x, y, z, w, h, yaw, r, g, b] = e;
       p.set(x, y, z); q.setFromAxisAngle(Yax, kind === 'hedge' ? -yaw : yaw); s.set(w, h, kind === 'hedge' ? 1.6 : w);

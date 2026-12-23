@@ -34,19 +34,21 @@ export function makeTreeYear(THREE, o) {
   const FS0 = `#include <common>
     flat varying vec4 vSA, vSB; flat varying vec3 vS0, vS1; flat varying vec2 vCard;
     float lH(vec2 p) { return fract(sin(dot(p, vec2(41.31, 289.17))) * 43758.5453); }`;
-  const FSC = `{ vec2 lc = floor(vMapUv * 16.0); float ln = lH(lc + vCard.x * vec2(1.7, 3.1)) * 0.78 + lH(vec2(vCard.y, 7.7)) * 0.22;
+  // every card is a ragged clump, not a square: the cells out in its corners are gone, the rim broken
+  const FSC = `{ vec2 lc = floor(vMapUv * 16.0); if (length((lc + 0.5) / 16.0 - 0.5) > 0.43 + 0.17 * lH(floor(lc * 0.5) + vCard.x * vec2(2.9, 1.3))) discard; float ln = lH(lc + vCard.x * vec2(1.7, 3.1)) * 0.78 + lH(vec2(vCard.y, 7.7)) * 0.22;
       bool fl = vSA.w > 0.002 && lH(floor(vMapUv * 32.0) + vCard.x * 5.3) < vSB.w * vSA.w; if (ln > vSA.x && !fl) discard;`;
   const chain = (mat, key, vs, fs) => { const prev = mat.onBeforeCompile, k0 = mat.customProgramCacheKey === THREE.Material.prototype.customProgramCacheKey ? '' : mat.customProgramCacheKey();
     mat.onBeforeCompile = (sh, r) => { if (prev && prev !== THREE.Material.prototype.onBeforeCompile) prev(sh, r); Object.assign(sh.uniforms, U); sh.vertexShader = vs(sh.vertexShader); sh.fragmentShader = fs(sh.fragmentShader); };
     mat.customProgramCacheKey = () => k0 + '|' + key; mat.needsUpdate = true; };
   const vs = s => s.replace('#include <common>', VS0).replace('#include <begin_vertex>', VS1);
-  chain(M.leafp, 'year1', vs, s => s.replace('#include <common>', FS0).replace('#include <color_fragment>', `#include <color_fragment>
+  chain(M.leafp, 'year2', vs, s => s.replace('#include <common>', FS0).replace('#include <color_fragment>', `#include <color_fragment>
     ${FSC}
+      if (length(vViewPosition) < 0.3 + 0.75 * lH(lc * 1.3 + vCard.y)) discard;                                  /* leaves right in your face thin out: you look past them, not at a wall of pixels */
       if (vSA.y > 0.001) { float l = dot(diffuseColor.rgb, vec3(0.2126, 0.7152, 0.0722)) / 0.125, pick = lH(lc * 0.5 + vCard.x * 2.3) * 0.6 + lH(vec2(vCard.y, 3.3)) * 0.4;   /* the photo's light and dark on the season's colour */
         diffuseColor.rgb = mix(diffuseColor.rgb, mix(vS0, vS1, smoothstep(0.58, 0.42, pick + (0.5 - vSA.z))) * clamp(0.35 + 0.65 * l, 0.4, 1.7), vSA.y); }
       if (fl) diffuseColor.rgb = vSB.rgb * (0.62 + 0.38 * lH(floor(vMapUv * 64.0) + vCard.y)); }`));
   const depth = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking, map: M.leafp.map, alphaTest: 0.5, side: THREE.DoubleSide });
-  chain(depth, 'yeard1', vs, s => s.replace('#include <common>', FS0).replace('#include <alphatest_fragment>', `${FSC} }
+  chain(depth, 'yeard2', vs, s => s.replace('#include <common>', FS0).replace('#include <alphatest_fragment>', `${FSC} }
     #include <alphatest_fragment>`));
 
   // ---------------------------------------------------------------- the twig atlas: four fans of fine twigs growing up from the middle of the foot, 128 px = about 1.7 m

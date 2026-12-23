@@ -4,6 +4,8 @@ import RAPIER from '../cqc/vendor/rapier/rapier.es.js';
 import { makeWalker } from './walk.mjs';
 import { LANES, LIMIT, EDGE, NLIM, groundY, inTownBox, laneAt, hsh, buildLand } from './outland.mjs';
 import { layoutLand } from './outlay.mjs';
+import { makeGates } from './gates.mjs';
+import * as THREE from '../cqc/vendor/three/build/three.module.js';
 
 const W = await makeWalker(); W.world.step(); const O = layoutLand(), bad = [], fail = (...a) => bad.push(a.join(' '));
 const ray = new RAPIER.Ray({ x: 0, y: 0, z: 0 }, { x: 0, y: -1, z: 0 }), inside = (x, z) => Math.abs(x) < 300 && z < 291 && z > NLIM(x);
@@ -29,6 +31,11 @@ for (let a = -285; a <= 285; a += 30) for (const [x, z, dx, dz] of [[a, 285, 0.1
 let km = 0; for (let k = 0; k < 14; k++) { let x, z, j = 0; do { x = (hsh(k, j) - 0.5) * 580; z = -285 + hsh(j + 3, k) * 570; j++; } while (inTownBox(x, z, 4) || Math.abs(z) < 12 || !inside(x, z - 4));
   W.at(x, z, groundY(x, z) + 0.3); let a = hsh(k, 77) * 6.28; for (let s = 0; s < 60; s++) { a += (hsh(k * 61 + s, 5) - 0.5) * 2.2; const px = W.pos.x, pz = W.pos.z; for (let i = 0; i < 90; i++) W.step(Math.cos(a), Math.sin(a), 1 / 60, 5.2); const p = W.pos, d = Math.hypot(p.x - px, p.z - pz); km += d / 1000; if (d < 1) a += 2.4;
     if (!inTownBox(p.x, p.z, 0.5)) { const y = groundY(p.x, p.z); if (y === null || p.y < y - 0.3 || Math.abs(p.z) < 4.6) { fail('walk', k, 'fell at', p.x.toFixed(1), p.y.toFixed(1), p.z.toFixed(1)); break; } } } }
+// the land gates in the same physics: open you walk through anywhere, shut the leaves stop you and only the wicket lets you by
+{ const body = W.world.createRigidBody(RAPIER.RigidBodyDesc.fixed()), GT = makeGates(THREE, new THREE.Scene(), new THREE.MeshBasicMaterial(), { RAPIER, world: W.world, body }), far = { x: 0, z: 0 };
+  for (const [min, tag, want] of [[720, 'open', () => true], [1380, 'shut', dx => dx === 1.2]]) { for (let i = 0; i < 600; i++) GT.update(1 / 60, min, far); W.world.step();
+    for (const gx of [-78, 78]) for (const dx of [-1.3, 0.1, 1.2]) { W.at(gx + dx, 104, 0.4); for (let i = 0; i < 240; i++) W.step(0, -1, 1 / 60, 2.8); const thru = W.pos.z < 96; if (thru !== want(dx)) fail('gate', gx, tag, 'at', dx, thru ? 'lets you through' : 'stops you', W.pos.z.toFixed(1)); } }
+  W.at(0, 12, 0.3); for (let i = 0; i < 480; i++) W.step(0, -1, 1 / 60, 2.8); if (W.pos.z > -8) fail('something on the Pont-Neuf when the gates are shut', W.pos.z.toFixed(1)); }
 const tris = buildLand().tris; if (tris > 42000) fail('land ground', tris, 'triangles (42k)');
 console.log(`land: ${n} drops, ${ln} lane steps, ${km.toFixed(1)} km of random walks, ground ${tris} triangles, ${O.trees.length} trees`);
 for (const b of bad.slice(0, 40)) console.log('FAIL ' + b); console.log(bad.length ? `LAND FAIL (${bad.length})` : 'LAND OK'); process.exitCode = bad.length ? 1 : 0;

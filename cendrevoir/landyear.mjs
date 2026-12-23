@@ -62,7 +62,7 @@ export function makeLandYear(THREE, o) {
 
   // ---------------------------------------------------------------- the trees of the valley
   const woods = []; scene.traverse(m => { if (m.isInstancedMesh && m.material === M.valley && m.userData.kind && m.userData.kind !== 'fir') woods.push(m); });
-  for (const m of woods) { const g = m.geometry, n = g.attributes.position.count, A = new Float32Array(n); for (let i = 0; i < n; i++) A[i] = m.userData.kind === 'hedge' ? 0.35 : m.userData.kind === 'tree' && g.attributes.position.getY(i) < 0.29 ? 0 : 1; g.setAttribute('aCr', new THREE.BufferAttribute(A, 1));
+  for (const m of woods) { const g = m.geometry, n = g.attributes.position.count, A = new Float32Array(n); for (let i = 0; i < n; i++) A[i] = m.userData.kind === 'hedge' ? 0.35 : g.userData.trunk ? (i < g.userData.trunk ? 0 : 1) : m.userData.kind === 'tree' && g.attributes.position.getY(i) < 0.29 ? 0 : 1; g.setAttribute('aCr', new THREE.BufferAttribute(A, 1));
     m.userData.c0 = m.instanceColor.array.slice(); const mm = new THREE.Matrix4(); m.userData.orch = Float32Array.from({ length: m.count }, (_, i) => { m.getMatrixAt(i, mm); return m.userData.kind === 'tree' && Math.abs(Math.hypot(mm.elements[0], mm.elements[2]) - 2.6) < 1e-3 ? 1 : 0; }); }
   chain(M.valley, 'land1', s => vsW(s).replace('#include <common>', '#include <common>\nattribute float aCr; varying float vCr;').replace('#include <begin_vertex>', '#include <begin_vertex>\n#ifdef USE_INSTANCING\nvCr = aCr;\n#else\nvCr = 0.0;\n#endif'),
     s => s.replace('#include <common>', '#include <common>\nvarying float vCr; varying vec3 vLw; uniform float uWl, uAl;').replace('#include <color_fragment>', `#include <color_fragment>

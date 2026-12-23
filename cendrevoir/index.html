@@ -866,7 +866,7 @@ function step(dt) {
       _shLit = !world.castRay(_shRay, 400, true, undefined, undefined, pcol); }
     const spd = _shLast.distanceTo(PL.pos) / Math.max(dt, 1e-3); _shLast.copy(PL.pos);
     MYSH.update(dt, { pos: PL.pos, yaw: renderer.xr.isPresenting ? rig.rotation.y : PL.yaw, speed: spd < 20 ? spd : 0, sunDir: sd, show: _shLit && !inside && !ROW?.R.on && DAY.D.el > 2, strength: Math.min(1, sun.intensity / 2.2) }); }
-  { const out = !inTownBox(PL.pos.x, PL.pos.z, 0); OUTSIDE.update(dt, PL.pos, _icp, { halfH: NIGHT.halfH ?? 400, sun: sun.intensity, rain: WEATHER.W.rk, min: DAY.D.min }); OUTSIDE.cutTown(_icp); GRASS.mesh.visible = !out; GRASSOUT.mesh.visible = out;
+  { const out = !inTownBox(PL.pos.x, PL.pos.z, 0); OUTSIDE.update(dt, PL.pos, _icp, { halfH: NIGHT.halfH ?? 400, sun: sun.intensity, rain: WEATHER.W.rk, min: DAY.D.min }); OUTSIDE.cutTown(_icp, GATES.k > 0.98); GRASS.mesh.visible = !out; GRASSOUT.mesh.visible = out;
     // the sun's shadow map covers 300 m: out here it follows you in 60 m steps
     const sx = out ? Math.round(PL.pos.x / 60) * 60 : 0, sz = out ? Math.round(PL.pos.z / 60) * 60 : 0, st = sun.target.position; let again = OUTSIDE.st.moved && out && (OUTSIDE.shT = (OUTSIDE.shT ?? 0) + 1) % 3 === 0;
     if (st.x !== sx || st.z !== sz) { st.set(sx, 0, sz); st.y = 0; sun.target.updateMatrixWorld(); again = true; } if (sx || sz) sun.position.copy(DAY.D.lightDir ?? DAY.D.sunDir).multiplyScalar(320).add(st);

@@ -26,8 +26,8 @@ export function makeGates(THREE, scene, mat, { RAPIER, world, body }) {
     if (s > 0) { wk = new THREE.Mesh(wick, mat); wk.castShadow = wk.receiveShadow = true; wk.position.set(WK.a + 0.01, 0, 0); m.add(wk); }
     if (s > 0) m.scale.z = -1;                                                 // (its +x runs west: turned half round, so its outer face is mirrored back outward)
     const open = colOf(0.06, 2.4, W / 2 - 0.05), shut = s < 0 ? [colOf(W / 2, 2.6, 0.06)] : [colOf(WK.a / 2, 2.6, 0.06), colOf((W - WK.b) / 2, 2.6, 0.06), colOf((WK.b - WK.a) / 2, 1.5, 0.06)];
-    open.setTranslation({ x: gx + s * (W + 0.06), y: 2.4, z: z - W / 2 });
-    if (s < 0) shut[0].setTranslation({ x: gx - W / 2, y: 2.6, z }); else { shut[0].setTranslation({ x: gx + W - WK.a / 2, y: 2.6, z }); shut[1].setTranslation({ x: gx + (W - WK.b) / 2, y: 2.6, z }); shut[2].setTranslation({ x: gx + W - (WK.a + WK.b) / 2, y: WK.h + 1.5, z }); }
+    open.setTranslationWrtParent({ x: gx + s * (W + 0.06), y: 2.4, z: z - W / 2 });
+    if (s < 0) shut[0].setTranslationWrtParent({ x: gx - W / 2, y: 2.6, z }); else { shut[0].setTranslationWrtParent({ x: gx + W - WK.a / 2, y: 2.6, z }); shut[1].setTranslationWrtParent({ x: gx + (W - WK.b) / 2, y: 2.6, z }); shut[2].setTranslationWrtParent({ x: gx + W - (WK.a + WK.b) / 2, y: WK.h + 1.5, z }); }
     out.push({ gx, s, m, wk, open, shut, a: 0 });
   }
   const S = { k: 0, want: 0, leaves: out };                                    // k: 0 open .. 1 shut

@@ -4695,3 +4695,13 @@ Lab (6 guns): grip R/L fires, off-angle grips settle, barrel grab can't fire, re
 - kiosk.mjs: green octagonal newspaper kiosk (plan FEATURES kind 'presse', x 7.4, z -45.2, counter to the north), 7:00-19:00, Sunday 8:00-13:00; shut = iron shutters; sold like a market stall (SHOPS id 'kiosque'). Its roof carries userData.cover for the rain.
 - goods: 'CLE DE CHAMBRE' (family roomkey), 'RECU'. Save field `hotel` { key, from, until, acct, out, outDay }; saves without it load.
 - Three walk routes (desk, grille, round the kiosk). Not tried in a headset or on a real phone.
+
+## Cendrevoir: the valley walked through (corrections)
+- Shut gates are solid: gates.mjs placed its colliders with setTranslation, which Rapier ignores on a collider with a parent, so all of them sat at the world's origin and you walked through the closed oak. Always setTranslationWrtParent there. landtest.mjs tries both gates open and shut at three places across them.
+- outside.mjs cutTown(eye, shut): works per mesh. From outside, a town mesh lower than the wall is drawn only if the eye's line over the wall's top reaches it, or its box projected from the eye meets an opening (HOLES: gates, narrowed to the wicket when shut, postern, water gates). Looked at again every 0.4 m; meshes that moved get a new box. From 45 m (14 m at a water gate) only the town's own mesh shows through an opening. Open gate from the road 770-870 draws (was 1350), shut gate 700 (was 1280), the high south field 570-720 (was 1590).
+- Leaf cards (treeyear.mjs, town and valley, shadows too): each card is a ragged round clump, no square corners; cells within 0.3-1 m of the eye thin out. Hedge ends are closed with leaves.
+- Soup.geo(THREE, true) carries aG (metres along and across each face's longest edge): addDetail(..., grain = true) runs the wood grain along posts, rails and boards. Set s.rough = true around stone and hay (plain speckle instead); set it back to false after. Soup.dome = round heads and heaps (blob is four-sided: small things only).
+- Under the far grid's inner edge (rimR) hangs a curtain of ground: the sky showed through a slit there as white dashes.
+- Allotment plots have straight spade-cut edges, worked out in the ground shader from the PLOTS numbers (change both together).
+- Valley trees within 760 m of the town are lumpy crowns on trunks (valley.mjs lumpy, geometry.userData.trunk = trunk vertices for landyear.mjs); the valley's budget is 75k triangles. The brook mirrors its banks, not the bare sky.
+- No town grass on the roads in the gates and the postern (grass.mjs). Touch controls walked outside: stick, USE on a bench.
