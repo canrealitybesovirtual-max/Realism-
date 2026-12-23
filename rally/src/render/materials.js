@@ -21,7 +21,8 @@ export const U = { uTime: { value: 0 }, uWet: { value: 0 }, uSnow: { value: 0 },
   // (sky.js): what the car's paint and glass mirror below the horizon (src/car/carModel.js carEnv)
   uGroundE: { value: 0.3 }, uVergeL: { value: new THREE.Vector3(0.03, 0.035, 0.02) },
   // the player's car for the road's reflections (src/car/carModel.js sync): world -> car model frame (ground at y 0), on
-  uCarW: { value: new THREE.Matrix4() }, uCarOn: { value: 0 } };   // road corridor for reflections: tree-wall radiance, wall height (m) (sky.js)   // how full grip.js's puddles are now (src/fx/weather.js, from the soak)
+  uCarW: { value: new THREE.Matrix4() }, uCarOn: { value: 0 },
+  uCarAO: { value: 0 } };   // share of its wheels standing on the road (src/fx/fx.js): the road shader darkens under the car itself
 // Racing line along the stage (render only, from the road's curvature; nothing generated changes): per road
 // sample R = the line's lateral offset (m, toward the inside of the corner: drivers cut, so the wheel lanes,
 // the windrow between them and the polished tracks move in), G = corner-cut strength (signed by side: inside
@@ -261,7 +262,7 @@ ${lo ? '' : '            nT += (vec2(vnoise(p * .43 + vec2(.3, 0.)), vnoise(p * 
           #endif
           // far: the road deck (no ribbon at LOD 2+) takes the road's gravel colour
           float onRoad = 1. - smoothstep(-.4, .2, vAux.x);
-          if (onRoad > 0.) alb = mix(alb, textureGrad(uRoadT, p * .37, pdx * .37, pdy * .37).rgb * vec3(.95, .92, .88), onRoad * smoothstep(60., 120., dist));
+          if (onRoad > 0.) alb = mix(alb, textureGrad(uRoadT, p * .37, pdx * .37, pdy * .37).rgb * vec3(${dirtOf(biome).far}), onRoad * smoothstep(60., 120., dist));
           // macro variation: value over 6-140 m (breaks large-scale sameness; the grass tone carries its own)
           float m1 = ${lo ? 'vnoise' : 'fbm2'}(p / 23.), m2 = fbm2(p / 140. + 3.7), m3 = vnoise(p / 6.3);
           alb *= mix(1., mix(.8, 1.16, m2) * mix(.9, 1.08, m1) * mix(.95, 1.04, m3), 1. - .6 * gs);
@@ -313,23 +314,33 @@ ${lo ? '' : '            nT += (vec2(vnoise(p * .43 + vec2(.3, 0.)), vnoise(p * 
   return m;
 }
 
-// Road texture sets by surface id: [main, alt]
-// Scan sets come from the uploaded photogrammetry patches (tools/build_scans.py): metres per tile
-// [across, along]; they are mapped in road space (u across, v along) so the tyre tracks of the mud
-// scan run with the road.
-// Surface model (gravel): wheel tracks compacted by traffic (finer, smoother, a little lighter with
-// dust), loose gravel windrows between the tracks and along both edges (coarser stones, rougher,
-// self-shadowed), parallax from the scanned height close up and noise-indexed anti-tiling further out so
-// the 0.75 m scan never repeats visibly, a ragged outer edge where the ribbon breaks up (discard)
-// into the verge underneath, puddles in the tracks when wet.
-const ROADSET = { mixed: ['scan_gravel', 'worn_asphalt'], gravel: ['scan_gravel', 'scan_mud'], asphalt: ['worn_asphalt', 'scan_gravel'], mud: ['scan_mud', 'scan_gravel'], snow: ['snow_02', 'snow_02'], sand: ['red_sand', 'rocky_gravel'] };
+// Road surface model. A loose road is one material seen in different states, not painted bands: fines (dust, sand,
+// clay) with stones of every size in them. The scanned gravel's height decides, stone by stone, what pokes out of
+// the fines: the passing line presses them flush (fines on top, fewer stones), between and beside the lanes the
+// stones lie loose. Damp patches, passing-line streaks and stone density follow a noise texture in road space.
+// No repeat shows at any distance: every scan is laid in irregular hexagonal cells, each with its own rotation,
+// offset and scale (one tap where gravel hides the seam, two only near the seams of smooth sets). The outer edge
+// thins out stone by stone into the verge's soil and turf (discard) instead of ending on a line.
+// KIND is compiled in (one road program per stage): 0 gravel, 1 mixed (gravel + tarmac), 2 asphalt, 3 mud, 4 snow, 5 sand.
+// Sets: [main, second (the other surface of the stage, or the tyre prints pressed into the lanes)].
+const ROADSET = { gravel: ['scan_gravel', 'brown_mud_02'], mixed: ['scan_gravel', 'worn_asphalt'], asphalt: ['worn_asphalt', 'brown_mud_02'], mud: ['brown_mud_02', 'muddy_tracks'], snow: ['snow_02', 'muddy_tracks'], sand: ['red_sand', 'muddy_tracks'] };
+const KIND_ID = { gravel: 0, mixed: 1, asphalt: 2, mud: 3, snow: 4, sand: 5 };
 const ALTID = { mixed: 1, gravel: 2, asphalt: 0, mud: 0, snow: 4, sand: 0 };
-const TILE = { scan_gravel: [0.3, 0.3], scan_mud: [1.29, 2.15] };   // gravel scan shrunk 2.5x: real forest-road chippings are 1-3 cm, not cobbles
-const tileOf = id => TILE[id] || [2.2, 2.2];
-const RELIEF = { scan_gravel: 0.015, scan_mud: 0.126 };   // metres (tools/build_scans.py)
-const SURFID = { gravel: 0, asphalt: 1, mud: 2, snow: 3, sand: 5 };
-// colour of the main set per surface (northern forest gravel is a warm light grey-beige, crushed granite)
-const RTINT = { gravel: [1.0, 0.84, 0.64], mixed: [1.0, 0.86, 0.68], mud: [0.95, 0.85, 0.72], asphalt: [1, 1, 1], snow: [1.06, 1.08, 1.12], sand: [1, 1, 1] };   // compacted brown-ochre gravel (references), not grey
+// metres per tile. The gravel scan is used twice: shrunk (chippings of 0.5-2 cm) and near its real size (2-5 cm stones)
+const TILE = { scan_gravel: 0.34, worn_asphalt: 1.2, brown_mud_02: 1.8, muddy_tracks: 2.2 }, TILE_STONE = 0.82;
+const RELIEF = { scan_gravel: 0.013 };   // metres of parallax (the scan's 37 mm relief, scaled with its tile)
+// linear albedo of the fines, the stones' tint, the soil and the turf the edge runs into, per biome (measured against
+// the reference photos: gravel is a grey-brown whose stones are nearly neutral, never pink); far: what brings the
+// terrain's road scan (uRoadT) to the same mean, for the deck painted on the ground beyond the road mesh
+const DIRT = {
+  forest: { fine: [0.205, 0.18, 0.146], stone: [0.8, 0.79, 0.76], soil: [0.092, 0.073, 0.05], turf: [0.07, 0.08, 0.03, 1], far: '.77, .7, .59' },
+  mountain: { fine: [0.215, 0.195, 0.165], stone: [0.82, 0.82, 0.8], soil: [0.105, 0.088, 0.064], turf: [0.09, 0.095, 0.04, 0.8], far: '.8, .74, .64' },
+  mud: { fine: [0.15, 0.122, 0.09], stone: [0.68, 0.64, 0.58], soil: [0.075, 0.058, 0.038], turf: [0.06, 0.075, 0.028, 1], far: '.35, .29, .21' },
+  snow: { fine: [0.13, 0.115, 0.1], stone: [0.6, 0.6, 0.6], soil: [0.6, 0.62, 0.66], turf: [0, 0, 0, 0], far: '1., 1., 1.' },
+  desert: { fine: [0.285, 0.175, 0.108], stone: [0.86, 0.66, 0.5], soil: [0.3, 0.215, 0.135], turf: [0, 0, 0, 0], far: '1.3, 1.7, 1.83' },
+};
+DIRT.tarmac = { ...DIRT.forest, far: '.28, .28, .28' };
+export const dirtOf = biome => DIRT[biome] || DIRT.forest;
 // Road cross-section relief (metres, render only: physics keeps the smooth deck, so the wheels sit in the
 // lanes and sink into loose material): [centre windrow, edge berm, raise beside the wheel lanes (= rut
 // depth), snow bank at the edge]. Gravel: loose windrows 4-6 cm, edge berms ~9 cm, lanes 1.5 cm below
@@ -369,16 +380,52 @@ float prof(float u, float v, float hw) {
   return h;
 }
 `;
+// Four independent tileable fbm fields (RGBA, 256 x 256), each with a uniform histogram, so a threshold is an area
+// share. Replaces most of the road shader's procedural noise: one mipmapped tap instead of twelve hashes per octave.
+let NZ = null;
+export function noiseTex() {
+  if (NZ) return NZ;
+  const N = 256, d = new Uint8Array(N * N * 4), v = new Float32Array(N * N), hist = new Uint32Array(4096); let sd = 11;
+  const rnd = () => (sd = (sd * 16807) % 2147483647) / 2147483647;
+  for (let ch = 0; ch < 4; ch++) {
+    v.fill(0); let lo = 1e9, hi = -1e9;
+    for (let o = 0, P = ch === 2 ? 16 : 5 + ch, a = 1; P < N; o++, P *= 2, a *= 0.62) {
+      const g = new Float32Array(P * P); for (let i = 0; i < g.length; i++) g[i] = rnd();
+      for (let y = 0; y < N; y++) { const fy = y / N * P, y0 = Math.floor(fy), y1 = (y0 + 1) % P; let ty = fy - y0; ty = ty * ty * (3 - 2 * ty);
+        for (let x = 0; x < N; x++) { const fx = x / N * P, x0 = Math.floor(fx), x1 = (x0 + 1) % P; let tx = fx - x0; tx = tx * tx * (3 - 2 * tx);
+          const p = g[y0 * P + x0], q = g[y1 * P + x0]; v[y * N + x] += a * ((p + (g[y0 * P + x1] - p) * tx) * (1 - ty) + (q + (g[y1 * P + x1] - q) * tx) * ty); } }
+    }
+    for (const x of v) { if (x < lo) lo = x; if (x > hi) hi = x; }
+    hist.fill(0); const k = 4095 / (hi - lo); for (const x of v) hist[Math.round((x - lo) * k)]++;
+    for (let i = 1; i < 4096; i++) hist[i] += hist[i - 1];
+    for (let i = 0; i < v.length; i++) d[i * 4 + ch] = Math.round(hist[Math.round((v[i] - lo) * k)] / v.length * 255);
+  }
+  NZ = new THREE.DataTexture(d, N, N, THREE.RGBAFormat); NZ.wrapS = NZ.wrapT = THREE.RepeatWrapping; NZ.magFilter = THREE.LinearFilter; NZ.minFilter = THREE.LinearMipmapLinearFilter;
+  NZ.generateMipmaps = true; NZ.anisotropy = ASSET.maxAniso; NZ.needsUpdate = true; return NZ;
+}
 const HEX2 = /* glsl */`
-mat2 rotK(float i) { float a = fract(sin(i * 12.9898) * 43758.5453) * 6.2831853; float c = cos(a), s = sin(a); return mat2(c, s, -s, c); }
-vec2 offK(float i) { return fract(sin(vec2(i * 3.13, i * 7.71 + 1.3)) * 43758.5453) * 7.3; }
-void antiTile2(sampler2D tc, sampler2D tn, sampler2D th, vec2 uv, vec2 dx, vec2 dy, out vec3 col, out vec2 nxy, out vec2 rh) {
-  float l = vnoise(uv * .55) * 9., ia = floor(l), f = fract(l);
-  mat2 Ra = rotK(ia), Rb = rotK(ia + 1.); vec2 ua = Ra * uv + offK(ia), ub = Rb * uv + offK(ia + 1.);
-  vec2 r0 = textureGrad(th, ua, Ra * dx, Ra * dy).gb, r1 = textureGrad(th, ub, Rb * dx, Rb * dy).gb;
-  float t = smoothstep(.3, .7, f + (r1.y - r0.y) * .35);
-  col = mix(textureGrad(tc, ua, Ra * dx, Ra * dy).rgb, textureGrad(tc, ub, Rb * dx, Rb * dy).rgb, t);
-  nxy = mix((textureGrad(tn, ua, Ra * dx, Ra * dy).xy * 2. - 1.) * Ra, (textureGrad(tn, ub, Rb * dx, Rb * dy).xy * 2. - 1.) * Rb, t); rh = mix(r0, r1, t);
+vec3 hash3(vec2 v) { return fract(sin(vec3(dot(v, vec2(127.1, 311.7)), dot(v, vec2(269.5, 183.3)), dot(v, vec2(419.2, 371.9)))) * 43758.5453); }
+// the two nearest cells of a triangular lattice (Mikkelsen, "Practical real-time hex-tiling") and how far the seam is
+void hexNear(vec2 uv, out vec2 v1, out vec2 v2, out float e) {
+  vec2 st = mat2(1., 0., -.57735027, 1.15470054) * uv, b = floor(st), f = fract(st); float z = 1. - f.x - f.y, s = step(0., -z), s2 = 2. * s - 1.;
+  vec3 w = vec3(-z * s2, s - f.y * s2, s - f.x * s2); v1 = b + s; v2 = b + vec2(s, 1. - s); vec2 v3 = b + vec2(1. - s, s), t; float x;
+  if (w.y > w.x) { t = v1; v1 = v2; v2 = t; w.xy = w.yx; }
+  if (w.z > w.x) { t = v1; v1 = v3; v3 = v2; v2 = t; w = w.zxy; } else if (w.z > w.y) { v2 = v3; w.y = w.z; }
+  e = w.x - w.y;
+}
+// a cell's own turn (R), scale and place in the scan; uv is taken from the cell's centre (keeps float precision km out)
+vec2 cellUV(vec2 uv, vec2 v, out mat2 R, out float k) {
+  vec3 h = hash3(v); float a = h.x * 6.2831853, c = cos(a), s = sin(a); R = mat2(c, s, -s, c); k = .78 + .5 * h.y;
+  return R * (uv - mat2(1., 0., .5, .8660254) * v) * k + h.yz * 7.;
+}
+void cellTap(sampler2D tc, sampler2D tn, sampler2D tr, vec2 q, mat2 R, float k, vec2 dx, vec2 dy, out vec3 col, out vec2 n, out vec2 rh) {
+  vec2 a = R * dx * k, b = R * dy * k; col = textureGrad(tc, q, a, b).rgb; n = (textureGrad(tn, q, a, b).xy * 2. - 1.) * R; rh = textureGrad(tr, q, a, b).gb;
+}
+// smooth sets: blended across a band at the seams (the second tap only there)
+void softTile(sampler2D tc, sampler2D tn, sampler2D tr, vec2 uv, vec2 wob, vec2 dx, vec2 dy, float band, out vec3 col, out vec2 n, out vec2 rh) {
+  vec2 v1, v2; float e, k; mat2 R; hexNear(uv + wob, v1, v2, e); vec2 q = cellUV(uv, v1, R, k); cellTap(tc, tn, tr, q, R, k, dx, dy, col, n, rh);
+  float t = .5 - .5 * smoothstep(0., band, e);
+  if (t > .02) { vec3 c2; vec2 n2, r2; q = cellUV(uv, v2, R, k); cellTap(tc, tn, tr, q, R, k, dx, dy, c2, n2, r2); col = mix(col, c2, t); n = mix(n, n2, t); rh = mix(rh, r2, t); }
 }
 `;
 const ROAD_IBL = /* glsl */`
@@ -429,28 +476,30 @@ vec3 roadIBL(const in vec3 viewDir, const in vec3 normal, const in float roughne
 #endif
 `;
 export function roadMaterial(biome, surface = BIOMES[biome].surface) {
-  const B = BIOMES[biome], k = surface, ids = ROADSET[k], [a, b] = ids.map(set), sh = set(biome === 'desert' ? 'rocky_gravel' : 'scan_gravel');
-  const lo = ASSET.q === 'lo';
+  const k = surface, ids = ROADSET[k], [a, b] = ids.map(set), sh = set('scan_gravel'), dirt = dirtOf(biome), v3 = c => new THREE.Vector3(...c);
+  const lo = ASSET.q === 'lo', tileOf = id => TILE[id] || 2.2;
   const m = new THREE.MeshStandardMaterial({ roughness: 1, metalness: 0, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -4 });
   m.onBeforeCompile = s => {
-    Object.assign(s.uniforms, U, { tA: { value: a.diff }, tAN: { value: a.nor }, tAR: { value: a.arm }, tB: { value: b.diff }, tBN: { value: b.nor }, tS: { value: sh.diff }, tSN: { value: sh.nor },
-      uMain: { value: SURFID[k] ?? 0 }, uAlt: { value: ALTID[k] }, uTA: { value: new THREE.Vector2(...tileOf(ids[0])) }, uPOM: { value: RELIEF[ids[0]] || 0 }, uTB: { value: new THREE.Vector2(...tileOf(ids[1])) },
-      uAsph: { value: k === 'asphalt' ? 1 : 0 }, uSnowRoad: { value: k === 'snow' ? 1 : 0 }, uTint: { value: new THREE.Vector3(...(RTINT[k] || [1, 1, 1])) },
+    Object.assign(s.uniforms, U, { tA: { value: a.diff }, tAN: { value: a.nor }, tAR: { value: a.arm }, tB: { value: b.diff }, tBN: { value: b.nor }, tS: { value: sh.diff }, tSN: { value: sh.nor }, tSR: { value: sh.arm }, tNz: { value: noiseTex() },
+      uAlt: { value: ALTID[k] }, uTA: { value: tileOf(ids[0]) }, uPOM: { value: RELIEF[ids[0]] || 0 }, uTB: { value: tileOf(ids[1]) },
+      uFine: { value: v3(dirt.fine) }, uStone: { value: v3(dirt.stone) }, uSoil: { value: v3(dirt.soil) }, uTurf: { value: new THREE.Vector4(...dirt.turf) },
       uPrf: { value: new THREE.Vector4(...(PRF[k] || PRF.gravel)) }, uAltK: { value: ALTK[k] ?? 1 }, uAltP: { value: ALTID[k] }, uWetBase: { value: WETBASE[k] || 0 }, uSunW: { value: LOOK.sunDir } });
     inject(s, {
       vert: NOISE + PROFILE + `attribute vec2 aSf; attribute vec2 aRU; attribute vec2 aLX; uniform vec3 uSunW; varying vec2 vRU; varying vec2 vSf; varying vec3 vW; varying vec3 vWN; varying vec3 vPrf; varying float vSunSh;`,
       vMain: 'vRU = aRU; vSf = aSf; vW = (modelMatrix * vec4(transformed, 1.)).xyz; vWN = normalize(mat3(modelMatrix) * objectNormal);',
-      fPars: `${lo ? '#define LO\n' : ''}uniform sampler2D tA,tAN,tAR,tB,tBN,tS,tSN; uniform vec2 uTA, uTB; uniform vec3 uTint, uSunW; uniform float uPOM, uAlt, uMain, uAsph, uSnowRoad, uWet, uWetBase, uRain, uTime, uPudFill;
-        varying vec2 vRU; varying vec2 vSf; varying vec3 vW; varying vec3 vWN; varying vec3 vPrf; varying float vSunSh; vec3 gAlb; vec3 gNW; float gRough; float gSpec; float gCav; float gSh; float gGlint; vec2 gRoadDir; float gSplash; float gU, gV, gHW; uniform vec4 uCorr; uniform mat4 uCarW; uniform float uCarOn, uGroundE;` + PROFILE + GLINT + HEX2,
+      fPars: `${lo ? '#define LO\n' : ''}#define KIND ${KIND_ID[k] ?? 0}\n#define TILE_S ${TILE_STONE.toFixed(2)}
+        uniform sampler2D tA,tAN,tAR,tB,tBN,tS,tSN,tSR,tNz; uniform vec3 uSunW, uFine, uStone, uSoil; uniform vec4 uTurf; uniform float uTA, uTB, uPOM, uAlt, uWet, uWetBase, uRain, uTime, uPudFill;
+        varying vec2 vRU; varying vec2 vSf; varying vec3 vW; varying vec3 vWN; varying vec3 vPrf; varying float vSunSh; vec3 gAlb; vec3 gNW; float gRough; float gSpec; float gCav; float gSh; float gGlint; vec2 gRoadDir; float gSplash; float gU, gV, gHW; float gCar; uniform vec4 uCorr; uniform mat4 uCarW; uniform float uCarOn, uCarAO, uGroundE;` + PROFILE + GLINT + HEX2,
       frag: {
         map_fragment: `{
           float dist = length(vW - cameraPosition), far = smoothstep(20., 140., dist);
-          float u = vRU.x, hw = vSf.y, au = abs(u); vec2 p = vW.xz;
-          float alt = 1. - clamp(abs(vSf.x - uAlt) * 2., 0., 1.); float mudD = (1. - clamp(abs(vSf.x - 2.) * 2., 0., 1.)) * (1. - alt);
-          vec2 ruv = vec2(u, vRU.y); vec2 tuv = ruv / uTA, tuvB = ruv / uTB;
+          float u = vRU.x, hw = vSf.y, au = abs(u); vec2 p = vW.xz, ruv = vRU;
+          #if KIND == 4
+          ruv.x += vPrf.x * (vPrf.y > 0. ? 1. : -1.);   // the ploughed bank is steep: measure across it along its slope, not its plan (no stretched scan)
+          #endif
+          float alt = 1. - clamp(abs(vSf.x - uAlt) * 2., 0., 1.), mudD = (1. - clamp(abs(vSf.x - 2.) * 2., 0., 1.));
           // cotangent frame (road UVs are metres): derivatives first, outside any branch
-          vec3 dp1 = dFdx(vW), dp2 = dFdy(vW); vec2 du1 = dFdx(ruv), du2 = dFdy(ruv);
-          vec2 tdx = du1 / uTA, tdy = du2 / uTA, bdx = du1 / uTB, bdy = du2 / uTB;
+          vec3 dp1 = dFdx(vW), dp2 = dFdy(vW); vec2 du1 = dFdx(vRU), du2 = dFdy(vRU);
           vec3 Nw0 = normalize(vWN); vec3 dp2p = cross(dp2, Nw0), dp1p = cross(Nw0, dp1);
           vec3 Tt = dp2p * du1.x + dp1p * du2.x, Bt = dp2p * du1.y + dp1p * du2.y;
           Tt = normalize(Tt - Nw0 * dot(Nw0, Tt) + 1e-6); Bt = normalize(Bt - Nw0 * dot(Nw0, Bt) + 1e-6);
@@ -458,128 +507,218 @@ export function roadMaterial(biome, surface = BIOMES[biome].surface) {
           vec3 Nw = normalize(Nw0 - Tt * vPrf.y - Bt * vPrf.z);
           Tt = normalize(Tt - Nw * dot(Nw, Tt)); Bt = normalize(Bt - Nw * dot(Nw, Bt));
           gSh = vSunSh; gGlint = 0.; gSplash = 0.;
-          // traffic: wheel tracks (one pair on narrow roads, two on wide ones), windrows of loose gravel
-          float wide = smoothstep(2.6, 3.3, hw), c1 = mix(.8, hw * .5 - .78, wide), c2 = hw * .5 + .78;
-          float r1 = lanes(u, vRU.y, hw);
-          float edgeN = (fbm2(vec2(vRU.y * .35, u * .2)) - .5) * .7;
+          #if KIND == 4
+          { float sg = vPrf.y > 0. ? 1. : -1.; du1.x += dFdx(vPrf.x) * sg; du2.x += dFdy(vPrf.x) * sg; }   // for the texture lookups below
+          #endif
+          // noise: nA patches stretched along the travel (8 x 37 m), nB blotches (10 m), nC grit (1.1 m), nS tyre streaks
+          vec4 nA = texture2D(tNz, ruv * vec2(.13, .027) + .17), nB = texture2D(tNz, mat2(.8, .6, -.6, .8) * p * .097), nC = texture2D(tNz, p * .91 + .4), nS = texture2D(tNz, ruv * vec2(.83, .031));
+          vec2 wob = (nB.rg - .5) * .5 + (nC.rg - .5) * .16;   // cell seams wander: no honeycomb
+          // traffic: wheel lanes (one pair on narrow roads, two on wide ones). comp: how pressed the surface is, broken up by
+          // patches and grit, so a lane is a tendency of the material, not a band with an outline
+          float wide = smoothstep(2.6, 3.3, hw), r1 = lanes(u, vRU.y, hw);
+          float edgeN = (nA.g - .5) * .5 + (nB.b - .5) * .2;
           vec2 ln = lineAt(vRU.y); float cutIn = abs(ln.y) * smoothstep(hw - 1.7, hw - .3, u * sign(ln.y));   // inside edge of a corner the cars cut
+          float comp = smoothstep(.2, .85, r1 * 1.2 + (nB.r - .5) * .55 + (nC.r - .5) * .4 + (nS.r - .5) * .35);
           float wrC = (1. - smoothstep(.3, .85, abs(abs(u - ln.x) - mix(0., hw * .5, wide)))) * (1. - r1 * .8);   // centre windrow
-          float wrE = smoothstep(hw - 1.1, hw - .35, au + edgeN * .6);                              // edge windrows / berms
-          float loose = clamp(max(max(wrC, wrE), .35 * (1. - r1)) * (.65 + .6 * fbm2(vec2(vRU.y * .17, u * 1.3))), 0., 1.) * (1. - uAsph * .9);   // between the tracks the gravel is loose
-          // main surface: parallax close up (the scanned stones stand up, gaps sink), anti-tiled further out
-          vec2 t2 = tuv; float hex = smoothstep(9., 15., dist);
-          if (uPOM > 0. && dist < 16.) {
+          float wrE = smoothstep(hw - 1.1, hw - .3, au + edgeN);                              // edge windrows / berms
+          float loose = clamp(max(max(wrC * .85, wrE), .4 * (1. - r1)) * (.35 + .5 * nA.r + .55 * nB.g) * (1. - comp * .6), 0., 1.);
+          // how far past the worn edge (m): tongues and bays; beyond 0 the road is only scattered stones on the verge
+          float eg = au - hw - .16 + (nB.r - .5) * .55 + (nA.a - .5) * .35 + (nC.b - .5) * .22 - step(0., u * ln.y) * abs(ln.y) * .3;
+          #if KIND == 2
+          float asph = 1. - alt;
+          #elif KIND == 1
+          float asph = alt;
+          #else
+          const float asph = 0.;
+          #endif
+          #if KIND == 1 || KIND == 2
+          { float ae = au - hw + .06 + (nC.b - .5) * .14 + (nB.r - .5) * .2; asph *= 1. - smoothstep(-.012, .012, ae); }   // tarmac breaks off in chips at its edge, a gravel shoulder beyond
+          #endif
+
+          // ---- stones: the scan near its real size, hard seams (gravel hides them)
+          vec3 cl = vec3(.3); vec2 nl = vec2(0.), rl = vec2(.85, .37);
+          #if KIND == 4
+          if (dist < 60.) softTile(tS, tSN, tSR, ruv / TILE_S, wob, du1 / TILE_S, du2 / TILE_S, .12, cl, nl, rl);
+          #else
+          if (dist < 60. && asph < .99) softTile(tS, tSN, tSR, ruv / TILE_S, wob, du1 / TILE_S, du2 / TILE_S, .015, cl, nl, rl);
+          #endif
+          float hS = clamp((rl.y - .2) * 2.6, 0., 1.), LS = dot(cl, vec3(.3, .59, .11)); vec3 stoneC = mix(vec3(LS), cl, .55) * uStone;
+
+          vec3 alb; vec2 nT; float rough, hgtT, sheen = .45;
+          #if KIND == 0 || KIND == 1
+          // ---- gravel: chippings (parallax close up: stones stand up, gaps sink) with fines filling the gaps
+          vec2 tuv = ruv / uTA, tdx = du1 / uTA, tdy = du2 / uTA, v1, v2; float e, ck; mat2 R; hexNear(tuv + wob, v1, v2, e); vec2 t2 = cellUV(tuv, v1, R, ck); tdx = R * tdx * ck; tdy = R * tdy * ck;
+          if (dist < 14. && asph < .5) {
+            #ifdef LO
+            const float LAY = 8.; const int SN = 3;
+            #else
+            const float LAY = 12.; const int SN = 5;
+            #endif
             vec3 Vw = normalize(cameraPosition - vW); vec3 Vt = vec3(dot(Vw, Tt), dot(Vw, Bt), max(dot(Vw, Nw), .15));
-            float fade = 1. - smoothstep(10., 16., dist);
-            vec2 stepUV = -Vt.xy / Vt.z * uPOM / uTA / 12. * fade; float lay = 1., hT = textureGrad(tAR, t2, tdx, tdy).b;
-            for (int i = 0; i < 12; i++) { if (hT >= lay) break; lay -= 1. / 12.; t2 += stepUV; hT = textureGrad(tAR, t2, tdx, tdy).b; }
+            float fade = (1. - smoothstep(8., 14., dist)) * smoothstep(.05, .26, dot(Vw, Nw)), lay = 1., hT = textureGrad(tAR, t2, tdx, tdy).b;
+            vec2 stepUV = R * (-Vt.xy / Vt.z * uPOM / uTA / LAY * fade);
+            for (float i = 0.; i < LAY; i++) { if (hT >= lay) break; lay -= 1. / LAY; t2 += stepUV; hT = textureGrad(tAR, t2, tdx, tdy).b; }
             // contact shadows of the scanned stones: march from the hit toward the sun; a taller texel on the
             // way shades it (each stone throws a small shadow into the gaps beside it)
             vec3 Lt = vec3(dot(uSunW, Tt), dot(uSunW, Bt), max(dot(uSunW, Nw), .2));
-            #ifdef LO
-            const int SN = 3;
-            #else
-            const int SN = 5;
-            #endif
-            float dh = (1. - hT) / float(SN), occ = 0.; vec2 ls = Lt.xy / Lt.z * uPOM / uTA * dh;
+            float dh = (1. - hT) / float(SN), occ = 0.; vec2 ls = R * (Lt.xy / Lt.z * uPOM / uTA * dh);
             for (int j = 1; j <= SN; j++) { float hj = textureGrad(tAR, t2 + ls * float(j), tdx, tdy).b; occ = max(occ, clamp((hj - hT - dh * float(j)) * 9., 0., 1.)); }
-            gSh *= 1. - occ * .75 * fade;
+            gSh *= 1. - occ * .7 * fade * (1. - comp * .6);
           }
-          vec3 ca = textureGrad(tA, t2, tdx, tdy).rgb; vec2 na = textureGrad(tAN, t2, tdx, tdy).xy * 2. - 1.; vec2 ra = textureGrad(tAR, t2, tdx, tdy).gb;
-          if (hex > 0.) { vec3 hc; vec2 hn; vec2 hr; antiTile2(tA, tAN, tAR, tuv, tdx, tdy, hc, hn, hr); ca = mix(ca, hc, hex); na = mix(na, hn, hex); ra = mix(ra, hr, hex); }
-          // loose layer: the same scan, bigger stones (coarser scale), another orientation
-          vec2 luv = mat2(.6, -.8, .8, .6) * tuv * .62 + .31; vec3 cl; vec2 nl; vec2 rl;
-          if (loose > .01 && uAsph < .5) { mat2 Rl = mat2(.6, -.8, .8, .6); vec2 ldx = Rl * tdx * .62, ldy = Rl * tdy * .62;
-            #ifdef LO
-            cl = textureGrad(tA, luv, ldx, ldy).rgb; nl = (textureGrad(tAN, luv, ldx, ldy).xy * 2. - 1.) * Rl; rl = textureGrad(tAR, luv, ldx, ldy).gb;   // Quest: one tap
+          vec3 ca = textureGrad(tA, t2, tdx, tdy).rgb; vec2 na = (textureGrad(tAN, t2, tdx, tdy).xy * 2. - 1.) * R, ra = textureGrad(tAR, t2, tdx, tdy).gb;
+          float hM = clamp((ra.y - .2) * 2.6, 0., 1.), LA = dot(ca, vec3(.3, .59, .11));
+          float fill = .4 + .34 * comp - .42 * loose + (nA.g - .5) * .3 + (nB.a - .5) * .34, st = smoothstep(fill - .16, fill + .12, hM);
+          vec3 fine = uFine * (.8 + .25 * nC.g + .5 * LA);
+          alb = mix(fine, mix(mix(vec3(LA), ca, .55) * uStone, fine, .3), st); nT = na * mix(.35, 1.05, st); rough = mix(.95, .84, st); hgtT = max(hM, fill * .8);
+          #elif KIND == 2
+          vec3 ca; vec2 na, ra; softTile(tA, tAN, tAR, ruv / uTA, wob, du1 / uTA, du2 / uTA, .1, ca, na, ra);
+          vec3 fine = uFine * (.8 + .5 * nC.g); alb = fine; nT = (nC.rg - .5) * .25; rough = .95; hgtT = .4;
+          #elif KIND == 3
+          // ---- mud: churned soil, tyre prints pressed into the lanes (the print scan runs with the road)
+          vec3 ca; vec2 na, ra; softTile(tA, tAN, tAR, ruv / uTA, wob, du1 / uTA, du2 / uTA, .2, ca, na, ra);
+          vec2 nb = textureGrad(tBN, ruv / uTB, du1 / uTB, du2 / uTB).xy * 2. - 1.; float LA = dot(ca, vec3(.3, .59, .11));
+          vec3 fine = uFine * (.45 + 7. * LA) * .8; alb = fine * mix(1., .8, comp); nT = mix(na * 1.25, nb * 1.3 + na * .25, comp); rough = .8; hgtT = clamp(LA * 5., 0., 1.);
+          #elif KIND == 4
+          // ---- snow road (Swedish stages): packed white snow, worn through in streaks along the passing line to grey ice and
+          // the frozen gravel under it; loose crumbs beside the lanes; a lumpy ploughed bank at the edge
+          vec3 ca; vec2 na, ra; softTile(tA, tAN, tAR, ruv / uTA, wob, du1 / uTA, du2 / uTA, .3, ca, na, ra);
+          vec2 nb = textureGrad(tBN, ruv / uTB, du1 / uTB, du2 / uTB).xy * 2. - 1.;
+          vec3 fine = vec3(.74, .76, .79) * (.93 + .1 * nC.g + .06 * nS.g); alb = fine; nT = na * .7 + nb * .5 * comp; rough = .62; hgtT = 0.;
+          #else
+          // ---- sand / desert piste: compacted red-brown earth, the lanes only firmer (tyre prints, less loose grit)
+          vec3 ca; vec2 na, ra; softTile(tA, tAN, tAR, ruv / uTA, wob, du1 / uTA, du2 / uTA, .25, ca, na, ra);
+          vec2 nb = textureGrad(tBN, ruv / uTB, du1 / uTB, du2 / uTB).xy * 2. - 1.;
+          vec3 fine = uFine * (.82 + .2 * nC.g + .16 * nB.b) * mix(vec3(1.), vec3(1.06, 1.12, 1.2), (nA.r - .5) * .9); alb = fine * mix(1., .93, comp); nT = mix(na * 1.2, nb * .55 + na * .4, comp); rough = .93; hgtT = .3;
+          #endif
+
+          #if KIND != 4
+          // ---- bigger stones: they stand out of whatever fills the road, many where it is loose, a few flush ones in the lanes
+          { float px = length(du1) + length(du2);
+            float thr = mix(1.02, .4, loose * ${'KIND_LOOSE'}) - (nB.b - .5) * .28 - max(eg + .45, 0.) * .25, sl = smoothstep(thr - .07, thr + .05, hS) * (1. - asph) * (1. - smoothstep(35., 60., dist));
+            float ring = smoothstep(thr - .4, thr - .06, hS) * (1. - sl) * (1. - asph) * (1. - smoothstep(10., 30., dist));   // the seat of a stone: dark, damp fines around it
+            alb = mix(alb * (1. - .32 * ring), mix(stoneC, fine, .22), sl); nT = mix(nT, nl * 1.25, sl); rough = mix(rough, .84, sl); hgtT = mix(hgtT, hS, sl); }
+          // damp: darker, browner, a little smoother, where water stays (patches, the pressed lanes, under the edge)
+          { float dm = smoothstep(.62, .95, nA.b * .55 + nB.a * .35 + nC.g * .1 + comp * .08 + smoothstep(-.6, 0., eg) * .12) * (1. - asph) * ${'KIND_DAMP'};
+            alb *= mix(vec3(1.), vec3(.6, .575, .55), dm); rough -= .1 * dm; }
+          // the passing line: slightly darker streaks of polished fines, a dull shine only where nothing loose covers it
+          { float pol = comp * smoothstep(.45, .85, nS.b * .6 + nB.g * .4) * (1. - asph); alb *= 1. - .14 * pol; rough -= .14 * pol; sheen += .2 * pol; }
+          #endif
+
+          #if KIND == 1 || KIND == 2
+          // ---- tarmac: neutral grey (the scan is graded to its luminance), aged pale binder, darker repairs, cracks, polished lanes
+          if (asph > 0.) {
+            #if KIND == 1
+            vec3 cq; vec2 nq, rq; softTile(tB, tBN, tAR, ruv / uTB, wob, du1 / uTB, du2 / uTB, .1, cq, nq, rq);
             #else
-            antiTile2(tA, tAN, tAR, luv, ldx, ldy, cl, nl, rl);
+            vec3 cq = ca; vec2 nq = na;
             #endif
+            float Lq = mix(.044, dot(cq, vec3(.3, .59, .11)), .7); vec3 aa = mix(vec3(Lq), cq, .06) * 1.6 + .012;
+            vec2 rc = vec2(floor(vRU.y / 23.), step(0., u)); float rep = step(.8, hsh(rc + 3.7)) * step(abs(fract(vRU.y / 23.) - .5 + (nC.a - .5) * .004), .08 + .28 * hsh(rc + 9.1)) * step(.25 + (nC.b - .5) * .03, au) * step(au, hw - .5 - (nC.a - .5) * .03);
+            aa *= mix(1., .66, rep) * mix(.88, 1.1, nA.g) * mix(.94, 1.06, nB.b) * (1. - .16 * r1 * (.4 + .6 * nS.r));
+            float ck2 = smoothstep(.012, .003, abs(nB.r - .5)) * smoothstep(.7, .88, nA.b) + smoothstep(.012, .003, abs(nB.a - .47)) * smoothstep(hw - 1.6, hw - .4, au) * smoothstep(.35, .6, nA.r); ck2 = min(ck2, 1.) * (1. - rep) * (1. - smoothstep(8., 26., dist));
+            aa *= 1. - .6 * ck2;
+            // corner cuts: the inside wheels drag dirt and stones onto the tarmac (streaks along the travel, thickest at the edge)
+            float dk = max(cutIn * smoothstep(.35, .8, nS.a * .7 + cutIn * .5), smoothstep(hw - .75, hw - .1, au) * smoothstep(.45, .95, nB.g * .6 + nC.r * .4) * .7);
+            float gr = smoothstep(.86 - dk * .3, .95 - dk * .25, hS) * dk; aa = mix(mix(aa, fine * .75, dk * .75), stoneC, gr);
+            alb = mix(alb, aa, asph); nT = mix(nT, nq * .8 + nl * gr, asph); rough = mix(rough, mix(.88 - .12 * r1, .94, dk), asph); hgtT = mix(hgtT, clamp(Lq * 9., 0., 1.), asph); sheen = mix(sheen, .85, asph);
           }
-          else { cl = ca; nl = na; rl = ra; }
-          vec3 cb = textureGrad(tB, tuvB, bdx, bdy).rgb; vec2 nb = textureGrad(tBN, tuvB, bdx, bdy).xy * 2. - 1.;
-          // loose stones sit on top (height-weighted): stones poke out of the windrow edge
-          float lw = clamp(loose * 1.4 + (rl.y - ra.y) * .6 * loose - .2, 0., 1.);
-          vec3 alb = mix(ca * uTint, cl * mix(uTint, vec3(1.), .35) * 1.04, lw); vec2 nT = mix(na * .85, nl * 1.35, lw); float rough = mix(ra.x, min(1., ra.x + .08), lw);
-          alb = mix(alb, cb, alt) * (1. - mudD * .35); nT = mix(nT, nb, alt); rough = mix(rough, .85, alt);
-          // tracks: compacted (finer, smoother, dusted lighter) on gravel; tyre-polished on asphalt
-          float rutD = r1 * (1. - uAsph * .6) * (1. - lw * .7);
-          if (uAsph < .5 && uSnowRoad < .5) { alb = mix(alb, alb * vec3(.66, .62, .58), rutD * .85); nT *= 1. - rutD * .75; rough -= rutD * .3; }   // tracks: compacted fines, dark and tyre-polished
-          if (uAsph > .5) { alb *= 1. - r1 * .12; rough -= r1 * .12; }
-          // snow road: packed white with icy glazed lanes
-          if (uSnowRoad > .5) {   // packed snow: white-grey, ruts glazed to blue ice, ploughed bank at the edges
-            alb = max(alb, vec3(.62, .64, .68)) * vec3(.97, .98, 1.);
-            alb = mix(alb, vec3(.34, .42, .52) + alb * .12, r1 * .85);
-            alb = mix(alb, vec3(.86, .88, .92), wrE * .85);
-            nT *= 1. - r1 * .8; rough = mix(rough, .06, r1 * .85 + alt * .8); }   // packed, glazed, dirty tracks
-          // outer strip (past the deck): loose stone in dirt, then the ribbon breaks up into the verge
-          float shz = smoothstep(hw - .1, hw + .45, au + edgeN);
-          vec2 suv = p * 1.3; vec3 cs = textureGrad(tS, suv, dFdx(p) * 1.3, dFdy(p) * 1.3).rgb * vec3(.8, .76, .7);
-          cs = mix(cs, vec3(.84, .86, .9), uSnowRoad); alb = mix(alb, cs, shz * .8); nT = mix(nT, textureGrad(tSN, suv, dFdx(p) * 1.3, dFdy(p) * 1.3).xy * 2. - 1., shz * .8); rough = mix(rough, .9, shz);
-          // corner cuts: on tarmac the inside wheels drag dirt and stones onto the road (streaks along the line of travel,
-          // thickest at the edge); on loose roads the inside edge is churned darker
-          { float streak = smoothstep(.35, .75, fbm2(vec2(vRU.y * .12, u * 2.6)) + cutIn * .35), dk = cutIn * streak;
-            alb = mix(alb, mix(cs, cs * vec3(.8, .72, .6), .5) * mix(1., .85, uWet), dk * (uAsph * .85 + (1. - uAsph) * (1. - uSnowRoad) * .35));
-            nT = mix(nT, nT * .5 + (vec2(fbm2(p * 9.), fbm2(p * 9. + 3.)) - .5) * .6, dk * uAsph); rough = mix(rough, .92, dk * uAsph); }
-          // macro tint along the stage (fresh-graded vs dusty sections)
-          alb *= mix(.9, 1.07, fbm2(vec2(vRU.y / 60., u * .05))) * mix(.95, 1.04, vnoise(vec2(vRU.y / 9., u * .4)));
-          { float ochre = smoothstep(.35, .75, fbm2(p * .045 + 3.1)) * (1. - uAsph) * (1. - uSnowRoad);   // ochre / rust patches in the gravel
-            alb = mix(alb, alb * vec3(1.12, .92, .7), ochre * .6); }
-          nT.x += sign(u) * smoothstep(0., hw, au) * .07 * (1. - uAsph * .5);   // crown: the deck falls away to both sides
+          #endif
+          #if KIND == 0 || KIND == 1
+          // muddy stretches of a gravel stage
+          if (mudD > .01) { vec2 bu = ruv / ${(1.8).toFixed(1)}; vec3 cm = textureGrad(${'MUDTEX'}, bu, du1 / 1.8, du2 / 1.8).rgb; alb = mix(alb, uFine * (.3 + 5. * dot(cm, vec3(.33))), mudD * .75); rough = mix(rough, .75, mudD); }
+          #endif
+
+          #if KIND == 4
+          { float worn = smoothstep(.62, .95, r1 * .62 + nS.r * .34 + (nB.g - .5) * .5 + (nA.b - .5) * .35 + (nC.r - .5) * .12), icy = smoothstep(.35, .8, r1 * .7 + (nB.r - .5) * .7 + (nS.b - .5) * .5) * (1. - worn * .6);
+            alb = mix(alb, vec3(.47, .53, .6) * (.9 + .2 * nS.g), icy * .6); rough = mix(rough, .24, icy * .75); nT *= 1. - icy * .55;   // glazed: blue-grey, studded
+            vec3 gr = mix(uFine, stoneC, smoothstep(.35, .7, hS)); alb = mix(alb, mix(gr, alb, .25 + .45 * nC.a), worn * .8); rough = mix(rough, .5, worn); nT = mix(nT, nl * .7, worn * .7);
+            nT.x += (nS.g - .5) * .3 * comp;                                        // studs scratch the ice along the travel
+            float crumb = clamp(max(wrE * .9, loose) * 1.1 - comp * .5, 0., 1.); nT = mix(nT, nl * 1.1 + na * .3, crumb * .75); alb *= mix(1., .8 + .32 * smoothstep(.1, .6, hS), crumb);   // loose crumbs: the scan's stones as snow
+            alb = mix(alb, vec3(.8, .81, .84) * (.86 + .2 * smoothstep(.1, .6, hS)), wrE * .85); rough = mix(rough, .7, crumb);
+            alb *= mix(.95, 1.04, nA.g); }
+          #else
+          // ---- the edge: soil and turf creep in between the last stones, then the road breaks up (discard, below)
+          { float sb = smoothstep(-.6, .05, eg) * (1. - asph), tf = uTurf.w * smoothstep(-.5, .1, eg + (nB.g - .5) * .9) * smoothstep(.3, .7, nC.r * .5 + nC.b * .5);
+            float free = 1. - smoothstep(.35, .6, hS) * .75; alb = mix(alb, uSoil * (.7 + .6 * nC.g), sb * free * .8); alb = mix(alb, uTurf.rgb * (.55 + .9 * nC.a), tf * free * (1. - asph) * .85); rough = mix(rough, .95, sb); sheen *= 1. - sb * .5; }
+          #endif
+          alb *= mix(.9, 1.08, nA.r) * mix(.94, 1.05, nB.b);   // macro tint along the stage (fresh-graded vs dusty sections)
+
+          #if KIND == 4
+          nT.x += sign(u) * smoothstep(0., hw, au) * .05;
+          #else
+          nT.x += sign(u) * smoothstep(0., hw, au) * .07 * (1. - asph * .5);   // crown: the deck falls away to both sides
+          #endif
           // wet (uWet = src/car/grip.js water film, soaking in over the stage): water fills the pores (darker), then a
-          // film fills the low texels and the polished / compacted wheel lanes first (macro texture still pokes through
-          // when it is thin) and glazes them nearly to a mirror; grip.js's puddles (same spots, same fill) stand in it
-          // mud: wet the whole time (glossy film on the ridges, water standing in the lanes)
-          float mudK = max(1. - clamp(abs(uMain - 2.) * 2., 0., 1.), mudD), wetS = max(uWet, uWetBase * mudK);
-          float hgtT = mix(ra.y, rl.y, lw), soak = smoothstep(.25, 1., uWet) * (1. - uSnowRoad);
-          float film = 0.;
-          if (soak > 0.) film = clamp((soak * mix(.3, .4, uAsph) - .2 + r1 * mix(.15, .2, uAsph) + rutD * .1 - (hgtT - .5) * 1.2 * (1. - smoothstep(6., 25., dist)) - lw * .35 - vPrf.x * 3. - shz * .5 + (fbm2(p * .07 + 2.1) - .5) * .5) * 3., 0., 1.);   // patches: the deck holds more water in places
+          // film fills the low texels and the wheel lanes first (macro texture still pokes through when it is thin) and
+          // glazes them nearly to a mirror; the crown between them stays rough and matt. grip.js's puddles (same spots,
+          // same fill) stand in it. Mud: wet the whole time (glossy film on the ridges, water standing in the lanes)
+          float mudK = max(${'KIND_MUD'}, mudD), wetS = max(uWet, uWetBase * mudK), lw = loose, shz = smoothstep(-.5, .1, eg), snowK = ${'KIND_SNOW'};
+          float soak = smoothstep(.2, 1., uWet) * (1. - snowK), film = 0., nearD = 1. - smoothstep(6., 25., dist);
+          // water lies in the long dips of the lanes: stretches of very uneven length (wL: two scales along the road, their
+          // own in each lane), ragged at the rim close up; round noise further out would cut the lanes into even dashes
+          float wL = uWet + uWetBase > 0. ? texture2D(tNz, vec2(u * .31, vRU.y * .0083) + .63).r * .65 + texture2D(tNz, vec2(u * .23, vRU.y * .0197) + .21).g * .35 : .5, rim = 1. - .85 * smoothstep(8., 30., dist);
+          if (uWet > .02) {
+            float fA = smoothstep(.1, .85, uWet) * 1.05 + r1 * .62 + (nA.g - .5) * .85 + (nB.g - .5) * .3 - hgtT * .3 * nearD - .74;
+            float fL = soak * .4 - .25 + comp * .22 - (hgtT - .4) * .9 * nearD - lw * .3 - vPrf.x * 3. + (wL - .5) * .7 + (nB.g - .5) * .5 * rim;
+            film = clamp(mix(fL * 3.2, fA * 2.2, asph), 0., 1.) * (1. - shz * .8) * (1. - snowK); }
           // water in the ruts of loose roads (deeper the wetter), none on tarmac (the film is its water)
-          float pud = smoothstep(.55, .72, fbm2(vec2(vRU.y * .09, u * .35)) + rutD * .35 - lw * .2 - vPrf.x * 3.) * max(soak, uWetBase * mudK) * (1. - shz) * (1. - uSnowRoad) * (1. - uAsph);
+          float pud = smoothstep(.56, .74, wL * .49 + (nB.r - .5) * rim * .36 + .09 + nC.g * .08 + r1 * .38 - lw * .2 - vPrf.x * 3.) * max(soak, uWetBase * mudK) * (1. - shz) * (1. - snowK) * (1. - asph);
           // grip.js puddles: base factor per road sample and side of its line (setRoadLine), linear along the road so the
           // ends taper, shaped by noise so the patch is a puddle, not a box; a darker soaked rim around it
-          float pudG = 0., halo = 0.;
-          if (uPudFill > 0. && uLineN.x > 2.) {
+          float halo = 0.;
+          if (uPudFill > 0. && uLineN.x > 2. && snowK < .5) {
             float f = clamp(vRU.y / uLineN.y, 0., uLineN.x - 1.001); int i = int(f), W = int(uLineN.z); f = fract(f);
             vec4 A = texelFetch(uLine, ivec2(i % W, i / W), 0), B = texelFetch(uLine, ivec2((i + 1) % W, (i + 1) / W), 0);
             float dl = u - mix(A.a, B.a, f); bool lft = dl > 0.;
             float fa = lft ? mod(A.b, 256.) : floor(A.b / 256.), fb = lft ? mod(B.b, 256.) : floor(B.b / 256.);
             float pg = mix(fa, fb, f) / 255. * uPudFill * smoothstep(.35, .8, min(1., abs(dl) / max(1., hw)));
             // outline: the deeper the patch (grip.js depth x fill), the more of it the noise lets through; ragged edge
-            float nS = clamp((fbm2(p * .45 + 7.3) * .7 + vnoise(p * 2.3) * .3 - .25) * 2., 0., 1.);
-            float pS = pg * .7 - nS * .6 - hgtT * .04;
-            pudG = smoothstep(.1, .14, pS) * (1. - uSnowRoad); halo = smoothstep(.02, .1, pS) * (1. - pudG) * (1. - uSnowRoad);
+            float pS = pg * .7 - (nB.a * .5 + nB.g * .3 + nC.r * .2) * .6 - hgtT * .04, pudG = smoothstep(.1, .14, pS);
+            halo = smoothstep(.02, .1, pS) * (1. - pudG); pud = max(pud, pudG); film = max(film, halo * .5);
           }
-          pud = max(pud, pudG); film = max(film, halo * .5);
           float wd = smoothstep(0., .5, uWet);   // the pores darken with the first rain, the film needs the soak
-          alb *= 1. - wd * mix(.45, .55, uAsph) * (1. - uSnowRoad * .8); rough = mix(rough, mix(.34, .2, rutD), wd * .8);   // snow does not darken like wet gravel
-          alb *= 1. - film * .3; rough = mix(rough, .11, film); nT *= 1. - film * .5;
-          alb *= 1. - halo * .25; rough = mix(rough, .3, halo * .8);   // the soaked rim is dull: it outlines the mirror   // a thin film, pocked by the rain: its reflection stays broken; standing water is the clean mirror
-          alb *= 1. - mudK * uWetBase * .6; alb = mix(alb, vec3(dot(alb, vec3(.3, .59, .11))) * vec3(1.04, .98, .9), mudK * uWetBase * .5); rough = mix(rough, mix(.38, .2, rutD), mudK * uWetBase);
-          alb = mix(alb, alb * .32 + vec3(.012, .011, .009) * (1. - uAsph), pud); rough = mix(rough, .02, pud);   // standing water: dark, a mirror
+          alb *= 1. - wd * mix(.45, .66, asph) * (1. - snowK * .85); rough = mix(rough, mix(mix(.5, .4, comp), .42 - .1 * r1, asph), wd * (1. - snowK * .7));
+          nT *= 1. - film * mix(.5, .86, asph); alb *= 1. - film * .3; rough = mix(rough, mix(.07, .13, asph), film);
+          alb *= 1. - halo * .25; rough = mix(rough, .3, halo * .8);   // the soaked rim is dull: it outlines the mirror
+          { float mw = mudK * uWetBase; alb *= 1. - mw * .75; rough = mix(rough, mix(.42, .24, comp), mw * 1.6); }
+          alb = mix(alb, alb * .32 + vec3(.012, .011, .009) * (1. - asph), pud); rough = mix(rough, .02, pud);   // standing water: dark, a mirror
           // rain rings on the water (two layers of drops), fainter ones in the film; faded out before they alias
-          float ring = 0.; vec2 rv = vec2(0.);
-          if (uRain > 0. && dist < 30.) {
-            for (int k = 0; k < 2; k++) { vec2 rp = p * (3. + float(k) * 1.7) + float(k) * 5.3; vec2 ri = floor(rp), rf = fract(rp) - .5; float rt = fract(uTime * (.9 + .3 * float(k)) + hsh(ri));
-              float on = step(hsh(ri + 7.1), .5), rr = smoothstep(.035, 0., abs(length(rf) - rt * .45)) * (1. - rt) * on; rv += rf * rr; ring = max(ring, rr);
-              gSplash += (1. - smoothstep(.0, .06, length(rf))) * (1. - smoothstep(.0, .07, rt)) * on; }   // the crown of the drop, a few ms
-            rv *= uRain * (1. - smoothstep(6., 18., dist));   // rings are sub-pixel further out: as normals they would only widen the roughness (specular AA) and dull the mirror gSplash *= uRain * soak * (1. - smoothstep(6., 16., dist)) * (1. - uSnowRoad);
+          vec2 rv = vec2(0.);
+          if (uRain > 0. && dist < 18.) {
+            for (int k = 0; k < 2; k++) { vec2 rp = p * (3. + float(k) * 1.7) + float(k) * 5.3; vec2 ri = floor(rp), rf = fract(rp) - .5; vec3 rh3 = hash3(ri); float rt = fract(uTime * (.9 + .3 * float(k)) + rh3.x);
+              rf += (rh3.yz - .5) * .5; float on = step(rh3.y, .55), rr = smoothstep(.035, 0., abs(length(rf) - rt * .24)) * (1. - rt) * on; rv += rf * rr * 2.;
+              gSplash += (1. - smoothstep(.0, .05, length(rf))) * (1. - smoothstep(.0, .07, rt)) * on; }   // the crown of the drop, a few ms
+            float rf2 = 1. - smoothstep(6., 18., dist); rv *= uRain * rf2; gSplash *= uRain * soak * rf2 * (1. - snowK);   // sub-pixel rings further out would only widen the roughness (specular AA) and dull the mirror
           }
           nT = mix(nT, rv * 1.4, pud); nT += rv * film * .6 * (1. - pud);
           nT *= 1. - far * .5;
           vec3 Nb = normalize(mix(Nw, Nw0, pud));   // standing water is level, whatever the rut wall does
           gNW = normalize(Tt * nT.x + Bt * nT.y + Nb * sqrt(max(.06, 1. - dot(nT, nT))));
           gRoadDir = normalize(Bt.xz + 1e-5); gU = u; gV = vRU.y; gHW = hw;
-          if (uSnowRoad > .5) gGlint = glint(p, gNW, normalize(cameraPosition - vW), uSunW, mix(.05, .02, r1)) * (1. - smoothstep(10., 18., dist)) * (1. - pud);
+          #if KIND == 4
+          gGlint = glint(p + (nC.ba - .5) * .7, gNW, normalize(cameraPosition - vW), uSunW, mix(.05, .02, r1)) * (1. - smoothstep(10., 18., dist)) * (1. - pud);
+          #endif
           gAlb = alb; gRough = clamp(rough, .02, 1.);
-          float hgt = hgtT; gCav = mix(mix(.6, 1., smoothstep(.0, .6, hgt + rutD * .3)), 1., max(film, pud));   // water fills the gaps: no specular occlusion there
-          gSpec = mix(mix(.45, 1., rutD) * (1. - uAsph) + uAsph * .9, 1., max(max(uWet * .8, mudK * uWetBase * 1.6), max(pud, film))) * mix(.6, 1., gCav);   // dry crushed rock: little sheen, stone gaps shadow it
+          gCav = mix(mix(.6, 1., smoothstep(.0, .5, hgtT + asph * .4 + snowK)), 1., max(film, pud));   // stone gaps see less sky; water fills them
+          gSpec = mix(sheen, 1., max(max(uWet * .8 * mix(.5, 1., max(film, asph)), mudK * uWetBase * 1.6), max(max(pud, film), snowK * .8))) * mix(.6, 1., gCav);   // dry crushed rock: little sheen, stone gaps shadow it
+          gSpec = mix(gSpec, .42 + .58 * max(film, pud), wd * asph);   // damp tarmac between the films: the rough stones hide most of its shine, so it goes dark, not grey
+          // the car keeps the sky off the road under its floor pan, darkest where the tyres stand. Here, not as a plane
+          // under the car, so it lies on the ruts and windrows instead of being cut by them
+          gCar = 0.;
+          if (uCarAO > .01) { vec3 o = (uCarW * vec4(vW, 1.)).xyz;
+            if (dot(o.xz, o.xz) < 12.) { vec2 qd = max(abs(o.xz + vec2(0., .12)) - vec2(.72, 1.75), 0.); float dc = 1. - smoothstep(0., .62, length(qd)), wh = 1. - smoothstep(.22, 1., length((abs(o.xz) - vec2(.75, 1.25)) / vec2(.22, .34)));
+              gCar = min(1., max(dc * .82, wh * .9)) * uCarAO * (1. - smoothstep(.15, .5, o.y)); } }
           diffuseColor.rgb = gAlb;
-          // ragged outer edge: stones and gaps; the verge (terrain ribbon underneath) shows through
-          float rag = hw + .12 + (edgeN + .35) * .55 + (vnoise(ruv * 2.3) - .5) * .35 + (ca.r - .5) * .15 + step(0., u * ln.y) * abs(ln.y) * .45 * (1. - uAsph);   // cut corners wear the inside edge wider
-          rag = mix(rag, hw + .8 + (vnoise(ruv * 2.3) - .5) * .12, uSnowRoad);   // snow: the bank runs to the ribbon's end (it comes back down to the verge there)
-          if (au > rag) discard;
-        }`,
+          // the outer edge: past eg = 0 only the stones that stand highest are left, fewer and fewer; the verge (terrain
+          // ribbon underneath) shows between them. Snow: the bank runs to the ribbon's end (it comes back down to the verge there)
+          #if KIND == 4
+          { float ed = au - hw - .56 - .3 * nC.r; if (ed > .16 || (ed > 0. && hS < .3 + ed * 3.)) discard; }   // the bank's outer foot crumbles away
+          #else
+          if (eg > 0. && hS < .52 + eg * 1.1) discard;
+          #endif
+        }`
+          .replaceAll('KIND_LOOSE', k === 'sand' ? '.62' : k === 'mud' ? '.7' : '1.').replaceAll('KIND_DAMP', k === 'sand' ? '.35' : '1.').replaceAll('KIND_MUD', k === 'mud' ? '1.' : '0.')
+          .replaceAll('KIND_SNOW', k === 'snow' ? '1.' : '0.').replaceAll('MUDTEX', k === 'gravel' ? 'tB' : 'tS'),
         roughnessmap_fragment: 'float roughnessFactor = gRough;',
         normal_fragment_maps: 'normal = normalize((viewMatrix * vec4(gNW, 0.)).xyz);',
         // reflections: the road is a corridor through the trees, so a reflected ray running along it sees the open
@@ -589,7 +728,7 @@ export function roadMaterial(biome, surface = BIOMES[biome].surface) {
         envmap_physical_pars_fragment: THREE.ShaderChunk.envmap_physical_pars_fragment + ROAD_IBL,
         lights_fragment_maps: THREE.ShaderChunk.lights_fragment_maps.replace('radiance += getIBLRadiance( geometryViewDir, geometryNormal, material.roughness );', 'radiance += roadIBL( geometryViewDir, geometryNormal, material.roughness );'),
         // gSh: berm / bank / stone self-shadow (direct sun only); glints ride on the shadowed sun colour
-        aomap_fragment: `reflectedLight.indirectDiffuse *= gCav; reflectedLight.directSpecular *= gSpec * gSh; reflectedLight.directDiffuse *= gSh; reflectedLight.indirectSpecular *= gSpec * gCav;
+        aomap_fragment: `reflectedLight.indirectDiffuse *= gCav * (1. - gCar); reflectedLight.directSpecular *= gSpec * gSh; reflectedLight.directDiffuse *= gSh; reflectedLight.indirectSpecular *= gSpec * gCav;
           reflectedLight.indirectDiffuse += iblIrradiance * RECIPROCAL_PI * .7 * gSplash;   // rain splashes: white water lit by the sky
           #if NUM_DIR_LIGHTS > 0
           reflectedLight.directSpecular += directLight.color * gGlint * gSh;
@@ -613,7 +752,7 @@ export function roadMaterial(biome, surface = BIOMES[biome].surface) {
           vSunSh = 1. - occ * .85 * kD;
         } }`);
   };
-  m.customProgramCacheKey = () => 'road5' + (lo ? 'q' : 'p');
+  m.customProgramCacheKey = () => 'road6' + k + (lo ? 'q' : 'p');
   return m;
 }
 

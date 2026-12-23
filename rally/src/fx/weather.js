@@ -4,10 +4,12 @@
 //  Wetness follows src/car/grip.js (the same water film the tyres feel): it soaks in over the stage, and the
 //  seeded puddles fill with it (materials.js uPudFill), so what you see is what you drive on.
 //  Rain: each drop is a camera-facing quad stretched along its motion relative to the camera over a short
-//  exposure (falling ~9 m/s, wind, the car's own speed: streaks slant toward you when driving), soft across its
-//  width, at least ~1.2 px wide with the alpha scaled down to keep its energy (no aliased 1 px lines), lit by the
-//  sky (a drop is a small lens of bright sky: brighter against the dark forest than against the sky), and by the car
-//  lamps (src/render/lamps.js hlIrr, per vertex): at night the rain and snow show in the beams.
+//  exposure (falling ~9 m/s, wind, the car's own speed: streaks slant toward you when driving). Real drops are
+//  1-3 mm across: thousands of hair-thin, faint streaks close to the eye (past ~6 m they are only the haze the fog
+//  already draws), so the box is small and dense. At least ~0.8 px wide with the alpha scaled down to keep its
+//  energy, lit by the sky at about the sky's own radiance: they vanish against the sky and show against the dark
+//  forest, as in photos; and by the car lamps (src/render/lamps.js hlIrr, per vertex): at night the rain and snow
+//  show in the beams. None falls inside the car (U.uCarW).
 import * as THREE from 'three';
 import { U } from '../render/materials.js';
 import { LOOK } from '../render/look.js';
@@ -19,9 +21,8 @@ export class Weather {
     this.W = { ...WEATHER[world.weather] }; this.q = q; this.scene = scene;
     U.uWet.value = this.W.wet; U.uRain.value = this.W.rain; U.uSnow.value = this.W.snowfall * 0.6;
     scene.fog.density = this.W.fog * q.fog;
-    const n = this.W.rain ? q.rain : this.W.snowfall ? q.rain * 0.6 : 0; this.n = n;
-    // the box that travels with the camera: streaks past ~12 m are sub-pixel and only cost fill, so the drops are kept close
-    const BX = this.W.rain ? 24 : 40, BY = this.W.rain ? 16 : 24;
+    const n = Math.round(this.W.rain ? q.rain * (q.rain < 2500 ? 3.5 : 2.5) : this.W.snowfall ? q.rain * 1.2 : 0); this.n = n;
+    const BX = this.W.rain ? 13 : 26, BY = this.W.rain ? 9 : 16;   // the box that travels with the camera
     this.camV = new THREE.Vector3(); this.lastC = null;
     if (!n) return;
     const snow = !this.W.rain;
@@ -36,32 +37,34 @@ export class Weather {
     g.setIndex(new THREE.BufferAttribute(idx, 1)); g.boundingSphere = new THREE.Sphere(new THREE.Vector3(), 1e5);
     // lit colour: a drop shows the bright sky around it (rain); a flake is a white diffuser under sky + sun
     const A = LOOK.atmo || { skyE: 1, sunE: [0, 0, 0], sunDir: { y: 0 } }, sunH = Math.max(...A.sunE) * Math.max(0, A.sunDir.y);
-    const L = snow ? 0.85 * (A.skyE + sunH) / Math.PI : 2.2 * A.skyE / Math.PI, lamps = LAMPS.installed;
+    const L = snow ? 0.85 * (A.skyE + sunH) / Math.PI : 1.15 * A.skyE / Math.PI, lamps = LAMPS.installed;
     const m = new THREE.ShaderMaterial({ transparent: true, depthWrite: false, fog: false,
-      uniforms: { uT: U.uTime, uC: { value: new THREE.Vector3() }, uV: { value: this.camV }, uSnow: { value: snow ? 1 : 0 }, uWind: U.uWind, uPix: { value: 1 / 500 }, uCol: { value: new THREE.Vector3(L * 0.96, L, L * 1.04) },
+      uniforms: { uT: U.uTime, uC: { value: new THREE.Vector3() }, uV: { value: this.camV }, uSnow: { value: snow ? 1 : 0 }, uWind: U.uWind, uCarW: U.uCarW, uCarOn: U.uCarOn, uPix: { value: 1 / 500 }, uCol: { value: new THREE.Vector3(L * 0.96, L, L * 1.04) },
         ...(lamps ? { hlU: LAMPS.uniform } : {}) },
       vertexShader: /* glsl */`const float BX = ${BX.toFixed(1)}, BY = ${BY.toFixed(1)};
         ${lamps ? `#define HL_SETS ${LAMPS.sets}\nuniform vec4 hlU[${LAMPS.sets * 6}];\n${LAMP_GLSL}` : ''}
-        uniform float uT, uSnow, uPix; uniform vec3 uC, uV; uniform vec2 uWind; attribute vec2 aC; attribute float aR; varying float vA; varying vec2 vC; varying vec3 vL;
+        uniform float uT, uSnow, uPix, uCarOn; uniform mat4 uCarW; uniform vec3 uC, uV; uniform vec2 uWind; attribute vec2 aC; attribute float aR; varying float vA; varying vec2 vC; varying vec3 vL;
         void main(){ vec3 p = position; bool sn = uSnow > .5; float sp = sn ? 1.3 : 8. + aR * 2.;
           p.y -= uT * sp; p.y = mod(p.y - uC.y + BY * .5, BY) + uC.y - BY * .5;
           p.xz += uWind * uT * 1.4;   // the drops ride the same wind as the dust (src/fx/dust.js: 1.4 m/s per unit), and their streaks lean with it
           p.x = mod(p.x - uC.x + BX * .5 + (sn ? sin(uT + p.y) * .6 : 0.), BX) + uC.x - BX * .5; p.z = mod(p.z - uC.z + BX * .5, BX) + uC.z - BX * .5;
           // motion relative to the camera over the exposure: the streak runs from where the drop was to where it is
           vec3 vel = vec3(uWind.x * 1.4, -sp, uWind.y * 1.4) - uV;
-          vec3 tail = p - vel * (sn ? .012 : .02);
+          vec3 tail = p - vel * (sn ? .012 : .024);
           vec3 P = mix(tail, p, aC.y), ax = p - tail; float La = length(ax); ax /= max(La, 1e-5);
           vec3 toC = cameraPosition - P; float d = length(toC);
           vec3 side = cross(ax, toC / max(d, 1e-4)); float sl = length(side); side = sl > 1e-4 ? side / sl : vec3(1., 0., 0.);
-          float w0 = sn ? .009 + aR * .006 : .0025 + aR * .0015, w = max(w0, d * uPix * 1.2);
+          float w0 = sn ? .003 + aR * aR * .006 : .0006 + aR * aR * .0008, w = max(w0, d * uPix * (sn ? .9 : .42));
           P += side * aC.x * w;
-          vA = (sn ? .9 : .85) * clamp(w0 / w, .45, 1.) * (1. - smoothstep(sn ? 4. : 2., sn ? 20. : 12., d)) * smoothstep(.25, .7, d) * (.6 + .4 * aR);
+          vA = (sn ? .9 : .5) * clamp(w0 / w, .16, 1.) * (1. - smoothstep(sn ? 4. : 2.5, sn ? 13. : 6.5, d)) * smoothstep(sn ? .3 : .5, sn ? .8 : 1.6, d) * (.5 + .5 * aR);
+          if (uCarOn > .5) { vec3 o = (uCarW * vec4(P, 1.)).xyz; if (abs(o.x) < .95 && o.y > 0. && o.y < 1.45 && abs(o.z) < 2.1) vA = 0.; }
           // lamp light: a flake is a white diffuser (0.85 / pi); a drop sends the beam on mostly forward, back toward
           // the driver less (~0.6 / pi, the glints of its back surface)
           vL = vec3(0.); ${lamps ? 'vL = hlIrr(P) * (sn ? .27 : .19);' : ''}
           vC = aC; gl_Position = projectionMatrix * viewMatrix * vec4(P, 1.); }`,
       fragmentShader: /* glsl */`uniform vec3 uCol; uniform float uSnow; varying float vA; varying vec2 vC; varying vec3 vL;
-        void main(){ float a = vA * (1. - vC.x * vC.x) * (uSnow > .5 ? 1. : smoothstep(0., .3, vC.y) * (.55 + .45 * vC.y));
+        void main(){   // bounded: MSAA shades a sub-pixel streak at pixel centres outside the quad, and a half-float target keeps negative light
+          float x2 = min(vC.x * vC.x, 1.), y = clamp(vC.y, 0., 1.), a = max(vA, 0.) * (1. - .8 * x2) * (uSnow > .5 ? 1. - x2 : smoothstep(0., .3, y) * (.55 + .45 * y));
           gl_FragColor = vec4(uCol + vL, a);
           #include <tonemapping_fragment>
           #include <colorspace_fragment>
