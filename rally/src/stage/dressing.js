@@ -77,7 +77,7 @@ export function planStage(world, road) {
     skip(rr, 6);   // the draws of the three officials that stood by the tent
     for (const [k, s, d] of clutter) { const p = at(Math.max(0, s), frame(road, Math.max(0, s)).hw + d); put(k, p.px, p.pz, yawAlong(p.h) + rr.range(-0.5, 0.5) + (k === 'covered_car' ? 0 : 0)); }
     // cones along both shoulders of the start box, a bollard pair at the line
-    for (let s = 0; s <= 40; s += 4) for (const sd of [1, -1]) { const p = at(s, sd * (frame(road, s).hw + 0.35)); put(s > 30 ? 'traffic_cone_small' : 'traffic_cone', p.px, p.pz, rr.range(0, 6.28), { phys: 'cone' }); }
+    for (let s = 0; s <= 40; s += 4) for (const sd of [1, -1]) { const p = at(s, sd * (frame(road, s).hw + 0.35)), yaw = rr.range(0, 6.28); if (s !== start || sd < 0) put(s > 30 ? 'traffic_cone_small' : 'traffic_cone', p.px, p.pz, yaw, { phys: 'cone' }); }   // (the start board stands there on the right)
     for (const sd of [1, -1]) { const p = at(start + 0.6, sd * (frame(road, start).hw + 0.25)); put('traffic_bollard', p.px, p.pz, 0, { phys: 'bollard' }); }
     tapeRun(32, 135, 1, 3.2, 0.4); tapeRun(32, 135, -1, 3.2, 0.45);
     busy.push([0, 200]);
@@ -96,8 +96,9 @@ export function planStage(world, road) {
     busy.push([finish - 260, L]);
   }
   // ---- along the stage: corners ----------------------------------------------------------------------
-  let ci = 0;
+  let ci = 0, prevE = -1e9, lastE = -1e9;   // prevE: where the corner before this one ends
   for (const n of notes) {
+    if (n.kind === 'corner') { prevE = lastE; lastE = n.e; }
     if (n.kind !== 'corner' || n.s < 150 || n.e > finish - 120) { ci++; continue; }
     const r = R(10, ci++), out = n.dir > 0 ? -1 : 1, inside = -out;   // dir > 0: turns toward +d (outside on -d)
     const severe = n.grade === 'hairpin' || n.grade === '1' || n.grade === '2';
@@ -110,7 +111,8 @@ export function planStage(world, road) {
         put(`chevron_${scheme}_${n.side}`, p.px, p.pz, yawTo(p.px, p.pz, look.x, look.z), { phys: 'arrow' });
       }
       // caution board before it (!, !!, !!!)
-      const cs = n.s - (55 + r.next() * 35), cBoard = n.grade === 'hairpin' ? 'caution_3' : n.grade === '1' ? 'caution_2' : 'caution_1';
+      // on the way out of the corner before it when there is one in between: it stood before the wrong corner (1 in 4 did)
+      const cs = Math.max(n.s - (55 + r.next() * 35), Math.min(prevE + 4, n.s - 15)), cBoard = n.grade === 'hairpin' ? 'caution_3' : n.grade === '1' ? 'caution_2' : 'caution_1';
       if (cs > 160) { const p = at(cs, frame(road, cs).hw + 1.0); put(cBoard, p.px, p.pz, yawAgainst(p.h), { phys: 'arrow' }); }
     }
     // 'no spectators' board on the outside where a car would go off (prohibited zone), facing the road
@@ -217,8 +219,9 @@ export function planStage(world, road) {
     const len = 16 + 18 * size * r.next() + 8;
     tapeRun(s - len / 2, s + len / 2, side, 3.0 + r.next() * 0.6, Math.min(0.95, 0.45 * size + 0.25));
     skip(r, 1);   // the draw that once stood a marshal at the spot
-    if (cars || r.next() < 0.5) for (let j = 0, nc = 1 + (r.next() < 0.5 ? 1 : 0); j < nc; j++) {
-      const ss = s + r.range(-len / 2, len / 2), p = at(ss, side * (frame(road, ss).hw + 11 + r.next() * 4)), y = gy(p.px, p.pz);
+    if (cars || r.next() < 0.5) for (let j = 0, nc = 1 + (r.next() < 0.5 ? 1 : 0), s1 = -1e9; j < nc; j++) {
+      let ss = s + r.range(-len / 2, len / 2); if (Math.abs(ss - s1) < 5.6) ss = s1 + (ss < s1 ? -5.6 : 5.6); s1 = ss;   // two cars parked nose to tail, not in each other
+      const p = at(ss, side * (frame(road, ss).hw + 11 + r.next() * 4)), y = gy(p.px, p.pz);
       if (Math.abs(y - y0) < 2.5) put('covered_car', p.px, p.pz, yawAlong(f.h) + r.range(-0.4, 0.4), { y });
     }
     return true;

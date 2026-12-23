@@ -5,7 +5,7 @@
 import fs from 'node:fs';
 import { Vehicle } from '../../src/car/vehicle.js';
 import { makeWorld } from '../../src/gen/world.js';
-import { buildRoad } from '../../src/gen/road.js';
+import { buildRoad, nearest } from '../../src/gen/road.js';
 import { addSolids, SHAPE } from '../../src/world/solids.js';
 globalThis.document ??= { createElement: () => ({ style: {}, getContext: () => null }), baseURI: 'file:///' }; globalThis.location ??= { href: 'file:///', search: '' };
 const { planStage, solids } = await import('../../src/stage/dressing.js');
@@ -54,9 +54,11 @@ for (const k of [30, 60, 100, 200]) { const a = drive(make('log', {}, 1, Math.PI
   ok('puddle under the left wheels at 120', a.v - b.v > 1 && b.yaw > 2 && b.yaw < 15 && b.off > 0.2, `-${(a.v - b.v).toFixed(1)} km/h, pulls left ${b.off.toFixed(2)} m, ${b.yaw.toFixed(1)} deg/s`);
 }
 // ---- stage dressing: everything that stands there can be hit, and nothing stands in the road (any leg of it)
-const soft = new Set(['wire']), kinds = new Set(), ghosts = new Set(); let inRoad = [], n = 0;
+const soft = new Set(['wire']), kinds = new Set(), ghosts = new Set(); let inRoad = [], n = 0, wrongBoard = 0, boards = 0;
 for (const biome of ['forest', 'snow', 'desert', 'mountain', 'tarmac', 'mud']) for (const seed of [1, 1977]) {
   const w = makeWorld({ seed, biome, stageKm: 4 }), r = buildRoad(w), P = planStage(w, r);
+  const corners = P.notes.filter(c => c.kind === 'corner'), grades = { 1: ['2', '3'], 2: ['1'], 3: ['hairpin'] };
+  for (const it of P.items) if (it.k.startsWith('caution_')) { boards++; const s = nearest(r, it.x, it.z, {}, 60, -1).s; if (!grades[it.k.slice(-1)].includes(corners.find(c => c.apex > s)?.grade)) wrongBoard++; }
   for (const it of P.items) {
     if (soft.has(it.k)) continue; kinds.add(it.k); n++;
     const S = solids(it); if (!S?.length) { ghosts.add(it.k); continue; }
@@ -65,5 +67,6 @@ for (const biome of ['forest', 'snow', 'desert', 'mountain', 'tarmac', 'mud']) f
   }
 }
 ok('every prop kind can be hit', !ghosts.size, `${kinds.size} kinds, ${n} items; ghosts: ${[...ghosts].join(' ') || 'none'}`);
+ok('caution boards warn of the corner that comes next', !wrongBoard, `${boards} boards, ${wrongBoard} before another corner`);
 ok('no prop in the road', !inRoad.length, inRoad.slice(0, 4).join(', '));
 console.log(bad ? `\n${bad} FAILED` : '\nall checks ok'); process.exit(bad ? 1 : 0);
