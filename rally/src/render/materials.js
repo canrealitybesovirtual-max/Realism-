@@ -545,11 +545,13 @@ vec3 roadIBL(const in vec3 viewDir, const in vec3 normal, const in float roughne
     vec3 Rs = Rw; Rs.y = mix(Rs.y, max(Rs.y, .3 + .4 * Rs.y), cw); Rs = normalize(Rs);
     vec3 L = textureCubeUV(envMap, envMapRotation * Rs, roughness).rgb;
     bool own = uCarOn > .5 && dot(vW.xz - cameraPosition.xz, vW.xz - cameraPosition.xz) < 1600.;
-    vec3 Rm = Rw; if (cw > 0. || own) { Rm = inverseTransformDirection(reflect(-viewDir, normalize(mix(normal, (viewMatrix * vec4(gNS, 0.)).xyz, .85))), viewMatrix); }
+    vec3 Rg = Rw, Rm = Rw; if (cw > 0. || own) { Rg = reflect(normalize(vW - cameraPosition), gNS); Rm = normalize(mix(Rg, Rw, .15)); }   // off the level water / the bare deck; with a little of the ripples and grain
     if (cw > 0.) {
-      vec2 nL = vec2(-gRoadDir.y, gRoadDir.x); float rl = dot(Rm.xz, nL), al = max(abs(rl), 1e-3);
+      // where it meets the forest comes from the level ray, how high from the rippled one: rain rings then stretch the trees up and down,
+      // as they do; along the road they threw every pixel to another tree, and the crowns came out as a mosaic of 2 x 2 blocks
+      vec2 nL = vec2(-gRoadDir.y, gRoadDir.x); float rl = dot(Rg.xz, nL), al = max(abs(rl), 1e-3);
       float sd = rl > 0. ? 1. : -1., uw = sd * (gHW + 6.), s = abs(uw - gU) / al;
-      float vh = gV + s * dot(Rm.xz, gRoadDir), y = Rm.y * s;
+      float vh = gV + s * dot(Rg.xz, gRoadDir), y = Rm.y * s;
       // the crowns close up to their mean height where the ray runs along the road: seen lengthwise they overlap to a hedge
       // (each gap would be drawn out into a wavy dark thread across the lane), and there they alias
       // Only still water draws single crowns: on a wet film those are blotches nobody can place. There the wall is one mass of uneven height, lighter
@@ -829,9 +831,10 @@ export function roadMaterial(biome, surface = BIOMES[biome].surface) {
           // rain rings on the water (two layers of drops), fainter ones in the film; faded out before they alias
           vec2 rv = vec2(0.);
           if (uRain > 0. && dist < 18.) {
-            for (int k = 0; k < 2; k++) { vec2 rp = p * (4.2 + float(k) * 2.4) + float(k) * 5.3; vec2 ri = floor(rp), rf = fract(rp) - .5; vec3 rh3 = hash3(ri); float rt = fract(uTime * (.9 + .3 * float(k)) + rh3.x);
-              rf += (rh3.yz - .5) * .5; float on = step(rh3.y, .55), rr = smoothstep(.035, 0., abs(length(rf) - rt * .24)) * (1. - rt) * on; rv += rf * rr * 2.;
-              float cr = .02 + rt * .4; gSplash += on * smoothstep(.02, .004, abs(length(rf) - cr)) * smoothstep(.35, .7, fract(dot(rf, rh3.zx + .3) * 38. + rh3.y * 9.)) * (1. - smoothstep(.04, .13, rt)); }   // the crown the drop throws up: droplets on a small ring that opens for a tenth of a second
+            float fp = max(length(du1), length(du2));   // metres a pixel covers: thinner lines are drawn that wide and that much fainter, or they break into white dots
+            for (int k = 0; k < 2; k++) { float sc = 4.2 + float(k) * 2.4, px = fp * sc; vec2 rp = p * sc + float(k) * 5.3; vec2 ri = floor(rp), rf = fract(rp) - .5; vec3 rh3 = hash3(ri); float rt = fract(uTime * (.9 + .3 * float(k)) + rh3.x);
+              rf += (rh3.yz - .5) * .5; float on = step(rh3.y, .55), rr = smoothstep(.035 + px, 0., abs(length(rf) - rt * .24)) * (1. - rt) * on * .035 / (.035 + px); rv += rf * rr * 2.;
+              float cr = .02 + rt * .4; gSplash += on * smoothstep(.02 + px, .004, abs(length(rf) - cr)) * .012 / (.012 + px) * smoothstep(.35, .7, fract(dot(rf, rh3.zx + .3) * 38. + rh3.y * 9.)) * (1. - smoothstep(.04, .13, rt)); }   // the crown the drop throws up: droplets on a small ring that opens for a tenth of a second
             float rf2 = 1. - smoothstep(6., 18., dist); rv *= uRain * rf2; gSplash *= 1.6 * uRain * soak * rf2 * (1. - snowK);   // sub-pixel rings further out would only widen the roughness (specular AA) and dull the mirror
           }
           nT = mix(nT, rv, pud * mix(.7, 1., deep)); nT += rv * film * .6 * (1. - pud);
@@ -906,7 +909,7 @@ export function roadMaterial(biome, surface = BIOMES[biome].surface) {
           vSunSh = 1. - occ * .85 * kD;
         } }`);
   };
-  m.customProgramCacheKey = () => 'road19' + k + (lo ? 'q' : 'p') + (LOOK.night ? 'n' : '');
+  m.customProgramCacheKey = () => 'road20' + k + (lo ? 'q' : 'p') + (LOOK.night ? 'n' : '');
   return m;
 }
 

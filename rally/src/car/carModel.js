@@ -281,6 +281,7 @@ function glassDirt(mat, U) {
               vec4 q = dropsAt(abs(gn.x) > abs(gn.z) ? p.zy : p.xy, uRainC * .8, 1.); gDrop = q.w; gDropC = q.w * clamp(q.z, 0., 1.); }
             float da = ang - th; blade = screen * step(.15, r) * step(r, .79) * step(0., cos(da)) * (1. - smoothstep(.006, .012, abs(sin(da)) * r));
           }
+          { float seen = 1. - gInner * screen * smoothstep(1.253, 1.263, p.y); gDrop *= seen; gDropC *= seen; }   // from the seat the painted sunstrip along the top hides the drops on it
           diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.03), gDrop * (1. - smoothstep(0., .35, gDropC)) * .8);
           // (seen from outside the cabin behind the pane is darker than any daylight scene: more of it is lost in the tint)
           float tint = mix(mix(mix(.34, .66, back), .58, rear), .1, max(screen, lamp)) * (1. - gInner * .78);
@@ -296,7 +297,7 @@ function glassDirt(mat, U) {
           diffuseColor.a = max(diffuseColor.a, gDrop * .6); diffuseColor = mix(diffuseColor, vec4(.015, .015, .016, 1.), blade); gFrame = max(gFrame, blade); }`)
       .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\n roughnessFactor = mix(roughnessFactor, .85, max(gDirt, gFrame * .7));')
       .replace('#include <aomap_fragment>', `#include <aomap_fragment>
-        reflectedLight.indirectDiffuse += iblIrradiance * RECIPROCAL_PI * gDropC * 1.1;   // a drop is a lens: the bright sky inverted in its core
+        reflectedLight.indirectDiffuse += mix(iblIrradiance * RECIPROCAL_PI, vec3(uGroundE), gInner) * gDropC * 1.1;   // a drop is a lens: the bright sky inverted in its core (seen from the seat too, where the pane's own normal looks into the cabin)
         { float k = mix(1. - gInner * .75, .15, gDirt) * (1. - gVent * gInner); reflectedLight.indirectSpecular *= k; reflectedLight.directSpecular *= k * (1. - .9 * gInner);   // seen from inside the pane mirrors the dark cabin
           #if NUM_DIR_LIGHTS > 0
           float c = dot(-geometryViewDir, directLight.direction), g = .6, hg = (1. - g * g) / pow(1. + g * g - 2. * g * c, 1.5);
@@ -314,7 +315,7 @@ function glassDirt(mat, U) {
         #include <opaque_fragment>`);
     carEnv(sh);
   };
-  mat.customProgramCacheKey = () => 'glassdirt11';
+  mat.customProgramCacheKey = () => 'glassdirt12';
 }
 // ---- brake discs glow when hot: per-wheel temperature (instance attribute aHeat, C above ambient) drives a
 // blackbody-like emission on the friction ring (not the hat): dull red from ~550 C, orange-yellow toward 900 C.

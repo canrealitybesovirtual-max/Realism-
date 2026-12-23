@@ -40,6 +40,7 @@ export class Dust {
     this.N = n; this.quest = quest;
     this.p = new Float32Array(n * 3); this.v = new Float32Array(n * 3); this.age = new Float32Array(n); this.life = new Float32Array(n);
     this.s0 = new Float32Array(n); this.grow = new Float32Array(n); this.a0 = new Float32Array(n); this.c = new Float32Array(n * 3); this.rot = new Float32Array(n); this.var = new Float32Array(n);
+    this.gy = new Float32Array(n); this.gs = new Float32Array(n * 2);   // the ground under each puff: height, slope along x and z
     this.cur = 0; this.alive = 0; this.order = new Uint16Array(n); this.depth = new Float32Array(n);
     const g = new THREE.InstancedBufferGeometry();
     g.setAttribute('position', new THREE.BufferAttribute(new Float32Array([-1, -1, 0, 1, -1, 0, 1, 1, 0, -1, 1, 0]), 3));
@@ -48,7 +49,7 @@ export class Dust {
     g.setIndex([0, 1, 2, 0, 2, 3]);
     this.iPS = new THREE.InstancedBufferAttribute(new Float32Array(n * 4), 4).setUsage(THREE.DynamicDrawUsage);   // xyz, size
     this.iCA = new THREE.InstancedBufferAttribute(new Float32Array(n * 4), 4).setUsage(THREE.DynamicDrawUsage);   // rgb, alpha
-    this.iRV = new THREE.InstancedBufferAttribute(new Float32Array(n * 2), 2).setUsage(THREE.DynamicDrawUsage);   // rotation, atlas cell
+    this.iRV = new THREE.InstancedBufferAttribute(new Float32Array(n * 3), 3).setUsage(THREE.DynamicDrawUsage);   // rotation, atlas cell, ground height
     g.setAttribute('iPS', this.iPS); g.setAttribute('iCA', this.iCA); g.setAttribute('iRV', this.iRV);
     g.instanceCount = 0; g.boundingSphere = new THREE.Sphere(new THREE.Vector3(), 1e6);
     const m = new THREE.MeshStandardMaterial({ roughness: 1, metalness: 0, transparent: true, depthWrite: false, envMapIntensity: 1 });
@@ -56,19 +57,20 @@ export class Dust {
     m.onBeforeCompile = sh => {
       sh.uniforms.tPuff = { value: atlas };
       sh.vertexShader = sh.vertexShader.replace('#include <common>', `#include <common>
-        attribute vec4 iPS, iCA; attribute vec2 iRV; varying vec4 vCA; varying vec2 vPuv; varying float vNear; varying vec2 vRot;`)
+        attribute vec4 iPS, iCA; attribute vec3 iRV; varying vec4 vCA; varying vec2 vPuv; varying float vNear, vUp; varying vec2 vRot;`)
         // world-space camera-facing corner (modelMatrix is identity): the standard chunks (shadow coords, fog) then just work
         .replace('#include <begin_vertex>', `
           vec3 cR = vec3(viewMatrix[0][0], viewMatrix[1][0], viewMatrix[2][0]), cU = vec3(viewMatrix[0][1], viewMatrix[1][1], viewMatrix[2][1]);
           float cr = cos(iRV.x), sr = sin(iRV.x); vec2 q = vec2(cr * position.x - sr * position.y, sr * position.x + cr * position.y);
           vec3 transformed = iPS.xyz + (cR * q.x + cU * q.y) * iPS.w;
           vRot = vec2(cr, sr); vCA = iCA; vPuv = (uv + vec2(mod(iRV.y, 2.), floor(iRV.y * .5))) * .5;
+          vUp = (transformed.y - iRV.z) / (iPS.w * .3);   // 0 where the quad runs into the ground
           { float dc = length(iPS.xyz - cameraPosition); vNear = smoothstep(iPS.w * .35, iPS.w * 1.1 + 1.2, dc); }`)
         .replace('#include <beginnormal_vertex>', 'vec3 objectNormal = normalize(cameraPosition - iPS.xyz);');
       sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>
-        uniform sampler2D tPuff; varying vec4 vCA; varying vec2 vPuv; varying float vNear; varying vec2 vRot; vec3 puffN;`)
+        uniform sampler2D tPuff; varying vec4 vCA; varying vec2 vPuv; varying float vNear, vUp; varying vec2 vRot; vec3 puffN;`)
         .replace('#include <map_fragment>', `vec4 pf = texture2D(tPuff, vPuv);
-          diffuseColor = vec4(vCA.rgb, pf.a * vCA.a * vNear);
+          diffuseColor = vec4(vCA.rgb, pf.a * vCA.a * vNear * smoothstep(0., 1., vUp));   // thins out toward the ground: the road would cut the quad off in a straight line
           if (diffuseColor.a < .004) discard;
           { vec2 t2 = pf.rg * 2. - 1.; puffN = vec3(vRot.x * t2.x - vRot.y * t2.y, vRot.y * t2.x + vRot.x * t2.y, 0.); } puffN.z = sqrt(max(.04, 1. - dot(puffN.xy, puffN.xy)));`)
         .replace('#include <normal_fragment_begin>', '#include <normal_fragment_begin>\n normal = puffN; nonPerturbedNormal = puffN;')
@@ -86,17 +88,19 @@ export class Dust {
           #endif
           reflectedLight.indirectDiffuse *= 1.25; reflectedLight.directSpecular = vec3(0.); reflectedLight.indirectSpecular = vec3(0.);`);
     };
-    m.customProgramCacheKey = () => 'dust1';
+    m.customProgramCacheKey = () => 'dust2';
     this.mesh = new THREE.Mesh(g, m); this.mesh.frustumCulled = false; this.mesh.receiveShadow = true; this.mesh.castShadow = false; this.mesh.renderOrder = 3;
     scene.add(this.mesh);
     this.geo = g; this.cam = new THREE.Vector3(); this.fwd = new THREE.Vector3(); this.seed = 7;
   }
   rnd() { return (this.seed = (this.seed * 16807) % 2147483647) / 2147483647; }
-  // one puff: position, velocity, start size (m), life (s), colour (albedo), peak opacity, growth (size gain factor)
-  puff(x, y, z, vx, vy, vz, size, life, r, g, b, a, grow = 3) {
+  // one puff: position, velocity, start size (m), life (s), colour (albedo), peak opacity, growth (size gain factor),
+  // the ground under it: height and normal (it follows the slope of the road as it drifts)
+  puff(x, y, z, vx, vy, vz, size, life, r, g, b, a, grow = 3, gy = y - 0.3, n = null) {
     const i = this.cur; this.cur = (this.cur + 1) % this.N;
     this.p[i * 3] = x; this.p[i * 3 + 1] = y; this.p[i * 3 + 2] = z; this.v[i * 3] = vx; this.v[i * 3 + 1] = vy; this.v[i * 3 + 2] = vz;
     this.age[i] = 0; this.life[i] = life; this.s0[i] = size; this.grow[i] = grow; this.a0[i] = a;
+    this.gy[i] = gy; this.gs[i * 2] = n ? -n.x / n.y : 0; this.gs[i * 2 + 1] = n ? -n.z / n.y : 0;
     this.c[i * 3] = r; this.c[i * 3 + 1] = g; this.c[i * 3 + 2] = b; this.rot[i] = this.rnd() * 6.283; this.var[i] = Math.floor(this.rnd() * 4);
   }
   update(dt, camera) {
@@ -110,7 +114,8 @@ export class Dust {
       // air drag pulls the puff to the wind; the heavy part settles at first, then the fines hang / rise a little
       const k = Math.min(1, dt * (a < 0.8 ? 1.1 : 0.6));   // the car's wake carries a fresh puff along at first (initial speed ~0.6 x the car's)
       V[i * 3] += (wx - V[i * 3]) * k; V[i * 3 + 2] += (wz - V[i * 3 + 2]) * k; V[i * 3 + 1] += (0.12 - V[i * 3 + 1]) * k;
-      P[i * 3] += V[i * 3] * dt; P[i * 3 + 1] += V[i * 3 + 1] * dt; P[i * 3 + 2] += V[i * 3 + 2] * dt;
+      const up = (V[i * 3] * this.gs[i * 2] + V[i * 3 + 2] * this.gs[i * 2 + 1]) * dt;
+      P[i * 3] += V[i * 3] * dt; P[i * 3 + 1] += V[i * 3 + 1] * dt + up; P[i * 3 + 2] += V[i * 3 + 2] * dt; this.gy[i] += up;
       const d = (P[i * 3] - cx) * fx + (P[i * 3 + 1] - cy) * fy + (P[i * 3 + 2] - cz) * fz;
       if (d < -2) continue;   // behind the camera: not drawn (still simulated)
       ord[n] = i; dep[i] = d; n++;
@@ -125,10 +130,10 @@ export class Dust {
       const al = this.a0[i] * Math.min(1, this.age[i] / 0.25) * (1 - smooth(0.45, 1, t)) * Math.pow(this.s0[i] / s, 0.6);
       ps[j * 4] = P[i * 3]; ps[j * 4 + 1] = P[i * 3 + 1]; ps[j * 4 + 2] = P[i * 3 + 2]; ps[j * 4 + 3] = s;
       ca[j * 4] = this.c[i * 3]; ca[j * 4 + 1] = this.c[i * 3 + 1]; ca[j * 4 + 2] = this.c[i * 3 + 2]; ca[j * 4 + 3] = al;
-      rv[j * 2] = this.rot[i] + this.age[i] * 0.08; rv[j * 2 + 1] = this.var[i];
+      rv[j * 3] = this.rot[i] + this.age[i] * 0.08; rv[j * 3 + 1] = this.var[i]; rv[j * 3 + 2] = this.gy[i];
     }
     this.alive = n; this.geo.instanceCount = n; this.mesh.visible = n > 0;
-    if (n) for (const [A, w] of [[this.iPS, 4], [this.iCA, 4], [this.iRV, 2]]) { A.clearUpdateRanges(); A.addUpdateRange(0, n * w); A.needsUpdate = true; }
+    if (n) for (const [A, w] of [[this.iPS, 4], [this.iCA, 4], [this.iRV, 3]]) { A.clearUpdateRanges(); A.addUpdateRange(0, n * w); A.needsUpdate = true; }
   }
 }
 const smooth = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
