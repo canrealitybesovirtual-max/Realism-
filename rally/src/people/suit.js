@@ -156,7 +156,7 @@ export function wearSuit(sh, cloth) {
     .replace('#include <map_fragment>', `if (vSuit.w > 0.) {
         vec3 t = texture2D(uCloth, vSuit.xy).xyz; suitSlope = (t.xy - .5) * 3.;   // (1.8 is the sheet's own scale: the cabin's light is soft, the folds need the help)
         float px = fwidth(vSuit.z) + 1e-5, pipe = 1. - smoothstep(.0016, .0016 + px, abs(vSuit.z));
-        vec3 c = mix(vec3(.012, .052, .19), vec3(.0085, .012, .027), smoothstep(-px, px, vSuit.z));   // blue, navy panels, white piping
+        vec3 c = mix(vec3(.0145, .049, .155), vec3(.0085, .012, .027), smoothstep(-px, px, vSuit.z));   // blue, navy panels, white piping
         diffuseColor.rgb = mix(c, vec3(.50, .51, .53), pipe) * t.z * (.55 + .875 * t.z) * (1. - .7 * (1. - smoothstep(.001, .004, vSuit.w)));   // the hem's fold is dark
       } else {
         #include <map_fragment>
