@@ -119,7 +119,7 @@ const GGRASS = { forest: [0, 0, 1, 0, 0, 0, 0, 0], tarmac: [0, 0, 1, 0, 0, 0, 0,
 // tone of the bare rock (linear albedo) where the scan's own colour is another country's: the scan gives the fractures only
 const GROCK = { mountain: [0.235, 0.215, 0.185], snow: [0.225, 0.215, 0.2] };
 // stones that stand out of a cut bank (linear albedo, dark and pale)
-const GSTONE = { desert: ['.200, .112, .068', '.350, .225, .140'], mud: ['.120, .104, .086', '.255, .230, .195'], rest: ['.135, .122, .105', '.310, .285, .245'] };
+const GSTONE = { desert: ['.200, .112, .068', '.350, .225, .140'], mud: ['.120, .104, .086', '.255, .230, .195'], rest: ['.175, .158, .134', '.350, .320, .275'] };
 const GBASE = new URL('../../assets/tex/', import.meta.url).href;
 async function texArray(names, srgb) {
   const imgs = await Promise.all(names.map(n => fetch(`${GBASE}${ASSET.q}/${n}.webp`).then(r => r.blob()).then(b => createImageBitmap(b))));
@@ -234,12 +234,14 @@ export function terrainMaterial(biome) {
             vec4 b = groundBush(i, dens);
             if (b.z > 0.) { vec2 d = p - (i + b.xy) * G.x; float rr = (stone ? b.z * b.z : b.z) * G.y, hh = rr * G.z * (.75 + .5 * b.w); hh = min(hh, max(top, .3 * hh));
               vec2 e = d + L * hh * .55; o.z = min(o.z, 1. - G.w * smoothstep(1.25, .45, length(e) / rr));
-              float ca = cos(b.w * 40.), sa = sin(b.w * 40.); mat2 M = stone ? mat2(ca * 1.3, -sa * .85, sa * 1.3, ca * .85) : mat2(1.);   // stones: longer than wide, each its own way round
-              vec3 dn = vec3(M * d / rr, 0.).xzy, rn = vec3(M * r.xz / rr, r.y / hh).xzy;
+              vec3 dn = vec3(d / rr, 0.).xzy, rn = vec3(r.xz / rr, r.y / hh).xzy, bn = vec3(0.); float tb = 1e3, ta = -1e3;
+              // a broken stone is a tilted block with its corners rounded off: the ray leaves the nearer of block and ellipsoid
+              if (stone) { vec3 a = vec3(b.w * 43., b.x * 31., b.y * 37.), c = cos(a), s = sin(a) * vec3(1., .28, .28); mat3 R = mat3(c.x, s.y, s.x, -s.x * s.z, c.y, c.x * s.z, -s.x, -s.z, c.x);
+                vec3 k = 1. / (R * rn + 1e-4), u = -(R * dn) * k, w = abs(k) * vec3(.80, .52 + .3 * b.w, .5 + .35 * b.x), f = u + w, g = u - w; tb = min(f.x, min(f.y, f.z)); ta = max(g.x, max(g.y, g.z)); bn = normalize((step(f, vec3(tb)) * sign(k)) * R); }
               float A = dot(rn, rn), Bq = dot(dn, rn), D = Bq * Bq - A * (dot(dn, dn) - 1.), t = (-Bq + sqrt(max(D, 0.))) / A;
-              if (D > 0. && t > 0.) { vec3 h = dn + rn * t; float c = stone ? D / A * rr / px * .5 : D / A * clamp(sqrt(D / A) * rr / px, 0., 1.);
+              if (D > 0. && t > 0. && tb > max(ta, 0.)) { vec3 h = dn + rn * min(t, tb); float c = D / A * (stone ? rr / px * .5 : clamp(sqrt(D / A) * rr / px, 0., 1.));
                 hp = h.xz * rr + h.y * hh * vec2(.35, .3) + b.xy * 7.;
-                if (stone) { h = mix(h, floor(h * 1.7 + .5 + (b.xyw - .5) * .9), .65); h.xz = h.xz * M; }   // broken stone: a few flat faces with sharp edges between them
+                if (stone) { c = min(c, (tb - max(ta, 0.)) * sqrt(A) * rr / px); h = tb < t ? normalize(mix(h, bn, .85)) : h; h.y = max(h.y, .12); }   // (stuck in the soil: no undercut to see)
                 o.x = max(o.x, c); o.y = max(h.y, 0.); o.w = b.w; hn = normalize(vec3(h.x, h.y * rr / hh, h.z)); } }
             if (tm.x < tm.y) { i.x += sg.x; tm.x += inv.x; } else { i.y += sg.y; tm.y += inv.y; } }
           return o; }`,
@@ -273,7 +275,7 @@ export function terrainMaterial(biome) {
           // the baked occlusion tells the lip of a bank (convex, above .92) from its foot (hollow, below)
           float lip = smoothstep(.93, .97, vAux.y), foot = smoothstep(.92, .87, vAux.y) * smoothstep(17., 9., vAux.x) * smoothstep(.04, .1, st) * offR;
           float e0 = st + .07 * smoothstep(17., 5., vAux.x) + (nB.g - .5) * .14 + (nA.g - .5) * .20 - .16 * smoothstep(.55, .72, nB.b * .55 + nA.a * .45) - .17;   // (islands of turf hold on)
-          float raw = smoothstep(-.015, .02, e0 + fr) * offR, soilB = smoothstep(-.02, .05, e0) * offR * (1. - crag);
+          float raw = smoothstep(-.02, .025, e0 + fr) * offR * smoothstep(.02, .07, st), soilB = smoothstep(-.02, .05, e0) * offR * (1. - crag);
           { float veg = (1. - raw * .92) * (1. - scree * .7) * (1. - crag); W[0] *= veg; W[1] *= veg; W[2] *= veg; W[3] = (W[3] + raw * (1. - scree * .6)) * (1. - crag); W[5] = (W[5] + scree * (.5 + nB.b) + foot * raw * nB.a) * (1. - crag); W[4] *= 1. - crag; W[6] = max(W[6], crag);
             W[4] *= .3 + 1.4 * (nB.r * .5 + nC.b * .5); W[5] *= .3 + 1.4 * (nB.a * .5 + nC.r * .5);   // ditch silt and stones lie in patches: the baked weights alone meet along a straight line
             float ed = (1. - smoothstep(.7, 2.3, vAux.x + (nB.g - .5) * 1.5 + (nC.r - .5) * .7)) * ${desert ? '0.' : '1.'}; W[2] *= 1. - .72 * ed; W[3] += .55 * ed * (1. - uSnowB); W[5] += .22 * ed; }   // turf breaks up into soil and grit toward the road
@@ -282,8 +284,9 @@ export function terrainMaterial(biome) {
 ${desert ? '' : `          // forest floor: where trees stand over the ground (the shade baked by chunk.js groundAttr, without the ditch's own)
           // the living tone is no lawn but needle duff and moss in patches, with a ragged border; beyond the range of the
           // brush and bilberry (veg.js) it takes their dark green too, so the wood keeps its depth to the horizon mesh
-          float m3 = vnoise(p / 6.3), m0 = vnoise(p * .55), fl0 = smoothstep(.87, .71, vAux.y + .2 * vAux.z) * smoothstep(2., 7., vAux.x), duff = smoothstep(.25, .8, fl0 + (m3 - .5) * .55 + (m0 - .5) * 2.4 * fl0 * (1. - fl0));   // the finer noise frays the border only: a lone pine in a meadow drew a clean disc
+          float m3 = vnoise(p / 6.3), m0 = vnoise(p * .55), fl0 = smoothstep(.87, .71, vAux.y + .2 * vAux.z) * smoothstep(2., 7., vAux.x), duff = smoothstep(.15, .85, fl0 + (m3 - .5) * .4 + ((m0 - .5) * 1.6 + (nB.a - .5) * 2.4 + fr * 9.) * fl0 * (1. - fl0));   // the finer noise frays the border only: a lone pine in a meadow drew a clean disc
           tone = mix(tone, mix(mix(vec3(.088, .066, .040), vec3(.056, .074, .024), smoothstep(.42, .58, m0 * .45 + m3 * .3 + nC.b * .25)), vec3(.046, .058, .024), .45 * smoothstep(45., 110., dist)), duff);
+          { float f = duff * smoothstep(-.05, .2, duff - .5 + (nC.g - .5) * 1.6 + (nD.b - .5) * 1.4); W[1] += W[2] * f; W[2] *= 1. - f; }   // no lawn there: the scan with twigs, cones and moss; the last turf stands in tufts
 `}          int id[3]; float bw[3]; id[0] = 0; id[1] = 0; id[2] = 0; bw[0] = -1.; bw[1] = -1.; bw[2] = -1.;
           vec3 mW = vec3(0.); float gW = 0., wS = 1e-4;   // weighted mean colour and grass share of all layers
           for (int i = 0; i < 8; i++) { float x = W[i]; mW += x * mix(uGT[i], tone, uGG[i]); gW += x * uGG[i]; wS += x;
@@ -311,7 +314,7 @@ ${desert ? '' : `          // forest floor: where trees stand over the ground (t
           for (int k = 0; k < GK; k++) { if (bb[k] <= 0.) continue;
             float g = uGG[id[k]]; vec3 mu = max(uGM[id[k]], vec3(.004)), r = cl[k] / mu;
             r = mix(r, vec3(dot(r, vec3(.3, .59, .11))), g * .5);
-            alb += bb[k] * mix(vec3(1.), clamp(r, .34, 2.2), (1. - .15 * g) * (.2 + .8 * mix(1., flt, g))) * mix(mix(uGT[id[k]], tone, g), mW, farT); }
+            alb += bb[k] * mix(vec3(1.), clamp(r, .34, 2.2), (1. - .15 * g) * (.2 + .8 * mix(1., flt, g${desert ? '' : ' * (1. - duff)'}))) * mix(mix(uGT[id[k]], tone, ${desert ? 'g' : 'max(g, id[k] < 2 ? .6 * duff : 0.)'}), mW, farT); }
           vec2 nT = nl[0] * bb.x + nl[1] * bb.y + nl[2] * bb.z; float hgt = hl[0] * bb.x + hl[1] * bb.y + hl[2] * bb.z;
           float rough = uGR[id[0]] * bb.x + uGR[id[1]] * bb.y + uGR[id[2]] * bb.z, spec = uGP[id[0]] * bb.x + uGP[id[1]] * bb.y + uGP[id[2]] * bb.z;
           float rockW = (id[0] == 6 ? bb.x : 0.) + (id[1] == 6 ? bb.y : 0.) + (id[2] == 6 ? bb.z : 0.);
@@ -320,8 +323,9 @@ ${desert ? '' : `          // forest floor: where trees stand over the ground (t
           float near = 1. - smoothstep(4., 14., dist);
           if (near > 0.) { float ds = uGS[id[0]] * 3.7; vec4 dn = textureGrad(tGN, vec3(ps * ds, float(id[0])), psx * ds, psy * ds); nT += (dn.xy * 2. - 1.) * .45 * near * (1. - rockW); }
           // hummocks and lumps (fewer broad swells on a slope: seen along it they run together into folds), clods on bare soil
+          // (small: the sun often only grazes a bank, and there every wider swell turns into a black blotch)
           float clod = soilB * (1. - gs);
-          nT += ((nB.ga - .5) * mix(.34, .16, smoothstep(.08, .2, st)) + (nC.ga - .5) * mix(.35 + .4 * clod, .5, gs) + (nD.ga - .5) * .7 * max(gs, clod)) * (1. - rockW);
+          nT += ((nB.ga - .5) * mix(.34, .16, smoothstep(.08, .2, st)) + (nC.ga - .5) * mix(mix(.35, .22, clod), .38, gs) + (nD.ga - .5) * max(.42 * gs, .3 * clod)) * (1. - rockW);
           nT *= mix(1., .4 + .6 * flt, gs);
           vec3 Tc = normalize(vec3(Ng.z, 0., -Ng.x) + vec3(1e-4, 0., 0.));   // along the contour
           float soil = (1. - gs) * (1. - rockW)${desert ? '' : ' * (1. - .6 * duff)'};
@@ -330,13 +334,14 @@ ${desert ? '' : `          // forest floor: where trees stand over the ground (t
             float by = (vW.y + dot(p, vec2(.13, .08)) + (nA.g - .5) * 2.6 + (nB.a - .5) * .9 + (nC.g - .5) * .25) / 1.7, bi = floor(by), bf = by - bi, bw2 = clamp(length(vec2(dWx.y, dWy.y)) / 1.7 * 1.5, .03, 1.), bv = 1. - smoothstep(.25, .8, bw2);
             float hv = swH(vec2(bi, 7.)), top = smoothstep(.6 + .3 * hv, .64 + .3 * hv + bw2, bf + (nC.r - .5) * .3) * smoothstep(.4, .55, nB.b * .5 + nC.g * .15 + nA.a * .35), ft = (1. - smoothstep(.0, .05 + .14 * hv + bw2, bf)) * smoothstep(.3, .5, nB.r * .6 + nA.b * .4), jx = pr.x / 2.3 + swH(vec2(bi, 3.)) * 9. + (nB.r - .5) * .6 + (nC.b - .5) * .12, jf = abs(fract(jx) - .5), jw = clamp(length(vec2(prdx.x, prdy.x)) / 2.3, .02, 1.), jt = smoothstep(.485 - jw, .5, jf) * (1. - smoothstep(.2, .6, jw)) * rockW;
             float bh = swH(vec2(bi, floor(jx + .5)));
-            nW += (vec3(0., 1., 0.) * (top * .9 - .3) + Tc * (bh - .5) * .8 * rockW) * bv * led;
-            alb *= mix(1., mix(1., .82 + .36 * bh, rockW) * (1. - .5 * ft) * (1. - .45 * jt), bv * led);
-            alb = mix(alb, tone * .6, max(top * .5 * smoothstep(.5, .62, nB.b), .6 * smoothstep(.72, .84, nB.b * .5 + nA.a * .5)) * smoothstep(.3, .75, nC.g * .6 + nD.b * .4) * mix(.6, 1., bv) * led * GRN); }   // turf and moss in tufts on the ledges
+            bv *= 1. - .6 * smoothstep(.8, .97, graz);   // (seen along the bank they run together into combed streaks)
+            nW += (vec3(0., 1., 0.) * (top * .7 - .25) + Tc * (bh - .5) * .6 * rockW) * bv * led;
+            alb *= mix(1., mix(1., .88 + .24 * bh, rockW) * (1. - .5 * ft) * (1. - .45 * jt), bv * led);
+            alb = mix(alb, tone * mix(.85, .6, rockW), max(top * .5 * smoothstep(.5, .62, nB.b), .6 * rockW * smoothstep(.72, .84, nB.b * .5 + nA.a * .5)) * smoothstep(.3, .75, nC.g * .6 + nD.b * .4) * mix(.6, 1., bv) * led * GRN); }   // turf and moss in tufts on the ledges
           if (clod > .02) {   // a cut bank: clods and fresh slips, the dark topsoil under the turf's edge, damp at the foot
             float slip = nB.b * .7 + nA.g * .3 + fr * .7;
-            alb *= mix(vec3(1.), mix(.72, 1.24, nC.b * .45 + nD.b * .55) * mix(vec3(1.), vec3(1.26, 1.18, 1.04), smoothstep(.62, .66, slip)) * (1. - .25 * smoothstep(.55, .61, slip) * (1. - smoothstep(.61, .65, slip))), clod);
-            float under = smoothstep(-.015, .01, e0 + fr) * (1. - smoothstep(.01, .10, e0 + fr)) * mix(.4, 1., lip); alb = mix(alb, uSwSoil * (.2 + .5 * hgt), .75 * under * clod * GRN); alb *= 1. - .3 * foot * nA.b * clod; }
+            alb *= mix(vec3(1.), mix(.8, 1.18, nC.b * .3 + nD.b * .7) * mix(vec3(1.), vec3(1.26, 1.18, 1.04), smoothstep(.62, .66, slip)) * (1. - .25 * smoothstep(.55, .61, slip) * (1. - smoothstep(.61, .65, slip))), clod);
+            float under = smoothstep(-.015, .005, e0 + fr) * (1. - smoothstep(.005, .03, e0 + fr)) * mix(.35, 1., lip); alb = mix(alb, uSwSoil * (.2 + .5 * hgt), .75 * under * clod * GRN); alb *= 1. - .3 * foot * nA.b * clod; }
           // grazed turf, short and even, with patches (3-30 m) of rank grass left standing: tussocks, darker gaps, straw on top
           float rank = smoothstep(.47, .62, nB.r * .4 + nA.b * .6 + fr * .7);
           if (gs > .02) {   // sward: tufts with shaded gaps; on slopes the thin treads grazing animals leave along the contour
@@ -347,7 +352,7 @@ ${desert ? '' : `          // forest floor: where trees stand over the ground (t
             // between the drawn plants: thatch, the scan's own blades dead and in the shade of the living ones, not a lawn
             float btw = gs * (1. - smoothstep(16., 45., dist)); alb = mix(alb, dot(alb, vec3(.3, .59, .11)) * vec3(1.18, .96, .56), .75 * btw * mix(.5, smoothstep(.34, .56, nD.b * .4 + nC.g * .35 + hgt * .25), flt)) * (1. - .22 * btw); gLeaf *= 1. - .6 * btw;
             float bare = smoothstep(.70, .76, nB.a * .55 + nA.r * .45 + .06 * lip + fr * .6) * gs; alb = mix(alb, uSwSoil * (.55 + .9 * hgt), bare * .75); gLeaf *= 1. - bare; }
-${desert ? '' : `          if (duff > .02) { float li = nD.g * .5 + nC.b * .3 + hgt * .2; alb *= mix(1., mix(.5, 1.5, li), duff * (1. - gs) * (1. - rockW)); nT += (nD.ba - .5) * .6 * duff * (1. - gs); }   // needles, cones and twigs: light bits over dark holes
+${desert ? '' : `          if (duff > .02) { float li = nD.g * .5 + nC.b * .3 + hgt * .2; alb *= mix(1., mix(.5, 1.5, li), duff * (1. - gs) * (1. - rockW)); nT += (nD.ba - .5) * .4 * duff * (1. - gs); }   // needles, cones and twigs: light bits over dark holes
 `}
           #ifdef DESERT
           { // ochre / red field (170, 37, 8 m), gravel lag, clay pans
@@ -373,13 +378,13 @@ ${desert ? `            float fo = 1. - smoothstep(.35, 1.1, pw / CLM.y), dn = s
             // stones that stand out of bare slopes, 5-40 cm, lying on the slope's own plane, thick where it is stony and at its foot
             float dS = stp ? soilB * (.10 + .70 * smoothstep(.40, .66, nB.a * .55 + nA.b * .45) + .5 * foot + .25 * scree) * (1. - smoothstep(.35, 1.1, pw / .16)) : 0.;
             vec2 hp; vec4 G = vec4(CLM.xyz, .3);
-            vec2 q = vW.xz;
+            vec2 q = vW.xz + sin(vW.zx * vec2(.093, .071)) * 2.;   // bent rows: no grid to be seen from above
             bool sto = dS > .02; vec3 aU = vec3(su.x, 0., su.y), aN = vec3(sd.x, 1., sd.y) * .70711, aV = vec3(-sd.x, 1., -sd.y) * .70711;
             if (sto) { q = pr; dn = dS; cf = 1.; G = vec4(.62, .115, .62, .6); float nn = max(dot(aN, Ng), .5); vec2 vh = vec2(dot(V, aU), dot(V, aV)); rv = vec3(vh.x, max(dot(V, Ng), .02) / nn, vh.y) / max(length(vh), .05);
               Ls = vec2(dot(uSunW, aU), dot(uSunW, aV)) * nn / max(dot(uSunW, Ng), .2); Ls *= min(1., 1.8 / max(length(Ls), .01)); }
             if (${desert ? 'sto' : 'cf > .01 && dn > .02'}) { vec4 c = clutter(q, rv, Ls, dn, pw, G, sto, hn, hp);
               vec2 tw2 = textureLod(tNz, hp * 1.1, log2(max(pw * 256. * .6, 1.))).gb; float tw3 = tw2.x * .4 + tw2.y * .6, cv;
-              if (sto) { cv = clamp(c.x, 0., 1.); vec3 cc = mix(vec3(${STO[0]}), vec3(${STO[1]}), fract(c.w * 5.3)) * mix(vec3(1.), vec3(1.14, 1., .8), fract(c.w * 17.1)) * (.6 + .8 * tw3); cc = mix(alb * .55, cc, smoothstep(-.1, .4, c.y));
+              if (sto) { cv = clamp(c.x, 0., 1.); vec3 cc = mix(vec3(${STO[0]}), vec3(${STO[1]}), fract(c.w * 5.3)) * mix(vec3(1.), vec3(1.14, 1., .8), fract(c.w * 17.1)) * (.6 + .8 * tw3); cc = mix(alb * .7, mix(cc, alb, .3), smoothstep(-.1, .3, c.y));
                 alb = mix(alb, cc, cv); cAO *= mix(1., c.z, 1. - cv); gSun *= mix(1., c.z, 1. - cv); nT *= 1. - cv; nW = mix(nW, aU * hn.x + aN * hn.y + aV * hn.z - Ng, cv); hgt = mix(hgt, .6, cv); }
 ${desert ? '' : `              else { cv = smoothstep(0., .5, c.x - tw3 * mix(.3, .9, c.y)) * cf;   // the outline is blades, open toward the top
                 vec3 cc = tone * mix(vec3(.85), vec3(1.12, 1.06, 1.), c.w) * mix(.62, 1.1, smoothstep(0., .8, c.y)) * (.65 + .7 * tw3);

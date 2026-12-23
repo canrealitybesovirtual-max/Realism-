@@ -79,6 +79,6 @@ let frames = 0;
 await M.groundReady;
 const frame = () => { M.U.uTime.value += 0.016; sky.follow(camera.position.clone().setY(0)); lookUpdate(camera); render(renderer, scene, camera); window.__frames = ++frames; };
 renderer.setAnimationLoop(frame);
-window.__gt = { renderer, scene, camera, tris, world, road, H, sky, frame };
+window.__gt = { renderer, scene, camera, tris, world, road, H, sky, frame, mats, prepObject, M };
 console.log('ground test tris', tris);
 </script></body></html>
