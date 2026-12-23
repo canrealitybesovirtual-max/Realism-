@@ -105,9 +105,10 @@ export const padGLSL = `float snowPad(float load, float n, float body, float alp
 export const snowPad = (load, n, body, alpha, ud) => smooth(PAD.a + 0.06, PAD.b + 0.06, 0.62 * body + 0.18 * (body - alpha) + 0.42 * load + 0.12 * n + 0.25 * Math.min(ud - 0.35, 0) + Math.min(ud, 0));   // snow stages: uSnowCov 0.9
 export const padGrade = (c, p) => { const t = smooth(0.25, 0.95, p), l = lum(c); return c.map((x, i) => mix(mix(x, l, 0.31) * mix(1, COLD[i], 0.9), mix(PAD_LO[i], PAD_HI[i], t), smooth(0, 0.35, p))); };
 // after the leaf's own colour is in diffuseColor; map: the card atlas, px: width of its level that is the body of a bough
-// (never finer than the pixel: the rim of a pad would break up into white specks in the distance)
+// (one level smaller where the pixel is coarser, or the rim of a pad breaks up into white specks in the distance; not more:
+// a bough seen edge-on would lose its snow)
 const padFrag = px => `vec2 padPx_ = fwidth(vMapUv); if (tlBark < .5) { pad_ = 0.; float cov_ = min(1., max(uSnowCov, uSnow)); if (cov_ > .02) {
-    pad_ = snowPad(vLoad, vSnowN, textureLod(map, vMapUv, log2(float(textureSize(map, 0).x) * max(1. / ${px}., max(padPx_.x, padPx_.y)))).a, min(diffuseColor.a, 1.), dot(normalize(vNormal) * (dot(vNormal, vViewPosition) < 0. ? -1. : 1.), normalize((viewMatrix * vec4(0., 1., 0., 0.)).xyz)), cov_);
+    pad_ = snowPad(vLoad, vSnowN, textureLod(map, vMapUv, log2(float(textureSize(map, 0).x) * clamp(max(padPx_.x, padPx_.y), 1. / ${px}., 2. / ${px}.))).a, min(diffuseColor.a, 1.), dot(normalize(vNormal) * (dot(vNormal, vViewPosition) < 0. ? -1. : 1.), normalize((viewMatrix * vec4(0., 1., 0., 0.)).xyz)), cov_);
     diffuseColor = vec4(mix(diffuseColor.rgb, vec3(dot(diffuseColor.rgb, ${V(LUMA)})), .34 * cov_) * mix(vec3(1.), ${V(COLD)}, cov_), max(diffuseColor.a, pad_)); } }`;
 // load per vertex: needle area above it, from 0.2 to 2.5 m up and within ~0.4 m sideways, as light left over
 export function skyLoad(pos, idx) {
