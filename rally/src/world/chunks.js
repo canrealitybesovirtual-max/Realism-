@@ -18,6 +18,12 @@ import { FARFADE } from '../render/veg.js';
 import { SWU, SWARD_GLSL } from '../render/sward.js';
 import { ViewCone, VIEWU, VIEW_GLSL } from './viewcone.js';
 
+// draw the plants of kind a as kind b (both without colliders: solids are told apart by their place in the list)
+function joinKinds(veg, a, b) {
+  const i = KIND.indexOf(a), j = KIND.indexOf(b), A = veg[i], B = veg[j]; if (!A) return;
+  const out = new Float32Array(A.length + (B?.length || 0)); if (B) out.set(B); out.set(A, B?.length || 0); veg[j] = out; veg[i] = null;
+}
+
 const FAR_SLICE = 4096;          // horizon vertices uploaded per frame during a rebuild (~160 KB)
 const farSphere = d => new THREE.Sphere(new THREE.Vector3(d.bs[0], d.bs[1], d.bs[2]), d.bs[3]);
 const RINGS = [75, 260, 620];     // LOD 0 / 1 / 2 boundaries (m); beyond = LOD 3
@@ -82,19 +88,22 @@ export class Chunks {
     // eye buffer composites as a light speckle in the headset).
     // no polygon offset: at grazing angles it pushed the raised canopy behind the real terrain (bare ground sinks 6 m instead)
     const m = new THREE.MeshStandardMaterial({ roughness: 1 }), biome = this.world.biome;
-    const raise = fringe ? 'mix(1.1, .99, smoothstep(500., 900., d))' : '.92';   // far crowns settle onto the sheet: a gap over a pixel high showed the sky under them, a dashed rim along the crests
+    // Beyond ~700 m the tops stand under 3 px out of the sheet and crown by crown would switch whole pixels on and off (a
+    // dashed rim along the crests): they settle into it, and past 1.3 km the sheet alone draws the forest, in one soft
+    // tone whose outline keeps the slight roughness of its own vertices (worker.js FRINGE_R follows this distance).
+    const raise = fringe ? 'mix(1.1, .93, vMelt)' : '.92';
     // conifer green, a little lighter in the deciduous / young patches; snow biome: with the snow the near trees carry
     const canopy = `mix(mix(vec3(.030, .046, .029), vec3(.045, .062, .033), smoothstep(.55, .8, m1)), vec3(.42, .45, .47), ${biome === 'snow' ? '.62 + .25 * m2' : '0.'})`;
     m.onBeforeCompile = s => {
       Object.assign(s.uniforms, VIEWU, SWU);
-      s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute float aCan, aRock; varying float vRock; varying vec3 vFarW; varying float vCan; varying vec3 vFarN;' + VIEW_GLSL)
+      s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute float aCan, aRock; varying float vRock, vMelt; varying vec3 vFarW; varying float vCan; varying vec3 vFarN;' + VIEW_GLSL)
         .replace('#include <begin_vertex>', `#include <begin_vertex>
           { vec3 wp = (modelMatrix * vec4(transformed, 1.)).xyz; vec2 dv = wp.xz - cameraPosition.xz; float d = length(dv), R = viewR(dv); vec2 bd = viewBand(R);
-            float o = smoothstep(bd.x, bd.y, d), sink = 6. * (1. - smoothstep(R, R + 150., d)); vFarN = normal;
+            float o = smoothstep(bd.x, bd.y, d), sink = 6. * (1. - smoothstep(R, R + 150., d)); vFarN = normal; vMelt = smoothstep(650., 1300., d);
             transformed.y += aCan * o * ${raise} - sink * (1. - o * clamp(aCan / 3., 0., 1.)); vCan = aCan * o / 16.; }`)
         .replace('#include <project_vertex>', '#include <project_vertex>\nvRock = aRock; vFarW = (modelMatrix * vec4(transformed, 1.)).xyz;');
       s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>
-          varying vec3 vFarW; varying float vCan, vRock; varying vec3 vFarN;
+          varying vec3 vFarW; varying float vCan, vRock, vMelt; varying vec3 vFarN;
           ${VIEW_GLSL}${SWARD_GLSL}
           float fhash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
           float vnoise(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3. - 2. * f);
@@ -109,7 +118,7 @@ export class Chunks {
             return vec3(1. - smoothstep(1. - w, 1. + w, r), 1.15 - .55 * r * r, .8 + .4 * fhash(ci + 9.1)); }`)
         .replace('void main() {', 'void main() {\n { vec2 dv = vFarW.xz - cameraPosition.xz; if (length(dv) < viewBand(viewR(dv)).x) discard; }')
         .replace('#include <color_fragment>', fringe ? `#include <color_fragment>
-          { if (vCan <= .002) discard;
+          { if (vCan <= .002 || vMelt > .99) discard;
             // crown size by screen width (dFdx: across the view, not foreshortened): each level doubles the cell where a
             // crown would get under ~3 px (far crowns stand together as clumps), crossfaded between levels
             float lv = max(0., log2(length(dFdx(vFarW.xz)) / (4.5 * .35))), l0 = floor(lv), op = mix(.6, 1., clamp(vCan * 3., 0., 1.));
@@ -119,10 +128,10 @@ export class Chunks {
             // pixel or two on a lighter sheet read as pepper on the hills. What stays is the ragged outline.
             float m1 = vnoise(vFarW.xz / 380.), m2 = vnoise(vFarW.xz / 95. + 17.), k = smoothstep(.2, 2., lv);
             vec3 can = ${canopy} * (.85 + .3 * m2);
-            diffuseColor.rgb = can * mix(c.z * c.y, 1., k * .85); }` : `#include <color_fragment>
+            diffuseColor.rgb = can * mix(c.z * c.y, 1., max(k * .85, vMelt)) * mix(1., .86, vMelt); }` : `#include <color_fragment>
           { float m1 = vnoise(vFarW.xz / 380.), m2 = vnoise(vFarW.xz / 95. + 17.), m3 = vnoise(vFarW.xz / 24. + 5.);
             float cf = clamp(vCan * 3., 0., 1.), sl = 1. - normalize(vFarN).y;
-            diffuseColor.rgb = ${biome === 'snow' ? 'vec3(.78, .805, .84)' : 'swardTone(vFarW.xz, 1. - sl * .8) * .82'} * (.80 + .26 * m1 + .14 * m2)${biome === 'snow' ? '' : ' * (.72 + .5 * swGrain(vFarW.xz, sqrt(length(dFdx(vFarW.xz)) * length(dFdy(vFarW.xz)))))'};   // macro tone and grain: no flat sheet
+            diffuseColor.rgb = ${biome === 'snow' ? 'vec3(.78, .805, .84)' : 'swardTone(vFarW.xz, 1. - sl * .8) * .82'} * (.80 + .26 * m1 + .14 * m2)${biome === 'snow' ? '' : ' * mix(1., .72 + .5 * swGrain(vFarW.xz, sqrt(length(dFdx(vFarW.xz)) * length(dFdy(vFarW.xz)))), 1. - .8 * smoothstep(500., 2200., length(vFarW - cameraPosition)))'};   // macro tone and grain: no flat sheet; the grain is a few pixels wide at any distance, so it dies away where the air would have blurred it
             // rock where the ground is steep, broken by noise, banded by strata; never where the canopy stands
             float rk = smoothstep(.3, .55, max(sl, vRock * .5) + (m2 - .5) * .3 + (m3 - .5) * .16) * (1. - cf);
             vec3 rock = ${biome === 'desert' ? 'vec3(.185, .108, .068)' : 'vec3(.15, .143, .13)'} * (.75 + .4 * m3) * (.85 + .3 * smoothstep(.3, .7, fract(vFarW.y / 7. + m2 * .8)));
@@ -143,7 +152,7 @@ export class Chunks {
           { float cf = clamp(vCan * 2., 0., 1.); reflectedLight.directSpecular *= .05; reflectedLight.indirectSpecular *= .05;
             reflectedLight.directDiffuse *= 1. - .45 * cf; reflectedLight.indirectDiffuse *= 1. - .45 * cf; }   // crowns shade each other (the impostors' darkness)`);
     };
-    m.customProgramCacheKey = () => (fringe ? 'far18f' : 'far18') + (biome === 'snow' || biome === 'desert' ? biome : '');
+    m.customProgramCacheKey = () => (fringe ? 'far19f' : 'far19') + (biome === 'snow' || biome === 'desert' ? biome : '');
     return m;
   }
   onFar(d) {
@@ -269,6 +278,7 @@ export class Chunks {
       }
     }
     // vegetation: physics obstacles here, drawing in the shared pool (per-instance LOD)
+    if (this.q.texQ === 'lo') joinKinds(d.veg, 'grass2', 'grass3');   // Quest: as many tufts from two scans instead of three, one draw less (it pays for the brush)
     let inst = 0; const obst = [];
     d.veg.forEach((arr, ki) => {
       if (!arr) return; const n = arr.length / IREC; inst += n;

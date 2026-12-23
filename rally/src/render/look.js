@@ -525,6 +525,14 @@ export function setupLook(renderer, scene, camera, q, sky) {
   ao.updateGtaoMaterial({ radius: 1.6, distanceExponent: 1.4, thickness: 1.8, scale: 1.7, samples: 16, distanceFallOff: 1.0 });
   ao.updatePdMaterial({ lumaPhi: 10, depthPhi: 2, normalPhi: 3, radius: 6, rings: 2, samples: 12 });
   ao.blendIntensity = 0.9;
+  // The occlusion is multiplied over the finished, already hazed picture and read from a depth buffer whose steps grow
+  // with the square of the distance (0.6 m at 1 km, 5 m at 3 km against a 1.6 m radius): far off it was only noise, black
+  // and white dots over every distant forest, ridge and cactus. Contact shade is a near thing: fade it out, then skip it.
+  const gm = ao.gtaoMaterial, kEnd = 'ao = pow(ao, scale);', kStart = 'vec3 viewNormal = getViewNormal(vUv);';
+  if (gm.fragmentShader.includes(kEnd) && gm.fragmentShader.includes(kStart)) {
+    gm.fragmentShader = gm.fragmentShader.replace(kStart, 'if (viewPos.z < -170.) discard;   // the target is cleared to white\n' + kStart)
+      .replace(kEnd, kEnd + '\nao = mix(ao, 1., smoothstep(45., 150., -viewPos.z));');
+  } else console.warn('look: GTAO shader layout changed');
   const aoRender = ao.render.bind(ao);   // the composer ping-pongs: read the depth of this frame's buffer
   ao.render = (r, wb, rb, ...x) => { ao.gtaoMaterial.uniforms.tDepth.value = ao.pdMaterial.uniforms.tDepth.value = rb.depthTexture; aoRender(r, wb, rb, ...x); };
   if (P.has('aoview')) ao.output = GTAOPass.OUTPUT.Denoise;     // debug: show the AO term alone

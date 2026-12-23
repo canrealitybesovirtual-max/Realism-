@@ -192,8 +192,13 @@ export function terrainMaterial(biome) {
           vec2 prdx = dFdx(pr), prdy = dFdy(pr); float side = smoothstep(.45, .75, 1. - an.y);
           // the K heaviest of the 8 layer weights
           float W[8]; W[0] = vMat.x; W[1] = vMat.y; W[2] = vMat.z; W[3] = vMat.w; W[4] = vMat2.x; W[5] = vMat2.y; W[6] = vMat2.z; W[7] = vMat2.w;
-          vec3 tone = ${lo ? 'vTone' : 'swardTone(vW.xz, Ng.y)'};
-          int id[3]; float bw[3]; id[0] = 0; id[1] = 0; id[2] = 0; bw[0] = -1.; bw[1] = -1.; bw[2] = -1.;
+          vec3 tone = ${lo ? 'vTone' : 'swardTone(vW.xz, Ng.y)'}; float m3 = vnoise(p / 6.3);
+${desert ? '' : `          // forest floor: where trees stand over the ground (the shade baked by chunk.js groundAttr, without the ditch's own)
+          // the living tone is no lawn but needle duff and moss in patches, with a ragged border; beyond the range of the
+          // brush and bilberry (veg.js) it takes their dark green too, so the wood keeps its depth to the horizon mesh
+          float duff = smoothstep(.25, .8, smoothstep(.87, .71, vAux.y + .2 * vAux.z) * smoothstep(2., 7., vAux.x) + (m3 - .5) * .55);
+          tone = mix(tone, mix(mix(vec3(.088, .066, .040), vec3(.056, .074, .024), smoothstep(.35, .65, vnoise(p * .55) * .6 + m3 * .4)), vec3(.046, .058, .024), .45 * smoothstep(45., 110., dist)), duff);
+`}          int id[3]; float bw[3]; id[0] = 0; id[1] = 0; id[2] = 0; bw[0] = -1.; bw[1] = -1.; bw[2] = -1.;
           vec3 mW = vec3(0.); float gW = 0., wS = 1e-4;   // weighted mean colour and grass share of all layers
           for (int i = 0; i < 8; i++) { float x = W[i]; mW += x * mix(uGM[i], tone, uGG[i]); gW += x * uGG[i]; wS += x;
             if (x > bw[0]) { bw[2] = bw[1]; id[2] = id[1]; bw[1] = bw[0]; id[1] = id[0]; bw[0] = x; id[0] = i; }
@@ -222,7 +227,7 @@ export function terrainMaterial(biome) {
           vec2 nT = nl[0] * bb.x + nl[1] * bb.y + nl[2] * bb.z; float hgt = hl[0] * bb.x + hl[1] * bb.y + hl[2] * bb.z;
           float rough = uGR[id[0]] * bb.x + uGR[id[1]] * bb.y + uGR[id[2]] * bb.z, spec = uGP[id[0]] * bb.x + uGP[id[1]] * bb.y + uGP[id[2]] * bb.z;
           float rockW = (id[0] == 6 ? bb.x : 0.) + (id[1] == 6 ? bb.y : 0.) + (id[2] == 6 ? bb.z : 0.);
-          float gs = mix(uGG[id[0]] * bb.x + uGG[id[1]] * bb.y + uGG[id[2]] * bb.z, gW, farT) * (1. - rockW); gLeaf = gs;
+          float gs = mix(uGG[id[0]] * bb.x + uGG[id[1]] * bb.y + uGG[id[2]] * bb.z, gW, farT) * (1. - rockW)${desert ? '' : ' * (1. - .75 * duff)'}; gLeaf = gs;
 ${desert ? '' : '          alb *= mix(vec3(1.), vec3(1.09, 1., .84), rockW);   // the rock scans lean blue; dry stone under a blue sky is neutral to warm\n'}          // detail normal close up (fine grain of the dominant set at 3.7x)
           float near = 1. - smoothstep(4., 14., dist);
           if (near > 0.) { vec2 du = p * uGS[id[0]] * 3.7; vec4 dn = textureGrad(tGN, vec3(du, float(id[0])), pdx * uGS[id[0]] * 3.7, pdy * uGS[id[0]] * 3.7); nT += (dn.xy * 2. - 1.) * .45 * near * (1. - rockW); }
@@ -264,7 +269,7 @@ ${lo ? '' : '            nT += (vec2(vnoise(p * .43 + vec2(.3, 0.)), vnoise(p * 
           float onRoad = 1. - smoothstep(-.4, .2, vAux.x);
           if (onRoad > 0.) alb = mix(alb, textureGrad(uRoadT, p * .37, pdx * .37, pdy * .37).rgb * vec3(${dirtOf(biome).far}), onRoad * smoothstep(60., 120., dist));
           // macro variation: value over 6-140 m (breaks large-scale sameness; the grass tone carries its own)
-          float m1 = ${lo ? 'vnoise' : 'fbm2'}(p / 23.), m2 = fbm2(p / 140. + 3.7), m3 = vnoise(p / 6.3);
+          float m1 = ${lo ? 'vnoise' : 'fbm2'}(p / 23.), m2 = fbm2(p / 140. + 3.7);
           alb *= mix(1., mix(.8, 1.16, m2) * mix(.9, 1.08, m1) * mix(.95, 1.04, m3), 1. - .6 * gs);
           // cavities: deep texels darker (light can not reach into gaps between stones / needles)
           float cav = mix(mix(.62, 1., .6 * gs), 1., smoothstep(.0, .55, hgt));
@@ -310,7 +315,7 @@ ${lo ? '' : '            nT += (vec2(vnoise(p * .43 + vec2(.3, 0.)), vnoise(p * 
       },
     });
   };
-  m.customProgramCacheKey = () => 'terrain17' + (lo ? 'q' : 'p') + (desert ? 'd' : '');
+  m.customProgramCacheKey = () => 'terrain20' + (lo ? 'q' : 'p') + (desert ? 'd' : '');
   return m;
 }
 
