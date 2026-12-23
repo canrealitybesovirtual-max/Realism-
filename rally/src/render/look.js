@@ -50,7 +50,7 @@ function atmoGLSL(a) {
   #ifndef ATMO_FN
   #define ATMO_FN
   const vec3 AT_SUN = ${v3([a.sunDir.x, a.sunDir.y, a.sunDir.z])}, AT_BR = ${v3(br)}, AT_FISO = ${v3(a.fiso)}, AT_FSUN = ${v3(a.fsun)};
-  const float AT_B = ${f4(LOOK.falloff)}, AT_FAR = ${(1.6 / (a.far || 9000)).toExponential(4)};
+  const float AT_B = ${f4(LOOK.falloff)}, AT_FAR = ${(2.2 / (a.far || 9000)).toExponential(4)};
   float atHG(float c){ float k = 1.36 - 1.2 * c; return .050931 / (k * sqrt(k)); }   // Henyey-Greenstein, g = .6
   vec3 atHaze(vec3 rd){ return AT_FISO + AT_FSUN * atHG(dot(rd, AT_SUN)); }   // the sky just above the horizon that way (sky.js)
   // col seen at distance dist along unit ray rd from height h0, through haze of density dens
@@ -59,7 +59,7 @@ function atmoGLSL(a) {
     // light haze (clear / overcast) is thinned for scenery so it builds up in steps with distance: near ridges stay
     // dark, each farther one bluer and paler; real fog / rain keeps its full density. The land ends at the far field's
     // edge (4 - 9 km) where a real horizon is tens of km away: the air thickens with distance to stand in for the rest
-    dens *= mix(.5, 1., smoothstep(.0012, .004, dens));
+    dens *= mix(.4, 1., smoothstep(.0012, .004, dens));
     float tauM = max(dens * exp(-AT_B * h0) * (1. - exp(-ry * dist * AT_B)) / (ry * AT_B), 0.);
     vec3 T = exp(-(AT_BR * dist + tauM) * (1. + dist * AT_FAR));
     return mix(atHaze(rd), col, T);

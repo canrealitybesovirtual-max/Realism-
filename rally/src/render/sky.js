@@ -35,6 +35,9 @@ const AIR = {   // turbidity (haze), ground albedo (bounce light), canopy share 
 };
 // cloud cover and how much of the clear-day light remains
 const COVER = { clear: 0.18, overcast: 0.72, rain: 1, fog: 0.92, snow: 0.95 };
+// direct sun that gets through: under a closed deck next to none, so nothing casts a hard shadow; fog and snowfall let
+// a pale sun show
+const SUN_THROUGH = { overcast: 0.05, rain: 0.03, fog: 0.1, snow: 0.07 };
 
 // the low cloud under an overcast deck (clouds.js): broken stratocumulus, rain's ragged scud, none in fog / snowfall
 const CLOUDS = { overcast: { cover: 0.62, cirrus: 0, base: 850, low: 0.9 }, rain: { cover: 0.72, cirrus: 0, base: 600, low: 0.75 }, fog: { cover: 0, cirrus: 0, base: 600, low: 0 }, snow: { cover: 0.5, cirrus: 0, base: 700, low: 0.35 } };
@@ -203,7 +206,7 @@ export function makeSky(scene, renderer, B, weather, q, biome = 'forest') {
   const st = tableStats(tab.data, sunDir);
   // weather: how much direct sun gets through, and the overcast sky that replaces the clear one
   const cv = Math.max(0, (cover - 0.2) / 0.8);                    // scattered fair-weather cloud does not dim the sun
-  const sunVis = Math.max(0.03, 1 - 0.97 * Math.pow(cv, 0.75));
+  const sunVis = SUN_THROUGH[weather] ?? 1;
   const sunH = lum(tab.sunE) * sunDir.y, skyClear = lum(st.E);
   const totalClear = sunH + skyClear, keep = 1 - 0.72 * cv;          // overcast days are ~0.3x as bright
   const ovW = Math.min(1, Math.max(0, (cover - 0.25) / 0.6));
@@ -321,8 +324,8 @@ export function makeSky(scene, renderer, B, weather, q, biome = 'forest') {
     // total horizontal irradiance, and what a camera's average metering of the view sees (look.js exposure): the open
     // ground and the sky low over the horizon (a low sun: dark ground under a bright sky, exposed for in between)
     eTotal, eMeter: 0.5 * eTotal + 0.5 * Math.PI * (0.35 * lum(fsun) * dHG + lum(fiso) + lum(fsun) * hg(-0.3)),
-    // snow fields: a camera meters off the bright ground and stops down (otherwise the sky and snow clip)
-    exposureK: A.alb[1] > 0.5 ? 0.97 : 1,
+    // bright open ground (snow, pale desert under a dusty sky): a camera meters off it and stops down
+    exposureK: { snow: 0.97, desert: 0.84 }[biome] ?? 1,
     lightK: night ? MOON : 1,   // the light level against the daylight calibration (look.js uLightK)
     follow(p) { dome.position.copy(p); domeMat.uniforms.uFogD.value = scene.fog.density; },
   };
