@@ -1187,9 +1187,9 @@ export function buildInterior(A, cols, I, S, H) {
       quad('i_plain', PT(T, -w2, h - 0.12, z0), PT(T, -w2, h, z1), PT(T, w2, h, z1), PT(T, w2, h - 0.12, z0), OAK, DT(T, 0, 1, -0.24));
       box(T, 'i_plain', -w2, w2, h - 0.15, h - 0.12, z0, z1, mulc(OAK, 0.8), 'zxX');
       box(T, 'i_plain', -w2 + 0.05, w2 - 0.05, 0.25, 0.27, z0 + 0.05, z1 - 0.05, mulc(OAK, 0.85), 'tz');
-      for (let i = 0; i < 4; i++) { const x = -w2 + 0.25 + i * 0.36, k = (i + 0.5) / 4;
-        box(T, 'i_plain', x - 0.1, x + 0.1, h - 0.12 + 0.06 + 0.002, h - 0.12 + 0.062 + 0.002, -0.1, 0.13, C(i % 2 ? '#f2c200' : '#f4f0e6'), 't'); void k; }
-      box(T, 'i_plain', 0.1, 0.25, h - 0.04, h - 0.03, -0.02, 0.0, C('#1a1a1a'), 'tz');
+      const Y = z => h - 0.12 + 0.12 * (z - z0) / (z1 - z0) + 0.003, flat = (xa, xb, za, zb, c, e) => quad('i_plain', PT(T, xa, Y(za) + e, za), PT(T, xa, Y(zb) + e, zb), PT(T, xb, Y(zb) + e, zb), PT(T, xb, Y(za) + e, za), c, DT(T, 0, 1, -0.24)), n = Math.min(4, Math.floor((2 * w2 - 0.06) / 0.27));   // forms and a pen lying on the slope, as many as it holds
+      for (let i = 0; i < n; i++) { const x = (i - (n - 1) / 2) * Math.min(0.36, (2 * w2 - 0.28) / Math.max(1, n - 1)), q = (i * 0.37 % 1 - 0.5) * 0.05; flat(x - 0.1, x + 0.1, -0.1 + q, 0.13 + q, C(i % 2 ? '#e3bd2c' : '#f4f0e6'), 0); }
+      flat(0.1, 0.25, -0.02, -0.008, C('#1a1a1a'), 0.005);
       colT(T, -w2, w2, 0, h, z0, z1, 'writing desk');
     }
     // ---- the yellow letter box on the wall: La Poste yellow, a blue band with the slot
@@ -2552,6 +2552,7 @@ export function buildInterior(A, cols, I, S, H) {
     const UK = I.kinds ? { A, C, mulc, box, cyl, bar, loc, quad, PT, DT, colT, rnd, OAK, BRASS, CLOTH, SEAT, chair: T => chair(T), lit: f => { A.shade = null; f(); A.shade = shade; } } : null;
     for (const it of I.fit) {
       const T = { s: it.s, d: it.d, a: FACE[it.face] }, w2 = it.w / 2, z0 = -it.dp / 2, z1 = it.dp / 2;
+      if (it.till && !STAFF) { const a = PT(T, 0, 0, z1), b = PT(T, 0, 0, z0); STAFF = { p: a, face: [b[0] - a[0], b[2] - a[2]], top: it.h }; }   // a shop without a counter: you pay at its desk
       const t0 = A.tris; if (I.kinds?.[it.k]) { I.kinds[it.k](UK, it, T, w2, z0, z1); continue; }
       ({ counter, breadrack, shelves, baskets, board, staging, plant, drawers, vitrine, gondola, bench, weigh, cross, crates, sacks, hang, pigeon, parcels, poboxes, desk, letterbox, rope, bookcase, rtable, catalog, globe, teatable, fireplace, dresser, sofa, armchair, rug, ctable, kitchen, dining, radiator, mantel, hall, flamp, frame, stove, bureau, pegs, winerack, casks, casktable, hull, oars, jackets, workbench, racking, ladder, cart, lanterns, bust, ottoman, showcase, model, stools, gueridon, chester, cane, wtable, piano, billiard, cues, booktable, press, spinner, clock, easel, barber, station, block, babyfoot, oven, rail, mannequin, rockinghorse, bikes, sewing, washers, potwheel, kiln, camera, backdrop, flagstand, partition, blackboard, schooldesks, estrade, kachelofen, eckbank, bed, armoire, sidetable, commode })[it.k](it, T, w2, z0, z1); if (globalThis.__TRIS) console.log(I.id, it.k, A.tris - t0);
     }

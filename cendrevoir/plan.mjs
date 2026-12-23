@@ -992,7 +992,7 @@ INTERIORS.push({
     { k: 'ctable', s: -2.0, d: 4.2, w: 0.9, dp: 0.5, h: 0.42, face: '-d' },
     { k: 'showcase', s: 1.4, d: 4.4, w: 1.4, dp: 0.7, h: 0.9, face: '-d' },
     { k: 'easel', s: -4.0, d: 1.3, w: 0.66, dp: 0.6, h: 1.6, face: '-d', pic: 'landscape', cw: 0.3, ch: 0.42 },
-    { k: 'bureau', s: 2.6, d: 8.2, w: 1.4, dp: 0.9, h: 0.76, face: '-d' },
+    { k: 'bureau', s: 2.6, d: 8.2, w: 1.4, dp: 0.9, h: 0.76, face: '-d', noRadio: true, till: true },
     { k: 'flamp', s: 4.6, d: 8.9, w: 0.4, dp: 0.4, h: 1.6, face: '-d' },
     { k: 'frame', s: -5.69, d: 6.8, y: 1.45, w: 0.7, h: 0.9, face: '+s', pic: 'portrait' },
     { k: 'frame', s: -5.69, d: 8.3, y: 1.55, w: 0.9, h: 0.6, face: '+s', pic: 'mountain' },
@@ -1378,7 +1378,7 @@ INTERIORS.push({
     { k: 'washers', s: 3.12, d: 3.0, w: 2.64, dp: 0.62, h: 1.7, face: '-s', stack: true },
     { k: 'booktable', s: 0.2, d: 5.6, w: 1.6, dp: 0.7, h: 0.86, face: '-d' },
     { k: 'bench', s: 0.3, d: 2.9, w: 1.4, dp: 0.42, h: 0.45, face: '+d' },
-    { k: 'desk', s: -2.2, d: 6.2, w: 1.0, dp: 0.5, h: 1.08, face: '-d' },
+    { k: 'desk', s: -2.2, d: 6.2, w: 1.0, dp: 0.5, h: 1.08, face: '-d', till: true },
   ],
 });
 // The potter on the Rue des Jardins: a clay-dusted floor, two wheels in the window light, the kiln, shelves of glazed bowls, jugs and vases for sale, the counter.

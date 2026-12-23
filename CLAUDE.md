@@ -4907,3 +4907,8 @@ Lab (6 guns): grip R/L fires, off-angle grips settle, barrel grab can't fire, re
 - `tell` messages ("take the envelope") are repeated each step for 3.2 s so the bag's own prompts do not wipe them.
 - notebook.mjs `wrap` keeps " !" and " ?" with their word; the postcard page fits phones held upright.
 - Checked in the game after the merge: all 5 errand kinds, each room the mairie can send you to, all 60 doorsteps (the pavement right in front counts), all 12 cards, 10 leaves, a card written, posted and answered on a phone, save and load.
+
+## Cendrevoir: shops without a counter (found while running errands)
+- shops.mjs only sells where the interior has a `staff` spot, which came only from a 'counter' item: Antiquités and the Laverie had none, so nothing could be bought there (the flat's antiques, and every "washing powder" errand, could not be done). A fit item with `till: true` (Antiquités' bureau, the Laverie's desk) is now where you pay; errandtest.mjs fails if a shop an errand uses has no counter or till. Grandval has none on purpose (served at the table).
+- interior.mjs `desk`: the forms and pen lie on its sloping top and as many as it is wide for (they floated beside the 1 m desk of the Laverie). Antiquités' bureau has no VHF radio.
+- Checked in the game with the keys: washing powder and all five antiques bought at the till, the pieces in the flat by day and night.
