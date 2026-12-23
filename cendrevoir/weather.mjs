@@ -16,6 +16,7 @@
 import { sunTimes } from './daytime.mjs';
 import { tzOf, dateOf, seasonOf, MO } from './season.mjs';
 import { MODES as RAIN, MODE_LEVEL, LEVELS as RL, auto, settle, stepGround, stepRunoff, rainName } from './climate.mjs';
+import { airT, snowShare, stepSnow, settleSnow, fresh, snowName, LAPSE } from './coldmodel.mjs';
 import { makeRainfall } from './rainfall.mjs';
 import { STORM_AIR, SAIR } from './stormsky.mjs';
 
@@ -41,9 +42,9 @@ export function autoFog(min, day = 0) {
 
 export function makeWeather(THREE, o) {
   const { scene, renderer, M, rig, sun, hemi, camera, P, night: NIGHT, vibes, phone } = o;
-  const W = { mode: 0, rainMode: 0, seed: o.seed ?? 2026, rain: false, I: 0, rk: 0, storm: 0, wind: 0, cell: 0, gone: 0, k: autoFog(390), wet: 0, pud: 0, runoff: 0, flash: 0, lastMin: null, mood: -1 };
+  const W = { mode: 0, rainMode: 0, seed: o.seed ?? 2026, rain: false, I: 0, rk: 0, storm: 0, wind: 0, cell: 0, gone: 0, k: autoFog(390), wet: 0, pud: 0, runoff: 0, flash: 0, S: 0, T: 8, cold: fresh(), lastMin: null, mood: -1 };
   const now = {}, air = new THREE.Color(), week = () => o.day ? o.day.week() : 390;
-  let cover = null, sky2 = null, run = null;                  // raincover.mjs, stormsky.mjs, runoff.mjs (attached once the town is up)
+  let cover = null, sky2 = null, run = null, snow = null;                  // raincover.mjs, stormsky.mjs, runoff.mjs (attached once the town is up)
   const fogBase = new THREE.Color(), grey = new THREE.Color(), glow = new THREE.Color(0.075, 0.058, 0.04);
 
   // ------------------------------------------------ the veil over the sky dome (the dome ignores fog)
@@ -135,7 +136,8 @@ export function makeWeather(THREE, o) {
     W.k += (target(min) - W.k) * Math.min(1, dt * 0.35);
     // what falls: Auto from the calendar, else the level set by hand (coming on over a few seconds, like walking into it)
     const lv = RL[MODE_LEVEL[W.rainMode]], T = W.rainMode === 0 ? auto(W.seed, week(), now) : lv, ez = Math.min(1, dt * 0.45);
-    W.I += (T.I - W.I) * Math.min(1, dt * 0.4); if (T.I === 0 && W.I < 0.012) W.I = 0;
+    W.T = airNow(week(), W.rk); const sw = lv ? lv.snow ?? 0 : snowShare(W.T), tI = T.I * (1 - sw), tS = T.I * sw;                                                                     // rain or snow, by the air
+    W.I += (tI - W.I) * Math.min(1, dt * 0.4); if (tI < 0.012 && W.I < 0.012) W.I = 0; W.S += (tS - W.S) * Math.min(1, dt * 0.4); if (tS < 0.012 && W.S < 0.012) W.S = 0;
     W.rk += (T.over - W.rk) * ez; W.storm += (T.storm - W.storm) * Math.min(1, dt * 0.16); W.wind += (T.wind - W.wind) * Math.min(1, dt * 0.3);
     if (T.storm === 0 && W.storm < 0.01) W.storm = 0;
     const cw = W.rainMode === 0 ? now.cell : T.storm > 0 ? Math.max(0, 1 - W.storm * 1.6) : 0; W.cell += (cw - W.cell) * Math.min(1, dt * (cw > W.cell ? 0.7 : 0.4)); W.gone += ((W.rainMode === 0 ? now.gone : 0) - W.gone) * ez;
@@ -143,19 +145,20 @@ export function makeWeather(THREE, o) {
     if (W.rk > 0.5 && W.rain) W.wasRain = true;                       // a shower that has stopped leaves a rainbow for about a minute and a half
     if (!W.rain && W.wasRain && W.rk < 0.6) { W.wasRain = false; W.bowT = 90; }
     W.bowT = Math.max(0, (W.bowT || 0) - dt);
-    const k = W.k, rk = W.rk, I = W.I;
+    const k = W.k, rk = W.rk, I = W.I, X = Math.max(I, W.S);                                  // X: whatever falls (it closes the view and the sky alike)
     // the ground in game time (a jump of the clock: as the calendar's last hours would have left it, in Auto)
     const wk = week(), dm = W.last == null ? 1e9 : wk - W.last, jump = dm < -0.01 || dm > 20, gm = jump ? 0 : Math.max(0, dm); W.last = wk;
-    if (jump && W.rainMode === 0) { const g = settle(W.seed, week()); W.wet = g.wet; W.pud = g.pud; auto(W.seed, week(), now); W.I = now.I; W.rk = now.over; W.storm = now.storm; W.wind = now.wind; W.cell = now.cell; W.gone = now.gone; W.runoff = Math.max(0, Math.min(1, (W.I - 0.08) * 1.5)); cover?.snap(W); }
-    else { stepGround(W, I, gm, (1 - rk) * (1 - nightK) + W.wind); W.runoff = stepRunoff(W.runoff, I, gm); }
+    if (jump && W.rainMode === 0) { const g = settle(W.seed, week()); W.wet = g.wet; W.pud = g.pud; auto(W.seed, week(), now); part(now.I); W.rk = now.over; W.storm = now.storm; W.wind = now.wind; W.cell = now.cell; W.gone = now.gone; W.runoff = Math.max(0, Math.min(1, (W.I - 0.08) * 1.5)); cover?.snap(W); }
+    else { stepGround(W, Math.max(I, thaw() * 0.13), W.cold.fz > 0.5 && I === 0 ? gm * 0.12 : gm, (1 - rk) * (1 - nightK) + W.wind); W.runoff = stepRunoff(W.runoff, Math.max(I, thaw() * 0.4), gm); }
+    cold(wk, dm, gm, min, nightK);
     // fog: distance, colour (greyer the thicker; lit warm by the town at night)
-    const far = 900 * Math.pow(50 / 900, k) * (1 - 0.18 * rk) * (1 - 0.52 * I * I);       // a cloudburst closes the view to a few hundred metres
+    const far = 900 * Math.pow(50 / 900, k) * (1 - 0.18 * rk) * (1 - 0.52 * I * I) * (1 - 0.86 * Math.pow(W.S, 0.6));       // a cloudburst closes the view to a few hundred metres
     scene.fog.far = far; scene.fog.near = far * 0.06;
     fogBase.copy(scene.fog.color);
     const l = 0.2126 * fogBase.r + 0.7152 * fogBase.g + 0.0722 * fogBase.b;
     grey.setRGB(l, l * 1.01, l * 1.03).multiplyScalar(1 + 0.12 * (1 - nightK));
-    const gloom = 1 - rk * (0.06 + 0.34 * Math.min(1, I * 1.3)) - 0.16 * W.storm;                                                 // thick cloud lets less day through
-    addS(scene.fog.color.lerp(grey, Math.min(1, 0.75 * k + 0.4 * rk + 0.3 * I)).multiplyScalar(gloom * (1 - 0.24 * W.storm)), glow, nightK * Math.min(1, k * 1.4 + 0.5 * rk));
+    const gloom = 1 - rk * (0.06 + 0.34 * Math.min(1, I * 1.3 + W.S * 0.35)) - 0.16 * W.storm;                                                 // thick cloud lets less day through
+    addS(scene.fog.color.lerp(grey, Math.min(1, 0.75 * k + 0.4 * rk + 0.3 * X)).multiplyScalar(gloom * (1 - 0.24 * W.storm)), glow, nightK * Math.min(1, k * 1.4 + 0.5 * rk));
     // the sun through the mist and cloud, its shadows softer; the sky a little brighter and flatter
     const sunK = (1 - 0.86 * sm(0.1, 0.85, k)) * (1 - 0.85 * rk);   // drizzle comes from an overcast sky
     sun.intensity *= sunK; sun.shadow.intensity = 0.25 + 0.75 * sunK;
@@ -168,11 +171,11 @@ export function makeWeather(THREE, o) {
       BU.uK.value = 0.45 * (W.bowForce ?? bk); bow.visible = BU.uK.value > 0.002; if (bow.visible) BU.uAnti.value.copy(sd).negate();
     }
     // the sky veil, the hills, the lamps and windows
-    VU.uCol.value.copy(scene.fog.color); VU.uK.value = Math.min(1, k * 1.25 + rk * (0.7 + 0.3 * Math.min(1, I * 4))); VU.uR.value = rk * (1 - sm(0.1, 0.5, k)); VU.uT.value += dt * (0.006 + 0.03 * W.wind); veil.visible = VU.uK.value > 0.003;
+    VU.uCol.value.copy(scene.fog.color); VU.uK.value = Math.min(1, k * 1.25 + rk * (0.7 + 0.3 * Math.min(1, X * 4))); VU.uR.value = rk * (1 - sm(0.1, 0.5, k)); VU.uT.value += dt * (0.006 + 0.03 * W.wind); veil.visible = VU.uK.value > 0.003;
     // the hills ignore the scene's fog (their own haze is painted in): mist and rain take them on top of it, the rain at the
     // same pace as the fields inside the fog's reach, so the far ground never stops in an edge and the castle goes before the church does
     // (by depth, as three's own fog goes: by distance the fields outside the walls broke off in a hard line at the sides of the view)
-    const rf = sm(0.08, 0.72, I), mf = sm(0.03, 0.3, k);
+    const rf = Math.max(sm(0.08, 0.72, I), sm(0.02, 0.4, W.S)), mf = sm(0.03, 0.3, k);
     HU.uVC.value.copy(scene.fog.color); HU.uVR.value.set(scene.fog.near, far * (1.6 - 0.6 * rf), Math.max(mf * 0.97 + 0.03 * rk, rf * 0.965));
     VU.uMu.value = rf;
     NIGHT?.setFog?.(k, far); o.valley?.setFog?.(Math.max(k, 0.75 * rf), far);
@@ -188,6 +191,7 @@ export function makeWeather(THREE, o) {
     FALL.update(dt, I, vx, vz, air, far);
     run?.update(dt, { I, runoff: W.runoff, pud: W.pud, sky: WU.uMir.value, air, pos: o.walker?.(), grounded: o.grounded?.() ?? true, halfH: o.halfH?.() });
     cover?.update(dt, { I, wind: W.wind, wet: W.wet, over: rk, air, sun: Math.min(1, sun.intensity / 1.1) * (o.day && o.day.D.el > 2 ? 1 : 0), vx, vz, gm });
+    snow?.update(dt, { W, nightK, sky: scene.fog.color, sun, hemi, vx, vz, air, far, min, day: o.day, fall: FALL });
     // sound
     if (S.ctx && S.ctx.state === 'running' && S.g) {
       const t = S.ctx.currentTime;
@@ -195,23 +199,37 @@ export function makeWeather(THREE, o) {
       if (W.rain && (S.next -= dt) <= 0) { S.next = 0.15 + Math.random() * (inside ? 1.6 : 0.7); drip(inside); }
     }
   }
+  // ------------------------------------------------ the cold: temperature, snow, ice (coldmodel.mjs), in game time
+  const _e = {}, _a = {}, _st = { day: -1, s: null }, hand = () => RL[MODE_LEVEL[W.rainMode]];
+  function airNow(t, over) { const l = hand(), T = airT(W.seed, t, over); return l?.snow ? Math.min(T, -2.2) : l?.I ? Math.max(T, 2.6) : T; }   // snow called up by hand brings its own cold, rain its mild air
+  function part(I) { W.T = airNow(week(), now.over); const k = hand() ? hand().snow ?? 0 : snowShare(W.T); W.I = I * (1 - k); W.S = I * k; }
+  const thaw = () => W.cold.sn > 0.001 && W.T > 0.2 && W.S < 0.02 ? Math.min(1, W.T * 0.22) : 0;
+  function envAt(t) { const l = hand(), a = l ? l : auto(W.seed, t, _a), T = airNow(t, a.over), k = l ? l.snow ?? 0 : snowShare(T), day = Math.floor(t / 1440), min = t - day * 1440, h = min / 60, s = _st.day === day ? _st.s : (_st.day = day, _st.s = sunTimes(dateOf(day).doy)), z = (2 - tzOf(day)) * 60;
+    _e.S = a.I * k; _e.R = a.I * (1 - k); _e.T = T; _e.wind = a.wind; _e.over = a.over; _e.fog = autoFog(min, day); _e.h = h; _e.up = l ? _e.S : a.I * snowShare(T - LAPSE);
+    const x = (min + z - s.up) / Math.max(60, s.down - s.up); _e.sun = x > 0 && x < 1 ? Math.sin(x * Math.PI) * (0.36 + 0.6 * sm(-1, 1, -Math.cos((dateOf(day).sd + 10) / 365 * 6.2832))) * (1 - a.over) * (1 - Math.min(1, _e.fog * 1.6)) : 0; return _e; }
+  function cold(t, dm, gm, min, nightK) {
+    const c = W.cold;
+    if (dm > 20 && dm < 2881) { for (let m = t - dm + 10; m <= t; m += 10) stepSnow(c, envAt(m), 10); }                 // a few hours further by hand: what falls meanwhile lies there
+    else if (dm < -0.01 || dm >= 2881) { const f = c.fall; W.cold = settleSnow(W.seed, t, { fog: autoFog }); W.cold.fall += f + 1; }
+    else if (gm > 0) { const e = envAt(t); e.S = W.S; e.R = W.I; stepSnow(c, e, gm); } }
   function cycle() { W.mode = (W.mode + 1) % MODES.length; return 'Mist: ' + MODES[W.mode]; }
-  function cycleRain() { W.rainMode = (W.rainMode + 1) % RAIN.length; if (W.rainMode === 0) auto(W.seed, week(), now); return 'Rain: ' + RAIN[W.rainMode] + (W.rainMode === 0 ? ` (${MO[(o.day?.date().m ?? 10) - 1]} weather)` : ''); }
+  function cycleRain() { W.rainMode = (W.rainMode + 1) % RAIN.length; if (W.rainMode === 0) auto(W.seed, week(), now); return 'Weather: ' + RAIN[W.rainMode] + (W.rainMode === 0 ? ` (${MO[(o.day?.date().m ?? 10) - 1]} weather)` : ''); }
   function mood(day) {                     // the chat's three presets, one after another
     W.mood = (W.mood + 1) % MOODS.length; const [name, h, m, lvl] = MOODS[W.mood];
     day.setTime(h, m + (h > 12 ? Math.round(sunShift(day.D.day).b * 60) : 0)); W.mode = lvl; W.rainMode = 5; return name;   // (the dusk and the night come with the date's sunset)
   }
-  function label() { const n = W.mode === 0 ? (W.k < 0.18 ? 'Clear' : W.k < 0.5 ? 'Light mist' : W.k < 0.86 ? 'Dense fog' : 'Pea-soup') : MODES[W.mode], r = rainName(W.I, W.storm);
-    return r ? (n === 'Clear' ? r[0].toUpperCase() + r.slice(1) : n + ', ' + r) : n === 'Clear' && W.rk > 0.55 ? 'Overcast' : n; }
+  function label() { const n = W.mode === 0 ? (W.k < 0.18 ? 'Clear' : W.k < 0.5 ? 'Light mist' : W.k < 0.86 ? 'Dense fog' : 'Pea-soup') : MODES[W.mode], r = W.S > W.I ? snowName(W.S) : rainName(W.I, W.storm);
+    const q = r ? (n === 'Clear' ? r[0].toUpperCase() + r.slice(1) : n + ', ' + r) : n === 'Clear' && W.rk > 0.55 ? 'Overcast' : n; const d = Math.round(W.T); return q + ', ' + (d < 0 ? '\u2212' + -d : d) + ' \u00b0C'; }
   // saving: the seed and mode make the weather; the ground's wetness is kept so puddles are where you left them
-  const save = () => ({ mode: W.rainMode, seed: W.seed, wet: +W.wet.toFixed(3), pud: +W.pud.toFixed(3) });
+  const save = () => ({ mode: W.rainMode, seed: W.seed, wet: +W.wet.toFixed(3), pud: +W.pud.toFixed(3), cold: Object.fromEntries(Object.entries(W.cold).map(([k, v]) => [k, +v.toFixed(5)])), prints: snow?.save?.() });
   function load(s) {                         // s.weather (new) or the old save's s.rain (a drizzle on or off)
-    const w = s.weather; if (!w) { W.rainMode = s.rain ? 1 : 0; const g = settle(W.seed, week()); W.wet = s.rain ? Math.max(g.wet, 0.6) : g.wet; W.pud = g.pud; settleIn(); return; }
+    const w = s.weather; if (!w) { W.rainMode = s.rain ? 1 : 0; const g = settle(W.seed, week()); W.wet = s.rain ? Math.max(g.wet, 0.6) : g.wet; W.pud = g.pud; W.cold = settleSnow(W.seed, week(), { fog: autoFog }); settleIn(); return; }
     if (Number.isFinite(w.seed)) W.seed = w.seed | 0; W.rainMode = Math.max(0, Math.min(RAIN.length - 1, w.mode | 0)); const c = v => Number.isFinite(v) ? Math.max(0, Math.min(1, v)) : 0; W.wet = c(w.wet); W.pud = c(w.pud);
+    if (w.cold) { W.cold = fresh(); for (const k in W.cold) if (Number.isFinite(w.cold[k])) W.cold[k] = Math.max(0, Math.min(k === 'fd' || k === 'fall' ? 1e4 : k === 'hs' ? 3 : 1, w.cold[k])); } else W.cold = settleSnow(W.seed, week(), { fog: autoFog }); snow?.load?.(w.prints);
     settleIn(); }
   // you come back into the rain you left: falling, the gutters running, awnings and washing already in
   function settleIn() { snap(); W.k = target(week() % 1440); W.runoff = Math.max(0, Math.min(1, (W.I - 0.08) * 1.5)); cover?.snap(W); }
   // tests and jumps: be at this weather now
-  function snap() { const lv = RL[MODE_LEVEL[W.rainMode]], T = W.rainMode === 0 ? auto(W.seed, week(), now) : lv; W.I = T.I; W.rk = T.over; W.storm = T.storm; W.wind = T.wind; W.cell = T.cell ?? 0; W.gone = T.gone ?? 0; }
-  return { W, update, cycle, cycleRain, toggleRain: cycleRain, mood, label, audio, save, load, snap, fall: FALL, bow, attach: x => { cover = x.cover ?? cover; sky2 = x.sky ?? sky2; run = x.run ?? run; if (x.cover) x.cover.onRoof = () => { FALL.R.dirty = true; }; } };
+  function snap() { const lv = RL[MODE_LEVEL[W.rainMode]], T = W.rainMode === 0 ? auto(W.seed, week(), now) : lv; if (lv) now.over = lv.over; part(T.I); W.rk = T.over; W.storm = T.storm; W.wind = T.wind; W.cell = T.cell ?? 0; W.gone = T.gone ?? 0; }
+  return { W, update, cycle, cycleRain, toggleRain: cycleRain, mood, label, audio, save, load, snap, fall: FALL, bow, attach: x => { cover = x.cover ?? cover; sky2 = x.sky ?? sky2; run = x.run ?? run; snow = x.snow ?? snow; if (x.cover) x.cover.onRoof = () => { FALL.R.dirty = true; }; } };
 }

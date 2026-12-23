@@ -7,6 +7,7 @@ import { buildCastleNear } from './castle.mjs';
 import { buildVillageNear } from './hautval.mjs';
 import { layoutFacades } from './facade-plan.mjs';
 import { layoutStreet } from './street-plan.mjs';
+import { FIR } from './advent.mjs';
 import * as P from './plan.mjs';
 import { buildChurch } from './church.mjs';
 import { buildNave } from './nave.mjs';
@@ -923,6 +924,8 @@ export function buildTown(THREE) {
       cols.push({ t: 'box', c: [(x0 + x1) / 2, y, (z0 + z1) / 2], h: [(x1 - x0) / 2, H.h / 2, (z1 - z0) / 2], yaw: 0, tag: 'hedge' }); }
   if (P.PARTERRE?.viewing) for (const q of [P.PARTERRE.viewing, P.PARTERRE.telescope]) cols.push({ t: 'box', c: [q[0], 9.6, q[1]], h: [0.32, 0.6, 0.32], yaw: 0, tag: 'belvedere fixture' });
   for (const m of P.MARKET ?? []) cols.push({ t: 'box', c: [m.x, 0.45, m.z], h: [1.35, 0.45, 0.52], yaw: 0, tag: 'market stall' });   // the market tables
+  for (const m of P.MARKET ?? []) cols.push({ t: 'box', c: [m.x, 1.2, m.z - m.face * 0.13], h: [1.49, 1.2, 0.78], yaw: 0, tag: 'chalet' });   // Advent's chalets over them and the fir on the square (advent.mjs): switched on for their weeks
+  cols.push({ t: 'box', c: [FIR.x, 1.5, FIR.z], h: [FIR.r, 1.5, FIR.r], yaw: Math.PI / 8, tag: 'noel' });
   for (const g of P.GRAVES ?? []) {                                   // the churchyard: kerbs and headstones
     const y = P.terrainY(g.p[0], g.p[1]);
     cols.push({ t: 'box', c: [g.p[0], y + 0.08, g.p[1] + 0.97], h: [0.46, 0.08, 0.95], yaw: 0, tag: 'grave' });

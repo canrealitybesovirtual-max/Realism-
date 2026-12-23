@@ -7,7 +7,7 @@ export function makeMyShadow(THREE, scene) {
   const SEG = 8, MAXV = 7 * (6 + SEG * 6) + 64;                       // 7 capsules (rect + two caps), head circle
   const pos = new Float32Array(MAXV * 3), g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.BufferAttribute(pos, 3)); g.setDrawRange(0, 0);
-  const mat = new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.4, depthWrite: true, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2, fog: false });
+  const mat = new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.4, depthWrite: true, depthFunc: THREE.LessDepth, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2, fog: false });
   const mesh = new THREE.Mesh(g, mat); mesh.frustumCulled = false; mesh.renderOrder = 2; scene.add(mesh);
   let n = 0, phase = 0, k = 0, gy = 0; const S = new THREE.Vector3();
   const put = (x, z) => { pos[n * 3] = x; pos[n * 3 + 1] = gy; pos[n * 3 + 2] = z; n++; };
@@ -22,6 +22,7 @@ export function makeMyShadow(THREE, scene) {
     for (let i = 0; i < SEG; i++) { const u = a0 + Math.PI * i / SEG, v = a0 + Math.PI * (i + 1) / SEG;
       tri(a, [a[0] + Math.cos(u) * r, a[1] + Math.sin(u) * r], [a[0] + Math.cos(v) * r, a[1] + Math.sin(v) * r]);
       tri(b, [b[0] - Math.cos(u) * r, b[1] - Math.sin(u) * r], [b[0] - Math.cos(v) * r, b[1] - Math.sin(v) * r]); }
+    gy -= 0.0004;                                                      // each part a hair under the one before, so what overlaps is never drawn (and darkened) twice
   }
   // o: pos (feet), yaw, speed (m/s), sunDir, show (bool), strength 0..1
   function update(dt, o) {

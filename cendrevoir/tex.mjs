@@ -507,11 +507,13 @@ if (gGlass > 0.5 && vMapUv.x >= 1.0) { int wc = int(floor(vMapUv.x)); if (texelF
       .replace('#include <color_fragment>', '#include <color_fragment>\nif (sampledDiffuseColor.a > 0.6 && sampledDiffuseColor.a < 0.825) diffuseColor.rgb = sampledDiffuseColor.rgb;   // bare wood under peeled paint: not tinted')
       .replace('#include <opaque_fragment>', `{ vec3 V = normalize(vViewPosition); float nv = clamp(abs(dot(normal, V)), 0.0, 1.0), fr = pow(1.0 - nv, 4.0);
         if (gGlass > 0.5) outgoingLight = mix(outgoingLight, kitRoom(V, normal, vViewPosition), 0.88 * (1.0 - fr));        // a room behind the pane (step: windows)
+        if (gGlass > 0.5 && snB.w > 0.02) { vec3 wp = cameraPosition - vViewPosition * mat3(viewMatrix); vec2 q = floor(vec2(dot(wp.xz, vec2(1.0, 0.83)), wp.y) * 48.0) / 48.0; float cold = step(0.55, snh(floor(vec2(q.x / 3.4, q.y / 3.1))));      // frost flowers on the panes of unheated rooms
+          float fl = snv(q * 5.0) * 0.5 + snv(q * vec2(17.0, 9.0) + 3.0) * 0.3 + snv(q * 31.0) * 0.2; outgoingLight = mix(outgoingLight, uSkyHor * (0.55 + 0.35 * fl), cold * smoothstep(0.62 - 0.22 * snB.w, 0.7, fl) * 0.75); }
         outgoingLight += gGlass * mix(uSkyHor, uSkyTop, 0.45) * (0.05 + 0.45 * fr); }
       #include <opaque_fragment>`)
       .replace('#include <map_pars_fragment>', '#include <map_pars_fragment>\n' + KIT_ROOM);
   };
-  M.kit.customProgramCacheKey = () => 'kitglass5';
+  M.kit.customProgramCacheKey = () => 'kitglass6';
   // the canal's mirror: the real skyline of the two quay fronts (canal.front), baked once into a strip, 0.25 m a texel:
   // rows 0 / 1 north wall colour + eaves, roof colour + ridge; rows 2 / 3 the south side. The water traces its
   // reflected ray to the front and reads the facade, roof or sky there (no extra render, Quest-cheap).
@@ -533,6 +535,7 @@ if (gGlass > 0.5 && vMapUv.x >= 1.0) { int wc = int(floor(vMapUv.x)); if (texelF
     const skyT = new THREE.DataTexture(st, NX, 6); skyT.magFilter = THREE.NearestFilter; skyT.minFilter = THREE.LinearFilter; skyT.needsUpdate = true;
     WU.uLine = { value: skyT };
   }
+  WU.uIce = { value: new THREE.Vector4() }; WU.uDuck = { value: new THREE.Vector4(0, 0, 0, 0) };        // the canal's ice (snow.mjs): along the edges, right across, snow lying on it, rime; where the ducks keep it open
   WU.uBr = { value: (P?.BRIDGES || []).map(b => new THREE.Vector2(b.x, b.w)).concat(Array(3).fill(0).map(() => new THREE.Vector2(0, 0))).slice(0, 3) };
   WU.uBoat = { value: Array.from({ length: 8 }, () => new THREE.Vector4(0, 0, 0, 0)) };    // centre x, z, half length, half beam (boats.mjs fills them)
   WU.uBoatC = { value: Array.from({ length: 8 }, () => new THREE.Vector4(0, 0, 0, 0)) };   // height over the water, colour
@@ -555,7 +558,7 @@ if (gGlass > 0.5 && vMapUv.x >= 1.0) { int wc = int(floor(vMapUv.x)); if (texelF
       .replace('#include <project_vertex>', '#include <project_vertex>\nvWPos = (modelMatrix * vec4(transformed, 1.0)).xyz;');
     sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>
       varying vec3 vWPos; uniform float uTime, uRain; uniform vec3 uSun, uSkyTop, uSkyHor, uSunCol, uQuay, uCrA, uCrB; uniform float uCrL; uniform sampler2D uLine;
-      uniform vec3 uLmp[8]; uniform float uLmpK; uniform vec2 uBr[3]; uniform vec4 uBoat[8], uBoatC[8];
+      uniform vec3 uLmp[8]; uniform float uLmpK; uniform vec2 uBr[3]; uniform vec4 uBoat[8], uBoatC[8], uIce, uDuck;
       ${WAVE_GLSL}
       float gSt = 0.0, gLt = 0.0;                      // how steep the live waves are here
       float fh(vec2 p) { return fract(sin(dot(p, vec2(269.5, 183.3))) * 43758.5453); }
@@ -572,6 +575,13 @@ if (gGlass > 0.5 && vMapUv.x >= 1.0) { int wc = int(floor(vMapUv.x)); if (texelF
         return 0.0; }
       float rh(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
       ${RAIN_DECL}${RINGS}
+      float icrack(vec2 p) { vec2 i = floor(p), f = fract(p); float a = 9.0, b = 9.0; for (int y = -1; y <= 1; y++) for (int x = -1; x <= 1; x++) { vec2 o = vec2(float(x), float(y)), r = o + vec2(rh(i + o), rh(i + o + 37.0)) - f; float d = dot(r, r); if (d < a) { b = a; a = d; } else if (d < b) b = d; } return sqrt(b) - sqrt(a); }   // straight cracks that meet: the sides between scattered points
+      float icn(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(rh(i), rh(i + vec2(1.0, 0.0)), f.x), mix(rh(i + vec2(0.0, 1.0)), rh(i + vec2(1.0, 1.0)), f.x), f.y); }
+      float iceAt(vec2 p) {                 // how thick: it grows out from the walls and the reeds, over the still end first, and across the middle only in a hard frost
+        float e = 5.0 - abs(p.y), q = 0.55 * icn(p * 0.7) + 0.3 * icn(p * 2.3 + 5.0) + 0.15 * icn(p * 7.0), still = smoothstep(-86.0, -104.0, p.x);
+        float t = uIce.x * (1.25 + 1.6 * still) * (0.55 + 0.9 * q) - e * (0.62 - 0.4 * still); t = max(t, (uIce.y * 1.5 - 0.62 * q - 0.18) * step(0.001, uIce.y));
+        for (int i = 0; i < 3; i++) if (uBr[i].y > 0.1) t -= 0.4 * (1.0 - smoothstep(uBr[i].y * 0.5, uBr[i].y * 0.5 + 1.5, abs(p.x - uBr[i].x)));      // kept off under the bridges
+        return t - 1.6 * (1.0 - smoothstep(uDuck.z, uDuck.z + 1.6, distance(p, uDuck.xy) + 1.4 * (icn(p * 1.1) - 0.5))) * step(0.1, uDuck.z); }
       float wetHere(vec3 p) {               // no rain on the water under a bridge
         for (int i = 0; i < 3; i++) if (uBr[i].y > 0.1 && abs(p.x - uBr[i].x) < uBr[i].y * 0.5 - 0.3) return 0.0; return 1.0; }
       vec3 wN(vec2 p, float t) {            // sum of wave trains: returns the world normal
@@ -637,9 +647,16 @@ if (gGlass > 0.5 && vMapUv.x >= 1.0) { int wc = int(floor(vMapUv.x)); if (texelF
         if (uRain > 0.08) { float wd = distance(cameraPosition, vWPos), bd = gustBand(vWPos.xz) * wetHere(vWPos);
           gl_FragColor.rgb += uSkyHor * bounce(vWPos.xz, uTime, uRain * bd, wd) * 0.42;
           gl_FragColor.rgb = mix(gl_FragColor.rgb, uSkyHor * 0.72, uRain * uRain * bd * 0.4 * pow(1.0 - max(V.y, 0.0), 5.0)); }       // spray over the water, seen edge-on
-        gl_FragColor.a = mix(opacity, 1.0, fr); }`);
+        gl_FragColor.a = mix(opacity, 1.0, fr);
+        if (uIce.x > 0.002 && abs(vWPos.z) < 5.02) { vec2 q = floor(vWPos.xz * 24.0) / 24.0; float t = iceAt(q), k = smoothstep(0.0, 0.035, t);
+          if (k > 0.0) { float lit = dot(uSkyHor, vec3(0.3, 0.55, 0.15)), th = clamp(t * 1.4, 0.0, 1.0), ck = icrack(q * vec2(0.24, 0.34) + 0.25 * icn(q * 0.6)) * 0.55 + 0.05 * smoothstep(0.42, 0.62, icn(q * 0.45 + 20.0)), bub = smoothstep(0.6, 0.85, icn(q * 9.0) * 0.6 + icn(q * 23.0) * 0.4); vec3 Rf = reflect(-V, vec3(0.0, 1.0, 0.0));
+            float f0 = 0.03 + 0.97 * pow(1.0 - max(V.y, 0.0), 5.0); vec3 ice = mix(vec3(0.07, 0.095, 0.09), vec3(0.42, 0.48, 0.5), 0.25 * th + 0.35 * bub * th) * lit;                         // black ice at the edge of it, greyer and full of bubbles where it is older
+            ice += uSkyHor * 0.42 * (1.0 - smoothstep(0.004, 0.02, ck)) * th + uSkyHor * 0.3 * (1.0 - smoothstep(0.0, 0.05, t)); ice = mix(ice, mix(uSkyHor, uSkyTop, max(Rf.y, 0.0)) * 0.7, clamp(f0, 0.0, 0.5));
+            float sn = smoothstep(0.0, 0.25, uIce.z * wetHere(vWPos) * 0.92 - 0.6 * icn(q * 0.8 + 2.0) - 0.3 * icn(q * 3.1) - 0.02) * smoothstep(0.05, 0.3, t); ice = mix(ice, vec3(0.60, 0.63, 0.67) * lit * (0.86 + 0.12 * rh(q)), max(sn, uIce.w * 0.35 * step(0.5, rh(q + 3.0))));   // the snow that has fallen on it since, rime
+            for (int i = 0; i < 8; i++) { vec3 l = uLmp[i] - vWPos; float dd = dot(l, l); ice += vec3(1.0, 0.72, 0.42) * uLmpK * (0.05 + 0.35 * sn) * l.y / sqrt(dd) / (1.0 + dd * 0.05); }
+            gl_FragColor.rgb = mix(gl_FragColor.rgb, ice, k); gl_FragColor.a = mix(gl_FragColor.a, 1.0, k * 0.8); } } }`);
   };
-  M.water.customProgramCacheKey = () => 'water8a' + (WU.uLine ? 'l' : '');
+  M.water.customProgramCacheKey = () => 'water9icf' + (WU.uLine ? 'l' : '');
   M.bark = new THREE.MeshLambertMaterial({ map: tex.barkp });
   M.leafp = new THREE.MeshLambertMaterial({ map: tex.leafp, alphaTest: 0.5, side: THREE.DoubleSide });
   M.leaf = new THREE.MeshLambertMaterial({ map: tex.leaf });
@@ -698,13 +715,13 @@ function weathering(THREE, M, P) {
   const wayT = new THREE.DataTexture(wd, ON, OM); wayT.magFilter = wayT.minFilter = THREE.LinearFilter; wayT.needsUpdate = true;
   const occT = new THREE.DataTexture(od, ON, OM); occT.magFilter = occT.minFilter = THREE.LinearFilter; occT.needsUpdate = true;
   const U = { uWay: { value: wayT }, uOcc: { value: occT }, uTer: { value: ter }, uTerB: { value: new THREE.Vector4(T0.x0 - 20, T0.z0 - 20, 1 / w, 1 / h) }, uCanal: { value: new THREE.Vector4(P.CANAL.water, P.CANAL.wharf + 0.5, P.CANAL.yWharf, P.CANAL.yWater) },
-    uWet: WET, uWetSky: { value: new THREE.Color(0xa9b5be) }, ...rainUniforms(THREE),            // rain wets the town (weather.mjs, runoff.mjs)
+    uIcy: { value: 0 }, uWet: WET, uWetSky: { value: new THREE.Color(0xa9b5be) }, ...rainUniforms(THREE),            // rain wets the town (weather.mjs, runoff.mjs)
     uFL: { value: Array.from({ length: 12 }, () => new THREE.Vector4()) }, uFD: { value: Array.from({ length: 12 }, () => new THREE.Vector4()) },
     uFlood: { value: 0 }, uFBox: { value: new THREE.Vector4(24, -112, 104, -64) },   // the church's floodlights (night.mjs sets them)
     uLmp: { value: Array.from({ length: 8 }, () => new THREE.Vector3(0, -999, 0)) }, uLmpK: { value: 0 } };   // the lamps nearest you, mirrored in wet ground
   M.weatherU = U;
   const GL = `
-    uniform sampler2D uTer, uOcc, uWay; uniform vec4 uTerB, uCanal; uniform float uWet; uniform vec3 uWetSky, uMir; varying vec3 vWW, vWN;
+    uniform float uIcy; uniform sampler2D uTer, uOcc, uWay; uniform vec4 uTerB, uCanal; uniform float uWet; uniform vec3 uWetSky, uMir; varying vec3 vWW, vWN;
     uniform vec4 uFL[12], uFD[12], uFBox; uniform float uFlood, uLmpK; uniform vec3 uLmp[8];
     float wh(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
     float wn(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(wh(i), wh(i + vec2(1.0, 0.0)), f.x), mix(wh(i + vec2(0.0, 1.0)), wh(i + vec2(1.0, 1.0)), f.x), f.y); }
@@ -800,7 +817,7 @@ function weathering(THREE, M, P) {
         vec3 n = normalize(vWN); float up = max(vWW.y - 173.0, 0.0), side = 1.0 - abs(n.y);
         col += alb * vec3(1.35, 0.74, 0.3) * uFlood * side * (0.35 + 0.65 * wn(vec2(vWW.x + vWW.z, 3.0) * 0.16)) * exp(-up / 13.0) * 0.55; }
     #else
-      if (uLmpK > 0.001 && uWet > 0.02) {
+      if (uLmpK > 0.001 && uWet > 0.02 && snK < 0.9) {
         vec3 V = normalize(cameraPosition - vWW);
         float pud = max(gPud, 0.35 * smoothstep(0.64, 0.86, wn(floor(vWW.xz * 16.0) / 16.0 * 0.45 + 9.0)));
         vec2 sl = gPud > 0.05 ? (uRainI > 0.02 ? rainRings(vWW.xz, uRT, uRainI) * 0.05 : vec2(0.0)) + stepRings(vWW.xz, uRT) * 0.06 : vec2(0.0);   // drops break the lamps' images up
@@ -824,9 +841,12 @@ function weathering(THREE, M, P) {
       if (gPud > 0.01) {
         vec2 sl = vec2(wn(vWW.xz * 9.0 + uRT * 0.4) - 0.5, wn(vWW.zx * 9.0 - uRT * 0.33) - 0.5) * (0.03 + 0.09 * uGustB.w);          // the wind shivers it
         if (D < 24.0) { sl += stepRings(vWW.xz, uRT); if (uRainI > 0.02) sl += rainRings(vWW.xz, uRT, uRainI) * 0.6 * (1.0 - smoothstep(12.0, 24.0, D)); }
+        sl *= 1.0 - uIcy;                                                                                 // frozen: nothing stirs it
         vec3 N = normalize(vec3(-sl.x * 0.45, 1.0, -sl.y * 0.45)), R = reflect(-V, N); float f2 = 0.02 + 0.98 * pow(1.0 - max(dot(N, V), 0.0), 5.0);
         vec3 env = D < 45.0 ? townMirror(vWW, R, uMir * 0.95, uLmpK) : mix(uMir * 0.3, uMir, smoothstep(0.1, 0.42, R.y));
         vec3 wat = mix(col * 0.55, env, clamp(f2 * 1.5, 0.0, 0.72)) + uWetSky * clamp((sl.x * 0.8 - sl.y * 0.6) * 0.16, 0.0, 0.3);   // the rings' crests catch the light
+        if (uIcy > 0.01) { vec2 q = floor(vWW.xz * 32.0) / 32.0; float ck = abs(wn(q * 2.1 + 3.0) - 0.5), fr0 = smoothstep(0.45, 0.8, wn(q * 5.0) * 0.6 + wn(q * 13.0) * 0.4);   // black ice: white where the air got under it, a few cracks
+          wat = mix(wat, col * 0.4 + env * 0.3 + uWetSky * (0.05 + 0.3 * fr0 + 0.25 * (1.0 - smoothstep(0.006, 0.02, ck))), uIcy * 0.85); }
         col = mix(col, wat, gPud); }
       if (uRainI > 0.08) { float bd = gustBand(vWW.xz);
         col += uWetSky * bounce(vWW.xz, uRT, uRainI * bd, D) * 0.26 * gOpen;
@@ -850,8 +870,8 @@ function weathering(THREE, M, P) {
         .replace('#include <project_vertex>', '#include <project_vertex>\nvWW = (modelMatrix * vec4(transformed, 1.0)).xyz; vWN = mat3(modelMatrix) * objectNormal;');
       sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\n' + GL)
         .replace(k === 'plaster' ? '#include <color_fragment>' : '#include <map_fragment>', k === 'plaster' ? '#include <color_fragment>\ndiffuseColor.rgb = weather(diffuseColor.rgb);' : '#include <map_fragment>\ndiffuseColor.rgb = weather(diffuseColor.rgb);')
-        .replace('#include <fog_fragment>', 'gl_FragColor.rgb = wetSheen(gl_FragColor.rgb);\ngl_FragColor.rgb = nightLight(gl_FragColor.rgb, diffuseColor.rgb);\n#include <fog_fragment>');
+        .replace('#include <fog_fragment>', 'gl_FragColor.rgb = mix(wetSheen(gl_FragColor.rgb), gl_FragColor.rgb, snK);\ngl_FragColor.rgb = nightLight(gl_FragColor.rgb, diffuseColor.rgb);\n#include <fog_fragment>');
     };
-    m.customProgramCacheKey = () => 'weather7b' + wk + (k === 'plaster' ? 'p' : '');
+    m.customProgramCacheKey = () => 'weather9snb' + wk + (k === 'plaster' ? 'p' : '');
   }
 }

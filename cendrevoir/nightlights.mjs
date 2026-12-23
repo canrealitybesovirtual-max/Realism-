@@ -42,7 +42,7 @@ export function makeNight(THREE, scene, P, T, M = null) {
   // Light on the ground is a sheet 3.5 cm over the paving (over leaves, grates and covers), tested against real depth: pulled forward with a
   // polygon offset instead it drew over thin things standing in it (a bicycle's wheels). drape() lays a flat convex
   // polygon on the street and on every raised pavement it crosses, each patch once.
-  const PAVE = T.plots.filter(p => p.pave > 0 && p.front).map(p => { const [ox, oz] = p.out, c = [p.front[0] + ox * p.pave / 2, p.front[1] + oz * p.pave / 2], k = (a, b) => [c[0] + p.ux * p.hw * a + ox * p.pave / 2 * b, c[1] + p.uz * p.hw * a + oz * p.pave / 2 * b]; return { c, R: Math.hypot(p.hw, p.pave / 2), q: [k(-1, -1), k(1, -1), k(1, 1), k(-1, 1)] }; });
+  const LOW = []; const PAVE = T.plots.filter(p => p.pave > 0 && p.front).map(p => { const [ox, oz] = p.out, c = [p.front[0] + ox * p.pave / 2, p.front[1] + oz * p.pave / 2], k = (a, b) => [c[0] + p.ux * p.hw * a + ox * p.pave / 2 * b, c[1] + p.uz * p.hw * a + oz * p.pave / 2 * b]; return { c, R: Math.hypot(p.hw, p.pave / 2), q: [k(-1, -1), k(1, -1), k(1, 1), k(-1, 1)] }; });
   const area2 = q => q.reduce((a, p, i) => { const r = q[(i + 1) % q.length]; return a + p[0] * r[1] - r[0] * p[1]; }, 0);
   const cut = (q, a, b, sg) => { const f = p => sg * ((b[0] - a[0]) * (p[1] - a[1]) - (b[1] - a[1]) * (p[0] - a[0])), out = []; q.forEach((p, i) => { const r = q[(i + 1) % q.length], u = f(p), v = f(r); if (u >= 0) out.push(p); if (u * v < 0) { const t = u / (u - v); out.push([p[0] + (r[0] - p[0]) * t, p[1] + (r[1] - p[1]) * t]); } }); return out; };   // the part of q on one side of the line a-b
   const split = (q, w) => { const s = Math.sign(area2(w)), rest = []; for (let i = 0; i < w.length && q.length > 2; i++) { const a = w[i], b = w[(i + 1) % w.length], o = cut(q, a, b, -s); if (o.length > 2 && Math.abs(area2(o)) > 1e-4) rest.push(o); q = cut(q, a, b, s); } return [q.length > 2 && Math.abs(area2(q)) > 1e-4 ? q : null, rest]; };   // inside w, and the pieces outside it
@@ -70,7 +70,7 @@ export function makeNight(THREE, scene, P, T, M = null) {
       if (flat) drape(q(x - 5.5, z - 5.5, 11), 0, put); else for (let i = 0; i < 22; i++) for (let j = 0; j < 22; j++) fan(q(x - 5.5 + i / 2, z - 5.5 + j / 2, 0.5), lie, put); }   // on the Belvedere's bank: over the slope and its grass
     const pg = new THREE.BufferGeometry(); pg.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); pg.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
     const pools = new THREE.Mesh(pg, pm); pools.name = 'lamp pools'; pools.frustumCulled = false;
-    pools.renderOrder = 2; scene.add(pools); U.pools = pm;
+    pools.renderOrder = 2; scene.add(pools); LOW.push(pools); U.pools = pm;
     // halos: points at the lanterns, a soft glow a metre and a half across, more than a little haze in the October night
     const hg = new THREE.BufferGeometry(); hg.setAttribute('position', new THREE.Float32BufferAttribute(lamps.flatMap(([x, y, z]) => [x, y + 4.03, z]), 3));
     const hm = new THREE.ShaderMaterial({ uniforms: U, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
@@ -132,7 +132,7 @@ export function makeNight(THREE, scene, P, T, M = null) {
       fragmentShader: `varying vec2 vUv; varying vec3 vC; varying float vK;
         void main() { float a = smoothstep(0.0, 0.35, vUv.x) * smoothstep(1.0, 0.65, vUv.x) * pow(1.0 - vUv.y, 1.6);   // brightest by the wall, fading out into the street
           gl_FragColor = vec4(vC * vK * a * 0.34, 1.0); }` });
-    const mesh = new THREE.Mesh(g, m); mesh.frustumCulled = false; mesh.renderOrder = 2; scene.add(mesh);
+    const mesh = new THREE.Mesh(g, m); mesh.frustumCulled = false; mesh.renderOrder = 2; scene.add(mesh); LOW.push(mesh);
   }
   // ------------------------------------------------ light beams under the lamps when the air is misty (one instanced draw)
   {
@@ -169,5 +169,5 @@ export function makeNight(THREE, scene, P, T, M = null) {
   }
   function smoothstep01(a, b, x) { const t = Math.max(0, Math.min(1, (x - a) / (b - a))); return t * t * (3 - 2 * t); }
   function setFog(k, far) { U.uFog.value = k; U.uFogFar.value = far; }
-  return { update, setFog };
+  return { update, setFog, lift: y => { for (const m of LOW) m.position.y = y; } };                          // the light lies on the snow, not under it (snow.mjs)
 }

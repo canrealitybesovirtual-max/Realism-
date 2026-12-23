@@ -11,9 +11,10 @@ import { dateOf } from './season.mjs';
 export const LEVELS = [
   { n: 'Dry', I: 0, over: 0, storm: 0, wind: 0 }, { n: 'Drizzle', I: 0.14, over: 1, storm: 0, wind: 0.12 },
   { n: 'Steady rain', I: 0.42, over: 1, storm: 0, wind: 0.32 }, { n: 'Downpour', I: 0.85, over: 1, storm: 0, wind: 0.66 },
-  { n: 'Thunderstorm', I: 1, over: 1, storm: 1, wind: 1 }];
-export const MODES = ['Auto', 'Drizzle', 'Steady rain', 'Downpour', 'Thunderstorm', 'Dry'];   // R steps through them
-export const MODE_LEVEL = [null, 1, 2, 3, 4, 0];
+  { n: 'Thunderstorm', I: 1, over: 1, storm: 1, wind: 1 },
+  { n: 'Light snow', I: 0.24, over: 1, storm: 0, wind: 0.14, snow: 1 }, { n: 'Heavy snow', I: 0.85, over: 1, storm: 0, wind: 0.42, snow: 1 }];   // (what falls in Auto turns to snow by the air's temperature: coldmodel.mjs)
+export const MODES = ['Auto', 'Drizzle', 'Steady rain', 'Downpour', 'Thunderstorm', 'Dry', 'Light snow', 'Heavy snow'];   // R steps through them
+export const MODE_LEVEL = [null, 1, 2, 3, 4, 0, 5, 6];
 const clamp = (x, a = 0, b = 1) => Math.max(a, Math.min(b, x)), sm = (a, b, x) => { const t = clamp((x - a) / (b - a)); return t * t * (3 - 2 * t); };
 export function rng(seed, day) {              // a small integer hash: its own stream per day
   let s = (Math.imul(seed | 0, 374761393) ^ Math.imul((day | 0) + 977, 668265263)) >>> 0;

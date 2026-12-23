@@ -1,0 +1,29 @@
+// Checks for the winter (node test.mjs): October stays dry and unfrozen; how much snow the winters bring, no jumps; a clock
+// jump ends where living through it ends; the maps, ledges and icicles; the Advent garlands and dates.
+import { settleSnow, stepSnow, fresh, airT, snowShare, fallRate } from './coldmodel.mjs';
+import { snowSite, snowHeights, snowCaps, capList, eaveIce } from './snowplan.mjs';
+import { adventOn, chaletsOn, garlands, FIR } from './advent.mjs';
+import { MODES, MODE_LEVEL, LEVELS } from './climate.mjs';
+import { dayOf, dateOf } from './season.mjs';
+export function testWinter(P, T, fail) {
+  const D = (y, m, d) => dayOf(y, m, d), o = settleSnow(2026, 1140); if (o.sn || o.rs || o.fd || o.fz > 0.01 || o.ic) fail('snow or ice on 2 October', JSON.stringify(o));
+  for (let d = D(2027, 5, 10); d < D(2027, 9, 25); d += 3) { const s = settleSnow(2026, d * 1440 + 420); if (s.sn > 0 || s.rs > 0 || s.fd > 0.2) fail('winter in summer', dateOf(d).d, dateOf(d).m); }
+  if (snowShare(-3) !== 1 || snowShare(4) !== 0 || fallRate(1) > 0.06 || fallRate(0.3) > 0.02) fail('how fast it snows');
+  let days = 0, max = 0; for (const seed of [2026, 3, 11]) for (let d = D(2026, 11, 15); d < D(2027, 3, 15); d++) { const s = settleSnow(seed, d * 1440 + 720); if (s.sn > 0.01) days++; max = Math.max(max, s.sn); for (const k in s) if (!Number.isFinite(s[k]) || s[k] < 0) fail('winter', k, s[k]); }
+  days /= 3; if (days < 6 || days > 60 || max < 0.05 || max > 0.45) fail('snow in a winter:', days, 'days,', max, 'm');           // the plain by Colmar: about 25 days, seldom over a foot
+  // heavy snow for six hours, then two mild days: it piles up, never by jumps, slides, melts and is gone
+  { const s = fresh(), e = { T: -3, I: 0.9, S: 0.9, R: 0, sun: 0, wind: 2, day: 0, night: 1, fog: 0, over: 1 }; let q = 0; for (let m = 0; m < 360; m += 3) { stepSnow(s, e, 3); if (s.sn < q || s.sn - q > 0.006) fail('snow jumps', s.sn - q); q = s.sn; }
+    if (s.sn < 0.12 || s.sn > 0.4) fail('six hours of heavy snow', s.sn); Object.assign(e, { T: 9, I: 0, S: 0, sun: 0.7, night: 0, over: 0.2 }); let slush = 0; for (let m = 0; m < 5760; m += 3) { stepSnow(s, e, 3); slush = Math.max(slush, s.slush); } if (s.sn > 0.001 || s.rs > 0.001 || slush < 0.2) fail('the thaw', s.sn, s.rs, slush); }
+  if (MODES.length !== MODE_LEVEL.length || MODES[5] !== 'Dry' || MODE_LEVEL.some(i => i !== null && !LEVELS[i]) || !LEVELS[MODE_LEVEL[6]].snow) fail('weather modes (old saves keep their number)');
+  // the maps
+  const s = snowSite(P, T), h = snowHeights(P, T), at = (x, z) => s.data[s.at(x, z)] / 100; for (const v of h.data) if (!Number.isFinite(v)) { fail('snow heights'); break; }
+  if (Math.abs((h.at(0, -62) ?? 9)) > 0.05 || Math.abs((h.at(-60, -6.4) ?? 9) - P.CANAL.yWharf) > 0.1) fail('the ground under the snow', h.at(0, -62), h.at(-60, -6.4));
+  if (!(at(0, -62) > 0.3)) fail('no snow on the square', at(0, -62));
+  let tris = 0; for (const c of snowCaps(capList(T)).values()) { tris += c.p.length / 9; for (const v of c.p) if (!Number.isFinite(v)) { fail('snow ledge NaN'); break; } } if (tris < 60000 || tris > 240000) fail('snow on the ledges', tris);
+  const ice = eaveIce(T); if (ice.length < 2000 || ice.length > 9000) fail('icicles', ice.length);
+  // Advent: from the Friday before the first Sunday to Epiphany, the chalets to New Year's Eve; garlands over head height and clear of windows
+  if (adventOn(0) || adventOn(D(2026, 11, 25)) || !adventOn(D(2026, 11, 28)) || !adventOn(D(2027, 1, 5)) || adventOn(D(2027, 1, 8)) || !chaletsOn(D(2026, 12, 18)) || chaletsOn(D(2027, 1, 2))) fail('Advent dates');
+  const G = garlands(P, T); if (G.length < 10) fail('garlands', G.length); for (const g of G) for (const e of [g.a, g.b]) { if (e[1] < 4.2) fail('garland too low', g.way, e[1]); }
+  if (T.plots.some(p => Math.hypot(Math.max(0, Math.abs(FIR.x - p.cx) - p.w / 2), Math.max(0, Math.abs(FIR.z - p.cz) - p.d / 2)) < 3)) fail('the fir stands against a house');
+  console.log(`winter: ${days.toFixed(0)} days with snow, ${(max * 100).toFixed(0)} cm at most, ${(tris / 1000).toFixed(0)}k triangles on the ledges, ${ice.length} icicles, ${G.length} garlands; 7 January 2027 at noon ${airT(2026, D(2027, 1, 7) * 1440 + 720).toFixed(0)} degrees`);
+}

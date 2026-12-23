@@ -93,7 +93,7 @@ export function makeLife(THREE, scene, P, T, groundY, sfx = {}, boats = []) {
     ducks.update(dt, pos, running);
   }
   const ducks = makeDucks(THREE, scene, P, paint, mat, wmat, sfx, boats);
-  return { update, birds, ducks: ducks.list };
+  return { update, birds, ducks: ducks.list, freeze: ducks.freeze };
 }
 
 // ------------------------------------------------ ducks on the canal (step 8b)
@@ -148,6 +148,9 @@ function makeDucks(THREE, scene, P, paint, mat, wmat, sfx, boats) {
   const M4 = new THREE.Matrix4(), Mt = new THREE.Matrix4(), Mh = new THREE.Matrix4(), Mw = new THREE.Matrix4(), Q = new THREE.Quaternion(), E = new THREE.Euler(), V = new THREE.Vector3(), S = new THREE.Vector3(), MX = new THREE.Matrix4().makeScale(-1, 1, 1);
   const FOLD = new THREE.Matrix4().makeBasis(new THREE.Vector3(0.04, -0.1, 0.99), new THREE.Vector3(1, 0, 0), new THREE.Vector3(0, -0.3, -0.06));
   const clampX = x => Math.max(X0, Math.min(X1, x)), clampZ = z => Math.max(-ZM, Math.min(ZM, z));
+  // frozen over (snow.mjs): they all crowd into the one hole they keep open
+  const HOLE = [-6, 0.6], inHole = () => { const a = rnd() * 6.28, q = 2.7 * Math.sqrt(rnd()); return [HOLE[0] + Math.cos(a) * q, HOLE[1] + Math.sin(a) * q]; }; let hole = false;
+  const freeze = on => { if (on !== hole) { hole = on; for (const d of list) { d.feed = null; d.wait = 0; if (on) { [d.x, d.z] = inHole(); d.st = 'swim'; d.y = Y; d.vy = 0; } d.tgt = null; } } return HOLE; };
   function update(dt, pos, running) {
     for (const d of list) {
       d.t += dt;
@@ -159,13 +162,13 @@ function makeDucks(THREE, scene, P, paint, mat, wmat, sfx, boats) {
         if (near < 2.3 * bold || (running && near < 6 * bold)) {                      // splash up and away along the canal
           const dir = Math.sign(dx) || (rnd() < 0.5 ? -1 : 1), go = 30 + rnd() * 20;
           let tx = clampX(d.x + dir * go); if (Math.abs(tx - d.x) < 12) tx = clampX(d.x - dir * go);
-          d.st = 'fly'; d.tgt = [tx, clampZ((rnd() - 0.5) * 5)]; d.vy = 2.4; d.t = 0; d.dab = d.preen = 0; sfx.splash?.(d.x, d.z, 1); if (rnd() < 0.7) sfx.quack?.(d.x, d.z, d.k);
-        } else if (near < 5.5 * bold) { d.st = 'flee'; d.tgt = [clampX(d.x + dx / dh * 6), clampZ(d.z + dz / dh * 3 - Math.sign(pos.z) * 2)]; d.dab = d.preen = 0; }
+          d.st = 'fly'; d.tgt = hole ? inHole() : [tx, clampZ((rnd() - 0.5) * 5)]; d.vy = 2.4; d.t = 0; d.dab = d.preen = 0; sfx.splash?.(d.x, d.z, 1); if (rnd() < 0.7) sfx.quack?.(d.x, d.z, d.k);
+        } else if (near < 5.5 * bold && !hole) { d.st = 'flee'; d.tgt = [clampX(d.x + dx / dh * 6), clampZ(d.z + dz / dh * 3 - Math.sign(pos.z) * 2)]; d.dab = d.preen = 0; }
         else if (d.st === 'flee' && near > 8) d.st = 'swim';
         if (!d.tgt || (d.st === 'swim' && Math.hypot(d.tgt[0] - d.x, d.tgt[1] - d.z) < 0.4)) {          // a new spot on its stretch, or a rest
           if (d.tgt && rnd() < 0.6) { d.wait = 2 + rnd() * 7; if (rnd() < 0.45) d.dab = 1.2 + rnd() * 1.8; else if (rnd() < 0.5) d.preen = 2 + rnd() * 2; }
           const lead = list.find(o => o.hx === d.hx && o.lead === 0);
-          d.tgt = d.lead && lead !== d ? [clampX(lead.x + (rnd() - 0.5) * 2.5), clampZ(lead.z + (rnd() - 0.5) * 2)] : [clampX(d.hx + (rnd() - 0.5) * 40), clampZ((rnd() - 0.5) * 7)];
+          d.tgt = d.lead && lead !== d ? [clampX(lead.x + (rnd() - 0.5) * 2.5), clampZ(lead.z + (rnd() - 0.5) * 2)] : hole ? inHole() : [clampX(d.hx + (rnd() - 0.5) * 40), clampZ((rnd() - 0.5) * 7)]; if (hole) d.tgt = inHole();
         }
         // bread: each to its own side of it, bill in (afloat.mjs hands out the sides); no two in one place
         let peck = false, hold = false; if (d.feed && d.st === 'swim') { const tx = d.feed.x + Math.cos(d.fa) * 0.52, tz = d.feed.z + Math.sin(d.fa) * 0.52, l = Math.hypot(tx - d.x, tz - d.z); d.wait = d.dab = d.preen = 0; d.tgt ??= [0, 0]; if (l > (d.hd ? 0.32 : 0.16)) { d.hd = false; d.tgt[0] = clampX(tx); d.tgt[1] = clampZ(tz); } else { hold = d.hd = true; d.tgt[0] = d.feed.x; d.tgt[1] = d.feed.z; if (Math.sin(d.yaw) * (d.x - d.feed.x) + Math.cos(d.yaw) * (d.z - d.feed.z) > 0.8 * Math.hypot(d.x - d.feed.x, d.z - d.feed.z)) { peck = true; d.feed.eat += dt * 0.03; if (rnd() < dt * 1.5) sfx.ring?.(d.feed.x, d.feed.z); } }
@@ -210,7 +213,7 @@ function makeDucks(THREE, scene, P, paint, mat, wmat, sfx, boats) {
     for (const m of DPARTS) m.instanceMatrix.needsUpdate = true;
     wakes.instanceMatrix.needsUpdate = true;
   }
-  return { update, list };
+  return { update, list, freeze };
 }
 
 function mergeGeo(THREE, list) {                                // non-indexed merge of position + colour (and normals)

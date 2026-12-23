@@ -81,13 +81,13 @@ export function makeSwans(THREE, scene, P, boats = []) {
       // pose: body on the water, gently bobbing; the neck dips to feed (head under), turns to preen, draws back in the display
       const i = d.j, bob = Math.sin(d.t * 1.4 + d.ph) * 0.01, fd = d.feed > 0 ? Math.min(1, Math.min(d.feed, 2) * 1.2) : 0, pr = d.preen > 0 ? Math.sin(d.t * 2.2) : 0;
       Q.setFromEuler(E.set(fd * 0.22 + Math.sin(d.t * 0.9 + d.ph) * 0.02, d.yaw, Math.sin(d.t * 0.7 + d.ph) * 0.025, 'YXZ'));
-      V.set(d.x, Y + bob + WATER.h(d.x, d.z), d.z); S.setScalar(d.gone ? 0 : d.size); M4.compose(V, Q, S); B.setMatrixAt(i, M4);
+      V.set(d.x, Y + bob + WATER.h(d.x, d.z), d.z); S.setScalar(d.gone || list.away ? 0 : d.size); M4.compose(V, Q, S); B.setMatrixAt(i, M4);
       Mh.makeRotationFromEuler(E.set(-fd * 2.15 + d.busk * 0.45 + (d.preen > 0 ? 0.35 : 0), pr * 2.2 + Math.sin(d.t * 0.5 + d.ph) * 0.25 * (1 - fd), 0, 'YXZ')); Mh.setPosition(0, 0.06, -0.33);
       if (d.k === 'cyg') HC.setMatrixAt(i - 2, Mt.copy(M4).multiply(Mh)); else H.setMatrixAt(i, Mt.copy(M4).multiply(Mh));
       const up = d.busk * 0.85;                                             // busking: both wings lifted and arched off the back (folded, they lie inside the back's arch)
       for (const [m, sd] of [[WR, 1], [WL, -1]]) { Mw.makeRotationFromEuler(E.set(-up * 0.35, 0, 0.18 + up * 0.95)); if (sd < 0) Mw.premultiply(MX); Mw.setPosition(sd * 0.01, 0.06 + up * 0.1, 0.0);
         if (up < 0.02) Mw.scale(S.set(0.01, 0.01, 0.01)); m.setMatrixAt(i, Mt.copy(M4).multiply(Mw)); }
-      const w = Math.min(1, d.sp / 0.45); Q.setFromAxisAngle(V.set(0, 1, 0), d.yaw); V.set(d.x, Y + 0.012 + WATER.h(d.x, d.z), d.z); WK.setMatrixAt(i, M4.compose(V, Q, S.set(0.6 + w * 1.6, 1, 0.5 + w * 3.2 * (1 - 0.4 * WATER.k(d.x))).multiplyScalar(w > 0.05 && !d.gone ? Math.min(1, d.size * 1.1) : 0)));
+      const w = Math.min(1, d.sp / 0.45); Q.setFromAxisAngle(V.set(0, 1, 0), d.yaw); V.set(d.x, Y + 0.012 + WATER.h(d.x, d.z), d.z); WK.setMatrixAt(i, M4.compose(V, Q, S.set(0.6 + w * 1.6, 1, 0.5 + w * 3.2 * (1 - 0.4 * WATER.k(d.x))).multiplyScalar(w > 0.05 && !d.gone && !list.away ? Math.min(1, d.size * 1.1) : 0)));
     }
     for (const m of [B, H, HC, WL, WR, WK]) m.instanceMatrix.needsUpdate = true;
     void cob;

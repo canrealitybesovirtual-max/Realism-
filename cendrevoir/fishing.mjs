@@ -92,7 +92,7 @@ export function makeFishing(THREE, o) {
   function use() {
     if (S.st === 'off' || S.st === 'out') {
       if (!rod() || ITEMS.S.placing || ITEMS.S.mode || SHOP.S.open) return false; const w = spot(); if (!w || S.st === 'off' && w === 'lock' && LOCK.nearPost(PL.pos)) return false; S.why = ''; const a = aim(w); if (!a) { if (S.st === 'off' && (w === 'boat' || ROW?.canBoard(PL.pos))) return false; if (S.why) { say(S.why); return true; } if (S.st === 'out') say('Look at the water to cast'); return S.st === 'out'; }
-      const no = barred(); if (no) { if (S.st === 'out') away(); say(no); return true; } if (PL.pos.x > C.wharfX[1] - 3 && !lockQuiet()) { say('Wait until the lock is still'); return true; }
+      const no = o.ice?.() ? 'The canal is frozen over' : barred(); if (no) { if (S.st === 'out') away(); say(no); return true; } if (PL.pos.x > C.wharfX[1] - 3 && !lockQuiet()) { say('Wait until the lock is still'); return true; }
       if (S.st === 'off') takeOut(); S.at = a; S.yaw = Math.atan2(-(a[0] - PL.pos.x), -(a[1] - PL.pos.z)); S.x0 = PL.pos.x; S.z0 = PL.pos.z; o.hush?.(); go('cast'); return true;
     }
     if (S.st === 'wait') { lineIn('Line in'); ring(S.at[0], S.at[1], 0.4, 0.7); }
