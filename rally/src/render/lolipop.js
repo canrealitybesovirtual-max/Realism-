@@ -109,7 +109,7 @@ const foliageExtra = sp => s => {
     .replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\n vec3 nGeo = normal; normal = normalize(mix(normal, vCrownV, .5));')
     .replace('#include <map_fragment>', 'diffuseColor *= texture2D(map, vMapUv, -.6); ' + depthGLSL('vShade'))
     .replace('#include <alphatest_fragment>', leafAlpha(sp));
-  leafLook(s, sp, '0.', sp === 'fir');
+  leafLook(s, sp, '0.', sp === 'fir' ? 64 : 0);
 };
 // bare twigs are thinner than leaves and sprays: their coverage starts lower
 const leafAlpha = sp => `#ifdef ALPHA_TO_COVERAGE
@@ -174,7 +174,7 @@ function mergedMaterials(m, birch, ms, cutoff, winter) {
       .replace('#include <roughnessmap_fragment>', `float roughnessFactor = mix(${m.leaf.rough.toFixed(3)}, ${m.bark.rough.toFixed(3)}, tlBark);`)
       .replace('#include <normal_fragment_maps>', THREE.ShaderChunk.normal_fragment_maps.replace('texture2D( normalMap, vNormalMapUv )', `(vBark > .5${birch ? ' && (vBark < 1.5 || vLoad > .22)' : ''} ? texture2D( tBarkN, vNormalMapUv ) : texture2D( normalMap, ${birch ? 'vBark > 1.5 ? vec2(vShade, vLoad) : ' : ''}vNormalMapUv ))`)
         + '\n vec3 nGeo = normal; normal = normalize(mix(normal, vCrownV, .5 * (1. - tlBark)));');
-    leafLook(s, sp, sp === 'bare' ? '1.' : 'aBark', !birch);
+    leafLook(s, sp, sp === 'bare' ? '1.' : 'aBark', birch ? 0 : 64);
   }), { ...SNOW_LEAF(sp), bark: 'tlBark' });
   // shadow caster: the foliage alpha, bark solid
   const depth = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking, map: lC, alphaTest: cutoff });

@@ -35,7 +35,7 @@ function phParts(T, id) {
   const t = T.trees[id], fd = openSync(join(VEG, 'trees.bin')), rd = (A, [o, n]) => { const b = Buffer.alloc(n * 4); readSync(fd, b, 0, n * 4, o); return new A(b.buffer, b.byteOffset, n); };
   const L = t.lods[0], geo = p => ({ pos: rd(Float32Array, p.pos), nor: rd(Float32Array, p.nor), uv: rd(Float32Array, p.uv), idx: rd(Uint32Array, p.idx) });
   const sp = id === 'snag' ? 'snag' : 'pine', out = [{ ...geo(L.wood), file: join(VEG, 'tex/hi', L.wood.tex.diff + '.webp'), div: 4, bark: sp }], c = L.cardsHi || L.cards;
-  if (c) out.push({ ...geo(c), crown: rd(Float32Array, c.crown), shade: rd(Float32Array, c.shade), file: join(VEG, 'tex/hi/cards_c.webp'), div: 2, flip: true, leaf: sp, bark: sp, cut: [0.1, 0.45], fade: true, pad: true });
+  if (c) out.push({ ...geo(c), crown: rd(Float32Array, c.crown), shade: rd(Float32Array, c.shade), file: join(VEG, 'tex/hi/cards_c.webp'), div: 2, flip: true, leaf: sp, bark: sp, cut: [0.1, 0.45], fade: true, pad: 128 });
   closeSync(fd); return { parts: out, r: t.radius, h: t.height, sp };
 }
 const io = new NodeIO().registerExtensions(ALL_EXTENSIONS);
@@ -47,7 +47,7 @@ async function lpParts(M, id, winter) {
     for (let i = 0; i < pos.length; i += 3) { const [x, y, z] = pos.subarray(i, i + 3); for (let j = 0; j < 3; j++) pos[i + j] = m[j] * x + m[4 + j] * y + m[8 + j] * z + m[12 + j]; }
     parts.push({ pos, nor: get('NORMAL', 3), uv: get('TEXCOORD_0', 2), idx: Uint32Array.from(p.getIndices().getArray()), crown: get('_CROWN', 3), shade: get('_SHADE', 1),
       file: join(VEG, sp === 'fir' && !leaf ? 'tex/hi/fir_bark_diff.webp' : `lolipop/tex/hi/${leaf && bare ? 'birch_winter_c' : t.mats[leaf ? 'leaf' : 'bark'].c}.webp`), div: bare && leaf ? 1 : sp === 'fir' && !leaf ? 4 : 2,
-      leaf: leaf ? (bare ? 'bare' : sp) : null, bark: sp, cut: bare ? [0.03, 0.9] : [0.22, 0.42], pad: leaf && sp === 'fir' });
+      leaf: leaf ? (bare ? 'bare' : sp) : null, bark: sp, cut: bare ? [0.03, 0.9] : [0.22, 0.42], pad: leaf && sp === 'fir' ? 64 : 0 });
   }
   const B = parts.find(p => !p.leaf), F = parts.find(p => p.leaf);
   if (sp === 'fir') plantFir(B); else { const { foot, leafIdx } = birchFeet(B, F, isFoot); F.idx = bare ? thinTwigs(F.pos, leafIdx) : leafIdx; parts.push({ ...B, ...foot, crown: null, shade: null, old: F.file, oldDiv: F.div }); }
@@ -61,7 +61,7 @@ const old = (p, u, v) => { const T = p.t2, q = (Math.min(T.h - 1, v * T.h | 0) *
 const Z = new Float32Array(SW * SH), TRI = new Int32Array(SW * SH), B1 = new Float32Array(SW * SH), B2 = new Float32Array(SW * SH);
 async function bake(name, { parts, r, h, sp }, winter) {
   const rx = r * MX, hh = h / 2, n = parts.reduce((a, p) => a + p.idx.length / 3, 0);
-  for (const p of parts) { p.t = await tex(p.file, p.div); if (p.old) p.t2 = await tex(p.old, p.oldDiv); if (winter && p.pad) { p.blur = await tex(p.file, p.t.w * p.div / 128); p.load = skyLoad(p.pos, p.idx); } }
+  for (const p of parts) { p.t = await tex(p.file, p.div); if (p.old) p.t2 = await tex(p.old, p.oldDiv); if (winter && p.pad) { p.blur = await tex(p.file, p.t.w * p.div / p.pad); p.load = skyLoad(p.pos, p.idx); } }
   // triangle soup: part, vertex indices
   const TP = new Uint8Array(n), TV = new Uint32Array(n * 3); let k = 0;
   parts.forEach((p, pi) => { for (let i = 0; i < p.idx.length; i += 3, k++) { TP[k] = pi; TV.set(p.idx.slice(i, i + 3), k * 3); } });

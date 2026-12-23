@@ -92,8 +92,7 @@ export function footGrade(c, f, u, h) { const L = lum(f), t = 0.05 * Math.sin(25
 // ---------- rain and snow on trees ----------
 // Rain: wet bark nearly black and glossy, wet leaves a little darker with a sheen.
 // Snow on needles lies on whole boughs, never on single needles: every vertex of the foliage knows how much needle mass is
-// above it (`load`, skyLoad: 1 open to the sky), and a blurred copy of the card's alpha (its 128 px level) is the body of the
-// bough. Where both are high enough lies a pad: it follows the twigs with a round outline inside the needles, whose tips
+// above it (`load`, skyLoad: 1 open to the sky), and a small level of the card's alpha is the body of the bough. Where both are high enough lies a pad: it follows the twigs with a round outline inside the needles, whose tips
 // stick out of its rim, and fills the gaps between them; white on top, blue-grey toward the rim, lit like a cushion. From
 // below nothing of it shows, and the needles that carry it look darker and greyer than in summer.
 //  U: { uSnowCov, uSnow, uWetV } uniforms; bark: 1 on wood
@@ -105,9 +104,10 @@ const PAD = { a: 0.62, b: 0.78 }, PAD_LO = [0.42, 0.48, 0.58], PAD_HI = [0.86, 0
 export const padGLSL = `float snowPad(float load, float n, float body, float alpha, float ud, float cov) { return smoothstep(${PAD.a} + .6 * (1. - cov), ${PAD.b} + .6 * (1. - cov), .62 * body + .18 * (body - alpha) + 0.42 * load + 0.12 * n + .25 * min(ud - .35, 0.) + min(ud, 0.)); }`;
 export const snowPad = (load, n, body, alpha, ud) => smooth(PAD.a + 0.06, PAD.b + 0.06, 0.62 * body + 0.18 * (body - alpha) + 0.42 * load + 0.12 * n + 0.25 * Math.min(ud - 0.35, 0) + Math.min(ud, 0));   // snow stages: uSnowCov 0.9
 export const padGrade = (c, p) => { const t = smooth(0.25, 0.95, p), l = lum(c); return c.map((x, i) => mix(mix(x, l, 0.31) * mix(1, COLD[i], 0.9), mix(PAD_LO[i], PAD_HI[i], t), smooth(0, 0.35, p))); };
-// after the leaf's own colour is in diffuseColor; map: the card atlas
-const PAD_FRAG = `if (tlBark < .5) { pad_ = 0.; float cov_ = min(1., max(uSnowCov, uSnow)); if (cov_ > .02) {
-    pad_ = snowPad(vLoad, vSnowN, textureLod(map, vMapUv, log2(float(textureSize(map, 0).x) / 128.)).a, min(diffuseColor.a, 1.), dot(normalize(vNormal) * (gl_FrontFacing ? 1. : -1.), normalize((viewMatrix * vec4(0., 1., 0., 0.)).xyz)), cov_);
+// after the leaf's own colour is in diffuseColor; map: the card atlas, px: width of its level that is the body of a bough
+// (never finer than the pixel: the rim of a pad would break up into white specks in the distance)
+const padFrag = px => `vec2 padPx_ = fwidth(vMapUv); if (tlBark < .5) { pad_ = 0.; float cov_ = min(1., max(uSnowCov, uSnow)); if (cov_ > .02) {
+    pad_ = snowPad(vLoad, vSnowN, textureLod(map, vMapUv, log2(float(textureSize(map, 0).x) * max(1. / ${px}., max(padPx_.x, padPx_.y)))).a, min(diffuseColor.a, 1.), dot(normalize(vNormal) * (dot(vNormal, vViewPosition) < 0. ? -1. : 1.), normalize((viewMatrix * vec4(0., 1., 0., 0.)).xyz)), cov_);
     diffuseColor = vec4(mix(diffuseColor.rgb, vec3(dot(diffuseColor.rgb, ${V(LUMA)})), .34 * cov_) * mix(vec3(1.), ${V(COLD)}, cov_), max(diffuseColor.a, pad_)); } }`;
 // load per vertex: needle area above it, from 0.2 to 2.5 m up and within ~0.4 m sideways, as light left over
 export function skyLoad(pos, idx) {
@@ -175,8 +175,8 @@ export function leafLight(s, trans, envSpec = 0.25) {
 }
 // The leaf look of a model tier: clump drift (carried by the instance colour varying), species grade, leaf light.
 // bark: vertex expression, 1 on bark (its instance tint is brightness only)
-// pads: snow pads on the needles (not on leaves or bare twigs)
-export function leafLook(s, sp, bark = '0.', pads = true) {
+// pads: snow pads on the needles, the px of padFrag (0: none, leaves and bare twigs)
+export function leafLook(s, sp, bark = '0.', pads = 128) {
   s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute float load; varying float vSnowN, vLoad;\n' + SNOW_N + clumpGLSL(sp))
     .replace('#include <color_vertex>', `#include <color_vertex>
       vSnowN = treeSnowN(position); vLoad = load;
@@ -184,6 +184,6 @@ export function leafLook(s, sp, bark = '0.', pads = true) {
       vColor = ${bark} > .5 ? vec3(dot(vColor, vec3(.333))) : vColor * treeClump(position);
       #endif`);
   s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying float vSnowN, vLoad;\n' + padGLSL)
-    .replace('#include <color_fragment>', `if (tlBark < .5) { ${leafGradeGLSL(sp)} }\n#include <color_fragment>\n${pads ? PAD_FRAG : ''}`);
+    .replace('#include <color_fragment>', `if (tlBark < .5) { ${leafGradeGLSL(sp)} }\n#include <color_fragment>\n${pads ? padFrag(pads) : ''}`);
   leafLight(s, LEAF[sp].trans.toFixed(2));
 }
