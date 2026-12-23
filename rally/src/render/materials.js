@@ -197,7 +197,7 @@ export function terrainMaterial(biome) {
               if (abs(x) < 1. && y > -.03 && y < 1.) {
                 vec4 c = textureLod(uBushT, scrubFar(kd.x, b.w, vec2(.5 + .5 * x, y)), log2(max(px / sz.x * 128., 1.)) - .5);
                 float a = clamp((c.a - .1) * 2., 0., 1.);
-                o = mix(o, vec4(scrubTone(c.rgb, kd.x, b.w) * .68, 1.), a);
+                o = mix(o, vec4(scrubTone(c.rgb, kd.x, b.w) * .65, 1.), a);
                 hn = mix(hn, vec3(.8 * x * r.z + r.x * .15, .55 + .45 * y, r.z * .15 - .8 * x * r.x), a); } }
             if (min(tm.x, tm.y) * r.y > 1.8) break;   // over the tallest
             if (tm.x < tm.y) { i.x += sg.x; tm.x += inv.x * CLM.x; } else { i.y += sg.y; tm.y += inv.y * CLM.x; } }
@@ -255,7 +255,7 @@ export function terrainMaterial(biome) {
           float offR = smoothstep(1.2, 3.5, vAux.x), c0 = st * ${CR[0]} + (nA.r - .5) * .85 + (nB.r - .5) * .22 - ${CR[1]};
           float crag = smoothstep(0., .06, c0) * offR, scree = smoothstep(-.17, -.02, c0) * (1. - crag) * smoothstep(.07, .13, st) * offR;
           float raw = smoothstep(.13, .25, st + .07 * smoothstep(17., 5., vAux.x) + (nB.g - .5) * .14 + (nA.g - .5) * .20) * offR * (1. - .8 * smoothstep(.60, .70, nB.b * .55 + nA.a * .45));   // islands of turf hold on
-${desert ? `          vec3 gnd = scrubGround(vW.xz); gnd.x = smoothstep(1., .35, (gnd.x + (nB.g - .5) * .014) / .026) * smoothstep(.38, .6, nA.r) * (1. - smoothstep(.012, .04, st));   // the bed of a wash, its banks, room for plants; frayed, only where the ground is near level, and broken off along its way: whole contour lines of the noise close into loops
+${desert ? `          vec3 gnd = scrubGround(vW.xz); gnd.x = smoothstep(1., .35, (gnd.x + (nB.g - .5) * .03) / .026) * smoothstep(.38, .6, nA.r) * (1. - smoothstep(.012, .04, st));   // the bed of a wash, its banks, room for plants; frayed, only where the ground is near level, and broken off along its way: whole contour lines of the noise close into loops
           float lag = smoothstep(.42, .66, nA.a * .7 + nB.r * .3) * (1. - gnd.x);   // desert pavement: what the wind left of the soil, stones
 ` : ''}          { float veg = (1. - raw * .92) * (1. - scree * .7) * (1. - crag); W[0] *= veg; W[1] *= veg; W[2] *= veg; W[3] = (W[3] + raw * (1. - scree * .6)) * (1. - crag); W[5] = (W[5] + scree * (.5 + nB.b)) * (1. - crag); W[4] *= 1. - crag; W[6] = max(W[6], crag);
             ${desert ? 'W[5] += .5 * lag * (1. - gnd.x); W[0] += 1.2 * gnd.x; W[2] *= 1. - .8 * gnd.x;\n            ' : ''}W[4] *= .3 + 1.4 * (nB.r * .5 + nC.b * .5); W[5] *= .3 + 1.4 * (nB.a * .5 + nC.r * .5);   // ditch silt and stones lie in patches: the baked weights alone meet along a straight line
@@ -408,7 +408,7 @@ ${desert ? `            float fo = 1. - smoothstep(.35, 1.1, pw / CLM.y), dn = g
       },
     });
   };
-  m.customProgramCacheKey = () => 'terrain26' + (lo ? 'q' : 'p') + (desert ? 'd' : '');
+  m.customProgramCacheKey = () => 'terrain29' + (lo ? 'q' : 'p') + (desert ? 'd' : '');
   return m;
 }
 

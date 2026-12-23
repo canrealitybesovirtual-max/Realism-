@@ -333,7 +333,11 @@ class CasterSets {
   add(obj) { obj.traverse(o => { if (o.isInstancedMesh && o.castShadow && !o.userData.ownShadow) { this.src.add(o); this.ver++; } }); }   // ownShadow: moving instances (car wheels) cast as they are
   // a vegetation pool (world/vegpool.js): its drawn meshes are frustum-culled for the camera, so
   // shadows are built from its unculled band lists instead (trees behind you still shade the road)
-  addPool(pool) { this.pools.push(pool); this.ver++; }
+  // (its first meshes were made before anyone listened to its onAdd: left out of src they were also drawn into the maps
+  // themselves. Besides the double work, three uploads a geometry once per frame number and counts that number up between
+  // the main list and the shadow pass: a mesh drawn in both misses the upload of a buffer grown in between, and the new
+  // per-instance attribute stays unbound, all zero, for good: every bush near the car became the same one)
+  addPool(pool) { this.pools.push(pool); for (const K of pool.kinds) for (const b of K.bands) for (const m of b.meshes) this.add(m); this.ver++; }
   proxyFor(set, geo, mat, depthMat) {
     const k = geo.uuid + mat.uuid; let p = set.proxy.get(k);
     if (!p) {

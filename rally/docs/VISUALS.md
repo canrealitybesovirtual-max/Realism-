@@ -149,7 +149,8 @@ rally photos before it is called done.
   cascade lights 1..n are dark; the patched `lights_fragment_begin` picks the finest cascade per fragment and blends
   across a 6 % border band (the last cascade thins out over 20 %, so distant shadows end without a line). Every material gets it automatically (no per-material setup).
 - Caster sets: vegetation is instanced per chunk / pool and frustum-culled for the camera, so each cascade draws
-  compact copies of only the casters inside its light-space footprint (rebuilt as it moves; coarser cascades use the
+  compact copies of only the casters inside its light-space footprint, never the pool's own meshes (a mesh drawn both in
+  the main pass and in the maps loses a per-instance attribute that grew that frame: look.js addPool) (rebuilt as it moves; coarser cascades use the
   next LOD, Quest the cheapest), taken from the vegetation pool's unculled band lists, so trees behind or beside the
   camera still shade the road. Quest numbers at the start of seed 1977 (forest, chase cam): main pass 193 calls /
   0.76 M tris; cascade 0 128 calls / 0.25 M; cascade 1 (every 2nd frame) 105 calls / 0.38 M.

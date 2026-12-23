@@ -17,14 +17,15 @@ export const SCRUB_KIND = [
 const CLUMP = 7, CLUMP_SALT = 977;   // cells across a clump
 
 const fr = x => x - Math.floor(x), ss = (a, b, x) => { x = Math.min(1, Math.max(0, (x - a) / (b - a))); return x * x * (3 - 2 * x); };
-const h1 = (x, y) => { let a = fr(x * 0.1031), b = fr(y * 0.1031), c = a; const d = a * (b + 33.33) + b * (c + 33.33) + c * (a + 33.33); a += d; b += d; c += d; return fr((a + b) * c); };   // sward.js swH
-const n1 = (x, y) => { const i = Math.floor(x), j = Math.floor(y); let f = x - i, g = y - j; f = f * f * (3 - 2 * f); g = g * g * (3 - 2 * g);
-  return (h1(i, j) * (1 - f) + h1(i + 1, j) * f) * (1 - g) + (h1(i, j + 1) * (1 - f) + h1(i + 1, j + 1) * f) * g; };
 const ih = (i, j) => { let h = Math.imul(i, 1597334677) ^ Math.imul(j, 3812015801); h = Math.imul(h ^ (h >>> 15), 2246822519); return (h ^ (h >>> 13)) >>> 0; };
+// smooth noise 0..1 on a lattice of that hash (a hash in floats now and then wraps to the other end of its range on one of
+// the two sides only, and a whole patch of plants stands without its shade)
+const n1 = (x, y) => { const i = Math.floor(x), j = Math.floor(y), v = (a, b) => (ih(a, b) & 65535) / 65535; let f = x - i, g = y - j; f = f * f * (3 - 2 * f); g = g * g * (3 - 2 * g);
+  return (v(i, j) * (1 - f) + v(i + 1, j) * f) * (1 - g) + (v(i, j + 1) * (1 - f) + v(i + 1, j + 1) * f) * g; };
 // How well the ground feeds plants, 0 .. ~1.9: country of ~70 m and bare flats between; most along the banks of the small
 // dry washes that wind through both, none in their beds
 export function scrubDensity(x, z) {
-  const f = Math.abs(n1(x / 46 + 7.7, z / 46 + 7.7) * 0.72 + n1(x / 13 + 2.1, z / 13 + 2.1) * 0.28 - 0.5);
+  const f = Math.abs(n1(x / 34 + 7.7, z / 34 + 7.7) - 0.5);
   return (ss(0.30, 0.62, n1(x / 70 + 3, z / 70 + 3)) + 0.9 * ss(0.014, 0.034, f) * (1 - ss(0.05, 0.1, f))) * ss(0.01, 0.03, f);
 }
 // radius and height (m) of plant w; q 0..1: how big it is among its kind (most are small)
@@ -52,7 +53,7 @@ vec2 scrubSize(vec4 k, float w, float q) { float r = k.y + k.z * q; return vec2(
 // the atlas picture of a whole distant plant (lower row, 8 columns; u, v 0..1 from its foot), some turned the other way
 vec2 scrubFar(float k, float w, vec2 uv) { float c = k < .5 ? floor(fract(w * 53.1) * 3.) : k + 2.; return vec2((c + .5 + (fract(w * 71.3) < .5 ? .92 : -.92) * (uv.x - .5)) * .125, 1. - max(uv.y * .95, .004) / 3.); }
 // its colour: each a little lighter or darker, some dried out toward straw (creosote stays green, the dead ones are grey already)
-vec3 scrubTone(vec3 c, float k, float w) { float f = clamp(fract(w * 13.7) * 1.7 - .8, 0., 1.) * (k < 1.5 ? .28 : .75); return mix(c, dot(c, vec3(.3, .59, .11)) * vec3(1.62, 1.36, .92), f) * (.84 + .32 * fract(w * 9.7)); }
+vec3 scrubTone(vec3 c, float k, float w) { float f = clamp(fract(w * 13.7) * 1.7 - .8, 0., 1.) * (k < 1.5 ? .28 : .75); return mix(c, dot(c, vec3(.3, .59, .11)) * vec3(1.62, 1.36, .92), f) * (abs(k - 1.) < .5 ? .76 : 1.) * (.84 + .32 * fract(w * 9.7)); }
 `;
 export const SCRUB_GLSL = /* glsl */`
 uint cellHash(ivec2 i) { uvec2 q = uvec2(i); uint h = (q.x * 1597334677u) ^ (q.y * 3812015801u); h = (h ^ (h >> 15)) * 2246822519u; return h ^ (h >> 13); }
@@ -68,7 +69,9 @@ vec4 scrubBush(vec2 i, float dens, out vec4 k, out vec2 S) {
   float w = float((h >> 24) * 256u + ((h >> 6) & 255u)) / 65535., e = dens * (.08 + .92 * smoothstep(.44, .84, float(g & 255u) / 255.)) - r.z; if (e < 0.) return vec4(0.);
   k = scrubKind(w); S = scrubSize(k, w, scrubQ(w));
   return vec4(.5 + (r.xy - .5) * (1. - 1.6 * min(.5, S.x / ${f3(SCRUB.cell)})), smoothstep(-.03, .05, e), w); }
+float scrubN(vec2 p) { vec2 i = floor(p), f = p - i; f = f * f * (3. - 2. * f); ivec2 k = ivec2(i);
+  vec4 v = vec4(uvec4(cellHash(k), cellHash(k + ivec2(1, 0)), cellHash(k + ivec2(0, 1)), cellHash(k + 1)) & 65535u) / 65535.; return mix(mix(v.x, v.y, f.x), mix(v.z, v.w, f.x), f.y); }
 // scrubDensity above, z; x: 0 in the middle of a wash, y: its banks
-vec3 scrubGround(vec2 p) { float f = abs(swN(p / 46. + 7.7) * .72 + swN(p / 13. + 2.1) * .28 - .5), b = smoothstep(.014, .034, f) * (1. - smoothstep(.05, .1, f)), o = smoothstep(.01, .03, f);
-  return vec3(f, b, (smoothstep(.30, .62, swN(p / 70. + 3.)) + .9 * b) * o); }
+vec3 scrubGround(vec2 p) { float f = abs(scrubN(p / 34. + 7.7) - .5), b = smoothstep(.014, .034, f) * (1. - smoothstep(.05, .1, f)), o = smoothstep(.01, .03, f);
+  return vec3(f, b, (smoothstep(.30, .62, scrubN(p / 70. + 3.)) + .9 * b) * o); }
 `;

@@ -391,7 +391,7 @@ function coverMaterial(map, fadeEnd, ms, B) {
 // ---------- desert plants ----------
 // One instance is a plant of src/gen/scrub.js, aInst.x its own number w: species, size, colour and the lengths of its cards
 // all follow from it in the shader, so one geometry and one draw per band serve six species. Two stands of the same n
-// cards: branches on every side from one foot, upright to well out to the ground, each turned about its own stem (position:
+// cards: branches on every side from one foot, upright to leaning well out, each turned about its own stem (position:
 // creosote, dead shrub), and slices through a low cushion, some across its middle, the others off it and leaning out (aLow:
 // the rest). Radius and height 1; aLow.w: the card's random number.
 function bushGeo(n, seg) {
@@ -420,9 +420,9 @@ const bushVert = end => `
   if (aLow.w < 0.) {   // leaning back a little for an eye above it
     vec3 e = cameraPosition - instanceMatrix[3].xyz; float d = length(e.xz); e /= max(length(e), .1); vec2 h = e.xz / max(length(e.xz), .01); float x = position.x / 1.08, up = clamp(e.y, 0., .7);
     vec3 q = (vec3(h.y * position.x, 0., -h.x * position.x) * bs.x + (vec3(0., 1., 0.) - vec3(h.x, 0., h.y) * up * .6) * position.y * bs.y) * (1. - smoothstep(${(end * 0.84).toFixed(1)}, ${end.toFixed(1)}, d)); q.y -= .02;
-    mat3 im = mat3(instanceMatrix); float s2 = dot(im[0], im[0]); bP = q * im / s2 * sqrt(s2);   // instance space
-    bN = normalize(vec3(.8 * h.y * x + h.x * .15, .55 + .45 * position.y, -.8 * h.x * x + h.y * .15)) * im / sqrt(s2);   // the light a whole crown takes, not a wall facing the eye: against the sun it is as bright as the near cards
-    bA = .64; vMapUv = scrubFar(bk.x, bw, uv);
+    mat3 im = mat3(instanceMatrix); float sc = length(im[0]); bP = q * im / sc;   // instance space
+    bN = normalize(vec3(.8 * h.y * x + h.x * .15, .55 + .45 * position.y, -.8 * h.x * x + h.y * .15)) * im / sc;   // the light a whole crown takes, not a wall facing the eye: against the sun it is as bright as the near cards
+    bA = .6; vMapUv = scrubFar(bk.x, bw, uv);
   } else {
     bool low = bk.x > 1.5; float r = fract(aLow.w * 17.3 + bw * 57.1);
     bP = low ? aLow.xyz * mix(.78, 1.1, r) : position * mix(.74, 1.36, r) * (bk.x > .5 ? 1. : step(fract(aLow.w * 29.1 + bw * 83.), .62));   // creosote stands open, some of its branches left out
@@ -449,7 +449,7 @@ function bushMaterial(map, ms, end) {
     s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nflat varying vec2 vBK; varying float vBA; uniform vec3 uSun; uniform float uWet;' + SCRUB_LOOK)
       .replace('#include <map_fragment>', '#include <map_fragment>\n diffuseColor.rgb = scrubTone(diffuseColor.rgb, vBK.x, vBK.y) * mix(.36, .8, smoothstep(.15, .9, vBA)) * (1. - uWet * .2);')   // little light reaches the middle of the bush
       .replace('#include <alphatest_fragment>', `#ifdef ALPHA_TO_COVERAGE
-          diffuseColor.a = clamp((diffuseColor.a - (vBK.x < .5 ? .47 : .38)) / max(fwidth(diffuseColor.a), .02) + .5, 0., 1.); if (diffuseColor.a < .03) discard;   // leaves with a one-pixel edge and sky between them, no haze
+          diffuseColor.a = clamp((diffuseColor.a - (vBK.x < .5 ? .43 : .38)) / max(fwidth(diffuseColor.a), .02) + .5, 0., 1.); if (diffuseColor.a < .03) discard;   // leaves with a one-pixel edge and sky between them, no haze
         #else
           if (diffuseColor.a < alphaTest) discard;
         #endif`)
@@ -457,10 +457,10 @@ function bushMaterial(map, ms, end) {
       .replace('#include <lights_fragment_end>', `#include <lights_fragment_end>
         { vec3 V = normalize(vViewPosition), L = normalize((viewMatrix * vec4(uSun, 0.)).xyz); reflectedLight.directDiffuse *= 1. + vec3(.75, .85, .3) * pow(max(-dot(V, L), 0.), 4.) * .35 * vBA; reflectedLight.directSpecular *= .3; reflectedLight.indirectSpecular *= .3; }`);
   };
-  m.customProgramCacheKey = () => 'bush8' + end.toFixed(1);
+  m.customProgramCacheKey = () => 'bush9' + end.toFixed(1);
   const depth = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking, map, alphaTest: 0.4, side: THREE.DoubleSide });   // the shadow of the same plant
   depth.onBeforeCompile = s => { s.vertexShader = s.vertexShader.replace('#include <common>', pars).replace('#include <uv_vertex>', bushVert(end)).replace('#include <begin_vertex>', 'vec3 transformed = bP;'); };
-  depth.customProgramCacheKey = () => 'bushShade8' + end.toFixed(1);
+  depth.customProgramCacheKey = () => 'bushShade9' + end.toFixed(1);
   return { mat: m, depthMat: depth };
 }
 
