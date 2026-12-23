@@ -100,7 +100,7 @@ export function makeItems(THREE, o) {
   const kids = w => S.put.filter(q => q.in === w.it.i || q.on === w.it.i);
 
   // ------------------------------------------------ holding
-  const FLATS = new Set(['sheet', 'papers', 'book', 'mapfold', 'slip', 'coin', 'strap', 'battery']), WIDE = new Set(['dish', 'pizza', 'galette', 'tart', 'wedge', 'scones', 'fishy', 'macarons', 'crepe', 'ham', 'cheese', 'roundcheese', 'parcel', 'croissant', 'painchoc', 'bretzel', 'eclair', 'watchbox', 'marbles', 'key', 'specs', 'wreath', 'sausage', 'brush', 'folded', 'board', 'ulock']);
+  const FLATS = new Set(['sheet', 'papers', 'book', 'mapfold', 'slip', 'coin', 'strap', 'battery']), WIDE = new Set(['poisson', 'canne', 'dish', 'pizza', 'galette', 'tart', 'wedge', 'scones', 'fishy', 'macarons', 'crepe', 'ham', 'cheese', 'roundcheese', 'parcel', 'croissant', 'painchoc', 'bretzel', 'eclair', 'watchbox', 'marbles', 'key', 'specs', 'wreath', 'sausage', 'brush', 'folded', 'board', 'ulock']);
   function pose(sp, h, q) { if (FLATS.has(sp.f)) return q.setFromEuler(_e.set(1.02, -0.16, 0.05, 'YXZ')); if (sp.f === 'loaf') return q.setFromEuler(_e.set(0.2, -0.45, 1.02, 'YXZ')); if (sp.f === 'roll') return q.setFromEuler(_e.set(0.2, -0.4, 1.1, 'YXZ')); if (WIDE.has(sp.f)) return q.setFromEuler(_e.set(0.62, -0.35, 0, 'YXZ')); return q.setFromEuler(_e.set(0.2, -0.42, 0.06, 'YXZ')); }
   const hold = (it, quiet) => { S.held = it; S.placing = false; dirtyHeld = true; eat.t = 0; if (it && !quiet) say(hint(it)); drawHint(); };
   const useWord = sp => sp.use === 'eat' ? 'eat' : sp.use === 'drink' ? 'drink' : sp.use === 'read' ? 'read' : null;
@@ -151,8 +151,13 @@ export function makeItems(THREE, o) {
     S.placing = false; hold(null, true); say(title(it) + (w.in ? ' in the vase' : w.on ? ' on the board' : ' put down') + (o.touch || xrOn() ? '' : ' · E: pick it up')); return true;
   }
   function pickUp(w) {
-    const k = kids(w); if (k.length) w = k[k.length - 1]; const i = S.put.indexOf(w); if (i < 0) return; S.put.splice(i, 1); const G = groups.get(keyOf(w)); if (G) drop(G, w); bag().push(w.it); const prev = S.held; hold(w.it, true); hideHand = 0.24; launch(w.it, w, null, () => { }); say((prev ? title(prev) + ' in the bag · ' : '') + hint(w.it));
+    const k = kids(w); if (k.length) w = k[k.length - 1]; const i = S.put.indexOf(w); if (i < 0) return; S.put.splice(i, 1); delete w.it.tb; const G = groups.get(keyOf(w)); if (G) drop(G, w); bag().push(w.it); const prev = S.held; hold(w.it, true); hideHand = 0.24; launch(w.it, w, null, () => { }); say((prev ? title(prev) + ' in the bag · ' : '') + hint(w.it));
   }
+  // at a cafe table (tableservice.mjs): a thing comes up for a sip or a bite and goes back to its place; what stands on
+  // its own once it has landed; one taken away
+  const stood = w => { const G = groupOf(w); G.L.push(w); G.dirty = true; }, lift = w => { const i = S.put.indexOf(w); if (i < 0) return; S.put.splice(i, 1); const G = groups.get(keyOf(w)); if (G) drop(G, w); };
+  const take = w => { lift(w); bag().push(w.it); S.quiet = true; hold(w.it, true); hideHand = 0.24; launch(w.it, w, null, () => { }); };
+  function giveBack(w) { const B = bag(), i = B.indexOf(S.held); if (i >= 0) B.splice(i, 1); S.put.push(w); launch(w.it, hand.g, w, () => stood(w)); hold(null, true); }
   // a short flight between hand and place
   const FL = { t: 0, len: 0.24, a: new THREE.Matrix4(), b: new THREE.Matrix4(), end: null, toHand: false, tip: null }, qa = new THREE.Quaternion(), qb = new THREE.Quaternion(), pa = new THREE.Vector3(), pb = new THREE.Vector3(); let hideHand = 0;
   function launch(it, from, to, end) { if (FL.t > 0) { FL.end?.(); FL.t = 0; } const f = from.isObject3D, md = modeOf(f ? to : from); fly.set(it, md); fly.inner.position.set(0, 0, 0); FL.tip = made(it, md).tip; if (f) { from.updateWorldMatrix(true, false); FL.a.copy(from.matrixWorld).multiply(_m.makeTranslation(hand.inner.position.x, hand.inner.position.y, hand.inner.position.z)); if (FL.tip) FL.a.multiply(FL.tip); } else poseOf(from, FL.a); if (to) poseOf(to, FL.b); FL.toHand = !to; FL.end = end; FL.t = FL.len; fly.g.visible = true; }
@@ -171,8 +176,8 @@ export function makeItems(THREE, o) {
   // the bag's page in three shapes: wide (computer, headset), and with bigger print on a phone held upright or sideways
   function shape() { const up = innerHeight > innerWidth, q = !o.touch || xrOn() ? [720, 520, 402, 66, 302, 262, 374, 8, 2, 45, 58] : up ? [440, 490, 268, 62, 156, 150, 240, 8, 1, 38, 48] : [500, 350, 290, 56, 194, 118, 262, 6, 2, 36, 44]; [HOLE[0], HOLE[1], HOLE[2], HOLE[3], LW, NV, AC, cap2, act0] = q.slice(2); if (BP.w !== q[0] || BP.h !== q[1]) { BP.w = BP.cv.width = q[0]; BP.h = BP.cv.height = q[1]; BP.tex.dispose(); } }
   const el = document.createElement('div'); el.style.cssText = 'position:fixed;left:14px;bottom:14px;padding:6px 11px;background:rgba(20,24,28,.6);border-radius:6px;font:12.5px/1.35 system-ui,sans-serif;color:#ece8df;pointer-events:none;display:none;z-index:1'; document.body.appendChild(el);
-  function drawHint() { const it = S.held; if (!it || xrOn() || S.mode) { el.style.display = 'none'; return; } const sp = specOf(it), u = finished(it) ? null : useWord(sp), l = left(it); el.style.display = ''; if (o.touch) Object.assign(el.style, { bottom: 'auto', left: '10px', top: innerHeight > innerWidth ? '78px' : '10px' });
-    const no = S.placing && !PLACE.ok ? PLACE.why : ''; el.innerHTML = ''; const a = document.createElement('div'); a.style.fontWeight = '700'; a.textContent = title(it) + (l && l !== 'empty' ? ' · ' + l : ''); el.appendChild(a); if (!o.touch || no) { const b = document.createElement('div'); b.style.color = no ? '#e0917f' : '#c4bda9'; b.textContent = o.touch ? no : S.placing ? (no || 'click / E put here') + ' · wheel turn · G keep it' : `${u ? 'click ' + u + ' · ' : ''}G put down · C look closer · Q bag`; el.appendChild(b); } }
+  function drawHint() { const it = S.held; if (!it || xrOn() || S.mode || S.quiet) { el.style.display = 'none'; return; } const sp = specOf(it), u = finished(it) ? null : useWord(sp), l = left(it); el.style.display = ''; if (o.touch) Object.assign(el.style, { bottom: 'auto', left: '10px', top: innerHeight > innerWidth ? '78px' : '10px' });
+    const no = S.placing && !PLACE.ok ? PLACE.why : ''; el.innerHTML = ''; const a = document.createElement('div'); a.style.fontWeight = '700'; a.textContent = title(it) + (l && l !== 'empty' ? ' · ' + l : ''); el.appendChild(a); if (!o.touch || no) { const b = document.createElement('div'); b.style.color = no ? '#e0917f' : '#c4bda9'; b.textContent = o.touch ? no : S.placing ? (no || 'click / E put here') + ' · wheel turn · G keep it' : `${o.tip?.(it) ?? ''}${u ? 'click ' + u + ' · ' : ''}G put down · C look closer · Q bag`; el.appendChild(b); } }
   // the bag's rows: the same thing in the same state counted together, newest first
   function rows() { const R = [], M = new Map(); const B = bag(); for (let i = B.length - 1; i >= 0; i--) { const it = B[i], k = (it.k ?? '') + it.n + '|' + it.from + '|' + (it.b ?? 0) + '|' + (specOf(it).read === 'news' ? it.d : ''), r = M.get(k); if (r) r.c++; else { const q = { it, c: 1 }; M.set(k, q); R.push(q); } } return R; }
   function acts(it) { const sp = specOf(it), A = []; if (!finished(it) && (sp.use === 'eat' || sp.use === 'drink')) A.push([sp.use === 'eat' ? 'Eat' : 'Drink', () => { hold(it, true); close(); bite(); }]); if (sp.use === 'read') A.push(['Read', () => openLook(it)]); if (canBin(it)) A.push(['Throw away', () => { close(); binIt(it); }]); A.push(['Hold', () => { close(); hold(it); }], ['Put down', () => { close(); hold(it, true); togglePlacing(); }]); if (sp.use !== 'read') A.push(['Look closer', () => openLook(it)]); return A; }
@@ -224,9 +229,9 @@ export function makeItems(THREE, o) {
     if (c === 'KeyG') { togglePlacing(); return true; } if (c === 'KeyC') { openLook(S.held); return true; } if (c === 'KeyQ') { if (S.placing) togglePlacing(); else stow(); return true; } return false;
   }
   // E, the trigger, USE: put down, throw away, pick up; false = nothing of ours, the town's own things have it
-  function use() { if (S.mode) { enter(); return true; } if (S.placing) return putDown(); if (S.held && binIt(S.held)) return true; const w = aimed(); if (w) { pickUp(w); return true; } return false; }
-  const click = () => S.mode ? (enter(), true) : S.placing ? putDown() : S.held ? bite() : false;
-  addEventListener('mousedown', e => { if (!document.pointerLockElement || xrOn() || SHOP.S.open) return; if (e.button === 0) click(); else if (e.button === 2 && S.held && !S.mode) togglePlacing(); });
+  function use() { if (S.mode) { enter(); return true; } if (S.placing) return putDown(); if (S.held && binIt(S.held)) return true; const w = aimed(); if (w) { if (!o.mine?.(w)) pickUp(w); return true; } return false; }
+  const click = () => S.mode ? (enter(), true) : S.placing ? putDown() : S.held ? o.rod?.() || bite() : o.tap?.() ?? false;
+  addEventListener('mousedown', e => { if (!document.pointerLockElement || xrOn() || SHOP.S.open) return; if (e.button === 0) click(); else if (e.button === 2 && S.held && !S.mode && !S.out) togglePlacing(); });
   addEventListener('contextmenu', e => { if (document.pointerLockElement) e.preventDefault(); });
   addEventListener('wheel', e => { const d = Math.sign(e.deltaY); if (!d || xrOn()) return; if (S.mode) move(d); else if (S.placing) { S.yaw += d * Math.PI / 12; placeT = 0; } else if (SHOP.S.open) SHOP.move(d); }, { passive: true });
   document.addEventListener('pointerlockchange', () => { if (!document.pointerLockElement && !o.touch && S.mode) close(); });
@@ -235,7 +240,7 @@ export function makeItems(THREE, o) {
   // the headset's right controller: A bites, sips or reads; the grip shows where to put it; also straight to the mouth
   const vr = { a: false, g: false, st: 0, mouth: 0 };
   function vrButtons(gp, ay, ax) {
-    const a = !!gp.buttons[4]?.pressed, g = !!gp.buttons[1]?.pressed; if (S.mode) { const v = Math.abs(ay) > 0.6 ? Math.sign(ay) : Math.abs(ax) > 0.6 ? Math.sign(ax) * 2 : 0; if (v && v !== vr.st) { if (Math.abs(v) === 1) move(v); else side(v / 2); } vr.st = v; if (g && !vr.g) close(); } else if (!SHOP.S.open) { if (a && !vr.a) bite(); if (g && !vr.g && S.held) togglePlacing(); } vr.a = a; vr.g = g;
+    const a = !!gp.buttons[4]?.pressed, g = !!gp.buttons[1]?.pressed; if (S.mode) { const v = Math.abs(ay) > 0.6 ? Math.sign(ay) : Math.abs(ax) > 0.6 ? Math.sign(ax) * 2 : 0; if (v && v !== vr.st) { if (Math.abs(v) === 1) move(v); else side(v / 2); } vr.st = v; if (g && !vr.g) close(); } else if (!SHOP.S.open) { if (a && !vr.a) S.held ? bite() : o.tap?.(); if (g && !vr.g && S.held) togglePlacing(); } vr.a = a; vr.g = g;
   }
 
   // ------------------------------------------------ every frame
@@ -267,7 +272,7 @@ export function makeItems(THREE, o) {
     else if (S.mode === 'read') { if (xr) { RP.pl.scale.set(0.5, 0.5 * RP.h / RP.w, 1); RP.pl.position.set(0, -0.06, -0.72); } }
     // the hand
     const it = S.held; hideHand = Math.max(0, hideHand - dt); if (it && dirtyHeld) { hand.set(it); dirtyHeld = false; }
-    hand.g.visible = !!it && !S.mode && !SHOP.S.open && hideHand <= 0 && !o.busy();
+    hand.g.visible = !!it && !S.mode && !SHOP.S.open && hideHand <= 0 && !S.out && !o.busy();   // S.out: the rod is out (fishing.mjs draws it)
     if (hand.g.visible) {
       const sp = specOf(it), par = xr ? right() ?? camera : camera; if (hand.g.parent !== par) par.add(hand.g); heldM.u.uIn.value = I ? 1 : 0; roomLight(heldM.u.uRoom.value, I); pose(sp, hand, q0); const sz = hand.size; let e = 0; if (eat.t > 0) { eat.t = Math.max(0, eat.t - dt); const k = 1 - eat.t / 0.62; e = Math.sin(Math.min(1, k * 1.0) * Math.PI); if (k >= 0.5 && !eat.done) { eat.done = true; gone(); if (!S.held) { hand.g.visible = false; return tail(dt, I); } } }
       if (par !== camera) { hand.g.position.set(0, 0.01 + e * 0.02, -0.05 - sz * 0.22); hand.g.quaternion.copy(q0); vr.mouth = Math.max(0, vr.mouth - dt); par.updateWorldMatrix(true, false); _w.setFromMatrixPosition(par.matrixWorld); camera.getWorldPosition(_w2); _w2.y -= 0.1; if (!S.placing && vr.mouth <= 0 && (sp.use === 'eat' || sp.use === 'drink') && !finished(it) && _w.distanceTo(_w2) < 0.17) { vr.mouth = 0.95; bite(); } }
@@ -288,7 +293,7 @@ export function makeItems(THREE, o) {
     // the groups near you
     camera.getWorldPosition(_w); until = Infinity; for (const G of groups.values()) { const d = G.L.length ? Math.hypot(G.L[0].at[0] - _w.x, G.L[0].at[2] - _w.z) : 1e9, on = G.L.length > 0 && d < (G.I ? 26 : 46) && (!G.I || G.I.church || o.roomOn(G.I)); if (on && G.dirty) rebuild(G); for (const q of ['s', 'g', 'd']) G[q].visible = on && G[q].userData.n > 0; if (on && G.I) roomLight(G.M.u.uRoom.value, G.I); }
     // a word when you look at something of yours
-    if ((nearT -= dt) <= 0) { nearT = 0.2; const w = S.mode || SHOP.S.open || S.placing || !S.put.length ? null : aimed(REACH, null, pace > 0.6); if (w !== near0) { near0 = w; if (w) say(`${title(kids(w)[0]?.it ?? w.it)} (${xrOn() ? 'trigger' : o.touch ? 'USE' : 'E'}: pick it up)`); } }
+    if ((nearT -= dt) <= 0) { nearT = 0.2; const w = S.mode || SHOP.S.open || S.placing || !S.put.length ? null : aimed(REACH, null, pace > 0.6); if (w !== near0) { near0 = w; if (w) say(o.word?.(w) ?? `${title(kids(w)[0]?.it ?? w.it)} (${xrOn() ? 'trigger' : o.touch ? 'USE' : 'E'}: pick it up)`); } }
     // the cafes clear their tables once you have gone; the street is swept in the night
     if ((clearT -= dt) <= 0) { clearT = 2; const now = o.now(), day = o.day(); for (let i = S.put.length - 1; i >= 0; i--) { const w = S.put[i], sp = specOf(w.it), R = roomOf(...w.at), empty = isRubbish(w.it) || sp.crock && (w.it.k || finished(w.it)); if (!empty || R && R.id === 'home') continue; const shop = R && SHOP.shopOf(R.id); if (shop ? I !== R && now - w.t > 20 : !R && day > S.day && Math.hypot(w.at[0] - PL.pos.x, w.at[2] - PL.pos.z) > 12) { const G = groups.get(keyOf(w)); S.put.splice(i, 1); if (G) drop(G, w); } } S.day = day; }
   }
@@ -296,12 +301,12 @@ export function makeItems(THREE, o) {
   const save = () => ({ v: 1, uid: S.uid, held: bag().indexOf(S.held), put: S.put.slice(-MAXPUT) });
   function load(s) {
     for (const it of bag()) { it.b = Math.max(0, it.b | 0) || undefined; if (it.k && typeof it.k !== 'string') delete it.k; }
-    if (s && s.v === 1) { S.uid = Math.max(1, s.uid | 0); if (Array.isArray(s.put)) for (const w of s.put.slice(0, MAXPUT)) if (w?.it && typeof w.it.n === 'string' && Array.isArray(w.at) && w.at.length === 3 && w.at.every(Number.isFinite) && Number.isFinite(w.yaw)) { S.put.push(w); const G = groupOf(w); G.L.push(w); G.dirty = true; } const h = bag()[s.held]; if (h) hold(h, true); }
+    if (s && s.v === 1) { S.uid = Math.max(1, s.uid | 0); if (Array.isArray(s.put)) for (const w of s.put.slice(0, MAXPUT)) if (w?.it && typeof w.it.n === 'string' && Array.isArray(w.at) && w.at.length === 3 && w.at.every(Number.isFinite) && Number.isFinite(w.yaw)) { if (w.it.tb) { if (!finished(w.it) && !w.it.k) bag().push(w.it); continue; }   /* left on a cafe table: what is not finished comes with you */ S.put.push(w); const G = groupOf(w); G.L.push(w); G.dirty = true; } const h = bag()[s.held]; if (h) hold(h, true); }
     else start();
     for (const it of [...bag(), ...S.put.map(w => w.it)]) if (it.i >= S.uid) S.uid = it.i + 1; S.day = o.day();
   }
   function start() { const w = { it: { n: 'Planche à pain', k: '~board', t: 'Bread board', from: 'Your flat', p: 0, i: S.uid++, d: 0 }, at: [...BOARD.at], yaw: BOARD.yaw, t: 0 }; S.put.push(w); const G = groupOf(w); G.L.push(w); G.dirty = true; }
   // three small buttons on a phone while you hold something
   const touch = () => S.mode || SHOP.S.open || !S.held ? null : S.placing ? [['HERE', putDown], ['TURN', () => { S.yaw += Math.PI / 6; }], ['KEEP', togglePlacing]] : [[finished(S.held) || !useWord(specOf(S.held)) ? '' : useWord(specOf(S.held)).toUpperCase(), bite], ['PUT', togglePlacing], ['LOOK', () => openLook(S.held)]];
-  return { S, geo, made, update, use, key, click, look, move, side, enter, close, open, toggle, vrButtons, save, load, hold, stow, bite, togglePlacing, findPlace, putDown, pickUp, aimed, openLook, SURF, ART, groups, PLACE, mats: { viewM, outM, heldM }, touch, rows, acts, busy: () => !!S.mode, pad: () => S.mode === 'bag' ? 'dvhx' : S.mode === 'look' ? 'vx' : S.pages > 1 ? 'hx' : 'x' };
+  return { S, geo, made, update, use, key, click, look, move, side, enter, close, open, toggle, vrButtons, save, load, hold, stow, bite, togglePlacing, findPlace, putDown, pickUp, aimed, openLook, take, giveBack, stood, lift, launch, boxOf, rect2, eat, drawHint, SURF, ART, groups, PLACE, mats: { viewM, outM, heldM }, touch, rows, acts, busy: () => !!S.mode, pad: () => S.mode === 'bag' ? 'dvhx' : S.mode === 'look' ? 'vx' : S.pages > 1 ? 'hx' : 'x' };
 }

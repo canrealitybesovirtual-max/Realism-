@@ -63,6 +63,7 @@ export function* packing(A, N, y1, sills) {                                     
 
 export function* buildUpper(H, full = true) {
   const A = full ? new UAcc() : new NoAcc(), cols = [], F = H.F, { hw, sMax, side, h0, h1, depth, storeys, stair: ST, attic } = H, dBk = depth - WALL, nF = H.floors.length;
+  const seats = [];                                                       // somewhere to sit (seats.mjs)
   const C = hexRGB, mul = (c, k) => c.map(v => v * k), WH = [1, 1, 1];
   const W = (s, y, d) => [F.o[0] + F.r[0] * s - F.n[0] * d, y, F.o[1] + F.r[1] * s - F.n[1] * d];
   const dir = (ns, ny, nd) => [F.r[0] * ns - F.n[0] * nd, ny, F.r[1] * ns - F.n[1] * nd];
@@ -290,7 +291,7 @@ export function* buildUpper(H, full = true) {
   // a ceiling lamp (its own light is drawn emissive, lit when the lamp is on)
   function lampAt(s, y, d, yc, kind) { if (!full) return; const sh = A.shade, I = { id: 'lamp', type: 'up', wall: 0, lamps: [[s, d]], lampDrop: yc - y, lampKind: kind, fit: [], doors: [] }; buildInterior(A, cols, { ...I, room: { s0: s - 1, s1: s + 1, d0: d - 1, d1: d + 1 }, shade: sh, seed: 1, kinds: KINDS }, { F, p: H.p, h: { s0: 0, s1: 1, y0: 0, y1: 1 }, floor: yc - 2.6, ceil: yc, spans: [], wins: [] }, { hexRGB, colBox }); A.shade = sh; }
   function colBox(list, x, z, ux, uz, a, b, y0, y1) { cols.push({ t: 'box', c: [x, (y0 + y1) / 2, z], h: [a, (y1 - y0) / 2, b], yaw: Math.atan2(-uz, ux), tag }); }
-  function put(items, R, y, yc, sh, seed) { buildInterior(A, cols, { id: H.id + (R.id ?? ''), type: 'up', wall: 0, oak: H.oak, lamps: [], fit: items, doors: [], room: R, shade: sh, seed, kinds: KINDS }, { F, p: H.p, h: { s0: 0, s1: 1, y0: 0, y1: 1 }, floor: y, ceil: yc, spans: [], wins: [] }, { hexRGB, colBox }); A.shade = sh; }
+  function put(items, R, y, yc, sh, seed) { const q = buildInterior(A, cols, { id: H.id + (R.id ?? ''), type: 'up', wall: 0, oak: H.oak, lamps: [], fit: items, doors: [], room: R, shade: sh, seed, kinds: KINDS }, { F, p: H.p, h: { s0: 0, s1: 1, y0: 0, y1: 1 }, floor: y, ceil: yc, spans: [], wins: [] }, { hexRGB, colBox }); seats.push(...q.seats); A.shade = sh; }
   // what stands on the landings and in the hall: coats and boots below, a picture or two, a plant, a chest, where there is room
   function dressHall(k, FL, xe) {
     const y = FL.y, len = xe + sMax, items = [], sh = A.shade, end = -side * sMax, fc = side > 0 ? '+s' : '-s', u = q => ((Math.imul(H.H ^ (q * 7919 + k * 104729), 1597334677) >>> 8) % 1000) / 1000, yc = FL.attic ? roofAt(0) : FL.ceil, dl = k ? FL.rooms.map(R => ({ z: R.zone, x: side * R.doors[0].u })) : [{ z: 'F', x: side * gd.s }];
@@ -340,7 +341,7 @@ export function* buildUpper(H, full = true) {
     if (R.chim) { const [a, b, c, d] = R.chim, t = Math.max(roofAt(a), roofAt(b)); box('u_brick', a, b, y, Math.min(t, roofAt(0)), c, d, WH, 'lrfk'); colB(a, b, y, y + 2.4, c, d); }
     if (R.zone === 'F') for (const l of H.lofts) { if (l.y0 < y + 0.3) continue; const c = mul(C('#8a6a48'), 1), n = 6, w = (l.u1 - l.u0) / n; for (let i = 0; i < n; i++) onb('i_oak', 'F', R.d0, l.u0 + i * w + 0.004, l.u0 + (i + 1) * w - 0.004, l.y0, l.y1, 0, 0.03, mul(c, 0.85 + 0.25 * ((i * 7) % 5) / 5), 'klrtb'); for (const q of [0.25, 0.75]) onb('i_oak', 'F', R.d0, l.u0, l.u1, l.y0 + (l.y1 - l.y0) * q - 0.05, l.y0 + (l.y1 - l.y0) * q + 0.05, 0.03, 0.055, mul(c, 0.8), 'klrtb'); onb('i_plain', 'F', R.d0, l.u0 + 0.1, l.u1 - 0.1, (l.y0 + l.y1) / 2 - 0.015, (l.y0 + l.y1) / 2 + 0.015, 0.055, 0.075, C('#2a2a2a'), 'klrtb'); }
   }
-  return { A, cols, rooms };
+  return { A, cols, rooms, seats };
 }
 export function runUpper(H, full) { const g = buildUpper(H, full); let r = g.next(); while (!r.done) r = g.next(); return r.value; }
 // the colliders of a house as Rapier colliders on a fixed body; returns them (the game removes them when you leave)

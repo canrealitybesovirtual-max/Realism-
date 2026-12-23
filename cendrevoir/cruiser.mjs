@@ -78,6 +78,7 @@ export function makeCruiser(THREE, scene, P, BOATS, LOCK, ROW) {
     else if (ST.leg === 0 && ST.dir < 0 && boat.x < waitLow + 30 && !lockBusy()) LOCK.keeper(boat);
     if (ROW?.R?.on && ROW.boat) { const dx = (ROW.boat.x - boat.x) * ST.dir, dz = Math.abs(ROW.boat.z - boat.z); if (dx > 0 && dx < hl + 7 && dz < 2.6) vmax = 0; }
     for (const o of BOATS.list) if (o !== boat && !o.B.hire && Math.abs(o.x - boat.x) < o.len / 2 + hl + 4) vmax = Math.min(vmax, 0.9);   // slow past moored boats
+    if (ST.hold?.(boat.x, ST.dir, hl)) vmax = 0;                       // somebody has a fish on ahead (fishing.mjs)
     const dist = (L.x - boat.x) * ST.dir, brake = Math.sqrt(Math.max(0, 2 * 0.12 * dist));
     const target = Math.max(0, Math.min(vmax, brake));
     ST.v += Math.sign(target - ST.v) * Math.min(Math.abs(target - ST.v), dt * (target > ST.v ? 0.12 : 0.3));

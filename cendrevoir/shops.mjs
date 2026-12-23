@@ -8,10 +8,13 @@
 export function makeShops(THREE, scene, camera, P, T, sfx = {}) {
   // the market stalls are shops too (no door, no room): a counter point behind each table, Friday 7-18, Saturday 7-13
   const SH = { ...P.SHOPS }; for (const [i, m] of (P.MARKET ?? []).entries()) SH['marche-' + i] = { title: 'Marché · ' + (P.MARKET_NAMES?.[m.kind] ?? m.kind), keeper: 'stall ' + (i + 1), hours: [[7, 18]], sat: [[7, 13]], sun: [], list: P.MARKET_LISTS?.[m.kind] ?? [], stall: m };
-  const S = { wallet: P.WALLET0, bag: [], open: null, sel: 0, inside: null, said: 0, hired: false, min: 0 };
+  const S = { wallet: P.WALLET0, bag: [], open: null, sel: 0, inside: null, said: 0, hired: false, min: 0, menu: null, extra: null };
   const euro = v => v.toFixed(2).replace('.', ',') + ' €';
   const price = s => /^\d+,\d\d$/.test(s) ? parseFloat(s.replace(',', '.')) : null;
   const listOf = sh => (Array.isArray(sh.list) ? sh.list : P.SIGNS[sh.list].list).map(([n, p]) => ({ n, p: price(p) })).filter(r => r.p !== null);
+  // what the open panel lists: the price list; at a table only what is served there (tableservice.mjs sets S.menu); and what
+  // this shop buys from you (S.extra, set by fishing.mjs: rows { n, p, sell })
+  const linesOf = id => { const L = listOf(SH[id]); return S.menu ? L.filter(S.menu.ok) : S.extra ? [...L, ...S.extra(id)] : L; };
   const hour = min => (min % 1440) / 60;
   // min counts from Friday 00:00 (day 0): Saturday has its own hours (default Friday's), Sunday mostly shut (sun: [] or a morning)
   const WD = ['Friday', 'Saturday', 'Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday'];
@@ -42,13 +45,14 @@ export function makeShops(THREE, scene, camera, P, T, sfx = {}) {
   const panel = new THREE.Mesh(new THREE.PlaneGeometry(0.64, 0.48), new THREE.MeshBasicMaterial({ map: tex, transparent: true, depthTest: false, depthWrite: false }));
   panel.position.set(0, -0.05, -0.85); panel.renderOrder = 999; panel.visible = false; camera.add(panel);
   function draw(note = '') {
-    const id = S.open, sh = SH[id], L = listOf(sh);
+    const id = S.open, sh = SH[id], all = linesOf(id), V = 8, top = Math.max(0, Math.min(all.length - V, S.sel - 4)), L = all.slice(top, top + V); S.sel = Math.max(0, Math.min(all.length - 1, S.sel));
     cx.clearRect(0, 0, 512, 384); cx.fillStyle = 'rgba(28,30,28,0.92)'; cx.fillRect(0, 0, 512, 384); cx.strokeStyle = '#c9a24a'; cx.lineWidth = 4; cx.strokeRect(6, 6, 500, 372);
     cx.fillStyle = '#f2ecd8'; cx.font = 'bold 26px serif'; cx.fillText(sh.title, 22, 44);
     cx.font = '16px sans-serif'; cx.fillStyle = '#b9b09a'; cx.fillText(sh.keeper + ' · today ' + hoursOn(sh, dayOf(S.min)).map(([a, b]) => hhmm(a) + '–' + hhmm(b)).join(', '), 22, 68);
-    L.forEach((r, i) => { const y = 102 + i * 30; if (i === S.sel) { cx.fillStyle = '#4a5a3a'; cx.fillRect(16, y - 21, 480, 28); }
-      cx.fillStyle = '#f2ecd8'; cx.font = 'bold 18px sans-serif'; cx.fillText(r.n, 26, y); cx.textAlign = 'right'; cx.fillText(euro(r.p), 486, y); cx.textAlign = 'left'; });
-    cx.fillStyle = '#e8c45a'; cx.font = 'bold 18px sans-serif'; cx.fillText('Wallet ' + euro(S.wallet), 22, 362); cx.fillStyle = '#b9b09a'; cx.font = '14px sans-serif'; cx.textAlign = 'right'; cx.fillText(note || 'choose · buy · close', 490, 362); cx.textAlign = 'left';
+    L.forEach((r, i) => { const y = 102 + i * 30; if (i + top === S.sel) { cx.fillStyle = '#4a5a3a'; cx.fillRect(16, y - 21, 480, 28); }
+      cx.fillStyle = '#f2ecd8'; cx.font = 'bold 18px sans-serif'; if (r.sell) cx.fillStyle = '#cfe0a8'; cx.fillText(r.n, 26, y, 350); cx.textAlign = 'right'; cx.fillText((r.sell ? '+ ' : '') + euro(r.p), 486, y); cx.textAlign = 'left'; });
+    if (all.length > V) { cx.fillStyle = 'rgba(201,162,74,0.25)'; cx.fillRect(499, 84, 3, V * 30 - 6); cx.fillStyle = '#c9a24a'; cx.fillRect(499, 84 + (V * 30 - 6) * top / all.length, 3, (V * 30 - 6) * V / all.length); }
+    cx.fillStyle = '#e8c45a'; cx.font = 'bold 18px sans-serif'; cx.fillText('Wallet ' + euro(S.wallet), 22, 362); cx.fillStyle = '#b9b09a'; cx.font = '14px sans-serif'; cx.textAlign = 'right'; cx.fillText(note || (S.menu ? S.menu.foot : all[S.sel]?.sell ? 'choose · sell · close' : 'choose · buy · close'), 490, 362); cx.textAlign = 'left';
     tex.needsUpdate = true;
   }
 
@@ -64,12 +68,14 @@ export function makeShops(THREE, scene, camera, P, T, sfx = {}) {
   // E at the counter: open the panel
   function nearKeeper(pos) { const h = keepers[S.inside]; if (h?.stall && h.g.visible && atStall(h, pos) !== null) return S.inside; let best = null, bd = 2.8; for (const [id, k] of Object.entries(keepers)) { if (!k.g.visible || k.stall) continue; const d = Math.hypot(pos.x - k.g.position.x, pos.z - k.g.position.z); if (d < bd && Math.abs(pos.y - k.g.position.y) < 1.5) { bd = d; best = id; } } return best; }   // the nearest counter
   function openPanel(id) { S.open = id; S.sel = 0; panel.visible = true; panel.scale.setScalar(Math.min(1, Math.tan(camera.fov * Math.PI / 360) * camera.aspect * 0.85 / 0.33)); draw(); sfx.bell?.(); }
-  function close() { S.open = null; panel.visible = false; }
-  function move(d) { if (!S.open) return; const n = listOf(SH[S.open]).length; S.sel = (S.sel + d + n) % n; draw(); }
+  function close() { S.open = null; S.menu = null; panel.visible = false; }
+  function move(d) { if (!S.open) return; const n = linesOf(S.open).length; S.sel = (S.sel + d + n) % n; draw(); }
   function buy() {
-    if (!S.open) return ''; const sh = SH[S.open], r = listOf(sh)[S.sel];
+    if (!S.open) return ''; const sh = SH[S.open], r = linesOf(S.open)[S.sel]; if (!r) return '';
+    if (r.sell) { const t = r.sell(); sfx.coin?.(); draw('Merci !'); return t; }                    // the shop buys from you
     if (r.p > S.wallet + 1e-9) { draw('Pas assez d’argent'); return 'Not enough money'; }
-    S.wallet = Math.round((S.wallet - r.p) * 100) / 100; S.bag.push({ n: r.n, from: sh.title, p: r.p });
+    if (S.menu && !S.menu.order(r)) { draw('Plus de place'); return 'No room left on the table'; }
+    S.wallet = Math.round((S.wallet - r.p) * 100) / 100; if (!S.menu) S.bag.push({ n: r.n, from: sh.title, p: r.p });
     if (S.open === 'barques' && /HEURE|JOURN/.test(r.n)) S.hired = true;
     sfx.coin?.(); draw('Merci ! ' + r.n); return `${r.n} · ${euro(r.p)} · left ${euro(S.wallet)}`;
   }
@@ -89,7 +95,7 @@ export function makeShops(THREE, scene, camera, P, T, sfx = {}) {
       if (!here) close();
     }
   }
-  const row = () => { if (!S.open) return null; const sh = SH[S.open], r = listOf(sh)[S.sel]; return r ? { n: r.n, from: sh.title, p: r.p, i: 3 } : null; };   // the thing chosen in the list (useitems.mjs shows it)
+  const row = () => { if (!S.open) return null; const sh = SH[S.open], r = linesOf(S.open)[S.sel]; return r ? r.it ?? { n: r.n, from: sh.title, p: r.p, i: 3 } : null; };   // the thing chosen in the list (useitems.mjs shows it)
   // are this interior's lights on? (shops by their hours; rooms that are not shops always)
   const litNow = (intId, min) => { const sh = SH[shopOf(intId)]; return sh ? isOpen(sh, min) : true; };
   return { S, update, litNow, doorOK, closedMsg, nearKeeper, openPanel, close, move, buy, row, bagText, euro, keepers, shopOf };

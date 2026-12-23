@@ -7,6 +7,7 @@
 //   window's entry in the uOpen table says the real one is there (a dithered change over far enough not to notice);
 // - light: baked daylight and lamplight are kept apart and mixed by the hour; a room's lamp goes on and off with the
 //   window glow of nightlights.mjs, and wherever you go upstairs the lamps are on.
+import { fitSeats, solids as solids_ } from './seats.mjs';
 import { buildUpper, packing, sillsOf, addColliders, LAYERS, KITL } from './upfloor.mjs';
 import { TILE } from './build.mjs';
 import { FLOORS } from './uppers.mjs';
@@ -80,12 +81,12 @@ export function makeUpstairs(THREE, scene, P, T, M, tex, { RAPIER, world, body, 
   function* make(H) { const r = yield* buildUpper(H, true); return [r, yield* packing(r.A, H.F.n, H.L[1].y, sillsOf(H))]; }
   function finish(H, [r, { P: p, U, C, L, at, n }]) { const S = H.S, g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(p, 3)); g.setAttribute('aT', new THREE.Float16BufferAttribute(U, 2)); g.setAttribute('aC', new THREE.BufferAttribute(C, 4, true)); g.setAttribute('aL', new THREE.BufferAttribute(L, 4, true));
     g.boundingSphere = new THREE.Sphere(new THREE.Vector3(S.sph[0], S.top / 2, S.sph[1]), Math.hypot(H.hw, H.depth / 2, S.top / 2)); for (const [k, a] of Object.entries(g.attributes)) if (k !== 'position') a.onUpload(function () { this.array = null; });       // the GPU has it: no second copy kept (only the places: things are put down on them)
-    const m = new THREE.Mesh(g, matOf(H, r.rooms)); m.matrixAutoUpdate = false; m.visible = false; scene.add(m); Object.assign(S, { mesh: m, cols: r.cols, at, n, rooms: r.rooms, tris: r.A.tris, gen: null }); lamps(H, 1, true); }
+    const m = new THREE.Mesh(g, matOf(H, r.rooms)); m.matrixAutoUpdate = false; m.visible = false; scene.add(m); Object.assign(S, { mesh: m, cols: r.cols, seats: r.seats, sat: null, at, n, rooms: r.rooms, tris: r.A.tris, gen: null }); lamps(H, 1, true); }
   function build(H, ms) { const S = H.S, t = performance.now(); S.gen ??= make(H); for (;;) { const r = S.gen.next(); if (r.done) { finish(H, r.value); return true; } if (performance.now() - t > ms) return false; } }
-  function drop(H) { const S = H.S; if (S.rc) hard(H, false, true); if (S.mesh) { scene.remove(S.mesh); S.mesh.geometry.dispose(); S.mesh.material.dispose(); } S.mesh = S.gen = S.cgen = S.cols = S.rooms = null; S.vis = false; for (const w of S.lw) open(w, 0); }
+  function drop(H) { const S = H.S; if (S.rc) hard(H, false, true); if (S.mesh) { scene.remove(S.mesh); S.mesh.geometry.dispose(); S.mesh.material.dispose(); } S.mesh = S.gen = S.cgen = S.cols = S.rooms = S.seats = S.sat = null; S.vis = false; for (const w of S.lw) open(w, 0); }
   function open(w, v) { const q = Math.round(v * 255); if (od[w.code] !== q) { od[w.code] = q; OPEN.value.needsUpdate = true; } }
   // solid while you are near: the house's own colliders in, then the plain block over the ground floor out (and back the other way round)
-  function hard(H, on, now = false) { const S = H.S, st = solid.get(H.plot) ?? []; if (on) { if (!S.cols) { S.cgen ??= buildUpper(H, false); const t = performance.now(); for (;;) { const r = S.cgen.next(); if (r.done) { S.cols = r.value.cols; S.cgen = null; break; } if (!now && performance.now() - t > 2.5) return; } } S.rc ??= []; const to = now ? S.cols.length : Math.min(S.cols.length, S.add + 40); if (S.add < to) { S.rc.push(...addColliders(RAPIER, world, body, S.cols.slice(S.add, to))); S.add = to; } if (S.add >= S.cols.length && !S.solid) { S.solid = true; for (const c of st) c.setEnabled(false); } }
+  function hard(H, on, now = false) { const S = H.S, st = solid.get(H.plot) ?? []; if (on) { if (!S.cols) { S.cgen ??= buildUpper(H, false); const t = performance.now(); for (;;) { const r = S.cgen.next(); if (r.done) { S.cols = r.value.cols; S.seats = r.value.seats; S.sat = null; S.cgen = null; break; } if (!now && performance.now() - t > 2.5) return; } } S.rc ??= []; const to = now ? S.cols.length : Math.min(S.cols.length, S.add + 40); if (S.add < to) { S.rc.push(...addColliders(RAPIER, world, body, S.cols.slice(S.add, to))); S.add = to; } if (S.add >= S.cols.length && !S.solid) { S.solid = true; for (const c of st) c.setEnabled(false); } }
     else { if (S.solid) { S.solid = false; for (const c of st) c.setEnabled(true); } const n = now ? S.rc.length : Math.min(40, S.rc.length); for (let i = 0; i < n; i++) world.removeCollider(S.rc.pop(), false); S.add = S.rc.length; if (!S.rc.length) S.rc = null; } }
   // ------------------------------------------------ the lamps: on with the windows' own evening (nightlights.mjs), and where you are
   const sm = (a, b, x) => { const t = Math.max(0, Math.min(1, (x - a) / (b - a))); return t * t * (3 - 2 * t); }; let night = 0, min = 720;
@@ -128,7 +129,7 @@ export function makeUpstairs(THREE, scene, P, T, M, tex, { RAPIER, world, body, 
     if (want) build(want, wd < 12 ? (small ? 5 : 7) : small ? 2.5 : 3.5);
   }
   const stats = () => ({ built: list.filter(H => H.S.mesh).length, drawn: list.filter(H => H.S.vis).length, solid: list.filter(H => H.S.solid).length, tris: list.reduce((a, H) => a + (H.S.vis ? H.S.mesh.geometry.drawRange.count / 3 : 0), 0) });
-  return { roomAt, solids, update, ensure, inside, list, stats, G, build, byPlot, get here() { return inH; } };
+  return { roomAt, solids, update, ensure, inside, list, stats, G, build, byPlot, get here() { return inH; }, get seats() { const S = inH?.S; return S?.seats ? S.sat ??= fitSeats(S.seats, solids_(S.cols), inH.id) : null; } };
 }
 
 // the interiors' textures (tex.mjs canvases) and four wallpapers and a chimney brick of our own, as layers of one array texture

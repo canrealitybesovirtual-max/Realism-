@@ -584,9 +584,9 @@ if (gGlass > 0.5 && vMapUv.x >= 1.0) { int wc = int(floor(vMapUv.x)); if (texelF
             vec3 t0 = (lo - vWPos) / R, t1 = (hi - vWPos) / R, tn = min(t0, t1), tx = max(t0, t1); float a0 = max(max(tn.x, tn.y), tn.z), a1 = min(min(tx.x, tx.y), tx.z);
             if (a1 > max(a0, 0.0) && a0 < best) { best = a0; sky = uBoatC[i].yzw * dot(uSkyHor, vec3(0.3, 0.55, 0.15)) * 0.5; } } }
         // the street lamps glitter on the water at night, broken into streaks by the waves
-        if (uLmpK > 0.01) { vec3 S = vec3(0.0);
+        if (uLmpK > 0.01) { vec3 S = vec3(0.0); float ne = smoothstep(2.0, 24.0, distance(cameraPosition, vWPos)), ex = mix(900.0, 90.0, sqrt(ne));      // close by the lamp's own small image, far off a long smear
           for (int i = 0; i < 8; i++) { vec3 l = normalize(uLmp[i] - vWPos); float dd = distance(uLmp[i], vWPos);
-            S += pow(max(dot(Rg, l), 0.0), 90.0) / (1.0 + dd * dd * 0.0025); }
+            S += pow(max(dot(Rg, l), 0.0), ex) / (1.0 + dd * dd * 0.0025); }
           gl_FragColor.rgb += vec3(1.0, 0.72, 0.42) * S * 3.6 * uLmpK; }
         float glint = pow(max(dot(Rg, normalize(uSun)), 0.0), 380.0) * step(0.0, uSun.y);
         if (uRain > 0.05) sky = mix(sky, uSkyHor * 0.5, clamp(uRain * gustBand(vWPos.xz) * 0.62, 0.0, 0.75) * wetHere(vWPos));                       // a beaten surface no longer mirrors the town: it goes grey and matt

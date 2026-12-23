@@ -288,6 +288,7 @@ export function buildNave(A, cols, THREE, D, H) {
   }
 
   // ------------------------------------------------ pews: two blocks either side of the centre walk, facing the altar
+  const SEATS = [];                                                                             // somewhere to sit (seats.mjs)
   const pew = (X0, Z0, Z1) => {
     const sd = Math.sign(Z0 + Z1);
     box('i_oak', X0 + 0.04, 0.42, Z0, X0 + 0.44, 0.46, Z1, OAK, 'tbX', 2);                     // seat
@@ -296,6 +297,7 @@ export function buildNave(A, cols, THREE, D, H) {
     box('i_oak', X0 + 0.52, 0.06, Z0 + 0.05 * sd, X0 + 0.68, 0.16, Z1 - 0.05 * sd, DARK, 'txX', 2);   // kneeler (the row in front's)
     for (const Z of [Z0, Z1]) box('i_oak', X0 - 0.22, 0, Z - 0.03, X0 + 0.5, 1.0, Z + 0.03, DARK, 'tbxXzZ', 2);   // bench ends
     colBox(cols, c.x0 + X0 + 0.24, c.zc + (Z0 + Z1) / 2, 1, 0, 0.36, Math.abs(Z1 - Z0) / 2, 0, 0.94, 'pew');
+    SEATS.push({ p: [c.x0 + X0 + 0.24, c.zc + (Z0 + Z1) / 2], y: 0, h: 0.46, face: [1, 0], half: Math.abs(Z1 - Z0) / 2 - 0.35, kind: 'pew' });
   };
   const rows = 15, pulpitX = piers[1], stairX0 = pulpitX + 0.7, stairX1 = stairX0 + 1.75;
   for (let r = 0; r < rows; r++) {
@@ -373,6 +375,7 @@ export function buildNave(A, cols, THREE, D, H) {
     [a, b] = Z(zd, zd + sd * 0.06); box('i_oak', x0, yC, a, x1, yC + 0.95, b, OAK, 'tzZ', 2);                       // desk front
     [a, b] = Z(zd + sd * 0.06, zd + sd * 0.4); box('i_oak', x0, yC + 0.9, a, x1, yC + 0.95, b, DARK, 'tbzZ', 2);    // book desk
     colBox(cols, c.x0 + (x0 + x1) / 2, c.zc + sd * (zi - 0.75), 1, 0, (x1 - x0) / 2, 0.75, 0, 1.4, 'choir stalls');
+    for (let i = 0; i < 12; i++) SEATS.push({ p: [c.x0 + x0 + (i + 0.5) * (x1 - x0) / 12, c.zc + sd * (zi - 0.36)], y: yC, h: 0.45, face: [0, -sd], half: 0, kind: 'choir stall' });
   }
   // ------------------------------------------------ the high altar and its retable (a carved, gilded Alsace altarpiece)
   {
@@ -433,7 +436,7 @@ export function buildNave(A, cols, THREE, D, H) {
   // ------------------------------------------------ what the game needs: the room, the floor, the west portal's four leaves
   const xd = wt - 0.1, h = 5.6, pw = 2.6, tr = 0.3, ow = pw - tr;          // door plane; each opening beside the trumeau
   const hinge = Z => [c.x0 + xd, 0, c.zc + Z];
-  return { id: 'eglise', name: 'Eglise Saint-Val', floor: 0, church: true, windows: WINS, candles: CANDLES, sanct: SANCT, flames: LAMPS.map(([x, y, z, k]) => [c.x0 + x, y, c.zc + z, k]),
+  return { id: 'eglise', name: 'Eglise Saint-Val', floor: 0, church: true, seats: SEATS, windows: WINS, candles: CANDLES, sanct: SANCT, flames: LAMPS.map(([x, y, z, k]) => [c.x0 + x, y, c.zc + z, k]),
     rect: [c.x0 + wt, c.zc - za, c.x0 + XCe + 5.4, c.zc + za],
     leaf: { door: 'eglise', hinge: hinge(-pw), w: ow, h, along: [0, 1], inward: [1, 0], col: col('#4a3524'), glass: null, bell: false, plank: true,
       pair: [{ hinge: hinge(-pw), along: [0, 1], w: ow / 2 }, { hinge: hinge(-tr), along: [0, -1], w: ow / 2 }, { hinge: hinge(tr), along: [0, 1], w: ow / 2 }, { hinge: hinge(pw), along: [0, -1], w: ow / 2 }] } };

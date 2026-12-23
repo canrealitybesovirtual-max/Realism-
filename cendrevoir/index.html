@@ -36,9 +36,9 @@
 <div id="start"><div class="card">
   <h1>Cendrevoir-sur-Val</h1>
   <h2>A canal town in Alsace · Friday 2 October 2026</h2>
-  <p>Walk the quays and squares, go into the shops and the church, sit on a bench, take a rowboat through the lock. The day runs from 06:30 with the real sunset and the Angelus; your place, the day, the weather, your wallet and bag are saved as you play.</p>
-  <p><kbd>WASD</kbd> walk · <kbd>Shift</kbd> run · mouse look · <kbd>E</kbd> doors, benches, counters, the boat · <kbd>N</kbd> town map · <kbd>B</kbd> bag (in hand: click to eat, drink or read, <kbd>G</kbd> put down, <kbd>C</kbd> look closer, <kbd>Q</kbd> back in the bag) · <kbd>1</kbd>–<kbd>5</kbd> places · <kbd>T</kbd> time speed · <kbd>[</kbd> <kbd>]</kbd> half an hour · <kbd>F</kbd> mist · <kbd>R</kbd> rain (Auto, drizzle, rain, downpour, thunderstorm, dry) · <kbd>M</kbd> moods · <kbd>P</kbd> pixel view · <kbd>O</kbd> film look · <kbd>H</kbd> stats · <kbd>Esc</kbd> menu and settings</p>
-  <p>Quest: left stick walk (click it to run), right stick turn, trigger use / sit, left trigger map, Y time, X bag, left grip mist, B rain; in hand: A or your mouth to eat and drink, right grip to put down. Phone: thumb stick and drag to look; USE / TIME / BAG / RUN / MIST / RAIN / MAP / MENU.</p>
+  <p>Walk the quays and squares, go into the shops and the church, sit down anywhere (at a café table you are served), take a rowboat through the lock, fish from the wharves (rod: Quincaillerie; day permit: Location de barques). The day runs from 06:30 with the real sunset and the Angelus; your place, the day, the weather, your wallet and bag are saved as you play.</p>
+  <p><kbd>WASD</kbd> walk · <kbd>Shift</kbd> run · mouse look · <kbd>E</kbd> doors, chairs and benches, counters, the boat; with the rod in hand: cast, strike, hold to reel · <kbd>N</kbd> town map · <kbd>B</kbd> bag (in hand: click to eat, drink or read, <kbd>G</kbd> put down, <kbd>C</kbd> look closer, <kbd>Q</kbd> back in the bag) · <kbd>1</kbd>–<kbd>5</kbd> places · <kbd>T</kbd> time speed · <kbd>[</kbd> <kbd>]</kbd> half an hour · <kbd>F</kbd> mist · <kbd>R</kbd> rain (Auto, drizzle, rain, downpour, thunderstorm, dry) · <kbd>M</kbd> moods · <kbd>P</kbd> pixel view · <kbd>O</kbd> film look · <kbd>H</kbd> stats · <kbd>Esc</kbd> menu and settings</p>
+  <p>Quest: left stick walk (click it to run), right stick turn, trigger use / sit, left trigger map, Y time, X bag, left grip mist, B rain; in hand: A or your mouth to eat and drink, right grip to put down; rod in hand: trigger cast, strike and reel, A line in. Phone: thumb stick and drag to look; USE / TIME / BAG / RUN / MIST / RAIN / MAP / MENU.</p>
   <p id="saveLine" style="display:none;color:#e8c45a"></p>
   <div class="row"><button id="go">Walk (computer)</button><button id="vr" class="alt">Enter VR</button></div>
   <div class="row" id="newRow" style="display:none"><button id="newday" class="alt">Start a new day</button></div>
@@ -132,6 +132,9 @@ import { makeMairie } from './mairie.mjs';
 import { makeUpstairs } from './upstairs.mjs';
 import { makeStreet } from './street.mjs';
 import { makeItems } from './useitems.mjs';
+import { makeSeats } from './seats.mjs';
+import { makeTableService } from './tableservice.mjs';
+import { makeFishing } from './fishing.mjs';
 import { makeFacades } from './facades.mjs';
 
 const QS = new URLSearchParams(location.search);
@@ -520,16 +523,15 @@ function whereIs(x, z, y) {
   if (Math.abs(z) < P.CANAL.wharf && x > P.CANAL.wharfX[1]) return 'The lock';
   return 'Cendrevoir-sur-Val';
 }
-let lastDoor = null, lastBoat = false, lastPost = null, lastBench = false;
-function nearDoor() {
+let lastDoor = null, lastBoat = false, lastPost = null;
+function nearDoor(dt = 0) {
   if (ROW?.R.on) { const e = !!ROW.exitPoint(); if (e !== lastBoat) { lastBoat = e; if (e) say(renderer.xr.isPresenting ? 'Alongside the wharf (trigger: step out)' : 'Alongside the wharf (E: step out)'); } return; }
   const lp = LOCK.nearPost(PL.pos); if (lp !== lastPost) { lastPost = lp; if (lp) { say((lp === 'up' ? 'Lock control post, upper gates' : 'Lock control post, lower gates') + (renderer.xr.isPresenting ? ' (trigger: work the lock)' : ' (E: work the lock)')); lastDoor = null; } }
   if (lp) return;
   const cb = !!ROW?.canBoard(PL.pos); if (cb !== lastBoat) { lastBoat = cb; if (cb) { say('Hire rowboat No 2' + (renderer.xr.isPresenting ? ' (trigger: step in and row)' : ' (E: step in and row)')); lastDoor = null; } }
   if (cb) return;
   if (PL.sit) return;
-  const bn = !!nearBench() && !nearLeaf(1.4); if (bn !== lastBench) { lastBench = bn; if (bn) { say(renderer.xr.isPresenting ? 'Bench (trigger: sit down)' : 'Bench (E: sit down)'); lastDoor = null; } }
-  if (bn) return;
+  if (SEATS.prompt(dt, !!nearLeaf(1.4) || atCounter())) { lastDoor = null; return; }
   let best = null, bd = 3.2;
   for (const d of DOORS) {
     const dy = (d.level === 'wharf' ? P.CANAL.yWharf : 0) - PL.pos.y; if (Math.abs(dy) > 1.5) continue;
@@ -540,18 +542,20 @@ function nearDoor() {
 
 // E / the trigger: step into the rowboat or out of it, else open the nearest door
 function use() {
+  if (FISHING.use()) return;                                               // the rod in hand at the water: cast, strike, keep
   if (!SHOP.S.open && ITEMS.use()) return;                                 // the bag, what you hold, a thing of yours you look at
   if (ROW?.R.on) {
     const e = ROW.leave(); if (!e) { say('Row alongside a wharf to step out'); return; }
     PL.eye = 1.65; e[0] = freeSpot(e[0], e[1], P.CANAL.yWharf + 0.05); teleport(e[0], e[1], renderer.xr.isPresenting ? rig.rotation.y : PL.yaw, P.CANAL.yWharf + 0.05); say('Back on the wharf'); return;   // in VR the view keeps its heading
   }
-  if (PL.sit) { standUp(); return; }
+  if (PL.sit && !SHOP.S.open) { if (!TABLE.use()) SEATS.stand(); return; }      // at a cafe table: a sip, or the menu
   const lp = LOCK.nearPost(PL.pos); if (lp) { say(LOCK.press(lp)); return; }
   if (SHOP.S.open) { say(SHOP.buy()); return; }
+  if (SEATS.strong()) return;                                              // the chair you look at, before the counter behind it
   const kp = SHOP.nearKeeper(PL.pos); if (kp && SHOP.S.inside === kp) { SHOP.openPanel(kp); msgT = 0; msgEl.style.opacity = 0; return; }
   if (ROW?.canBoard(PL.pos) && !SHOP.S.hired) { say('Hire a boat first at the Location de barques (1 hour 15,00 \u20ac)'); return; }
   if (ROW?.canBoard(PL.pos)) { ROW.board(); PL.eye = ROW.boat.F - 0.14 + 0.82; PL.yaw = ROW.boat.yaw + Math.PI / 2; PL.pitch = -0.1; say(renderer.xr.isPresenting ? 'Left stick: row and turn · trigger alongside a wharf: step out' : 'W / S row · A / D turn · E alongside a wharf: step out'); return; }
-  const bn = nearBench(); if (bn && !nearLeaf(1.4)) { sitDown(bn); return; }
+  if (!nearLeaf(1.4) && SEATS.weak()) return;
   const D = nearLeaf(); if (D) { if (D.want === 0 && !SHOP.doorOK(D.L.door, DAY.week(), PL.pos)) { say(SHOP.closedMsg(D.L.door, DAY.week())); return; } toggleLeaf(D); }
 }
 // ---------------------------------------------------------------- input: computer
@@ -563,6 +567,7 @@ addEventListener('keydown', e => {
     else if (e.code === 'KeyE' || e.code === 'Enter') say(SHOP.buy()); else if (e.code === 'KeyQ' || e.code === 'Escape') SHOP.close();
     return;
   }
+  if (FISHING.key(e.code)) return;                 // fishing: Q line in, let go, fold the rod
   if (ITEMS.key(e.code)) return;                   // the bag (B) and what you hold: G put down, C look closer, Q back in the bag
   const pl = P.PLACES.find(p => e.code === 'Digit' + p.key);
   if (pl) { if (ROW?.R.on) say('Step out of the boat first'); else { teleport(pl.at[0], pl.at[1], pl.at[2]); say(pl.name); } }
@@ -629,7 +634,7 @@ const VIBES = makeVibes(THREE, scene, P, T, sunDir, groundAt, M.weatherU);     /
 const BOATS = makeBoats(THREE, scene, P);                                // boats moored at the wharves
 const SHOP = makeShops(THREE, scene, camera, P, T, { bell, coin });
 const DSIGN = makeDoorSigns(THREE, P, LEAVES, SHOP);   // OUVERT / FERME boards and the hours on every shop door       // counters, hours, prices, wallet, bag (no people)
-const TOUCH = makeTouch({ canvas, use, time: () => say(DAY.cycleSpeed()), fog: () => say(WEATHER.cycle()), rain: () => say(WEATHER.toggleRain()), bag: () => ITEMS.toggle(), map: () => MAP.toggle(false), shopOpen: () => SHOP.S.open ? 1 : ITEMS.busy() ? 2 : 0, buy: () => SHOP.S.open ? say(SHOP.buy()) : ITEMS.enter(), move: d => (SHOP.S.open ? SHOP : ITEMS).move(d), close: () => (SHOP.S.open ? SHOP : ITEMS).close(), side: d => ITEMS.side(d), extra: () => ITEMS.touch(), pad: () => ITEMS.pad(),
+const TOUCH = makeTouch({ canvas, use, time: () => say(DAY.cycleSpeed()), fog: () => say(WEATHER.cycle()), rain: () => say(WEATHER.toggleRain()), bag: () => FISHING.key('KeyB') || ITEMS.toggle(), map: () => MAP.toggle(false), shopOpen: () => SHOP.S.open ? 1 : ITEMS.busy() ? 2 : 0, buy: () => SHOP.S.open ? say(SHOP.buy()) : ITEMS.enter(), move: d => (SHOP.S.open ? SHOP : ITEMS).move(d), close: () => (SHOP.S.open ? SHOP : ITEMS).close(), side: d => ITEMS.side(d), extra: () => FISHING.touch() ?? ITEMS.touch() ?? TABLE.touch(), pad: () => ITEMS.pad(),
   look: (dx, dy) => { if (ITEMS.look(dx, dy)) return; const k = 0.006 * SET.S.sens; PL.yaw -= dx * k; PL.pitch = Math.max(-1.45, Math.min(1.45, PL.pitch - dy * k * (SET.S.invert ? -1 : 1))); }, menu: () => SET.open() });   // phone controls
 const FURN = makeFurniture(THREE, scene, P, T);                          // blade signs, street plaques, letter boxes, the Morris column, bicycles
 const RUST = (() => {                                                        // rust streaks under the town's iron fixings
@@ -688,7 +693,7 @@ const LIFE = makeLife(THREE, scene, P, T, groundAt, { flutter: VIBES.flutter, co
 const SWANS = makeSwans(THREE, scene, P, BOATS.list);                         // a swan family between the Pont-Neuf and the Pont des Tanneurs
 const CATS = makeCats(THREE, scene, P, groundAt);   // the town's six cats
 const ITEMS = makeItems(THREE, { scene, camera, rig, renderer, P, T, M, SHOP, SHOPLIT, LEAVES, PL, XR, say, touch: TOUCHDEV, moving: new Set(LOCK.gates), skip: new Set([SKYG, ...BOATS.list.map(b => b.g), ...LEAVES.map(D => D.g)]),
-  inside: () => insideOf(PL.pos.x, PL.pos.z), roomOn: I => I.up ? I.up.S.inside && Math.abs(PL.pos.y - I.floor) < 4.5 : ICULL.get(I.chunk)?.on ?? true, upAt: (x, y, z) => UP.roomAt(x, y, z), upMesh: () => UP.solids(), map: () => MAP.toggle(renderer.xr.isPresenting), night: () => DAY.night(), day: () => DAY.D.day, now: () => DAY.D.day * 1440 + DAY.D.min, busy: () => MAP.on || SET.on });   // the bag, holding, eating, reading, putting things down
+  inside: () => insideOf(PL.pos.x, PL.pos.z), roomOn: I => I.up ? I.up.S.inside && Math.abs(PL.pos.y - I.floor) < 4.5 : ICULL.get(I.chunk)?.on ?? true, upAt: (x, y, z) => UP.roomAt(x, y, z), upMesh: () => UP.solids(), map: () => MAP.toggle(renderer.xr.isPresenting), night: () => DAY.night(), day: () => DAY.D.day, now: () => DAY.D.day * 1440 + DAY.D.min, busy: () => MAP.on || SET.on, mine: w => TABLE.sip(w), rod: () => FISHING.use(), tip: it => FISHING.tip(it), tap: () => TABLE.tap(), word: w => TABLE.word(w) });   // the bag, holding, eating, reading, putting things down
 const _dbs = new THREE.Vector2();
 // the ground's height under (x, z): a ray down through the colliders (leaf drifts lie on the pavement, not the street)
 var shT = 0, _gRay = null;                                                       // one ray reused (pigeons ask every other frame); var: groundAt runs while the town is built
@@ -700,20 +705,17 @@ function freeSpot(x, z, y) {
   for (const k of [0, 0.5, -0.5, 1, -1, 1.5, -1.5, 2, -2]) { let hit = false; world.intersectionsWithShape({ x: x + k, y: y + 0.84, z }, _rot, _cap, () => { hit = true; return false; }, undefined, undefined, pcol); if (!hit) return x + k; }
   return x;
 }
-// ---------------------------------------------------------------- sitting on a bench: E near one sits you on its seat facing its way; any move stands you up
-const benchSeat = b => ({ x: b.p[0] + b.face[0] * 0.04, z: b.p[1] + b.face[1] * 0.04, y: b.y ?? 0, yaw: Math.atan2(-b.face[0], -b.face[1]) });
-function nearBench(r = 1.1) { let best = null, bd = r; for (const b of P.BENCHES) { const s = benchSeat(b); if (Math.abs(PL.pos.y - s.y) > 1) continue; const d = Math.hypot(s.x - PL.pos.x, s.z - PL.pos.z); if (d < bd) { bd = d; best = b; } } return best; }
-function sitDown(b) {
-  const s = benchSeat(b); PL.sit = { b, s, drop: 0 }; PL.eye = 1.18; PL.yaw = s.yaw; PL.pitch = -0.05;
-  PL.pos.set(s.x, s.y, s.z); body.setTranslation(PL.pos, true); body.setNextKinematicTranslation(PL.pos); pcol.setEnabled(false);
-  if (renderer.xr.isPresenting) { headW(head); const a = s.yaw - rig.rotation.y; rig.position.sub(head).applyAxisAngle(yUp, a).add(head); rig.rotation.y += a; headW(head); PL.sit.drop = head.y - rig.position.y > 1.35 ? 0.42 : 0; }   // a standing player is lowered to a seated head height
-  say(renderer.xr.isPresenting ? 'Sitting on the bench (stick: stand up)' : 'Sitting on the bench (W / E: stand up · T: let time pass)');
-}
-function standUp() {
-  const b = PL.sit.b, s = PL.sit.s; PL.sit = null; PL.eye = 1.65; pcol.setEnabled(true);
-  teleport(s.x + b.face[0] * 0.75, s.z + b.face[1] * 0.75, renderer.xr.isPresenting ? rig.rotation.y : PL.yaw, s.y + 0.05);
-}
+// ---------------------------------------------------------------- sitting down: every chair, sofa, bench and pew (seats.mjs); any move stands you up
+const atCounter = () => { const k = SHOP.nearKeeper(PL.pos); return !!k && SHOP.S.inside === k; };
+const _cRay = new RAPIER.Ray({ x: 0, y: 0, z: 0 }, { x: 1, y: 0, z: 0 });   // a wall between you and the seat? (a level ray over the chairs and tables)
+const SEATS = makeSeats(THREE, { P, T, PL, XR, camera, rig, renderer, say, body, pcol, headW, teleport, touch: TOUCHDEV,
+  up: () => UP.seats, words: s => TABLE.words(s), clear: (x, y, z, x2, z2) => { const l = Math.hypot(x2 - x, z2 - z); if (l < 0.05) return true; Object.assign(_cRay.origin, { x, y, z }); Object.assign(_cRay.dir, { x: (x2 - x) / l, y: 0, z: (z2 - z) / l }); return !world.castRay(_cRay, l, true, undefined, undefined, pcol); } });
 function audioOn() { try { if (!actx) { actx = new (window.AudioContext || window.webkitAudioContext)(); actx.master = actx.createGain(); actx.master.gain.value = SET.S.vol; actx.master.connect(actx.destination); } if (actx.state === 'suspended') actx.resume(); VIBES.audio(actx); WEATHER.audio(actx); } catch { } }
+const TABLE = makeTableService(THREE, { P, T, PL, SHOP, ITEMS, SEATS, renderer, say, hush: () => { msgT = 0; msgEl.style.opacity = 0; }, touch: TOUCHDEV, day: () => DAY.D.day, now: () => DAY.D.day * 1440 + DAY.D.min, week: () => DAY.week(), roomOf: (x, y, z) => insideOf(x, z, y), meshes: I => ICULL.get(I.chunk)?.m ?? [] });   // served at the cafe and restaurant tables
+let mouseL = false; addEventListener('mousedown', e => { if (e.button === 0) mouseL = true; }); addEventListener('mouseup', e => { if (e.button === 0) mouseL = false; }); addEventListener('blur', () => { mouseL = false; });
+const FISHING = makeFishing(THREE, { scene, camera, renderer, P, PL, ITEMS, SHOP, BOATS, LOCK, ROW, XR, M, say, touch: TOUCHDEV, ducks: LIFE.ducks, swans: SWANS.list, saved: saveGame, hush: () => { msgT = 0; msgEl.style.opacity = 0; }, day: () => DAY.D.day, el: () => DAY.D.el, night: () => DAY.night(), rain: () => WEATHER.W.I, over: () => WEATHER.W.rk, storm: () => WEATHER.W.storm, wind: () => WEATHER.W.wind,
+  held: () => renderer.xr.isPresenting ? !!XR.hold : keys.has('KeyE') || mouseL && locked || TOUCH.T.use });   // a rod at the canal
+CRUISE.ST.hold = FISHING.holdBoat;
 const clock = new THREE.Clock(); let fpsT = 0, fpsN = 0, fps = 0;
 const wish = new THREE.Vector3(), head = new THREE.Vector3(), headQ = new THREE.Quaternion(), eul = new THREE.Euler(), desired = new THREE.Vector3();
 // the place name sits between the stats and the clock; where it would touch either (a long name, a narrow window, rain in the clock line) it goes under them
@@ -735,7 +737,7 @@ function step(dt) {
         }
         if (gp.buttons[3]?.pressed) speed = 5.2;
         const yb = !!gp.buttons[5]?.pressed; if (yb && !XR.yb) say(DAY.cycleSpeed() + ' (' + DAY.label() + ')'); XR.yb = yb;
-        const xb = !!gp.buttons[4]?.pressed; if (xb && !XR.xb) ITEMS.toggle(); XR.xb = xb;
+        const xb = !!gp.buttons[4]?.pressed; if (xb && !XR.xb && !FISHING.key('KeyB')) ITEMS.toggle(); XR.xb = xb;
         const lg = !!gp.buttons[1]?.pressed; if (lg && !XR.lg) say(WEATHER.cycle()); XR.lg = lg;
         const lt = !!gp.buttons[0]?.pressed; if (lt && !XR.lt) MAP.toggle(true); XR.lt = lt;   // the left trigger: the town plan
       } else {
@@ -745,8 +747,8 @@ function step(dt) {
         }
         if (Math.abs(ax) < 0.3) XR.turnArmed = true;
         const trig = !!gp.buttons[0]?.pressed; if (trig && !XR.trig) use(); XR.trig = trig;
-        const bb = !!gp.buttons[5]?.pressed; if (bb && !XR.bb && !SHOP.S.open) say(WEATHER.toggleRain()); XR.bb = bb;
-        ITEMS.vrButtons(gp, ay, ax);
+        XR.hold = trig; const bb = !!gp.buttons[5]?.pressed; if (bb && !XR.bb && !SHOP.S.open) say(WEATHER.toggleRain()); XR.bb = bb;
+        if (!FISHING.vr(gp)) ITEMS.vrButtons(gp, ay, ax);
         if (SHOP.S.open) { const st = Math.abs(ay) > 0.6 ? Math.sign(ay) : 0; if (st && st !== XR.sel) SHOP.move(st); XR.sel = st; if (gp.buttons[1]?.pressed) SHOP.close(); }
       }
     }
@@ -759,8 +761,9 @@ function step(dt) {
     if (keys.has('ShiftLeft') || keys.has('ShiftRight')) speed = 5.2;
   }
   if (wish.lengthSq() > 1) wish.normalize();
+  if (FISHING.still(rowF, rowR)) { wish.set(0, 0, 0); rowF = rowR = 0; }   // a fish is on
   let grounded = false;
-  if (PL.sit && wish.lengthSq() > 0.04) standUp();
+  if (PL.sit && wish.lengthSq() > 0.04) SEATS.stand();
   if (PL.sit) {                                        // seated: the body stays on the seat; look about freely
     stepLeaves(dt); grounded = true;
     PL.pos.set(PL.sit.s.x, PL.sit.s.y, PL.sit.s.z); body.setNextKinematicTranslation(PL.pos); world.step();
@@ -791,6 +794,7 @@ function step(dt) {
     if (xr) { headW(head); rig.position.x += PL.pos.x - head.x; rig.position.z += PL.pos.z - head.z; rig.position.y = PL.pos.y; }
     else { rig.position.copy(PL.pos); camera.position.set(0, PL.eye, 0); camera.rotation.set(PL.pitch, PL.yaw, 0, 'YXZ'); }
   }
+  TABLE.update(dt); SEATS.ease(dt); FISHING.update(dt);                                      // the view settles onto a seat and up from it
   tex.water.offset.x = (tex.water.offset.x + dt * 0.012) % 1;
   if (MAP.on) { let my = PL.yaw; if (xr) { eul.setFromQuaternion(headQ.copy(rig.quaternion).multiply(renderer.xr.getCamera().quaternion), 'YXZ'); my = eul.y; } MAP.update(dt, PL.pos, my, xr); }
   M.water.userData.u.uTime.value += dt; WIND.update(dt, WEATHER.W.wind); VANE.update(dt); REEDS.update(dt); BELLS.update(dt); SHUT?.update(DAY.D.min); BOATS.update(dt, M.water.userData.u.uTime.value);
@@ -802,7 +806,7 @@ function step(dt) {
   LOCK.update(dt, PL.pos); CRUISE.update(dt, DAY.D.min); if (ROW?.R.on) LOCK.keeper(ROW.boat, say);
   { const G = LOCK.S, moving = G.gate.up !== G.want.up || G.gate.low !== G.want.low || (ROW?.R.on && Math.abs(ROW.R.v) + Math.abs(ROW.R.w) > 0.05);   // gates swinging, the boat rowed: their shadows follow (4 a second)
     if (moving && (shT += dt) > 0.25 && DAY.D.el > -1) { shT = 0; sun.shadow.needsUpdate = true; renderer.shadowMap.needsUpdate = true; } }
-  nearDoor(); TOUCH.update();
+  nearDoor(dt); TOUCH.update();
   LIFE.update(dt, PL.pos, speed > 4 && wish.lengthSq() > 0.1, WEATHER.W.I); SWANS.update(dt, PL.pos); FISH.update(dt, PL.pos, Math.min(1, 0.3 + sun.intensity / 1.5)); BUGS.update(dt, PL.pos, DAY.D.min, Math.min(1.4, sun.intensity / 1.6), WEATHER.W.rain); DOGS.update(dt, PL.pos, WEATHER.W.I); SQUIR.update(dt, PL.pos, speed > 4 && wish.lengthSq() > 0.1, WEATHER.W.I); CATS.update(dt, PL.pos, speed > 4 && wish.lengthSq() > 0.1, WEATHER.W.I); STORKS.update(dt); HERONS.update(dt, PL.pos); CORV.update(dt, PL.pos); FOUNT.update(dt, Math.min(1, 0.22 + sun.intensity / 1.5), renderer.xr.isPresenting ? 900 : renderer.getDrawingBufferSize(_dbs).y / 2, M.water.userData.u.uSkyHor.value); NLIFE.update(dt, DAY.night() * (1 - Math.min(1, WEATHER.W.I * 2.5)), renderer.xr.isPresenting ? 900 : renderer.getDrawingBufferSize(_dbs).y / 2); MURM.update(dt, DAY.D.min, DAY.sunset(), scene.fog.color, WEATHER.W.k, WEATHER.W.rk); PUD.update(WEATHER.W.wet, Math.min(1, 0.22 + sun.intensity / 1.5)); DRIPS.update(dt, camera, WEATHER.W.wet, WEATHER.W.I, M.water.userData.u.uSkyHor.value, COVER.open); WEBS.update(DAY.D.min, WEATHER.W.wet, Math.min(1, sun.intensity / 1.5)); DEW.update(DAY.D.min, DAY.D.el, WEATHER.W.rk, Math.min(1, sun.intensity / 1.5)); VFOG.update(dt, camera, DAY.D.min, WEATHER.W.mode, WEATHER.W.rk, scene.fog.color, sun.color, Math.max(0, Math.min(1, DAY.D.el / 8)));
   DIAL.update(); STAIN.update(); SUNP.update();
   GARG.update(dt, WEATHER.W.I, WEATHER.W.wet, Math.min(1, 0.22 + sun.intensity / 1.5), xr ? 900 : renderer.getDrawingBufferSize(_dbs).y / 2);
@@ -831,9 +835,9 @@ const SAVE_K = 'cdv.save.v1';
 function saveGame() {
   if (QS.has('nosave') || ROW?.R.on || document.getElementById('start').style.display !== 'none') return;   // not while rowing (the boat is not kept): the last save on land stands
   try {
-    const sit = PL.sit, x = sit ? sit.s.x + sit.b.face[0] * 0.75 : PL.pos.x, z = sit ? sit.s.z + sit.b.face[1] * 0.75 : PL.pos.z, y = sit ? sit.s.y + 0.05 : PL.pos.y;
+    const [x, y, z] = PL.sit?.from ?? [PL.pos.x, PL.pos.y, PL.pos.z];
     localStorage.setItem(SAVE_K, JSON.stringify({ v: 1, at: Date.now(), pos: [x, y, z], yaw: renderer.xr.isPresenting ? rig.rotation.y : PL.yaw, day: DAY.D.day, min: DAY.D.min, speed: DAY.D.speed,
-      mist: WEATHER.W.mode, rain: WEATHER.W.rain, weather: WEATHER.save(), wallet: SHOP.S.wallet, bag: SHOP.S.bag, hired: SHOP.S.hired, use: ITEMS.save(), where: whereIs(x, z, y), when: DAY.label() }));
+      mist: WEATHER.W.mode, rain: WEATHER.W.rain, weather: WEATHER.save(), wallet: SHOP.S.wallet, bag: SHOP.S.bag, hired: SHOP.S.hired, use: ITEMS.save(), fish: FISHING.save(), where: whereIs(x, z, y), when: DAY.label() }));
   } catch { }
 }
 function loadGame() { try { const s = JSON.parse(localStorage.getItem(SAVE_K)); return s && s.v === 1 && Array.isArray(s.pos) && s.pos.every(Number.isFinite) && Number.isFinite(s.min) ? s : null; } catch { return null; } }
@@ -846,13 +850,13 @@ if (SAVED) {
   const sl = document.getElementById('saveLine'); sl.textContent = 'Continue: ' + (s.when || '') + ' · ' + (s.where || ''); sl.style.display = '';
   document.getElementById('go').textContent = TOUCHDEV ? 'Continue (touch)' : 'Continue (computer)'; document.getElementById('newRow').style.display = '';
 }
-ITEMS.load(SAVED?.use);
+ITEMS.load(SAVED?.use); FISHING.load(SAVED?.fish);
 document.getElementById('newday').onclick = () => { try { localStorage.removeItem(SAVE_K); } catch { } location.reload(); };
 setInterval(saveGame, 20000);
 addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') saveGame(); });
 addEventListener('pagehide', saveGame);
 renderer.setAnimationLoop(frame);
-window.__THREE = THREE; window.__cdv = { UP, FACADE, ITEMS, STREET, RUN, COVER, STORM, WIND, hemi, ICULL, RUST, MOSS, PUD, STAIRS, FOUNT, CORV, BUGS, FISH, SUNP, STAIN, STEPS, DSIGN, DIAL, GARG, VENTS, SET, saveGame, loadGame, MAP, nearBench, BELLS, GRAF, BIRDH, HFRONT, REEDS, SHROOMS, FALL, WEBS, DROPS, CRUISE, CIVIC, VANE, ROOFS, CROPS, GARD, SQUIR, DOGS, SWANS, LITTER, groundAt, FLAGS, SHUT, GRASS, DEW, VFOG, DRIPS, CONTR, MURM, POST, NLIFE, HERONS, STORKS, CATS, CLUT, MYSH, CLOUDS, WEATHER, SHOP, DAY, VIBES, LIFE, BOATS, ROW, LOCK, use, P, T, PL, LEAVES, toggleLeaf, M, sun, teleport, keys, renderer, scene, camera, world, frame, step, rig, XR, headW, setPose: (yaw, pitch) => { PL.yaw = yaw; PL.pitch = pitch; } };
+window.__THREE = THREE; window.__cdv = { renderer, ROW, UP, FACADE, ITEMS, STREET, RUN, COVER, STORM, WIND, hemi, ICULL, RUST, MOSS, PUD, STAIRS, FOUNT, CORV, BUGS, FISH, SUNP, STAIN, STEPS, DSIGN, DIAL, GARG, VENTS, SET, saveGame, loadGame, MAP, SEATS, TABLE, FISHING, BELLS, GRAF, BIRDH, HFRONT, REEDS, SHROOMS, FALL, WEBS, DROPS, CRUISE, CIVIC, VANE, ROOFS, CROPS, GARD, SQUIR, DOGS, SWANS, LITTER, groundAt, FLAGS, SHUT, GRASS, DEW, VFOG, DRIPS, CONTR, MURM, POST, NLIFE, HERONS, STORKS, CATS, CLUT, MYSH, CLOUDS, WEATHER, SHOP, DAY, VIBES, LIFE, BOATS, ROW, LOCK, use, P, T, PL, LEAVES, toggleLeaf, M, sun, teleport, keys, renderer, scene, camera, world, frame, step, rig, XR, headW, setPose: (yaw, pitch) => { PL.yaw = yaw; PL.pitch = pitch; } };
 if (QS.has('nostart')) document.getElementById('start').style.display = 'none';
 </script>
 </body>

@@ -6,6 +6,7 @@
 import RAPIER from '../cqc/vendor/rapier/rapier.es.js';
 import * as THREE from '../cqc/vendor/three/build/three.module.js';
 import * as P from './plan.mjs';
+import { fitSeats, solids } from './seats.mjs';
 import { DARKOK } from './uppers.mjs';
 import { runUpper, addColliders, stairWay, packUpper, sillsOf } from './upfloor.mjs';
 
@@ -44,13 +45,15 @@ if (arg.startsWith('geo')) {
       step(dx, dz, dt = 1 / 60, speed = 1.4) { const l = Math.hypot(dx, dz) || 1; vy = Math.max(vy - 9.81 * dt, -20); kcc.computeColliderMovement(pcol, { x: dx / l * speed * dt, y: vy * dt, z: dz / l * speed * dt }); const mv = kcc.computedMovement(); if (kcc.computedGrounded()) vy = 0; pos.x += mv.x; pos.y += mv.y; pos.z += mv.z; put(); },
       blockers() { const out = new Set(); for (let i = 0; i < kcc.numComputedCollisions(); i++) out.add(kcc.computedCollision(i).collider?.userData); return [...out]; } };
     return W; };
-  const [k0, n0] = (/^(\d+)\/(\d+)$/.exec(arg) || [0, 0, 1]).slice(1).map(Number), only = /^\d+\/\d+$/.test(arg) ? '' : arg.toLowerCase(), verbose = !!only; let bad = 0, houses = 0, rooms = 0, flights = 0, metres = 0;
+  const [k0, n0] = (/^(\d+)\/(\d+)$/.exec(arg) || [0, 0, 1]).slice(1).map(Number), only = /^\d+\/\d+$/.test(arg) ? '' : arg.toLowerCase(), verbose = !!only; let sat = 0, lost = 0; const kinds = {}; let bad = 0, houses = 0, rooms = 0, flights = 0, metres = 0;
   const CELL = 0.12, T0 = performance.now();
   for (const [i, H] of [...T.uppers.values()].entries()) {
     if (only ? !(H.id + ' ' + H.name).toLowerCase().includes(only) : i % n0 !== k0) continue; houses++;
     const F = H.F, wx = (s, d) => [F.o[0] + F.r[0] * s - F.n[0] * d, F.o[1] + F.r[1] * s - F.n[1] * d], fr = (x, z) => [(x - F.o[0]) * F.r[0] + (z - F.o[1]) * F.r[1], -((x - F.o[0]) * F.n[0] + (z - F.o[1]) * F.n[1])];
-    const { cols } = runUpper(H, false), W = walker(H, cols), { world, pos } = W;
+    const { cols, seats } = runUpper(H, false), W = walker(H, cols), { world, pos } = W;
     let why = null; const err = m => { why ??= m; };
+    // every chair, sofa and bed's edge up here (seats.mjs) has a free place to stand beside it, so that sitting down on it works
+    { const hit = solids(cols), L = fitSeats(seats, hit, H.id); sat += L.length; for (const s of L) { kinds[s.kind] = (kinds[s.kind] ?? 0) + 1; let ok = false; for (let r = 0.45; r <= 1.7 && !ok; r += 0.12) for (let k = 0; k < 24 && !ok; k++) { const a = k / 24 * Math.PI * 2; ok = !hit(s.p[0] + Math.sin(a) * r, s.p[1] + Math.cos(a) * r, 0.29, s.y + 0.33, s.y + 1.65); } if (!ok) { lost++; if (verbose) console.log('  no way to the', s.kind, s.p.map(v => v.toFixed(2)).join(' '), s.y.toFixed(2)); } } }
     // a grid of free standing places on a floor, from the colliders: ground at this level, room for the capsule round it (a plan only: the walker then has to walk it)
     const nx = Math.ceil(2 * H.hw / CELL), nz = Math.ceil(H.depth / CELL), free = y => { const g = new Uint8Array(nx * nz), no = new Uint8Array(nx * nz);
       for (const c of W.boxes) { const [cs, cd] = c.fr ??= fr(c.c[0], c.c[2]), a = c.yaw - Math.atan2(-F.r[1], F.r[0]), ca = Math.cos(a), sa = Math.sin(a), y0 = c.c[1] - c.h[1], y1 = c.c[1] + c.h[1], gr = Math.abs(y1 - y) < 0.12, bl = y1 > y + 0.32 && y0 < y + 1.88; if (!gr && !bl) continue;
@@ -83,5 +86,7 @@ if (arg.startsWith('geo')) {
     if (why) bad++; if (why || verbose) console.log(`${why ? 'FAIL' : 'ok  '} ${H.id.padEnd(24)} ${H.stair.type}${H.back ? '' : ' (hall to the back wall)'} ${H.floors.map(q => q.name + ': ' + q.rooms.map(R => R.kind + (R.free ? ' ' + R.free.toFixed(1) + ' m2' : '')).join(', ')).join(' | ')}${why ? '\n       ' + why : ''}`);
     world.free();
   }
+  if (sat < 5 * houses || lost > sat * 0.02) { bad++; console.log('FAIL seats upstairs:', sat, 'of them out of reach', lost); }
+  console.log(`upstairs seats: ${sat} (${Object.entries(kinds).map(([k, n]) => `${k} ${n}`).join(', ')}), ${lost} out of reach`);
   console.log(`upstairs walked: ${houses} houses, ${flights} flights up and down, ${rooms} rooms in and out, ${(metres / 1000).toFixed(2)} km`); console.log(bad ? `UPSTAIRS WALK FAIL (${bad})` : 'UPSTAIRS WALK OK'); process.exitCode = bad ? 1 : 0;
 }

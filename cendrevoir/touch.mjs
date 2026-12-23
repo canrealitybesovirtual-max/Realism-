@@ -4,7 +4,7 @@
 // that do something there are shown: up / down, left / right, BUY or DO, CLOSE. Rowing: the stick rows and turns.
 
 export function makeTouch(o) {
-  const T = { on: false, x: 0, y: 0, run: false };
+  const T = { on: false, x: 0, y: 0, run: false, use: false };
   const css = `.tc{position:fixed;z-index:5;touch-action:none;user-select:none;-webkit-user-select:none}
     #tcStick{left:4vmin;bottom:5vmin;width:30vmin;height:30vmin;max-width:190px;max-height:190px;border-radius:50%;background:rgba(20,24,28,.32);border:2px solid rgba(236,232,223,.35)}
     #tcKnob{position:absolute;left:50%;top:50%;width:42%;height:42%;margin:-21% 0 0 -21%;border-radius:50%;background:rgba(236,232,223,.55)}
@@ -17,7 +17,7 @@ export function makeTouch(o) {
     const mk = (id, cls, html = '') => { const d = document.createElement('div'); d.id = id; d.className = 'tc ' + cls; d.innerHTML = html; document.body.appendChild(d); return d; };
     el.stick = mk('tcStick', '', '<div id="tcKnob"></div>'); el.knob = el.stick.firstChild;
     const btn = (id, label, bottom, right, fn) => { const b = mk(id, 'tcb', label); b.style.bottom = bottom; if (right) b.style.right = right; b.addEventListener('touchstart', e => { e.preventDefault(); e.stopPropagation(); fn(b); }, { passive: false }); return b; };
-    el.use = btn('tcUse', 'USE', '6vmin', '4vmin', () => o.shopOpen() ? o.buy() : o.use());
+    el.use = btn('tcUse', 'USE', '6vmin', '4vmin', () => { T.use = true; o.shopOpen() ? o.buy() : o.use(); }); for (const k of ['touchend', 'touchcancel']) el.use.addEventListener(k, () => { T.use = false; });   // (held: reeling in a fish)
     el.time = btn('tcTime', 'TIME', '26vmin', '4vmin', () => o.shopOpen() ? o.move(-1) : o.time());
     el.bag = btn('tcBag', 'BAG', '6vmin', '24vmin', () => o.shopOpen() ? o.close() : o.bag());
     el.fog = btn('tcFog', 'MIST', '46vmin', '4vmin', () => { if (!o.shopOpen()) o.fog?.(); else o.side?.(1); });
