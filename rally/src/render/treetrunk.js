@@ -43,33 +43,54 @@ export function trunkTube(prof, top, L) {
   return { pos, nor, uv, idx };
 }
 
-// The LOLIPOP trees' feet, in place. Their trunks are plain pipes: they get the same root swelling. The birches' foot (its own
-// triangles, isFoot by uv) ended in a rim narrower or wider than the stem it stands under: it is fitted to that stem.
-// The firs' bark coordinates (7 / 3 tiles round) are scaled so the spruce scan goes round the trunk once: no seam, real scale.
-//  bark, leaf: { pos, uv, idx } of one tree and LOD; birch: a foot is in `leaf`
-const ease = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
-export function plantTrunks(bark, leaf, birch, isFoot) {
-  const mid = (P, L) => { let x = 0, z = 0; for (const i of L) { x += P[i * 3]; z += P[i * 3 + 2]; } return [x / L.length, z / L.length]; }, far = (P, L, [x, z]) => L.reduce((s, i) => s + Math.hypot(P[i * 3] - x, P[i * 3 + 2] - z), 0) / L.length;
-  if (!birch) {
-    for (let i = 0; i < bark.uv.length; i++) bark.uv[i] *= 3 / 7;
-    const P = bark.pos, base = [...Array(P.length / 3).keys()].filter(i => P[i * 3 + 1] < 0.03); if (base.length < 5) return;
-    const c = mid(P, base), r = far(P, base, c);
-    for (let i = 0; i < P.length; i += 3) { const x = P[i] - c[0], z = P[i + 2] - c[1]; if (P[i + 1] > 0.7 || Math.hypot(x, z) > r * 1.25) continue; const k = 1 + (rootFlare(P[i + 1], Math.atan2(x, z), r * 90) - 1) * 0.7 * Math.min(1, r / 0.12); P[i] = c[0] + x * k; P[i + 2] = c[1] + z * k; }
-    return;
+// The LOLIPOP firs' trunks are plain pipes: they get the same root swelling, in place. Their bark coordinates (7 / 3 tiles
+// round) are scaled so the spruce scan goes round the trunk once: no seam, real scale. bark: { pos, uv }
+export function plantFir({ pos: P, uv }) {
+  for (let i = 0; i < uv.length; i++) uv[i] *= 3 / 7;
+  let x = 0, z = 0, n = 0, r = 0; const base = []; for (let i = 0; i < P.length; i += 3) if (P[i + 1] < 0.03) { base.push(i); x += P[i]; z += P[i + 2]; n++; } if (n < 5) return;
+  x /= n; z /= n; for (const i of base) r += Math.hypot(P[i] - x, P[i + 2] - z) / n;
+  for (let i = 0; i < P.length; i += 3) { const dx = P[i] - x, dz = P[i + 2] - z; if (P[i + 1] > 0.7 || Math.hypot(dx, dz) > r * 1.25) continue; const k = 1 + (rootFlare(P[i + 1], Math.atan2(dx, dz), r * 90) - 1) * 0.7 * Math.min(1, r / 0.12); P[i] = x + dx * k; P[i + 2] = z + dz * k; }
+}
+
+// The birches' feet. The pack ends the white bark 1.4 to 1.9 m up and stands every stem in a straight cone of its own, in
+// another texture and of another width. This builds the foot from the stem itself: the outline of the stem where the bark
+// ends, carried on down to the roots with the bark's own coordinates running on, so there is no joint to see.
+//  bark, leaf: { pos, uv, idx } of one LOD (the cone is in `leaf`, isFoot by uv); L: detail, 0 PC near, 1 Quest near, 2 mid
+//  -> { foot: { pos, nor, uv, uv2, idx }, leafIdx }; uv2: place in the cone's picture of old fissured bark (v 0 at the ground)
+export function birchFeet(bark, leaf, isFoot, L = 0) {
+  const N = [16, 12, 8][L], P = leaf.pos, B = bark.pos, key = i => `${Math.round(P[i * 3] * 500)},${Math.round(P[i * 3 + 1] * 500)},${Math.round(P[i * 3 + 2] * 500)}`, up = new Map(), find = a => { while (up.get(a) !== a) a = up.get(a); return a; };
+  const cone = i => isFoot(leaf.uv[i * 2], leaf.uv[i * 2 + 1]), join = (a, b) => { for (const k of [a, b]) if (!up.has(k)) up.set(k, k); up.set(find(a), find(b)); }, verts = new Map(), leafIdx = [];
+  for (let t = 0; t < leaf.idx.length; t += 3) { const [a, b, c] = [leaf.idx[t], leaf.idx[t + 1], leaf.idx[t + 2]]; if (!cone(a)) { leafIdx.push(a, b, c); continue; } join(key(a), key(b)); join(key(b), key(c)); for (const i of [a, b, c]) verts.set(i, 0); }
+  const cones = new Map(); for (const i of verts.keys()) { const k = find(key(i)); (cones.get(k) || cones.set(k, []).get(k)).push(i); }
+  const mid = I => { let x = 0, z = 0; for (const i of I) { x += P[i * 3]; z += P[i * 3 + 2]; } return [x / I.length, z / I.length]; }, foot = { pos: [], nor: [], uv: [], uv2: [], idx: [] };
+  for (const I of cones.values()) {
+    const ys = I.map(i => P[i * 3 + 1]), y1 = Math.max(...ys), y0 = Math.min(...ys); if (y1 - y0 < 0.5) continue;
+    const rim = I.filter(i => P[i * 3 + 1] > y1 - 0.08), c1 = mid(rim), reach = 0.08 + 1.35 * Math.max(...rim.map(i => Math.hypot(P[i * 3] - c1[0], P[i * 3 + 2] - c1[1]))), c0 = mid(I.filter(i => P[i * 3 + 1] < y0 + 0.08));
+    // the stem's outline just above the end of its bark: points [angle, radius, u, v] where the bark crosses the height
+    const cut = y => { const O = []; for (let t = 0; t < bark.idx.length; t += 3) for (let e = 0; e < 3; e++) {
+      const a = bark.idx[t + e], b = bark.idx[t + (e + 1) % 3], ya = B[a * 3 + 1], yb = B[b * 3 + 1]; if ((ya < y) === (yb < y)) continue;
+      const k = (y - ya) / (yb - ya), m = (A, s, q) => A[a * s + q] + (A[b * s + q] - A[a * s + q]) * k, x = m(B, 3, 0), z = m(B, 3, 2); if (Math.hypot(x - c1[0], z - c1[1]) < reach) O.push([x, z, m(bark.uv, 2, 0), m(bark.uv, 2, 1)]); } return O; };
+    let top = y1 + 0.04, S = cut(top); while (S.length < 6 && top < y1 + 0.6) S = cut(top += 0.08); if (S.length < 6) continue;
+    const c = [0, 1].map(k => (Math.min(...S.map(p => p[k])) + Math.max(...S.map(p => p[k]))) / 2), R = Array.from({ length: N }, (_, i) => { const a = i / N * 2 * Math.PI, d = [Math.sin(a), Math.cos(a)]; return Math.max(...S.map(p => { const x = p[0] - c[0], z = p[1] - c[1], l = x * d[0] + z * d[1]; return l > 0.94 * Math.hypot(x, z) ? l : 0; })); });
+    const known = R.filter(r => r > 0), rm = known.reduce((a, b) => a + b, 0) / known.length; R.forEach((r, i) => { if (!r) R[i] = rm; });
+    // the bark's own coordinates round and along the stem (its tiles are 1 round and about 2 m high)
+    const wrap = a => a - Math.round(a), sgn = [1, -1].map(s => { let x = 0, y = 0; for (const p of S) { const q = (p[2] - s * Math.atan2(p[0] - c[0], p[1] - c[1]) / 2 / Math.PI) * 2 * Math.PI; x += Math.cos(q); y += Math.sin(q); } return [Math.hypot(x, y), s, Math.atan2(y, x) / 2 / Math.PI]; }).sort((a, b) => b[0] - a[0])[0], meanV = A => A.reduce((s, p) => s + p[3], 0) / A.length, v1 = meanV(S), vy = Math.min(1, Math.max(0.4, (meanV(cut(top + 0.3)) - v1) / 0.3 || 0.54));
+    const H = [top, y1 * 0.8, y1 * 0.6, y1 * 0.42, 0.42, 0.2, 0.06, -0.12, -0.6].filter((y, j, A) => !j || (y < A[j - 1] - 0.05 && !(L && (y === y1 * 0.8 || y === 0.06)) && !(L > 1 && (y === 0.42 || y === y1 * 0.6)))), seed = rm * 90, b0 = foot.pos.length / 3;
+    const rad = (i, y) => { const t = Math.max(0, y) / top, w = t * t * (3 - 2 * t); return (rm * 1.12 + (R[i % N] * 0.99 - rm * 1.12) * w) * (1 + (rootFlare(y, i / N * 2 * Math.PI, seed) - 1) * 0.4 * (1 - w)); };
+    H.forEach((y, j) => { const t = Math.max(0, y) / top; for (let i = 0; i <= N; i++) {
+      const a = i / N * 2 * Math.PI, sa = Math.sin(a), ca = Math.cos(a), r = rad(i, y), dr = (rad(i + 1, y) - rad(i + N - 1, y)) / (4 * Math.PI / N) / r, g = (rad(i, y - 0.06) - rad(i, y + 0.06)) / 0.12, n = [sa - dr * ca, Math.min(1.2, g), ca + dr * sa], l = Math.hypot(...n);
+      foot.pos.push(c0[0] + (c[0] - c0[0]) * t + sa * r, y, c0[1] + (c[1] - c0[1]) * t + ca * r); foot.nor.push(...n.map(q => q / l));
+      foot.uv.push(sgn[1] * i / N + sgn[2], v1 + (y - top) * vy); foot.uv2.push(0.004 + 0.5 * i / N, 0.02 + 0.47 * t);
+      if (j && i) { const p = b0 + j * (N + 1) + i; foot.idx.push(p - N - 2, p, p - N - 1, p - N - 2, p - 1, p); } } });
   }
-  // feet: connected triangles of the foot's part of the atlas
-  const P = leaf.pos, B = bark.pos, key = i => `${Math.round(P[i * 3] * 500)},${Math.round(P[i * 3 + 1] * 500)},${Math.round(P[i * 3 + 2] * 500)}`, up = new Map(), find = a => { while (up.get(a) !== a) a = up.get(a); return a; };
-  const foot = [...Array(P.length / 3).keys()].filter(i => isFoot(leaf.uv[i * 2], leaf.uv[i * 2 + 1])); for (const i of foot) up.set(key(i), key(i));
-  for (let t = 0; t < leaf.idx.length; t += 3) if (up.has(key(leaf.idx[t]))) { const a = find(key(leaf.idx[t])); up.set(find(key(leaf.idx[t + 1])), a); up.set(find(key(leaf.idx[t + 2])), a); }
-  const feet = new Map(); for (const i of foot) { const k = find(key(i)); (feet.get(k) || feet.set(k, []).get(k)).push(i); }
-  for (const F of feet.values()) {
-    const ys = F.map(i => P[i * 3 + 1]), y1 = Math.max(...ys), y0 = Math.min(...ys); if (y1 - y0 < 0.5) continue;
-    const rim = F.filter(i => P[i * 3 + 1] > y1 - 0.08), c1 = mid(P, rim), r1 = far(P, rim, c1), c0 = mid(P, F.filter(i => P[i * 3 + 1] < y0 + 0.08));
-    let S = []; for (const h of [0.12, 0.3, 0.6]) { S = [...Array(B.length / 3).keys()].filter(i => B[i * 3 + 1] < y1 + h && Math.hypot(B[i * 3] - c1[0], B[i * 3 + 2] - c1[1]) < 0.6); if (S.length > 7) break; } if (S.length < 5) continue;
-    const c2 = mid(B, S), r2 = far(B, S, c2);
-    for (const i of F) {
-      const y = P[i * 3 + 1], t = (y - y0) / (y1 - y0), k = ease(0.35, 1, t), cx = c0[0] + (c1[0] - c0[0]) * t, cz = c0[1] + (c1[1] - c0[1]) * t, x = P[i * 3] - cx, z = P[i * 3 + 2] - cz;
-      const f = (1 + (r2 * 0.985 / r1 - 1) * k) * (1 + (rootFlare(Math.max(0, y), Math.atan2(x, z), r1 * 90) - 1.12) * 0.75 * (1 - k)); P[i * 3] = cx + (c2[0] - c1[0]) * k + x * f; P[i * 3 + 2] = cz + (c2[1] - c1[1]) * k + z * f;
-    }
-  }
+  return { foot, leafIdx };
+}
+
+// Birches in winter: the bare twigs are drawn on the cards of the leaves, twice as many as a leafless crown needs. Keeps
+// every other card (connected triangles; which, by the place of its first corner). -> indices
+export function thinTwigs(pos, idx) {
+  const up = new Map(), find = a => { while (up.get(a) !== a) a = up.get(a); return a; }, out = [];
+  for (let t = 0; t < idx.length; t += 3) { for (let k = 0; k < 3; k++) if (!up.has(idx[t + k])) up.set(idx[t + k], idx[t + k]); for (let k = 1; k < 3; k++) { const a = find(idx[t]), b = find(idx[t + k]); up.set(Math.max(a, b), Math.min(a, b)); } }
+  for (let t = 0; t < idx.length; t += 3) { const f = find(idx[t]) * 3; if (Math.abs(Math.round(pos[f] * 50) + 3 * Math.round(pos[f + 1] * 50) + 5 * Math.round(pos[f + 2] * 50)) % 2) out.push(idx[t], idx[t + 1], idx[t + 2]); }
+  return out;
 }

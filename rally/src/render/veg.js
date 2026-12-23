@@ -19,7 +19,7 @@ import { KIND } from '../gen/chunk.js';
 import { loadLolipopLibrary } from './lolipop.js';
 import { BIOMES } from '../gen/world.js';
 import { VIEWU, VIEW_GLSL } from '../world/viewcone.js';
-import { LEAF, leafLook, leafLight, barkGLSL, depthGLSL, treeSnow, skyLoad, WIDTH_GLSL, WIDTH_VERT } from './treelook.js';
+import { LEAF, leafLook, leafLight, barkGLSL, depthGLSL, treeSnow, skyLoad, SHAPE_GLSL, SHAPE_VERT } from './treelook.js';
 import { SWU, SWARD_GLSL, setSward } from './sward.js';
 
 const BASE = new URL('../../assets/veg/', import.meta.url).href;
@@ -101,7 +101,7 @@ function foliageExtra({ crown = null, ground = null, bias = -0.6, trans = 0.55, 
   return s => {
     let mapCode = `vec4 sampledDiffuseColor = texture2D(map, vMapUv, ${bias.toFixed(2)}); diffuseColor *= sampledDiffuseColor;`;
     if (crown) {
-      s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute vec3 crown; attribute float shade; varying vec3 vCrownV; varying float vShade; varying float vFace;' + WIDTH_GLSL)
+      s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute vec3 crown; attribute float shade; varying vec3 vCrownV; varying float vShade; varying float vFace;' + SHAPE_GLSL)
         // fade a card as it turns edge-on (no streaks)
         .replace('#include <project_vertex>', `#include <project_vertex>
           { vec3 nn = objectNormal;
@@ -110,7 +110,7 @@ function foliageExtra({ crown = null, ground = null, bias = -0.6, trans = 0.55, 
             #endif
             vFace = abs(dot(normalize(mat3(modelViewMatrix) * nn), normalize(-mvPosition.xyz))); }`)
         .replace('#include <begin_vertex>', `#include <begin_vertex>
-          ${WIDTH_VERT} vShade = shade; vec3 cn = crown;
+          ${SHAPE_VERT} vShade = shade; vec3 cn = crown;
           #ifdef USE_INSTANCING
           cn = mat3(instanceMatrix) * cn;
           #endif
@@ -206,7 +206,7 @@ function impostorArrayMaterial(cArr, nArr, dTex, A, my, q, winter, depth = false
     : new THREE.MeshStandardMaterial({ alphaTest: 0.45, roughness: 0.9, metalness: 0, alphaToCoverage: q.msaa > 0 });
   m.onBeforeCompile = s => {
     Object.assign(s.uniforms, { uImpA: { value: A }, uImpMY: { value: my }, tImpC: { value: cArr }, tImpN: { value: nArr }, tImpD: { value: dTex }, uImpRef: IMPREF, uLodT: LODT, uFarFade: FARFADE }, VU, VIEWU);
-    s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\n' + IMP_VERT(A.length) + (depth ? '' : 'uniform vec3 uImpRef, uSun; uniform float uLodT; uniform vec4 uFarFade; flat varying vec3 vBX, vBY, vBZ; flat varying vec2 vImF;' + VIEW_GLSL) + WIDTH_GLSL)
+    s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\n' + IMP_VERT(A.length) + (depth ? '' : 'uniform vec3 uImpRef, uSun; uniform float uLodT; uniform vec4 uFarFade; flat varying vec3 vBX, vBY, vBZ; flat varying vec2 vImF;' + VIEW_GLSL) + SHAPE_GLSL)
       .replace('#include <begin_vertex>', `
         int imL_ = int(aInst.x + .5); vec4 imA_ = uImpA[imL_];
         mat4 imM_ = modelMatrix; bool imOff_ = false; float imS_ = 1.;
@@ -219,7 +219,7 @@ function impostorArrayMaterial(cArr, nArr, dTex, A, my, q, winter, depth = false
         float imAz_ = atan(imV_.x, imV_.z), imEv_ = clamp(asin(clamp(imV_.y, -1., 1.)), 0., 1.2), imCa_ = cos(imAz_), imSa_ = sin(imAz_), imCe_ = cos(imEv_), imSe_ = sin(imEv_);
         vec3 imBx_ = vec3(imCa_, 0., -imSa_), imBy_ = vec3(-imSa_ * imSe_, imCe_, -imCa_ * imSe_);
         float imRy_ = (imA_.y * imCe_ + imA_.x * imSe_) * uImpMY, imY_ = position.y * imRy_;
-        vec3 transformed = vec3(0., imA_.y, 0.) + position.x * imA_.x * crownW(imM_[3].xz) * imBx_ + imY_ * imBy_;
+        vec3 imCs_ = crownShape(imM_[3].xz), transformed = vec3(0., imA_.y, 0.) + position.x * imA_.x * imCs_.z * imBx_ + imY_ * imBy_; transformed.xz += imCs_.xy * max(transformed.y - 2., 0.);
         // the nearest frame, and across the nearer cell border a neighbour that blends in only close to the switch
         float imE_ = imEv_ / .6108652, imR_ = min(floor(imE_ + .5), 1.), imFe_ = imE_ - imR_, imG_ = imAz_ / (imR_ < .5 ? .5235988 : 1.0471976), imK_ = floor(imG_ + .5), imFa_ = imG_ - imK_;
         float imWa_ = .5 * smoothstep(.4, .5, abs(imFa_)), imWe_ = imR_ > .5 && imFe_ > 0. ? 0. : .5 * smoothstep(.38, .5, abs(imFe_)), imY0_, imY1_;
@@ -269,7 +269,7 @@ function impostorArrayMaterial(cArr, nArr, dTex, A, my, q, winter, depth = false
         float imSn_ = ${winter ? 'smoothstep(.16, .4, dot(imC_.rgb, vec3(.3, .59, .11)))' : '0.'};   // snow in the atlas
         vec3 imT_ = texture(tImpD, vD).rgb; float imBk_ = max(${winter ? 'imBi_ ? 1. : (1. - imSn_) * ' : ''}smoothstep(.98, 1.1, imC_.r / (imC_.g + 1e-4)), abs(vIm.z - 1.) > .5 && vC0.y < 1.5 && vQ.y < .14 && abs(vQ.x) < .16 ? 1. : 0.), imCut_ = mix(vIm.z < .5 ? imT_.r : vIm.z < 1.5 ? imT_.g : vIm.z < 2.5 ? imT_.b : .5, .5, max(imBk_, imSn_));
         float imMag_ = 1. - smoothstep(1.5, 7., fwidth(vD.x) * 256.), imSd_ = imC_.a - (.08 + .84 * imCut_);   // 1: the needles of the detail texture are resolved
-        diffuseColor = vec4(imC_.rgb * (vIm.z < 1.5 ? .4 + 1.2 * imCut_ : .6 + .8 * imCut_), mix(clamp((imC_.a - .16) / .5, 0., 1.), clamp(imSd_ / max(fwidth(imSd_), .05) + .5, 0., 1.), imMag_));${winter ? '\n        if (imBi_) diffuseColor.a = clamp((imC_.a - .05) / .6, 0., 1.);   // bare twigs are thinner than a texel: no cut' : ''}
+        diffuseColor = vec4(imC_.rgb * (vIm.z < 1.5 ? .4 + 1.2 * imCut_ : .6 + .8 * imCut_), mix(clamp((imC_.a - .16) / .5, 0., 1.), clamp(imSd_ / max(fwidth(imSd_), .05) + .5, 0., 1.), imMag_));${winter ? '\n        if (imBi_) diffuseColor.a = clamp((imC_.a - .02) / .9, 0., 1.);   // bare twigs are thinner than a texel: no cut' : ''}
         tlBark = imBk_ > .5 ? 1. : 0.; float imOp_ = smoothstep(.02, .07, dot(imC_.rgb, vec3(.3, .59, .11)));   // open to the sky: the crown shade baked into the colour`)
       .replace('#include <color_fragment>', `#ifdef USE_INSTANCING_COLOR
         diffuseColor.rgb *= mix(mix(vColor, vec3(dot(vColor, vec3(.333))), imBk_), vec3(1.), imSn_);
@@ -412,15 +412,19 @@ export async function buildVegLib(renderer, q, world) {
     const m = new THREE.MeshStandardMaterial({ map: vtex(tex.diff, { srgb: true, q: tq }), normalMap: vtex(tex.nor, { q: tq }), roughnessMap: vtex(tex.arm, { q: tq }), roughness: 1, metalness: 0 });
     m.normalScale.set(1, -1);   // OpenGL normal maps, images stored top row first
     windMat(m, 0.0011, 0.004, 'wood5' + sp, s => {
-      s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying float vTrH;' + WIDTH_GLSL).replace('#include <begin_vertex>', '#include <begin_vertex>\nvTrH = position.y;' + WIDTH_VERT);
+      s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying float vTrH;' + SHAPE_GLSL).replace('#include <begin_vertex>', '#include <begin_vertex>\nvTrH = position.y;' + SHAPE_VERT);
       s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying float vTrH;')
         .replace('#include <map_fragment>', '#include <map_fragment>\n' + barkGLSL(sp));
     }); treeSnowify(m, { bark: '1.' }); mats.set(k, m); return m; };
+  // the shadow is cast by the tree as it stands: same lean and width
+  const depth = (o, key) => { const m = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking, ...o }); m.customProgramCacheKey = () => key;
+    m.onBeforeCompile = st => { st.vertexShader = st.vertexShader.replace('#include <common>', '#include <common>\n' + SHAPE_GLSL).replace('#include <begin_vertex>', '#include <begin_vertex>\n' + SHAPE_VERT); }; return m; };
+  const woodDepth = depth({}, 'treeShadeW'), cardDepth = depth({ map: cards.map, alphaTest: 0.3, side: THREE.DoubleSide }, 'treeShadeC');
   const cardGeo = c => { const g = geom(TB, c, { crown: [c.crown, 3], shade: [c.shade, 1] }), P = g.attributes.position; g.setAttribute('load', new THREE.BufferAttribute(snowy ? skyLoad(P.array, g.index.array) : new Float32Array(P.count).fill(1), 1)); return g; };
   for (const [kind, id] of Object.entries(TREE_K)) {
     const t = TJ.trees[id]; if (!t) continue; const sp = id === 'snag' ? 'snag' : t.sp;
     // near: every twig a card (PC: both twig sets), mid: a card per group of twigs. Quest draws the mid wood near too
-    const tier = (wood, c) => [{ geo: geom(TB, wood), mat: woodMat(wood.tex, sp), shadow: true }, ...(c ? [{ geo: cardGeo(c), mat: cardMat[t.sp], shadow: true }] : [])];
+    const tier = (wood, c) => [{ geo: geom(TB, wood), mat: woodMat(wood.tex, sp), depthMat: woodDepth, shadow: true }, ...(c ? [{ geo: cardGeo(c), mat: cardMat[t.sp], depthMat: cardDepth, shadow: true }] : [])];
     const [l0, l1] = t.lods, parts = [tier((lite ? l1 : l0).wood, (!lite && l0.cardsHi) || l0.cards), tier(l1.wood, l1.cards)];
     if (!t.small) parts.push([{ geo: null, shadow: (q.shadowFar || 0) > BANDS.tree[1] * s * (q.treeScale ?? 1), imp: true }]);   // impostors cast only if the shadow range reaches them
     lib[kind] = { bands: band(t.small ? 'sap' : 'tree', parts), obst: t.small ? null : { r: t.trunkR + 0.05, h: 30 }, size: new THREE.Vector3(t.radius * 2, t.height, t.radius * 2), height: t.height };

@@ -14,8 +14,8 @@ import { ALL_EXTENSIONS } from '@gltf-transform/extensions';
 import { readFileSync, writeFileSync, mkdirSync, openSync, readSync, closeSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { leafGrade, barkGrade, footGrade, depthGrade, isFoot, clump, skyLoad, snowNoise, snowPad, padFill, padGrade } from '../src/render/treelook.js';
-import { plantTrunks } from '../src/render/treetrunk.js';
+import { leafGrade, barkGrade, footGrade, depthGrade, isFoot, clump, skyLoad, snowNoise, snowPad, padGrade } from '../src/render/treelook.js';
+import { plantFir, birchFeet, thinTwigs } from '../src/render/treetrunk.js';
 sharp.cache(false); sharp.concurrency(1);
 const VEG = join(dirname(fileURLToPath(import.meta.url)), '..', 'assets', 'veg'), OUT = join(VEG, 'tex', 'imp'), WIN = join(OUT, 'winter'); mkdirSync(WIN, { recursive: true });
 const COLS = 6, ROWS = 3, CW = 128, CH = 256, SS = 4, W = COLS * CW, H = ROWS * CH, SW = CW * SS, SH = CH * SS, MX = 1.04, MY = 1.03;
@@ -29,7 +29,7 @@ async function tex(file, div = 1) {
   return texs.get(key);
 }
 
-// ---------- models: parts { pos, nor, uv, idx, crown?, shade?, file, div, flip, leaf: species | null, bark: species, foot? }
+// ---------- models: parts { pos, nor, uv, idx, crown?, shade?, file, div, flip, leaf: species | null, bark: species, uv2?, old? (the birches' foot) }
 // cut: alpha range of the coverage, fade: cards fade edge-on, both as in the model's shader; pad: snow lies on it in winter
 function phParts(T, id) {
   const t = T.trees[id], fd = openSync(join(VEG, 'trees.bin')), rd = (A, [o, n]) => { const b = Buffer.alloc(n * 4); readSync(fd, b, 0, n * 4, o); return new A(b.buffer, b.byteOffset, n); };
@@ -47,23 +47,24 @@ async function lpParts(M, id, winter) {
     for (let i = 0; i < pos.length; i += 3) { const [x, y, z] = pos.subarray(i, i + 3); for (let j = 0; j < 3; j++) pos[i + j] = m[j] * x + m[4 + j] * y + m[8 + j] * z + m[12 + j]; }
     parts.push({ pos, nor: get('NORMAL', 3), uv: get('TEXCOORD_0', 2), idx: Uint32Array.from(p.getIndices().getArray()), crown: get('_CROWN', 3), shade: get('_SHADE', 1),
       file: join(VEG, sp === 'fir' && !leaf ? 'tex/hi/fir_bark_diff.webp' : `lolipop/tex/hi/${leaf && bare ? 'birch_winter_c' : t.mats[leaf ? 'leaf' : 'bark'].c}.webp`), div: bare && leaf ? 1 : sp === 'fir' && !leaf ? 4 : 2,
-      leaf: leaf ? (bare ? 'bare' : sp) : null, bark: sp, foot: leaf && sp === 'birch', cut: bare ? [0.07, 0.5] : [0.22, 0.42], pad: leaf && sp === 'fir' });
+      leaf: leaf ? (bare ? 'bare' : sp) : null, bark: sp, cut: bare ? [0.03, 0.9] : [0.22, 0.42], pad: leaf && sp === 'fir' });
   }
-  plantTrunks(parts.find(p => !p.leaf), parts.find(p => p.leaf), sp === 'birch', isFoot);
+  const B = parts.find(p => !p.leaf), F = parts.find(p => p.leaf);
+  if (sp === 'fir') plantFir(B); else { const { foot, leafIdx } = birchFeet(B, F, isFoot); F.idx = bare ? thinTwigs(F.pos, leafIdx) : leafIdx; parts.push({ ...B, ...foot, crown: null, shade: null, old: F.file, oldDiv: F.div }); }
   return { parts, r: t.radius, h: t.height, sp };
 }
 
 const IN = { pine: 0.25, fir: 0.6, birch: 0.5, snag: 0 };   // how much darker the wood is inside the crown (the models: shadow maps)
 
 // ---------- one tree ----------
+const old = (p, u, v) => { const T = p.t2, q = (Math.min(T.h - 1, v * T.h | 0) * T.w + Math.min(T.w - 1, u * T.w | 0)) * 4; return [LIN[T.d[q]], LIN[T.d[q + 1]], LIN[T.d[q + 2]]]; };
 const Z = new Float32Array(SW * SH), TRI = new Int32Array(SW * SH), B1 = new Float32Array(SW * SH), B2 = new Float32Array(SW * SH);
 async function bake(name, { parts, r, h, sp }, winter) {
   const rx = r * MX, hh = h / 2, n = parts.reduce((a, p) => a + p.idx.length / 3, 0);
-  for (const p of parts) { p.t = await tex(p.file, p.div); if (winter && p.pad) { p.blur = await tex(p.file, p.div * 8); p.load = skyLoad(p.pos, p.idx); } }
+  for (const p of parts) { p.t = await tex(p.file, p.div); if (p.old) p.t2 = await tex(p.old, p.oldDiv); if (winter && p.pad) { p.blur = await tex(p.file, p.t.w * p.div / 128); p.load = skyLoad(p.pos, p.idx); } }
   // triangle soup: part, vertex indices
   const TP = new Uint8Array(n), TV = new Uint32Array(n * 3); let k = 0;
-  parts.forEach((p, pi) => { for (let i = 0; i < p.idx.length; i += 3, k++) { TP[k] = pi; TV.set(p.idx.subarray(i, i + 3), k * 3); } });
-  const foot = parts.map(p => (p.foot ? Uint8Array.from({ length: p.uv.length / 2 }, (_, i) => +isFoot(p.uv[i * 2], p.uv[i * 2 + 1])) : null));
+  parts.forEach((p, pi) => { for (let i = 0; i < p.idx.length; i += 3, k++) { TP[k] = pi; TV.set(p.idx.slice(i, i + 3), k * 3); } });
   const col = new Float32Array(W * H * 3), cov = new Float32Array(W * H), nrm = new Float32Array(W * H * 3), dep = new Float32Array(W * H);
   let row0 = 0;
   for (const [elD, na] of FRAMES) {
@@ -73,21 +74,21 @@ async function bake(name, { parts, r, h, sp }, winter) {
       Z.fill(-1e9); TRI.fill(-1);
       const P = parts.map(p => { const o = new Float32Array(p.pos.length); for (let i = 0; i < o.length; i += 3) { const x = p.pos[i], y = p.pos[i + 1] - hh, z = p.pos[i + 2];
         o[i] = ((x * X[0] + z * X[2]) / rx * 0.5 + 0.5) * SW; o[i + 1] = (0.5 - (x * Y[0] + y * Y[1] + z * Y[2]) / ry * 0.5) * SH; o[i + 2] = x * D[0] + y * D[1] + z * D[2]; } return o; });
-      for (let t = 0; t < n; t++) raster(t, P[TP[t]], parts[TP[t]], TV, foot[TP[t]], D);
+      for (let t = 0; t < n; t++) raster(t, P[TP[t]], parts[TP[t]], TV, D);
       shade(row0 + Math.floor(f / COLS), f % COLS, D);
     }
     row0 += na / COLS;
   }
   // height of the snow pad at a point of a card, and the up component of the side the viewer sees
-  function padAt(p, i0, i1, i2, a, b, c, D) {
+  function padAt(p, i0, i1, i2, a, b, c, D, u, v, al) {
     const at = (A, s, q) => A[i0 * s + q] * a + A[i1 * s + q] * b + A[i2 * s + q] * c, nx = at(p.nor, 3, 0), ny = at(p.nor, 3, 1), nz = at(p.nor, 3, 2), l = (Math.hypot(nx, ny, nz) || 1) * (nx * D[0] + ny * D[1] + nz * D[2] < 0 ? -1 : 1);
-    return snowPad(at(p.load, 1, 0), snowNoise(at(p.pos, 3, 0), at(p.pos, 3, 1), at(p.pos, 3, 2)), ny / l);
+    return snowPad(at(p.load, 1, 0), snowNoise(at(p.pos, 3, 0), at(p.pos, 3, 1), at(p.pos, 3, 2)), soft(p.blur, u, v), al, ny / l);
   }
-  function raster(t, P, p, V, ft, D) {
+  function raster(t, P, p, V, D) {
     const i0 = V[t * 3], i1 = V[t * 3 + 1], i2 = V[t * 3 + 2], ax = P[i0 * 3], ay = P[i0 * 3 + 1], bx = P[i1 * 3], by = P[i1 * 3 + 1], cx = P[i2 * 3], cy = P[i2 * 3 + 1];
     const det = (bx - ax) * (cy - ay) - (cx - ax) * (by - ay); if (Math.abs(det) < 1e-6) return;
     const x0 = Math.max(0, Math.ceil(Math.min(ax, bx, cx) - 0.5)), x1 = Math.min(SW - 1, Math.floor(Math.max(ax, bx, cx) - 0.5)), y0 = Math.max(0, Math.ceil(Math.min(ay, by, cy) - 0.5)), y1 = Math.min(SH - 1, Math.floor(Math.max(ay, by, cy) - 0.5));
-    const az = P[i0 * 3 + 2], bz = P[i1 * 3 + 2], cz = P[i2 * 3 + 2], cut = p.leaf && !(ft && ft[i0]), T = p.t, uv = p.uv; let edge = 1;
+    const az = P[i0 * 3 + 2], bz = P[i1 * 3 + 2], cz = P[i2 * 3 + 2], cut = p.leaf, T = p.t, uv = p.uv; let edge = 1;
     if (p.fade) { const N = p.nor, f = Math.min(1, Math.max(0, (Math.abs(N[i0 * 3] * D[0] + N[i0 * 3 + 1] * D[1] + N[i0 * 3 + 2] * D[2]) - 0.1) / 0.22)); edge = f * f * (3 - 2 * f); }
     for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) {
       const px = x + 0.5 - ax, py = y + 0.5 - ay, b = (px * (cy - ay) - (cx - ax) * py) / det, c = ((bx - ax) * py - px * (by - ay)) / det; if (b < 0 || c < 0 || b + c > 1) continue;
@@ -95,7 +96,7 @@ async function bake(name, { parts, r, h, sp }, winter) {
       if (cut) {   // the game's alpha to coverage, one threshold per sample
         let u = uv[i0 * 2] * (1 - b - c) + uv[i1 * 2] * b + uv[i2 * 2] * c, v = uv[i0 * 2 + 1] * (1 - b - c) + uv[i1 * 2 + 1] * b + uv[i2 * 2 + 1] * c; if (p.flip) v = 1 - v;
         u -= Math.floor(u); v -= Math.floor(v); let al = T.d[(Math.min(T.h - 1, v * T.h | 0) * T.w + Math.min(T.w - 1, u * T.w | 0)) * 4 + 3] / 255 * edge;
-        if (p.load) al = Math.max(al, padFill(soft(p.blur, u, v)) * padAt(p, i0, i1, i2, 1 - b - c, b, c, D));
+        if (p.load) al = Math.max(al, padAt(p, i0, i1, i2, 1 - b - c, b, c, D, u, v, al));
         const q = Math.imul(o ^ (t * 7919), 2654435761) >>> 24; if ((al - p.cut[0]) / p.cut[1] * 256 <= q) continue;
       }
       Z[o] = z; TRI[o] = t; B1[o] = b; B2[o] = c;
@@ -112,12 +113,12 @@ async function bake(name, { parts, r, h, sp }, winter) {
         const T = p.t, q = (Math.min(T.h - 1, v * T.h | 0) * T.w + Math.min(T.w - 1, u * T.w | 0)) * 4, X = at(p.pos, 3, 0), Y = at(p.pos, 3, 1), Zz = at(p.pos, 3, 2);
         let C = [LIN[T.d[q]], LIN[T.d[q + 1]], LIN[T.d[q + 2]]], N = [at(p.nor, 3, 0), at(p.nor, 3, 1), at(p.nor, 3, 2)], l = Math.hypot(...N) || 1;
         if (N[0] * D[0] + N[1] * D[1] + N[2] * D[2] < 0) l = -l; N = N.map(w => w / l);   // double-sided: toward the viewer
-        if (p.leaf && !(foot[pi] && foot[pi][i0])) {
+        if (p.leaf) {
           const cl = clump(p.leaf, X, Y, Zz); C = depthGrade(leafGrade(p.leaf, C), at(p.shade, 1, 0)).map((w, z) => w * cl[z]);
           const K = [at(p.crown, 3, 0), at(p.crown, 3, 1), at(p.crown, 3, 2)], kl = Math.hypot(...K) || 1; N = N.map((w, z) => w * 0.5 + K[z] / kl * 0.5);
-          if (p.load) { const s = padAt(p, i0, i1, i2, a, b, c, D); if (s > 0) { C = padGrade(C, s); N = N.map((w, z) => w * (1 - 0.6 * s) + (z === 1 ? 0.6 * s : 0)); } }
-        } else C = barkGrade(p.bark, p.leaf ? footGrade(C, Y) : C, Y).map(w => w * (1 - IN[p.bark] * Math.min(1, Math.max(0, (Y / h - 0.1) * 8))));
-        if (winter && (!p.leaf || (foot[pi] && foot[pi][i0]))) { const up = Math.min(1, Math.max(0, (N[1] - 0.25) / 0.5)); C = C.map((w, z) => w + ([0.86, 0.88, 0.91][z] - w) * up * up * (3 - 2 * up) * 0.83); }   // snow on boughs of wood
+          if (p.load) { const s = padAt(p, i0, i1, i2, a, b, c, D, u, v, T.d[q + 3] / 255); C = padGrade(C, s); N = N.map((w, z) => w * (1 - 0.6 * s) + (z === 1 ? 0.6 * s : 0)); }
+        } else C = barkGrade(p.bark, p.old ? footGrade(C, old(p, at(p.uv2, 2, 0), at(p.uv2, 2, 1)), at(p.uv2, 2, 0), at(p.uv2, 2, 1)) : C, Y).map(w => w * (1 - IN[p.bark] * Math.min(1, Math.max(0, (Y / h - 0.1) * 8))));
+        if (winter && !p.leaf) { const up = Math.min(1, Math.max(0, (N[1] - 0.25) / 0.5)); C = C.map((w, z) => w + ([0.86, 0.88, 0.91][z] - w) * up * up * (3 - 2 * up) * 0.83); }   // snow on boughs of wood
         r_ += C[0]; g += C[1]; bl += C[2]; nx += N[0]; ny += N[1]; nz += N[2]; d += Z[o]; m++;
       }
       const o = (cr * CH + y) * W + cc * CW + x; if (!m) continue;

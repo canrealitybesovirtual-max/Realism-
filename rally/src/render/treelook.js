@@ -51,12 +51,13 @@ export function treeTint(sp, x, z, t, out, o) {
   out[o] = k * (1 + h * b) * (1 + 0.75 * w); out[o + 1] = k * (1 + 0.25 * h * b) * (1 + 0.12 * w); out[o + 2] = k * (1 - h * b) * (1 - 0.55 * w);
 }
 
-// Crown width: two trees of one model must not share an outline on the skyline, so every tree is up to 15 % slimmer or
-// broader above bumper height (the trunk where a car can reach it keeps its place and radius). w: from the place, as the tint
-export const WIDTH_GLSL = 'float crownW(vec2 p) { p = floor(p * 4. + .5); return .85 + .3 * fract(sin(dot(mod(p, 289.), vec2(12.9898, 78.233))) * 4375.8545); }';
-export const WIDTH_VERT = `
+// Shape: two trees of one model must not share an outline on the skyline, so above bumper height every tree is up to 15 %
+// slimmer or broader and leans up to 3 % its own way (the trunk where a car can reach it keeps its place and radius).
+// crownShape: lean (m per m of height, model xz), width; from the tree's place, as the tint
+export const SHAPE_GLSL = 'vec3 crownShape(vec2 p) { p = mod(floor(p * 4. + .5), 289.); vec3 h = fract(sin(vec3(dot(p, vec2(12.9898, 78.233)), dot(p, vec2(39.346, 11.135)), dot(p, vec2(73.156, 52.235)))) * 4375.8545); return vec3((h.xy - .5) * .06, .85 + .3 * h.z); }';
+export const SHAPE_VERT = `
   #ifdef USE_INSTANCING
-  transformed.xz *= mix(1., crownW((modelMatrix * vec4(instanceMatrix[3].xyz, 1.)).xz), smoothstep(2., 5., transformed.y));
+  { vec3 cs = crownShape((modelMatrix * vec4(instanceMatrix[3].xyz, 1.)).xz); transformed.xz = transformed.xz * mix(1., cs.z, smoothstep(2., 5., transformed.y)) + cs.xy * max(transformed.y - 2., 0.); }
   #endif
 `;
 
@@ -67,7 +68,7 @@ const BARK = {
   pine: { sat: 0.55, mul: [2.3, 2.2, 2.1], moss: 1.6, plate: [0.03, 0.055], upper: [4.5, 9] },
   fir: { sat: 0.5, mul: [1.65, 1.6, 1.55], moss: 1.6 },
   snag: { sat: 0.5, mul: [2.3, 2.3, 2.4], moss: 1.6, plate: [0.04, 0.072] },
-  birch: { sat: 0.4, mul: [0.8, 0.8, 0.82], moss: 0.5 },   // the pack's bark has yellow-green blotches: nearly all of that goes
+  birch: { sat: 0.4, mul: [0.8, 0.8, 0.82], moss: 0.12 },   // the pack's bark has yellow-green blotches: nearly all of that goes
 };
 const PLATE_LO = [0.13, 0.055, 0.024], PLATE_HI = [0.42, 0.19, 0.085], MOSS = [0.075, 0.085, 0.045];
 export const barkGLSL = sp => { const b = BARK[sp]; return `{ float L = dot(diffuseColor.rgb, ${V(LUMA)}); vec3 b_ = mix(vec3(L), diffuseColor.rgb, ${b.sat.toFixed(2)}) * ${V(b.mul)}${b.plate ? ` * mix(.55, 1.4, smoothstep(${b.plate[0]}, ${b.plate[1]}, L))` : ''};
@@ -79,33 +80,35 @@ export function barkGrade(sp, c, y) {
   return c.map((x, i) => mix(mix(mix(L, x, b.sat) * b.mul[i] * pl, mix(PLATE_LO[i], PLATE_HI[i], p), up), MOSS[i] + L * 0.25, moss * 0.55) * mix(1, 0.7, moss));
 }
 
-// The birch pack keeps the dark fissured bark of the trunk foot in the leaf atlas (a separate ring of triangles up to
-// 1.9 m, fitted under the trunk by treetrunk.js plantTrunks). Its plates fade into the white bark over smeared grey: the
-// steep curve brings back plates and cracks with edges. isFoot: by its place in the atlas
+// Old birches are dark and rough at the foot. The pack keeps a picture of that bark in the leaf atlas (isFoot: by its place;
+// its geometry is replaced by treetrunk.js birchFeet). It breaks up into the white bark plate by plate, fissures reaching
+// highest, in uneven tongues. diffuseColor: the white bark; f_: the picture; u_, h_: place in it (h_ 0 at the ground, .49 at
+// the top of the foot)
 export const isFoot = (u, v) => (u < 0.512 && v < 0.512) || (u > 0.436 && u < 0.96 && v > 0.512 && v < 0.96);
-const WHITE = [0.62, 0.6, 0.55], CRACK = [0.03, 0.027, 0.024];
-export const footGLSL = `{ float L_ = dot(diffuseColor.rgb, ${V(LUMA)}); diffuseColor.rgb = mix(${V(CRACK)}, ${V(WHITE)}, smoothstep(.13, .4, L_)) * (.75 + .5 * L_); }`;
-export function footGrade(c) { const L = lum(c), k = smooth(0.13, 0.4, L); return c.map((x, i) => mix(CRACK[i], WHITE[i], k) * (0.75 + 0.5 * L)); }
+const CRACK = [0.055, 0.05, 0.045], PLATE = [0.27, 0.255, 0.23];
+export const footGLSL = `{ float L_ = dot(f_, ${V(LUMA)}), t_ = .05 * sin(25.13 * u_ + 1.) + .035 * sin(62.83 * u_ + 4.) + .02 * sin(138.2 * u_), m_ = smoothstep(0., .07, .1 + t_ - h_ + .3 * (.42 - smoothstep(.04, .4, L_)) + .25 * smoothstep(.1, .02, h_)); diffuseColor.rgb = mix(diffuseColor.rgb, mix(${V(CRACK)}, ${V(PLATE)}, smoothstep(.02, .42, L_)), m_); }`;
+export function footGrade(c, f, u, h) { const L = lum(f), t = 0.05 * Math.sin(25.13 * u + 1) + 0.035 * Math.sin(62.83 * u + 4) + 0.02 * Math.sin(138.2 * u), m = smooth(0, 0.07, 0.1 + t - h + 0.3 * (0.42 - smooth(0.04, 0.4, L)) + 0.25 * (1 - smooth(0.02, 0.1, h))), k = smooth(0.02, 0.42, L); return c.map((x, i) => mix(x, mix(CRACK[i], PLATE[i], k), m)); }
 
 // ---------- rain and snow on trees ----------
 // Rain: wet bark nearly black and glossy, wet leaves a little darker with a sheen.
 // Snow on needles lies on whole boughs, never on single needles: every vertex of the foliage knows how much needle mass is
-// above it (`load`, skyLoad: 1 open to the sky), so the pad on top of a bough is one smooth shape and the needles under it
-// stay dark and clean. In a pad the gaps between the needles are filled (a blurred copy of the card's alpha), it is white on
-// top and blue-grey toward its rim, and it is lit like a rounded cushion. From below nothing of it shows.
+// above it (`load`, skyLoad: 1 open to the sky), and a blurred copy of the card's alpha (its 128 px level) is the body of the
+// bough. Where both are high enough lies a pad: it follows the twigs with a round outline inside the needles, whose tips
+// stick out of its rim, and fills the gaps between them; white on top, blue-grey toward the rim, lit like a cushion. From
+// below nothing of it shows, and the needles that carry it look darker and greyer than in summer.
 //  U: { uSnowCov, uSnow, uWetV } uniforms; bark: 1 on wood
 export const SNOW_N = 'float treeSnowN(vec3 p) { return sin(p.x * 3.1 + p.y * 1.7 + 1.) * sin(p.z * 2.9 - p.y * 2.3) + .5 * sin(p.x * 6.3 - p.z * 5.1 + p.y * 4.7); }';
 export const snowNoise = (x, y, z) => Math.sin(x * 3.1 + y * 1.7 + 1) * Math.sin(z * 2.9 - y * 2.3) + 0.5 * Math.sin(x * 6.3 - z * 5.1 + y * 4.7);
-const PAD = { a: 0.42, b: 0.66 }, PAD_LO = [0.42, 0.48, 0.58], PAD_HI = [0.86, 0.88, 0.91];
-// how much of a pad lies at a point: load and noise of the place, ud: up component of the card's side that is seen
-export const padGLSL = `float snowPad(float load, float n, float ud, float cov) { return smoothstep(${PAD.a} + .6 * (1. - cov), ${PAD.b} + .6 * (1. - cov), load + .07 * n + .12 * max(ud, 0.) + 1.1 * min(ud + .12, 0.)); }`;
-export const snowPad = (load, n, ud) => smooth(PAD.a + 0.06, PAD.b + 0.06, load + 0.07 * n + 0.12 * Math.max(ud, 0) + 1.1 * Math.min(ud + 0.12, 0));   // snow stages: uSnowCov 0.9
-export const padFill = blur => smooth(0.1, 0.26, blur);
-export const padGrade = (c, p) => { const t = smooth(0.25, 0.95, p); return c.map((x, i) => mix(x, mix(PAD_LO[i], PAD_HI[i], t), smooth(0, 0.35, p))); };
+const PAD = { a: 0.62, b: 0.78 }, PAD_LO = [0.42, 0.48, 0.58], PAD_HI = [0.86, 0.88, 0.91], COLD = [0.8, 0.82, 0.86];
+// how much of a pad lies at a point: load and noise of the place, body and alpha of the card there, ud: up component of the
+// card's side that is seen
+export const padGLSL = `float snowPad(float load, float n, float body, float alpha, float ud, float cov) { return smoothstep(${PAD.a} + .6 * (1. - cov), ${PAD.b} + .6 * (1. - cov), .62 * body + .18 * (body - alpha) + 0.42 * load + 0.12 * n + .25 * min(ud - .35, 0.) + min(ud, 0.)); }`;
+export const snowPad = (load, n, body, alpha, ud) => smooth(PAD.a + 0.06, PAD.b + 0.06, 0.62 * body + 0.18 * (body - alpha) + 0.42 * load + 0.12 * n + 0.25 * Math.min(ud - 0.35, 0) + Math.min(ud, 0));   // snow stages: uSnowCov 0.9
+export const padGrade = (c, p) => { const t = smooth(0.25, 0.95, p), l = lum(c); return c.map((x, i) => mix(mix(x, l, 0.31) * mix(1, COLD[i], 0.9), mix(PAD_LO[i], PAD_HI[i], t), smooth(0, 0.35, p))); };
 // after the leaf's own colour is in diffuseColor; map: the card atlas
 const PAD_FRAG = `if (tlBark < .5) { pad_ = 0.; float cov_ = min(1., max(uSnowCov, uSnow)); if (cov_ > .02) {
-    pad_ = snowPad(vLoad, vSnowN, dot(normalize(vNormal) * (gl_FrontFacing ? 1. : -1.), normalize((viewMatrix * vec4(0., 1., 0., 0.)).xyz)), cov_);
-    diffuseColor.a = max(diffuseColor.a, smoothstep(.1, .26, texture2D(map, vMapUv, 2.6).a) * pad_); } }`;
+    pad_ = snowPad(vLoad, vSnowN, textureLod(map, vMapUv, log2(float(textureSize(map, 0).x) / 128.)).a, min(diffuseColor.a, 1.), dot(normalize(vNormal) * (gl_FrontFacing ? 1. : -1.), normalize((viewMatrix * vec4(0., 1., 0., 0.)).xyz)), cov_);
+    diffuseColor = vec4(mix(diffuseColor.rgb, vec3(dot(diffuseColor.rgb, ${V(LUMA)})), .34 * cov_) * mix(vec3(1.), ${V(COLD)}, cov_), max(diffuseColor.a, pad_)); } }`;
 // load per vertex: needle area above it, from 0.2 to 2.5 m up and within ~0.4 m sideways, as light left over
 export function skyLoad(pos, idx) {
   const C = 0.25, n = pos.length / 3, lo = [1e9, 1e9, 1e9], hi = [-1e9, -1e9, -1e9]; for (let i = 0; i < pos.length; i++) { const k = i % 3; if (pos[i] < lo[k]) lo[k] = pos[i]; if (pos[i] > hi[k]) hi[k] = pos[i]; }
@@ -120,7 +123,7 @@ export function skyLoad(pos, idx) {
   for (let i = 0; i < n; i++) {
     const x = Math.floor((pos[i * 3] - lo[0]) / C) + 1, y = (pos[i * 3 + 1] - lo[1]) / C, z = Math.floor((pos[i * 3 + 2] - lo[2]) / C) + 1; let s = 0;
     for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) { const q = ((x + a) * NZ + z + b) * NY; if (q >= 0 && q < F.length) s += at(q, y + 10) - at(q, y + 0.8); }
-    out[i] = Math.exp(-0.9 * s / (9 * C * C));
+    out[i] = Math.exp(-0.5 * s / (9 * C * C));
   }
   return out;
 }
@@ -134,7 +137,7 @@ export function treeSnow(m, U, { bark = '0.', up = 'normal', open = '1.', baked 
         float cov = ${baked ? 'uSnow * (1. - min(1., uSnowCov))' : 'max(uSnowCov, uSnow)'}, wv = uWetV * (1. - min(1., max(uSnowCov, uSnow))), wb = ${bark};
         if (wv > .01) { diffuseColor.rgb *= 1. - wv * mix(.16, .5, wb); roughnessFactor = mix(roughnessFactor, mix(.5, .38, wb), wv * .6); }
         if (cov > .01) {
-          vec3 up_ = normalize((viewMatrix * vec4(0., 1., 0., 0.)).xyz); float ud = dot(${up}, up_);
+          vec3 up_ = normalize((viewMatrix * vec4(0., 1., 0., 0.)).xyz); float ud = dot(mix(${up}, normalize(vNormal), .8 * wb), up_);   // on wood by its shape: the relief of the bark alone would only speckle it
           if (pad_ < -.5) diffuseColor.rgb = mix(diffuseColor.rgb, ${V(PAD_HI)}, smoothstep(.25, .75, ud) * mix(.75 * (${open}), .92, wb) * cov);
           else if (pad_ > 0.) { diffuseColor.rgb = mix(diffuseColor.rgb, mix(${V(PAD_LO)}, ${V(PAD_HI)}, smoothstep(.25, .95, pad_)), smoothstep(0., .35, pad_)); normal = normalize(mix(normal, up_, .6 * pad_)); }
         }
