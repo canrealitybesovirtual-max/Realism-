@@ -139,6 +139,7 @@ import { makeDogs } from './dogs.mjs';
 import { makeSquirrels } from './squirrels.mjs';
 import { makeMairie } from './mairie.mjs';
 import { makeUpstairs } from './upstairs.mjs';
+import { makeCellars } from './cellars.mjs';
 import { makeOutside } from './outside.mjs';
 import { makeGates, GATE_LAMPS } from './gates.mjs';
 import { outWhere, inTownBox, PLOTS } from './outland.mjs';
@@ -237,7 +238,7 @@ function icull(x, y, z) {
     let on = false;
     for (const I of e.f) {
       const [ox, oz, nx, nz] = I.front, r = I.rect, dx = Math.max(r[0] - x, 0, x - r[2]), dz = Math.max(r[1] - z, 0, z - r[3]);
-      if (dx < 0.6 && dz < 0.6 && Math.abs(y - I.floor) < (I.up ? 5.5 : 3.2)) { on = true; break; }                                     // in it, or in its doorway
+      if (dx < 0.6 && dz < 0.6 && Math.abs(y - I.floor) < (I.up ? 5.5 : 3.2) || CAVE?.keep(I, x, y, z)) { on = true; break; }                                     // in it, or in its doorway
       if ((x - ox) * nx + (z - oz) * nz > -0.05 && dx * dx + dz * dz < 3600) { on = true; break; }                      // in front of its windows, within 60 m
     }
     if (on !== e.on) { e.on = on; for (const m of e.m) m.visible = on; }
@@ -410,7 +411,7 @@ const buildMs = performance.now() - t0;
 // ---------------------------------------------------------------- physics: static town colliders + the walker
 const world = new RAPIER.World({ x: 0, y: -9.81, z: 0 });
 const ground = world.createRigidBody(RAPIER.RigidBodyDesc.fixed());
-const _q = new THREE.Quaternion(), UPCOL = new Map(), STALLCOLS = []; let UP = null;
+const _q = new THREE.Quaternion(), UPCOL = new Map(), STALLCOLS = []; let UP = null, CAVE = null;
 for (const c of T.colliders) {
   let d;
   if (c.t === 'box') { _q.setFromAxisAngle(yUp, c.yaw || 0); d = RAPIER.ColliderDesc.cuboid(Math.max(c.h[0], 0.005), Math.max(c.h[1], 0.005), Math.max(c.h[2], 0.005)).setTranslation(...c.c).setRotation({ x: _q.x, y: _q.y, z: _q.z, w: _q.w }); }
@@ -508,7 +509,7 @@ function stepLeaves(dt) {
     D.rb.setNextKinematicRotation(_lq.setFromAxisAngle(yUp, y));
   }
 }
-function insideOf(x, z, y = PL.pos.y) { return UP?.inside(x, z, y) || T.interiors.find(I => x > I.rect[0] && x < I.rect[2] && z > I.rect[1] && z < I.rect[3] && Math.abs(y - (I.floor ?? 0)) < 2.6); }   // the cellars lie under the quay street: height counts
+function insideOf(x, z, y = PL.pos.y) { return CAVE?.inside(x, z, y) || UP?.inside(x, z, y) || T.interiors.find(I => x > I.rect[0] && x < I.rect[2] && z > I.rect[1] && z < I.rect[3] && Math.abs(y - (I.floor ?? 0)) < 2.6); }   // the cellars lie under the quay street: height counts
 
 const PL = { pos: new THREE.Vector3(), vy: 0, yaw: 0, pitch: 0, eye: 1.65 };
 const body = world.createRigidBody(RAPIER.RigidBodyDesc.kinematicPositionBased());
@@ -680,6 +681,7 @@ const RUST = (() => {                                                        // 
   return makeRust(THREE, scene, P, at);
 })();
 UP = makeUpstairs(THREE, scene, P, T, M, tex, { RAPIER, world, body: ground, solid: UPCOL, small: TOUCHDEV });   // the houses' upper floors
+CAVE = makeCellars(THREE, scene, P, T, UP, { small: TOUCHDEV, rig, back: () => { sun.shadow.needsUpdate = renderer.shadowMap.needsUpdate = true; } });   // and the cellars under some of them
 const NIGHT = makeNight(THREE, scene, P, T, M);                            // lit windows, lamp pools and halos
 const WEEDS = makeWeeds(THREE, scene, P, T, M.water.userData.u.uTime);   // weeds and grass at the foot of the walls
 const FLAGS = makeFlags(THREE, scene, P, WIND.U.uW);   // the museum's flags in the wind
@@ -728,7 +730,7 @@ const SWANS = makeSwans(THREE, scene, P, BOATS.list);                         //
 const CATS = makeCats(THREE, scene, P, groundAt);   // the town's six cats
 const YEAR = wireSeasons(THREE, SEAS, { P, T, M, tex, scene, TREEY, CLUT, FACADE, VIBES, FALL, SHROOMS, GRAVES, REEDS, STORKS, SWANS, NLIFE, WEBS, BUGS, FISH, CROPS, WEEDS, GRASS, GRASSOUT, PLOTCROPS, OUTSIDE, VFOG, DEW, MURM, DRIPS, RUN, FURN, stallCols: STALLCOLS, dirty: () => { WEATHER.fall.R.dirty = true; sun.shadow.needsUpdate = true; renderer.shadowMap.needsUpdate = true; if (YEAR.MARKET.up && PL.pos.y < 2 && YEAR.MARKET.near(PL.pos.x, PL.pos.z)) teleport(PL.pos.x, -54.5, renderer.xr.isPresenting ? rig.rotation.y : PL.yaw); } });   // the calendar's year in the town and on the land
 const ITEMS = makeItems(THREE, { scene, camera, rig, renderer, P, T, M, SHOP, SHOPLIT, LEAVES, PL, XR, say, touch: TOUCHDEV, moving: new Set(LOCK.gates), skip: new Set([SKYG, ...BOATS.list.map(b => b.g), ...LEAVES.map(D => D.g)]),
-  inside: () => insideOf(PL.pos.x, PL.pos.z), roomOn: I => I.up ? I.up.S.inside && Math.abs(PL.pos.y - I.floor) < 4.5 : ICULL.get(I.chunk)?.on ?? true, upAt: (x, y, z) => UP.roomAt(x, y, z), upMesh: () => UP.solids(), map: () => MAP.toggle(renderer.xr.isPresenting), night: () => DAY.night(), day: () => DAY.D.day, now: () => DAY.D.day * 1440 + DAY.D.min, gone: (x, y, z) => !YEAR.MARKET.up && y > P.terrainY(x, z) + 0.3 && YEAR.MARKET.near(x, z), busy: () => MAP.on || SET.on || CAL.on, mine: w => TABLE.sip(w), rod: () => FISHING.use(), tip: it => FISHING.tip(it), tap: () => TABLE.tap(), word: w => TABLE.word(w) });   // the bag, holding, eating, reading, putting things down
+  inside: () => insideOf(PL.pos.x, PL.pos.z), roomOn: I => I.cellar ? CAVE.roomOn(I) : I.up ? I.up.S.inside && Math.abs(PL.pos.y - I.floor) < 4.5 : ICULL.get(I.chunk)?.on ?? true, upAt: (x, y, z) => CAVE.roomAt(x, y, z) ?? UP.roomAt(x, y, z), upMesh: () => [...UP.solids(), ...CAVE.solids()], map: () => MAP.toggle(renderer.xr.isPresenting), night: () => DAY.night(), day: () => DAY.D.day, now: () => DAY.D.day * 1440 + DAY.D.min, gone: (x, y, z) => !YEAR.MARKET.up && y > P.terrainY(x, z) + 0.3 && YEAR.MARKET.near(x, z), busy: () => MAP.on || SET.on || CAL.on, mine: w => TABLE.sip(w), rod: () => FISHING.use(), tip: it => FISHING.tip(it), tap: () => TABLE.tap(), word: w => TABLE.word(w) });   // the bag, holding, eating, reading, putting things down
 const _dbs = new THREE.Vector2();
 // the ground's height under (x, z): a ray down through the colliders (leaf drifts lie on the pavement, not the street)
 var shT = 0, _gRay = null;                                                       // one ray reused (pigeons ask every other frame); var: groundAt runs while the town is built
@@ -847,7 +849,7 @@ function step(dt) {
   M.water.userData.u.uTime.value += dt; SURF.update(dt, PL.pos); DUNK.update(dt); WIND.update(dt, WEATHER.W.wind); VANE.update(dt); REEDS.update(dt); BELLS.update(dt); SHUT?.update(DAY.D.min, sunShift(DAY.D.day).a * 60, sunShift(DAY.D.day).b * 60); BOATS.update(dt, M.water.userData.u.uTime.value);
   { const WB = M.water.userData.u; BOATS.list.slice(0, 8).forEach((b, i) => { const c = Math.abs(Math.cos(b.g.rotation.y)), sn = Math.abs(Math.sin(b.g.rotation.y)), hl = b.len / 2, hb = b.beam / 2;   /* boats in the canal's mirror */
     WB.uBoat.value[i].set(b.g.position.x, b.g.position.z, c * hl + sn * hb, sn * hl + c * hb); WB.uBoatC.value[i].set(b.len > 10 ? 2.6 : b.B.kind === 'cruiser' ? 1.9 : 0.75, b.len > 10 ? 0.16 : 0.26, b.len > 10 ? 0.2 : 0.24, b.len > 10 ? 0.24 : 0.22); }); } BOATS.light(1 - 0.92 * DAY.night());
-  camera.getWorldPosition(_icp); icull(_icp.x, _icp.y, _icp.z); UP.update(dt, _icp, PL.pos, { night: DAY.night(), min: DAY.D.min, rain: WEATHER.W.rk, sunDir: DAY.D.sunDir, sunK: SUNP.shared.uPK.value, sunCol: sun.color });
+  camera.getWorldPosition(_icp); icull(_icp.x, _icp.y, _icp.z); CAVE.update(dt, _icp, PL.pos, { night: DAY.night(), rain: WEATHER.W.rk }); UP.update(dt, _icp, PL.pos, { night: DAY.night(), min: DAY.D.min, rain: WEATHER.W.rk, sunDir: DAY.D.sunDir, sunK: SUNP.shared.uPK.value, sunCol: sun.color });
   FURN.update(dt, M.water.userData.u.uTime.value); SHOP.update(dt, PL.pos, DAY.week(), insideOf(PL.pos.x, PL.pos.z), say); ITEMS.update(dt); DSIGN.update(dt, DAY.week());
   { const wk = DAY.week(), nk = DAY.night(); for (const L of SHOPLIT) { const t = SHOP.litNow(L.id, wk) ? 1 : 0.62 - 0.54 * nk; L.k += (t - L.k) * Math.min(1, dt * 3); L.m.color.copy(L.base.color).multiplyScalar(L.k); } }   /* closed shops: daylight only, dark at night */
   LOCK.update(dt, PL.pos); CRUISE.update(dt, DAY.D.min, Math.abs(PL.pos.x) > 119 && Math.abs(PL.pos.z) < 60, SEAS.S.date.m > 3 && SEAS.S.date.m < 11); if (ROW?.R.on) LOCK.keeper(ROW.boat, say);
@@ -909,7 +911,7 @@ setInterval(saveGame, 20000);
 addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') saveGame(); });
 addEventListener('pagehide', saveGame);
 renderer.setAnimationLoop(frame);
-window.__THREE = THREE; window.__cdv = { HOTEL, SURF, WATER, DUNK, OUTSIDE, GATES, GRASSOUT, SEAS, YEAR, CAL, TREEY, renderer, ROW, UP, FACADE, ITEMS, STREET, RUN, COVER, STORM, WIND, hemi, ICULL, RUST, MOSS, PUD, STAIRS, FOUNT, CORV, BUGS, FISH, SUNP, STAIN, STEPS, DSIGN, DIAL, GARG, VENTS, SET, saveGame, loadGame, MAP, SEATS, TABLE, FISHING, BELLS, GRAF, BIRDH, HFRONT, REEDS, SHROOMS, FALL, WEBS, DROPS, CRUISE, CIVIC, VANE, ROOFS, CROPS, GARD, SQUIR, DOGS, SWANS, LITTER, groundAt, FLAGS, SHUT, GRASS, DEW, VFOG, DRIPS, CONTR, MURM, POST, NLIFE, HERONS, STORKS, CATS, CLUT, MYSH, CLOUDS, WEATHER, SHOP, DAY, VIBES, LIFE, BOATS, ROW, LOCK, use, P, T, PL, LEAVES, toggleLeaf, M, sun, teleport, keys, renderer, scene, camera, world, frame, step, rig, XR, headW, setPose: (yaw, pitch) => { PL.yaw = yaw; PL.pitch = pitch; } };
+window.__THREE = THREE; window.__cdv = { HOTEL, SURF, WATER, DUNK, OUTSIDE, GATES, GRASSOUT, SEAS, YEAR, CAL, TREEY, renderer, ROW, UP, CAVE, FACADE, ITEMS, STREET, RUN, COVER, STORM, WIND, hemi, ICULL, RUST, MOSS, PUD, STAIRS, FOUNT, CORV, BUGS, FISH, SUNP, STAIN, STEPS, DSIGN, DIAL, GARG, VENTS, SET, saveGame, loadGame, MAP, SEATS, TABLE, FISHING, BELLS, GRAF, BIRDH, HFRONT, REEDS, SHROOMS, FALL, WEBS, DROPS, CRUISE, CIVIC, VANE, ROOFS, CROPS, GARD, SQUIR, DOGS, SWANS, LITTER, groundAt, FLAGS, SHUT, GRASS, DEW, VFOG, DRIPS, CONTR, MURM, POST, NLIFE, HERONS, STORKS, CATS, CLUT, MYSH, CLOUDS, WEATHER, SHOP, DAY, VIBES, LIFE, BOATS, ROW, LOCK, use, P, T, PL, LEAVES, toggleLeaf, M, sun, teleport, keys, renderer, scene, camera, world, frame, step, rig, XR, headW, setPose: (yaw, pitch) => { PL.yaw = yaw; PL.pitch = pitch; } };
 if (QS.has('nostart')) document.getElementById('start').style.display = 'none';
 </script>
 </body>

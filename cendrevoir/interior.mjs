@@ -276,8 +276,9 @@ export function buildInterior(A, cols, I, S, H) {
   // structure colliders: solid upper floors, the floor slab, the walls (the shopfront: glass with a door gap)
   H.colBox(cols, p.cx, p.cz, p.ux, p.uz, p.hw, p.hd, y0 + yc, S.e, 'building ' + p.id + ' (upper floors)');
   if (I.up) cols[cols.length - 1].up = I.up;                                 // a house with real floors above: solid only until you come near (upstairs.mjs)
-  H.colBox(cols, p.cx, p.cz, p.ux, p.uz, p.hw, p.hd, S.y0, y0, 'building ' + p.id + ' (floor)');
-  colL(-F.hw, sA, 0, yc, 0, depth, I.id + ' wall'); colL(sB, F.hw, 0, yc, 0, depth, I.id + ' wall'); colL(sA, sB, 0, yc, dB, depth, I.id + ' wall'); if (I.up) cols[cols.length - 1].up = I.up;
+  if (!I.well) H.colBox(cols, p.cx, p.cz, p.ux, p.uz, p.hw, p.hd, S.y0, y0, 'building ' + p.id + ' (floor)');
+  else { const q = I.well, fl = (a, b, c, d) => colL(a, b, S.y0 - y0, 0, c, d, 'building ' + p.id + ' (floor)'); fl(-F.hw, F.hw, 0, q.d0); fl(-F.hw, F.hw, q.d1, depth); fl(-F.hw, q.s0, q.d0, q.d1); fl(q.s1, F.hw, q.d0, q.d1); }   // the floor round a cellar stair (cellars-plan.mjs)
+  colL(-F.hw, sA, 0, yc, 0, depth, I.id + ' wall'); colL(sB, F.hw, 0, yc, 0, depth, I.id + ' wall'); if (!I.well?.shop) colL(sA, sB, 0, yc, dB, depth, I.id + ' wall'); if (I.up) cols[cols.length - 1].up = I.up;
   if (S.house) { colL(-F.hw, S.ds0, 0, yc, 0, dF, I.id + ' front wall'); colL(S.ds1, F.hw, 0, yc, 0, dF, I.id + ' front wall'); colL(S.ds0, S.ds1, h.y1 - y0, yc, 0, dF, I.id + ' door head'); }
   else { colL(sA, S.ds0 - 0.05, 0, yc, 0.06, dF + 0.02, 'shop window'); colL(S.ds1 + 0.05, sB, 0, yc, 0.06, dF + 0.02, 'shop window');
     colL(S.ds0 - 0.05, S.ds1 + 0.05, S.yT - y0, yc, 0.06, dF + 0.02, 'shop door head'); }

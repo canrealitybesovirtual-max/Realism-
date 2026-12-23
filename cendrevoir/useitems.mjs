@@ -55,7 +55,7 @@ export function makeItems(THREE, o) {
   const LIT = new Map(o.SHOPLIT.map(l => [l.id, l])), shadeM = new THREE.MeshBasicMaterial({ transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2, fog: false, toneMapped: false, vertexColors: true, blending: THREE.MultiplyBlending, premultipliedAlpha: true });
   const boxes = new WeakMap(), _m = new THREE.Matrix4(), _q = new THREE.Quaternion(), _p = new THREE.Vector3(), _s = new THREE.Vector3(1, 1, 1), _e = new THREE.Euler(), _v = new THREE.Vector3();
   const poseOf = (w, m) => m.compose(_p.fromArray(w.at), _q.setFromEuler(_e.set(w.rx ?? 0, w.yaw ?? 0, w.rz ?? 0, 'YXZ')), _s);
-  const keyOf = w => { const I = roomOf(...w.at); return I ? I.up ? I.chunk : 'in:' + I.id : 'o:' + Math.floor(w.at[0] / 20) + ',' + Math.floor(w.at[2] / 20); };
+  const keyOf = w => { const I = roomOf(...w.at); return I ? I.up || I.cellar ? I.chunk : 'in:' + I.id : 'o:' + Math.floor(w.at[0] / 20) + ',' + Math.floor(w.at[2] / 20); };
   function groupOf(w) { const k = keyOf(w); let G = groups.get(k); if (!G) { const I = roomOf(...w.at), M = I ? pair(I.church ? 1 : 1, 1) : outM; G = { k, I, M, L: [], dirty: true, lit: I ? LIT.get(String(I.chunk ?? 'in:' + I.id).replace(/^in:/, '')) : null, s: null, g: null, d: null, c: new THREE.Vector3() }; for (const q of ['s', 'g', 'd']) { const m = G[q] = new THREE.Mesh(new THREE.BufferGeometry(), q === 'd' ? shadeM : M[q]); m.matrixAutoUpdate = false; m.userData.goods = 1; if (q !== 'd') m.receiveShadow = !I; scene.add(m); } G.d.renderOrder = -0.2; groups.set(k, G); } return G; }
   const drop = (G, w) => { const i = G.L.indexOf(w); if (i >= 0) G.L.splice(i, 1); G.dirty = true; };
   // one thing's own share of its group, in world coordinates, kept: taking one away or adding one only joins the shares again
@@ -246,7 +246,7 @@ export function makeItems(THREE, o) {
   // ------------------------------------------------ every frame
   const _w = new THREE.Vector3(), _w2 = new THREE.Vector3(), q0 = new THREE.Quaternion(), q1 = new THREE.Quaternion(); let bob = 0, near0 = null, nearT = 0, bagN = -1, wasShop = null, clearT = 0, bagLen = 0; const lastP = new THREE.Vector3();
   // as bright as the room it is in: its lamps by opening hours (index.html SHOPLIT) and the hour (daytime.mjs dims M.i_*)
-  const roomLight = (c, I) => { const l = I && LIT.get(String(I.chunk ?? 'in:' + I.id).replace(/^in:/, '')); return c.copy(o.M.i_plain.color).multiplyScalar(0.78 * (l ? l.k : I?.church ? 0.35 + 0.5 * (1 - o.night()) : 1)); };
+  const roomLight = (c, I) => { const l = I && LIT.get(String(I.chunk ?? 'in:' + I.id).replace(/^in:/, '')); return c.copy(o.M.i_plain.color).multiplyScalar(0.78 * (l ? l.k : I?.cellar ? 0.5 : I?.church ? 0.35 + 0.5 * (1 - o.night()) : 1)); };
   // how big a model may be so that it stays inside a frame w x h (at distance fd) all the way round: its corners at each turn, in perspective
   const fitK = [], _f = [0, 0, 0, 0, 0, 0, 0];
   function fitTurn(x, y, d, w, h, fd, flat) {

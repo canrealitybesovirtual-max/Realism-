@@ -10,13 +10,13 @@ import { HKINDS } from './hotelplan.mjs';
 import { WALL, PART, SLAB, GO } from './uppers.mjs';
 
 const KINDS = HKINDS;
-export const LAYERS = ['i_plain', 'i_wall', 'i_wood', 'i_oak', 'i_panel', 'i_boards', 'i_terra', 'i_tile', 'i_damier', 'i_flags', 'i_zinc', 'i_menu', 'i_floor', 'i_mosaic', 'u_brick', 'u_sprig', 'u_stripe', 'u_trellis', 'u_star'], KITL = 63;
+export const LAYERS = ['i_plain', 'i_wall', 'i_wood', 'i_oak', 'i_panel', 'i_boards', 'i_terra', 'i_tile', 'i_damier', 'i_flags', 'i_zinc', 'i_menu', 'i_floor', 'i_mosaic', 'u_brick', 'u_sprig', 'u_stripe', 'u_trellis', 'u_star', 'u_rubble', 'u_earth', 'u_oldbrick'], KITL = 63;
 const LAY = new Map(LAYERS.map((k, i) => [k, i])); LAY.set('kit', KITL);
 const SECT = ['Fs', 'Fb', 'H', 'Bb', 'Bs'];                                  // front small things, front rooms, stair hall, back rooms, back small things: what is drawn is one run of these
 const BIG = new Set(['bed', 'kidbed', 'armoire', 'bookcase', 'linenpress', 'tub', 'rug', 'commode', 'dresser', 'chester', 'upright', 'traintable', 'trunk', 'bureau', 'toyshelf']);
 const nil = { push() {} }, IX = [0, 1, 2, 0, 2, 3];
 
-class UAcc extends Acc {
+export class UAcc extends Acc {
   constructor() { super(); this.S = {}; this.sec = 'H'; this.room = 0; this.m = 0; this.shade = null; this.q0 = [0, 0, 0, 0]; this.lq = [0, 1, 2, 3].map(() => [0, 0, 0, 0, 0, 0]); }
   bucket(mat) { this.m = LAY.get(mat) ?? 0; return this.S[this.sec] ??= { p: [], n: nil, u: [], c: [], l: [], k: [] }; }
   // one flat quad: its four corners lit once (the plain Acc lights each triangle's corners on its own)
@@ -154,7 +154,8 @@ export function* buildUpper(H, full = true) {
     const FL = G[k], nx = G[k + 1] ?? null, y = FL.y, at = FL.attic, cl = at ? 0 : FL.ceil, full_ = y + (FL.h || 0), st = ST.st[k] ?? null;
     // floors: the landing (and the ground), round the hole
     const fm = k ? 'i_boards' : H.H & 4 ? 'i_terra' : H.H & 8 ? 'i_flags' : 'i_damier', fc = k ? H.boards : WH, XL = at ? Math.max(-sMax, -(hw - 1.2 / H.roof.tan)) : -sMax;
-    if (!k) flat(fm, -sMax, sMax, h0, h1, y, fc, true);
+    if (!k && H.cellar) { const q = H.cellar.well; flat(fm, -sMax, sMax, h0, q.d0, y, fc, true); flat(fm, -sMax, q.s0, q.d0, h1, y, fc, true); flat(fm, q.s1, sMax, q.d0, h1, y, fc, true); }      // round the cellar stair (cellar-build.mjs)
+    else if (!k) flat(fm, -sMax, sMax, h0, h1, y, fc, true);
     else if (ST.type === 'straight') { const o = FL.hole; flat(fm, side * XL, side * sMax, h0, ST.d0, y, fc, true); flat(fm, side * XL, side * o.x0, ST.d0, h1, y, fc, true); flat(fm, side * o.x1, side * sMax, ST.d0, h1, y, fc, true);
       boxX('i_plain', o.x0, o.x1, y - SLAB, y, ST.d0 - 0.001, ST.d0, TRIM, 'k'); boxX('i_plain', o.x0 - 0.001, o.x0, y - SLAB, y, ST.d0, h1, TRIM, side > 0 ? 'r' : 'l'); }
     else { const o = FL.hole; flat(fm, side * XL, side * o.hA, h0, dm, y, fc, true); flat(fm, side * XL, side * o.hB, dm, h1, y, fc, true); boxX('i_plain', o.hA - 0.001, o.hA, y - SLAB, y, h0, dm, TRIM, side > 0 ? 'r' : 'l'); boxX('i_plain', o.hB - 0.001, o.hB, y - SLAB, y - 0.02, dm, h1, TRIM, side > 0 ? 'r' : 'l');
@@ -183,7 +184,7 @@ export function* buildUpper(H, full = true) {
     if (st) { ST.type === 'straight' ? straight(k, st) : turned(k, st); yield; }
     if (k === nF) guard(k);
     lampAt(side * lampX[k], lampY[k], lampD, at ? roofAt(lampX[k]) : cl, k ? 'globe' : 'shade');
-    dressHall(k, FL, xe);
+    dressHall(k, FL, !k && H.cellar && H.cellar.kind !== 'straight' ? Math.min(xe, H.cellar.x0) : xe);
     yield;
   }
 
@@ -236,20 +237,20 @@ export function* buildUpper(H, full = true) {
     const Lw = lineAt(xA, 1, r, y + r); prism('i_plain', [[xA, Lw(xA) - r], [xT, Lw(xT) - r], [xT, Lw(xT) + 0.09], [xA, Lw(xA) + 0.09]], h0, h0 + 0.02, TRIM, 'ke'); prism('i_plain', [[xT, LB(xT) - r], [q.eB, LB(q.eB) - r], [q.eB, LB(q.eB) + 0.09], [xT, LB(xT) + 0.09]], h1 - 0.02, h1, TRIM, 'fe');
     if (!k) {                                                         // the ground floor: the lower flight closed in under its string, a cupboard under the upper one
       prism('i_oak', [[xA, y], [xT, y], [xT, Lw(xT) - r - 0.1], [xA, Lw(xA) - r + 0.02]], dm - 0.03, dm, mul(TRIM, 0.92), 'k'); for (let i = 0; i < mA; i++) colX(xA + i * GO, xA + (i + 1) * GO, y, y + (i + 1) * r, dm - 0.04, dm);
-      let xc = q.eB + 0.1; while (xc < xT - 0.4 && under(xc + 0.05) - y > 2.12) xc += 0.05; const top = under(xc); cupFront(xc, y, Math.min(top, y + G[0].h), dm - 0.02, h1);
+      if (!H.cellar) { let xc = q.eB + 0.1; while (xc < xT - 0.4 && under(xc + 0.05) - y > 2.12) xc += 0.05; const top = under(xc); cupFront(xc, y, Math.min(top, y + G[0].h), dm - 0.02, h1); }
     }
   }
   function straight(k, q) {
     const y = q.y0, r = q.r, d0 = ST.d0, d1 = ST.d1, x0 = q.eA, m = q.n - 1, xE = q.eB, yF = q.y1, L = lineAt(x0, 1, r, y + r);
-    treads(x0, 1, m, r, y + r, d0 + 0.04, d1); if (k) soffit(x0, 1, m, r, y + r, d0, d1);
+    treads(x0, 1, m, r, y + r, d0 + 0.04, d1); if (k || H.cellar) soffit(x0, 1, m, r, y + r, d0, d1);
     boxX('i_plain', xE - 0.001, xE + 0.001, yF - r, yF - 0.035, d0, d1, mul(TRIM, 0.93), side > 0 ? 'l' : 'r'); boxX('i_oak', xE - 0.025, xE + 0.02, yF - 0.035, yF + 0.002, d0, d1, OAK, 't' + (side > 0 ? 'l' : 'r') + 'b');
     // the open side: string, balusters, rail; above the floor's edge the well's own guard takes over
     const o = G[k + 1].hole, cut = x => x > o.x0 ? 99 : yF - SLAB; rails(x0, 1, m, r, y + r, d0, d0 + 0.04, cut); newel(x0 - 0.02, y, y + 1.02, d0 + 0.02);
     prism('i_plain', [[x0, L(x0) - r], [xE, L(xE) - r], [xE, L(xE) + 0.09], [x0, L(x0) + 0.09]], d1 - 0.02, d1, TRIM, 'fe');
     const pan = (a, b) => { const P0 = [[a, y], [b, y], [b, L(b) - r - 0.1], [a, Math.max(y, L(a) - r - 0.1)]]; prism('i_oak', P0, d0, d0 + 0.03, mul(TRIM, 0.92), 'f'); };
     for (let i = 0; i < m; i++) { pan(x0 + i * GO, x0 + (i + 1) * GO); if (!k || i < 40) colX(x0 + i * GO, x0 + (i + 1) * GO, y, y + (i + 1) * r, d0, d0 + 0.05); }   // closed under the string, all the way down to the floor
-    if (!k) { const xa = xE - 0.95, xb = xE - 0.2, h = Math.min(1.8, L(xa) - r - 0.25 - y), f = 'ftblr'; if (h > 1.2) { boxX('i_plain', xa - 0.06, xb + 0.06, y, y + h + 0.06, d0 - 0.018, d0, TRIM, f); boxX('i_plain', xa, xb, y + 0.02, y + h, d0 - 0.028, d0 - 0.018, mul(TRIM, 0.92), f); boxX('i_plain', xa + 0.1, xb - 0.1, y + 0.12, y + h * 0.45, d0 - 0.036, d0 - 0.028, mul(TRIM, 0.98), f); boxX('i_plain', xa + 0.1, xb - 0.1, y + h * 0.52, y + h - 0.1, d0 - 0.036, d0 - 0.028, mul(TRIM, 0.98), f); boxX('i_plain', xa + 0.05, xa + 0.09, y + h * 0.48, y + h * 0.48 + 0.04, d0 - 0.06, d0 - 0.028, BRASS, f); }
-      boxX('i_oak', xE - 0.001, xE + 0.001, y, yF - SLAB, d0, d1, mul(TRIM, 0.92), side > 0 ? 'r' : 'l'); colX(xE - 0.05, xE, y, yF - SLAB, d0, d1); }
+    if (!k) { const xa = xE - 0.95, xb = xE - 0.2, h = Math.min(1.8, L(xa) - r - 0.25 - y), f = 'ftblr'; if (h > 1.2 && !H.cellar) { boxX('i_plain', xa - 0.06, xb + 0.06, y, y + h + 0.06, d0 - 0.018, d0, TRIM, f); boxX('i_plain', xa, xb, y + 0.02, y + h, d0 - 0.028, d0 - 0.018, mul(TRIM, 0.92), f); boxX('i_plain', xa + 0.1, xb - 0.1, y + 0.12, y + h * 0.45, d0 - 0.036, d0 - 0.028, mul(TRIM, 0.98), f); boxX('i_plain', xa + 0.1, xb - 0.1, y + h * 0.52, y + h - 0.1, d0 - 0.036, d0 - 0.028, mul(TRIM, 0.98), f); boxX('i_plain', xa + 0.05, xa + 0.09, y + h * 0.48, y + h * 0.48 + 0.04, d0 - 0.06, d0 - 0.028, BRASS, f); }
+      if (!H.cellar) { boxX('i_oak', xE - 0.001, xE + 0.001, y, yF - SLAB, d0, d1, mul(TRIM, 0.92), side > 0 ? 'r' : 'l'); colX(xE - 0.05, xE, y, yF - SLAB, d0, d1); } }
     else { boxX('i_oak', xE - 0.001, xE + 0.001, y, yF, d0, d1, mul(TRIM, 0.92), side > 0 ? 'r' : 'l'); colX(xE - 0.05, xE, y, yF - 0.3, d0, d1); }
     // the guard round the well upstairs, along the gallery (and across its end when no flight goes on from there)
     if (!ST.st[k + 1]) { fence([o.x0, d0 - 0.02], [xE - 0.02, d0 - 0.02], yF); fence([o.x0 - 0.02, d0 - 0.02], [o.x0 - 0.02, d1], yF, false); }
@@ -298,7 +299,7 @@ export function* buildUpper(H, full = true) {
     if (!FL.hallWins?.some(w => w.wall === (side > 0 ? 'L' : 'R')) && !FL.attic) { items.push({ k: 'frame', s: end + side * 0.02, d: (h0 + h1) / 2, y: 1.45, w: 0.5 + u(1) * 0.25, h: 0.48, face: fc, pic: ['canal', 'villa', 'mountain', 'vines', 'harbour', 'portrait'][Math.floor(u(2) * 6)], tone: tone(13) });
       if (items[0].pic === 'portrait') { items[0].w = 0.48; items[0].h = 0.6; } const kind = H.ends?.[k]; if (kind) { const [w0, dp, h] = { commode: [1, 0.42, 0.85], lowbooks: [1, 0.3, 0.85], trunk: [0.95, 0.42, 0.5], bench: [1, 0.42, 0.45], weddingchest: [1.1, 0.42, 0.6], plantstand: [0.4, 0.4, 1.25], clock: [0.46, 0.3, 2.0], hatstand: [0.44, 0.44, 1.85], suitcases: [0.76, 0.44, 0.85], birdcage: [0.4, 0.4, 1.55] }[kind], w = Math.min(w0, h1 - h0 - 0.7), hi = h > 1; items[0].y = 1.62; if (hi) items.length = 0;       // (no picture behind a tall piece)
         items.push({ k: kind, s: end + side * (dp / 2 + 0.01), d: hi && kind !== 'clock' ? h0 + 0.3 : (h0 + h1) / 2, w, dp, h, face: fc, mirror: false, col: kind === 'clock' ? H.clockCol : ['#7a6a5a', '#6a3a2a', '#5a6a4a', '#5a5a6a'][Math.floor(u(4) * 4)] }); } }
-    const free = [-sMax + 0.1, Math.min(xe, 9) - 0.15]; if (!k && !(ST.type === 'straight')) { const w = Math.min(1.1, free[1] - free[0]); if (w > 0.95) items.push({ k: 'hallstand', form: H.hallForm ?? 0, s: side * (free[0] + w / 2), d: h1 - 0.16, w, dp: 0.3, h: 0.8, face: '-d' }); }
+    const free = [-sMax + 0.1, Math.min(xe, 9) - 0.15]; if (!k && !(ST.type === 'straight')) { const w = Math.min(1.1, free[1] - free[0]); if (w > 0.95 && !H.cellar) items.push({ k: 'hallstand', form: H.hallForm ?? 0, s: side * (free[0] + w / 2), d: h1 - 0.16, w, dp: 0.3, h: 0.8, face: '-d' }); }
     if (k && !H.back && !FL.hallWins.length && !FL.attic && len > 1.5) items.push({ k: 'frame', s: side * (-sMax + len * 0.5), d: h1 - 0.02, y: 1.5, w: 0.5, h: 0.62, face: '-d', pic: ['portrait', 'still', 'portrait', 'kids', 'abstract'][Math.floor(u(8) * 5)], tone: tone(9) });
     if (len > 1.5 && !FL.attic) items.push({ k: 'rug', s: side * (-sMax + len / 2 + 0.05), d: ST.type === 'straight' ? (h0 + ST.d0) / 2 : (h0 + h1) / 2, w: Math.min(1.7, len - 0.6), dp: Math.min(0.8, h1 - h0 - 0.9), face: '-d', col: ['#8a3a2e', '#3a4a6a', '#5a4a3a', '#4a5a4a'][Math.floor(u(5) * 4)], pat: Math.floor(u(6) * 4), c2: '#d8b878', c3: '#3a2a24' });
     put(items, { s0: -sMax, s1: sMax, d0: h0, d1: h1 }, y, yc, sh, 7 + k * 13 + H.H % 97);

@@ -7,13 +7,13 @@ import { buildTown } from './build.mjs';
 
 export async function makeWalker() {
   await RAPIER.init();
-  const T = buildTown(THREE), world = new RAPIER.World({ x: 0, y: -9.81, z: 0 }), ground = world.createRigidBody(RAPIER.RigidBodyDesc.fixed()), q = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0);
+  const T = buildTown(THREE), world = new RAPIER.World({ x: 0, y: -9.81, z: 0 }), ground = world.createRigidBody(RAPIER.RigidBodyDesc.fixed()), q = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0), ups = [];
   for (const c of T.colliders) {
     let d;
     if (c.t === 'box') { q.setFromAxisAngle(up, c.yaw || 0); d = RAPIER.ColliderDesc.cuboid(Math.max(c.h[0], 0.005), Math.max(c.h[1], 0.005), Math.max(c.h[2], 0.005)).setTranslation(...c.c).setRotation({ x: q.x, y: q.y, z: q.z, w: q.w }); }
     else if (c.t === 'cyl') d = RAPIER.ColliderDesc.cylinder(c.hh, c.r).setTranslation(...c.c);
     else d = RAPIER.ColliderDesc.trimesh(c.v, c.i);
-    const col = world.createCollider(d, ground); col.userData = c.tag;
+    const col = world.createCollider(d, ground); col.userData = c.tag; if (c.up) ups.push([c.up, col]);
   }
   const body = world.createRigidBody(RAPIER.RigidBodyDesc.kinematicPositionBased());
   const pcol = world.createCollider(RAPIER.ColliderDesc.capsule(0.55, 0.28).setTranslation(0, 0.84, 0), body);
@@ -22,7 +22,7 @@ export async function makeWalker() {
   kcc.setMaxSlopeClimbAngle(32 * Math.PI / 180); kcc.setMinSlopeSlideAngle(40 * Math.PI / 180); kcc.setSlideEnabled(true);
   const pos = new THREE.Vector3(); let vy = 0;
   const W = {
-    T, world, kcc, pcol, pos,
+    T, world, kcc, pcol, pos, ground, ups,
     at(x, z, y = null) { pos.set(x, y ?? P.terrainY(x, z) + 0.25, z); vy = 0; body.setTranslation(pos, true); body.setNextKinematicTranslation(pos); world.step(); for (let i = 0; i < 20; i++) W.step(0, 0); },
     step(dx, dz, dt = 1 / 60, speed = 1.4) {
       const l = Math.hypot(dx, dz) || 1, d = { x: dx / l * speed * dt * (dx || dz ? 1 : 0), y: 0, z: dz / l * speed * dt * (dx || dz ? 1 : 0) };

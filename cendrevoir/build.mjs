@@ -12,6 +12,8 @@ import { buildInterior } from './interior.mjs';
 import { EDGE, GATE, POSTERN, TOWGATE, RING, rimR, towY, buildLand, groundY } from './outland.mjs';
 import { landColliders, layoutLand } from './outlay.mjs';
 import { boxHole, dressDoor } from './gatehouse.mjs';
+import { pickCellars, dugAt } from './cellars-plan.mjs';
+import { cellarColliders } from './cellar-build.mjs';
 import { pickUppers, designUppers, windowTable } from './uppers.mjs';
 
 const { CANAL, BRIDGES, BRIDGE, STAIRS, STAIR, TOWN, PARK, PARK_STAIR, FEATURES } = P;
@@ -107,7 +109,7 @@ function surfaceAt(x, z, plots) {
   { let n = 0; for (const p of plots) if (p.church) { if (P.inObb(p, x, z, -0.2)) return SURF.none; if (P.inObb(p, x, z, 0.3)) n++; } if (n > 1) return SURF.none; }   // ... and the seams where two of its parts meet   // the church has its own floor inside (nave.mjs): no paving under it to z-fight
   for (const s of P.SPACES) if (s.kind !== 'park' && P.inRect(s.rect, x, z)) return SURF[s.surface];
   for (const w of P.WAYS) if (P.inWay(w, x, z)) return slantOnly(w, x, z) ? SURF.lane : SURF.setts;
-  for (const p of plots) if (P.inObb(p, x, z, 0.3)) return SURF.setts;      // under buildings (hidden)
+  for (const p of plots) if (P.inObb(p, x, z, 0.3)) return dugAt(CAVES, x, z) ? SURF.none : SURF.setts;      // under buildings (hidden)
   return SURF.yard;                                                        // yards and gardens
 }
 // a way's slanting segments: their setts are drawn as a ribbon along the line (on a 0.5 m grid the edge would step)
@@ -156,6 +158,8 @@ function buildGround(A, plots) {
     if (z0 < q && z1 > q) z0 = q; if (z0 < -q && z1 > -q) z1 = -q;
     A.quad(SURF_NAME[s], [x0, 0, z0], [x0, 0, z1], [x1, 0, z1], [x1, 0, z0], WHITE, UP);
   }
+  const lo = (v, o) => o + Math.floor((v - o) / C + 1e-6) * C, hi = (v, o) => o + Math.ceil((v - o) / C - 1e-6) * C, digs = [...CAVES.values()].map(K => K.dig);
+  for (const d of digs) for (const [a, b, c, e] of subRects([lo(d[0], TOWN.x0), lo(d[1], TOWN.z0), hi(d[2], TOWN.x0), hi(d[3], TOWN.z0)], digs)) A.quad('setts', [a, 0, b], [a, 0, e], [c, 0, e], [c, 0, b], WHITE, UP);      // the strip round each cellar's hole
   return walls;
 }
 // back gardens: each house's party walls run on back into the yard as 1.4 m rubble walls (burgage plots) until they
@@ -276,6 +280,7 @@ function subRects([x0, z0, x1, z1], holes) {
   }
   return out;
 }
+let CAVES = null;                                                            // the cellars under the houses (cellars-plan.mjs)
 const CELLARS = P.INTERIORS.filter(I => I.type === 'cellar').map(I => ({ I, ...P.cellarOf(I) }));
 
 // ---------------------------------------------------------------- the canal
@@ -864,13 +869,14 @@ const vnoise2 = (x, z) => Math.sin(x * 0.013 + z * 0.007) * Math.cos(z * 0.011 -
 export function buildTown(THREE) {
   const A = new Acc(), cols = [], plots = P.plots(), doors = P.doors();
   if (!P.BENCHES.some(b => b.land)) P.BENCHES.push(...layoutLand().benches.map(b => ({ ...b, land: true })));   // the benches out in the fields: drawn, sat on and bumped into like the town's
+  const uppers = pickUppers(P); CAVES = pickCellars(P, uppers);   // the houses with real floors upstairs, their stair hall behind the back door; the cellars under some of them
   buildGardenWalls(A, cols, buildGround(A, plots)); buildLaneRibbons(A);
   buildPark(A, cols);
   buildCanal(A, cols);
   buildBridges(A, cols, THREE);
   buildStairs(A, cols);
   buildWaterGates(A, cols, plots);
-  const uppers = pickUppers(P), up = windowTable(uppers);      // the houses with real floors upstairs: their stair hall behind the back door, their windows flagged
+  const up = windowTable(uppers);                               // their windows flagged
   const shops = new Map(), chimneys = [], windows = [], houseDoors = [], shopFronts = [], awnings = [], shutters = [], roofs = [], vents = [], steps = [], sills = [], balc = [], placed = buildHouses(A, cols, plots, doors, { hexRGB, colBox, obox, abox, cyl, cone, shops, chimneys, windows, houseDoors, shopFronts, awnings, shutters, roofs, vents, steps, sills, balc, up });
   designUppers(uppers, { roofs });
   for (const K of CELLARS) {                                    // a cellar: the room's frame as the house kit would give it, a plank door
@@ -892,6 +898,7 @@ export function buildTown(THREE) {
   const { wharf, water } = CANAL, lx = CANAL.wharfX[1];
   for (const s of [-1, 1]) {
     const holes = CELLARS.filter(K => Math.sign(K.door.p[1]) === s).map(K => [K.cx - K.pw, K.cz - K.pd, K.cx + K.pw, K.cz + K.pd]);
+    for (const K of CAVES.values()) if (Math.sign(K.dig[1]) === s) holes.push(K.dig);
     for (const [a, b, c, d] of subRects([-EDGE.x, s < 0 ? EDGE.zn : wharf, EDGE.x, s < 0 ? -wharf : GATE.zOut], holes)) colABox(cols, a, b, c, d, -1, 0, 'ground');
     colABox(cols, lx, s < 0 ? -wharf : water, EDGE.x, s < 0 ? -water : wharf, -1, 0, 'ground by the lock');
   }
@@ -918,7 +925,8 @@ export function buildTown(THREE) {
     cols.push({ t: 'box', c: [e.p[0], (e.y ?? P.terrainY(e.p[0], e.p[1])) + (e.dy || 0) + h[1], e.p[1]], h, yaw: e.yaw || 0, tag: e.m }); }
   for (const l of P.LAMPS) cols.push({ t: 'box', c: [l.p[0], P.terrainY(l.p[0], l.p[1]) + 1.5, l.p[1]], h: [0.09, 1.5, 0.09], yaw: 0, tag: 'lamp' });
   for (const f of P.FLAGS ?? []) { const gy = P.terrainY(f.p[0], f.p[1]); colBox(cols, f.p[0], f.p[1], 1, 0, 0.06, 0.06, gy, gy + f.h, 'flagpole'); }   // flag poles
+  cols.push(...cellarColliders(CAVES));                          // the cellars under the houses: stairs, walls, what stands in them
   const street = layoutStreet(P, { plots, windows, houseDoors, shopFronts, interiors }); cols.push(...street.colliders);   // signs, bollards, hydrants, corner stones, tree guards (street-plan.mjs)
   const facade = layoutFacades(P, { plots, windows, houseDoors, shopFronts, interiors, doors, sills, balc, cols }); cols.push(...facade.colliders);   // washing, sill pots, leaning bicycles, mats (facade-plan.mjs)
-  return { street, facade, sills, balc, parts: A.parts, tris: A.tris, colliders: cols, plots, doors, interiors, chimneys, windows, houseDoors, shopFronts, awnings, shutters, surf: SURF_OUT, kgardens: KGARD, roofs, vents, steps, uppers, upWindows: up.n() };
+  return { street, facade, sills, balc, parts: A.parts, tris: A.tris, colliders: cols, plots, doors, interiors, chimneys, windows, houseDoors, shopFronts, awnings, shutters, surf: SURF_OUT, kgardens: KGARD, roofs, vents, steps, uppers, caves: CAVES, upWindows: up.n() };
 }

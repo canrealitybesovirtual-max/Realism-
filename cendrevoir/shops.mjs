@@ -73,7 +73,7 @@ export function makeShops(THREE, scene, camera, P, T, sfx = {}) {
   // in front of an open stall (null: not there), the same rule for its prompt and for E
   const atStall = (k, pos) => { const d = Math.hypot(pos.x - k.stall.x, pos.z - (k.stall.z + k.stall.face * 1.1)); return d < 2.3 && Math.abs(pos.x - k.stall.x) < 1.5 && Math.abs(pos.y - k.g.position.y) < 1.5 ? d : null; };
   // E at the counter: open the panel
-  function nearKeeper(pos) { const h = keepers[S.inside]; if (h?.stall && h.g.visible && atStall(h, pos) !== null) return S.inside; let best = null, bd = 2.8; for (const [id, k] of Object.entries(keepers)) { if (!k.g.visible || k.stall) continue; const d = Math.hypot(pos.x - k.g.position.x, pos.z - k.g.position.z); if (d < bd && Math.abs(pos.y - k.g.position.y) < 1.5) { bd = d; best = id; } } return best; }   // the nearest counter
+  function nearKeeper(pos) { const h = keepers[S.inside]; if (h?.stall && h.g.visible && atStall(h, pos) !== null) return S.inside; let best = null, bd = 2.8; for (const [id, k] of Object.entries(keepers)) { if (!k.g.visible || k.stall || pos.y < k.g.position.y - 1.6) continue; const d = Math.hypot(pos.x - k.g.position.x, pos.z - k.g.position.z); if (d < bd && Math.abs(pos.y - k.g.position.y) < 1.5) { bd = d; best = id; } } return best; }   // the nearest counter
   function openPanel(id) { S.open = id; S.sel = 0; panel.visible = true; panel.scale.setScalar(Math.min(1, Math.tan(camera.fov * Math.PI / 360) * camera.aspect * 0.85 / 0.33)); draw(); sfx.bell?.(); }
   function close() { S.open = null; S.menu = null; panel.visible = false; }
   function move(d) { if (!S.open) return; const n = linesOf(S.open).length; S.sel = (S.sel + d + n) % n; draw(); }
