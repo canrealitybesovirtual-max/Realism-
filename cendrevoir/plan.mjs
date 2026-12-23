@@ -871,8 +871,8 @@ INTERIORS.push({
 // marble gueridons, a velvet sofa, palms by the window, a marble bar with a brass foot rail and leather stools.
 INTERIORS.push({
   id: 'velours', type: 'shop', plot: 'ilot-o-n.1', door: 'velours', name: 'Le Velours', wall: 0.3, hinge: -1, back: 11.0,
-  floor: 'i_damier', wallCol: '#6a2430', ceilCol: '#3a2a2a', wainscot: 1.0, panel: [0.6, 0.42, 0.32], beams: null,
-  lampKind: 'globe', lampDrop: 0.7, lampK: 0.34, oak: '#3a2620',
+  floor: 'i_damier', wallCol: '#7c2c38', ceilCol: '#7a6458', wainscot: 1.0, panel: [0.6, 0.42, 0.32], beams: null,
+  lampKind: 'globe', lampDrop: 0.7, lampK: 0.5, oak: '#3a2620',
   lamps: [[-4.6, 2.2], [4.6, 2.2], [0, 4.8], [5.5, 5.6], [-4.8, 6.6], [3.5, 9.2], [0, 7.6]],
   doors: [{ wall: 'back', s: -5.8, w: 0.85, h: 2.05, sign: 'PRIVE' }],
   fit: [
@@ -910,6 +910,7 @@ INTERIORS.push({
   lamps: [[3.5, 1.6], [6.6, 5.0], [2.5, 9.0], [-7.6, 3.5], [-1.0, 3.0]],
   doors: [{ wall: 'back', s: -1.0, w: 0.85, h: 2.05, sign: 'PRIVE' }],
   fit: [
+    { k: 'rug', s: 0.4, d: 4.6, w: 2.6, dp: 3.4, h: 0.012, face: '-d', col: '#3a2a3a' }, { k: 'globe', s: 0.4, d: 4.6, w: 0.6, dp: 0.6, h: 1.1, face: '-d' },
     { k: 'billiard', s: -4.0, d: 7.0, w: 3.1, dp: 1.7, h: 0.8, face: '-d' },
     { k: 'cues', s: -4.0, d: 11.93, y: 0.9, w: 1.4, h: 1.5, face: '-d' },
     { k: 'mantel', s: 8.475, d: 5.0, w: 1.7, dp: 0.45, h: 1.15, face: '-s' },
@@ -1073,6 +1074,7 @@ INTERIORS.push({
   lamps: [[-2.0, 2.8], [2.0, 2.8], [-2.0, 6.4], [2.0, 6.4]],
   doors: [{ wall: 'back', s: 2.9, w: 0.85, h: 2.05, sign: 'PRIVE' }],
   fit: [
+    { k: 'bust', s: -1.6, d: 6.3, w: 0.42, dp: 0.42, h: 1.72, face: '-d' }, { k: 'rug', s: 0, d: 4.6, w: 3.0, dp: 1.8, h: 0.012, face: '-d', col: '#4a5058' },
     { k: 'easel', s: -2.8, d: 1.2, w: 0.66, dp: 0.6, h: 1.7, face: '-d', pic: 'abstract', cw: 0.34, ch: 0.5 },
     { k: 'ottoman', s: 0, d: 4.6, w: 1.6, dp: 0.5, h: 0.45, face: '-d' },
     { k: 'bust', s: -3.4, d: 7.8, w: 0.42, dp: 0.42, h: 1.65, face: '+s' },
@@ -1122,7 +1124,7 @@ INTERIORS.push({
     { k: 'block', s: 0.4, d: 6.9, w: 1.0, dp: 0.7, h: 0.86, face: '-d' },
     { k: 'hang', s: 0.2, d: 6.0, y: 2.25, w: 3.4, dp: 0.1, h: 0.5, face: '-d' },
     { k: 'shelves', s: 3.1, d: 2.6, w: 2.4, dp: 0.36, h: 2.0, face: '-s', levels: 4, goods: 'grocery' },
-    { k: 'shelves', s: 2.0, d: 7.8, w: 2.4, dp: 0.36, h: 2.2, face: '-d', levels: 4, goods: 'jars' },
+    { k: 'shelves', s: 2.0, d: 7.8, w: 2.4, dp: 0.36, h: 2.2, face: '-d', levels: 4, goods: 'terrine' },
   ],
 });
 // The tourist office by the Pont-Neuf: racks of leaflets, the canal chart and the valley on the walls, a globe, the welcome counter, a bench to read the town plan.
@@ -1246,6 +1248,7 @@ INTERIORS.push({
     { k: 'rail', s: 2.4, d: 4.2, w: 2.0, dp: 0.55, h: 1.6, face: '-d' },
     { k: 'ottoman', s: 0, d: 6.2, w: 1.6, dp: 0.5, h: 0.45, face: '-d' },
     { k: 'station', s: -5.94, d: 7.0, w: 1.0, dp: 0.3, h: 1.95, face: '+s' },
+    { k: 'rug', s: 0, d: 6.2, w: 3.6, dp: 2.4, h: 0.012, face: '-d', col: '#6a4a4a' }, { k: 'chester', s: -2.6, d: 6.2, w: 0.95, dp: 0.9, h: 0.8, face: '+s' }, { k: 'gueridon', s: -2.6, d: 7.3, w: 0.6, dp: 0.6, h: 0.74, face: '-d' }, { k: 'shelves', s: 5.88, d: 8.5, w: 2.4, dp: 0.42, h: 1.9, face: '-s', levels: 4, goods: 'shoes' },
     { k: 'counter', s: 3.0, d: 8.4, w: 2.4, dp: 0.6, h: 0.95, face: '-d', top: 'marble', col: '#e8e4dc', on: [['bags', -0.6], ['till', 0.6]] },
     { k: 'plant', s: 5.6, d: 6.6, w: 0.6, dp: 0.6, h: 1.8, face: '-s', kind: 'palm' },
   ],
@@ -1256,6 +1259,7 @@ INTERIORS.push({
   lamps: [[-6.0, 2.6], [-2.0, 2.6], [2.0, 2.6], [6.0, 2.6], [-6.0, 6.0], [-2.0, 6.0], [2.0, 6.0], [6.0, 6.0], [-4.0, 9.4], [4.0, 9.4]],
   doors: [{ wall: 'back', s: 0, w: 0.9, h: 2.1, sign: 'CUISINE' }],
   fit: [
+    { k: 'rug', s: 0, d: 5.4, w: 1.7, dp: 8.4, h: 0.012, face: '-d', col: '#5a2228' },
     { k: 'dining', s: -6.2, d: 2.6, w: 1.5, dp: 1.85, h: 0.76, face: '-d', laid: true },
     { k: 'dining', s: -2.4, d: 2.6, w: 1.5, dp: 1.85, h: 0.76, face: '-d', laid: true },
     { k: 'dining', s: 2.4, d: 2.6, w: 1.5, dp: 1.85, h: 0.76, face: '-d', laid: true },
@@ -1278,7 +1282,7 @@ INTERIORS.push({
   lamps: [[-3.4, 2.4], [3.4, 2.4], [-3.4, 5.6], [3.4, 5.6], [0, 8.0]],
   doors: [{ wall: 'back', s: 5.6, w: 0.9, h: 2.1, sign: 'RESERVE' }],
   fit: [
-    { k: 'drawers', s: -6.45, d: 4.6, w: 5.6, dp: 0.55, h: 2.6, face: '+s' },
+    { k: 'drawers', goods: 'boxes', s: -6.45, d: 4.6, w: 5.6, dp: 0.55, h: 2.6, face: '+s' },
     { k: 'shelves', s: 6.5, d: 3.6, w: 4.4, dp: 0.44, h: 2.4, face: '-s', levels: 5, goods: 'hardware' },
     { k: 'gondola', s: -1.6, d: 3.6, w: 2.4, dp: 0.8, h: 1.35, face: '-s', goods: 'hardware' },
     { k: 'workbench', s: 2.0, d: 3.6, w: 2.0, dp: 0.75, h: 0.9, face: '-s' },
@@ -1297,7 +1301,8 @@ INTERIORS.push({
     { k: 'shelves', s: -6.99, d: 4.4, w: 4.8, dp: 0.42, h: 2.3, face: '+s', levels: 5, goods: 'toys' },
     { k: 'shelves', s: 6.99, d: 4.4, w: 4.8, dp: 0.42, h: 2.3, face: '-s', levels: 5, goods: 'toys' },
     { k: 'gondola', s: -2.0, d: 4.6, w: 2.4, dp: 0.8, h: 1.35, face: '-s', goods: 'toys' },
-    { k: 'globe', s: 2.4, d: 3.0, w: 0.6, dp: 0.6, h: 1.1, face: '-d' },
+    { k: 'rug', s: 3.6, d: 4.6, w: 3.0, dp: 2.6, h: 0.012, face: '-d', col: '#3a5a7a' }, { k: 'booktable', s: 3.6, d: 4.9, w: 1.5, dp: 0.8, h: 0.55, face: '-d' },
+    { k: 'globe', s: 2.4, d: 2.6, w: 0.6, dp: 0.6, h: 1.1, face: '-d' },
     { k: 'counter', s: 2.6, d: 8.2, w: 3.2, dp: 0.65, h: 0.95, face: '-d', top: 'oak', col: '#2a6a8a', on: [['bags', -0.8], ['till', 0.8]] },
     { k: 'shelves', s: 2.6, d: 9.8, w: 3.6, dp: 0.36, h: 2.2, face: '-d', levels: 4, goods: 'toys' },
   ],
@@ -1365,7 +1370,7 @@ INTERIORS.push({
     { k: 'sewing', s: -2.0, d: 1.2, w: 0.9, dp: 0.45, h: 0.75, face: '+d', cloth: '#6a2a3a' },
     { k: 'mannequin', s: 2.2, d: 1.0, w: 0.6, dp: 0.6, h: 1.68, face: '-d', col: '#e8dccc' },
     { k: 'counter', s: 0.6, d: 5.0, w: 3.0, dp: 0.65, h: 0.95, face: '-d', top: 'oak', col: '#6a3a3a', on: [['ribbons', -1.0], ['paper', 0.3], ['till', 1.2]] },
-    { k: 'drawers', s: 1.0, d: 6.22, w: 3.4, dp: 0.55, h: 2.3, face: '-d' },
+    { k: 'drawers', goods: 'yarn', s: 1.0, d: 6.22, w: 3.4, dp: 0.55, h: 2.3, face: '-d' },
   ],
 });
 // The cobbler on the Rue des Jardins: shelves of shoes waiting with their tickets, the bench of lasts and hammers under the lamp, keys cut at the counter.
@@ -1414,7 +1419,7 @@ INTERIORS.push({
   lamps: [[0, 1.8], [0, 4.0], [0, 6.6]],
   doors: [{ wall: 'back', s: 2.2, w: 0.8, h: 2.05, sign: 'LABO' }],
   fit: [
-    { k: 'counter', s: -0.8, d: 3.2, w: 2.0, dp: 0.6, h: 0.95, face: '-d', top: 'oak', col: '#2a2a2a', vitrine: true, vgoods: 'pharma', on: [['till', 0.5]] },
+    { k: 'counter', s: -0.8, d: 3.2, w: 2.0, dp: 0.6, h: 0.95, face: '-d', top: 'oak', col: '#2a2a2a', vitrine: true, vgoods: 'film', vgoods: 'pharma', on: [['till', 0.5]] },
     { k: 'backdrop', s: -0.6, d: 6.8, w: 3.4, dp: 1.6, h: 2.6, face: '-d' },
     { k: 'camera', s: -0.6, d: 4.4, w: 0.7, dp: 0.7, h: 1.44, face: '+d' },
     { k: 'frame', s: -2.79, d: 1.4, y: 1.3, w: 0.6, h: 0.8, face: '+s', pic: 'portrait' },
@@ -1445,7 +1450,7 @@ INTERIORS.push({
   fit: [
     { k: 'counter', s: -0.4, d: 4.6, w: 5.0, dp: 0.85, h: 0.95, face: '-d', top: 'marble', col: '#2a4a7a', glass: { x: [-2.4, 1.0], h: 0.42, goods: 'fish' }, on: [['scale', 1.6], ['paper', 1.4]] },
     { k: 'block', s: -0.6, d: 6.6, w: 1.0, dp: 0.7, h: 0.86, face: '-d' },
-    { k: 'shelves', s: 3.23, d: 2.4, w: 2.2, dp: 0.36, h: 1.8, face: '-s', levels: 4, goods: 'jars' },
+    { k: 'shelves', s: 3.23, d: 2.4, w: 2.2, dp: 0.36, h: 1.8, face: '-s', levels: 4, goods: 'tins' },
     { k: 'frame', s: -3.44, d: 2.4, y: 1.5, w: 1.2, h: 0.8, face: '+s', pic: 'harbour' },
   ],
 });
@@ -1458,7 +1463,7 @@ INTERIORS.push({
     { k: 'staging', s: 3.0, d: 3.0, w: 2.6, dp: 0.9, h: 0.95, face: '-s', tiers: 3 },
     { k: 'sacks', s: -2.7, d: 1.2, w: 1.1, dp: 0.6, h: 0.6, face: '+s' },
     { k: 'sacks', s: -2.7, d: 2.6, w: 1.1, dp: 0.6, h: 0.6, face: '+s' },
-    { k: 'shelves', s: -3.38, d: 4.4, w: 2.2, dp: 0.42, h: 2.2, face: '+s', levels: 5, goods: 'tabac' },
+    { k: 'shelves', s: -3.38, d: 4.4, w: 2.2, dp: 0.42, h: 2.2, face: '+s', levels: 5, goods: 'seeds' },
     { k: 'counter', s: 0.8, d: 5.6, w: 2.6, dp: 0.65, h: 0.95, face: '-d', top: 'oak', col: '#5a6a3a', on: [['scale', -0.6], ['paper', 0.3], ['till', 1.0]] },
     { k: 'shelves', s: 1.0, d: 7.3, w: 3.0, dp: 0.36, h: 2.0, face: '-d', levels: 4, goods: 'hardware' },
   ],

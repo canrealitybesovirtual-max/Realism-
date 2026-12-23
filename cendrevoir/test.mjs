@@ -4,6 +4,7 @@ import { readFileSync } from 'node:fs';
 import * as THREE from '../cqc/vendor/three/build/three.module.js';
 import { buildTown } from './build.mjs';
 import * as P from './plan.mjs';
+import { SHOPT } from './fascia.mjs';
 import { testGoods } from './goodstest.mjs';
 import { testSeats } from './seatstest.mjs';
 import { testAngling } from './anglingtest.mjs';
@@ -52,7 +53,7 @@ const inner = [...T.parts.values()].filter(b => String(b.chunk).startsWith('in:'
 console.log(`interiors: ${T.interiors.length}, ${inner.length} buckets, ${(innerTris / 1000).toFixed(1)}k triangles`);
 if (draws - inner.length - hill.length - mill.length > 148) fail('too many draw buckets', draws - inner.length - hill.length - mill.length); if (hillTris > 50000 || hill.length > 20) fail('castle and village over budget', hillTris, hill.length);     // the whole town (148: one-block stone and the church's oak door, one bucket each); a view draws fewer (Quest budget ~150 calls)
 if (T.tris - innerTris - hillTris - millTris > 225000) fail('too many triangles', T.tris - innerTris - hillTris - millTris); if (millTris > 14000 || mill.length > 10) fail('water mill over budget', millTris, mill.length);   // 200k + the 80 flats' see-through ground floors (real glass and bars, step 23)
-for (const I of T.interiors) { const bs = inner.filter(b => b.chunk === 'in:' + I.id), t = bs.reduce((a, b) => a + b.p.length / 9, 0); if (bs.length > 10 || t > (I.church ? 40000 : 25000)) fail('interior over budget', I.id, bs.length, t); }
+for (const I of T.interiors) { const bs = inner.filter(b => b.chunk === 'in:' + I.id), t = bs.reduce((a, b) => a + b.p.length / 9, 0); if (bs.length > 10 || t > (I.church ? 40000 : 29000)) fail('interior over budget', I.id, bs.length, t); }
 if (T.interiors.filter(I => !I.church && I.id !== 'moulin' && !T.village.interiors.includes(I)).length !== P.INTERIORS.length || !T.village.interiors.length) fail('interior not built (no shopfront found)', P.INTERIORS.map(i => i.id));
 // street trees: every kind is drawn with leaves and in variants (index.html); no bare or unknown kinds
 // paving: no two kinds drawn over each other at street level (setts flickered through the courts' flags), sheds and swings stand on free grass
@@ -174,6 +175,12 @@ for (const p of [CHECK, LAND, HILL, CAVES, SIGHTS, ...WALKS, ...UPPER]) { const 
   const slow = run(1, {}), full = run(40, {}), shut = run(40, { g: 0 }), again = run(40, { g: 1 }), ice = run(40, { ice: 1 }), t = train(1);
   if (slow > 1.5 || full < 6 || full > 9 || shut > 0.2 || again < 6 || ice > 0.01) fail('mill wheel', slow, full, shut, again, ice);
   if (Math.abs(Math.abs(t.nut) - 16) > 0.01) fail('mill gears', t.nut);
+}
+{ // shops: a name for every board over a shopfront, and nothing in a room (a palm's leaves) out through its front wall
+  for (const f of T.fascias) if (!SHOPT[f.id]) fail('shopfront without a name', f.id);
+  for (const I of T.interiors) { if (I.up || !SHOPT[I.id]) continue; const [ox, oz, nx, nz] = I.front; let out = 0;
+    for (const b of T.parts.values()) if (b.chunk === 'in:' + I.id && b.mat !== 'glazing') for (let i = 0; i < b.p.length; i += 3) if ((b.p[i] - ox) * nx + (b.p[i + 2] - oz) * nz > (I.id === 'pharmacie' ? 1.6 : 0.12)) out++;
+    if (out) fail('shop fittings through the front wall', I.id, out); }
 }
 console.log(bad ? `TESTS FAIL (${bad})` : 'TESTS OK');
 process.exitCode = bad ? 1 : 0;

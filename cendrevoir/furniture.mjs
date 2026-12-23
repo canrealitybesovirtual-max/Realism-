@@ -43,7 +43,7 @@ export function makeFurniture(THREE, scene, P, T) {
   for (const d of DOORS) {
     const k = EMB[d.id]; if (!d.n) continue; if (k === undefined) continue;
     const n = d.n, r = [-n[1], n[0]], o = plotAt(d.p[0], d.p[1]), low = o?.style === 'cottage', y = (low ? 2.75 : 3.6) + P.terrainY(d.p[0], d.p[1]);
-    const side = 1.15, bx = d.p[0] + r[0] * side, bz = d.p[1] + r[1] * side;
+    const fb = T.fascias?.find(f => f.id === d.id), side = 1.15, at = fb ? fb.w / 2 - 0.14 : 0, bx = fb ? fb.o[0] + r[0] * at - n[0] * 0.02 : d.p[0] + r[0] * side, bz = fb ? fb.o[2] + r[1] * at - n[1] * 0.02 : d.p[1] + r[1] * side;   // from the end pilaster, so it hides nothing of the name on the board
     // the bracket: wall plate, arm out along n, a scroll under it
     const B = new THREE.Group(); B.position.set(bx, y, bz); B.rotation.y = Math.atan2(n[0], n[1]); group.add(B);   // local +z = out from the wall
     B.updateMatrixWorld(true);                                                                   // static iron is merged for all signs (one draw)

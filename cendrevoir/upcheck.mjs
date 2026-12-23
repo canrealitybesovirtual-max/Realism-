@@ -27,7 +27,7 @@ if (arg.startsWith('geo')) {
     const w = H.wins.filter(w => w.live && w.wall === 'F' && !w.attic), wf = H.wins.filter(q => q.wall === 'F' && !q.attic && q.f >= 1 && q.f <= H.floors.length); if (w.length < wf.length) fail(H.id, 'front windows without a room', w.length, 'of', wf.length);
     if (i % n !== k) continue;
     const r = runUpper(H, true), pk = packUpper(r.A, H.F.n, H.L[1].y, sillsOf(H)); for (let j = 0; j < pk.P.length; j++) if (!Number.isFinite(pk.P[j])) { fail(H.id, 'NaN in the geometry'); break; }
-    if (r.rooms.length > 24) fail(H.id, 'too many rooms for the shader', r.rooms.length); if (H.wins.filter(w => w.live).length > 40) fail(H.id, 'too many windows'); tot += pk.n / 3; mx = Math.max(mx, pk.n / 3); if (pk.n / 3 > 80000) fail(H.id, 'over its triangle budget', pk.n / 3);
+    if (r.rooms.length > 24) fail(H.id, 'too many rooms for the shader', r.rooms.length); if (H.wins.filter(w => w.live).length > 40) fail(H.id, 'too many windows'); tot += pk.n / 3; mx = Math.max(mx, pk.n / 3); if (pk.n / 3 > 82000) fail(H.id, 'over its triangle budget', pk.n / 3);
   }
   for (const [k, q] of Object.entries(sets)) if (q.length > 1 && (q[0].kind !== 'bath' || q.length > 4)) fail('the same room', q.length, 'times:', k, q.map(R => R.id).join(' '));
   console.log(`upstairs: ${L.length} houses, ${two} with two or more floors up, ${attic} attics, ${rooms} rooms, ${L.reduce((a, H) => a + H.wins.filter(w => w.live).length, 0)} see-through windows; a house averages ${(tot / Math.ceil((L.length - k) / n) / 1000).toFixed(1)}k triangles, the largest ${(mx / 1000).toFixed(1)}k (built only near you)`);

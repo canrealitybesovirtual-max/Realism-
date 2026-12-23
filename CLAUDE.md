@@ -4999,3 +4999,17 @@ Lab (6 guns): grip R/L fires, off-angle grips settle, barrel grab can't fire, re
 - Drain puddles shrink to a damp patch on dry days (`shore` 0.2 to 0.84 with wetness); washing lines across the courts are wound in from 19:30 to 08:20 (`W.dark`); pigeons roost on the chimneys after dark; net curtains upstairs no longer glow white from the street.
 - The white ground outside the walls was only the test camera (the land is drawn by where the player stands), not a fault.
 - Left: the long avenue blocks still share one window pattern; the back doors do not open.
+
+## Cendrevoir: shops, flaw pass (names, dressed windows, real pictures and plants; headset check needed)
+- fascia.mjs `makeFascias` (`window.__cdv.FASC`): every timber shopfront has its painted name (`SHOPT`: name, two trades, hand: gilt capitals, cream italic, brass capitals, white sans). Frames come from build.mjs `T.fascias` (centre, r, n, board y, width). One 1024 x 1536 atlas (about 1330 px used; it logs an error if full), letters 6 mm off the board, no polygon offset. A new shop with a shopfront needs a line in SHOPT (test.mjs fails without it).
+- Swan-neck lamps stand on the cornice of the evening places (`LATE`) and about 30 % of the rest (own hash), with an additive pool down the board; lit at dusk, off at 23:00. Boards without lamps stay dark. 6 draws in all.
+- Blade signs hang from the end pilaster of their shopfront (furniture.mjs uses T.fascias), not beside the door where they hid the name.
+- shopwindow.mjs `shopKit(U)`, used by interior.mjs for every shop, not for upstairs rooms: `windowDisplay` (tables SHOW and CURTAIN: a stepped stand with goods of the trade and larger pieces, or a brise-bise on a brass rail in the eating places), `dress` (coir mat, green exit light over the door, extinguisher and its sign, radiator, pictures and enamel plates on bare walls from WALLS), new goods rows (boxes, yarn, seeds, tins, terrine, film, papers).
+- Window heroes repeat in list order: give at least as many different `pic:` / `poster:` entries as the window shows, or it looks cloned.
+- Pot plants (palm, fern, snake plant, olive) have real leaflets; `fits()` shortens a frond before it reaches a wall, the glass or the ceiling. This fixed the palms of Le Velours coming out through the front wall at (-62, 20).
+- shopart.mjs: one 1024 x 512 canvas atlas (material `i_art`) of 51 pictures, posters, film posters, charts, enamel plates and notices; frames and easels pick by subject and room, so pictures no longer repeat in a room.
+- Right goods in the right shop (plan.mjs `goods`): the hardware, haberdashery, fish, meat, seed and photo shops had apothecary jars, cigarettes or medicine.
+- interior.mjs: floors, ceilings and walls overlap by 2-3 cm (pinholes of daylight at the ceiling line), the school partition is plastered and panelled like the walls, tills have keys, a slip and a customer display.
+- Empty floors furnished: Boutique Odile (rug, armchair, shoe shelves), Jouets du Val (rug, low table), galerie (bust, rug), Le Cercle (globe, rug), Le Grand Val (runner). Le Velours has a lighter ceiling and lamps.
+- Budgets: a shop interior 29k triangles (was 25k: real leaves and flowers, window goods; fleuriste is the largest), an upstairs home pack 82k (was 80k). Draw buckets per room unchanged except `i_art`.
+- test.mjs: every shopfront named, no shop fitting out through its front wall. window.__ROOMS set to [] before buildTown collects each room's frame (tests).
