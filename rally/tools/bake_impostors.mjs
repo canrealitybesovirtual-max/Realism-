@@ -50,7 +50,7 @@ async function lpParts(M, id) {
   return { parts, r: t.radius, h: t.height, sp };
 }
 
-const IN = { pine: 0.25, fir: 0.6, birch: 0.15, snag: 0 };   // how much darker the wood is inside the crown (the models: shadow maps)
+const IN = { pine: 0.25, fir: 0.6, birch: 0.5, snag: 0 };   // how much darker the wood is inside the crown (the models: shadow maps)
 
 // ---------- one tree ----------
 const Z = new Float32Array(SW * SH), TRI = new Int32Array(SW * SH), B1 = new Float32Array(SW * SH), B2 = new Float32Array(SW * SH);
