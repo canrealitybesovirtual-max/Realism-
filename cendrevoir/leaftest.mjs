@@ -1,4 +1,5 @@
 // Cendrevoir: the leaves' physics, checked in Node (from test.mjs): falling speeds and manners, coming to rest, gusts, the lee of the corners
+import { makeRolls } from './rolls.mjs';
 import { makePlates, character, stepPlate, gust, eddies } from './leafphys.mjs';
 export function testLeaves(fail, P) {
   const N = 300, A = makePlates(N), R = (i, k) => { const h = Math.sin(i * 12.9898 + k * 78.233) * 43758.5453; return h - Math.floor(h); }, K = { spin: [], spiral: [], tumble: [], flutter: [] };
@@ -16,4 +17,11 @@ export function testLeaves(fail, P) {
   let hi = 0, s = 0; for (let t = 0; t < 600; t += 0.25) { const g = gust(12, 40, t, 0.93, -0.36); if (!(g > 0.05 && g < 2.6)) fail('gust', g); hi += g > 1.2; s += g; } if (hi < 60 || hi > 1000) fail('gusts', hi);
   const plots = P.plots(), inn = (x, z) => plots.some(q => !q.under && P.inObb(q, x, z, 0)), E = eddies(plots, 0.93, -0.36, (x, z) => !inn(x, z) && Math.abs(z) > P.CANAL.wharf + 0.6 && P.insideWalls(x, z)); if (E.length < 25 || E.some(e => inn(e.x, e.z))) fail('eddies', E.length);
   console.log(`leaves: fall ${Object.keys(m).map(k => `${k} ${m[k][0].toFixed(2)}`).join(', ')} m/s, ${E.length} corners with an eddy, gusts ${(hi / 24).toFixed(0)} % of the time`);
+}
+// conkers underfoot: one walked into rolls on ahead, stops against a kerb and lies still on the ground; one a step aside stays put
+export function testRolls(fail, THREE) {
+  const im = new THREE.InstancedMesh(new THREE.BufferGeometry(), null, 9), m = new THREE.Matrix4(); for (let i = 0; i < 9; i++) im.setMatrixAt(i, m.makeTranslation(i * 0.5, 0, i === 8 ? 1 : 0.05 * (i % 3)));
+  const R = makeRolls(THREE, { FALL: { meshOf: { conker: im } }, ground: x => x > 6 ? 0.12 : 0, wall: () => 0 }), p = { x: -1, y: 0, z: 0 }; let far = 0;
+  for (let t = 0; t < 14; t += 1 / 60) { if (p.x < 5) p.x += 2.8 / 60; R.update(1 / 60, p); for (const b of R.live) if (b.m && (!Number.isFinite(b.x + b.y + b.z) || b.y < 0 || b.y > 0.4 || (b.x < 6 && b.y > 0.35))) return fail('a conker leaves the ground', b.x, b.y, b.z); }
+  const a = im.instanceMatrix.array; for (let i = 0; i < 8; i++) far = Math.max(far, Math.hypot(a[i * 16 + 12] - i * 0.5, a[i * 16 + 14])); if (R.st.live || R.st.kicks < 5 || far < 0.4 || a[8 * 16 + 12] !== 4) fail('conkers underfoot', R.st.live, R.st.kicks, far); console.log(`conkers: ${R.st.kicks} kicked, the farthest ${far.toFixed(1)} m`);
 }

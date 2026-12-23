@@ -4764,3 +4764,9 @@ Lab (6 guns): grip R/L fires, off-angle grips settle, barrel grab can't fire, re
 - The walker climbs 47° (slides over 50°) in index.html and walk.mjs: keep both the same.
 - kit.mjs hooks for houses away from the town: plot `free` (all sides seen), `yb` (its ground height), `timber`.
 - uptest.mjs proves it: no drop or hole along the lanes, every way walked both ways, keep climbed to the top, hall, bastion, chapel, tasting room, fences, random walks. test.mjs budgets: castle and village 50k triangles / 20 buckets, valley 82k.
+
+## Cendrevoir: leaves, second pass (conkers roll underfoot; leaves lie on the coping, not above it)
+- rolls.mjs `ROLLS` (window.__cdv.ROLLS): conkers, husks, acorns and plane seed balls (treefall.mjs `FALL.meshOf` instances) within 18 cm of a moving foot roll and hop off, bounce from kerbs and house walls (FOLIAGE.under / FOLIAGE.wall), stop and stay there; 14 at a time, no cost while you stand. Not saved. Tested in leaftest.mjs `testRolls`.
+- Parapet colliders stand 0.3 m over the drawn stone (quays and bridges): leaves.mjs `ray` puts leaves on the coping. Colliders tagged railing, headstone, kiosk and painted_wooden_chair_* are in group 0x0002: groundAt and the leaves look past them (you still bump into them).
+- A leaf coming down over a moored hull ends inside it; beside a bridge it goes to the water.
+- Measured: a run through November leaves takes a 0.6 m strip from 49 leaves to 11; up to 9 leaves whirl at once behind (-89, -43.6); 5-8 pile on each grate at (±3, 27.7) after a downpour. No tree stands near enough for leaves to reach the market canopies or the cafe parasols.

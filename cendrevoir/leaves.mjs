@@ -18,7 +18,10 @@ const FTONE = [[0.58, 0.32, 0.025], [0.69, 0.43, 0.03], [0.39, 0.13, 0.025], [0.
 const fract = x => x - Math.floor(x), cl = x => x < 0 ? 0 : x > 1 ? 1 : x;
 
 export function makeLeaves(THREE, o) {
-  const { scene, P, T, LIT, M, WIND, WEATHER, RUN, LOCK, BOATS, ducks, swans, TREEY, ray, camera, clouds, lite } = o, C = P.CANAL, WU = M.weatherU;
+  const { scene, P, T, LIT, M, WIND, WEATHER, RUN, LOCK, BOATS, ducks, swans, TREEY, camera, clouds, lite } = o, C = P.CANAL, WU = M.weatherU;
+  // the parapets' colliders stand higher than the stone (so nobody climbs them): on top it is the coping that counts
+  const ray = (x, y, z) => { const h = o.ray(x, y, z), a = Math.abs(z), W = C.wharf, Z1 = W + C.parapetT; if (h === null || a > Z1 + 0.02 || h < 0.5) return h;
+    for (const b of P.BRIDGES) { const e = b.w / 2 - Math.abs(x - b.x); if (e > -0.02 && e < C.parapetT + 0.02) return 0.95 + P.BRIDGE.hump * Math.cos(Math.PI * Math.min(W, a) / (2 * W)) ** 2; } return a > W - 0.02 && h > C.parapetH + 0.2 && h < C.parapetH + 0.4 ? C.parapetH : h; };
   const LIVE = lite ? 190 : 420, NFALL = lite ? 380 : 950, REACH = lite ? 10 : 14, CELL = 32, housed = LIT.housed, W3 = { x: 0, y: 0, z: 0 }, rnd = Math.random;
   // ------------------------------------------------ the leaf: a fan of fourteen (the first six triangles are the far one), a stalk
   const base = (() => { const p = [0, 0, 0], k = [-1], ix = []; for (let i = 0; i < 14; i++) { const a = i / 14 * Math.PI * 2; p.push(Math.sin(a), 0, Math.cos(a)); k.push(i <= 7 ? i : 14 - i); }
@@ -103,7 +106,7 @@ export function makeLeaves(THREE, o) {
   const busy = new Uint8Array(NFALL), VD = new THREE.Vector3(), VP = new THREE.Vector3(), seen = (x, z) => { const dx = x - VP.x, dz = z - VP.z, d = Math.hypot(dx, dz); return d < 45 && (d < 2.5 || (dx * VD.x + dz * VD.z) / d > 0.35); };
   // ------------------------------------------------ the ground under them: rays down onto the town's colliders, kept in a 12.5 cm grid round you
   const Q = 0.125, QN = 256, tag = [new Int32Array(QN * QN).fill(-1), new Int32Array(QN * QN).fill(-1)], val = [new Float32Array(QN * QN), new Float32Array(QN * QN)]; let rays = 0;
-  const canal = (x, z) => Math.abs(z) < C.water + 0.1 && x > C.wharfX[0] && x < C.lock.x1 && !P.BRIDGES.some(onB, x), onB = function (b) { return Math.abs(this - b.x) < b.w / 2 + 0.1; };
+  const canal = (x, z) => Math.abs(z) < C.water + 0.1 && x > C.wharfX[0] && x < C.lock.x1 && !P.BRIDGES.some(onB, x), onB = function (b) { return Math.abs(this - b.x) < b.w / 2; };
   function cell(x, z, hi) {
     const i = Math.floor(x / Q), j = Math.floor(z / Q), k = (j & QN - 1) * QN + (i & QN - 1), t = (i + 4096) * 8192 + j + 4096, cx = (i + 0.5) * Q, cz = (j + 0.5) * Q, tr = P.terrainY(cx, cz);
     if (tag[hi][k] !== t) { if (rays > 150) return LIT.canalY(x, z) ?? P.terrainY(x, z); rays++; const b0 = LIT.canalY(cx, cz) ?? tr, h = ray(cx, b0 + (hi ? 8 : 1.7), cz); tag[hi][k] = t; val[hi][k] = h === null ? b0 : h; }
@@ -112,9 +115,11 @@ export function makeLeaves(THREE, o) {
   // a shop's awning (clutter.mjs AW): canvas sloping out from the wall, until it is wound in
   const awn = o.cover?.AW.list ?? [], nearA = []; let folded = false; const SL = { x: 0, z: 0 };
   function awning(x, z, L) { if (folded) return null; for (let i = 0; i < L.length; i++) { const w = L[i], ex = x - w.a[0], ez = z - w.a[2], a = ex * w.t[0] + ez * w.t[1], out = ex * w.n[0] + ez * w.n[1]; if (a < 0 || a > w.L || out < 0.08 || out > w.OUT) continue; const k = w.DROP / (w.OUT - 0.08); SL.x = -k * w.n[0]; SL.z = -k * w.n[1]; return w.y0 - k * (out - 0.08); } return null; }
+  // it lay on canvas that is being wound in: down it comes, before your eyes or not
+  function fell(g, b, l, vx, vz) { const x = b.P[l], z = b.P[l + 2]; if (Math.hypot(x - VP.x, z - VP.z) < 40 && n < LIVE - 20) wake(g, vx, 0, vz, 2, 0, 2); else { b.P[l + 1] = o.groundAt(x, z) + 0.014; flush(g, false); } }
   // wound in: what lay on it comes down
   function foldAwnings() { for (const w of awn) for (let a = 0; a < w.L + 0.4; a += 0.4) for (const u of [0.1, 0.5, 0.9, 1.35]) { const c = gc(w.a[0] + w.t[0] * a + w.n[0] * u, w.a[2] + w.t[1] * a + w.n[1] * u); if (c < 0) continue; for (let g = head[c], nx; g >= 0; g = nx) { nx = next[g]; const b = B[bOf[g]], l = (g - b.off) * 4, x = b.P[l], z = b.P[l + 2]; if (b.P[l + 1] < P.terrainY(x, z) + 1.6) continue;
-      if (Math.hypot(x - VP.x, z - VP.z) < 40 && n < LIVE - 20) wake(g, w.n[0] * 0.4, 0, w.n[1] * 0.4, 2, 0, 2); else { b.P[l + 1] = o.groundAt(x, z) + 0.014; flush(g, false); } } } }
+      fell(g, b, l, w.n[0] * 0.4, w.n[1] * 0.4); } } }
   let onWater = false;
   function under(x, y, z) {                       // what a leaf at height y would come down on
     onWater = false; if (canal(x, z) || (Math.abs(z) < C.water && y < -0.8)) { onWater = true; return LOCK.levelAt(x); }
@@ -168,6 +173,8 @@ export function makeLeaves(THREE, o) {
     if (j >= 0) { const e = j * 4, X = A.q[i * 4], Y = A.q[i * 4 + 1], Z = A.q[i * 4 + 2], U = A.q[i * 4 + 3], s = fF[e + 3]; fC.set(lC.subarray(i * 4, i * 4 + 4), e); fR[e] = Math.atan2(2 * (X * Z + Y * U), 1 - 2 * (X * X + Y * Y)); fR[e + 1] = A.s[i]; fR[e + 2] = 1 - fract(uDay.value / (5 + 4 * s)); fput(j, x, z, 0); flive(j); fV[(nf - 1) * 3] = A.v[i * 3] * 0.3; fV[(nf - 1) * 3 + 1] = A.v[i * 3 + 2] * 0.3; for (const at of FA) touch(at, (nf - 1) * 4); WATER.drop(x, z, 0.12, 0.004); }
     gone(i);
   }
+  // over a moored boat it goes into the hold or under the thwarts, not through the bottom
+  const aboard = (x, z) => { for (const b of BOATS.list) { if (!b.g.visible) continue; const ex = x - b.x, ez = z - b.z, c = Math.cos(b.yaw), s = Math.sin(b.yaw), al = (ex * c - ez * s) / (b.len / 2), ac = (ex * s + ez * c) / (b.beam / 2); if (Math.abs(al) < 1 && Math.abs(ac) < Math.sqrt(1 - al * al * al * al)) return true; } return false; };
   function gone(i) { const g = gid[i]; if (g >= FB.off) busy[g - FB.off] = 0; drop(i); }                                        // (a lying leaf blown into the canal: its place stays empty until you are away)
   function floats(dt) {
     uFT.value += dt; const wy = Math.abs(VP.z) < 26 && VP.x > -125 && VP.x < 112; fg.setDrawRange(...(wy && !lite ? NEAR : FAR)); if (!wy && !nf) return; const cnt = fg.instanceCount, R = lite ? 9 : 14, cap = lite ? 90 : 260;
@@ -228,7 +235,7 @@ export function makeLeaves(THREE, o) {
         const w = Math.sin(al * 4 + i) * 1.6 * dt * 0.5, X = A.q[q], Y = A.q[q + 1], Z = A.q[q + 2], U = A.q[q + 3]; A.q[q] = X + w * Z; A.q[q + 1] = Y + w * U; A.q[q + 2] = Z - w * X; A.q[q + 3] = U - w * Y; const l = 1 / Math.hypot(A.q[q], A.q[q + 1], A.q[q + 2], A.q[q + 3]); for (let c = 0; c < 4; c++) A.q[q + c] *= l; continue; }
       const far = Math.hypot(x0 - VP.x, z0 - VP.z); if (far > 46) { gone(i); continue; } let gy = under(x0, y0, z0); const wat = onWater; if (gy > y0 + 0.4) gy = gyA[i]; gyA[i] = gy; wind(x0, y0, z0, gy); const ax = W3.x, ay = W3.y, az = W3.z; let hit = false;
       for (let s = 0; s < steps; s++) hit = stepPlate(A, i, h, ax, ay, az, wet, wat ? gy - 1 : gy + 0.01) || hit;
-      if (wat) { air++; if (A.p[k + 1] < gy + 0.03) toWater(i); continue; }
+      if (wat) { air++; if (A.p[k + 1] < gy + 0.03) { if (aboard(A.p[k], A.p[k + 2])) gone(i); else toWater(i); } continue; }
       { const m = wall(A.p[k], A.p[k + 2], 0.03 + A.s[i] * 0.45); if (m > 0) { A.p[k] += WN.x * Math.min(m, 0.25); A.p[k + 2] += WN.z * Math.min(m, 0.25); const a = A.v[k] * WN.x + A.v[k + 2] * WN.z; if (a < 0) { A.v[k] -= a * 1.1 * WN.x; A.v[k + 2] -= a * 1.1 * WN.z; } } }
       for (let c = 0; c < nearT.length; c++) { const ex = A.p[k] - nearT[c].x, ez = A.p[k + 2] - nearT[c].z, d = ex * ex + ez * ez; if (d < 0.055 && d > 1e-6 && A.p[k + 1] - gy < 3) { const l = Math.sqrt(d), u = (0.235 - l) / l; A.p[k] += ex * u; A.p[k + 2] += ez * u; A.v[k] *= 0.6; A.v[k + 2] *= 0.6; } }                  // round the trunks
       { const y = A.p[k + 1], g1 = under(A.p[k], y, A.p[k + 2]); if (!onWater && g1 > y + 0.02 && g1 > gy + 0.03) { const gx = under(A.p[k], y, z0), gz = under(x0, y, A.p[k + 2]); if (gz > y + 0.02 || gx <= y + 0.02) { A.p[k + 2] = z0; A.v[k + 2] *= -0.15; } if (gx > y + 0.02) { A.p[k] = x0; A.v[k] *= -0.15; } } }                                          // a kerb, a step, a plinth: it banks up there
@@ -256,5 +263,5 @@ export function makeLeaves(THREE, o) {
     }
     floats(dt); S.live = n; S.air = air; S.rays = rays; S.floats = nf; S.ms += (performance.now() - T0 - S.ms) * 0.05;
   }
-  return { S, update, season, get n() { return n; }, A, B, FB, st, wake, shed, crowns, eddies: () => ED, awn, foldAwnings, near: LIT.near, housed, under, fX, fg, mats: [matL, matF], state: () => ({ live: n, air, floats: nf, lying: B.reduce((s, b) => s + b.count, 0), moved: moved.reduce((s, v) => s + v, 0), fallen: born.reduce((s, v) => s + (v > 0), 0) }) };
+  return { S, update, season, get n() { return n; }, A, B, FB, st, wake, shed, crowns, eddies: () => ED, awn, foldAwnings, near: LIT.near, housed, under, wall: (x, z, m, N) => { const w = wall(x, z, m); N.x = WN.x; N.z = WN.z; return w; }, fX, fg, mats: [matL, matF], state: () => ({ live: n, air, floats: nf, lying: B.reduce((s, b) => s + b.count, 0), moved: moved.reduce((s, v) => s + v, 0), fallen: born.reduce((s, v) => s + (v > 0), 0) }) };
 }
