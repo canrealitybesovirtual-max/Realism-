@@ -129,7 +129,7 @@ const barkExtra = sp => s => {
 // Same look as the pair: bark keeps its colour grade, moss foot and roughness, foliage its crown normal, crown
 // occlusion, translucency and alpha-to-coverage. Wind: the foliage flutter on both, so needles stay on their twigs.
 function mergeParts(parts, birch, snowy, winter, L) {
-  const arr = p => ({ pos: p.geo.attributes.position.array, uv: p.geo.attributes.uv.array, idx: p.geo.index.array }), [B, F] = ['bark', 'leaf'].map(r => parts.find(p => p.role === r)), feet = birch && birchFeet(arr(B), arr(F), isFoot, L);
+  const arr = p => ({ pos: p.geo.attributes.position.array, uv: p.geo.attributes.uv.array, idx: p.geo.index.array, all: p.all }), [B, F] = ['bark', 'leaf'].map(r => parts.find(p => p.role === r)), feet = birch && birchFeet(arr(B), arr(F), isFoot, L);
   if (!birch) plantFir(arr(B));
   const geos = parts.map(p => {
     const g = p.geo.clone(), n = g.attributes.position.count, bark = p.role === 'bark';
@@ -279,11 +279,11 @@ export async function loadLolipopLibrary(q = {}, opts = {}) {
   const questParts = async (file, rec) => (await loadParts(file)).map(p => {
     const r = rec.parts.find(x => x && x.role === p.role); if (!r) return p;
     const a = questLods.idx.subarray(r.o, r.o + r.n), n = p.geo.attributes.position.count;
-    p.geo.setIndex(new THREE.BufferAttribute(n < 65536 ? Uint16Array.from(a) : a.slice(), 1)); return p;
+    p.all = p.geo.index.array; p.geo.setIndex(new THREE.BufferAttribute(n < 65536 ? Uint16Array.from(a) : a.slice(), 1)); return p;
   });
   const lib = {};
   await Promise.all(Object.entries(man.trees).map(async ([id, t]) => {
-    const M = matsFor(t.kind, t.mats), part = p => ({ geo: p.geo, mat: p.role === 'bark' ? M.bark : M.leaf, shadow: true, role: p.role });
+    const M = matsFor(t.kind, t.mats), part = p => ({ geo: p.geo, mat: p.role === 'bark' ? M.bark : M.leaf, shadow: true, role: p.role, all: p.all });
     const lods = await Promise.all([0, 1, 2].map(L => load(t.files[L]).then(ps => ps.filter(p => p.role !== 'bb').map(part))));
     if (t.billboard) {
       // fir LOD3: the pack's own billboard cross (per-tree atlas). Not in the tiers (the impostor is better); kept as

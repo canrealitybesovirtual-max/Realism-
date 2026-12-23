@@ -55,23 +55,28 @@ export function plantFir({ pos: P, uv }) {
 // The birches' feet. The pack ends the white bark 1.4 to 1.9 m up and stands every stem in a straight cone of its own, in
 // another texture and of another width. This builds the foot from the stem itself: the outline of the stem where the bark
 // ends, carried on down to the roots with the bark's own coordinates running on, so there is no joint to see.
-//  bark, leaf: { pos, uv, idx } of one LOD (the cone is in `leaf`, isFoot by uv); L: detail, 0 PC near, 1 Quest near, 2 mid
+//  bark, leaf: { pos, uv, idx } of one LOD (the cone is in `leaf`, isFoot by uv; all: its triangles before Quest's
+//  lighter index, which leaves too few to find it); L: detail, 0 PC near, 1 Quest near, 2 mid
 //  -> { foot: { pos, nor, uv, uv2, idx }, leafIdx }; uv2: place in the cone's picture of old fissured bark (v 0 at the ground)
 export function birchFeet(bark, leaf, isFoot, L = 0) {
   const N = [16, 12, 8][L], P = leaf.pos, B = bark.pos, key = i => `${Math.round(P[i * 3] * 500)},${Math.round(P[i * 3 + 1] * 500)},${Math.round(P[i * 3 + 2] * 500)}`, up = new Map(), find = a => { while (up.get(a) !== a) a = up.get(a); return a; };
   const cone = i => isFoot(leaf.uv[i * 2], leaf.uv[i * 2 + 1]), join = (a, b) => { for (const k of [a, b]) if (!up.has(k)) up.set(k, k); up.set(find(a), find(b)); }, verts = new Map(), leafIdx = [];
-  for (let t = 0; t < leaf.idx.length; t += 3) { const [a, b, c] = [leaf.idx[t], leaf.idx[t + 1], leaf.idx[t + 2]]; if (!cone(a)) { leafIdx.push(a, b, c); continue; } join(key(a), key(b)); join(key(b), key(c)); for (const i of [a, b, c]) verts.set(i, 0); }
+  for (let t = 0; t < leaf.idx.length; t += 3) if (!cone(leaf.idx[t])) leafIdx.push(leaf.idx[t], leaf.idx[t + 1], leaf.idx[t + 2]);
+  const all = leaf.all || leaf.idx; for (let t = 0; t < all.length; t += 3) { const [a, b, c] = [all[t], all[t + 1], all[t + 2]]; if (!cone(a)) continue; join(key(a), key(b)); join(key(b), key(c)); for (const i of [a, b, c]) verts.set(i, 0); }
   const cones = new Map(); for (const i of verts.keys()) { const k = find(key(i)); (cones.get(k) || cones.set(k, []).get(k)).push(i); }
   const mid = I => { let x = 0, z = 0; for (const i of I) { x += P[i * 3]; z += P[i * 3 + 2]; } return [x / I.length, z / I.length]; }, foot = { pos: [], nor: [], uv: [], uv2: [], idx: [] };
   for (const I of cones.values()) {
     const ys = I.map(i => P[i * 3 + 1]), y1 = Math.max(...ys), y0 = Math.min(...ys); if (y1 - y0 < 0.5) continue;
     const rim = I.filter(i => P[i * 3 + 1] > y1 - 0.08), c1 = mid(rim), reach = 0.08 + 1.35 * Math.max(...rim.map(i => Math.hypot(P[i * 3] - c1[0], P[i * 3 + 2] - c1[1]))), c0 = mid(I.filter(i => P[i * 3 + 1] < y0 + 0.08));
-    // the stem's outline just above the end of its bark: points [angle, radius, u, v] where the bark crosses the height
-    const cut = y => { const O = []; for (let t = 0; t < bark.idx.length; t += 3) for (let e = 0; e < 3; e++) {
+    // the stem's outline just above the end of its bark: the segments in which the bark crosses that height, corners [x, z, u, v]
+    const cut = y => { const O = []; for (let t = 0; t < bark.idx.length; t += 3) { const E = []; for (let e = 0; e < 3; e++) {
       const a = bark.idx[t + e], b = bark.idx[t + (e + 1) % 3], ya = B[a * 3 + 1], yb = B[b * 3 + 1]; if ((ya < y) === (yb < y)) continue;
-      const k = (y - ya) / (yb - ya), m = (A, s, q) => A[a * s + q] + (A[b * s + q] - A[a * s + q]) * k, x = m(B, 3, 0), z = m(B, 3, 2); if (Math.hypot(x - c1[0], z - c1[1]) < reach) O.push([x, z, m(bark.uv, 2, 0), m(bark.uv, 2, 1)]); } return O; };
+      const k = (y - ya) / (yb - ya), m = (A, s, q) => A[a * s + q] + (A[b * s + q] - A[a * s + q]) * k, x = m(B, 3, 0), z = m(B, 3, 2); if (Math.hypot(x - c1[0], z - c1[1]) < reach) E.push([x, z, m(bark.uv, 2, 0), m(bark.uv, 2, 1)]); } if (E.length === 2) O.push(...E); } return O; };
     let top = y1 + 0.04, S = cut(top); while (S.length < 6 && top < y1 + 0.6) S = cut(top += 0.08); if (S.length < 6) continue;
-    const c = [0, 1].map(k => (Math.min(...S.map(p => p[k])) + Math.max(...S.map(p => p[k]))) / 2), R = Array.from({ length: N }, (_, i) => { const a = i / N * 2 * Math.PI, d = [Math.sin(a), Math.cos(a)]; return Math.max(...S.map(p => { const x = p[0] - c[0], z = p[1] - c[1], l = x * d[0] + z * d[1]; return l > 0.94 * Math.hypot(x, z) ? l : 0; })); });
+    const c = [0, 1].map(k => (Math.min(...S.map(p => p[k])) + Math.max(...S.map(p => p[k]))) / 2), R = Array.from({ length: N }, (_, i) => {   // the ray from the middle to the outline's far side
+      const a = i / N * 2 * Math.PI, dx = Math.sin(a), dz = Math.cos(a); let r = 0;
+      for (let k = 0; k < S.length; k += 2) { const x = S[k][0] - c[0], z = S[k][1] - c[1], ex = S[k + 1][0] - S[k][0], ez = S[k + 1][1] - S[k][1], q = (z * dx - x * dz) / (ex * dz - ez * dx); if (q >= -1e-3 && q <= 1.001) r = Math.max(r, (x + ex * q) * dx + (z + ez * q) * dz); }
+      return r; });
     const known = R.filter(r => r > 0), rm = known.reduce((a, b) => a + b, 0) / known.length; R.forEach((r, i) => { if (!r) R[i] = rm; });
     // the bark's own coordinates round and along the stem (its tiles are 1 round and about 2 m high)
     const wrap = a => a - Math.round(a), sgn = [1, -1].map(s => { let x = 0, y = 0; for (const p of S) { const q = (p[2] - s * Math.atan2(p[0] - c[0], p[1] - c[1]) / 2 / Math.PI) * 2 * Math.PI; x += Math.cos(q); y += Math.sin(q); } return [Math.hypot(x, y), s, Math.atan2(y, x) / 2 / Math.PI]; }).sort((a, b) => b[0] - a[0])[0], meanV = A => A.reduce((s, p) => s + p[3], 0) / A.length, v1 = meanV(S), vy = Math.min(1, Math.max(0.4, (meanV(cut(top + 0.3)) - v1) / 0.3 || 0.54));
