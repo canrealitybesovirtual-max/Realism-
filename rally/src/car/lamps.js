@@ -110,7 +110,7 @@ export function plateLamp(m) {
   m.onBeforeCompile = (s, r) => {
     prev?.call(m, s, r); s.uniforms.uPlate = PLATE;
     s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nuniform float uPlate;')
-      .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n if (uPlate > 0. && vMapUv.x > .629 && vMapUv.y > .844) totalEmissiveRadiance += diffuseColor.rgb * vec3(1., .95, .86) * uPlate * (.35 + .65 * smoothstep(.844, 1., vMapUv.y));');
+      .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n if (uPlate > 0. && vMapUv.x > .629 && vMapUv.y > .9) totalEmissiveRadiance += diffuseColor.rgb * vec3(1., .95, .86) * uPlate * (.35 + .65 * smoothstep(.9, 1., vMapUv.y));');
   };
   m.customProgramCacheKey = () => (key ? key() : '') + 'plate1';
 }

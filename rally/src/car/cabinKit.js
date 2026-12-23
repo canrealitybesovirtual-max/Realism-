@@ -1,5 +1,6 @@
 // What a rally cabin has and the GLB leaves out, for the view from the seats (never drawn in the chase view), as one mesh:
-// foam sleeves with cable ties over the cage tubes near the driver's head (the GLB's tubes are 6- to 8-sided), turned
+// foam sleeves, slit lengthwise and held by narrow black cable ties, over the cage tubes near the driver's head (the GLB's
+// tubes are 6- to 8-sided), the switch plate in the middle of the dash with its two safety signs, turned
 // bezels with louvres over the roof scoop's outlets, and under the dash, where the GLB shows a bare black sheet:
 // a painted firewall with pressed ribs, the wiring loom, control boxes with their plugs, the brake fluid reservoirs and
 // two braided hoses. Plus the instruments: the driver's display, the co-driver's trip meter and the screen of the
@@ -10,7 +11,7 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 
 const V = (x, y, z) => new THREE.Vector3(x, y, z), UP = V(0, 1, 0);
-const C = { black: [.03, .031, .033], foam: [.045, .046, .05], tie: [.5, .5, .48], paint: [.42, .43, .44], alu: [.45, .46, .47], anod: [.05, .055, .065], red: [.5, .03, .02], blue: [.03, .1, .42], yellow: [.62, .42, .03], loom: [.035, .034, .036], plug: [.09, .09, .095], fluid: [.55, .46, .24], label: [.7, .7, .68] };
+const C = { black: [.03, .031, .033], foam: [.045, .046, .05], tie: [.016, .016, .017], strap: [.5, .5, .48], paint: [.42, .43, .44], alu: [.45, .46, .47], anod: [.05, .055, .065], red: [.5, .03, .02], blue: [.03, .1, .42], yellow: [.62, .42, .03], loom: [.035, .034, .036], plug: [.09, .09, .095], fluid: [.55, .46, .24], label: [.7, .7, .68] };
 const paint = (g, c) => { const n = g.attributes.position.count, a = new Float32Array(n * 3); for (let i = 0; i < n; i++) a.set(c, i * 3); g.setAttribute('color', new THREE.BufferAttribute(a, 3)); g.deleteAttribute('uv'); return g.index ? g : g.setIndex([...Array(n).keys()]); };
 // a frame with +z along n, +y as near `up` as it gets
 const frame = (p, n, up = UP) => { const z = n.clone().normalize(), x = V().crossVectors(up, z).normalize(); return new THREE.Matrix4().makeBasis(x, V().crossVectors(z, x), z).setPosition(p); };
@@ -32,20 +33,32 @@ const ring = (R, r, c, n = 26, m = 6) => paint(new THREE.TorusGeometry(R, r, m, 
 
 function kitGeometry() {
   const G = [], add = (g, M) => { if (M) g.applyMatrix4(M); G.push(g); };
-  // ---- foam sleeves: a to b round the tube, a soft uneven skin, a cable tie every ~13 cm
-  const sleeve = (a, b, r) => {
-    const A = V(...a), B = V(...b), l = A.distanceTo(B), N = Math.max(3, Math.round(l / .036)), g = new THREE.CylinderGeometry(r, r, l, 16, N, true), p = g.attributes.position;
-    for (let i = 0; i < p.count; i++) { const y = p.getY(i) / l + .5, th = Math.atan2(p.getZ(i), p.getX(i)), end = Math.min(1, Math.min(y, 1 - y) * l / .012 + .93), t = Math.round(l / .13), pinch = Math.cos(y * t * Math.PI * 2 + Math.PI) > .93 ? .93 : 1, k = end * pinch * (1 + .02 * Math.sin(th * 3 + y * 9) + .012 * Math.sin(y * 31)); p.setX(i, p.getX(i) * k); p.setZ(i, p.getZ(i) * k); }
-    g.computeVertexNormals();
-    const M = new THREE.Matrix4().compose(A.clone().add(B).multiplyScalar(.5), new THREE.Quaternion().setFromUnitVectors(UP, B.clone().sub(A).normalize()), V(1, 1, 1)); add(paint(g, C.foam), M);
-    const t = Math.round(l / .13); for (let i = 0; i < t; i++) { const y = (i + .5) / t * l - l / 2, T = ring(r * .955, .0017, C.tie, 12, 3); T.rotateX(Math.PI / 2); T.translate(0, y, 0); add(T, M); const h = box(.007, .005, .006, C.tie, .001); h.translate(r * .97, y, 0); add(h, M); }
+  // ---- foam sleeves: a to b round the tube. The foam is a little uneven, cut square at its ends, slit along one side (toward
+  // `slit`), and pinched by a cable tie every ~13 cm: rows of vertices stand where the pinch begins, under both edges of the
+  // strap and where it ends, and the strap (4 mm wide, 1 mm thick) is laid on that very surface, so it is even all round.
+  const sleeve = (a, b, r, slit) => {
+    const A = V(...a), B = V(...b), l = A.distanceTo(B), T = Math.round(l / .13), M = new THREE.Matrix4().compose(A.clone().add(B).multiplyScalar(.5), new THREE.Quaternion().setFromUnitVectors(UP, B.clone().sub(A).normalize()), V(1, 1, 1));
+    const s0 = V(...slit).transformDirection(M.clone().invert()), th0 = Math.atan2(s0.z, s0.x), NA = 16, W = .0022;
+    const skin = (y, th) => 1 + .016 * Math.sin(th * 2 + y * 23) + .012 * Math.sin(th * 3 - y * 41 + 1);
+    // around: the slit (its two lips and its bottom), then even steps; along: [y, radius, shade]
+    const ring = [[-.05, .985, .8], [0, .87, .3], [.05, .985, .8]]; for (let i = 1; i < NA; i++) ring.push([i / NA * Math.PI * 2, 1, 1]);
+    const rows = [[0, .62, .5], [0, .93, .8], [.007, 1, 1]], ties = [];
+    for (let i = 0; i < T; i++) { const y = (i + .5) / T * l; ties.push(y); rows.push([y - .013, 1, 1], [y - W, .925, .6], [y + W, .925, .6], [y + .013, 1, 1]); if (i < T - 1) rows.push([y + l / T / 2, 1.012, 1]); }
+    rows.push([l - .007, 1, 1], [l, .93, .8], [l, .62, .5]);
+    const at = (y, th, k) => { const q = r * k * skin(y, th); return [Math.cos(th0 + th) * q, y - l / 2, Math.sin(th0 + th) * q]; };
+    const mesh = (rows, col, ring) => { const P = [], K = [], I = [], n = ring.length; for (const [y, k, sh] of rows) for (const [th, kr, sr] of ring) { P.push(...at(y, th, k * kr)); const c = sh * sr; K.push(col[0] * c, col[1] * c, col[2] * c); }
+      for (let j = 0; j + 1 < rows.length; j++) for (let i = 0; i < n; i++) { const p = j * n + i, q = j * n + (i + 1) % n; I.push(p, p + n, q, q, p + n, q + n); }
+      const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(K, 3)); g.setIndex(I); g.computeVertexNormals(); add(g, M); };
+    const hoop = Array.from({ length: NA }, (_, i) => [i / NA * Math.PI * 2, 1, 1]); mesh(rows, C.foam, ring);
+    for (const y of ties) { mesh([[y - .0024, .925, 1], [y, .925 + .0014 / r, 1], [y + .0024, .925, 1]], C.tie, hoop);
+      const h = box(.005, .0042, .0058, C.black, .0008), th = .55; h.rotateY(-th0 - th).translate(...at(y, th, .925 + .003 / r)); add(h, M); }   // the clasp, beside the slit
   };
   for (const s of [1, -1]) {
     const o = s < 0 ? -.003 : 0;   // the cage sits a little off centre
-    sleeve([.5125 * s, 1.287, .205], [.494 * s, 1.342, -.27], .031);          // side rail, over the door
-    sleeve([.4785 * s + o, 1.2955, .1985], [.2815 * s + o, 1.3689, -.128], .0245);   // roof diagonal, two pieces: the tube bends
-    sleeve([.289 * s + o, 1.3588, -.114], [.2135 * s + o, 1.3648, -.24], .0262);
-    sleeve([.528 * s + o, 1.222, .324], [.568 * s + o, .93, .489], .0245);            // the tube down to the dash, beside the screen
+    sleeve([.5125 * s, 1.287, .205], [.494 * s, 1.342, -.27], .031, [-s, -.6, 0]);          // side rail, over the door
+    sleeve([.4785 * s + o, 1.2955, .1985], [.2815 * s + o, 1.3689, -.128], .0245, [-s, -.8, 0]);   // roof diagonal, two pieces: the tube bends
+    sleeve([.289 * s + o, 1.3588, -.114], [.2135 * s + o, 1.3648, -.24], .0262, [-s, -.8, 0]);
+    sleeve([.528 * s + o, 1.222, .324], [.568 * s + o, .93, .489], .0245, [-s, 0, -.4]);            // the tube down to the dash, beside the screen
   }
   // ---- roof scoop outlets: a turned bezel, louvres behind it
   for (const [p, n, r] of [[[.1215, 1.3235, .1491], [.402, -.915, -.024], .0415], [[.1169, 1.3508, .0446], [.557, -.576, -.598], .041], [[-.123, 1.3335, .091], [-.51, -.792, -.335], .0455]]) {
@@ -55,6 +68,17 @@ function kitGeometry() {
     for (let i = -2; i <= 2; i++) { const y = i * r * .36, w = 2 * Math.sqrt(r * r - y * y) * .97, b = box(w, .0022, .013, C.plug, .0006); b.rotateX(-.6).translate(0, y, -.008); add(b, M); }
     add(cyl(.006, .006, C.plug, 12).rotateX(Math.PI / 2), M);
   }
+  // ---- switch plate in the middle of the dash: starter, three toggles (one under a red guard), the extinguisher's red button,
+  // and the two signs the rules ask for beside them: a white E in a red ring, a red flash on a blue triangle
+  { const M = frame(V(-.003, .884, .5585), V(0, .57, -.82)), at = (g, x, y, z) => { g.translate(x, y, z + .004); add(g, M); }, pin = (r, h, c, n) => cyl(r, h, c, n).rotateX(Math.PI / 2);
+    add(box(.156, .062, .008, C.plug, .0015), M); for (const x of [-1, 1]) for (const y of [-1, 1]) at(pin(.0028, .002, C.alu, 6), x * .072, y * .025, .001);
+    at(pin(.0105, .004, C.alu, 14), -.054, .007, .002); at(pin(.0078, .009, C.black, 14), -.054, .007, .0045);
+    for (let i = 0; i < 3; i++) { const x = -.027 + i * .02; at(pin(.0048, .004, C.alu, 6), x, .006, .002); const l = pin(.0019, .016, C.alu, 5); l.translate(0, 0, .008).rotateX(i === 1 ? .45 : -.45); at(l, x, .006, .003); at(box(.013, .0032, .0006, C.label, 0), x, -.008, .0003); }
+    { const g = box(.012, .024, .003, C.red, 0); g.rotateX(-.5); at(g, .013, .014, .011); }
+    at(pin(.0045, .008, C.alu, 8), .044, .011, .004); at(pin(.0105, .006, C.red, 16), .044, .011, .011);
+    at(pin(.0098, .0008, C.red, 18), .034, -.0165, .0004); at(pin(.0079, .0012, C.label, 18), .034, -.0165, .0006); at(box(.0016, .0092, .0006, C.red, 0), .0316, -.0165, .0014); for (const y of [-1, 0, 1]) at(box(.0056, .0016, .0006, C.red, 0), .0342, -.0165 + y * .0038, .0014);
+    at(pin(.0125, .0008, C.label, 3).rotateZ(Math.PI), .058, -.0185, .0004); at(pin(.0104, .0012, C.blue, 3).rotateZ(Math.PI), .058, -.0185, .0006); { const f = box(.0018, .0085, .0006, C.red, 0); f.rotateZ(-.4); at(f, .058, -.0175, .0014); }
+    at(box(.03, .0035, .0006, C.label, 0), -.054, -.013, .0003); }
   // ---- firewall: painted sheet with pressed ribs, 12 mm before the GLB's black one (z .832 at y .40 to .871 at y .70)
   const fz = y => .782 + y * .126 - .012, wall = (x0, x1, y0, y1) => { const g = new THREE.PlaneGeometry(1, 1, Math.round((x1 - x0) * 70), 7).rotateY(Math.PI), p = g.attributes.position;
     for (let i = 0; i < p.count; i++) { const x = x0 + (p.getX(i) + .5) * (x1 - x0), y = y0 + (p.getY(i) + .5) * (y1 - y0), rib = Math.max(0, Math.cos((x - x0) / .115 * Math.PI * 2)) ** 3 * THREE.MathUtils.smoothstep(Math.min(y - y0 - .04, y1 - .05 - y), 0, .02); p.setXYZ(i, x, y, fz(y) - .007 * rib); }
@@ -75,7 +99,7 @@ function kitGeometry() {
   const z0 = y => fz(y) - .026;
   add(tube([[-.53, .70, .76], [-.46, .752, z0(.75)], [-.25, .758, z0(.75)], [0, .75, z0(.75) - .01], [.2, .757, z0(.75)], [.42, .748, z0(.75)], [.53, .69, .77]], .011, C.loom, 28, 7));
   add(tube([[-.5, .72, .79], [-.3, .737, z0(.73) - .006], [-.05, .728, z0(.73)], [.12, .738, z0(.73) - .004], [.3, .735, z0(.73)]], .006, C.loom, 20, 5));
-  for (const x of [-.4, -.3, -.2, -.1, .05, .18, .3]) { const t = ring(.0125, .0016, C.tie, 10, 4); t.rotateY(Math.PI / 2).translate(x, .7555, z0(.75) - .001); add(t); }
+  for (const x of [-.4, -.3, -.2, -.1, .05, .18, .3]) { const t = ring(.0125, .0016, C.strap, 10, 4); t.rotateY(Math.PI / 2).translate(x, .7555, z0(.75) - .001); add(t); }
   for (const [x, y, dx] of [[-.379, .583, -.03], [-.335, .583, .02], [-.291, .583, .05], [-.187, .513, -.04], [-.143, .513, .03]]) add(tube([[x, y, z0(y)], [x + dx * .3, y - .035, z0(y) - .012], [x + dx + .03, y - .01, z0(y) - .02], [x + dx + .035, y + .09, z0(y + .09) - .03], [x + dx * 1.2 + .03, .75, z0(.75)]], .0042, C.loom, 14, 5));
   for (const [c, dx] of [[C.red, 0], [C.yellow, .007], [C.blue, .014], [C.label, .021]]) add(tube([[-.475 + dx, .515, z0(.52) + .01], [-.47 + dx, .47, z0(.47) - .004], [-.43 + dx * .5, .44, z0(.44)], [-.40 + dx * .4, .37, z0(.37) + .01]], .0019, c, 10, 4));
   // brake / clutch fluid reservoirs over the pedals, two braided hoses to the floor
