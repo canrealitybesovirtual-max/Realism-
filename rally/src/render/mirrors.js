@@ -9,7 +9,7 @@
 // view to 260 m, no post-processing, and the main pass's shader variants (see the constructor).
 // The glass positions are measured from the car model (CARS[id].mirrors in src/car/carModel.js).
 import * as THREE from 'three';
-import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { mirrorParts, mirrorBody } from '../car/mirrorbody.js';
 import { IMPREF } from './veg.js';
 
 const HFOV = 56;                     // degrees: covers the passenger mirror's outward view
@@ -44,34 +44,28 @@ export class Mirrors {
     }
     const eye = car.eye.clone().sub(car.model.position);   // the driver's eye in the model frame
     const tx = Math.tan(HFOV * Math.PI / 360), ty = tx / 2;
-    for (const m of spec) {
-      const c = new THREE.Vector3(...m.c), toEye = eye.clone().sub(c), dist = toEye.length();
+    const parts = mirrorParts(car.model, spec);   // glasses and bodies in the model frame (src/car/mirrorbody.js)
+    this.body = mirrorBody(parts); car.model.add(this.body);
+    parts.forEach((p, i) => {
+      const m = spec[i], c = p.c, toEye = eye.clone().sub(c), dist = toEye.length();
       // the glass is set (as a driver sets it) so the eye sees along m.aim = [yaw, pitch] degrees from
       // straight back (yaw > 0 = to the car's left): its normal bisects the eye and that direction
       const [ay, ap] = (m.aim || [0, 0]).map(a => a * Math.PI / 180);
       const want = new THREE.Vector3(Math.sin(ay) * Math.cos(ap), Math.sin(ap), -Math.cos(ay) * Math.cos(ap));
       const toE = toEye.normalize(), n = toE.clone().add(want).normalize();
       // what the eye sees in the glass: the eye ray reflected about the glass normal (yaw > 0 = to
-      // the car's left, pitch > 0 = up), and the angle the glass covers (convex glass: 1.7 x wider)
+      // the car's left, pitch > 0 = up), and the angle the glass covers (convex glass: wider)
       const d = toE.negate(), rf = d.sub(n.clone().multiplyScalar(2 * d.dot(n)));
       const yaw = Math.atan2(rf.x, -rf.z), pitch = Math.atan2(rf.y, Math.hypot(rf.x, rf.z));
-      const k = m.convex ? 1.7 : 1, halfW = Math.atan(m.w / 2 / dist) * k, halfH = Math.atan(m.h / 2 / dist) * k;
-      // image u grows toward the car's left (the camera looks backward); the mirror's own u grows to
-      // the driver's right: u runs from the image's car-left edge to its car-right edge (the flip)
+      const k = 1 + 2 * (m.convex || 0) * dist, halfW = Math.atan(p.w / 2 / dist) * k, halfH = Math.atan(p.h / 2 / dist) * k;
+      // image u grows toward the car's left (the camera looks backward), as the glass's own does
       const uL = 0.5 + Math.tan(yaw + halfW) / (2 * tx), uR = 0.5 + Math.tan(yaw - halfW) / (2 * tx);
       const vB = 0.5 + Math.tan(pitch - halfH + 0.035) / (2 * ty), vT = 0.5 + Math.tan(pitch + halfH + 0.035) / (2 * ty);   // + the camera's down tilt
-      const geo = roundedGlass(m.w, m.h, m.r ?? Math.min(m.w, m.h) * 0.3), uv = geo.attributes.uv;
-      for (let i = 0; i < uv.count; i++) { const s = uv.getX(i), t = uv.getY(i); uv.setXY(i, clamp01(uL + (uR - uL) * s), clamp01(vB + (vT - vB) * t)); }
-      const mesh = new THREE.Mesh(geo, mat); mesh.name = 'mirror-' + m.name; mesh.position.copy(c);
-      mesh.lookAt(c.clone().add(n)); mesh.matrixAutoUpdate = true; mesh.castShadow = false; mesh.receiveShadow = false;
-      if (m.housing) {   // rear-view mirror body and its stem to the roof (one draw call), behind the glass
-        const box = new THREE.BoxGeometry(m.w + 0.014, m.h + 0.014, 0.024).translate(0, 0, -0.0125);
-        const stem = new THREE.BoxGeometry(0.018, 0.06, 0.018).translate(0, m.h / 2 + 0.03, -0.03);
-        const body = new THREE.Mesh(mergeGeometries([box, stem]), new THREE.MeshStandardMaterial({ color: 0x141517, roughness: 0.6, metalness: 0 }));
-        body.name = 'mirror-housing'; body.castShadow = false; mesh.add(body);
-      }
+      const uv = p.geo.attributes.uv;
+      for (let i = 0; i < uv.count; i++) { const s = 0.5 + uv.getX(i) / p.w, t = 0.5 + uv.getY(i) / p.h; uv.setXY(i, clamp01(uR + (uL - uR) * s), clamp01(vB + (vT - vB) * t)); }
+      const mesh = new THREE.Mesh(p.geo, mat); mesh.name = 'mirror-' + m.name;
       car.model.add(mesh); this.glass.push(mesh);
-    }
+    });
     this.near = null; this.far = new THREE.Vector3(1e9, quest ? 120 : 0, 0);   // Quest: mirror trees within 120 m only (~3 px beyond)
   }
   // the near vegetation tiers (hidden while the mirror image is drawn); collected once the pool is built
@@ -98,15 +92,5 @@ export class Mirrors {
     this.car.root.visible = true; IMPREF.value.copy(_ref);
     for (let i = 0; i < near.length; i++) near[i].visible = vis[i];
   }
-  dispose() { this.rt?.dispose(); for (const g of this.glass) { g.geometry.dispose(); g.removeFromParent(); } this.cam?.removeFromParent(); }
-}
-
-// rounded-rectangle glass in the xy plane (facing +z), uv 0..1 over its bounds
-function roundedGlass(w, h, r) {
-  const s = new THREE.Shape(), x = -w / 2, y = -h / 2;
-  s.moveTo(x + r, y); s.lineTo(x + w - r, y); s.quadraticCurveTo(x + w, y, x + w, y + r); s.lineTo(x + w, y + h - r); s.quadraticCurveTo(x + w, y + h, x + w - r, y + h);
-  s.lineTo(x + r, y + h); s.quadraticCurveTo(x, y + h, x, y + h - r); s.lineTo(x, y + r); s.quadraticCurveTo(x, y, x + r, y);
-  const g = new THREE.ShapeGeometry(s, 4), p = g.attributes.position, uv = g.attributes.uv;
-  for (let i = 0; i < p.count; i++) uv.setXY(i, (p.getX(i) - x) / w, (p.getY(i) - y) / h);
-  return g;
+  dispose() { this.rt?.dispose(); for (const g of this.glass) { g.geometry.dispose(); g.removeFromParent(); } this.body?.geometry.dispose(); this.body?.removeFromParent(); this.cam?.removeFromParent(); }
 }
