@@ -2,6 +2,7 @@
 //   node tools/tests/motion.cjs <name> "<query>" [tests]        tests: comma list of pop, flicker, drive (all)
 // env: OUT (dir, ./motion), PORT (8811), QUALITY (quest | pc), POS (stage metres for pop / flicker, "420,1300"), SPEEDS (m/s for drive, "60,100"),
 //      FROM, TO (stage metres of the drives), GENK (2: how much slower the headset's worker cores generate a chunk; a list: one for each of SPEEDS), W, H (1280 x 720), HZ (72),
+//      each drive also leaves <name>-drive<n>.json, every frame's counts, so two runs can be compared metre by metre;
 //      COMMIT (run src/ as it was in that commit: before and after with one tool)
 //  pop      The picture camera, the wind and the light stand still; only the place the level of detail is chosen for drives on, 0.7 m a frame
 //           (50 m/s) for 4 m, then a chunk's LOD ring, the far handover and the shadow cascades take their next step. What changes in the
@@ -122,24 +123,30 @@ async function install() {
   // main-thread time per part (this machine's ms), exclusive of nothing: chunks includes build, vegetation includes classify
   const T = M.T = {}, tick = (o, n, l) => { const f = o[n]; o[n] = function (...a) { const t = M.real(); try { return f.apply(this, a); } finally { T[l] = (T[l] || 0) + M.real() - t; } }; };
   tick(C, 'update', 'chunks'); tick(C, 'build', '  build'); tick(C, 'stageStep', '  stage'); tick(C, 'farStep', '  horizon'); tick(V.cone, 'measure', '  measure'); tick(C, 'vegUpdate', 'vegetation'); for (const [n, l] of [['classify', '  classify'], ['begin', '  pass'], ['step', '  pass'], ['gather', '  ground cover'], ['set', '  arrival']]) if (V[n]) tick(V, n, l); tick(V, 'sweep', '  sweep'); if (L.near) tick(L.near, 'update', 'shadow casters'); if (L.shadows) tick(L.shadows, 'update', 'cascades');
+  // whose triangles the picture's own pass draws, this frame
+  const own = M.own = {}, of = new WeakMap(), owner = o => { let k = of.get(o); if (k) return k;
+    const lod = new Map([...C.live.values()].map(c => [c.group, c.lod])); for (const [g, l] of Object.entries(M.groups())) for (const m of l) if (!of.has(m)) of.set(m, /ground|road/.test(g) ? `${g} LOD ${lod.get(m.parent) ?? 'far'}` : g);
+    for (let r = o; r && !k; r = r.parent) k = of.get(r); of.set(o, k = k || o.name || 'other'); return k; };
+  { const R = G.renderer, f = R.renderBufferDirect; R.renderBufferDirect = function (cam, sc, geo, mat, o, grp) { const t = R.info.render.triangles; f.call(R, cam, sc, geo, mat, o, grp); if (cam.isPerspectiveCamera) { const k = owner(o); own[k] = (own[k] || 0) + R.info.render.triangles - t; } }; }
   tick(G.fx, 'update', 'fx'); tick(G.weather, 'update', 'weather'); tick(G.stage, 'update', 'stage props'); tick(G.audio, 'update', 'audio'); tick(veh, 'update', 'car'); tick(G.renderer, 'render', 'render (three + GL calls)');
   M.drive = async (v, from, to, rec) => {
     M.rail = { s: from, v }; M.note.length = 0; const rows = [], prog0 = new Set(G.renderer.info.programs.map(p => p.cacheKey)), newP = [], per = {}, holes = { near: 0, n: 0, worst: 1e9 }, again = {};
     G.scene.traverse(o => { for (const m of [o.material].flat()) if (m && !m.userData.counted) { m.userData.counted = true; const f = m.customProgramCacheKey; m.customProgramCacheKey = function () { const k = `${m.type} ${m.name || f.call(m).slice(0, 24)} on ${o.name || o.type}`; again[k] = (again[k] || 0) + 1; return f.call(m); }; } });   // three looks a material's program up again (slow: a long key) whenever the kind of object it is drawn on alternates
     for (let n = 0; M.rail.s < to; n++) {
-      for (const k in T) T[k] = 0; const c = M.gl; c.buf = c.tex = c.link = c.draws = c.tris = 0; c.big.length = 0; const h = performance.memory?.usedJSHeapSize || 0, t = M.real(); await M.frame(); const ms = M.real() - t;
+      for (const k in T) T[k] = 0; for (const k in M.own) M.own[k] = 0; const c = M.gl; c.buf = c.tex = c.link = c.draws = c.tris = 0; c.big.length = 0; const h = performance.memory?.usedJSHeapSize || 0, t = M.real(); await M.frame(); const ms = M.real() - t;
       if (n < 30) continue;   // the first frames after a jump along the stage
       const i = G.renderer.info; for (const p of i.programs) if (!prog0.has(p.cacheKey)) { prog0.add(p.cacheKey); newP.push(`${Math.round(M.rail.s)} m ${p.name} ${p.type || ''} ${p.cacheKey.slice(-60).replace(/\s+/g, ' ')}`); }
       const cpu = Object.entries(T).reduce((a, [k, x]) => a + (k[0] === ' ' ? 0 : x), 0); for (const k in T) (per[k] = per[k] || []).push(T[k]); (per['sum of the parts'] = per['sum of the parts'] || []).push(cpu);
-      rows.push({ s: M.rail.s, buf: c.buf, tex: c.tex, link: c.link, draws: c.draws, tris: c.tris, md: i.render.calls, mt: i.render.triangles, big: c.big.length ? Math.max(...c.big) : 0, heap: Math.max(0, (performance.memory?.usedJSHeapSize || 0) - h), queued: C.pending.size + C.stageQ.length });
+      rows.push({ s: M.rail.s, buf: c.buf, tex: c.tex, link: c.link, draws: c.draws, tris: c.tris, md: i.render.calls, mt: i.render.triangles, own: { ...M.own }, big: c.big.length ? Math.max(...c.big) : 0, heap: Math.max(0, (performance.memory?.usedJSHeapSize || 0) - h), queued: C.pending.size + C.stageQ.length });
       // is the ground there? the road 20 .. 400 m ahead: the LOD of what is drawn under it
       if (n % 4 === 0) { let first = 1e9, coarse = 1e9; for (let d = 0; d < 420; d += 12) { const p = at(M.rail.s + d), ch = C.live.get(C.key(Math.floor(p[0] / 128), Math.floor(p[2] / 128))); if (!ch || !(ch.group || ch.slot)) first = Math.min(first, d); else if (ch.lod > 0) coarse = Math.min(coarse, d); }
         holes.n++; holes.worst = Math.min(holes.worst, first); if (first < 420) holes.near++; (holes.fine = holes.fine || []).push(coarse); }
     }
     const P = (a, p) => { const b = [...a].sort((x, y) => x - y); return b[Math.min(b.length - 1, Math.floor(p * b.length))] || 0; }, col = k => rows.map(r => r[k]);
-    return { frames: rows.length, chunkMs: M.costs(), bigUploads: [...new Set(M.note)].slice(0, 12), newPrograms: newP, links: col('link').reduce((a, b) => a + b, 0), cpu: Object.fromEntries(Object.entries(per).map(([k, a]) => [k, [P(a, 0.5), P(a, 0.95), P(a, 0.995)].map(x => +x.toFixed(2))])),
+    const who = [...new Set(rows.flatMap(r => Object.keys(r.own)))], top = rows.reduce((a, r) => (r.mt > a.mt ? r : a)), trisOf = Object.fromEntries(who.map(k => [k, [P(rows.map(r => r.own[k] || 0), 0.5), top.own[k] || 0]]).sort((a, b) => b[1][1] - a[1][1]));
+    return { rows, trisOf, frames: rows.length, chunkMs: M.costs(), bigUploads: [...new Set(M.note)].slice(0, 12), newPrograms: newP, links: col('link').reduce((a, b) => a + b, 0), cpu: Object.fromEntries(Object.entries(per).map(([k, a]) => [k, [P(a, 0.5), P(a, 0.95), P(a, 0.995)].map(x => +x.toFixed(2))])),
       uploadKB: [P(col('buf'), 0.5), P(col('buf'), 0.95), Math.max(...col('buf'))].map(x => Math.round(x / 1024)), biggestKB: Math.round(Math.max(...col('big')) / 1024), texKB: Math.round(col('tex').reduce((a, b) => a + b, 0) / 1024), heapKB: [P(col('heap'), 0.5), P(col('heap'), 0.95)].map(x => Math.round(x / 1024)),
-      draws: { median: P(col('md'), 0.5), worst: rows.reduce((a, r) => (r.md > a.md ? r : a)), withShadows: P(col('draws'), 0.5) }, tris: { median: P(col('mt'), 0.5), worst: rows.reduce((a, r) => (r.mt > a.mt ? r : a)), withShadows: [P(col('tris'), 0.5), Math.max(...col('tris'))] },
+      draws: { median: P(col('md'), 0.5), worst: rows.reduce((a, r) => (r.md > a.md ? r : a)), withShadows: P(col('draws'), 0.5) }, tris: { median: P(col('mt'), 0.5), worst: { s: top.s, mt: top.mt, md: top.md }, withShadows: [P(col('tris'), 0.5), Math.max(...col('tris'))] },
       stream: { framesWithHoleAhead: holes.near, of: holes.n, nearestHole: holes.worst, fineRoadReach: [P(holes.fine, 0), P(holes.fine, 0.05), P(holes.fine, 0.5)] }, queued: P(col('queued'), 0.95), programLookupsAFrame: Object.fromEntries(Object.entries(again).map(([k, x]) => [k, +(x / rows.length).toFixed(2)]).filter(x => x[1] > 0.05).sort((a, b) => b[1] - a[1]).slice(0, 14)) };
   };
 }
@@ -168,7 +175,7 @@ async function install() {
     { const N = new Map(cp.nodes.map(x => [x.id, x.callFrame])), at = new Map(), nk = f => `${f.functionName || '?'} ${f.url.split('/').pop()}:${f.lineNumber + 1}`, nodes = new Map(cp.nodes.map(x => [x.id, x])); cp.samples.forEach((id, i) => at.set(id, (at.get(id) || 0) + cp.timeDeltas[i] / 1000));
       const sum = (x, path) => { const k = nk(x.callFrame), own = !path.has(k); if (own) path.add(k); let t = at.get(x.id) || 0; for (const c of x.children || []) t += sum(nodes.get(c), path); if (own) { path.delete(k); incl[k] = (incl[k] || 0) + t; } return t; }; sum(cp.nodes[0], new Set()); cp.samples.forEach((id, i) => { const c = N.get(id), k = `${c.functionName || '?'} ${c.url.split('/').pop()}:${c.lineNumber + 1}`; self[k] = (self[k] || 0) + cp.timeDeltas[i] / 1000; }); }
     const walk = x => { const k = `${x.callFrame.functionName || '?'} ${x.callFrame.url.split('/').pop()}:${x.callFrame.lineNumber + 1}`; by[k] = (by[k] || 0) + x.selfSize; x.children.forEach(walk); }; walk(profile.head); await cdp.detach();
-    console.log(`\ndrive at ${v} m/s, workers ${gk[vi] ?? gk[0]} x slower (${sec()} s)`); const { cpu, ...o } = r; for (const [k, x] of Object.entries(o)) console.log(`  ${k}: ${JSON.stringify(x)}`);
+    console.log(`\ndrive at ${v} m/s, workers ${gk[vi] ?? gk[0]} x slower (${sec()} s)`); const { cpu, rows, ...o } = r; fs.writeFileSync(path.join(OUT, `${name}-drive${vi}.json`), JSON.stringify(rows)); for (const [k, x] of Object.entries(o)) console.log(`  ${k}: ${JSON.stringify(x)}`);
     console.log('  main thread, ms a frame: median, 95 %, 99.5 %'); for (const [k, x] of Object.entries(cpu)) console.log(`    ${k.padEnd(28)} ${x.map(y => String(y).padStart(7)).join('')}`);
     console.log('  time with callees (ours), ms a frame'); for (const [k, x] of Object.entries(incl).filter(([k]) => !/three\.module|\(root|\(idle|\(prog| :\d*$|UtilityScript|:\d+:/.test(k)).sort((a, b) => b[1] - a[1]).slice(0, 40)) console.log(`    ${(x / n).toFixed(3).padStart(7)}  ${k}`);
     console.log('  time by function, ms a frame'); for (const [k, x] of Object.entries(self).filter(([k]) => !/^\((idle|program)/.test(k)).sort((a, b) => b[1] - a[1]).slice(0, 26)) console.log(`    ${(x / n).toFixed(3).padStart(7)}  ${k}`);

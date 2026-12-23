@@ -111,7 +111,7 @@ const GROUND = /^(grass|grass2|grass3|fern|fern2|weed|twigs|roadStone|branches)$
 export class VegPool {
   constructor(scene, lib, q, onAdd, cone = null) {
     Object.assign(this, { scene, lib, q, onAdd, cone });   // cone: the view budget (src/world/viewcone.js): tree bands shorter beside / behind the view
-    this.chunks = new Map(); this.ref = new THREE.Vector3(1e9, 0, 0); this.refT = 0; this.dirty = true;
+    this.chunks = new Map(); this.ref = new THREE.Vector3(1e9, 0, 0); this.from = this.ref.clone(); this.refT = 0; this.dirty = true;
     const o = q.occ || {};
     this.occ = { full: o.full ?? 2.6, cull: o.cull ?? 0, R: o.R ?? 0, ms: o.ms ?? 0, size: o.size || [0.6, 1.6], keep: o.keep ?? 15 };
     this.grid = new Map(); this.dirtyBlocks = new Set(); this.sw = null;
@@ -178,7 +178,7 @@ export class VegPool {
       for (const e of old.per) if (e.bd) for (let i = 0; i < e.n; i++) was.set(pkey(e.P[i * 3], e.P[i * 3 + 2]) * 64 + e.ki, [e, i]);
       for (const e of per) if (e.bd) for (let i = 0; i < e.n; i++) {
         const w = was.get(pkey(e.P[i * 3], e.P[i * 3 + 2]) * 64 + e.ki); if (!w) continue; const [o, j] = w;
-        e.bd[i] = o.bd[j]; e.pb[i] = o.pb[j]; if (e.tau) e.tau[i] = o.tau[j]; e.ts[i] = o.ts[j];
+        e.bd[i] = o.bd[j]; e.pb[i] = o.pb[j]; if (e.tau) e.tau[i] = o.tau[j]; e.ts[i] = o.ts[j]; if (e.bd[i] < IMP) e.near = true;
       }
       for (const e of old.per) e.next = per.find(x => x.ki === e.ki);   // a running pass goes on with the new one
       this.remove(key);
@@ -254,7 +254,7 @@ export class VegPool {
   // move a tree to band b, crossfading from the one it is in; a fade in progress is finished first (false)
   setBand(e, i, b) {
     if (e.bd[i] === b) return true;
-    if (this.fading(e, i)) { this.again = true; return false; }
+    if (!this.jump && this.fading(e, i)) { this.again = true; return false; }
     e.pb[i] = e.bd[i]; e.bd[i] = b; e.ts[i] = this.jump ? 0 : this.tsw;
     const B = e.blk; if (!B) return true;
     const k = B.o + e.fo + i; this.far.inst.array[k * 2 + 1] = this.farCode(e, i);
@@ -344,7 +344,7 @@ export class VegPool {
       for (const e of c.per) {
         const K = this.byKi[e.ki]; if (!K || K.direct) continue;
         if (d > K.reach + 12) {   // all of it past its near bands: what is still in one (after a jump) goes back to the far state
-          if (e.near) { e.near = false; for (let i = 0; i < e.n; i++) if (e.bd[i] < IMP) this.setBand(e, i, K.layer >= 0 ? IMP : HID); }
+          if (e.near) { e.near = false; for (let i = 0; i < e.n; i++) if (e.bd[i] < IMP && !this.setBand(e, i, K.layer >= 0 ? IMP : HID)) e.near = true; }   // one still in a crossfade: next pass
           continue;
         }
         L.push(e); P.w += e.w = e.n * (K.layer >= 0 && d < 60 ? 8 : 1);   // near trees: rays through the forest
@@ -468,10 +468,12 @@ export class VegPool {
   update(camera) {
     camera.updateMatrixWorld(); const pos = _pos.setFromMatrixPosition(camera.matrixWorld), now = performance.now(), P = this.pass;
     this.now = this.tsw = LODT.value = now / 1000;
-    const moved = pos.distanceToSquared(this.ref); this.jump = moved > 900;   // another place (start, reset, camera change): no crossfades
+    const moved = pos.distanceToSquared(this.from); this.jump = moved > 900;   // another place (start, reset, camera change): no crossfades
     const go = _v.subVectors(pos, this.last), dt = Math.min(0.05, (now - this.lastT) / 1000); if (go.lengthSq() > 25) go.set(0, 0, 0); this.last.copy(pos); this.lastT = now;
     if (this.jump || (!P.on && (this.dirty || moved > 9 || (this.again && now - this.refT > FADE_T * 1000)))) {
-      this.ref.copy(pos).addScaledVector(go, this.jump ? 0 : PASS); this.refT = now; this.dirty = false; P.left = this.jump ? 1 : PASS; this.begin(this.ref);
+      // sorted for where the car will be when the pass ends; the next one is due 3 m from where this one began (measured from the
+      // place ahead it came twice as late, and twice as many trees changed, drawn double for the crossfade, in one frame)
+      this.from.copy(pos); this.ref.copy(pos).addScaledVector(go, this.jump ? 0 : PASS); this.refT = now; this.dirty = false; P.left = this.jump ? 1 : PASS; this.begin(this.ref);
     }
     if (P.on) { this.tsw = this.now + --P.left * dt; this.step(P.left > 0 ? 1 / PASS : 1); this.stats.classMs = performance.now() - now; this.tsw = this.now; }
     if (!this.jump) this.sweep(pos);
