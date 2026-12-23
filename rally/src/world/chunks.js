@@ -108,14 +108,17 @@ export class Chunks {
           ${VIEW_GLSL}${SWARD_GLSL}
           // Crowns of a wooded hill at q (world xz of the canopy sheet): trees on a jittered grid standing up from the sheet, seen along
           // the view ray (hv: its way over the ground, k: metres it climbs above the sheet per metre back toward the eye). The nearest
-          // crown the ray meets is the one seen: 9 trees, one hash each. e: soft edge (m). Brightness (mean 1): lit top, dark gaps.
+          // crown the ray meets is the one seen. Only the two trees beside the ray in each of three rows can be met: 6 trees, one
+          // hash each. e: soft edge (m). Brightness (mean 1): lit top, dark gaps.
           float crowns(vec2 q, vec2 hv, float k, float e) {
-            vec2 c0 = floor((q - hv * 5.) / 6.2); float far = -1e9, lum = .34; vec2 pr = vec2(-hv.y, hv.x);
-            for (int j = -1; j < 2; j++) for (int i = -1; i < 2; i++) {
-              vec2 c = c0 + vec2(i, j); float h = swH(c * vec2(1.37, 2.11) + vec2(11., 5.)), g = fract(h * 57.3), a = fract(h * 911.7); vec2 dv = (c + .5 + (vec2(h, g) - .5) * .8) * 6.2 - q;
-              float t = -dot(dv, hv), s = dot(dv, pr), y = t * k / (8. * (.6 + .55 * a)), yc = clamp(y, 0., 1.), w = 3.84 * (1. - yc * sqrt(yc)) * (.8 + .4 * g);   // y: height in the crown
-              float m = (1. - smoothstep(w - e, w + e, abs(s))) * step(-.35, y) * step(y, 1.) * step(far, t);
-              lum = mix(lum, (.40 + .72 * yc) * (.74 + .52 * a), m); crN = mix(crN, vec3(-pr.x, 0., -pr.y) * s / w, m); far = m > .5 ? t : far; }
+            bool sx = abs(hv.x) > abs(hv.y); vec2 qs = sx ? q : q.yx, hs = sx ? hv : hv.yx, pr = vec2(-hv.y, hv.x);   // rows across the axis the ray runs along
+            float i0 = floor((qs.x - hs.x * 5.) / 6.2) - 1., sl = hs.y / hs.x, far = -1e9, lum = .34;
+            for (int i = 0; i < 3; i++) { float ci = i0 + float(i), r = floor((qs.y + sl * ((ci + .5) * 6.2 - qs.x)) / 6.2 - .5);
+              for (int j = 0; j < 2; j++) {
+                vec2 c = vec2(ci, r + float(j)); c = sx ? c : c.yx; float h = swH(c * vec2(1.37, 2.11) + vec2(11., 5.)), g = fract(h * 57.3), a = fract(h * 911.7); vec2 dv = (c + .5 + (vec2(h, g) - .5) * .8) * 6.2 - q;
+                float t = -dot(dv, hv), s = dot(dv, pr), y = t * k / (8. * (.6 + .55 * a)), yc = clamp(y, 0., 1.), w = 3.84 * (1. - yc * sqrt(yc)) * (.8 + .4 * g);   // y: height in the crown
+                float m = (1. - smoothstep(w - e, w + e, abs(s))) * step(-.35, y) * step(y, 1.) * step(far, t);
+                lum = mix(lum, (.40 + .72 * yc) * (.74 + .52 * a), m); crN = mix(crN, vec3(-pr.x, 0., -pr.y) * s / max(w, e + .1), m); far = m > .5 ? t : far; } }
             return lum * 1.445; }
           // brightness of the forest at this place (mean 1); px: metres per pixel across the view; up: metres above the canopy sheet
           float forest(float px, vec2 hv, float up) {
@@ -154,7 +157,7 @@ export class Chunks {
           reflectedLight.directSpecular *= .05; reflectedLight.indirectSpecular *= .05;
           reflectedLight.directDiffuse *= 1. - .4 * cvF; reflectedLight.indirectDiffuse *= 1. - .4 * cvF;   // crowns shade each other (the impostors' darkness)`);
     };
-    m.customProgramCacheKey = () => (fringe ? 'far23f' : 'far23') + (snowy || biome === 'desert' ? biome : '');
+    m.customProgramCacheKey = () => (fringe ? 'far24f' : 'far24') + (snowy || biome === 'desert' ? biome : '');
     return m;
   }
   onFar(d) {
