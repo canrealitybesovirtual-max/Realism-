@@ -134,6 +134,15 @@ const GEN = {
     }
     for (let k = 0; k < p.w * p.h / 60; k++) { const x = Math.floor(r() * p.w), y = Math.floor(r() * p.h); p.set(x, y, mul(hex('#a08a6c'), 0.8 + r() * 0.3)); }
   },
+  gres(p, r) {           // the castle's ashlar: pink-grey Vosges sandstone, bossed blocks with a dressed margin, lichen and soot; ten courses in 3.4 m
+    p.fill(hex('#6f5a50')); const tones = ['#a98476', '#a27c6f', '#b08c7d', '#9a776c', '#a58073', '#ab887a', '#96756b', '#a88a7e'].map(hex), lich = ['#b9b19c', '#8f8b74', '#a8a28c'].map(hex);
+    for (let y = 0, row = 0; y < p.h; row++) { const hgt = [13, 12, 14, 13, 11, 13, 14, 12, 13, 13][row % 10]; let x = Math.floor(r() * 24); const x0 = x;
+      while (x < x0 + p.w) { let w = 16 + Math.floor(r() * 15); if (x0 + p.w - x - w < 12) w = x0 + p.w - x; const c = mul(pick(r, tones), 0.92 + r() * 0.14); p.block(x, y, w - 1, hgt - 1, c, r, 0.05);
+        for (let v = 2; v < hgt - 3; v++) for (let u = 2; u < w - 3; u++) p.set((x + u) % p.w, y + v, mul(c, (v < 4 ? 1.1 : v > hgt - 6 ? 0.88 : 1.02) * (0.93 + r() * 0.13)));   // the rough boss catches the light above, shades below
+        if (r() < 0.16) { const px = x + 5 + Math.floor(r() * 8), py = y + (hgt >> 1); p.set(px % p.w, py, hex('#5a463e')); p.set((px + 1) % p.w, py, hex('#5a463e')); }   // the lewis hole of the lifting tongs
+        x += w; } y += hgt; }
+    for (let k = 0; k < 46; k++) { const cx = r() * p.w, cy = r() * p.h, R = 1 + r() * 4, c = pick(r, lich); for (let i = 0; i < R * R * 2.2; i++) { const a = r() * 6.28, q = R * Math.sqrt(r()); p.set(Math.floor(cx + q * Math.cos(a) + p.w) % p.w, Math.floor(cy + q * Math.sin(a) + p.h) % p.h, mul(c, 0.8 + r() * 0.3)); } }
+  },
   glaze(p, r) {          // glazed beaver-tail tiles (6 x 5 px each), Thann pattern: a green lozenge lattice on a red-brown field
     const field = ['#7d4a36', '#8a5038', '#74432f', '#93583d'].map(hex), green = ['#5f8648', '#4f7240', '#6f9554'].map(hex), dark = hex('#34420f'), light = hex('#a6c282');
     const tw = 6, th = 5, nx = p.w / tw, ny = p.h / th;            // 20 tiles x 24 courses = one 3.75 m tile, two lozenges each way
@@ -395,10 +404,10 @@ export function makeMaterials(THREE, renderer, P = null) {
   }
   const lam = (map, extra = {}) => new THREE.MeshLambertMaterial({ map, vertexColors: true, ...extra });
   const M = {};
-  for (const k of ['setts', 'wharf', 'flags', 'grass', 'brick', 'quay', 'stone', 'plaster', 'roof', 'door', 'wood', 'metal', 'bed', 'garden', 'far', 'sandstone', 'glaze', 'glass', 'louvre']) M[k] = lam(tex[k]);
+  for (const k of ['setts', 'wharf', 'flags', 'grass', 'brick', 'quay', 'stone', 'plaster', 'roof', 'door', 'wood', 'metal', 'bed', 'garden', 'far', 'sandstone', 'gres', 'glaze', 'glass', 'louvre']) M[k] = lam(tex[k]);
   M.openwork = lam(tex.openwork, { alphaTest: 0.5, side: THREE.DoubleSide });
   M.kit = lam(tex.kit, { alphaTest: 0.5 });
-  M.hills = new THREE.MeshLambertMaterial({ vertexColors: true, fog: false });      // the valley: haze baked into its colours
+  M.castleFar = new THREE.MeshLambertMaterial({ vertexColors: true, fog: false }); M.hills = new THREE.MeshLambertMaterial({ vertexColors: true, fog: false });      // the valley: haze baked into its colours
   // vineyards (October): the rows drawn per pixel: most parcels run their rows straight down the slope, some are
   // terraced along the contour; leaves gold to rust per parcel; the rows fade into the parcel's mean colour with
   // distance (no shimmer in the pixel view)
@@ -706,13 +715,17 @@ function weathering(THREE, M, P) {
     #if WK != 1
       if (uWet > 0.005 || uPudL > 0.005) {
         vec4 pt = texture2D(uPud, (vWW.xz + n.xz * 0.45 - uTerB.xy) * uTerB.zw);
-        gOpen = vWW.y < -1.0 ? pt.b : (vWW.y < 4.3 ? pt.g : 1.0); gOpen = smoothstep(0.3, 0.62, gOpen + (wn(p.xz * 1.7 + p.y) - 0.5) * 0.3);   // rain blows a ragged half metre in under an arch
+        gOpen = vWW.y < -1.0 ? pt.b : (vWW.y < 4.3 ? pt.g : 1.0); 
+    #if WK == 2
+        if (vWW.z < -300.0 && uRoofOn > 0.5) gOpen = step(townAt(vWW.xz).x, vWW.y + 1.2);     // up on the hill the roof map says it: dry under the chapel's tiles
+    #endif
+        gOpen = smoothstep(0.3, 0.62, gOpen + (wn(p.xz * 1.7 + p.y) - 0.5) * 0.3);   // rain blows a ragged half metre in under an arch
       #if WK == 2
         if (n.y > 0.9 && pt.r > 0.004) { float th = 1.0 - 0.62 * uPudL; gPud = smoothstep(th - 0.01, th + 0.05, pt.r + (wn(vWW.xz * 5.0) - 0.5) * 0.1 - 0.02) * gOpen; }
       #endif
       }
     #endif
-      float gnd = texture2D(uTer, (p.xz - uTerB.xy) * uTerB.zw).r * 24.0 - 8.0;
+      float gnd = p.z < -300.0 ? (p.y > 120.0 ? 173.9 : 49.0) : texture2D(uTer, (p.xz - uTerB.xy) * uTerB.zw).r * 24.0 - 8.0;   // (up at the castle, in Haut-Val)
       bool canal = abs(p.z) < uCanal.y && p.x > -118.0 && p.x < 118.0 && p.y < -0.25;
       if (canal) gnd = (abs(p.z) < uCanal.x + 0.05) ? uCanal.w : uCanal.z;
       float up = p.y - gnd, t = abs(n.x) > abs(n.z) ? p.z : p.x, wall = 1.0 - abs(n.y);
@@ -724,7 +737,7 @@ function weathering(THREE, M, P) {
       k *= 1.0 - 0.2 * st;
       if (canal) { float wl = 1.0 - smoothstep(uCanal.w + 0.05, uCanal.w + 0.55 + 0.25 * wn(vec2(t * 1.5, 1.0)), p.y);   // slime and the tide mark
         c = mix(c, vec3(0.1, 0.13, 0.08), wl * 0.8 * wall); float tide = smoothstep(0.06, 0.0, abs(p.y - uCanal.w - 0.75 - 0.08 * wn(vec2(t * 3.0, 2.0)))); c = mix(c, c * 0.72, tide * wall); }
-      float oc = texture2D(uOcc, (vWW.xz + n.xz * 0.35 - uTerB.xy) * uTerB.zw).r, corner = smoothstep(0.55, 0.85, oc) * wall;   // contact shading
+      float oc = vWW.z < -300.0 ? 0.0 : texture2D(uOcc, (vWW.xz + n.xz * 0.35 - uTerB.xy) * uTerB.zw).r, corner = smoothstep(0.55, 0.85, oc) * wall;   // contact shading
       k *= 1.0 - (0.3 * (1.0 - smoothstep(0.0, 1.4, up)) * (0.6 + corner) + 0.2 * corner * (1.0 - smoothstep(0.0, 7.0, up))) * wall;
     #ifdef PLASTER
       // old render: paint peeling in patches low down and at the corners (an older, paler coat under it, a dark lifted
@@ -755,8 +768,8 @@ function weathering(THREE, M, P) {
       vec2 pc = floor(vec2(t, p.y) / vec2(1.8, 1.3)); if (wh(pc + 21.7) > 0.93) c = mix(c, c * vec3(1.25, 1.08, 0.95), 0.8);   // a patch of newer tiles
     #else
       k *= 0.84 + 0.22 * wn(p.xz * 0.38 + 5.0);                                                            // trodden, damp and dirty patches
-      if (vWW.y > -1.0) k *= 1.0 - 0.45 * smoothstep(0.05, 0.85, texture2D(uOcc, (vWW.xz - uTerB.xy) * uTerB.zw).r);   // contact shading along the walls
-      if (vWW.y > -1.0) { vec2 wy = texture2D(uWay, (vWW.xz - uTerB.xy) * uTerB.zw).rg;
+      if (vWW.y > -1.0 && vWW.z > -300.0) k *= 1.0 - 0.45 * smoothstep(0.05, 0.85, texture2D(uOcc, (vWW.xz - uTerB.xy) * uTerB.zw).r);   // contact shading along the walls
+      if (vWW.y > -1.0 && vWW.z > -300.0) { vec2 wy = texture2D(uWay, (vWW.xz - uTerB.xy) * uTerB.zw).rg;
         float trk = smoothstep(0.45, 0.95, wy.r) * (0.6 + 0.4 * wn(p.xz * 1.3 + 4.0));                     // the worn track down the middle: polished, paler
         c = mix(c, c * vec3(1.1, 1.08, 1.04), trk * 0.6);
         c = mix(c, c * vec3(0.62, 0.68, 0.6), wy.g * (0.55 + 0.25 * wn(p.xz * 3.0)));                     // the gutter: damp, dark, a little green
@@ -783,6 +796,9 @@ function weathering(THREE, M, P) {
         }
         col += alb * E * vec3(1.0, 0.78, 0.52) * uFlood;                 // 3000 K projectors
       }
+      if (uFlood > 0.001 && vWW.z < -540.0 && vWW.x > -60.0 && vWW.x < 170.0) {     // the castle, lit from its feet until the church goes dark: low amber floods in the grass, no beam worth tracing one by one
+        vec3 n = normalize(vWN); float up = max(vWW.y - 173.0, 0.0), side = 1.0 - abs(n.y);
+        col += alb * vec3(1.35, 0.74, 0.3) * uFlood * side * (0.35 + 0.65 * wn(vec2(vWW.x + vWW.z, 3.0) * 0.16)) * exp(-up / 13.0) * 0.55; }
     #else
       if (uLmpK > 0.001 && uWet > 0.02) {
         vec3 V = normalize(cameraPosition - vWW);
@@ -825,7 +841,7 @@ function weathering(THREE, M, P) {
       return col;
     #endif
     }`;
-  const kinds = { brick: 0, quay: 0, stone: 0, plaster: 0, sandstone: 0, roof: 1, glaze: 1, setts: 2, flags: 2, wharf: 2 };
+  const kinds = { brick: 0, quay: 0, stone: 0, plaster: 0, sandstone: 0, gres: 0, roof: 1, glaze: 1, setts: 2, flags: 2, wharf: 2 };
   for (const [k, wk] of Object.entries(kinds)) {
     const m = M[k]; if (!m) continue;
     m.onBeforeCompile = (sh) => {
@@ -836,6 +852,6 @@ function weathering(THREE, M, P) {
         .replace(k === 'plaster' ? '#include <color_fragment>' : '#include <map_fragment>', k === 'plaster' ? '#include <color_fragment>\ndiffuseColor.rgb = weather(diffuseColor.rgb);' : '#include <map_fragment>\ndiffuseColor.rgb = weather(diffuseColor.rgb);')
         .replace('#include <fog_fragment>', 'gl_FragColor.rgb = wetSheen(gl_FragColor.rgb);\ngl_FragColor.rgb = nightLight(gl_FragColor.rgb, diffuseColor.rgb);\n#include <fog_fragment>');
     };
-    m.customProgramCacheKey = () => 'weather7a' + wk + (k === 'plaster' ? 'p' : '');
+    m.customProgramCacheKey = () => 'weather7b' + wk + (k === 'plaster' ? 'p' : '');
   }
 }

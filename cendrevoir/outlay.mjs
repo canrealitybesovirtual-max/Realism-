@@ -1,6 +1,7 @@
 // Cendrevoir: what stands on the land outside the walls (pure data, from outland.mjs): trees, hedges, fences, vine rows, the
 // allotments' sheds, the hay shelter, hives, the wayside cross, signs, barriers, milestones, benches, and every collider.
 // Everything takes its height from the drawn ground (groundY), its variety from hashes of its place.
+import { upEdges, plantUp, STREET, HOUSES, SQUARE, COURT } from './upland.mjs';
 import { LANES, FIELDS, KIND, PLOTS, VROW, LIMIT, NLIM, HEDGES, FENCES, hedgeRuns, fenceRuns, gapsOf, laneAt, groundY, hsh, EDGE, brookZ, towY, inTownBox, outH } from './outland.mjs';
 
 const lerp = (a, b, t) => a + (b - a) * t;
@@ -85,7 +86,7 @@ export function layoutLand() {
 
   // ---- the wayside cross where the castle lane leaves the wine road, a bench beside it; another bench by the towpath
   { const x = 111.2, z = -283.4; O.cross = { x, z, y: G(x, z) }; box(x, O.cross.y + 0.2, z, 0.95, 0.35, 0.95, 0, 'calvaire step'); box(x, O.cross.y + 1.0, z, 0.42, 1.0, 0.42, 0, 'calvaire'); }
-  for (const [x, z, fx, fz] of [[107.6, -280.6, 0, 1], [-231, -9.0, 0, 1], [232, 9.0, 0, -1], [-84.8, 214, -1, 0]]) O.benches.push({ p: [x, z], face: [fx, fz], y: G(x, z) + 0.01, park: true });
+  for (const [x, z, fx, fz] of [[107.6, -280.6, 0, 1], [-231, -9.0, 0, 1], [232, 9.0, 0, -1], [-84.8, 214, -1, 0], [166.4, -334, 0, 1], [-1, -414.6, 0.3, 0.95], [139.4, -571.4, -0.2, 0.98], [COURT.x + 12, COURT.z + 10.6, 0, -1], [COURT.x - 3.4, COURT.z + 29.6, 0.7, 0.7], [SQUARE.x0 + 6.5, -391.2, 0, 1], [SQUARE.x1 - 20.5, -391.2, 0, 1], [SQUARE.x1 - 2.2, -408, -1, 0], [-431, -359, 0, 1]]) O.benches.push({ p: [x, z], face: [fx, fz], y: G(x, z) + 0.01, park: true });
 
   // ---- signs: { x, z, n (faces), blades or board }
   const sign = (o) => { o.y = G(o.x, o.z); O.signs.push(o); post(o.x, o.z, 0.06, 2.2, 'sign'); if (o.x2 !== undefined) post(o.x2, o.z2, 0.06, 2.2, 'sign'); };
@@ -97,17 +98,32 @@ export function layoutLand() {
   sign({ id: 'dir-vins', x: 114.0, z: -287.4, blades: [['Haut-Val', '1,5', W], ['Château du Haut-Val', '0,9', N], ['Cendrevoir', '0,2', S]] });
   sign({ id: 'vins', x: 106.4, z: -287.6, n: S, board: 'vins' });
   sign({ id: 'jardins', x: 62.6, z: -164.2, n: E, board: 'jardins' }); sign({ id: 'abeilles', x: -281.6, z: 152.2, n: E, board: 'abeilles' });
+  sign({ id: 'dir-chateau', x: 124.9, z: -302.6, blades: [['Château du Haut-Val', '0,9', N], ['Sentier du Château (raide)', '0,4', N]] });
+  sign({ id: 'dir-haut-val', x: -279.2, z: -297.6, blades: [['Haut-Val', '0,3', W], ['Cendrevoir', '0,5', E]] });
+  sign({ id: 'haut-val', x: -506.8, z: -396.2, n: E, board: 'hautval' }); sign({ id: 'degustation', x: HOUSES[1].x + 6.9, z: -404.2, blades: [['Dégustation', '', W]] });
   // ---- the edge of the walk: barriers with their notices on the lanes, hedges and fences between them
   const bar = (o) => { const L = o.w / 2; o.y = G(o.x, o.z); O.barriers.push(o); box(o.x, o.y + 0.6, o.z, L, 0.9, 0.12, o.yaw, 'barrier'); };
   bar({ x: -95.9, z: 291.0, yaw: 0, w: 7.6, board: 'pont', n: N }); bar({ x: 110.9, z: 291.0, yaw: 0, w: 7.6, board: 'pont', n: N });
-  bar({ x: -299, z: -294.0, yaw: Math.PI / 2, w: 7.6, board: 'vendange', n: E }); bar({ x: 299, z: -297.2, yaw: Math.PI / 2, w: 7.6, board: 'vendange', n: W });
+  bar({ x: -299, z: -293.4, yaw: Math.PI / 2, w: 6.4, board: 'vendange', n: E }); bar({ x: STREET.x0 - 0.8, z: STREET.z, yaw: Math.PI / 2, w: 8.6, board: 'vendange', n: E }); bar({ x: 299, z: -297.2, yaw: Math.PI / 2, w: 7.6, board: 'vendange', n: W });
   for (const sx of [-1, 1]) for (const sz of [-1, 1]) bar({ x: sx * 299, z: sz * 7.3, yaw: Math.PI / 2, w: 3.6, board: 'berge', n: sx < 0 ? E : W });
-  O.castleGate = { x: 122.2, z: NLIM(122.2) - 0.1, w: 3.6 }; O.castleGate.y = G(O.castleGate.x, O.castleGate.z);
+  O.castleGate = { x: 122.2, z: NLIM(122.2) - 0.1, w: 3.6 }; O.castleGate.y = G(O.castleGate.x, O.castleGate.z); O.castleGate.open = 2.96; { const g = O.castleGate, a = g.open, x = g.x - g.w / 2 + Math.cos(a) * g.w / 2, z = g.z - 0.1 - Math.sin(a) * g.w / 2; box(x, G(x, z) + 0.7, z, g.w / 2, 0.75, 0.05, a, 'field gate', true); for (const e of [-1, 1]) post(g.x + e * (g.w / 2 + 0.16), g.z, 0.16, 1.6, 'gate post'); }   // folded back against the vines: the way up to the castle is open
   const wall = (x0, z0, x1, z1) => { const L = Math.hypot(x1 - x0, z1 - z0); box((x0 + x1) / 2, 3, (z0 + z1) / 2, L / 2, 9, 0.3, Math.atan2(-(z1 - z0), x1 - x0), 'edge of the walk', true); };   // nobody climbs over the edge
-  for (const s of [-1, 1]) { wall(s * 300.7, -306, s * 300.7, -5); wall(s * 300.7, 5, s * 300.7, 292); }
-  wall(-301, 291.9, 301, 291.9); for (let x = -301; x < 300; x += 20) wall(x, NLIM(x) - 0.45, x + 20.2, NLIM(x + 20.2) - 0.45);
+  for (const s of [-1, 1]) { wall(s * 300.7, s < 0 ? -297.4 : -306, s * 300.7, -5); wall(s * 300.7, 5, s * 300.7, 292); }
+  wall(-301, 291.9, 301, 291.9); const WG = [[-279.5, 119.9], [124.5, 301]]; for (const [a, b] of WG) for (let x = a; x < b - 0.1; x += 20) { const e = Math.min(b, x + 20.2); wall(x, NLIM(x) - 0.45, e, NLIM(e) - 0.45); }   // (open where the castle lane and the road up to Haut-Val go through)
   // the terrace wall along the wine road (drawn by outside.mjs) and the canal's edge (nobody walks into the water)
-  O.terrace = []; for (let x = -340; x < 340; x += 4) { const a = [x, NLIM(x)], b = [x + 4, NLIM(x + 4)]; if (Math.abs(x + 2 - O.castleGate.x) < 2.1) continue; O.terrace.push([a, b]); }
+  O.terrace = []; for (let x = -340; x < 340; x += 4) { const a = [x, NLIM(x)], b = [x + 4, NLIM(x + 4)]; if (Math.abs(x + 2 - O.castleGate.x) < 2.1 || (x + 2 < -279.5 && x + 2 > -302)) continue; O.terrace.push([a, b]); }
+  // ---- the hill beyond it (upland.mjs): post and wire along the edge of the walk, the vines, the wood, signs, benches
+  for (const [x0, z0, x1, z1] of upEdges()) {
+    const L = Math.hypot(x1 - x0, z1 - z0), n = Math.max(1, Math.round(L / 2.8)), yaw = Math.atan2(-(z1 - z0), x1 - x0); let p = null;
+    for (let k = 0; k <= n; k++) { const x = lerp(x0, x1, k / n), z = lerp(z0, z1, k / n), y = G(x, z), h = 1.14 + 0.12 * hsh(x, z), q = [x, y, z, h, (hsh(x, z + 1) - 0.5) * 0.12, (hsh(z, x + 1) - 0.5) * 0.12]; O.posts.push(q); if (p) O.wires.push([p, q]); p = q; }
+    const m = Math.max(1, Math.ceil(L / 5)); for (let k = 0; k < m; k++) { const x = lerp(x0, x1, (k + 0.5) / m), z = lerp(z0, z1, (k + 0.5) / m); box(x, G(x, z) + 1, z, L / m / 2 + 0.1, 4.2, 0.05, yaw, 'edge of the walk', true); }
+  }
+  // log steps where the forest path goes over a lane's bank (40 degrees and more): earth treads held by oak logs
+  O.logSteps = []; { const L = LANES.find(l => l.id === 'sentier'), S = []; let s = 0; for (let i = 0; i + 1 < L.pts.length; i++) { const [a, b] = [L.pts[i], L.pts[i + 1]], l = Math.hypot(b[0] - a[0], b[1] - a[1]), n = Math.max(1, Math.round(l / 0.4)); for (let k = 0; k < n; k++) { const x = lerp(a[0], b[0], k / n), z = lerp(a[1], b[1], k / n); S.push([x, z, G(x, z), s + l * k / n]); } s += l; }
+    const st = S.map((p, i) => { const a = S[Math.max(0, i - 1)], b = S[Math.min(S.length - 1, i + 1)]; return (b[2] - a[2]) / Math.max(0.1, b[3] - a[3]); }), on = st.map((v, i) => [-3, -2, -1, 0, 1, 2, 3].some(d => (st[i + d] ?? 0) > 0.66));
+    for (let i = 0; i < S.length; i++) if (on[i] && !on[i - 1]) { let j = i; while (on[j + 1]) j++; const A = S[Math.max(0, i - 1)], B = S[Math.min(S.length - 1, j + 1)], dy = B[2] - A[2], n = Math.max(2, Math.ceil(dy / 0.21)), at = t => { const s = lerp(A[3], B[3], t); let q = i - 1; while (q + 1 < S.length - 1 && S[q + 1][3] < s) q++; const [u, v] = [S[Math.max(0, q)], S[q + 1]], f = (s - u[3]) / Math.max(1e-6, v[3] - u[3]); return [lerp(u[0], v[0], f), lerp(u[1], v[1], f), lerp(u[2], v[2], f)]; };
+      for (let k = 0; k < n; k++) { const p = at(k / n), q = at((k + 1) / n), l = Math.hypot(q[0] - p[0], q[1] - p[1]), e = { x: (p[0] + q[0]) / 2, z: (p[1] + q[1]) / 2, y: Math.max(q[2] + 0.02, p[2] + 0.1), yaw: Math.atan2(-(q[1] - p[1]), q[0] - p[0]), l: l + 0.12, w: 0.62 }; O.logSteps.push(e); } } }
+  O.up = plantUp(G, NLIM, VROW); cols.push(...O.up.cols);
   for (const s of [-1, 1]) for (const t of [-1, 1]) { const st = []; for (let a = EDGE.x; a < 300; a += a < 190 ? 8 : 40) st.push(a); st.push(301); for (let i = 0; i + 1 < st.length; i++) { const xm = s * (st[i] + st[i + 1]) / 2; box(xm, towY(xm) + 0.4, t * 4.95, (st[i + 1] - st[i]) / 2, 1.0, 0.06, 0, 'water edge', true); } }
   // ---- milestones on the towpath (the canal's kilometres) and on the roads
   for (const [x, t] of [[-150, 'PK 31'], [-250, 'PK 30,9'], [160, 'PK 31,3'], [260, 'PK 31,4']]) { const z = -8.5, y = G(x, z); O.stones.push({ x, z, y, t: t.split(' '), n: S, canal: true }); box(x, y + 0.25, z, 0.15, 0.3, 0.12, 0, 'milestone', true); }

@@ -41,7 +41,7 @@ export const RINGS = `
       s += (1.0 - ph) * (smoothstep(0.1, 0.03, abs(r - R)) * 0.6 + smoothstep(0.12, 0.05, r) * (1.0 - ph)); }
     return s * (1.0 - smoothstep(8.0, 20.0, d)); }
   vec2 townAt(vec2 xz) { vec2 uv = (xz - uRoofB.xy) * uRoofB.zw; if (uv.x < 0.0 || uv.y < 0.0 || uv.x > 1.0 || uv.y > 1.0) return vec2(-50.0, 0.0);
-    vec4 c = texture2D(uRoof, vec2(uv.x, 1.0 - uv.y)); return vec2((c.r * 255.0 + c.g) / 255.0 * 72.0 - 8.0, c.b); }
+    vec4 c = texture2D(uRoof, vec2(uv.x, 1.0 - uv.y)); return vec2((c.r * 255.0 + c.g) / 255.0 * 72.0 - 9.0 + uRoofOn, c.b); }
   vec3 townMirror(vec3 P, vec3 R, vec3 sky, float lamps) {   // what standing water mirrors: the reflected ray walked through the map of the town, so the roofs' own skyline stands on its head in it
     float h = max(length(R.xz), 0.04), sl = R.y / h; vec2 dir = R.xz / h; float s0 = 0.0, s = 1.2; bool hit = false; vec2 t = vec2(0.0);
     if (uRoofOn < 0.5 || sl > 4.0) return uRoofOn < 0.5 ? mix(sky * 0.3, sky, smoothstep(0.1, 0.42, R.y)) : sky;

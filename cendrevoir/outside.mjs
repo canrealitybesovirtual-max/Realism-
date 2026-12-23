@@ -11,6 +11,8 @@ import { curve, colours, VINEC, VINELEAF, SWARD } from './season.mjs';
 import { LANES, FIELDS, KIND, PLOTS, VROW, NLIM, buildLand, outH, groundY, hsh, brookZ, brookY, inTownBox, rimR, laneAt, GATE, EDGE, POSTERN, TOWGATE, towY } from './outland.mjs';
 import { layoutLand } from './outlay.mjs';
 import { addDetail } from './detail.mjs';
+import { upGroundY } from './upland.mjs';
+import { STORM_AIR, SAIR } from './stormsky.mjs';
 
 const C = h => hexRGB(h), mul = (c, k) => c.map(v => v * k), glv = h => `vec3(${C(h).map(v => v.toFixed(4)).join(',')})`;
 const lerp = (a, b, t) => a + (b - a) * t;
@@ -41,6 +43,7 @@ export class Soup {
   geo(THREE, grain = false) { const g = new THREE.BufferGeometry(); if (grain) g.setAttribute('aG', new THREE.Float32BufferAttribute(this.g, 2)); g.setAttribute('position', new THREE.Float32BufferAttribute(this.p, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(this.n, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(this.c, 3)); g.computeBoundingSphere(); return g; }
 }
 // the vine rows, trees ...: instances near the eye wear the full shapes, the others the plain one
+export const UPS = { 1: false, 2: false };
 class Lod {
   constructor(THREE, group, list, set, near, far, R, cap) {
     this.T = THREE; this.list = list; this.R = R; this.x = 1e9; this.z = 1e9; const N = list.length, cN = Math.min(cap, N);
@@ -52,7 +55,7 @@ class Lod {
   update(x, z, force) {
     if (!force && Math.hypot(x - this.x, z - this.z) < Math.min(4, this.R * 0.12)) return false; this.x = x; this.z = z; let n = 0, f = 0; const R2 = this.R * this.R, L = this.list;
     const put = (ims, k, i) => { for (const im of ims) { const a = im.instanceMatrix.array, c = im.instanceColor?.array; for (let q = 0; q < 16; q++) a[k * 16 + q] = this.M[i * 16 + q]; if (c) { c[k * 3] = this.C[i * 3]; c[k * 3 + 1] = this.C[i * 3 + 1]; c[k * 3 + 2] = this.C[i * 3 + 2]; } } };
-    for (let i = 0; i < L.length; i++) { const e = L[i], dx = e.x - x, dz = e.z - z; if (dx * dx + dz * dz < R2 && n < this.cap) put(this.near, n++, i); else put(this.far, f++, i); }
+    for (let i = 0; i < L.length; i++) { const e = L[i], dx = e.x - x, dz = e.z - z; if (dx * dx + dz * dz < R2 && n < this.cap) put(this.near, n++, i); else if (!e.up || (UPS[e.up] && (!e.max || dx * dx + dz * dz < e.max * e.max))) put(this.far, f++, i); }   // (e.up: on the hill or round Haut-Val, drawn only while you are near: uplands.mjs)
     for (const [ims, k] of [[this.near, n], [this.far, f]]) for (const im of ims) { im.count = k; im.visible = k > 0 && !this.off && !im.userData.off; im.instanceMatrix.needsUpdate = true; if (im.instanceColor) im.instanceColor.needsUpdate = true; } return true;
   }
 }
@@ -82,22 +85,23 @@ const G0 = 0, one = keys => colours(keys.map(([x, w, c]) => [x, w, c, c]));
 const YEARF = [one([[1, 0.4, 0x6c6450], [130, 0.4, 0x766a50], [160, 0.8, 0x64783c], [225, 1, 0x54703a], [258, 0.9, 0x86804a], [268, 0.3, 0x6c6450], [275, 0, G0], [330, 0.2, 0x6c6450]]), FIELD[3],
   one([[1, 0.2, 0x64783f], [110, 0.9, 0x5c8238], [150, 1, 0x73883f], [180, 1, 0xa3974e], [198, 1, 0xba9c58], [225, 0.9, 0xb2a068], [250, 0.7, 0x7c7a4c], [262, 0.4, 0x6f5f48], [275, 0, G0]]),
   one([[1, 1, 0x67553f], [150, 1, 0x6d5a43], [175, 0.7, 0x5f7a58], [210, 0.2, 0x5f8068], [275, 0, G0], [312, 0, G0], [325, 1, 0x67553f]])];
-function groundMaterial(THREE, M, tex, maps, P) {
-  const U = { uLane: { value: maps.lane }, uKind: { value: maps.kind }, uRim: { value: maps.R }, uWetL: M.weatherU?.uWet ?? { value: 0 }, uHz: { value: new THREE.Color(P.VALLEY.fog) }, uFal: { value: 1 }, uCrop: { value: 1 }, uYr: { value: Array.from({ length: 4 }, () => new THREE.Vector4()) }, uOA: { value: new THREE.Vector3() }, uOB: { value: new THREE.Vector3() }, uOK: { value: new THREE.Vector2(0, 0.5) }, uOVA: { value: new THREE.Vector3() }, uOVB: { value: new THREE.Vector3() }, uOVK: { value: new THREE.Vector3(0, 0.4, 1) } };
+export function groundMaterial(THREE, M, tex, maps, P, share = null) {      // share: the uniforms of the year, held in common by the hill's grounds (uplands.mjs; maps.cx, cz: their middle)
+  const U = { uLane: { value: maps.lane }, uKind: { value: maps.kind }, uRim: { value: maps.R }, uWetL: M.weatherU?.uWet ?? { value: 0 }, uHz: { value: new THREE.Color(P.VALLEY.fog) }, uFal: { value: 1 }, uCrop: { value: 1 }, uYr: { value: Array.from({ length: 4 }, () => new THREE.Vector4()) }, uOA: { value: new THREE.Vector3() }, uOB: { value: new THREE.Vector3() }, uOK: { value: new THREE.Vector2(0, 0.5) }, uOVA: { value: new THREE.Vector3() }, uOVB: { value: new THREE.Vector3() }, uOVK: { value: new THREE.Vector3(0, 0.4, 1) }, uMO: { value: new THREE.Vector2(maps.cx ?? 0, maps.cz ?? 0) }, uUp: { value: share ? 1 : 0 } };
+  if (share) for (const k of ['uFal', 'uCrop', 'uYr', 'uOA', 'uOB', 'uOVA', 'uOVB', 'uOVK', 'uOK', 'uHz']) U[k] = share[k];
   const m = new THREE.MeshLambertMaterial({ map: tex.grass });
   m.onBeforeCompile = sh => {
     Object.assign(sh.uniforms, U, { uVR: (M.hillFog ??= { uVC: { value: new THREE.Color() }, uVR: { value: new THREE.Vector3(70, 900, 0) } }).uVR });
     sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vLW;').replace('#include <project_vertex>', '#include <project_vertex>\nvLW = transformed;');
     sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>
-      uniform sampler2D uLane, uKind; uniform float uRim, uWetL; uniform float uFal, uCrop; uniform vec3 uVR; uniform vec4 uYr[4]; uniform vec3 uOA, uOB, uOVA, uOVB, uOVK; uniform vec2 uOK; uniform vec3 uHz; varying vec3 vLW;
+      uniform sampler2D uLane, uKind; uniform vec2 uMO; uniform float uRim, uUp, uWetL; uniform float uFal, uCrop; uniform vec3 uVR; uniform vec4 uYr[4]; uniform vec3 uOA, uOB, uOVA, uOVB, uOVK; uniform vec2 uOK; uniform vec3 uHz; varying vec3 vLW;
       float lh(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
       float ln(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(lh(i), lh(i + vec2(1, 0)), f.x), mix(lh(i + vec2(0, 1)), lh(i + vec2(1, 1)), f.x), f.y); }`)
       .replace('#include <map_fragment>', `
       { vec2 W = vLW.xz, P = floor(W * 16.0) / 16.0; float fw = max(length(dFdx(W)), length(dFdy(W)));
         float fine = 1.0 - smoothstep(0.04, 0.22, fw), mid = 1.0 - smoothstep(0.12, 0.8, fw);
         float n1 = ln(P * 1.3), n2 = mix(0.5, lh(P * 16.0), fine), n3 = ln(P * 0.23 + 5.0), big = ln(W * 0.035), sm = mix(0.5, ln(P * 5.0), mid);
-        vec2 kv = (W + (vec2(n1, ln(P * 1.3 + 31.0)) - 0.5) * 1.3 + uRim) / (2.0 * uRim);
-        vec4 K = texture2D(uKind, kv), L = texture2D(uLane, (W + uRim) / (2.0 * uRim)); float kind = floor(K.r * 255.0 + 0.5); if (W.y > -177.0 && W.y < -146.0 && abs(W.x) < 61.0) { vec2 q = W + (vec2(n1, n2) - 0.5) * 0.16; float mx = mod(q.x + 58.0, 9.7); kind = q.x > -58.0 && q.x < 57.7 && mx < 9.0 && ((q.y > -173.4 && q.y < -163.0) || (q.y > -160.0 && q.y < -149.6)) ? 7.0 : 8.0; } float lk = floor(K.g * 255.0 / 40.0 + 0.5);
+        vec2 kv = (W + (vec2(n1, ln(P * 1.3 + 31.0)) - 0.5) * 1.3 - uMO + uRim) / (2.0 * uRim);
+        vec4 K = texture2D(uKind, kv), L = texture2D(uLane, (W - uMO + uRim) / (2.0 * uRim)); float kind = floor(K.r * 255.0 + 0.5); if (W.y > -177.0 && W.y < -146.0 && abs(W.x) < 61.0) { vec2 q = W + (vec2(n1, n2) - 0.5) * 0.16; float mx = mod(q.x + 58.0, 9.7); kind = q.x > -58.0 && q.x < 57.7 && mx < 9.0 && ((q.y > -173.4 && q.y < -163.0) || (q.y > -160.0 && q.y < -149.6)) ? 7.0 : 8.0; } float lk = floor(K.g * 255.0 / 40.0 + 0.5);
         float e = (L.r * 2.0 - 1.0) * 8.0, dm = abs(L.g * 2.0 - 1.0) * 9.0, c = K.b > 0.5 ? W.x : W.y, a = K.b > 0.5 ? W.y : W.x;   // c: across the rows
         vec3 gr = texture2D(map, W / 2.0).rgb; gr = mix(gr, gr * (0.72 + 0.56 * n3), 0.8);
         gr = mix(vec3(dot(gr, vec3(0.3, 0.6, 0.1))), gr, 0.74) * vec3(1.02, 0.94, 0.92); vec3 meadow = gr * mix(vec3(1.16, 1.04, 0.72), vec3(0.92, 1.0, 0.86), smoothstep(0.3, 0.7, big)); if (uOK.x > 0.002) { float sl = dot(meadow, vec3(0.2126, 0.7152, 0.0722)) / 0.1; vec3 sw = mix(uOA, uOB, smoothstep(0.22, 0.78, ln(W * 0.043) * 0.55 + n3 * 0.45 + uOK.y - 0.5)) * clamp(0.3 + 0.7 * sl, 0.35, 1.8); meadow = mix(meadow, sw, uOK.x); gr = mix(gr, sw, uOK.x); }
@@ -110,7 +114,7 @@ function groundMaterial(THREE, M, tex, maps, P) {
         else if (kind < 4.5) { float f = abs(fract(c / 0.36) - 0.5) * 2.0, r = smoothstep(0.5, 0.8, f + (n2 - 0.5) * 0.8), tl = smoothstep(0.35, 0.2, abs(abs(mod(c, 18.0) - 9.0) - 0.9)); G = mix(soil, ${glv('#7f9f45')} * (0.8 + 0.4 * n1), mix(0.42, r, mid) * (1.0 - 0.8 * tl)); }   // winter wheat just up, tramlines
         else if (kind < 5.5) { float f = abs(fract(c / 0.7) - 0.5) * 2.0; G = mix(soil * 0.9, ${glv('#5f8068')} * (0.75 + 0.5 * n1), mix(0.62, smoothstep(0.75, 0.35, f), mid * 0.7)); }
         else if (kind < 6.5) { float f = abs(fract(W.x / ${VROW.toFixed(2)} + 0.5) - 0.5) * ${VROW.toFixed(2)}, u = smoothstep(0.42, 0.26, f + (n1 - 0.5) * 0.2); G = mix(meadow * 0.95, soil * 1.1, mix(0.32, u, mid)); G = mix(G, ${glv('#b08a34')}, step(0.86, n2) * fine * 0.8 * u * uFal); }   // vines: grass alleys, a worked strip under each row, fallen leaves on it
-        float hill = kind > 5.5 && kind < 6.5 ? smoothstep(-300.0, -304.0, W.y) : 0.0;
+        float hill = kind > 5.5 && kind < 6.5 ? smoothstep(-300.0, -304.0, W.y) * mix(1.0, smoothstep(70.0, 125.0, length(vViewPosition)), uUp) : 0.0;   // (on the hill itself the planted rows take over near you)
         if (hill > 0.0) { vec2 ck = floor(W / vec2(60.0, 45.0)), pc = floor(W / vec2(58.0, 42.0)); float h = fract(sin(dot(pc, vec2(12.9898, 78.233))) * 43758.5453), rc = h < 0.72 ? W.x / 1.9 : W.y / 1.3, s2 = abs(fract(rc) - 0.5) * 2.0;
           vec3 lf = mix(mod(ck.x + ck.y, 2.0) < 0.5 ? ${glv('#7a7a42')} : ${glv('#8a8248')}, mix(uOVA, uOVB, step(1.0 - uOVK.y, fract(h * 5.3))), uOVK.x), leaf = mix(vec3(1.06, 0.98, 0.72), vec3(1.12, 0.78, 0.55), step(0.82, fract(h * 7.31)));
           G = mix(G, lf * mix(vec3(1.0), mix(leaf, vec3(0.62, 0.55, 0.48), smoothstep(0.42, 0.62, s2)), clamp(1.0 - fwidth(rc) * 1.6, 0.0, 1.0) * 0.8) * mix(0.92, 1.08, fract(h * 3.7)) * 1.08, hill); }   // the hillside beyond the walk, as the far vines are drawn (tex.mjs M.vines)
@@ -120,11 +124,14 @@ function groundMaterial(THREE, M, tex, maps, P) {
           float far = smoothstep(26.0, 44.0, length(vViewPosition)) * uCrop, s = W.y < -161.5 ? -1.0 : 1.0, z = s < 0.0 ? W.y + 169.2 : -153.9 - W.y, b = floor(z / 1.6), h = lh(vec2(floor((W.x + 58.0) / 9.7) * 3.0 + s, b)), x = mod(W.x + 58.0, 9.7);
           if (far > 0.0 && z > 0.0 && z < 5.7 && x > 0.5 && x < 8.5 && h > 0.16) { vec3 cr = h < 0.4 ? ${glv('#5f7f5c')} : h < 0.6 ? ${glv('#6f8a48')} : h < 0.78 ? ${glv('#4f7344')} : ${glv('#8d8a4a')}; G = mix(G, cr * (0.8 + 0.4 * n1), far * 0.85 * smoothstep(0.42, 0.34, abs(fract(z / 1.6) - 0.5))); } }
         else if (kind < 9.5) { G = mix(meadow, gr * vec3(0.86, 0.98, 0.8), 0.6); if (kind > 8.5) G *= 0.94; }
+        else if (kind > 10.5) { float lf = lh(floor(P * 16.0) + 3.0), lv = step(0.38, lf * 0.7 + n1 * 0.5); vec3 lt = mix(${glv('#6b5234')}, ${glv('#8a6a40')}, lh(floor(P * 16.0) + 9.0)); lt = mix(lt, ${glv('#a8813f')}, step(0.86, lf) * 0.8); G = mix(soil * 0.62, lt * (0.72 + 0.4 * n2), mix(0.75, lv, mid)); G = mix(G, meadow * 0.62, smoothstep(0.58, 0.85, n3) * 0.75); }   // the castle wood: oak and ash leaves on dark mould, moss and thin grass in the light
         else { G = meadow * (0.95 + 0.1 * sm); G = mix(G, ${glv('#9a7a34')}, step(0.93, n2) * fine * 0.7); }                               // under the apple trees: a few leaves down
         // the lanes: gravel road, cart track with its grass strip, trodden path, the towpath's fine gravel
         float ed = e + (n1 - 0.5) * 0.5 + (n2 - 0.5) * 0.22; vec3 grav = mix(${glv('#8f8674')}, ${glv('#b5ab95')}, n2 * 0.7 + sm * 0.3) * (0.92 + 0.16 * n3), earth = mix(${glv('#7d6b52')}, ${glv('#99866a')}, n1) * (0.84 + 0.32 * n2);
         if (lk > 0.5) {
           if (lk < 1.5) { G = mix(G, mix(meadow, gr * vec3(0.9, 1.0, 0.8), 0.5), smoothstep(5.8, 5.2, e)); float wh = smoothstep(0.42, 0.2, abs(dm - 0.82)); vec3 r = mix(grav, grav * 1.1, wh); r = mix(r, meadow, smoothstep(0.34, 0.12, dm + (n1 - 0.5) * 0.3) * 0.75); r = mix(r, meadow * 0.9, smoothstep(-0.55, -0.1, ed) * 0.5 * n1); G = mix(G, r, smoothstep(0.1, -0.12, ed)); }
+          else if (lk > 4.5) { vec2 q = vec2(W.x / 0.17, W.y / 0.13); q.x += 0.5 * mod(floor(q.y), 2.0); vec2 c0 = floor(q), f0 = abs(fract(q) - 0.5); float jt = smoothstep(0.5, 0.4, max(f0.x, f0.y)), h0 = lh(c0); vec3 st = mix(${glv('#7d6a60')}, ${glv('#a08a7a')}, h0) * (0.86 + 0.2 * n2) * (0.94 + 0.1 * n3); st = mix(mix(soil * 0.8, st, 0.7), st, mix(1.0, jt, fine)); st = mix(st, meadow * 0.7, (1.0 - jt) * fine * step(0.6, n1) * 0.7); st *= 1.0 - 0.28 * smoothstep(-0.55, -0.32, e) * smoothstep(-0.05, -0.28, e); G = mix(G, st, step(e, 0.0)); G = mix(G, mix(grav, soil, 0.35), smoothstep(0.0, 0.05, e) * smoothstep(1.9, 1.5, ed)); }   // the village street: sandstone setts, a gutter each side, trodden grit to the walls
+          else if (lk < 2.5 && uUp > 0.5) { float rut = smoothstep(0.5, 0.2, abs(dm - 0.74) + (n1 - 0.5) * 0.24); vec3 r = mix(mix(meadow, grav, 0.45), mix(earth, grav, 0.6) * (0.92 + 0.12 * sm), rut); G = mix(G, r, smoothstep(0.18, -0.2, ed)); }   // the castle lane, the road to Haut-Val: two worn wheel tracks in red grit, grass between
           else if (lk < 2.5 && W.y < -302.0) G = mix(G, mix(grav, meadow, 0.12), smoothstep(0.5, -0.2, e));
           else if (lk < 2.5) { float rut = smoothstep(0.46, 0.2, abs(dm - 0.78) + (n1 - 0.5) * 0.22); vec3 r = mix(meadow, mix(earth, grav, 0.35), rut); r = mix(r, earth, smoothstep(0.75, 0.95, n1) * 0.4); G = mix(G, r, smoothstep(0.3, -0.05, ed)); }
           else if (lk < 3.5) G = mix(G, mix(earth, meadow, smoothstep(0.62, 0.85, n1) * 0.5), smoothstep(0.12, -0.22, ed));
@@ -133,13 +140,16 @@ function groundMaterial(THREE, M, tex, maps, P) {
         G *= 1.0 - uWetL * 0.3; diffuseColor.rgb *= G * 0.92;
         // the far terrain's haze (tex.mjs), light over the fields you walk in and full past them, so the two meet without a line
         float hd = length(vViewPosition), hk = hd < 300.0 ? clamp((hd - 70.0) / 830.0, 0.0, 1.0) : min(0.86, 0.3 + 0.56 * (1.0 - exp(-(hd - 300.0) / 1400.0)));
-        diffuseColor.rgb = mix(diffuseColor.rgb, uHz, hk * mix(0.45, 1.0, smoothstep(230.0, 330.0, max(abs(W.x), abs(W.y))))); }`);
+        diffuseColor.rgb = mix(diffuseColor.rgb, uHz, hk * mix(0.45, 1.0, smoothstep(230.0, 330.0, max(abs(W.x), abs(W.y)))));  }`);
   };
   // near you the scene's fog, past the walk the hills' own (weather.mjs), so the slope and the far vines stay one
   const f0 = m.onBeforeCompile; m.onBeforeCompile = sh => { f0(sh); sh.fragmentShader = sh.fragmentShader.replace('#include <fog_fragment>', `#ifdef USE_FOG
     gl_FragColor.rgb = mix(gl_FragColor.rgb, fogColor, mix(smoothstep(fogNear, fogFar, vFogDepth), smoothstep(uVR.x, uVR.y, vFogDepth) * uVR.z, smoothstep(250.0, 330.0, max(abs(vLW.x), abs(vLW.z)))));
     #endif`); };
-  m.customProgramCacheKey = () => 'land5'; m.userData.U = U; return m;
+  if (share) { const f1 = m.onBeforeCompile; m.onBeforeCompile = sh => { f1(sh); sh.uniforms.uVC = M.hillFog.uVC;                     // the hill's own ground is one with the hills round it: their air, not the street's
+    sh.fragmentShader = sh.fragmentShader.replace(/#ifdef USE_FOG\n\s*gl_FragColor[^\n]*\n\s*#endif/, '').replace('#include <common>', '#include <common>\nuniform vec3 uVC;' + STORM_AIR)
+      .replace('#include <dithering_fragment>', 'gl_FragColor.rgb = mix(gl_FragColor.rgb, uVC * stormAir(normalize(-vViewPosition * mat3(viewMatrix))), smoothstep(uVR.x, uVR.y, vViewPosition.z) * uVR.z);\n#include <dithering_fragment>'); sh.uniforms.uSAir = SAIR; }; }
+  m.customProgramCacheKey = () => 'land6' + (share ? 'u' : ''); m.userData.U = U; return m;
 }
 
 // ---------------------------------------------------------------- trees and leaves
@@ -170,11 +180,11 @@ export function makeOutside(THREE, scene, P, M, tex, merge, o = {}) {
   // ---- the ground, in tiles that share its vertices
   { const pos = new THREE.BufferAttribute(LAND.pos, 3), nor = new THREE.BufferAttribute(LAND.nor, 3), uv = new THREE.BufferAttribute(new Float32Array(LAND.pos.length / 3 * 2), 2), T = 216, B = new Map(), I = LAND.idx, p = LAND.pos;
     for (let t = 0; t < I.length; t += 3) { const x = (p[I[t] * 3] + p[I[t + 1] * 3] + p[I[t + 2] * 3]) / 3, z = (p[I[t] * 3 + 2] + p[I[t + 1] * 3 + 2] + p[I[t + 2] * 3 + 2]) / 3, k = Math.floor(x / T) * 100 + Math.floor(z / T); let l = B.get(k); if (!l) B.set(k, l = []); l.push(I[t], I[t + 1], I[t + 2]); }
-    for (const l of B.values()) { const g = new THREE.BufferGeometry(); g.setAttribute('position', pos); g.setAttribute('normal', nor); g.setAttribute('uv', uv); g.setIndex(new THREE.BufferAttribute(new Uint32Array(l), 1)); const b = new THREE.Box3(), v = new THREE.Vector3(); for (const i of l) b.expandByPoint(v.set(p[i * 3], p[i * 3 + 1], p[i * 3 + 2])); g.boundingBox = b; g.boundingSphere = b.getBoundingSphere(new THREE.Sphere()); const m = new THREE.Mesh(g, gmat); m.receiveShadow = true; m.matrixAutoUpdate = false; m.name = 'land'; group.add(m); } }
+    for (const l of B.values()) { const g = new THREE.BufferGeometry(); g.setAttribute('position', pos); g.setAttribute('normal', nor); g.setAttribute('uv', uv); g.setIndex(new THREE.BufferAttribute(new Uint32Array(l), 1)); const b = new THREE.Box3(), v = new THREE.Vector3(); for (const i of l) b.expandByPoint(v.set(p[i * 3], p[i * 3 + 1], p[i * 3 + 2])); g.boundingBox = b; g.boundingSphere = b.getBoundingSphere(new THREE.Sphere()); const m = new THREE.Mesh(g, gmat); m.receiveShadow = true; m.matrixAutoUpdate = false; m.name = 'land'; (b.max.y > 5 ? scene : group).add(m); } }   // (land that rises over the town walls is seen from the squares too)
 
   // under the far grid's inner edge the land dips away: a curtain hangs there, or the sky shows through the slit
-  { const R1 = rimR(), p = [], n = [], pt = k => { const a = 2 * Math.PI * k / FAR_NA, x = R1 * Math.cos(a), z = R1 * Math.sin(a); return [x, P.valleyY(x, z) + 0.01, z]; };
-    for (let k = 0; k < FAR_NA; k++) { const a = pt(k), b = pt(k + 1), d = v => [v[0], v[1] - 1.4, v[2]]; if (Math.min(Math.abs(a[2]), Math.abs(b[2])) < 9) continue; for (const v of [a, d(b), b, a, d(a), d(b)]) { p.push(...v); n.push(0, 1, 0); } }
+  { const R1 = rimR(), p = [], n = [], SUB = 10, pt = k => { const j = Math.floor(k / SUB), t = k / SUB - j, c = q => [R1 * Math.cos(2 * Math.PI * q / FAR_NA), R1 * Math.sin(2 * Math.PI * q / FAR_NA)], a = c(j), b = c(j + 1), x = lerp(a[0], b[0], t), z = lerp(a[1], b[1], t), y = lerp(P.valleyY(...a), P.valleyY(...b), t) + 0.01; return [x, z < -290 ? Math.min(y, G(x * 0.9995, z * 0.9995) - 0.02, G(x * 1.0005, z * 1.0005) - 0.02) : y, z]; };   // (never above a lane that crosses there)
+    for (let k = 0; k < FAR_NA * SUB; k++) { const up = Math.sin(2 * Math.PI * (k + 0.5) / FAR_NA / SUB) < -0.6; if (!up && k % SUB) continue; const a = pt(k), b = pt(k + (up ? 1 : SUB)), d = v => [v[0], v[1] - 1.4, v[2]]; if (Math.min(Math.abs(a[2]), Math.abs(b[2])) < 9) continue; for (const v of [a, d(b), b, a, d(a), d(b)]) { p.push(...v); n.push(0, 1, 0); } }
     const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(p, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(n, 3)); g.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(p.length / 3 * 2), 2)); const m = new THREE.Mesh(g, gmat); m.matrixAutoUpdate = false; m.name = 'rim curtain'; group.add(m); }
 
   // ---- hand-built things: merged per 100 m square
@@ -190,7 +200,8 @@ export function makeOutside(THREE, scene, P, M, tex, merge, o = {}) {
   for (const g of O.gates) { const s = at(g.x, g.z), c = mul(oakC, 0.8 + 0.35 * hsh(g.x, 4)), u = [Math.cos(g.a), -Math.sin(g.a)], e = [g.x + Math.cos(g.a + g.open) * g.w, g.z - Math.sin(g.a + g.open) * g.w], lift = Math.max(0, G(...e) - g.y - 0.06); s.frame(g.x, g.y + lift, g.z, g.a + g.open); gate5(s, g.w, c);
     for (const [x, z] of [[g.x - u[0] * 0.12, g.z - u[1] * 0.12], [g.x + u[0] * (g.w + 0.14), g.z + u[1] * (g.w + 0.14)]]) { s.frame(x, G(x, z), z, g.a); s.box(-0.09, -0.3, -0.09, 0.09, 1.5 + lift, 0.09, grey); } }
   // the way to the castle: a shut gate in the terrace wall
-  { const g = O.castleGate, s = at(g.x, g.z); s.frame(g.x - g.w / 2, g.y, g.z); gate5(s, g.w, C('#7f8f86')); for (const x of [-0.16, g.w + 0.16]) s.box(x - 0.16, -0.3, -0.16, x + 0.16, 1.6, 0.16, lime); }
+  for (const e of O.logSteps) { const s = at(e.x, e.z), k = hsh(e.x, e.z), earth = C('#6f5c45'); s.frame(e.x, e.y, e.z, e.yaw); s.box(-e.l / 2 + 0.05, -0.5, -e.w, e.l / 2, -0.012, e.w, mul(earth, 0.85 + 0.3 * k), 'b'); s.bar([-e.l / 2 + 0.06, -0.055, -e.w - 0.1 - 0.08 * k], [-e.l / 2 + 0.06, -0.055 + 0.02 * (k - 0.5), e.w + 0.08 + 0.1 * k], 0.062, mul(C('#6b5a45'), 0.8 + 0.4 * k)); for (const j of [-1, 1]) s.box(-e.l / 2 - 0.045, -0.45, j * (e.w - 0.12) - 0.03, -e.l / 2 + 0.01, 0.03 + 0.03 * k, j * (e.w - 0.12) + 0.03, mul(oakC, 0.8), 'b'); }   // (the logs pegged with stakes)
+  { const g = O.castleGate, s = at(g.x, g.z); s.frame(g.x - g.w / 2, g.y + 0.1, g.z - 0.1, g.open ?? 0); gate5(s, g.w, C('#7f8f86')); s.frame(g.x - g.w / 2, g.y, g.z); for (const x of [-0.16, g.w + 0.16]) s.box(x - 0.16, -0.3, -0.16, x + 0.16, 1.6, 0.16, lime); }
 
   // the hay shelter: oak posts, tie beams and braces, a board back, a tiled roof, small square bales, a rake and a fork
   { const b = O.barn, s = at(b.x, b.z), w = b.w / 2, d = b.d / 2, hE = 2.7, hR = 4.35, oak = C('#7a6650'); s.frame(b.x, b.y, b.z);
@@ -258,6 +269,7 @@ export function makeOutside(THREE, scene, P, M, tex, merge, o = {}) {
       abeilles: () => cell(200, 120, (w, h) => { g.fillStyle = '#d2a93a'; g.fillRect(0, 0, w, h); g.strokeStyle = '#1f1e1b'; g.lineWidth = 5; g.strokeRect(5, 5, w - 10, h - 10); g.fillStyle = '#1f1e1b'; fit('ATTENTION', w / 2, 34, 170, 28); fit('ABEILLES', w / 2, 66, 170, 30); g.font = '14px sans-serif'; g.fillText('Miel des Quatre-Vents', w / 2, 97); }),
       pont: () => cell(330, 160, (w, h) => { g.fillStyle = '#d9b23a'; g.fillRect(0, 0, w, h); g.strokeStyle = '#1f1e1b'; g.lineWidth = 5; g.strokeRect(5, 5, w - 10, h - 10); g.fillStyle = '#1f1e1b'; fit('ROUTE BARRÉE', w / 2, 40, 290, 40); fit('Pont du Rothbach en travaux', w / 2, 84, 290, 22); fit('du 28 sept. au 30 nov. 2026', w / 2, 112, 290, 18); fit('Déviation par la D 106', w / 2, 138, 290, 18); }),
       vendange: () => cell(330, 160, (w, h) => { g.fillStyle = '#e6e3d8'; g.fillRect(0, 0, w, h); g.strokeStyle = '#a5281f'; g.lineWidth = 7; g.strokeRect(6, 6, w - 12, h - 12); g.fillStyle = '#1f1e1b'; fit('VENDANGES', w / 2, 42, 280, 42); fit('Chemin réservé aux viticulteurs', w / 2, 86, 290, 20); fit('Arrêté municipal n° 2026-41', w / 2, 112, 280, 16); fit('Merci de respecter le travail de la vigne', w / 2, 136, 290, 15); }),
+      hautval: () => cell(300, 130, (w, h) => { g.fillStyle = '#e6e3d8'; g.fillRect(0, 0, w, h); g.strokeStyle = '#a5281f'; g.lineWidth = 9; g.strokeRect(5, 5, w - 10, h - 10); g.fillStyle = '#1f1e1b'; fit('HAUT-VAL', w / 2, 46, 262, 38); g.fillStyle = '#33302a'; g.font = 'italic 20px serif'; g.fillText('Hohedàl · commune de Cendrevoir', w / 2, 82); g.font = '15px sans-serif'; g.fillText('Village viticole', w / 2, 106); }),
       berge: () => cell(300, 140, (w, h) => { g.fillStyle = '#d9b23a'; g.fillRect(0, 0, w, h); g.strokeStyle = '#1f1e1b'; g.lineWidth = 5; g.strokeRect(5, 5, w - 10, h - 10); g.fillStyle = '#1f1e1b'; fit('HALAGE FERMÉ', w / 2, 38, 260, 34); fit('Berge en travaux · danger', w / 2, 76, 260, 20); fit('Voies navigables de France', w / 2, 108, 260, 17); }),
     }, bm = {}, board = k => bm[k] ??= BD[k]();
     for (const s of O.signs) { if (s.board) put.push([s.x, s.y, s.z, s.n, board(s.board), s.board]); s.blades?.forEach(([t, km, n], i) => { const lft = false; put.push([s.x, s.y, s.z, n, [bl(t, km, false), bl(t, km, true)], 'blade', i, s.blades.length]); }); }
@@ -266,7 +278,7 @@ export function makeOutside(THREE, scene, P, M, tex, merge, o = {}) {
     put.push([O.cross.x, O.cross.y, O.cross.z, [0, -1], cell(120, 150, (w, h) => { g.fillStyle = '#a98470'; g.fillRect(0, 0, w, h); g.fillStyle = '#5a3f34'; fit('O CRUX', w / 2, 40, 100, 24, 'serif'); fit('AVE', w / 2, 72, 100, 26, 'serif'); fit('1768', w / 2, 112, 100, 22, 'serif'); }), 'cross']);
   });
   const face = (x, y, z, n, w, h, r) => { const u = [n[1], -n[0]], q = (i, j) => [x + u[0] * i * w / 2, y + j * h / 2, z + u[1] * i * w / 2]; sg.f = null; sg.quad(q(-1, -1), q(1, -1), q(1, 1), q(-1, 1), [1, 1, 1]); const [a, b, c, d] = r; suv.push(a, b, c, b, c, d, a, b, c, d, a, d); };
-  const DIM = { ville: [1.6, 0.7, 2.2], vins: [0.85, 1.05, 2.0], jardins: [1.05, 0.77, 1.75], abeilles: [0.6, 0.36, 1.25], bar: [1.3, 0.63, 1.5] };
+  const DIM = { hautval: [1.5, 0.65, 2.0], ville: [1.6, 0.7, 2.2], vins: [0.85, 1.05, 2.0], jardins: [1.05, 0.77, 1.75], abeilles: [0.6, 0.36, 1.25], bar: [1.3, 0.63, 1.5] };
   for (const [x, y, z, n, r, k, i, m] of put) { const s = at(x, z), yaw = Math.atan2(n[0], n[1]), px = n[0], pz = n[1];
     if (k === 'stone') face(x + px * (i ? 0.103 : 0.133), y + (i ? 0.3 : 0.22), z + pz * (i ? 0.103 : 0.133), n, i ? 0.22 : 0.3, i ? 0.24 : 0.3, r);
     else if (k === 'cross') face(x + px * 0.425, y + 1.08, z + pz * 0.425, n, 0.5, 0.66, r);
@@ -293,11 +305,12 @@ export function makeOutside(THREE, scene, P, M, tex, merge, o = {}) {
       .replace('#include <opaque_fragment>', 'vec2 q = floor(vB.xz * 12.0) / 12.0; float r = bn(vec2(q.x * 0.9 - uT * 0.7, q.y * 3.2)) * 0.6 + bn(vec2(q.x * 2.4 - uT * 1.1, q.y * 6.0)) * 0.4; vec3 V = normalize(cameraPosition - vB); float up = clamp(abs(V.y), 0.0, 1.0), fr = pow(1.0 - up, 3.0); /* a brook six metres wide between banks and alders: seen low it mirrors them, the sky only from above and in the ripples */ vec3 mir = uSky * mix(vec3(0.13, 0.15, 0.085), vec3(0.62), smoothstep(0.16, 0.62, up + (r - 0.5) * 0.42)); outgoingLight = mix(outgoingLight, mir, clamp(0.12 + 0.7 * fr + (r - 0.5) * 0.3, 0.0, 0.85));\n#include <opaque_fragment>'); }; bm.customProgramCacheKey = () => 'brook2'; add(g, bm); }
 
   // ---- trees
+  const upT = [1, 2].flatMap(r => O.up.trees[r].map(e => ({ ...e, up: r }))), upV = [1, 2].flatMap(r => O.up.vines[r].map(e => ({ ...e, up: r, max: lite ? 90 : 130 })));   // the hill's (upland.mjs plantUp)
   const lods = [], ld = (...a) => { const l = new Lod(THREE, group, ...a); lods.push(l); return l; }, q4 = new THREE.Quaternion(), sc = new THREE.Vector3(), ps = new THREE.Vector3(), Yx = new THREE.Vector3(0, 1, 0), fruitM = new THREE.MeshLambertMaterial({ vertexColors: true }), appleM = fruitM.clone(), grapeM = fruitM.clone();
   const T4 = (m, x, y, z, yaw, sx, sy = sx, sz = sx) => m.compose(ps.set(x, y, z), q4.setFromAxisAngle(Yx, yaw), sc.set(sx, sy, sz));
   const hedgeM = new THREE.MeshLambertMaterial({ vertexColors: true }), hedgeCore = [];
   const Y = o.TREEY, sp = (g, k) => g.setAttribute('aSp', new THREE.BufferAttribute(new Float32Array(g.attributes.position.count).fill(k), 1));   // the species' year (treeyear.mjs)
-  for (const kind of ['apple', 'oak', 'ash', 'poplar', 'alder', 'willow']) for (const v of [0, 1]) { const list = O.trees.filter(t => t.kind === kind && t.v === v); if (!list.length) continue; const g = treeGeo(THREE, merge, kind, v), t = LEAFT[kind];
+  for (const kind of ['apple', 'oak', 'ash', 'poplar', 'alder', 'willow']) for (const v of [0, 1]) { const list = [...O.trees, ...upT].filter(t => t.kind === kind && t.v === v); if (!list.length) continue; const g = treeGeo(THREE, merge, kind, v), t = LEAFT[kind];
     ld(list, (e, m, c) => { T4(m, e.x, e.y - 0.05, e.z, e.yaw, e.s, e.s * (0.92 + 0.16 * e.c)); c.setRGB(t[0] * (0.9 + 0.2 * e.c), t[1] * (0.92 + 0.14 * hsh(e.x, 3)), t[2] * (0.85 + 0.3 * hsh(e.z, 4))); }, [[g.leaves, M.leafp, { cast: true }], [g.wood, M.bark, { cast: true, plain: true }], ...(g.fruit ? [[g.fruit, appleM, { plain: true }]] : [])], [[g.far, M.leafp], [g.trunk, M.bark, { plain: true }]], lite ? 45 : 85, lite ? 24 : 60);
     const k = Y?.species({ apple: 'apple', oak: 'oak', ash: 'plane', poplar: 'plane', alder: 'lime', willow: 'lime' }[kind]) ?? 0; sp(g.leaves, k); sp(g.far, k); lods.at(-1).leafOf = { apple: 'apple', oak: 'oak', ash: 'plane', poplar: 'plane', alder: 'lime', willow: 'lime' }[kind];
     if (Y) { const T = ld(list, (e, m, c) => { T4(m, e.x, e.y - 0.05, e.z, e.yaw, e.s, e.s * (0.92 + 0.16 * e.c)); c.set(0x7c7064).multiplyScalar(0.86 + 0.28 * e.c); }, [[g.twigs, M.twig, { cast: true }]], [[g.twigs, M.twig]], lite ? 45 : 85, lite ? 24 : 60); T.twigs = lods.at(-2).leafOf; T.off = true; } }
@@ -322,7 +335,7 @@ export function makeOutside(THREE, scene, P, M, tex, merge, o = {}) {
     for (let k = 0; k < 6; k++) { const g = new THREE.PlaneGeometry(0.62, 1.2); g.rotateY((hsh(k, 13) - 0.5) * 0.9); const u = g.attributes.uv; for (let i = 0; i < 4; i++) u.setX(i, u.getX(i) * 0.35 + k * 0.21); cards.push(g.translate(0, 1.42 + 0.1 * hsh(k, 14), -2.1 + k * 0.84)); }
     const fg = [new THREE.PlaneGeometry(5, 1.32).rotateY(Math.PI / 2).translate(0.12, 1.42, 0), new THREE.PlaneGeometry(5, 1.32).rotateY(Math.PI / 2).translate(-0.12, 1.42, 0), new THREE.PlaneGeometry(0.5, 5).rotateX(-Math.PI / 2).translate(0, 1.86, 0)]; fg.forEach((g, k) => { const u = g.attributes.uv; for (let i = 0; i < 4; i++) k < 2 ? u.setX(i, u.getX(i) * 2.9 + k * 0.4) : u.setXY(i, u.getY(i) * 2.9, 0.4 + 0.3 * u.getX(i)); });
     const wg = wood.geo(THREE), cg = merge(cards), ff = merge(fg), VT = [[1, 1, 0.92], [1.16, 1.0, 0.7], [1.12, 0.82, 0.62]];
-    for (const v of [0, 1]) ld(O.vines.filter(e => (hsh(Math.floor(e.row / 14), Math.floor(e.z / 200)) < 0.5 ? 0 : 1) === v), (e, m, c) => { m.set(1, 0, 0, e.x, 0, 0.94 + 0.1 * e.v, e.sl, e.y, 0, 0, 1, e.z, 0, 0, 0, 1); const t = VT[Math.floor(hsh(Math.floor(e.row / 7), v + 2) * 3)]; c.setRGB(t[0] * (0.9 + 0.2 * e.v), t[1] * (0.92 + 0.16 * e.v), t[2]); }, [[cg, vm, { cast: true }], [wg, SM, { cast: true, plain: true }], [grapes[v], grapeM, { plain: true }]], [[ff, vm]], lite ? 18 : 32, lite ? 110 : 330); }
+    for (const v of [0, 1]) ld([...O.vines, ...upV].filter(e => (hsh(Math.floor(e.row / 14), Math.floor(e.z / 200)) < 0.5 ? 0 : 1) === v), (e, m, c) => { m.set(1, 0, 0, e.x, 0, 0.94 + 0.1 * e.v, e.sl, e.y, 0, 0, 1, e.z, 0, 0, 0, 1); const t = VT[Math.floor(hsh(Math.floor(e.row / 7), v + 2) * 3)]; c.setRGB(t[0] * (0.9 + 0.2 * e.v), t[1] * (0.92 + 0.16 * e.v), t[2]); }, [[cg, vm, { cast: true }], [wg, SM, { cast: true, plain: true }], [grapes[v], grapeM, { plain: true }]], [[ff, vm]], lite ? 18 : 32, lite ? 110 : 330); }
   if (Y) for (const l of lods) for (const im of l.near) if (im.material === M.leafp) im.customDepthMaterial = Y.depth;
   // ---- cabbages for the choucroute: planted in rows, drawn round you only (the ground's rows carry the rest)
   const yr = { cab: true, bees: 1 }; let cab = null; { const f = FIELDS.find(q => q[4] === KIND.cabbage), s = new Soup(), hd = C('#a9bd88'), wr = C('#5a7d66'), wr2 = C('#789a7c'); for (const [r, y, c] of [[0.13, 0.17, hd]]) { s.dome(0, y, 0, r + 0.01, 0.12, r + 0.01, c); for (let k = 0; k < 5; k++) { const a = k * 1.2566, q = (t, u, h) => [Math.cos(a + t) * u, h, Math.sin(a + t) * u]; s.quad(q(-0.5, 0.19, 0.2), q(0.5, 0.19, 0.2), q(0.45, 0.1, 0.04), q(-0.45, 0.1, 0.04), wr2); s.quad(q(0.5, 0.19, 0.2), q(-0.5, 0.19, 0.2), q(-0.45, 0.1, 0.04), q(0.45, 0.1, 0.04), mul(hd, 0.8)); } } for (let k = 0; k < 8; k++) { const a = k * 0.785 + (k % 2) * 0.2, d = [Math.cos(a), Math.sin(a)], t = [-d[1], d[0]], p = (u, w, y) => [d[0] * u + t[0] * w, y, d[1] * u + t[1] * w], b = p(0.05, 0, 0.03), l = p(0.2, 0.12, 0.13), r = p(0.2, -0.12, 0.13), h = 0.09 + 0.04 * (k % 2), e = p(0.33, 0.07, h), e2 = p(0.32, -0.08, h - 0.01); s.tri(b, l, r, wr); s.tri(l, e, r, wr2); s.tri(e, e2, r, wr2); }
@@ -342,8 +355,9 @@ export function makeOutside(THREE, scene, P, M, tex, merge, o = {}) {
   const sees = (x, y, z) => !inTownBox(x, z, -1.5) || y > 4.2 || (y < -1 && Math.abs(x) > 60) || (x > 92 && Math.abs(z) < 14) || (Math.abs(x) > 71 && Math.abs(x) < 85 && z > -30) || (Math.abs(x - POSTERN.x) < 9 && z < -100);
   function update(dt, pos, eye, q) {
     const on = sees(eye.x, eye.y, eye.z); if (on !== st.on) { st.on = on; group.visible = on; } st.moved = false; if (!on) return;
-    for (const l of lods) if (l.update(eye.x, eye.z)) st.moved = true; cab(eye.x, eye.z);
-    for (const [m, R, p] of small) { const c = p ?? m.geometry.boundingSphere.center, r = p ? 0 : m.geometry.boundingSphere.radius; m.visible = Math.hypot(c.x - eye.x, c.z - eye.z) - r < R + eye.y * 4; }
+    const eh = Math.max(0, eye.y - (upGroundY(eye.x, eye.z) ?? 0)), sw = st.ups !== UPS[1] + 2 * UPS[2]; st.ups = UPS[1] + 2 * UPS[2];   // how high over the ground; a hill's things come or go
+    for (const l of lods) if (l.update(eye.x, eye.z, sw)) st.moved = true; cab(eye.x, eye.z);
+    for (const [m, R, p] of small) { const c = p ?? m.geometry.boundingSphere.center, r = p ? 0 : m.geometry.boundingSphere.radius; m.visible = Math.hypot(c.x - eye.x, c.z - eye.z) - r < R + eh * 4; }
     beeU.uT.value += dt; beeU.uH.value = q.halfH; beeU.uK.value = yr.bees * Math.max(0, Math.min(1, (q.sun - 0.5) * 0.9)) * (q.rain > 0.05 ? 0 : 1) * (q.min > 570 && q.min < 1050 ? 1 : 0);
   }
   // from outside on foot the walls hide whatever stands lower than they do, but for what shows through an opening: those
@@ -365,14 +379,17 @@ export function makeOutside(THREE, scene, P, M, tex, merge, o = {}) {
       if (eu + Math.min((u0 - eu) * k0, (u0 - eu) * k1) < H.b && eu + Math.max((u1 - eu) * k0, (u1 - eu) * k1) > H.a && e.y + Math.min((L.y0 - e.y) * k0, (L.y0 - e.y) * k1) < H.y1 && e.y + Math.max((L.y1 - e.y) * k0, (L.y1 - e.y) * k1) > H.y0) return true; }
     return false;
   }
+  const BIGM = L => { const m = L.m, k = String(m.userData.chunk ?? ''); return m.userData.town === 1 && !k.startsWith('in:') || m.material === M.leafp || m.material === M.bark || m.material === M.needles || m.material === M.pine || m.userData.far === 1; };
   function cutTown(eye, shut = false) {                                          // shut: the leaves are closed, only the wicket is left to look through
     if (shut !== st.shutG) { st.shutG = shut; seenAt.x = 1e9; GATE.xs.forEach((x, i) => { const H = HOLES[i]; H.a = shut ? x + 0.55 : x - GATE.half - 0.4; H.b = shut ? x + 2.1 : x + GATE.half + 0.4; H.y1 = shut ? 2.3 : GATE.top + 0.3; }); }
-    const cut = !inTownBox(eye.x, eye.z, 0.8) && eye.y - G(eye.x, eye.z) < 2.6 ? 1 : 0;
+    // from the castle's hill and Haut-Val you look over the walls, from 200 m and more: the houses, trees and roofs are worth drawing, a litter bin is not
+    const hillK = eye.z < -300 && Math.hypot(Math.max(0, Math.abs(eye.x) - EDGE.x), eye.z - EDGE.zn) > 175;
+    const cut = hillK ? 2 : !inTownBox(eye.x, eye.z, 0.8) && eye.y - G(eye.x, eye.z) < 2.6 ? 1 : 0;
     if (!cut) { if (st.cut) { st.cut = 0; for (const L of low) L.m.layers.enable(0); } return; }
-    if (st.cut && seenAt.distanceToSquared(eye) < 0.16) return; st.cut = 1; seenAt.copy(eye); st.shown = 0;
+    if (st.cut === cut && (cut === 2 || seenAt.distanceToSquared(eye) < 0.16)) return; st.cut = cut; seenAt.copy(eye); st.shown = 0;
     if (!low) { low = []; scene.traverse(m => { if (!(m.isMesh || m.isPoints || m.isLine) || !m.frustumCulled || !m.geometry?.attributes?.position) return; for (let q = m; q; q = q.parent) if (q === group || q.isCamera) return; const L = boxOf({ m }); if (L.in) low.push(L); }); }
     for (const L of low) { const e = L.m.matrixWorld.elements; if (Math.abs(e[12] - L.px) + Math.abs(e[13] - L.py) + Math.abs(e[14] - L.pz) > 0.05) boxOf(L);   // (boats, birds, the parasols move)
-      if (seenFrom(L, eye)) { L.m.layers.enable(0); st.shown++; } else L.m.layers.disable(0); }
+      if (cut === 2 ? BIGM(L) : seenFrom(L, eye)) { L.m.layers.enable(0); st.shown++; } else L.m.layers.disable(0); }
   }
   // the year (seasonlooks.mjs calls it on every day change): ground, vines, crowns, what is only there at its time
   const _o = { A: [0, 0, 0], B: [0, 0, 0] };
@@ -388,7 +405,7 @@ export function makeOutside(THREE, scene, P, M, tex, merge, o = {}) {
     pickM.visible = x > 250 && x < 300; baleM.visible = x > 200 && x < 312; yr.cab = x > 158 && x < 318; yr.bees = x > 78 && x < 300 ? 1 : 0; st.shT = 0;
   }
   group.visible = false;
-  return { season, cutTown, lowList: () => low ?? [], group, update, surf, maps, O, st, sees, lods, tris: () => { let n = 0; group.traverse(m => { if (m.visible && m.geometry) { const g = m.geometry, c = (g.index ? g.index.count : g.attributes.position.count) / 3; n += c * (m.isInstancedMesh ? m.count : 1); } }); return n; } };
+  return { gmat, SM, G, season, cutTown, lowList: () => low ?? [], group, update, surf, maps, O, st, sees, lods, tris: () => { let n = 0; group.traverse(m => { if (m.visible && m.geometry) { const g = m.geometry, c = (g.index ? g.index.count : g.attributes.position.count) / 3; n += c * (m.isInstancedMesh ? m.count : 1); } }); return n; } };
 }
 // both faces of a thin card keep an upright normal, so it lights like the ground it stands on
 export function upNormal(m, key) { m.onBeforeCompile = sh => { sh.fragmentShader = sh.fragmentShader.replace('#include <normal_fragment_begin>', '#include <normal_fragment_begin>\n normal = normalize(vNormal); nonPerturbedNormal = normal;'); }; m.customProgramCacheKey = () => key; }

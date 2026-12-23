@@ -8,6 +8,8 @@
 // - the way out: the arches of the two land gates, the postern to the allotments, the passages beside the canal.
 import { farRadii, FAR_NA } from './build.mjs';
 import * as P0 from './plan.mjs';
+import { addUpLanes, regionAt } from './upplan.mjs';
+import { carveUp, upGroundY, upKind, upWhere } from './upland.mjs';
 
 export const EDGE = { x: 119.4, zn: -123.4, zs: 99.4 };                       // the town wall's outer faces
 export const RING = 5;                                                        // the far grid starts at this ring of farRadii(); inside it the land is ours
@@ -27,7 +29,7 @@ export const towY = x => (x < 0 ? -3.2 : -4.7 * ss((x - 123) / 52));           /
 export const brookZ = x => 303 + 3.2 * Math.sin(x * 0.021) + 1.6 * Math.sin(x * 0.057 + 1);
 export const brookY = x => 1.7 - x * 0.0035;                                   // its water: falls gently east
 
-function facetY(x, z) {                                                       // the far grid as drawn (its facets), for the rim
+export function facetY(x, z) {                                                       // the far grid as drawn (its facets), for the rim
   const radii = farRadii(), r = Math.hypot(x, z), Y = P0.valleyY; let j = 0; while (j + 2 < radii.length && radii[j + 1] <= r) j++;
   let a = Math.atan2(z, x); if (a < 0) a += 2 * Math.PI; const f = a / (2 * Math.PI / FAR_NA), k = Math.floor(f), t = f - k, s = Math.max(0, Math.min(1, (r - radii[j]) / (radii[j + 1] - radii[j])));
   const pt = (jj, kk) => { const b = 2 * Math.PI * kk / FAR_NA; return Y(radii[jj] * Math.cos(b), radii[jj] * Math.sin(b)); };
@@ -37,6 +39,7 @@ export function outH(x, z) {
   const dx = Math.max(Math.abs(x) - EDGE.x, 0), dz = Math.max(EDGE.zn - z, z - EDGE.zs, 0), d = Math.hypot(dx, dz), r = Math.hypot(x, z), R1 = rimR(), az = Math.abs(z);
   let y = P0.valleyY(x, z) * ss((d - 8) / 140);
   if (r > R1 - 26) y = mix(y, facetY(x, z), ss((r - R1 + 26) / 20));
+  if (z < -286) return carveUp(x, z, y);                                       // the castle lane and the road up to Haut-Val, cut into the slope
   if (z > 230 && r < R1 - 6) {                                                 // the brook's little valley and its bed
     const b = Math.abs(z - brookZ(x)), k = 1 - ss((r - R1 + 40) / 30), lev = brookY(x) + 1.15;
     y = mix(y, mix(lev, y, ss((b - 7) / 48)), k); y -= 1.75 * (1 - ss((b - 1.2) / 3.4)) * k;
@@ -66,7 +69,8 @@ export const LANES = [
   { id: 'verger', name: 'Sentier du Verger', kind: 3, hw: 0.6, pts: rnd2([[-79, 170], [-110, 172], [-140, 170], [-172, 172], [-206, 186]]) },
   { id: 'prairie', name: 'Sentier de la Prairie', kind: 3, hw: 0.6, pts: rnd2([[-137, -120], [-139, -170], [-146, -198], [-143, -250], [-138, -290]]) },
 ];
-for (const L of LANES) { let s = 0; L.len = L.pts.map((p, i) => (i ? s += Math.hypot(p[0] - L.pts[i - 1][0], p[1] - L.pts[i - 1][1]) : 0)); L.bb = [Math.min(...L.pts.map(p => p[0])) - 9, Math.min(...L.pts.map(p => p[1])) - 9, Math.max(...L.pts.map(p => p[0])) + 9, Math.max(...L.pts.map(p => p[1])) + 9]; }
+addUpLanes(LANES);                                                            // the ways up the hill (upland.mjs)
+for (const L of LANES) if (!L.up) { let s = 0; L.len = L.pts.map((p, i) => (i ? s += Math.hypot(p[0] - L.pts[i - 1][0], p[1] - L.pts[i - 1][1]) : 0)); L.bb = [Math.min(...L.pts.map(p => p[0])) - 9, Math.min(...L.pts.map(p => p[1])) - 9, Math.max(...L.pts.map(p => p[0])) + 9, Math.max(...L.pts.map(p => p[1])) + 9]; }
 // nearest lane (by distance from its edge) within 9 m: { L, d (from the middle), e (from the edge), s (along it) }
 export function laneAt(x, z, pick = null) {
   let best = null;
@@ -78,7 +82,7 @@ export function laneAt(x, z, pick = null) {
 export const NLIM = x => { const r = LANES[2].pts; let i = 0; while (i + 2 < r.length && r[i + 1][0] < x) i++; const t = (x - r[i][0]) / (r[i + 1][0] - r[i][0]); return mix(r[i][1], r[i + 1][1], t) - 7.6; };   // the terrace wall on the far side of the wine road
 
 // ---------------------------------------------------------------- fields: [x0, z0, x1, z1, kind, rows along x (0) or z (1)]
-export const KIND = { meadow: 0, mown: 1, plough: 2, stubble: 3, wheat: 4, cabbage: 5, vine: 6, plot: 7, verge: 8, bank: 9, orchard: 10 };
+export const KIND = { meadow: 0, mown: 1, plough: 2, stubble: 3, wheat: 4, cabbage: 5, vine: 6, plot: 7, verge: 8, bank: 9, orchard: 10, wood: 11 };
 const K = KIND;
 export const FIELDS = [
   [-298, 24, -142, 110, K.meadow, 0], [-296, 124, -142, 208, K.orchard, 0], [-298, 214, -104, 290, K.stubble, 0], [-134, 122, -86, 208, K.meadow, 1],
@@ -94,7 +98,7 @@ export function kindAt(x, z) {
   if (Math.abs(z) < 20) return K.bank;
   for (const f of FIELDS) if (x > f[0] && x < f[2] && z > f[1] && z < f[3]) return f[4];
   for (const q of PLOTS) if (x > q.x0 && x < q.x1 && z > q.z0 && z < q.z1) return K.plot;
-  if (z < NLIM(x) - 1) return P0.valleyY(x, z) > 0 && Math.abs(x) < 420 ? K.vine : K.meadow;
+  if (z < NLIM(x) - 1) return upKind(x, z);
   return K.verge;
 }
 
@@ -131,22 +135,46 @@ function lines(lo, hi, fixed, bands, step) {
   for (let i = 0; i + 1 < f.length; i++) { const a = f[i], b = f[i + 1], m = (a + b) / 2, s = Math.min(step, ...bands.filter(q => m > q[0] && m < q[1]).map(q => q[2])), n = Math.max(1, Math.round((b - a) / s)); for (let k = 0; k < n; k++) o.push(a + (b - a) * k / n); }
   o.push(hi); return o;
 }
+// the height you stand at: the highest triangle over (x, z), found by a 6 m hash
+export function groundOf(pos, idx, ox, oz, w, h) {
+  const C = 6, N = Math.ceil(w / C), H = new Map(); void h;
+  for (let t = 0; t < idx.length; t += 3) { const v = [0, 1, 2].map(k => idx[t + k] * 3), x0 = Math.min(...v.map(k => pos[k])), x1 = Math.max(...v.map(k => pos[k])), z0 = Math.min(...v.map(k => pos[k + 2])), z1 = Math.max(...v.map(k => pos[k + 2]));
+    for (let i = Math.floor((x0 - ox) / C); i <= Math.floor((x1 - ox) / C); i++) for (let j = Math.floor((z0 - oz) / C); j <= Math.floor((z1 - oz) / C); j++) { const k = j * N + i; let l = H.get(k); if (!l) H.set(k, l = []); l.push(t); } }
+  return (x, z) => {
+    const l = H.get(Math.floor((z - oz) / C) * N + Math.floor((x - ox) / C)); let best = null; if (!l) return null;
+    for (const t of l) { const a = idx[t] * 3, b = idx[t + 1] * 3, c = idx[t + 2] * 3, x0 = pos[a], z0 = pos[a + 2], bx = pos[b] - x0, bz = pos[b + 2] - z0, cx = pos[c] - x0, cz = pos[c + 2] - z0, det = bx * cz - cx * bz; if (Math.abs(det) < 1e-9) continue;
+      const u = ((x - x0) * cz - cx * (z - z0)) / det, w = (bx * (z - z0) - (x - x0) * bz) / det; if (u < -1e-5 || w < -1e-5 || u + w > 1.00001) continue;
+      const y = pos[a + 1] + u * (pos[b + 1] - pos[a + 1]) + w * (pos[c + 1] - pos[a + 1]); if (best === null || y > best) best = y; }
+    return best;
+  };
+}
+const FINER = [[-30, -440, 200, -304], [-341, -341, -262, -297]];                // boxes round the lanes that climb out of the wine road
 let _land = null;
 export function buildLand() {
   if (_land) return _land;
   const R1 = rimR(), E = EDGE, W = P0.CANAL.water, Rm = Math.ceil(R1 / 10) * 10;
-  const xs = lines(-Rm, Rm, [-E.x, E.x], [[-140, -132, 2], [-132, -64, 2.6], [64, 142, 2.6], [119.4, 178, 5]], 11);
-  const zs = lines(-Rm, Rm, [E.zn, E.zs, -W, W, -8.7, 8.7], [[-304, -278, 2.4], [-178, -134, 6], [-30, -8.7, 2.1], [8.7, 30, 2.1], [111, 121, 2.5], [293, 313, 1.7]], 11);
+  const xs = lines(-Rm, Rm, [-E.x, E.x, ...FINER.flatMap(f => [f[0], f[2]])], [[-140, -132, 2], [-132, -64, 2.6], [64, 142, 2.6], [119.4, 178, 5]], 11);
+  const zs = lines(-Rm, Rm, [...FINER.map(f => f[3]), E.zn, E.zs, -W, W, -8.7, 8.7], [[-304, -278, 2.4], [-178, -134, 6], [-30, -8.7, 2.1], [8.7, 30, 2.1], [111, 121, 2.5], [293, 313, 1.7]], 11);
   const nx = xs.length, nz = zs.length, Y = new Float32Array(nx * nz), pos = [], idx = [], nor = [], vi = new Int32Array(nx * nz).fill(-1);
   const roads = L => L.kind === 1;
-  const gridY = (x, z) => { const r = Math.hypot(x, z); let y = outH(x, z); const q = laneAt(x, z, roads); if (q && q.d < 7) y -= 1.15 * (1 - ss((q.d - 4.1) / 2.3)); if (r >= R1) y -= 0.5; return y; };
+  const gridY = (x, z) => { const r = Math.hypot(x, z); let y = outH(x, z); const q = laneAt(x, z, roads); if (q && q.d < 7) y -= 1.15 * (1 - ss((q.d - 4.1) / 2.3)); if (r >= R1) y -= z < -290 && regionAt(x, z) ? 0.07 : 0.5; return y; };   // (where you walk on over the rim the two overlap without a ledge)
   for (let j = 0; j < nz; j++) for (let i = 0; i < nx; i++) Y[j * nx + i] = gridY(xs[i], zs[j]);
   const normal = (x, z) => { const e = 1.2, hx = outH(x + e, z) - outH(x - e, z), hz = outH(x, z + e) - outH(x, z - e), l = Math.hypot(hx, 2 * e, hz); return [-hx / l, 2 * e / l, -hz / l]; };
   const vert = (i, j) => { const k = j * nx + i; if (vi[k] < 0) { vi[k] = pos.length / 3; pos.push(xs[i], Y[k], zs[j]); nor.push(...normal(xs[i], zs[j])); } return vi[k]; };
+  // where a lane climbs the slope the grid's cells are cut into pieces of about 3 m; an edge against an uncut cell stays its straight line
+  const isF = (i, j) => { if (i < 0 || j < 0 || i + 1 >= nx || j + 1 >= nz) return false; const cx = (xs[i] + xs[i + 1]) / 2, cz = (zs[j] + zs[j + 1]) / 2; return FINER.some(f => cx > f[0] && cx < f[2] && cz > f[1] && cz < f[3]); };
+  const finer = (i, j) => {
+    const nu = Math.max(1, Math.round((xs[i + 1] - xs[i]) / 3.2)), nv = Math.max(1, Math.round((zs[j + 1] - zs[j]) / 3.2)), id = [], Yc = (a, b) => Y[(j + b) * nx + i + a];
+    for (let v = 0; v <= nv; v++) for (let u = 0; u <= nu; u++) { const s = u / nu, t = v / nv, x = mix(xs[i], xs[i + 1], s), z = mix(zs[j], zs[j + 1], t); let y = gridY(x, z);
+      if (u === 0 && !isF(i - 1, j)) y = mix(Yc(0, 0), Yc(0, 1), t); else if (u === nu && !isF(i + 1, j)) y = mix(Yc(1, 0), Yc(1, 1), t); else if (v === 0 && !isF(i, j - 1)) y = mix(Yc(0, 0), Yc(1, 0), s); else if (v === nv && !isF(i, j + 1)) y = mix(Yc(0, 1), Yc(1, 1), s);
+      id.push(pos.length / 3); pos.push(x, y, z); nor.push(...normal(x, z)); }
+    for (let v = 0; v < nv; v++) for (let u = 0; u < nu; u++) { const a = id[v * (nu + 1) + u], b = id[(v + 1) * (nu + 1) + u], c = id[(v + 1) * (nu + 1) + u + 1], d = id[v * (nu + 1) + u + 1]; if ((u + v) & 1) idx.push(a, b, c, a, c, d); else idx.push(a, b, d, b, c, d); }
+  };
   for (let j = 0; j + 1 < nz; j++) for (let i = 0; i + 1 < nx; i++) {
     const cx = (xs[i] + xs[i + 1]) / 2, cz = (zs[j] + zs[j + 1]) / 2;
     if (inTownBox(cx, cz) || Math.abs(cz) < W) continue;
     if (Math.min(...[[i, j], [i + 1, j], [i, j + 1], [i + 1, j + 1]].map(([a, b]) => Math.hypot(xs[a], zs[b]))) > R1) continue;
+    if (FINER.some(f => cx > f[0] && cx < f[2] && cz > f[1] && cz < f[3])) { finer(i, j); continue; }
     const a = vert(i, j), b = vert(i, j + 1), c = vert(i + 1, j + 1), d = vert(i + 1, j);
     if ((i + j) & 1) idx.push(a, b, c, a, c, d); else idx.push(a, b, d, b, c, d);
   }
@@ -170,26 +198,17 @@ export function buildLand() {
     const [a, b, c] = [idx[t] * 3, idx[t + 1] * 3, idx[t + 2] * 3];
     if ((pos[b + 2] - pos[a + 2]) * (pos[c] - pos[a]) - (pos[b] - pos[a]) * (pos[c + 2] - pos[a + 2]) < 0) { const q = idx[t + 1]; idx[t + 1] = idx[t + 2]; idx[t + 2] = q; }
   }
-  // the height you stand at: the highest triangle over (x, z), found by a 6 m hash
-  const C = 6, N = Math.ceil(2 * (Rm + 12) / C), o0 = -(Rm + 12), H = new Map();
-  for (let t = 0; t < idx.length; t += 3) { const v = [0, 1, 2].map(k => idx[t + k] * 3), x0 = Math.min(...v.map(k => pos[k])), x1 = Math.max(...v.map(k => pos[k])), z0 = Math.min(...v.map(k => pos[k + 2])), z1 = Math.max(...v.map(k => pos[k + 2]));
-    for (let i = Math.floor((x0 - o0) / C); i <= Math.floor((x1 - o0) / C); i++) for (let j = Math.floor((z0 - o0) / C); j <= Math.floor((z1 - o0) / C); j++) { const k = j * N + i; let l = H.get(k); if (!l) H.set(k, l = []); l.push(t); } }
-  const groundY = (x, z) => {
-    const l = H.get(Math.floor((z - o0) / C) * N + Math.floor((x - o0) / C)); let best = null; if (!l) return null;
-    for (const t of l) { const a = idx[t] * 3, b = idx[t + 1] * 3, c = idx[t + 2] * 3, x0 = pos[a], z0 = pos[a + 2], bx = pos[b] - x0, bz = pos[b + 2] - z0, cx = pos[c] - x0, cz = pos[c + 2] - z0, det = bx * cz - cx * bz; if (Math.abs(det) < 1e-9) continue;
-      const u = ((x - x0) * cz - cx * (z - z0)) / det, w = (bx * (z - z0) - (x - x0) * bz) / det; if (u < -1e-5 || w < -1e-5 || u + w > 1.00001) continue;
-      const y = pos[a + 1] + u * (pos[b + 1] - pos[a + 1]) + w * (pos[c + 1] - pos[a + 1]); if (best === null || y > best) best = y; }
-    return best;
-  };
+  const groundY = groundOf(pos, idx, -(Rm + 12), -(Rm + 12), 2 * (Rm + 12), 2 * (Rm + 12));
   return _land = { pos: new Float32Array(pos), nor: new Float32Array(nor), idx: new Uint32Array(idx), groundY, gridTris, tris: idx.length / 3, Rm };
 }
-export const groundY = (x, z) => (inTownBox(x, z) ? null : buildLand().groundY(x, z));
+export const groundY = (x, z) => { if (inTownBox(x, z)) return null; const a = buildLand().groundY(x, z), b = upGroundY(x, z); return a === null ? b : b === null ? a : Math.max(a, b); };
 
 // where you are, out here
 export function outWhere(x, z, y) {
   for (const gx of GATE.xs) if (Math.abs(x - gx) < 3 && z > GATE.zIn && z < EDGE.zs + 1) return gx < 0 ? 'Porte du Moulin' : "Porte de l'Ecluse";
   if (inTownBox(x, z, -0.2)) return null;
   const az = Math.abs(z); if (az < 17) return 'Towpath, ' + (z < 0 ? 'north' : 'south') + ' bank, ' + (x < 0 ? 'upstream' : 'below the lock');
+  if (z < -296) { const u = upWhere(x, z, y); if (u) return u; }
   const q = laneAt(x, z); if (q && q.e < 1.5) return q.L.name;
   if (z < -146 && z > -176 && x > -60 && x < 62) return 'Jardins familiaux';
   for (const f of FIELDS) if (x > f[0] && x < f[2] && z > f[1] && z < f[3]) return f[4] === K.vine ? 'Among the vines' : f[4] === K.orchard ? 'The apple orchard' : f[4] === K.cabbage ? 'The cabbage field' : f[4] === K.meadow || f[4] === K.mown ? 'In the meadows' : 'In the fields';

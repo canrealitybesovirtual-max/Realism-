@@ -12,11 +12,15 @@ export function makeRainfall(THREE, o) {
   // ------------------------------------------------ the roof map
   const R = { tex: null, rt: null, b: new THREE.Vector4(0, 0, 1, 1) };
   const RU = { uRoof: WU.uRoof, uRoofB: WU.uRoofB, uRoofOn: WU.uRoofOn }; R.b = WU.uRoofB.value;   // shared: puddles mirror the town by it
-  const T0 = P.TOWN, x0 = T0.x0 - 20, z0 = T0.z0 - 20, w = T0.x1 - T0.x0 + 40, h = T0.z1 - T0.z0 + 40, N0 = 1024;
+  const T0 = P.TOWN, N0 = 1024;
+  // the map covers the town, or up on the hill the castle or the village (redrawn as you go from one to the other): x0, z0, w, h, the height it starts from
+  const ZONES = [[T0.x0 - 20, T0.z0 - 20, T0.x1 - T0.x0 + 40, T0.z1 - T0.z0 + 40, 0], [-20, -685, 140, 140, 150], [-680, -490, 190, 150, 42]];
+  const zoneAt = c => { for (let i = 1; i < 3; i++) { const Z = ZONES[i]; if (c.y > Z[4] - 8 && c.x > Z[0] && c.x < Z[0] + Z[2] && c.z > Z[1] && c.z < Z[1] + Z[3]) return i; } return 0; }; let zone = 0; const _zp = new THREE.Vector3();
   function roofMap() {
+    const [x0, z0, w, h, base] = ZONES[zone];
     const rt = R.rt ??= new THREE.WebGLRenderTarget(N0, N0, { minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter, depthBuffer: true });
     const cam = new THREE.OrthographicCamera(0, w, 0, -h, 1, 200);    // looking straight down: x right, z down the image
-    cam.position.set(x0, 120, z0); cam.up.set(0, 0, -1); cam.lookAt(x0, 0, z0); cam.updateMatrixWorld();
+    cam.position.set(x0, base + 120, z0); cam.up.set(0, 0, -1); cam.lookAt(x0, base, z0); cam.updateMatrixWorld();
     const L = [5, 6, 7], on = [], put = (m, l) => { m.layers.enable(l); on.push([m, l]); };
     const soft = new Set([M.grass, M.garden]), tiles = new Set([M.roof, M.glaze]);
     scene.traverse(m => { const cv = m.userData.cover; if (cv && (cv === 1 || cv())) { put(m, 5); return; }      // small roofs that are not the town's own: the stair turret, the phone box, parasols, awnings
@@ -29,7 +33,7 @@ export function makeRainfall(THREE, o) {
           w = instanceMatrix * w;
         #endif
         w = modelMatrix * w; vY = w.y; gl_Position = projectionMatrix * viewMatrix * w; }`,
-      fragmentShader: `varying float vY; void main() { float v = clamp((vY + 8.0) / 72.0, 0.0, 1.0) * 255.0; gl_FragColor = vec4(floor(v) / 255.0, fract(v), ${c}, 1.0); }` });
+      fragmentShader: `varying float vY; void main() { float v = clamp((vY + ${(8 - base).toFixed(1)}) / 72.0, 0.0, 1.0) * 255.0; gl_FragColor = vec4(floor(v) / 255.0, fract(v), ${c}, 1.0); }` });
     const keep = { bg: scene.background, fog: scene.fog, om: scene.overrideMaterial, rt: renderer.getRenderTarget(), xr: renderer.xr.enabled, cc: renderer.getClearColor(new THREE.Color()), ca: renderer.getClearAlpha(), ac: renderer.autoClear, sh: renderer.shadowMap.enabled, nu: renderer.shadowMap.needsUpdate };
     scene.background = null; scene.fog = null; renderer.xr.enabled = false; renderer.autoClear = false; renderer.shadowMap.needsUpdate = false;
     renderer.setRenderTarget(rt); renderer.setClearColor(0x000000, 1); renderer.clear();
@@ -37,11 +41,11 @@ export function makeRainfall(THREE, o) {
     renderer.setRenderTarget(keep.rt); renderer.setClearColor(keep.cc, keep.ca); renderer.autoClear = keep.ac; renderer.shadowMap.needsUpdate = keep.nu;
     scene.background = keep.bg; scene.fog = keep.fog; scene.overrideMaterial = keep.om; renderer.xr.enabled = keep.xr;
     for (const m of hid) m.visible = false; for (const [m, l] of on) m.layers.disable(l);
-    R.tex = rt.texture; R.b.set(x0, z0, 1 / w, 1 / h); RU.uRoof.value = R.tex; RU.uRoofOn.value = 1;
+    R.tex = rt.texture; R.b.set(x0, z0, 1 / w, 1 / h); RU.uRoof.value = R.tex; RU.uRoofOn.value = 1 + base;   // (on, and the height it starts from)
   }
   const ROOF_GL = `uniform sampler2D uRoof; uniform vec4 uRoofB; uniform float uRoofOn;
     vec2 roofAt(vec2 xz) { vec2 uv = (xz - uRoofB.xy) * uRoofB.zw; if (uRoofOn < 0.5 || uv.x < 0.0 || uv.y < 0.0 || uv.x > 1.0 || uv.y > 1.0) return vec2(-50.0, 1.0);
-      vec4 c = texture2D(uRoof, vec2(uv.x, 1.0 - uv.y)); return vec2((c.r * 255.0 + c.g) / 255.0 * 72.0 - 8.0, c.b); }
+      vec4 c = texture2D(uRoof, vec2(uv.x, 1.0 - uv.y)); return vec2((c.r * 255.0 + c.g) / 255.0 * 72.0 - 9.0 + uRoofOn, c.b); }
     float roofY(vec2 xz) { return roofAt(xz).x; }`;
   const LAMP_GL = `uniform vec3 uLmp[8]; uniform float uLmpK;
     float lampLit(vec3 p) { float s = 0.0; if (uLmpK > 0.02) for (int i = 0; i < 4; i++) { vec3 d = uLmp[i] - p; s += 1.0 / (1.0 + dot(d, d) * 0.3); } return s * uLmpK; }`;
@@ -145,6 +149,7 @@ export function makeRainfall(THREE, o) {
   function update(dt, I, vx, vz, air, far) {
     const on = I > 0.008; drops.visible = on; crowns.visible = I > 0.05; sheets.visible = I > 0.3;
     if (!on) return;
+    { const k = zoneAt(camera.getWorldPosition(_zp)); if (k !== zone) { zone = k; R.dirty = true; } }
     if (!R.tex || R.dirty) { R.dirty = false; roofMap(); }
     camera.getWorldPosition(DU.uCam.value);
     const sp = 3.6 + 5.6 * Math.min(1, I * 1.25), big = Math.min(1, I * 1.2);          // drops grow with the rain, and big ones fall faster

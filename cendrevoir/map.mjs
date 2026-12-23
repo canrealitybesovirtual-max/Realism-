@@ -71,7 +71,7 @@ export function makeMap(THREE, P, T, camera) {
   for (const p of T.plots) if (p.landmark && p.name && !/eglise|porte/.test(p.id)) label(p.name, X(p.cx), Y(p.cz), 0, 9, true, '#4a1e16');
   label('Porte du Moulin', X(-78), Y(103.5), 0, 10, false); label("Porte de l'Écluse", X(78), Y(103.5), 0, 10, false);
   // ---- shops: numbered dots and a key
-  const shops = []; for (const id of Object.keys(P.SHOPS)) { const d = T.doors.find(d => d.id === id || d.id === P.SHOPS[id].door); if (d) shops.push({ id, name: P.SHOPS[id].name || d.name, p: d.p }); }
+  const shops = []; for (const id of Object.keys(P.SHOPS)) { const d = T.doors.find(d => d.id === id || d.id === P.SHOPS[id].door); if (d && !d.y) shops.push({ id, name: P.SHOPS[id].name || d.name, p: d.p }); }
   shops.sort((a, b) => a.p[1] - b.p[1] || a.p[0] - b.p[0]);
   shops.forEach((s, k) => { const x = X(s.p[0]), y = Y(s.p[1]); g.fillStyle = '#7a2418'; g.beginPath(); g.arc(x, y, 6, 0, 7); g.fill(); g.font = 'bold 8px Georgia, serif'; g.fillStyle = '#f3e6cc'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(String(k + 1), x, y + 0.5); });
   // ---- title cartouche, north arrow, scale bar, key

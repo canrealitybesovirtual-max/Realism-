@@ -12,6 +12,9 @@
 // materials (M.hills, M.vines), the rest in M.valley (haze per pixel), trees and hedges instanced (one draw a kind).
 import { hexRGB, farRadii, FAR_NA, inCastleHill, farSkip, farKind, farCol, farHazed } from './build.mjs';
 import { rimR, outH, LIMIT } from './outland.mjs';
+import { HOUSES, SQUARE, STREET, UPLANES } from './upplan.mjs';
+import { layoutLand } from './outlay.mjs';
+import { upCell, upGroundY, upBand, upWood } from './upland.mjs';
 
 const UP = [0, 1, 0];
 let seed = 7; const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
@@ -53,6 +56,7 @@ function groundFn(P) {
   const pt = (j, k) => { const a = 2 * Math.PI * (k % NA) / NA, r = radii[j], x = r * Math.cos(a), z = r * Math.sin(a); return [x, Y(x, z), z]; };
   return (x, z) => {
     const r = Math.hypot(x, z); if (r < rimR()) return outH(x, z);                  // our own land (outland.mjs)
+    const u = upGroundY(x, z); if (u !== null && u !== undefined) return u;         // the hill and the village you can walk (upland.mjs)
     if (inCastleHill(x, z)) return Y(x, z);
     let j = 0; while (j + 2 < radii.length && radii[j + 1] <= r) j++;
     let ang = Math.atan2(z, x); if (ang < 0) ang += 2 * Math.PI; const k = Math.floor(ang / (2 * Math.PI / NA));
@@ -73,7 +77,7 @@ function buildKnoll(P, out) {
   const radii = farRadii(), NA = FAR_NA, Y = P.valleyY, NR = 4, NK = 2;
   const at = (j, k) => { const a = 2 * Math.PI * k / NA, r = radii[j]; return [r * Math.cos(a), r * Math.sin(a)]; };
   const cen = (j, k) => { const p = at(j, k), q = at(j + 1, k + 1); return [(p[0] + q[0]) / 2, (p[1] + q[1]) / 2]; };
-  const inP = (j, k) => j >= 0 && j + 1 < radii.length && inCastleHill(...cen(j, ((k % NA) + NA) % NA));
+  const inP = (j, k) => j >= 0 && j + 1 < radii.length && !upCell(j, k) && inCastleHill(...cen(j, ((k % NA) + NA) % NA));
   for (let j = 0; j + 1 < radii.length; j++) for (let k = 0; k < NA; k++) {
     if (!inP(j, k)) continue;
     // a point at (s radial, t angular) in 0..1; on an edge whose neighbour is coarse, the straight line it draws
@@ -231,8 +235,8 @@ function buildCastle(P, A) {
 // ---------------------------------------------------------------- roads (pale gravel strips on the ground as drawn)
 const ROADS = [
   { w: 5, pts: [[-1250, -320], [-900, -300], [-560, -305], [-200, -290], [120, -292], [450, -305], [900, -280], [1500, -235]] },   // the valley road, north of the canal
-  { w: 3.5, pts: [[120, -292], [150, -330], [70, -370], [150, -410], [50, -455], [145, -500], [70, -545], [42, -566], [51, -580]] },   // the castle lane, up through the vines to the outer gate
-  { w: 4, pts: [[-560, -305], [-570, -360], [-555, -410]] },                       // up to Haut-Val (the wine village)
+  ...UPLANES.filter(l => !l.flat).map(l => ({ w: l.hw * 2, pts: l.pts, up: true })),   // the ways up to the castle and to Haut-Val: drawn by the ground itself (uplands.mjs), kept clear here
+  { w: 4, pts: [[STREET.x0, STREET.z], [-690, -402], [-730, -392], [-790, -352], [-840, -318], [-868, -301]] },   // on from Haut-Val, down to the valley road
   { w: 5, pts: [[-78, 102], [-80, 220], [-120, 420], [-210, 700], [-260, 1000], [-330, 1450]] },   // out of the Porte du Moulin
   { w: 3, pts: [[-136, -22], [-136, -140], [136, -140], [136, -22]] },        // the cart track round the walls (north half)
   { w: 3, pts: [[-136, 22], [-136, 116], [136, 116], [136, 22]] },            // and the south half (the canal between)
@@ -247,7 +251,7 @@ function roadPts(R, step = 8) {
   out.push(R.pts[R.pts.length - 1]); return out;
 }
 function buildRoads(gy, A) {
-  for (const R of ROADS) {
+  for (const R of ROADS) { if (R.up) continue;
     const p = roadPts(R), hw = R.w / 2;
     for (let i = 0; i + 1 < p.length; i++) {
       const [ax, az] = p[i], [bx, bz] = p[i + 1]; if (Math.hypot(bx, bz) < rimR() - 4) continue;   // (near the town the lanes are outland.mjs's)
@@ -268,6 +272,7 @@ function nearRoad(x, z, m) {
 }
 
 // ---------------------------------------------------------------- villages and farms (Alsace: pastel walls, steep tile roofs)
+const VCOL = ['#d9c08a', '#cda58a', '#d8cdb4', '#a9b89a', '#d1b077', '#b9c3c4', '#d6a48e', '#c9b48f', '#c4a08e', '#dccfae', '#b7a7b0', '#c4ab74', '#d3bfa0'];   // (hautval.mjs's limewash)
 const WALLS = ['#e8dcc4', '#e9c9a0', '#d9a78f', '#c9d3b8', '#ece4d4', '#d6b67a', '#e2c2b6'], ROOFS = ['#8a4a35', '#7a4232', '#93573c', '#6e3b2e'];
 function house(A, gy, x, z, yaw, w, d, e, wallC, roofC, pitch = 1.15, wins = null) {
   const ux = Math.cos(yaw), uz = Math.sin(yaw), nx = -uz, nz = ux;
@@ -307,20 +312,22 @@ function buildVillage(A, gy, cx, cz, n, churchAt, list, wins) {
 }
 
 // ---------------------------------------------------------------- everything
+const nearC = e => Math.hypot(e[0] - 64, e[2] + 640) < 240;                  // the trees round the castle, seen from its walls
 export function buildValley(P) {
   seed = 7;
   const out = { hills: new G(), vines: new G(), mesh: new G(), inst: { fir: [], broad: [], poplar: [], hedge: [], tree: [] }, wins: [] };
   const gy = groundFn(P), V = P.VALLEY, ch = castleAt(P), T = P.TOWN;
   buildKnoll(P, out);
-  buildCastle(P, out.hills);
+  out.castle = new G(); buildCastle(P, out.castle);                      // the plain far castle, for as long as you are far from the real one (castle.mjs)
   buildRoads(gy, out.hills);
   const keep = [];                                                    // places no tree or hedge may stand: villages, farms, the castle
-  buildVillage(out.mesh, gy, -560, -440, 30, [-575, -425, 0.15], keep, out.wins);          // Haut-Val, among the vines
+  out.hv = new G(); out.hvWins = []; HOUSES.forEach((h, i) => { const e = h.storeys * 2.85 + 0.5; house(out.hv, gy, h.x, h.cz, h.roof === 'gable' ? 0 : Math.PI / 2, (h.roof === 'gable' ? h.w : h.d) / 2, (h.roof === 'gable' ? h.d : h.w) / 2, e, hexRGB(VCOL[(i * 5 + 2) % VCOL.length]), hexRGB(ROOFS[i % 4]), 1.15, out.hvWins); keep.push([h.x, h.cz, 10]); });   // Haut-Val, among the vines: the houses of hautval.mjs, plain
+  house(out.hv, gy, -573, -423.5, Math.PI / 2, 5.8, 4.3, 6.2, hexRGB('#ded3bd'), hexRGB('#8a5040'), 1.15); house(out.hv, gy, -573, -415.1, 0, 2.7, 2.7, 13.2, hexRGB('#ded3bd'), hexRGB('#8a5040'), 1.5); keep.push([-573, -420, 16], [(SQUARE.x0 + SQUARE.x1) / 2, STREET.z, 20]);
   buildVillage(out.mesh, gy, 520, 650, 24, [505, 640, -0.2], keep, out.wins);              // Sainte-Odile, on the valley floor
   // farms on the valley floor: a house and a long barn round a yard
   for (let i = 0, tries = 0; i < 12 && tries < 600; tries++) {
     const x = (rnd() - 0.5) * 2600, z = (rnd() - 0.5) * 900, r = Math.hypot(x, z);
-    if (r < 380 || r > 1300 || Math.abs(z) < 50 || gy(x, z) > 18 || nearRoad(x, z, 12) || keep.some(k => Math.hypot(k[0] - x, k[1] - z) < k[2] + 40)) continue;
+    if (r < 380 || r > 1300 || (x < -170 && x > -480 && z < -120) || Math.abs(z) < 50 || gy(x, z) > 18 || nearRoad(x, z, 12) || keep.some(k => Math.hypot(k[0] - x, k[1] - z) < k[2] + 40)) continue;
     if (farKind(x, z, gy(x, z), 0) === 'lake') continue;
     const yaw = rnd() * Math.PI, ux = Math.cos(yaw), uz = Math.sin(yaw);
     house(out.mesh, gy, x, z, yaw, 6, 4.5, 6.5, hexRGB(WALLS[Math.floor(rnd() * WALLS.length)]), hexRGB(ROOFS[Math.floor(rnd() * ROOFS.length)]), 1.15, out.wins);
@@ -328,6 +335,7 @@ export function buildValley(P) {
     keep.push([x, z, 26]); i++;
   }
   keep.push([ch.x + 8, ch.z + 10, 50]);
+  keep.push([-575, -430, 78]);                                          // nothing plain close behind Haut-Val
   const free = (x, z, m = 0) => !keep.some(k => Math.hypot(k[0] - x, k[1] - z) < k[2] + m) && !nearRoad(x, z, 4 + m);
   const inTown = (x, z) => Math.abs(x) < LIMIT.x1 + 8 && z > -312 && z < 318;                 // the walkable land: outside.mjs plants it
   const hz = farHazed, C = hexRGB;
@@ -344,8 +352,9 @@ export function buildValley(P) {
       else out.inst.broad.push([px, y - 1, pz, 0.45 * step * (0.8 + rnd() * 0.45), 16 * kh * (0.85 + rnd() * 0.3), rnd() * 6.3, ...C(BROAD[Math.floor(rnd() * BROAD.length)]).map(v => v * (0.85 + rnd() * 0.3))]);
     }
   }
-  // two oaks and a birch growing in the ruined hall and the ward
-  for (const [x, z, s] of [[16, -8, 1], [-18, -6, 0.8], [26, 30, 0.9]]) out.inst.broad.push([ch.x + x, P.valleyY(ch.x + x, ch.z + z) - 1, ch.z + z, 4.5 * s, 11 * s, rnd() * 6, ...C('#7d7a30')]);
+  // the trees of the walkable hill and round the village stand apart: near you their real ones take over (uplands.mjs)
+  const upOf = e => upBand(e[0], e[2]) || (upWood(e[0], e[2]) ? 1 : 0);
+  out.upInst = { fir: [], broad: [1, 2].flatMap(r => layoutLand().up.trees[r].filter((t, i) => r === 2 || i % 2 === 0).map(t => [t.x, t.y - 0.4, t.z, 4.6 * t.s, 10.5 * t.s, t.yaw, ...C(BROAD[Math.floor(t.c * 6.99)]).map(v => v * (0.85 + 0.3 * t.v))])) }; for (const k of ['fir', 'broad']) out.inst[k] = out.inst[k].filter(e => !upOf(e));
   // hedges on the valley floor, round fields of 70-110 x 45-70 m, with a field tree now and then
   const yawF = 0.21, cu = Math.cos(yawF), su = Math.sin(yawF);
   for (let i = -30; i <= 30; i++) for (let j = -14; j <= 14; j++) {
@@ -373,7 +382,7 @@ export function buildValley(P) {
   // the field and orchard trees near the town (seen from the walls and the gardens) get a trunk under a rounded crown
   out.inst.tree = out.inst.broad.filter(e => Math.hypot(e[0], e[2]) < 500); out.inst.broad = out.inst.broad.filter(e => Math.hypot(e[0], e[2]) >= 500);
   const n = o => o.p.length / 9;
-  out.tris = n(out.hills) + n(out.vines) + n(out.mesh) + out.inst.fir.length * 5 + out.inst.broad.reduce((t, e) => t + (Math.hypot(e[0], e[2]) < 600 ? 106 : Math.hypot(e[0], e[2]) < 760 ? 66 : 15), 0) + out.inst.tree.length * 106 + out.inst.poplar.length * 15 + out.inst.hedge.length * 6;
+  out.tris = n(out.hills) + n(out.vines) + n(out.mesh) + n(out.castle) + n(out.hv) + (out.upInst.fir.length + out.upInst.broad.length) * 15 + out.inst.fir.reduce((t, e) => t + (nearC(e) ? 50 : 5), 0) + out.inst.broad.reduce((t, e) => t + (Math.hypot(e[0], e[2]) < 600 || nearC(e) ? 106 : Math.hypot(e[0], e[2]) < 760 ? 66 : 15), 0) + out.inst.tree.length * 106 + out.inst.poplar.length * 15 + out.inst.hedge.length * 6;
   return out;
 }
 
@@ -384,9 +393,13 @@ export function makeValley(THREE, scene, P, M) {
     if (!o.p.length) return;
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.Float32BufferAttribute(o.p, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(o.n, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(o.c, 3));
-    g.computeBoundingSphere(); const m = new THREE.Mesh(g, mat); m.matrixAutoUpdate = false; scene.add(m);
+    g.computeBoundingSphere(); const m = new THREE.Mesh(g, mat); m.matrixAutoUpdate = false; scene.add(m); return m;
   };
   mesh(V.hills, M.hills); mesh(V.vines, M.vines); mesh(V.mesh, M.valley);
+  { const m = M.castleFar, u = M.weatherU?.uFlood ?? { value: 0 };                                // the ruin is floodlit until one in the morning (tex.mjs nightLight): seen from town, an amber castle over the dark valley
+    m.onBeforeCompile = sh => { sh.uniforms.uFlood = u; sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec2 vCF;').replace('#include <project_vertex>', '#include <project_vertex>\nvCF = vec2((modelMatrix * vec4(transformed, 1.0)).y, abs(normal.y));');
+      sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nuniform float uFlood; varying vec2 vCF;').replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += diffuseColor.rgb * vec3(1.35, 0.74, 0.3) * uFlood * (1.0 - vCF.y) * exp(-max(vCF.x - 173.0, 0.0) / 13.0) * 0.6;'); }; m.customProgramCacheKey = () => 'castlefar'; }
+  const far = { castle: [mesh(V.castle, M.castleFar)], hv: [mesh(V.hv, M.valley)], trees: [] };   // what the real castle, village and trees replace when you come near (uplands.mjs)
   // tree shapes (unit size, the light top to the shaded underside baked as vertex colour)
   const shape = (rings, N = 5) => {                                      // rings: [y, r, shade] from bottom apex to top apex
     const o = new G();
@@ -404,6 +417,7 @@ export function makeValley(THREE, scene, P, M) {
     return g;
   };
   const geo = {
+    fir3: shape([[0.05, 1, 0.45], [0.45, 0.32, 0.9], [0.44, 0.78, 0.5], [0.74, 0.2, 1.0], [0.73, 0.5, 0.6], [1, 0, 1.15]], 6),   // 50: tiers, for the ones you look down on from the castle
     fir: shape([[0, 1, 0.55], [1, 0, 1.15]]),                                        // 5 triangles
     broad: shape([[0, 0.45, 0.45], [0.45, 1, 0.85], [1, 0, 1.2]]),                  // 15: a round crown down to the ground (far away)
     tree: (() => { const a = shape([[0, 0.05, 0.3], [0.36, 0.04, 0.3]], 3), b = shape([[0.3, 0.55, 0.5], [0.62, 1, 0.9], [1, 0, 1.2]]), g = new THREE.BufferGeometry();   // 21: a trunk under a crown
@@ -418,8 +432,9 @@ export function makeValley(THREE, scene, P, M) {
     for (let b = 0; b < nb; b++) { const t = b * 2.4 + v, rr = b === nb - 1 ? 0.12 : 0.34 + 0.16 * R(b), cx = rr * Math.cos(t), cz = rr * Math.sin(t), cy = b === nb - 1 ? 0.72 : 0.44 + 0.2 * R(b + 9), sx = (nb < 5 ? 0.56 : 0.46) + 0.16 * R(b + 20), sy = 0.2 + 0.07 * R(b + 30);
       for (let i = 0; i < 60; i += 3) { const T = [0, 1, 2].map(j => { const x = I.getX(i + j), y = I.getY(i + j), z = I.getZ(i + j), m = 0.78 + 0.4 * R(key(x, y, z) + b * 17); return [cx + x * sx * m, cy + y * sy * m, cz + z * sx * m]; }), n = [0, 1, 2].map(d => (T[0][d] + T[1][d] + T[2][d]) / 3 - [cx, cy, cz][d]); n[1] *= 4; const l = Math.hypot(...n); const sh = 0.42 + 0.95 * Math.min(1, Math.max(0, ((T[0][1] + T[1][1] + T[2][1]) / 3 - 0.24) / 0.7)); o.tri(T[0], T[1], T[2], [sh, sh, sh], n.map(c => c / l)); } }
     const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(o.p, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(o.n, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(o.c, 3)); g.userData.trunk = 18; return g; };
-  const rr = e => Math.hypot(e[0], e[2]), nearW = e => rr(e) < 760, sets = Object.entries(V.inst).flatMap(([k, l]) => k === 'broad' || (k === 'tree') ? [[k, l.filter(e => !nearW(e)), geo[k]], ...[0, 1, 2, 3, 4].map(v => [k, l.filter(e => (v < 3 ? rr(e) < 600 : nearW(e) && rr(e) >= 600) && Math.floor(Math.abs(e[0] * 7.3 + e[2] * 3.1)) % (v < 3 ? 3 : 2) === v % 3), lumpy(v, v < 3 ? 5 : 3)])] : [[k, l, geo[k]]]);
-  for (const [kind, list, shp] of sets) {
+  const rr = e => Math.hypot(e[0], e[2]), nearW = e => rr(e) < 760 || nearC(e), sets = Object.entries(V.inst).flatMap(([k, l]) => k === 'broad' || (k === 'tree') ? [[k, l.filter(e => !nearW(e)), geo[k]], ...[0, 1, 2, 3, 4].map(v => [k, l.filter(e => (v < 3 ? rr(e) < 600 || nearC(e) : nearW(e) && rr(e) >= 600 && !nearC(e)) && Math.floor(Math.abs(e[0] * 7.3 + e[2] * 3.1)) % (v < 3 ? 3 : 2) === v % 3), lumpy(v, v < 3 ? 5 : 3)])] : k === 'fir' ? [[k, l.filter(e => !nearC(e)), geo.fir], [k, l.filter(nearC), geo.fir3]] : [[k, l, geo[k]]]);
+  for (const k of ['fir', 'broad']) for (const r of [1, 2]) sets.push([k, V.upInst[k].filter(e => (upBand(e[0], e[2]) || 1) === r), geo[k], r]);
+  for (const [kind, list, shp, up] of sets) {
     if (!list.length) continue;
     const im = new THREE.InstancedMesh(shp, M.valley, list.length); im.userData.kind = kind;       // (landyear.mjs recolours them)
     list.forEach((e, i) => {
@@ -428,12 +443,12 @@ export function makeValley(THREE, scene, P, M) {
       im.setMatrixAt(i, m4.compose(p, q, s)); im.setColorAt(i, c.setRGB(r, g, b));
     });
     im.instanceMatrix.needsUpdate = true; im.instanceColor.needsUpdate = true; im.computeBoundingSphere(); im.matrixAutoUpdate = false;
-    scene.add(im);
+    scene.add(im); if (up) { im.userData.up = up; far.trees.push(im); }
   }
   // lit windows at night (warm points; each its own hours, like the town's; dim with distance and the mist)
   const WU = { uNight: { value: 0 }, uMin: { value: 390 }, uHalfH: { value: 300 }, uMist: { value: 0 }, uFar: { value: 900 }, uTime: { value: 0 } };
-  { const n = V.wins.length / 6, pos = new Float32Array(n * 3), at = new Float32Array(n * 3);
-    for (let i = 0; i < n; i++) { const o = i * 6; pos.set(V.wins.slice(o, o + 3), i * 3); at.set([V.wins[o + 3], V.wins[o + 4], V.wins[o + 5]], i * 3); }
+  for (const W of [V.wins, V.hvWins]) { const n = W.length / 6, pos = new Float32Array(n * 3), at = new Float32Array(n * 3);
+    for (let i = 0; i < n; i++) { const o = i * 6; pos.set(W.slice(o, o + 3), i * 3); at.set([W[o + 3], W[o + 4], W[o + 5]], i * 3); }
     const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(pos, 3)); g.setAttribute('aW', new THREE.BufferAttribute(at, 3));
     const m = new THREE.ShaderMaterial({ uniforms: WU, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
       vertexShader: `attribute vec3 aW; uniform float uNight, uMin, uHalfH, uMist, uFar, uTime; varying vec3 vC; varying float vK;
@@ -450,8 +465,8 @@ export function makeValley(THREE, scene, P, M) {
           gl_PointSize = vK > 0.003 ? clamp(1.3 * projectionMatrix[1][1] * uHalfH / d, 1.6, 9.0) : 0.0; }`,
       fragmentShader: `varying vec3 vC; varying float vK; void main() { vec2 q = abs(gl_PointCoord - 0.5) * 2.0; float a = (1.0 - smoothstep(0.55, 1.0, max(q.x, q.y))) * vK;
         if (a < 0.004) discard; gl_FragColor = vec4(vC * a * 1.6, 1.0); }` });
-    const pts = new THREE.Points(g, m); pts.frustumCulled = false; pts.renderOrder = 7; scene.add(pts); }
+    const pts = new THREE.Points(g, m); pts.frustumCulled = false; pts.renderOrder = 7; scene.add(pts); if (W === V.hvWins) far.hv.push(pts); }
   const update = (night, min, halfH, dt) => { WU.uNight.value = night; WU.uMin.value = min; WU.uHalfH.value = halfH; WU.uTime.value += dt; };
   const setFog = (k, far) => { WU.uMist.value = Math.min(1, k * 1.3); WU.uFar.value = far; };
-  return { update, setFog, wins: V.wins.length / 6, tris: V.tris, counts: Object.fromEntries(Object.entries(V.inst).map(([k, v]) => [k, v.length])) };
+  return { far, update, setFog, wins: V.wins.length / 6, tris: V.tris, counts: Object.fromEntries(Object.entries(V.inst).map(([k, v]) => [k, v.length])) };
 }

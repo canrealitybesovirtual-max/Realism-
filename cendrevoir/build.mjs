@@ -2,6 +2,9 @@
 // buildTown(THREE) runs in the browser and in Node (tests). Geometry is non-indexed triangle soup with
 // world-space UVs, so every surface gets the same texel density (pixel rule: 32 texels per metre).
 // Every face is written with the direction it must face; Acc.tri flips the winding when needed.
+import { buildUp, upCell } from './upland.mjs';
+import { buildCastleNear } from './castle.mjs';
+import { buildVillageNear } from './hautval.mjs';
 import { layoutFacades } from './facade-plan.mjs';
 import { layoutStreet } from './street-plan.mjs';
 import * as P from './plan.mjs';
@@ -19,7 +22,7 @@ import { pickUppers, designUppers, windowTable } from './uppers.mjs';
 const { CANAL, BRIDGES, BRIDGE, STAIRS, STAIR, TOWN, PARK, PARK_STAIR, FEATURES } = P;
 
 // metres per texture repeat; the canvases in tex.mjs are 32 px per metre
-export const TILE = { i_floor: 1, i_terra: 1, i_tile: 1, i_boards: 1, i_flags: 2, i_ashlar: 4, i_stain: 2, i_damier: 0.66, i_mosaic: 1, i_wall: 2, i_wood: 2, i_oak: 2, i_zinc: 2, i_plain: 1, glazing: 2, setts: 2, flags: 2, grass: 2, garden: 2, wharf: 2, brick: 2, quay: 2, stone: 4, plaster: 2, roof: 2, door: 2, metal: 2, wood: 2, bed: 4, water: 4, far: 8, hills: 64, vines: 64, sandstone: 4, glaze: 3.75, glass: 2, louvre: 1, openwork: 2 };
+export const TILE = { i_floor: 1, i_terra: 1, i_tile: 1, i_boards: 1, i_flags: 2, i_ashlar: 4, i_stain: 2, i_damier: 0.66, i_mosaic: 1, i_wall: 2, i_wood: 2, i_oak: 2, i_zinc: 2, i_plain: 1, glazing: 2, setts: 2, flags: 2, grass: 2, garden: 2, wharf: 2, brick: 2, quay: 2, stone: 4, plaster: 2, roof: 2, door: 2, metal: 2, wood: 2, bed: 4, water: 4, far: 8, hills: 64, vines: 64, sandstone: 4, gres: 3.4, glaze: 3.75, glass: 2, louvre: 1, openwork: 2 };
 
 const CHUNK_W = 80, CHUNK_D = 100;
 export function chunkOf(x, z) {
@@ -832,7 +835,8 @@ function buildFar(A) {
   for (let j = RING; j + 1 < radii.length; j++) for (let k = 0; k < NA; k++) {
     const a = pts[j][k], b = pts[j][(k + 1) % NA], c = pts[j + 1][(k + 1) % NA], d = pts[j + 1][k];
     const cx = (a[0] + c[0]) / 2, cz = (a[2] + c[2]) / 2;
-    if (farSkip(cx, cz)) continue;                                           // the canal's band; the chateau's hill (valley.mjs)
+    if (farSkip(cx, cz) || upCell(j, k)) continue;   // (the walkable hill and the wine village are upland.mjs's)
+                                             // the canal's band; the chateau's hill (valley.mjs)
     const cy = (a[1] + b[1] + c[1] + d[1]) / 4, slope = Math.abs(c[1] - a[1]) / Math.hypot(c[0] - a[0], c[2] - a[2]);
     const kind = farKind(cx, cz, cy, slope);
     A.quad(kind === 'vine' ? 'vines' : 'hills', a, b, c, d, farHazed(farCol(kind, cx, cz), Math.hypot(cx, cz)), UP, 'far');
@@ -893,6 +897,8 @@ export function buildTown(THREE) {
   buildPavements(A, cols, plots);
   buildWalls(A, cols, plots);
   buildFeatures(A, cols, doors.filter(d => !placed.has(d.id)), plots);
+  const VT = { windows: [], steps: [], shutters: [], vchim: [] }, castle = buildCastleNear(A), village = buildVillageNear(A, cols, buildHouses, { Acc, hexRGB, colBox, obox, abox, cyl, cone }, VT); interiors.push(...village.interiors);   // the ruin (castle.mjs) and Haut-Val (hautval.mjs)
+  cols.push({ t: 'mesh', v: castle.solid, i: Uint32Array.from({ length: castle.solid.length / 3 }, (_, k) => k), tag: 'castle' }); { const U = buildUp(); cols.push({ t: 'mesh', v: U.pos, i: U.idx, tag: 'land' }); }
   buildFar(A);
   // the ground the streets stand on (the hill, the canal and the lock have their own)
   const { wharf, water } = CANAL, lx = CANAL.wharfX[1];
@@ -928,5 +934,5 @@ export function buildTown(THREE) {
   cols.push(...cellarColliders(CAVES));                          // the cellars under the houses: stairs, walls, what stands in them
   const street = layoutStreet(P, { plots, windows, houseDoors, shopFronts, interiors }); cols.push(...street.colliders);   // signs, bollards, hydrants, corner stones, tree guards (street-plan.mjs)
   const facade = layoutFacades(P, { plots, windows, houseDoors, shopFronts, interiors, doors, sills, balc, cols }); cols.push(...facade.colliders);   // washing, sill pots, leaning bicycles, mats (facade-plan.mjs)
-  return { street, facade, sills, balc, parts: A.parts, tris: A.tris, colliders: cols, plots, doors, interiors, chimneys, windows, houseDoors, shopFronts, awnings, shutters, surf: SURF_OUT, kgardens: KGARD, roofs, vents, steps, uppers, caves: CAVES, upWindows: up.n() };
+  return { castle, village: { ...village, vchim: VT.vchim }, street, facade, sills, balc, parts: A.parts, tris: A.tris, colliders: cols, plots, doors: [...doors, ...village.doors], interiors, chimneys, windows: [...windows, ...VT.windows], houseDoors, shopFronts, awnings, shutters: [...shutters, ...VT.shutters], surf: SURF_OUT, kgardens: KGARD, roofs, vents, steps: [...steps, ...VT.steps], uppers, caves: CAVES, upWindows: up.n() };
 }

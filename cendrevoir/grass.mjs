@@ -52,16 +52,15 @@ export function makeGrass(THREE, scene, P, T, uTime, opts = {}) {
   geo.setAttribute('normal', new THREE.BufferAttribute(new Float32Array(nT * 8 * 3).map((_, i) => (i % 3 === 1 ? 1 : 0)), 3));
   geo.setIndex(new THREE.BufferAttribute(idx, 1));
 
-  const U = { uGrassMap: { value: map }, uGB: { value: new THREE.Vector4(x0, z0, 1 / (NX * C), 1 / (NZ * C)) }, uGN: { value: new THREE.Vector2(NX, NZ) }, uGP: { value: new THREE.Vector3(s, W, R) }, uTime };
-  const HG = O ? '2048.0 - 6.0' : '4096.0 - 2.0';
+  const U = { uGrassMap: { value: map }, uGB: { value: new THREE.Vector4(x0, z0, 1 / (NX * C), 1 / (NZ * C)) }, uGN: { value: new THREE.Vector2(NX, NZ) }, uGP: { value: new THREE.Vector3(s, W, R) }, uGH: { value: new THREE.Vector2(O ? 2048 : 4096, O ? 6 : 2) }, uTime };
   const mat = new THREE.MeshLambertMaterial({ map: tex, alphaTest: 0.5, side: THREE.DoubleSide });
   mat.onBeforeCompile = sh => {
     Object.assign(sh.uniforms, U);
-    sh.vertexShader = `uniform sampler2D uGrassMap; uniform vec4 uGB; uniform vec2 uGN; uniform vec3 uGP; uniform float uTime; attribute vec2 aCell; varying float vTint;
+    sh.vertexShader = `uniform sampler2D uGrassMap; uniform vec4 uGB; uniform vec2 uGN; uniform vec3 uGP; uniform vec2 uGH; uniform float uTime; attribute vec2 aCell; varying float vTint;
       vec3 gAt(vec2 p) {                              // ground height and grass, bilinear by hand (the map is nearest-sampled 16-bit)
         vec2 f = (p - uGB.xy) * uGB.zw * uGN - 0.5, i = floor(f), w = f - i; vec3 r = vec3(0.0);
         for (int k = 0; k < 4; k++) { vec2 o = vec2(float(k - (k / 2) * 2), float(k / 2)); vec4 t = texture2D(uGrassMap, (i + o + 0.5) / uGN);
-          float wt = (o.x > 0.5 ? w.x : 1.0 - w.x) * (o.y > 0.5 ? w.y : 1.0 - w.y); r += wt * vec3((t.r * 255.0 * 256.0 + t.g * 255.0) / ${HG}, t.b, ${O ? 't.a * 2.0 - step(0.5, t.a)' : '0.0'}); }
+          float wt = (o.x > 0.5 ? w.x : 1.0 - w.x) * (o.y > 0.5 ? w.y : 1.0 - w.y); r += wt * vec3((t.r * 255.0 * 256.0 + t.g * 255.0) / uGH.x - uGH.y, t.b, ${O ? 't.a * 2.0 - step(0.5, t.a)' : '0.0'}); }
         return r; }
       float gh(vec2 c) { return fract(sin(dot(c, vec2(127.1, 311.7))) * 43758.5453); }
       ` + sh.vertexShader.replace('#include <begin_vertex>', `
@@ -81,9 +80,13 @@ export function makeGrass(THREE, scene, P, T, uTime, opts = {}) {
       .replace('#include <map_fragment>', '#include <map_fragment>\n diffuseColor.rgb *= mix(vec3(1.0), vec3(1.25, 1.1, 0.62), min(vTint, 1.0)) * 0.7; ' + (O ? ' diffuseColor.rgb = mix(vec3(dot(diffuseColor.rgb, vec3(0.3, 0.6, 0.1))), diffuseColor.rgb, 0.72) * vec3(1.08, 0.98, 0.95); /*sward*/ if (vTint > 1.5) { diffuseColor.rgb = vec3(0.33, 0.265, 0.13) * clamp(0.62 + 5.0 * diffuseColor.g, 0.6, 1.25); /*straw*/ }' : '/*sward*/'))
       .replace('#include <normal_fragment_begin>', '#include <normal_fragment_begin>\n normal = normalize(vNormal); nonPerturbedNormal = normal;');
   };
-  mat.customProgramCacheKey = () => 'grass1' + (lite ? 'l' : '') + (O ? 'o' : '');
+  mat.customProgramCacheKey = () => 'grass2' + (lite ? 'l' : '') + (O ? 'o' : '');
   const mesh = new THREE.Mesh(geo, mat); mesh.frustumCulled = false; mesh.receiveShadow = true; mesh.name = 'grass';
   scene.add(mesh);
   const at = (x, z) => { const i = Math.floor((x - x0) / C), j = Math.floor((z - z0) / C); return i >= 0 && j >= 0 && i < NX && j < NZ && data[(j * NX + i) * 4 + 2] > 0; };   // is it lawn here?
-  return { mesh, tufts: nT, U, at };
+  // another stretch of land under the same patch (the hill, Haut-Val: uplands.mjs); null = its own again
+  const sets = new Map([[null, { map, b: U.uGB.value.clone(), n: U.uGN.value.clone(), h: U.uGH.value.clone() }]]); let cur = null;
+  const use = L => { if (L === cur) return; cur = L; let q = sets.get(L); if (!q) { const t = new THREE.DataTexture(L.data, L.NX, L.NZ); t.magFilter = t.minFilter = THREE.NearestFilter; t.needsUpdate = true; sets.set(L, q = { map: t, b: new THREE.Vector4(L.x0, L.z0, 1 / (L.NX * L.C), 1 / (L.NZ * L.C)), n: new THREE.Vector2(L.NX, L.NZ), h: new THREE.Vector2(L.k, L.y0) }); }
+    U.uGrassMap.value = q.map; U.uGB.value.copy(q.b); U.uGN.value.copy(q.n); U.uGH.value.copy(q.h); };
+  return { mesh, tufts: nT, U, at, use };
 }

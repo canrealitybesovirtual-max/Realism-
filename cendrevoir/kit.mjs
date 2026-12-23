@@ -158,7 +158,7 @@ export function buildHouses(A, cols, plots, doors, H) {
     const K = P.KIT[p.style], r = hrng(p.id), lm = p.lm, col = C(p.col), rc = C(p.roofCol), wall = p.wall;
     const st = P.STYLE[p.style], nx = -p.uz, nz = p.ux;
     const fsg = p.out ? (Math.sign(p.out[0] * nx + p.out[1] * nz) || 1) : 1;
-    const levels = floorsOf(p), e = p.eaves, yb = Math.min(...P.obbCorners(p).map(([x, z]) => P.terrainY(x, z))) - 0.3;
+    const levels = floorsOf(p), e = p.eaves, yb = p.yb ?? Math.min(...P.obbCorners(p).map(([x, z]) => P.terrainY(x, z))) - 0.3;
     const plain = !!(lm?.gate);
     // the plot frame for roofs: a along u, b toward the front (+fsg n), y up
     const Fp = { W: (a, b, y) => [p.cx + p.ux * a + nx * fsg * b, y, p.cz + p.uz * a + nz * fsg * b], dir: (da, db) => [p.ux * da + nx * fsg * db, 0, p.uz * da + nz * fsg * db] };
@@ -169,12 +169,12 @@ export function buildHouses(A, cols, plots, doors, H) {
       const hw = sa ? p.hd : p.hw, dist = sa ? p.hw : p.hd, o = [p.cx + n2[0] * dist, p.cz + n2[1] * dist];
       const F = F_(o, r2, n2, hw);
       let free = 0;
-      for (const t of [-0.7, 0, 0.7]) { const x = o[0] + r2[0] * t * hw + n2[0] * 0.6, z = o[1] + r2[1] * t * hw + n2[1] * 0.6; if (!plots.some(q => q !== p && P.inObb(q, x, z)) && P.insideWalls(x, z)) free++; }
+      for (const t of [-0.7, 0, 0.7]) { const x = o[0] + r2[0] * t * hw + n2[0] * 0.6, z = o[1] + r2[1] * t * hw + n2[1] * 0.6; if (!plots.some(q => q !== p && P.inObb(q, x, z)) && (p.free || P.insideWalls(x, z))) free++; }   /* free: a house outside the town, seen from every side (hautval.mjs) */
       return { key, F, sa, sb, exposed: free >= 2, front: key === 'front' && !!p.out };
     };
     const faces = ['front', 'back', 'left', 'right'].map(faceOf);
     if (!p.out) faces[0].front = faces[0].exposed;
-    const roofT = p.roof, gableFront = roofT === 'gableFront', jet = (K.jetty && p.style === 'house' && r() < K.timber && levels.length > 1) ? K.jetty : 0;
+    const roofT = p.roof, gableFront = roofT === 'gableFront', jet = (K.jetty && p.style === 'house' && (r() < K.timber || p.timber) && levels.length > 1) ? K.jetty : 0;
     const timber = jet > 0 && wall === 'plaster';
     const jetty = timber ? jet : 0; p.jetty = jetty;                                            /* read by clutter.mjs (wall lanterns hang clear of a jettied upper floor) */
     // the roof's rise (capped as the old blockout did: 9 m gables, 8 m hips)
@@ -446,7 +446,7 @@ export function buildHouses(A, cols, plots, doors, H) {
           }
         } else if (h.kind === 'shop') {
           // timber shopfront: pilasters, fascia and cornice, stallriser, glazing between mullions, door, step
-          const fcol = C(pick(r, FASCIA)), rd = 0.14, gz = d - 0.1;
+          const fc0 = pick(r, FASCIA), fcol = C(p.fascia ?? fc0), rd = 0.14, gz = d - 0.1;
           reveal(wall, F, h, rd, col, d, false);
           fbox('stone', F, h.s0, h.s1, h.y0, h.y0 + 0.02, d - rd, d, C('#9a968c'), 't');
           abox('paint', F, -hw + 0.02, h.s0 + 0.04, Math.max(y0, h.y0), h.y1 + 0.62, d, d + 0.12, fcol, 'ort' + (eL ? 'l' : ''));

@@ -1868,26 +1868,27 @@ export function roofY(p, x, z) {
 // out, then a forested ridge with open summits (chaumes) ~520 m up; south: fields, then forest rising to a
 // ridge ~380 m up; west: the Lac du Val; east: the valley narrows. Heights in metres above the town.
 // Baked low-poly terrain 300-2500 m out; its colour fades into the fog colour with distance like real ridges.
-export const VALLEY = { r0: 300, r1: 2500, fog: '#a9b5be', lake: { x: -1350, z: 0, rx: 420, rz: 260 }, chateau: { x: 60, z: -650 } };
+export const VALLEY = { r0: 300, r1: 2500, fog: '#a9b5be', lake: { x: -1350, z: 0, rx: 420, rz: 260 }, chateau: { x: 60, z: -650 }, village: { x: -560, z: -400, y: 49 } };
 const vnoise = (x, z) => Math.sin(x * 0.0041 + Math.sin(z * 0.0023) * 2) * Math.cos(z * 0.0037 - x * 0.0011) + 0.5 * Math.sin(x * 0.011 + z * 0.0093) * Math.sin(z * 0.013 - x * 0.004);
 export function valleyY(x, z) {
   const east = Math.max(0, Math.min(1, (x - 900) / 1400));                    // the valley narrows to the east
   const floor = 280 - 120 * east;                                             // half width of the flat valley floor
   const L = VALLEY.lake, dl = Math.hypot((x - L.x) / L.rx, (z - L.z) / L.rz);
   if (dl < 1) return -1.5;                                                    // the lake
-  let y, calm = 1;
+  let y, calm = 1, bench = 1;
   if (z < 0) {                                                                // north: vineyards, then the forest ridge
     const d = Math.max(0, -z - floor), vine = 220 * (1 - Math.exp(-d / 520)), ridge = 330 * Math.max(0, Math.min(1, (d - 700) / 1100)) ** 1.4;
     y = vine + ridge;
     const c = VALLEY.chateau, dc = Math.hypot(x - c.x, z - c.z);              // the chateau's knoll: a level summit (the castle), steep wooded sides
-    if (dc < 240) y += 62 * (dc < 42 ? 1 : Math.cos((dc - 42) / 198 * Math.PI / 2) ** 2);
-    if (dc < 90) { const dcz = Math.max(0, -c.z - floor), yc = 220 * (1 - Math.exp(-dcz / 520)) + 62, t = Math.max(0, (dc - 42) / 48); y = yc + (y - yc) * t * t; }   // the summit level
+    if (dc < 292) y += 62 * (dc < 42 ? 1 : Math.cos((dc - 42) / 250 * Math.PI / 2) ** 2);
+    if (dc < 150) { const dcz = Math.max(0, -c.z - floor), yc = 220 * (1 - Math.exp(-dcz / 520)) + 62, t = Math.max(0, (dc - 48) / 102); y = yc + (y - yc) * (0.45 * t + 0.55 * t * t * (3 - 2 * t)); }   // the summit level, its brow eased (a lane climbs it)
+    { const v = VALLEY.village, e = Math.max(0, Math.hypot(Math.max(Math.abs(x - v.x) - 78, 0) * 0.8, Math.max(Math.abs(z - v.z) - 15, 0))), k = 1 - sstep(e / 52); if (k > 0) y += (v.y - (z - v.z) * 0.1 - y) * k; bench = 1 - k; }   // the bench Haut-Val stands on
     calm = Math.min(1, Math.max(0, (dc - 45) / 60));
   } else {                                                                    // south: fields, forest, a long ridge
     const d = Math.max(0, z - floor - 250);
     y = 380 * (1 - Math.exp(-d / 900)) ** 1.3;
   }
-  y += (8 + y * 0.12) * vnoise(x, z) * calm;
+  y += (8 + y * 0.12) * vnoise(x, z) * calm * bench;
   const rim = Math.max(0, Math.min(1, (dl - 1) / 0.6)), cf = Math.abs(x) < 1500 ? sstep((Math.abs(z) - 15) / 130) : 1;   // the lake shore; level beside the canal
   return Math.max(0.3, y * rim + 0.3 * (1 - rim)) * cf;
 }

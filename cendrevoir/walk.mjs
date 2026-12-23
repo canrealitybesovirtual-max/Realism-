@@ -19,7 +19,7 @@ export async function makeWalker() {
   const pcol = world.createCollider(RAPIER.ColliderDesc.capsule(0.55, 0.28).setTranslation(0, 0.84, 0), body);
   const kcc = world.createCharacterController(0.02);
   kcc.setUp({ x: 0, y: 1, z: 0 }); kcc.enableAutostep(0.3, 0.15, true); kcc.enableSnapToGround(0.35);
-  kcc.setMaxSlopeClimbAngle(32 * Math.PI / 180); kcc.setMinSlopeSlideAngle(40 * Math.PI / 180); kcc.setSlideEnabled(true);
+  kcc.setMaxSlopeClimbAngle(47 * Math.PI / 180); kcc.setMinSlopeSlideAngle(50 * Math.PI / 180); kcc.setSlideEnabled(true);
   const pos = new THREE.Vector3(); let vy = 0;
   const W = {
     T, world, kcc, pcol, pos, ground, ups,
@@ -32,7 +32,7 @@ export async function makeWalker() {
       pos.x += mv.x; pos.y += mv.y; pos.z += mv.z; body.setTranslation(pos, true); world.propagateModifiedBodyPositionsToColliders();   // the town is static: only the walker moves, no need to step the whole world
     },
     // walk toward (x, z) for up to `sec` seconds; returns true when within 0.4 m (horizontal)
-    go(x, z, sec = 60) { for (let t = 0; t < sec; t += 1 / 60) { const dx = x - pos.x, dz = z - pos.z; if (Math.hypot(dx, dz) < 0.4) return true; W.step(dx, dz); } return false; },
+    go(x, z, sec = 60, speed = 1.4) { for (let t = 0; t < sec; t += 1 / 60) { const dx = x - pos.x, dz = z - pos.z; if (Math.hypot(dx, dz) < 0.4) return true; W.step(dx, dz, 1 / 60, speed); } return false; },
     blockers() { const out = []; for (let i = 0; i < kcc.numComputedCollisions(); i++) { const c = kcc.computedCollision(i); out.push(c.collider?.userData); } return out; },
   };
   return W;
