@@ -115,7 +115,7 @@ function lightBlock(perSet) {
 	{
 	vec3 hlW = ( geometryPosition - viewMatrix[ 3 ].xyz ) * mat3( viewMatrix );   // world position (the view matrix is rigid)
 	#ifdef TL_LEAF
-	tlSelf = 0.7;   // near and far crowns alike: a far one's own shadow (treelook.js) is the sun's or the moon's; from beside the eye a crown is lit all over, less what its leaves take from each other
+	tlSelf = tlBark > 0.5 ? 1.0 : 0.7;   // near and far crowns alike: a far one's own shadow (treelook.js) is the sun's or the moon's; from beside the eye a crown is lit all over, less what its leaves take from each other; bark takes the lamps whole
 	#endif
 	for ( int s = 0; s < HL_SETS; s ++ ) {
 		int b = s * 6;

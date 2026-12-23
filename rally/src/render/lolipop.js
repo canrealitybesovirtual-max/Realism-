@@ -107,7 +107,7 @@ const foliageExtra = sp => s => {
       vCrownV = normalize(mat3(viewMatrix) * mat3(modelMatrix) * cn);`);
   s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vCrownV; varying float vShade;')
     .replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\n vec3 nGeo = normal; normal = normalize(mix(normal, vCrownV, .5));')
-    .replace('#include <map_fragment>', 'diffuseColor *= texture2D(map, vMapUv, -.6); ' + depthGLSL('vShade'))
+    .replace('#include <map_fragment>', 'diffuseColor *= texture2D(map, vMapUv, -.6); ' + depthGLSL('vShade', sp))
     .replace('#include <alphatest_fragment>', leafAlpha(sp));
   leafLook(s, sp, '0.', sp === 'fir' ? 64 : 0);
 };
@@ -152,7 +152,7 @@ function mergedMaterials(m, birch, ms, cutoff, winter) {
   const [bC, bN] = birch ? [tex(m.bark.c, tq, { srgb: true }), tex(m.bark.n, tq)] : [VEG.vtex('fir_bark_diff', { srgb: true, q: tq }), VEG.vtex('fir_bark_nor', { q: tq })];
   const mat = new THREE.MeshStandardMaterial({ map: lC, normalMap: lN, alphaTest: cutoff, side: THREE.DoubleSide, roughness: 1, metalness: 0, alphaToCoverage: ms });
   mat.normalScale.set(1, -1);   // glTF UVs (flipY false) with derivative tangents: green flipped, as GLTFLoader does
-  snowify(windMat(mat, 0.0011, birch ? 0.03 : 0.012, 'lpboth3-' + sp, s => {
+  snowify(windMat(mat, 0.0011, birch ? 0.03 : 0.012, 'lpboth4-' + sp, s => {
     s.uniforms.tBarkC = { value: bC }; s.uniforms.tBarkN = { value: bN };
     // the lowest ring of the trunk reaches 0.6 m into the ground: no gap on the downhill side of a slope
     s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute vec3 crown; attribute float shade; attribute float aBark; varying vec3 vCrownV; varying float vShade; varying float vBark; varying float vTrH;' + SHAPE_GLSL)
@@ -169,12 +169,32 @@ function mergedMaterials(m, birch, ms, cutoff, winter) {
           diffuseColor *= texture2D(tBarkC, vMapUv); diffuseColor.a = 1.;${birch ? `
           if (vBark > 1.5) { float u_ = vShade, h_ = vLoad; vec3 f_ = texture2D(map, vec2(u_, h_)).rgb; ${footGLSL} }` : ''}
           ${barkGLSL(birch ? 'birch' : 'fir')}
-        } else { diffuseColor *= texture2D(map, vMapUv, -.6); ${depthGLSL('vShade')} }`)
+        } else { diffuseColor *= texture2D(map, vMapUv, -.6); ${depthGLSL('vShade', birch ? 'birch' : 'fir')} }`)
       .replace('#include <alphatest_fragment>', leafAlpha(sp))
       .replace('#include <roughnessmap_fragment>', `float roughnessFactor = mix(${m.leaf.rough.toFixed(3)}, ${m.bark.rough.toFixed(3)}, tlBark);`)
       .replace('#include <normal_fragment_maps>', THREE.ShaderChunk.normal_fragment_maps.replace('texture2D( normalMap, vNormalMapUv )', `(vBark > .5${birch ? ' && (vBark < 1.5 || vLoad > .22)' : ''} ? texture2D( tBarkN, vNormalMapUv ) : texture2D( normalMap, ${birch ? 'vBark > 1.5 ? vec2(vShade, vLoad) : ' : ''}vNormalMapUv ))`)
         + '\n vec3 nGeo = normal; normal = normalize(mix(normal, vCrownV, .5 * (1. - tlBark)));');
     leafLook(s, sp, sp === 'bare' ? '1.' : 'aBark', birch ? 0 : 64);
+    // Wood has no use for the two snow values, so there they carry its light. vSnowN: how much of the sky a side of the stem
+    // sees, more toward the sun, little at the ground: a trunk stays round and stands on something in the shade too. vLoad
+    // (firs; the birches' foot has its place in the picture there): sun that comes through the boughs, in soft patches; the
+    // shadow map is read 2.5 m nearer the sun, past the outlines of the tree's own lowest needle cards.
+    s.vertexShader = s.vertexShader.replace('vLoad = load;', `vLoad = load;
+      if (aBark > .5) { vec3 bn_ = normal;
+        #ifdef USE_INSTANCING
+        bn_ = mat3(instanceMatrix) * bn_;
+        #endif
+        vSnowN = (${birch ? '.95 + .3' : '.78 + .4'} * dot(normalize(mat3(modelMatrix) * bn_), normalize(vec3(uSun.x, .3, uSun.z)))) * mix(.45, 1., smoothstep(-.1, .7, position.y));${birch ? '' : ` vLoad = mix(1., clamp(.42 + .3 * treeSnowN(position * .7), .12, .8), smoothstep(.4, 2.4, position.y));`} }`)
+      .replace('#include <common>', '#include <common>\nuniform vec3 uSun;');
+    if (!birch) s.vertexShader = s.vertexShader.replace('#include <shadowmap_vertex>', `#ifdef USE_SHADOWMAP
+        vec4 wp_ = worldPosition; worldPosition.xyz += normalize(uSun) * 2.5 * aBark;
+        #endif
+        #include <shadowmap_vertex>
+        #ifdef USE_SHADOWMAP
+        worldPosition = wp_;
+        #endif`);
+    s.fragmentShader = s.fragmentShader.replace('#include <lights_fragment_begin>', `${birch ? '' : 'if (tlBark > .5) tlSelf = vLoad;\n'}#include <lights_fragment_begin>`)
+      .replace('#include <lights_fragment_end>', '#include <lights_fragment_end>\nif (tlBark > .5) reflectedLight.indirectDiffuse *= vSnowN;');
   }), { ...SNOW_LEAF(sp), bark: 'tlBark' });
   // shadow caster: the foliage alpha, bark solid
   const depth = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking, map: lC, alphaTest: cutoff });
@@ -265,9 +285,9 @@ export async function loadLolipopLibrary(q = {}, opts = {}) {
   const matsFor = (sp, m) => mats[sp] || (mats[sp] = (() => {
     const birch = sp === 'birch';
     const bark = new THREE.MeshStandardMaterial({ map: tex(m.bark.c, tq, { srgb: true }), normalMap: tex(m.bark.n, tq), roughness: m.bark.rough, metalness: 0, side: THREE.DoubleSide });
-    snowify(windMat(bark, 0.0011, 0.004, 'lpbark-' + sp, barkExtra(sp)), { bark: '1.' });
+    snowify(windMat(bark, 0.0011, 0.004, 'lpbark2-' + sp, barkExtra(sp)), { bark: '1.' });
     const leaf = new THREE.MeshStandardMaterial({ map: tex(m.leaf.c, tq, { srgb: true }), normalMap: tex(m.leaf.n, tq), alphaTest: man.cutoff ?? 0.4, side: THREE.DoubleSide, roughness: m.leaf.rough, metalness: 0, alphaToCoverage: ms });
-    snowify(windMat(leaf, 0.0011, birch ? 0.03 : 0.012, 'lpleaf-' + sp, foliageExtra(sp)), SNOW_LEAF(sp));
+    snowify(windMat(leaf, 0.0011, birch ? 0.03 : 0.012, 'lpleaf2-' + sp, foliageExtra(sp)), SNOW_LEAF(sp));
     // glTF UVs (flipY false) with derivative tangents: green channel flipped, as GLTFLoader does
     bark.normalScale.set(1, -1); leaf.normalScale.set(1, -1);
     return { bark, leaf };

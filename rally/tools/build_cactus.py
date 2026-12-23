@@ -51,6 +51,7 @@ def shape(H, arms, lod):
     r = dome(.19, 1, .3)(s, H) * (1 + .10 * np.sin(np.clip(s / H, 0, 1) * np.pi)) * np.where(s < .3, .96, 1)
     parts.append(tube(np.stack([.06 * np.sin(s * .5), s, .05 * np.sin(s * .37 + 1)], 1), r, ribs, per, 1.))
     for h0, az, out, top, ra in arms:
+        if lod == 2: out += .14   # far away the gap between arm and trunk is a pixel or two: kept open
         e = min(out, .42); a1 = out - e + .5 * np.pi * e; Ls = a1 + (top - h0 - e); d = np.concatenate([np.linspace(0, a1 + .1, ar - cap - 1), [(a1 + Ls) / 2], Ls - .22 * np.cos(np.linspace(0, np.pi / 2, cap))])   # rings where it bends and where the tip rounds
         t = np.clip((d - (out - e)) / e, 0, np.pi / 2); X = np.where(d < out - e, d, out - e + e * np.sin(t)) ; Y = h0 + e * (1 - np.cos(t)) + np.maximum(0, d - a1)
         rr = dome(ra, 1, .22)(d, Ls) * (1 - .22 * np.exp(-(d / .25) ** 2)); a = np.radians(az)
