@@ -26,7 +26,8 @@ export const SNOW_GL = `
   float snGround(vec3 p, vec4 s) {          // how deep it lies here on the ground (without footprints)
     float d = snA.x * (s.r * 2.55) * (1.0 - 0.55 * s.b), t = smoothstep(0.1, 0.8, s.g) * snB.y;
     d *= 0.74 + 0.34 * snv(p.xz * 0.45) + 0.18 * snv(p.xz * 1.7 + 9.0);
-    d *= 1.0 - t * (0.76 + 0.2 * snv(p.xz * 1.9 + 4.0)); return d * (1.0 - 0.94 * s.a * smoothstep(0.0, 0.3, snB.y)); }
+    d *= 1.0 - t * (0.76 + 0.2 * snv(p.xz * 1.9 + 4.0)); d = max(0.0, d - snB.z * (0.004 + t * 0.05 * snv(p.xz * 0.8 + 2.0)));      // a thaw goes through to the wet setts where people walk
+    return d * (1.0 - 0.94 * s.a * smoothstep(0.0, 0.3, snB.y)); }
   float snShed(vec2 xz, float soft) {       // 1 where the roof here has let its snow go: each house in its turn, the sheet leaving the ridge first
     if (snB.x < 0.001) return 0.0; vec2 uv = (xz - snSB.xy) * snSB.zw; if (uv.x < 0.0 || uv.y < 0.0 || uv.x > 1.0 || uv.y > 1.0) return step(0.5, snB.x);
     ivec2 sz = textureSize(snSite, 0); vec4 r = texelFetch(snSite, ivec2(uv * vec2(sz.x, sz.y / 2)) + ivec2(0, sz.y / 2), 0); if (r.b < 0.5) return 0.0;
@@ -63,12 +64,21 @@ const MAIN = `
       #endif
     #endif
     d *= 1.0 - snC.x * clamp(dot(wn.xz, snC.yz) * 1.7, 0.0, 1.0);                                  // the sunny side goes first
-    float slope = smoothstep(0.2, 0.72, up); vec2 q = floor(p.xz * 16.0 + p.y * 8.0) / 16.0;
+    #ifdef SN_GND
+    float slope = smoothstep(0.14, 0.42, up);                                                     // grass holds it on a bank no roof would
+    #else
+    float slope = smoothstep(0.2, 0.72, up);
+    #endif
+    vec2 q = floor(p.xz * 16.0 + p.y * 8.0) / 16.0;
     float n = snv(q * 1.3) * 0.45 + snv(q * 5.0 + 3.0) * 0.35 + snh(q * 7.0) * 0.2, lum = dot(col, vec3(0.3, 0.6, 0.1));
     float thr = (n * 0.02 + 0.004 - clamp(lum - 0.2, -0.2, 0.3) * 0.012) * (1.0 + 2.0 * (1.0 - slope));   // a thin fall lies in patches first, on the pale stones before the dark joints
     float k = smoothstep(thr - 0.002, thr + 0.006, d * slope) * SN_K;
     #ifdef SN_UP
     k *= 0.25 + 0.75 * smoothstep(0.42, 0.62, snv(p.xz * 2.1 + p.y * 1.3) * 0.7 + 0.3 * snh(floor(p.xz * 12.0 + p.y * 9.0)));
+    k *= 1.0 - 0.85 * smoothstep(0.06, 0.5, -(vViewPosition * mat3(viewMatrix)).y / length(vViewPosition));      // from under the bough you see its dark side
+    #endif
+    #ifdef SN_FEW
+    k *= smoothstep(0.5, 0.62, snv(p.xz * 2.6 + p.y * 1.9) * 0.6 + 0.4 * snh(floor(p.xz * 14.0 + p.y * 11.0)));                                  // ivy on a wall: a leaf here and there
     #endif
     float dirt = clamp(smoothstep(0.1, 0.8, s.g) * snB.y * 0.6 + snB.z * 0.35, 0.0, 0.85);
     #ifdef SN_ROOF
@@ -100,4 +110,9 @@ export function noSnow(scene, M, make) {
   for (const c of scene.children.slice(n)) offSnow(c, own); return r;
 }
 export function offSnow(root, own) { root.traverse(m => { for (const t of [].concat(m.material ?? [])) if (t.isMeshLambertMaterial && !own?.has(t) && !t.defines?.SN_OFF) t.defines = { ...(t.defines || {}), SN_OFF: 1 }; }); return root; }
+// light laid flat on the ground (lamp pools): drifts rise above it, so its depth is that of the snow's highest top on the same line of sight
+export function overSnow(m) { const was = m.onBeforeCompile, key = Object.prototype.hasOwnProperty.call(m, 'customProgramCacheKey') ? m.customProgramCacheKey() : was.toString();
+  m.onBeforeCompile = (sh, re) => { was.call(m, sh, re); sh.uniforms.snA = SNOW_U.snA; const v = sh.vertexShader, i = v.lastIndexOf('}');
+    sh.vertexShader = 'uniform vec4 snA;\n' + v.slice(0, i) + '{ vec4 wq = modelMatrix * vec4(position, 1.0); float H = cameraPosition.y - wq.y; if (snA.x > 0.0004 && H > 0.05) { vec4 mq = viewMatrix * wq; mq.xyz *= 1.0 - min(snA.x * 2.2 / H, 0.9); vec4 cq = projectionMatrix * mq; gl_Position.z = cq.z / cq.w * gl_Position.w; } }\n}'; };
+  m.customProgramCacheKey = () => key + '|oversnow'; return m; }
 export function defSnow(m, d) { if (m) m.defines = { ...(m.defines || {}), ...d }; }

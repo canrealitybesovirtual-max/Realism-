@@ -7,6 +7,7 @@
 //   and the three lamps nearest you as real point lights, so walls, trees and passers-by beside you are lit by them.
 // uNight (0 by day, 1 in the dark) and the clock come from daytime.mjs.
 
+import { overSnow } from './snowglsl.mjs';
 export function makeNight(THREE, scene, P, T, M = null) {
   const NOOP = { value: null }, U = { uOpen: M?.kit?.userData.uOpen ?? NOOP, uKit: { value: M?.kit?.map ?? null }, uNight: { value: 0 }, uMin: { value: 390 }, uTime: { value: 0 }, uHalfH: { value: 300 }, uFog: { value: 0 }, uFogFar: { value: 900 } };   // uFog / uFogFar from weather.mjs (step 6b)
   // ------------------------------------------------ the windows
@@ -70,7 +71,7 @@ export function makeNight(THREE, scene, P, T, M = null) {
       if (flat) drape(q(x - 5.5, z - 5.5, 11), 0, put); else for (let i = 0; i < 22; i++) for (let j = 0; j < 22; j++) fan(q(x - 5.5 + i / 2, z - 5.5 + j / 2, 0.5), lie, put); }   // on the Belvedere's bank: over the slope and its grass
     const pg = new THREE.BufferGeometry(); pg.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); pg.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
     const pools = new THREE.Mesh(pg, pm); pools.name = 'lamp pools'; pools.frustumCulled = false;
-    pools.renderOrder = 2; scene.add(pools); LOW.push(pools); U.pools = pm;
+    pools.renderOrder = 2; scene.add(pools); LOW.push(pools); overSnow(pm); U.pools = pm;
     // halos: points at the lanterns, a soft glow a metre and a half across, more than a little haze in the October night
     const hg = new THREE.BufferGeometry(); hg.setAttribute('position', new THREE.Float32BufferAttribute(lamps.flatMap(([x, y, z]) => [x, y + 4.03, z]), 3));
     const hm = new THREE.ShaderMaterial({ uniforms: U, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
@@ -132,7 +133,7 @@ export function makeNight(THREE, scene, P, T, M = null) {
       fragmentShader: `varying vec2 vUv; varying vec3 vC; varying float vK;
         void main() { float a = smoothstep(0.0, 0.35, vUv.x) * smoothstep(1.0, 0.65, vUv.x) * pow(1.0 - vUv.y, 1.6);   // brightest by the wall, fading out into the street
           gl_FragColor = vec4(vC * vK * a * 0.34, 1.0); }` });
-    const mesh = new THREE.Mesh(g, m); mesh.frustumCulled = false; mesh.renderOrder = 2; scene.add(mesh); LOW.push(mesh);
+    const mesh = new THREE.Mesh(g, m); mesh.frustumCulled = false; mesh.renderOrder = 2; scene.add(mesh); LOW.push(mesh); overSnow(m);
   }
   // ------------------------------------------------ light beams under the lamps when the air is misty (one instanced draw)
   {

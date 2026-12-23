@@ -199,7 +199,8 @@ export function makeLeaves(THREE, o) {
     const fc = Math.round(Y.litter <= 1 ? 1300 * Y.litter : 1300 + 1050 * (Y.litter - 1)); fg.instanceCount = Math.min(NF, fc); nf = Math.min(nf, fg.instanceCount); fm.visible = fc > 0; FB.m.visible = lm.visible = Y.litter > 0.02;
     if (day0 !== null && Math.abs(Y.day - day0) > 2) { for (let i = n - 1; i >= 0; i--) gone(i); born.fill(0); for (let l = 0; l < NFALL; l++) if (FB.P[l * 4 + 3] > 0) { take(FB.off + l); FB.P[l * 4 + 3] = 0; } FB.aP.clearUpdateRanges(); FB.aP.needsUpdate = true; for (let g = 0; g < FB.off; g++) if (moved[g]) back(g); } day0 = Y.day; counts();
   }
-  function counts() { for (const b of B) { if (b === FB) continue; b.count = S.share < 1 ? Math.floor(b.nb * S.share) : b.nb + Math.floor(b.made * Math.min(1, S.want)); b.g.instanceCount = b.count; b.m.visible = b.count > 0; } }
+  let buried = false;                       // under the snow: 2 cm hides what lay there before
+  function counts() { for (const b of B) { if (b === FB) continue; b.count = S.share < 1 ? Math.floor(b.nb * S.share) : b.nb + Math.floor(b.made * Math.min(1, S.want)); b.g.instanceCount = b.count; b.m.visible = b.count > 0 && !buried; } }
   function back(g) { for (let i = 0; i < n; i++) if (gid[i] === g) return false; const b = B[bOf[g]], l = (g - b.off) * 4, e = g * 4; if (b.P[l + 3] > 0) take(g); b.P[l] = home[e]; b.P[l + 1] = home[e + 1]; b.P[l + 2] = home[e + 2]; b.P[l + 3] = home[e + 3]; moved[g] = 0; put(g); flush(g, false); return true; }
   // November's extra carpet: round every tree and in the lee of the kerbs, a few hundred leaves a frame, once
   let tries = 0, tidy = 0, laid = 0;
@@ -250,6 +251,7 @@ export function makeLeaves(THREE, o) {
     if ((tick -= dt) <= 0) { tick = 0.4; nearT.length = 0; for (const c of crowns) if (S.amt[c.k] > 0 && Math.hypot(c.x - VP.x, c.z - VP.z) < 28) nearT.push(c); nearA.length = 0; for (const w of awn) if (Math.hypot(w.a[0] - VP.x, w.a[2] - VP.z) < 44) nearA.push(w); { const f = (o.cover?.S.fold ?? 0) > 0.25; if (f && !folded) foldAwnings(); folded = f; }
       ED ??= eddies(LIT.plots, dx, dz, (x, z) => !housed(x, z) && Math.abs(z) > C.wharf + 0.6 && P.insideWalls(x, z)); en.n = 0; for (let i = 0; i < ED.length && en.n < 4; i++) if (Math.hypot(ED[i].x - VP.x, ED[i].z - VP.z) < REACH + 1) near[en.n++] = i;
       for (const b of B) { const s = b.g.boundingSphere, nr = b === FB || Math.hypot(s.center.x - VP.x, s.center.z - VP.z) - s.radius < (lite ? 8 : 16); if (nr !== b.nr) { b.nr = nr; b.g.setDrawRange(...(nr ? NEAR : FAR)); } }
+      { const u = (WEATHER.W.cold?.sn ?? 0) > 0.02; if (u !== buried) { buried = u; counts(); } }
       const nk = o.night(); matN.uniforms.uK.value = Math.min(1, nk * 1.2); for (const q of nightly) { const s = q.m.geometry.boundingSphere; q.w.visible = nk > 0.05 && q.m.visible && (q.all || Math.hypot(s.center.x - VP.x, s.center.z - VP.z) - s.radius < (lite ? 22 : 45)); } }
     if (lm.visible) {
       if (S.want > 0 && tries < MORE * 2 && laid < MORE) layMore();

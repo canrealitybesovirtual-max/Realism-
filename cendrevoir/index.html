@@ -288,7 +288,7 @@ const STREET = makeStreet(THREE, scene, P, T);                          // road 
 const VALLEY = makeValley(THREE, scene, P, M);                            // what stands in the valley: the chateau, woods, hedges, villages, roads
 const lampGlass = new THREE.MeshLambertMaterial({ color: 0xd8d2b8, emissive: 0x2a2516, transparent: true, opacity: 0.85 });   // lit at dusk (daytime.mjs)
 // street trees and lamps: instanced (one draw per part)
-const SNOWP = [];                                                          // benches, bins, bollards, lamps: what carries a cap of snow of its own (snow.mjs)
+const _slip = new THREE.Vector3(), SNOWP = [];                                                          // benches, bins, bollards, lamps: what carries a cap of snow of its own (snow.mjs)
 function instanced(geo, mat, list, place) {
   if (!list.length) return;
   const im = new THREE.InstancedMesh(geo, mat, list.length), m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), s = new THREE.Vector3(), p = new THREE.Vector3();
@@ -371,9 +371,10 @@ const TREE_CROWNS = { list: [] };   // crowns of the chestnuts, oaks and apple t
     const list = P.TREES.filter(t => t.kind === 'pine' && tv(t) === v); if (!list.length) continue;
     const seed = 300 + v * 13, nt = 6 + Math.floor(R(seed, 1) * 3), w0 = 4.2 + R(seed, 2) * 0.9, sp = 1.0 + R(seed, 3) * 0.3, b0 = 2.8 + R(seed, 4) * 0.8, tiers = [];
     for (let k = 0; k < nt; k++) { const w = w0 * (1 - k / (nt + 0.6)) * (0.9 + 0.2 * R(seed, 10 + k)), h = 2.2; for (let j = 0; j < 3; j++) { const c = new THREE.PlaneGeometry(w, h).translate(0, b0 + k * sp + h / 2 - 0.4, 0); c.rotateY(j * Math.PI / 3 + k * 0.5 + R(seed, 20 + k)); tiers.push(c); } }
-    const top = b0 + nt * sp + 1.4, core = mergeGeometries([0, 1, 2].map(k => new THREE.ConeGeometry((1.5 - k * 0.4) * w0 / 4.6, 3.4, 6).translate(0, b0 + 1.1 + k * (top - b0 - 1.7) / 3, 0).toNonIndexed()).concat([new THREE.CylinderGeometry(0.14, 0.24, b0 + 0.6, 6).translate(0, (b0 + 0.6) / 2, 0).toNonIndexed()]));
+    const top = b0 + nt * sp + 1.4, core = mergeGeometries([0, 1, 2].map(k => new THREE.ConeGeometry((1.5 - k * 0.4) * w0 / 4.6, 3.4, 6).translate(0, b0 + 1.1 + k * (top - b0 - 1.7) / 3, 0).toNonIndexed()));
     inst(mergeGeometries(tiers), M.needles, list, place);
     inst(core, M.pine, list, place);
+    inst(new THREE.CylinderGeometry(0.14, 0.24, b0 + 0.6, 6).translate(0, (b0 + 0.6) / 2, 0), M.bark, list, place);
   }
 }
 
@@ -880,7 +881,7 @@ function step(dt) {
   } else {
     DUNK.press(dt, wish, speed);
     // character controller: the capsule slides along walls, steps up kerbs and stairs, never walks off a drop it can't step down
-    desired.copy(wish).multiplyScalar(speed * dt);
+    { const ic = xr ? 0 : SNOW.slick(PL.pos.x, PL.pos.z, RUN.depthAt(PL.pos.x, PL.pos.z, PL.pos.y)); desired.copy(wish).multiplyScalar(speed); if (ic > 0.05 && PL.vy > -1) { _slip.lerp(desired, 1 - Math.exp(-dt * (13 - 11.2 * ic))); desired.copy(_slip); } else _slip.copy(desired); desired.multiplyScalar(dt); }      // black ice: your feet start late and stop late (never in the headset)
     if (xr) { headW(head); desired.x += head.x - PL.pos.x; desired.z += head.z - PL.pos.z; }
     PL.vy = Math.max(PL.vy - 9.81 * dt, -20); desired.y = PL.vy * dt;
     stepLeaves(dt);
@@ -908,7 +909,8 @@ function step(dt) {
   { const G = LOCK.S, moving = G.gate.up !== G.want.up || G.gate.low !== G.want.low || (ROW?.R.on && Math.abs(ROW.R.v) + Math.abs(ROW.R.w) > 0.05);   // gates swinging, the boat rowed: their shadows follow (4 a second)
     if (moving && (shT += dt) > 0.25 && DAY.D.el > -1) { shT = 0; sun.shadow.needsUpdate = true; renderer.shadowMap.needsUpdate = true; } }
   nearDoor(dt); TOUCH.update();
-  LIFE.update(dt, PL.pos, speed > 4 && wish.lengthSq() > 0.1, WEATHER.W.I); SWANS.update(dt, PL.pos); FISH.update(dt, PL.pos, Math.min(1, 0.3 + sun.intensity / 1.5)); BUGS.update(dt, PL.pos, DAY.D.min, Math.min(1.4, sun.intensity / 1.6), WEATHER.W.rain); DOGS.update(dt, PL.pos, WEATHER.W.I); SQUIR.update(dt, PL.pos, speed > 4 && wish.lengthSq() > 0.1, WEATHER.W.I); CATS.update(dt, PL.pos, speed > 4 && wish.lengthSq() > 0.1, WEATHER.W.I); STORKS.update(dt); HERONS.update(dt, PL.pos); CORV.update(dt, PL.pos); FOUNT.update(dt, Math.min(1, 0.22 + sun.intensity / 1.5), renderer.xr.isPresenting ? 900 : renderer.getDrawingBufferSize(_dbs).y / 2, M.water.userData.u.uSkyHor.value); NLIFE.update(dt, DAY.night() * (1 - Math.min(1, WEATHER.W.I * 2.5)), renderer.xr.isPresenting ? 900 : renderer.getDrawingBufferSize(_dbs).y / 2); MURM.update(dt, DAY.D.min, DAY.sunset(), scene.fog.color, WEATHER.W.k, WEATHER.W.rk); PUD.update(WEATHER.W.wet, Math.min(1, 0.22 + sun.intensity / 1.5)); DRIPS.update(dt, camera, WEATHER.W.wet, WEATHER.W.I, M.water.userData.u.uSkyHor.value, COVER.open); WEBS.update(DAY.D.min, WEATHER.W.wet, Math.min(1, sun.intensity / 1.5)); DEW.update(DAY.D.min, DAY.D.el, WEATHER.W.rk, Math.min(1, sun.intensity / 1.5)); VFOG.update(dt, camera, DAY.D.min, WEATHER.W.mode, WEATHER.W.rk, scene.fog.color, sun.color, Math.max(0, Math.min(1, DAY.D.el / 8)));
+  const _wet = Math.max(WEATHER.W.I, WEATHER.W.S * 0.7);                                      // snow sends the animals in as rain does, flurries do not
+  LIFE.update(dt, PL.pos, speed > 4 && wish.lengthSq() > 0.1, _wet); SWANS.update(dt, PL.pos); FISH.update(dt, PL.pos, Math.min(1, 0.3 + sun.intensity / 1.5)); BUGS.update(dt, PL.pos, DAY.D.min, Math.min(1.4, sun.intensity / 1.6), WEATHER.W.rain); DOGS.update(dt, PL.pos, _wet); SQUIR.update(dt, PL.pos, speed > 4 && wish.lengthSq() > 0.1, _wet); CATS.update(dt, PL.pos, speed > 4 && wish.lengthSq() > 0.1, _wet); STORKS.update(dt); HERONS.update(dt, PL.pos); CORV.update(dt, PL.pos); FOUNT.update(dt, Math.min(1, 0.22 + sun.intensity / 1.5), renderer.xr.isPresenting ? 900 : renderer.getDrawingBufferSize(_dbs).y / 2, M.water.userData.u.uSkyHor.value); NLIFE.update(dt, DAY.night() * (1 - Math.min(1, WEATHER.W.I * 2.5)), renderer.xr.isPresenting ? 900 : renderer.getDrawingBufferSize(_dbs).y / 2); MURM.update(dt, DAY.D.min, DAY.sunset(), scene.fog.color, WEATHER.W.k, WEATHER.W.rk); PUD.update(WEATHER.W.wet, Math.min(1, 0.22 + sun.intensity / 1.5)); DRIPS.update(dt, camera, WEATHER.W.wet, WEATHER.W.I, M.water.userData.u.uSkyHor.value, COVER.open); WEBS.update(DAY.D.min, WEATHER.W.wet, Math.min(1, sun.intensity / 1.5)); DEW.update(DAY.D.min, DAY.D.el, WEATHER.W.rk, Math.min(1, sun.intensity / 1.5)); VFOG.update(dt, camera, DAY.D.min, WEATHER.W.mode, WEATHER.W.rk, scene.fog.color, sun.color, Math.max(0, Math.min(1, DAY.D.el / 8)));
   DIAL.update(); STAIN.update(); SUNP.update();
   GARG.update(dt, WEATHER.W.I, WEATHER.W.wet, Math.min(1, 0.22 + sun.intensity / 1.5), xr ? 900 : renderer.getDrawingBufferSize(_dbs).y / 2);
   VIBES.update(dt, PL.pos, insideOf(PL.pos.x, PL.pos.z), grounded, xr ? 900 : renderer.getDrawingBufferSize(_dbs).y / 2);

@@ -4820,3 +4820,14 @@ Lab (6 guns): grip R/L fires, off-angle grips settle, barrel grab can't fire, re
 - bake.mjs `bakeProp(THREE, group, merge)`: one mesh per material for a static prop made of many small ones; used on the war memorial and the book exchange (they cost up to 127 draws in any view of the centre). Use it for new props built from many meshes.
 - Checked in the real game: all 21 doors opened, walked out, pushed at every edge and back; runs at the rails, crenels, stair heads and turrets never leave the walk; saving and reloading on a balcony, terrace, in the room and on the walk puts you back there; ?touch prompts say USE. High views over the town draw 900-1500 calls (the square 1000), of which the high places are about 45 meshes, 30k triangles.
 - walk.mjs routes 'water gate' and 'portcullis'.
+
+## Cendrevoir: winter walked through (corrections; headset and real phone check needed)
+- Loading a save threw its snow, puddles and canal ice away (the first frame counted as a jump of the clock): weather.mjs settleIn sets W.last. Snow depth, prints and ice now come back as left.
+- Light flat on the ground (lamp pools, window and shop pools, the fir's and chalets' pools, your own shadow) uses snowglsl.mjs `overSnow(material)`: its depth is that of the highest drift on the same line of sight, so drifts no longer cut holes into it. Use it for anything flat laid on the ground.
+- advent.mjs `lit()`: the fir's and garlands' needles glow with their bulbs; in each chalet one lamp lights planks and wares per pixel (nearest of the 16 stalls, uniform uAdv, no light objects) and spills onto the ground. Chalet planks meet (no slits of daylight). Honey stall sells Vin chaud in Advent (3,50).
+- snowglsl.mjs: SN_GND slopes hold snow up to about 65 degrees (the Belvedere bank stayed green); conifers seen from below show their dark side; SN_FEW = a leaf here and there (quay ivy); a thaw melts trodden ways through to wet setts in patches (snB.z in snGround) with brown slush round them.
+- Belvedere fir trunks are bark (M.bark), not the needle texture.
+- SNOW.slick(x, z, puddleDepth): black ice and trodden snow underfoot; index.html eases the walking speed with it (starts and stops late), never in the headset.
+- Pigeons, cats, dogs, squirrels shelter from snow as from rain (index.html _wet). Lying leaves hide under more than 2 cm of snow (leaves.mjs buried). What is in your hand or turns on a panel takes no snow. Fallen slabs lie about 7 minutes and sink away.
+- Your own shadow has its head and rounded shoulders (its caps were culled), drawn out by a low sun.
+- Measured: first snowfall by hand, worst frame 140 ms in software rendering, no new programs while it snows; a snowy street view 370-930 draws, about 1.0-1.6M triangles (October 310-550, 0.85-1.1M in the squares).

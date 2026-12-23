@@ -603,7 +603,7 @@ export function makeClutter(THREE, scene, P, T, M, mergeGeometries, WU = null) {
       ivGeo.push(g.translate(xj, yj, zf + nz * o).toNonIndexed()); }
     if (ivGeo.length > n0) ivy.push([x, sd, +W.toFixed(1)]);
   }
-  if (ivGeo.length) { const im2 = new THREE.Mesh(mergeGeometries(ivGeo), new THREE.MeshLambertMaterial({ map: ivTex, alphaTest: 0.5, side: THREE.DoubleSide })); im2.receiveShadow = true; scene.add(im2); HANG.ivy = im2.material; }
+  if (ivGeo.length) { const im2 = new THREE.Mesh(mergeGeometries(ivGeo), new THREE.MeshLambertMaterial({ map: ivTex, alphaTest: 0.5, side: THREE.DoubleSide })); im2.material.defines = { SN_FEW: 1 }; im2.receiveShadow = true; scene.add(im2); HANG.ivy = im2.material; }
 
   // ------------------------------------------------ wall-bracket street lanterns along the streets and lanes that had none
   // The town's lantern on a wrought-iron console 4 m up, 0.75 m out from a facade, every 15-19 m alternating sides, between

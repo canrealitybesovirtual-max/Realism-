@@ -4,6 +4,7 @@
 // the stalls and some shops change their lists with the harvest and the feasts (2026 prices). In early October every
 // list is plan.mjs's own.
 import { dateOf, holiday, deadDay, dayOf, easter, marketUp } from './season.mjs';
+import { adventOn } from './advent.mjs';
 const pick = (sd, t) => { let v = t[t.length - 1][1]; for (const [from, x] of t) if (sd >= from) v = x; return v; };   // the last entry carries over the new year
 // ---------------------------------------------------------------- open when
 export function hoursOn(id, sh, day) {                    // [[from, to], ...] for that day
@@ -37,7 +38,7 @@ const FLOWER = [[1, [['Hellébore (pot)', '9,50'], ['Bruyère (pot)', '3,90'], [
 const SHROOM = [[1, [['Champignons de Paris (500 g)', '3,20'], ['Pleurotes (250 g)', '4,20'], ['Cèpes séchés (50 g)', '8,90']]], [100, [['Morilles (100 g)', '9,90'], ['Champignons de Paris (500 g)', '3,20'], ['Pleurotes (250 g)', '4,20']]],
   [165, [['Girolles (250 g)', '7,90'], ['Champignons de Paris (500 g)', '3,20'], ['Cèpes séchés (50 g)', '8,90']]], [248, null], [330, [['Champignons de Paris (500 g)', '3,20'], ['Pleurotes (250 g)', '4,20'], ['Cèpes séchés (50 g)', '8,90']]]];
 const MK = { veg: VEG, fruit: FRUIT, flowers: FLOWER, mushroom: SHROOM };
-export function stallList(kind, base, day) { const { sd } = dateOf(day); if (kind === 'pumpkin') return pick(sd, GOURD)?.[1] ?? base; if (kind === 'bread') return feastBread(base, day); return MK[kind] ? pick(sd, MK[kind]) ?? base : base; }
+export function stallList(kind, base, day) { const { sd } = dateOf(day); if (kind === 'pumpkin') return pick(sd, GOURD)?.[1] ?? base; if (kind === 'bread') return feastBread(base, day); if (kind === 'honey' && adventOn(day) && dateOf(day).m >= 11) return [...(MK.honey ? pick(sd, MK.honey) ?? base : base), ['Vin chaud', '3,50']]; return MK[kind] ? pick(sd, MK[kind]) ?? base : base; }
 export function stallName(kind, base, day) { return kind === 'pumpkin' ? pick(dateOf(day).sd, GOURD)?.[0] ?? base : base; }
 function feastBread(base, day) { const { m, d, y } = dateOf(day), E = dayOf(y, ...easter(y)); return m === 12 ? [...base, d <= 7 ? ['Mannele (Saint-Nicolas)', '1,90'] : ['Berawecka', '8,50']] : day >= E - 14 && day <= E + 1 ? [...base, ['Lammele (agneau de Pâques)', '9,00']] : base; }
 // ---------------------------------------------------------------- the shops: a line of the season under the usual list, or a list of its own

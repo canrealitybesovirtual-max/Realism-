@@ -3,11 +3,12 @@
 // sun onto the ground you stand on: torso, head, two legs and two arms as capsules, legs and arms swinging with your
 // stride. Drawn with depth write so overlapping parts do not darken twice; hidden when a building shades you (a ray
 // toward the sun, 5 times a second), indoors, rowing, and with the sun under 2 degrees.
+import { overSnow } from './snowglsl.mjs';
 export function makeMyShadow(THREE, scene) {
   const SEG = 8, MAXV = 7 * (6 + SEG * 6) + 64;                       // 7 capsules (rect + two caps), head circle
   const pos = new Float32Array(MAXV * 3), g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.BufferAttribute(pos, 3)); g.setDrawRange(0, 0);
-  const mat = new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.4, depthWrite: true, depthFunc: THREE.LessDepth, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2, fog: false });
+  const mat = new THREE.MeshBasicMaterial({ color: 0x000000, side: THREE.DoubleSide, transparent: true, opacity: 0.4, depthWrite: true, depthFunc: THREE.LessDepth, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2, fog: false }); overSnow(mat);              // a long winter shadow runs up over the drifts
   const mesh = new THREE.Mesh(g, mat); mesh.frustumCulled = false; mesh.renderOrder = 2; scene.add(mesh);
   let n = 0, phase = 0, k = 0, gy = 0; const S = new THREE.Vector3();
   const put = (x, z) => { pos[n * 3] = x; pos[n * 3 + 1] = gy; pos[n * 3 + 2] = z; n++; };
@@ -22,7 +23,7 @@ export function makeMyShadow(THREE, scene) {
     for (let i = 0; i < SEG; i++) { const u = a0 + Math.PI * i / SEG, v = a0 + Math.PI * (i + 1) / SEG;
       tri(a, [a[0] + Math.cos(u) * r, a[1] + Math.sin(u) * r], [a[0] + Math.cos(v) * r, a[1] + Math.sin(v) * r]);
       tri(b, [b[0] - Math.cos(u) * r, b[1] - Math.sin(u) * r], [b[0] - Math.cos(v) * r, b[1] - Math.sin(v) * r]); }
-    gy -= 0.0004;                                                      // each part a hair under the one before, so what overlaps is never drawn (and darkened) twice
+    gy -= 0.0008;                                                      // each part a hair under the one before, so what overlaps is never drawn (and darkened) twice
   }
   // o: pos (feet), yaw, speed (m/s), sunDir, show (bool), strength 0..1
   function update(dt, o) {
@@ -40,8 +41,8 @@ export function makeMyShadow(THREE, scene) {
       capsule(W(s * 0.2, 0, sh), W(s * 0.24, -Math.sin(a) * 0.62, sh - Math.cos(a) * 0.62), 0.05);   // arms swing against the legs
     }
     capsule(W(0, 0, hip), W(0, 0, sh), 0.17);                              // torso
-    capsule(W(0, 0, sh), W(0, 0, 1.52), 0.06);                             // neck
-    capsule(W(0, 0.02, 1.64), W(0, 0.02, 1.66), 0.11);                     // head
+    capsule(W(0, 0, sh), W(0, 0, 1.58), 0.06);                             // neck
+    capsule(W(0, 0.02, 1.57), W(0, 0.02, 1.73), 0.09);                     // head, drawn out by a low sun like the rest
     g.attributes.position.needsUpdate = true; g.setDrawRange(0, n);
     mat.opacity = 0.42 * k * o.strength;
   }

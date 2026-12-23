@@ -227,8 +227,8 @@ export function makeWeather(THREE, o) {
     if (Number.isFinite(w.seed)) W.seed = w.seed | 0; W.rainMode = Math.max(0, Math.min(RAIN.length - 1, w.mode | 0)); const c = v => Number.isFinite(v) ? Math.max(0, Math.min(1, v)) : 0; W.wet = c(w.wet); W.pud = c(w.pud);
     if (w.cold) { W.cold = fresh(); for (const k in W.cold) if (Number.isFinite(w.cold[k])) W.cold[k] = Math.max(0, Math.min(k === 'fd' || k === 'fall' ? 1e4 : k === 'hs' ? 3 : 1, w.cold[k])); } else W.cold = settleSnow(W.seed, week(), { fog: autoFog }); snow?.load?.(w.prints);
     settleIn(); }
-  // you come back into the rain you left: falling, the gutters running, awnings and washing already in
-  function settleIn() { snap(); W.k = target(week() % 1440); W.runoff = Math.max(0, Math.min(1, (W.I - 0.08) * 1.5)); cover?.snap(W); }
+  // (W.last: the first frame after a load is no jump of the clock; it threw the saved snow and puddles away) you come back into the rain you left: falling, the gutters running, awnings and washing already in
+  function settleIn() { W.last = week(); snap(); W.k = target(week() % 1440); W.runoff = Math.max(0, Math.min(1, (W.I - 0.08) * 1.5)); cover?.snap(W); }
   // tests and jumps: be at this weather now
   function snap() { const lv = RL[MODE_LEVEL[W.rainMode]], T = W.rainMode === 0 ? auto(W.seed, week(), now) : lv; if (lv) now.over = lv.over; part(T.I); W.rk = T.over; W.storm = T.storm; W.wind = T.wind; W.cell = T.cell ?? 0; W.gone = T.gone ?? 0; }
   return { W, update, cycle, cycleRain, toggleRain: cycleRain, mood, label, audio, save, load, snap, fall: FALL, bow, attach: x => { cover = x.cover ?? cover; sky2 = x.sky ?? sky2; run = x.run ?? run; snow = x.snow ?? snow; if (x.cover) x.cover.onRoof = () => { FALL.R.dirty = true; }; } };
