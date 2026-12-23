@@ -55,7 +55,7 @@ const E0 = 6.0;                       // sun irradiance above the atmosphere (se
 // real aerosols also scatter broadly (dust, pollen: not only the forward lobe G): a gain on the sky plus a small
 // grey share of its luminance, calibrated to measured clear-sky diffuse fractions (~14-20 % of the global
 // horizontal irradiance at 25-45 deg sun). Kept small: a large grey share is what washes a sky out.
-const SKY_A = 1.35, SKY_B = 0.3;
+const SKY_A = 1.6, SKY_B = 0.24;
 function dens(h) { return [Math.exp(-h / HR), Math.exp(-h / HM), Math.max(0, 1 - Math.abs(h - 25000) / 15000)]; }
 function hitTop(px, py, pz, dx, dy, dz) { const b = px * dx + py * dy + pz * dz, c = px * px + py * py + pz * pz - RT * RT; return -b + Math.sqrt(Math.max(0, b * b - c)); }
 function hitGround(px, py, pz, dx, dy, dz) { const b = px * dx + py * dy + pz * dz, c = px * px + py * py + pz * pz - RE * RE, d = b * b - c; if (d < 0 || b > 0) return -1; return -b - Math.sqrt(d); }
@@ -287,8 +287,13 @@ export function makeSky(scene, renderer, B, weather, q, biome = 'forest') {
         // treeline: dark crowns up to ~12 deg (ragged), lit a little on the sun side
         float az = atan(d.z, d.x); float top = (.08 + .14 * sn(vec2(az * 9., 1.)) + .05 * sn(vec2(az * 37., 2.))) * uCanopy;
         float wall = (1. - smoothstep(top - .02, top + .01, d.y)) * step(-.01, d.y) * step(.001, uCanopy);
-        vec3 Lw = vec3(.045, .06, .035) * (uSunE * max(dot(normalize(vec3(d.x, 0., d.z)), -uSunDir), 0.) * .35 + uSkyE * .8) / 3.14159;
+        vec3 crown = mix(vec3(.045, .06, .035), uAlb * .6, smoothstep(.4, .7, uAlb.g));   // snow-laden in the snow biome
+        vec3 Lw = crown * (uSunE * max(dot(normalize(vec3(d.x, 0., d.z)), -uSunDir), 0.) * .35 + uSkyE * .8) / 3.14159;
         L = mix(L, Lw, wall);
+        // banks, slopes and trees all around throw the day's light back too: about a quarter of what flat ground in the
+        // shade sees is lit surroundings, not sky. Nothing much in a dark forest, but the reason why shade on snow is a
+        // light blue-grey instead of navy, and why a desert's shade is warm
+        L += .75 * max(1. - d.y, 0.) * step(0., d.y) * uAlb * (uSunE * max(uSunDir.y, 0.) + uSkyE) / 3.14159;
         L = atmoSky(L, d);
         if (d.y < 0.) L = mix(L, uAlb * (uSunE * max(uSunDir.y, 0.) + uSkyE) / 3.14159, smoothstep(0., -.05, d.y));   // the ground's bounce
         gl_FragColor = vec4(L, 1.); }`,
@@ -317,7 +322,7 @@ export function makeSky(scene, renderer, B, weather, q, biome = 'forest') {
     // ground and the sky low over the horizon (a low sun: dark ground under a bright sky, exposed for in between)
     eTotal, eMeter: 0.5 * eTotal + 0.5 * Math.PI * (0.35 * lum(fsun) * dHG + lum(fiso) + lum(fsun) * hg(-0.3)),
     // snow fields: a camera meters off the bright ground and stops down (otherwise the sky and snow clip)
-    exposureK: (AIR[biome] || AIR.forest).alb[1] > 0.5 ? 0.9 : 1,
+    exposureK: A.alb[1] > 0.5 ? 0.97 : 1,
     lightK: night ? MOON : 1,   // the light level against the daylight calibration (look.js uLightK)
     follow(p) { dome.position.copy(p); domeMat.uniforms.uFogD.value = scene.fog.density; },
   };

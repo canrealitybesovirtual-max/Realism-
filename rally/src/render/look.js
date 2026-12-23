@@ -43,9 +43,9 @@ export const LOOK = {
 
 // ---- atmosphere --------------------------------------------------------------------------------
 function atmoGLSL(a) {
-  // Rayleigh extinction x 4.5 (scenery is compressed: a few km should read like tens of km of air); less when the
+  // Rayleigh extinction x 3.6 (scenery is compressed: a few km should read like tens of km of air); less when the
   // air is already grey with cloud
-  const br = [5.8e-6, 13.6e-6, 33.1e-6].map(x => x * 4.5 * (1 - 0.5 * a.ovW));
+  const br = [5.8e-6, 13.6e-6, 33.1e-6].map(x => x * 3.6 * (1 - 0.5 * a.ovW));
   return /* glsl */`
   #ifndef ATMO_FN
   #define ATMO_FN
@@ -67,6 +67,7 @@ function atmoGLSL(a) {
   #endif
   `;
 }
+const TONE_CHUNK = THREE.ShaderChunk.tonemapping_fragment;   // three's own (the atmosphere is installed again for every sky)
 function installAtmosphere() {
   const C = THREE.ShaderChunk;
   C.fog_pars_vertex = '#ifdef USE_FOG\n varying vec3 vFogW;\n#endif';
@@ -81,7 +82,11 @@ function installAtmosphere() {
     #endif
     ${atmoGLSL(LOOK.atmo)}
   #endif`;
-  C.fog_fragment = `#ifdef USE_FOG
+  // Haze is light: it belongs in front of the camera curve. three applies fog last, which on materials that tone-map
+  // themselves (Quest and every VR frame; the PC post chain does it at the end) laid scene light over finished display
+  // colours, and the farthest hills never met the sky. So the tone mapping chunk applies it first, once per shader.
+  const fog = `#if defined( USE_FOG ) && ! defined( ATMO_DONE )
+    #define ATMO_DONE
     {
       vec3 rd = vFogW - cameraPosition; float dist = length(rd); rd /= max(dist, 1e-4);
       #ifdef FOG_EXP2
@@ -91,7 +96,8 @@ function installAtmosphere() {
       #endif
       gl_FragColor.rgb = atmoApply(gl_FragColor.rgb, rd, dist, cameraPosition.y, dens);
     }
-  #endif`;
+  #endif\n`;
+  C.fog_fragment = fog; C.tonemapping_fragment = fog + TONE_CHUNK;
 }
 
 // ---- global shader patches (before anything compiles) ------------------------------------------
@@ -557,7 +563,7 @@ export function lookUpdate(camera) {
 // Night: the eye adapts further than a day's partial adaptation (0.85: the lamp-lit road ~-2 EV, the moonlit forest
 // ~-2.5 EV with the lamps off and ~-4.5 EV beside them).
 const NIGHT_FLOOR = 0.05, NIGHT_LAMP = 0.7;   // lux: the darkest the eye adapts to; what the lamp-lit road ahead adds (~2 lux at 20 m)
-function meter(E) { const Eref = 3.2; return (Math.PI / Eref) * 1.15 * Math.pow(Eref / E, LOOK.night ? 0.85 : 0.75) * LOOK.expK; }
+function meter(E) { const Eref = 3.2; return (Math.PI / Eref) * 1.26 * Math.pow(Eref / E, LOOK.night ? 0.85 : 0.75) * LOOK.expK; }
 // The eye meters on the road in the lamps when they are on (light adaptation ~0.5 s), and opens up again slowly
 // in the dark (~4 s): switching the lamps off at night shows the moonlit landscape fading in.
 let nightT = 0;
