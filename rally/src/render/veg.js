@@ -384,9 +384,70 @@ function coverMaterial(map, fadeEnd, ms, B) {
   return m;
 }
 
+// ---------- brush: the soft growth of the forest edge ----------
+// One instance is a bush (chunk.js veg): a cell of the brush atlas (tools/build_brush.py; the snow biome has its own) and
+// a variation in aInst.x, its height in metres as the instance scale. Near, crossing cards with smaller ones leaning out
+// round them; further out one card that turns about its stem to face the eye (two triangles, no thin edge-on cards).
+// Width / height of the plant that fills each cell (printed by the tool):
+const BRUSH = { summer: [0.62, 0.86, 0.9, 1.0, 0.95, 1.0, 1.35, 0.78], snow: [0.72, 0.74, 0.86, 0.8, 0.85, 1.15, 0.85, 0.75] };
+// inner cards through the stem, outer ones round it; 0 / 0: the turning card. Units: bush widths (x, z), heights (y); aCard: turns, hash
+function brushGeo(inner, outer) {
+  const pos = [], nor = [], uv = [], card = [], idx = [];
+  const add = (cx, cz, a, w, h, lean, face) => { const b = pos.length / 3, tx = Math.cos(a), tz = Math.sin(a), hs = (b * 0.377) % 1;
+    for (const y of [0, 1]) for (const e of [-1, 1]) {   // the foot reaches into the ground: no gap on a slope
+      const x = cx + tx * e * w / 2 - tz * lean * y, z = cz + tz * e * w / 2 + tx * lean * y; pos.push(x, y ? h : -0.1, z); uv.push(e / 2 + 0.5, y); card.push(face, hs);
+      const n = [x * 1.5, 0.55 + 0.35 * y, z * 1.5], l = Math.hypot(...n); nor.push(n[0] / l, n[1] / l, n[2] / l); }   // lit as a round bush
+    idx.push(b, b + 1, b + 2, b + 2, b + 1, b + 3); };
+  if (!inner) add(0, 0, 0, 1.12, 1, 0, 1);
+  for (let i = 0; i < inner; i++) { const a = i * Math.PI / inner + 0.2; add(-Math.sin(a) * 0.07, Math.cos(a) * 0.07, a, 1, 1 - 0.07 * i, 0, 0); }
+  for (let i = 0; i < outer; i++) { const g = i * 6.283 / outer + 0.5; add(Math.cos(g) * 0.3, Math.sin(g) * 0.3, g + Math.PI / 2, 0.66, 0.52 + 0.17 * (i * 0.618 % 1), -0.16, 0); }
+  const g = new THREE.BufferGeometry(); for (const [k, v, z] of [['position', pos, 3], ['normal', nor, 3], ['uv', uv, 2], ['aCard', card, 2]]) g.setAttribute(k, new THREE.Float32BufferAttribute(v, z));
+  g.setIndex(idx); g.computeBoundingSphere(); return g;
+}
+function brushMaterial(map, fadeEnd, ms, snowy) {
+  const m = new THREE.MeshStandardMaterial({ map, alphaTest: 0.45, alphaToCoverage: ms, side: THREE.DoubleSide, roughness: 1, metalness: 0 });
+  m.onBeforeCompile = s => {
+    Object.assign(s.uniforms, U, VU, SWU, { uBrW: { value: snowy ? BRUSH.snow : BRUSH.summer } });
+    s.vertexShader = s.vertexShader.replace('#include <common>', `#include <common>
+        attribute vec2 aInst, aCard; uniform float uBrW[8]; uniform float uTime; uniform vec2 uWind; varying vec3 vTone; varying float vH;` + SWARD_GLSL)
+      .replace('#include <uv_vertex>', `#include <uv_vertex>
+        int cell = int(aInst.x); float vr = fract(aInst.x), mir = step(.5, fract(vr * 7.3 + aCard.y));
+        vMapUv = (vec2(float(cell % 4), float(cell / 4)) + vec2(mix(uv.x, 1. - uv.x, mir), 1. - uv.y)) * vec2(.25, .5);`)
+      // the turning card: its right and front in the instance's own frame
+      .replace('#include <beginnormal_vertex>', `#include <beginnormal_vertex>
+        vec3 bw = instanceMatrix[3].xyz; float bs = length(instanceMatrix[1].xyz), bd = distance(bw, cameraPosition); vec2 be = normalize(cameraPosition.xz - bw.xz); mat3 bi = transpose(mat3(instanceMatrix)) / bs;
+        vec3 bR = bi * vec3(be.y, 0., -be.x), bF = bi * vec3(be.x, 0., be.y);
+        if (aCard.x > .5) objectNormal = normalize(bR * position.x * 1.5 + vec3(0., .55 + .35 * uv.y, 0.) + bF * .3);`)
+      .replace('#include <begin_vertex>', `
+        // the last quarter of the range: each bush sinks away at a distance of its own, into ground that has taken its tone
+        float up = 1. - smoothstep(.72, .98, bd / ${fadeEnd.toFixed(1)} + .16 * (vr - .5)), W = uBrW[cell] * (.88 + .3 * vr);
+        vec3 transformed = aCard.x > .5 ? bR * position.x * W : vec3(position.x * W, 0., position.z * W); transformed.y += position.y * up - .1 * (1. - up);
+        float gu = sin(uTime * 1.5 - dot(bw.xz, uWind) * .3) * .6 + sin(uTime * 3.3 + bw.x * 1.7 + position.x * 5.) * .3 + .4;
+        transformed.xz += (bi * vec3(uWind.x, 0., uWind.y)).xz * gu * uv.y * uv.y * ${snowy ? '.012' : '.05'};
+        vH = uv.y; vTone = ${snowy ? 'vec3(1.)' : 'mix(vec3(1.), swardTone(bw.xz, 1.) / vec3(.106, .138, .032), .3)'};`);   // drier and lusher places tint the leaves a little
+    s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>
+        varying vec3 vTone; varying float vH; uniform vec3 uSun; uniform float uWet, uSnow;`)
+      .replace('#include <map_fragment>', `vec4 tx = texture2D(map, vMapUv, -.6);
+        diffuseColor = vec4(tx.rgb * vTone * ${snowy ? '1.' : 'mix(.5, 1.3, smoothstep(0., .75, vH))'} * (1. - uWet * ${snowy ? '0.' : '.16'}), tx.a);   // dark inside and at the foot
+        ${snowy ? '' : 'diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.80, .825, .86), uSnow * .7 * smoothstep(.03, .1, tx.g) * smoothstep(.2, .8, vH));'}`)
+      .replace('#include <alphatest_fragment>', `#ifdef ALPHA_TO_COVERAGE
+          diffuseColor.a = clamp((diffuseColor.a - .22) / .4, 0., 1.); if (diffuseColor.a < .03) discard;
+        #else
+          if (diffuseColor.a < alphaTest) discard;
+        #endif`)
+      .replace('#include <normal_fragment_begin>', '#include <normal_fragment_begin>\n normal *= faceDirection;')   // both faces of a card take the light of the bush's outside
+      .replace('#include <lights_fragment_end>', `#include <lights_fragment_end>
+        { float b = pow(max(-dot(normalize(vViewPosition), normalize((viewMatrix * vec4(uSun, 0.)).xyz)), 0.), 4.);
+          reflectedLight.directDiffuse *= 1. + vec3(.75, .95, .35) * b * ${snowy ? '.2' : '.7'} * vH; reflectedLight.directSpecular *= .2; reflectedLight.indirectSpecular *= .2;
+          reflectedLight.indirectDiffuse *= mix(.45, 1., vH); }`);   // the sky does not reach into the thicket
+  };
+  m.customProgramCacheKey = () => 'brush1' + fadeEnd.toFixed(1) + snowy;
+  return m;
+}
+
 // distance bands per kind group (metres, PC; multiplied by q.lodScale)
 const BANDS = {
-  tree: [40, 95, Infinity], sap: [30, 70], deadTree: [45, 120], cover: [17, 44, 92], grass: [20], fern: [22, 50], shrub: [32, 90],
+  tree: [40, 95, Infinity], sap: [30, 70], deadTree: [45, 120], cover: [17, 44, 92], brush: [24, 130], grass: [20], fern: [22, 50], shrub: [32, 90],
   rock: [35, 120], log: [35, 110], small: [18, 40], litter: [55],
 };
 // kind -> asset
@@ -501,14 +562,24 @@ export async function buildVegLib(renderer, q, world) {
     // cards per patch, segments up a card: bent blades near, flat cards further out, two wide ones at the end
     return [coverGeo(lite ? 9 : 14, 2, 1.0), coverGeo(lite ? 5 : 7, 1, 1.25), coverGeo(2, 1, 1.9)].map(geo => [{ geo, mat, shadow: false }]);
   }
+  if (!desert) {
+    const mat = brushMaterial(vtex(B.snow ? 'brush_snow_c' : 'brush_c', { srgb: true, q: tq }), BANDS.brush[1] * s, ms, B.snow > 0);
+    lib.brush = { bands: band('brush', [[{ geo: brushGeo(3, lite ? 3 : 6), mat, shadow: false }], [{ geo: brushGeo(0, 0), mat, shadow: false }]]), obst: null, size: new THREE.Vector3(1.3, 1.1, 1.3) };
+  }
   // ---- desert: saguaros where the generator puts its standing trees (same place, trunk radius and collider as the
   // dead conifer it would be elsewhere) ----
   if (desert && lib.snag) {
     const [CJ, CB] = await bin('cactus');
     const m = snowify(new THREE.MeshStandardMaterial({ map: vtex('cactus_c', { srgb: true, q: tq }), vertexColors: true, color: new THREE.Color(1.45, 1.42, 1.38), roughness: 0.78, metalness: 0 }), 'wood'), wood = m.onBeforeCompile;
-    m.onBeforeCompile = st => { wood(st);   // a far stem never gets thinner than about a pixel (it would break up into dots)
-      st.vertexShader = st.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n transformed += normalize(vec3(normal.x, 0., normal.z) + 1e-4) * clamp(distance(instanceMatrix[3].xyz, cameraPosition) * .0006 - .19, 0., .6);'); };
-    m.customProgramCacheKey = () => 'cactus';
+    // A far stem never gets thinner than ~1.4 pixels (it would break up into dashes), and well before the ground under it
+    // stops being drawn each cactus goes into the ground at a distance of its own, foot first in place: it is never cut off
+    // by the end of the view, never thins out into flecks and never stands on nothing
+    m.onBeforeCompile = st => { wood(st); Object.assign(st.uniforms, VIEWU);
+      st.vertexShader = st.vertexShader.replace('#include <common>', '#include <common>\n' + VIEW_GLSL).replace('#include <begin_vertex>', `#include <begin_vertex>
+        { vec2 cd = instanceMatrix[3].xz - cameraPosition.xz; float cD = length(cd), cE = min(viewR(cd), ${q.view.toFixed(1)}) * mix(.5, .86, fract(sin(dot(floor(instanceMatrix[3].xz * 4.), vec2(12.9898, 78.233))) * 43758.5453));
+          transformed += normalize(vec3(normal.x, 0., normal.z) + 1e-4) * clamp(cD * .0011 - .19, 0., .8);
+          transformed.y -= 9. * smoothstep(cE * .8, cE, cD); }`); };
+    m.customProgramCacheKey = () => 'cactus2';
     CJ.trees.forEach((t, i) => {   // sparse and light: real geometry out to the end of the view, no impostors
       const parts = t.lods.map(l => [{ geo: geom(CB, l, { color: [l.col, 3] }), mat: m, shadow: true }]);
       lib[`cactus${i}`] = { bands: [60 * s, 170 * s, q.view].map((d, b) => ({ d, parts: parts[b] })), obst: lib.snag.obst, size: new THREE.Vector3(t.radius * 2, t.height, t.radius * 2), height: t.height };

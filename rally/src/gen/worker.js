@@ -31,11 +31,12 @@ self.onmessage = e => {
       col[k] = Math.min(1, Math.max(0, (sl - 0.5) * 2)) * (1 - 0.8 * fm);
     }
     let o = 0; for (let j = 0; j < m.res; j++) for (let i = 0; i < m.res; i++) { const a = j * n + i; idx.set([a, a + n, a + 1, a + 1, a + n, a + n + 1], o); o += 6; }
-    // crown fringe (src/world/chunks.js): the forested cells within FRINGE_R of the centre (beyond it a crown is under a pixel)
-    const fidx = new Uint32Array(idx.length), FR = Math.min(m.size / 2, 3000); let nf = 0;
+    // crown fringe (src/world/chunks.js): the forested cells within FRINGE_R of the centre: it has melted into the sheet
+    // 1.3 km from the eye, which moves up to ~700 m before the next rebuild
+    const fidx = new Uint32Array(idx.length), FRINGE_R = 2000 + step; let nf = 0;
     for (let j = 0; j < m.res; j++) for (let i = 0; i < m.res; i++) {
       const a = j * n + i; if (!(can[a] > 0 || can[a + 1] > 0 || can[a + n] > 0 || can[a + n + 1] > 0)) continue;
-      if (Math.hypot((i + 0.5 - m.res / 2) * step, (j + 0.5 - m.res / 2) * step) > FR) continue;
+      if (Math.hypot((i + 0.5 - m.res / 2) * step, (j + 0.5 - m.res / 2) * step) > FRINGE_R) continue;
       fidx.set([a, a + n, a + 1, a + 1, a + n, a + n + 1], nf); nf += 6;
     }
     const nor = normals(pos, idx);   // here, not on the main thread (26k vertices every 700 m was a frame spike)
