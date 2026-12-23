@@ -61,8 +61,8 @@ export class Weather {
           vec3 side = cross(ax, toC / max(d, 1e-4)); float sl = length(side); side = sl > 1e-4 ? side / sl : vec3(1., 0., 0.);
           float w0 = sn ? .003 + k * k * .006 : .0006 + k * k * .0009, w = close ? .003 + .002 * k + .006 / max(d, .5) : max(w0, d * uPix * (sn ? .9 : .42));   // close: the blur circle of a lens focused on the road
           P += side * aC.x * w; vK = close ? 1. : 0.;
-          vA = close ? .05 * smoothstep(.45, .8, d) * (1. - smoothstep(1.6, 2.3, d))
-            : (sn ? .9 : .36) * clamp(w0 / w, .16, 1.) * (1. - smoothstep(sn ? 4. : 2.5, sn ? 13. : 8., d)) * smoothstep(sn ? .3 : .9, sn ? .8 : 1.8, d) * (.5 + .5 * k);
+          vA = close ? .016 * smoothstep(.45, .8, d) * (1. - smoothstep(1.6, 2.3, d))
+            : (sn ? .9 : .3) * clamp(w0 / w, .16, 1.) * (1. - smoothstep(sn ? 4. : 2.5, sn ? 13. : 8., d)) * smoothstep(sn ? .3 : .9, sn ? .8 : 1.8, d) * (.5 + .5 * k);
           if (uCarOn > .5) { vec3 o = (uCarW * vec4(P, 1.)).xyz; if (abs(o.x) < .95 && o.y > 0. && o.y < 1.45 && abs(o.z) < 2.1) vA = 0.; }
           // lamp light: a flake is a white diffuser (0.85 / pi); a drop sends the beam on mostly forward, back toward
           // the driver less (~0.6 / pi, the glints of its back surface)

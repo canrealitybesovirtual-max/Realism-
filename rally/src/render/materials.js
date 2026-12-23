@@ -514,13 +514,14 @@ vec3 roadIBL(const in vec3 viewDir, const in vec3 normal, const in float roughne
       float vh = gV + s * dot(Rm.xz, gRoadDir), y = Rm.y * s;
       // the crowns close up to their mean height where the ray runs along the road: seen lengthwise they overlap to a hedge
       // (each gap would be drawn out into a wavy dark thread across the lane), and there they alias
-      // and only still water draws single crowns: on a wet film they are blotches no one can place, there the wall is one mass whose
-      // height and tone drift with the groups of trees, drawn down the road as broad streaks from the foot of the tree line
-      float grp = vnoise(vec2(vh * .09, uw)), solo = smoothstep(.15, .4, al) * (1. - smoothstep(.15, .6, fwidth(vh) * .4)) * (1. - smoothstep(.05, .16, roughness)), crown = .4 + .45 * grp;
+      // Only still water draws single crowns: on a wet film those are blotches nobody can place. There the wall is one mass of uneven height, lighter
+      // and darker by where along the road the ray meets it (vh is the same down a whole line of sight): streaks that hang from the trees above them
+      float grp = vnoise(vec2(vh * .09, uw)), fw = fwidth(vh), solo = smoothstep(.15, .4, al) * (1. - smoothstep(.15, .6, fw * .4)) * (1. - smoothstep(.05, .16, roughness)), crown = .4 + .45 * grp;
+      float str = fw < 2.4 ? mix(vnoise(vec2(vh * .42, uw + 9.)), .5, smoothstep(.3, 1., fw * .42)) : .5, dens = .22 + .5 * smoothstep(.25, .75, str) + .4 * grp;
       if (solo > 0.) crown = mix(crown, max(crownRow(vh * .27, sd), crownRow(vh * .41 + 7.7, sd * 2.) * .8), solo);
       float top = uCorr.w * 1.25 * max(.3 + .35 * grp, crown);
       float tw = .35 + roughness * 22. + s * .01, tree = (1. - smoothstep(-tw, tw, y - top)) * smoothstep(-.02, .02, Rm.y);
-      L = mix(L, uCorr.rgb * mix(.7, 1.3, clamp(y / top, 0., 1.)) * mix(1.5 - grp, 1., solo), tree * cw * mix(.6 + .25 * grp, .92, solo));
+      L = mix(L, uCorr.rgb * mix(.7, 1.3, clamp(y / top, 0., 1.)) , tree * cw * mix(min(dens, .92), .92, solo));
     }
     // the car above the road: rays that meet its body (two boxes: lower body, cabin) see the car instead of the sky: a dark
     // floor and sills, its paint above them, black glass, pale wheels, red lamps at the back; and on a dry road the sky's
@@ -529,8 +530,9 @@ vec3 roadIBL(const in vec3 viewDir, const in vec3 normal, const in float roughne
       vec3 o = (uCarW * vec4(vW, 1.)).xyz;
       if (dot(o.xz, o.xz) < 400.) {
         vec3 d = mat3(uCarW) * Rm;
-        vec2 a = vec2(carCover(o, d, vec3(0., .52, .08), vec3(.95, .5, 2.05), roughness), carBox(o, d, vec3(-.88, .16, -1.86), vec3(.88, .93, 2.02)));
-        vec2 b = vec2(carCover(o, d, vec3(0., .95, -.28), vec3(.74, .5, 1.05), roughness), carBox(o, d, vec3(-.7, .93, -1.25), vec3(.7, 1.42, .7)));
+        vec2 a = vec2(carCover(o, d, vec3(0., .52, .08), vec3(.95, .5, 2.05), roughness), 0.), b = vec2(carCover(o, d, vec3(0., .95, -.28), vec3(.74, .5, 1.05), roughness), 0.);
+        if (max(a.x, b.x) > .004) {
+        a.y = carBox(o, d, vec3(-.88, .16, -1.86), vec3(.88, .93, 2.02)); b.y = carBox(o, d, vec3(-.7, .93, -1.25), vec3(.7, 1.42, .7));
         bool cab = b.x > a.x; vec3 h = o + d * (cab ? b.y : a.y); float e = .03 + roughness * .35;
         vec3 c = mix(vec3(.04, .038, .035), uCarC, smoothstep(.3 - e, .3 + e, h.y));
         if (cab) c = mix(vec3(.02), uCarC, smoothstep(1.34 - e, 1.34 + e, h.y));
@@ -540,7 +542,7 @@ vec3 roadIBL(const in vec3 viewDir, const in vec3 normal, const in float roughne
           float lamp = smoothstep(.54 - e, .58 + e, abs(h.x)) * smoothstep(.08 + e, .07 - e, abs(h.y - .76));
           c = mix(c, h.z < 0. ? vec3(.26, .02, .015) : vec3(.4), lamp * smoothstep(1.7, 1.84, abs(h.z)));
         }
-        L = mix(L, c * uGroundE * mix(.5, 1.1, smoothstep(.2, 1.4, h.y)), max(a.x, b.x));
+        L = mix(L, c * uGroundE * mix(.5, 1.1, smoothstep(.2, 1.4, h.y)), max(a.x, b.x)); }
       }
     }
     return L * envMapIntensity;
@@ -667,7 +669,7 @@ export function roadMaterial(biome, surface = BIOMES[biome].surface) {
           vec3 fine = uFine * (.42 + 6.5 * LA) * .8 * (1. + (nS.g - .5) * .3 * smear); alb = fine * mix(1.05, .78, comp); nT = na * mix(1.35, .4, smear); nT.x += (nS.r - .5) * .7 * smear; rough = .8; hgtT = clamp(LA * 5., 0., 1.);
           // a tread shows for a wheel's turn or two and only on the floor of a lane: short lengths, each from its own tyre (pitch, slant,
           // chevron or bar), pushed about by the ground, fading at both ends and closing up again
-          { float sg = vRU.y * .5 + nB.r * 1.7 + step(0., u) * 7.3, si = floor(sg); vec3 h = hash3(vec2(si, 4.7)); sg -= si;
+          if (dist < 16. && r1 > .58) { float sg = vRU.y * .5 + nB.r * 1.7 + step(0., u) * 7.3, si = floor(sg); vec3 h = hash3(vec2(si, 4.7)); sg -= si;
             float prt = step(.4, h.x) * smoothstep(.66, .9, r1 + (nC.r - .5) * .14) * smoothstep(.34, .14, abs(vPrf.y)) * smoothstep(0., .3, sg) * smoothstep(1., .65, sg) * smoothstep(.36, .66, nC.b * .45 + nB.a * .55) * (1. - smoothstep(6., 16., dist));
             float tt = fract(vRU.y * mix(10., 16., h.y) + (h.z - .5) * u * 13. + step(.7, h.x) * abs(fract(u * 4.3 + h.y) - .5) * 1.5 + (nC.g - .5) * 1.1 + (nB.b - .5) * 2.), lug = smoothstep(.04, .3, tt) * smoothstep(.8, .5, tt);
             nT.y += (max(0., 1. - abs(tt - .16) * 7.) - max(0., 1. - abs(tt - .66) * 7.)) * (.2 + .5 * nC.r) * prt; alb *= 1. - .3 * (1. - lug) * prt; hgtT = mix(hgtT, .1 + .5 * lug, prt); rough -= .3 * (1. - lug) * prt; }   // water stands in the grooves
@@ -756,7 +758,7 @@ export function roadMaterial(biome, surface = BIOMES[biome].surface) {
           // standing water: qW > 0 is under water, and how far above 0 is how deep. Where it lies: the lanes, cut up by blotches drawn
           // out along the travel (nW) and a slow field (nF); the threshold falls as the ground soaks. nW is read no sharper than
           // five texels: a shore drawn from the noise's finest grain steps along its texels like a piece of a jigsaw
-          vec4 nW = vec4(.5); if (uWet + uWetBase > 0.) { vec2 q = ruv * vec2(.11, .047) + .63; nW = textureGrad(tNz, q, du1 * vec2(.11, .047) + vec2(.02, 0.), du2 * vec2(.11, .047) + vec2(0., .02)); }
+          vec4 nW = vec4(.5); if (uWet + uWetBase > 0.) { vec2 q = ruv * vec2(.11, .047) + .63; nW = textureLod(tNz, q, log2(5.1 + 256. * length(vec2(.11, .047) * max(abs(du1), abs(du2))))); }
           float lvl = max(soak, mudK * step(.01, uWetBase) * .85);
           float qW = mix((nW.r - .5) * .7 + (nF.r - .5) * .42 + (nC.g - .5) * .1 + r1 * .42 - lw * .2 - vPrf.x * 3. - (hgtT - .4) * .1 * nearD - .52 + .41 * lvl,
                          r1 * .34 + (nF.a - .5) * .6 + (nW.g - .5) * .7 + (nC.g - .5) * .05 - (hgtT - .4) * .05 * nearD - .8 + .34 * soak, asph);
@@ -804,8 +806,12 @@ export function roadMaterial(biome, surface = BIOMES[biome].surface) {
           gCav = mix(mix(.6, 1., smoothstep(.0, .5, hgtT + asph * .4 + snowK)), 1., max(film, pud));   // stone gaps see less sky; water fills them
           gSpec = mix(sheen, 1., max(max(uWet * .8 * mix(.5, 1., max(film, asph)), mudK * uWetBase * 1.6), max(max(pud * mix(.6, 1., deep), film), snowK * .8))) * mix(.6, 1., gCav);   // dry crushed rock: little sheen, stone gaps shadow it
           gSpec = mix(gSpec, .42 + .58 * max(film, pud * mix(.6, 1., deep)), wd * asph);   // damp tarmac between the films: the rough stones hide most of its shine, so it goes dark, not grey
+          if (uWet + uWetBase > 0.) { vec3 Ve = normalize(cameraPosition - vW);
+          // wet tarmac at a low angle: only the filled tops of the stones are seen, so it mirrors sky and tree line from a few metres on, more where the film lies
+          float lowA = wd * asph * (1. - shz) * (1. - snowK) * smoothstep(.34, .07, dot(Ve, Nw0)) * (.45 + .25 * r1 + .3 * smoothstep(.35, .65, nF.a * .6 + nS.b * .4));
+          gRough = mix(gRough, min(gRough, .3), lowA); gSpec = mix(gSpec, max(gSpec, .8), lowA);
           // the far side of a crest, seen edge-on, would mirror the sky in full (Fresnel) as a white line along the rut: its own clods hide it
-          { vec3 Ve = normalize(cameraPosition - vW); gSpec *= mix(1., .35 + .65 * smoothstep(-.1, .55, dot(Ve, Nw) / max(dot(Ve, Nw0), .03)), 1. - asph); }
+          gSpec *= mix(1., .35 + .65 * smoothstep(-.1, .55, dot(Ve, Nw) / max(dot(Ve, Nw0), .03)), 1. - asph); }
           // the car keeps the sky off the road under its floor pan, darkest where the tyres stand. Here, not as a plane
           // under the car, so it lies on the ruts and windrows instead of being cut by them
           gCar = 0.;
@@ -860,7 +866,7 @@ export function roadMaterial(biome, surface = BIOMES[biome].surface) {
           vSunSh = 1. - occ * .85 * kD;
         } }`);
   };
-  m.customProgramCacheKey = () => 'road14' + k + (lo ? 'q' : 'p') + (LOOK.night ? 'n' : '');
+  m.customProgramCacheKey = () => 'road15' + k + (lo ? 'q' : 'p') + (LOOK.night ? 'n' : '');
   return m;
 }
 
