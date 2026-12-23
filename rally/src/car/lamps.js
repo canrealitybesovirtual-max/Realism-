@@ -35,6 +35,37 @@ const KIT = {
   2: { lamps: [[0.5, 0.81, 1.86], [0.17, 0.825, 1.88], [-0.17, 0.825, 1.88], [-0.5, 0.81, 1.86]], r: 0.088 },   // low on the nose: less of the view from the seat
 };
 
+// ---- what is behind the headlamp's cover: the GLB has a crumpled bowl and an orange ball. A projector as on the real
+// car goes in front of it: a glass lens in a turned chrome ring on a dark cone, a second small reflector inboard, a row of
+// daylight LEDs along the lower edge. Added to the lamp moulding's own mesh (no draw call); chrome and black are two
+// texels of its texture. The indicator's bulb is folded into a point.
+const LENS = [.585, .634, 1.782], CHROME = [.147, .09], BLACK = [.313, .502];
+export function addProjectors(o) {
+  o.updateWorldMatrix(true, false);
+  const g = o.geometry, inv = o.matrixWorld.clone().invert(), parts = [], v = new THREE.Vector3(), n0 = g.attributes.position.count;
+  const add = (q, uv) => { if (q.index) q = q.toNonIndexed(); q.userData.uv = uv; parts.push(q); };
+  for (const s of [1, -1]) {
+    const at = (q, x, y, z, uv) => add(q.translate(s * x, y, z), uv), [x, y, z] = LENS;
+    at(new THREE.SphereGeometry(.052, 18, 5, 0, Math.PI * 2, 0, .72).rotateX(Math.PI / 2).translate(0, 0, -.034), x, y, z, BLACK);   // the lens's front
+    at(new THREE.TorusGeometry(.0375, .0045, 6, 24), x, y, z + .002, CHROME);
+    at(new THREE.CylinderGeometry(.041, .058, .034, 24, 1, true).rotateX(-Math.PI / 2).scale(-1, 1, 1), x, y, z - .012, BLACK);
+    at(new THREE.SphereGeometry(.03, 14, 4, 0, Math.PI * 2, 0, 1.2).rotateX(-Math.PI / 2).scale(-1, 1, 1).translate(0, 0, .012), .497, .628, 1.864, CHROME);   // the small bowl, seen from inside
+    at(new THREE.SphereGeometry(.007, 8, 4).translate(0, 0, .0), .497, .628, 1.852, CHROME);
+    at(new THREE.TorusGeometry(.0305, .003, 5, 18), .497, .628, 1.875, BLACK);
+    for (let i = 0; i < 9; i++) { const k = i / 8, lx = .455 + k * .245; at(new THREE.BoxGeometry(.017, .0075, .006), lx, .583 + .012 * k, 1.955 - .02 - .10 * k - .10 * k * k, CHROME); }   // follows the cover's curve
+  }
+  const extra = parts.reduce((a, q) => a + q.attributes.position.count, 0), N = n0 + extra, P = new Float32Array(N * 3), M = new Float32Array(N * 3), U = new Float32Array(N * 2);
+  const nm = new THREE.Matrix3().getNormalMatrix(inv), a = g.attributes; let bulb = null;
+  for (let i = 0; i < n0; i++) {
+    v.fromBufferAttribute(a.position, i).applyMatrix4(o.matrixWorld);
+    if (Math.abs(Math.abs(v.x) - .4665) < .0185 && Math.abs(v.y - .6265) < .0185 && v.z > 1.807 && v.z < 1.857) { bulb ??= [a.position.getX(i), a.position.getY(i), a.position.getZ(i)]; P.set(bulb, i * 3); } else P.set([a.position.getX(i), a.position.getY(i), a.position.getZ(i)], i * 3);
+    M.set([a.normal.getX(i), a.normal.getY(i), a.normal.getZ(i)], i * 3); U.set([a.uv.getX(i), a.uv.getY(i)], i * 2);
+  }
+  let i = n0; for (const q of parts) for (let k = 0; k < q.attributes.position.count; k++, i++) { v.fromBufferAttribute(q.attributes.position, k).applyMatrix4(inv).toArray(P, i * 3); v.fromBufferAttribute(q.attributes.normal, k).applyMatrix3(nm).normalize().toArray(M, i * 3); U.set(q.userData.uv, i * 2); }
+  const r = new THREE.BufferGeometry(); r.setAttribute('position', new THREE.BufferAttribute(P, 3)); r.setAttribute('normal', new THREE.BufferAttribute(M, 3)); r.setAttribute('uv', new THREE.BufferAttribute(U, 2));
+  r.userData.added = extra / 3; r.computeBoundingSphere(); r.computeBoundingBox(); o.geometry = r;   // added: triangles after the GLB's own (carModel.js cockpit masks count those only)
+}
+
 // ---- lamp glass: emission by region and texel (fabia) or the GLB's lamp materials (rallycar) ------------------
 function lampGlass(mat, uK) {
   const prev = mat.onBeforeCompile, key = mat.customProgramCacheKey?.bind(mat);
@@ -50,7 +81,7 @@ function lampGlass(mat, uK) {
           float red = clamp((tc.r - max(tc.g, tc.b)) * 3., 0., 1.);
           totalEmissiveRadiance += tail * red * uLampK.y * vec3(1., .05, .02) * (1. - dirtM * .6);
           if (head * uLampK.x > 0.) {
-            vec3 b = vec3(sign(p.x) * .609, .634, 1.72), q = p - b;   // the burner (measured from the GLB)
+            vec3 b = vec3(sign(p.x) * .585, .634, 1.775), q = p - b;   // the light source: the projector (addProjectors)
             vec3 V = normalize((uCarInv * vec4(cameraPosition, 1.)).xyz - p), N = normalize((uCarInv * vec4(inverseTransformDirection(normal, viewMatrix), 0.)).xyz);
             float r2 = dot(q, q), chrome = smoothstep(.35, .75, dot(tc, vec3(.3, .59, .11)));
             float facet = pow(max(dot(reflect(normalize(q), N), V), 0.), 12.);
@@ -58,9 +89,19 @@ function lampGlass(mat, uK) {
             totalEmissiveRadiance += on * uLampK.x * vec3(1., .96, .9) * (1. - dirtM * .6);
           }
         }
+        #endif`)
+      // inside the lamp: polished chrome, and the projector's glass lens (black with a sharp highlight)
+      .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
+        #ifdef USE_MAP
+        float inLamp = step(1.55, vDirtP.z) * step(.38, abs(vDirtP.x)) * step(abs(vDirtP.x), .8) * step(.5, vDirtP.y) * step(vDirtP.y, .76), glassy = inLamp * (1. - smoothstep(.036, .038, length(vec3(abs(vDirtP.x) - .585, vDirtP.y - .634, (vDirtP.z - 1.782) * .5))));
+        roughnessFactor = mix(roughnessFactor, mix(.14, .04, glassy), inLamp * (1. - dirtM));
+        #endif`)
+      .replace('#include <metalnessmap_fragment>', `#include <metalnessmap_fragment>
+        #ifdef USE_MAP
+        metalnessFactor = mix(metalnessFactor, .95 * (1. - glassy), inLamp); diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.012), glassy);
         #endif`);
   };
-  mat.customProgramCacheKey = () => (key ? key() : '') + 'lampglass2';
+  mat.customProgramCacheKey = () => (key ? key() : '') + 'lampglass3';
 }
 function lampMaterial(mat, uK, kind) {   // rallycar: the GLB's own lamp material, its emissive map scaled
   const prev = mat.onBeforeCompile, key = mat.customProgramCacheKey?.bind(mat);

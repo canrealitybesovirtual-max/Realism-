@@ -103,7 +103,7 @@ export function buildControls(id, interior, model) {
   mat.customProgramCacheKey = () => prevKey + 'ctl' + uCtl.length;
   const pose = () => list.forEach((P, j) => { P.pivot.updateMatrix(); uCtl[j + 1].copy(Minv).multiply(P.pivot.matrix).multiply(P.toHinge); });
   const hold = { handbrake: null, shifter: null };
-  let prevGear = null, kick = 0, kickT = 0, handT = 0;   // handT: the animated right hand stays on the lever a moment after a shift
+  let prevGear = null, kick = 0, kickT = 0, handT = 0, parkT = 0;   // handT: the animated right hand stays on the lever a moment after a shift
   const pedal = (p, v, k) => { p.a += (v - p.a) * k; p.pivot.rotation.x = p.a * p.travel; };
   return {
     parts, hold, shiftPrefs,
@@ -114,7 +114,10 @@ export function buildControls(id, interior, model) {
       // auto clutch (vehicle.js): the left foot holds the pedal down while the clutch is open (standstill, launch)
       const clutch = Math.max(1 - (veh.clutch ?? 1), 1 - (I.clutch ?? 1)) * (veh.gear === 1 ? 0 : 1);
       pedal(parts.gas, I.throttle || 0, k); pedal(parts.brake, I.brake || 0, k); pedal(parts.clutch, clutch, k);   // no per-frame arrays
-      const hb = parts.handbrake, hv = hold.handbrake ?? (I.handbrake || 0);
+      // standing still the brake pedal holds the car: a driver waiting for the start has pulled the handbrake, let go of the
+      // lever and put his hand back on the wheel
+      const hb = parts.handbrake; parkT = (I.handbrake || 0) > 0.05 && Math.abs(veh.speed || 0) < 0.5 ? parkT + dt : 0;
+      const hv = hold.handbrake ?? (parkT > 0.6 ? 0 : I.handbrake || 0);
       hb.a += (hv - hb.a) * (hold.handbrake != null ? 1 : k); hb.pivot.rotation.x = hb.a * hb.travel;
       // shifter: a manual shift flicks it to the end of its travel and the spring brings it back
       const sh = parts.shifter;
