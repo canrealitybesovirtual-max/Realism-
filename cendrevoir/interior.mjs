@@ -8,6 +8,7 @@ import * as P from './plan.mjs';
 const UP = [0, 1, 0], DOWN = [0, -1, 0], WH = [1, 1, 1];
 
 import { shopKit } from './shopwindow.mjs';
+import { mirrorOf } from './mirror.mjs';
 export const PRUNED = { n: 0 };
 export function buildInterior(A, cols, I, S, H) {
   if (!S) return null;
@@ -42,6 +43,7 @@ export function buildInterior(A, cols, I, S, H) {
   const LAMPY = yc - (I.lampDrop ?? 1.15), lamps = I.lamps.map(([s, d]) => [s, LAMPY, d]);
   const ROOM = { sA, sB, dF, dB, yc, y0 };                                  // the clear room (shopwindow.mjs; globalThis.__ROOMS lists them for tools)
   globalThis.__ROOMS?.push({ id: I.id, ...ROOM, ds0: S.ds0, ds1: S.ds1, yS: S.yS - y0 });
+  const REFL = !RM && I.type !== 'home' && !I.turret, GLASSM = REFL ? 'i_mirror' : 'i_plain';   // the shops' mirrors show their room (mirror.mjs)
   const planes = [[0, 1], [1, -1], [2, 1], [2, -1], [3, 1], [3, -1]];
   function shade(v, nx, ny, nz) {
     if (I.shade) return I.shade(v, nx, ny, nz);
@@ -77,7 +79,7 @@ export function buildInterior(A, cols, I, S, H) {
   const quad = (mat, a, b, c, d, col, face) => A.quad(mat, a, b, c, d, col, face, CH);
   // a box in the frame; faces: t b, x X (-x +x), z Z (-z +z)
   function box(T, mat, x0, x1, ya, yb, z0, z1, col, faces = 'tbxXzZ') {
-    if (x1 - x0 < 1e-4 || yb - ya < 1e-4 || z1 - z0 < 1e-4) return;
+    if (x1 - x0 < 5e-5 || yb - ya < 5e-5 || z1 - z0 < 5e-5) return;   // (single faces are drawn as boxes 0.1 mm thick: rounding used to lose some, and you saw the street past the back doors)
     const P_ = (x, y, z) => PT(T, x, y, z);
     if (faces.includes('t')) quad(mat, P_(x0, yb, z0), P_(x1, yb, z0), P_(x1, yb, z1), P_(x0, yb, z1), col, UP);
     if (faces.includes('b')) quad(mat, P_(x0, ya, z0), P_(x1, ya, z0), P_(x1, ya, z1), P_(x0, ya, z1), col, DOWN);
@@ -305,7 +307,7 @@ export function buildInterior(A, cols, I, S, H) {
   }
   const pair = S.carriage ? [{ hinge: W(S.ds0, S.yD - y0, S.rd + 0.0225), along: [F.r[0], F.r[1]] }, { hinge: W(S.ds1, S.yD - y0, S.rd + 0.0225), along: [-F.r[0], -F.r[1]] }] : null;
   const sunWins = S.plank ? [] : opens.slice(0, 6).map(w => ({ q: [W(w.s0, w.y0, w.d), W(w.s1, w.y0, w.d), W(w.s1, w.y1, w.d), W(w.s0, w.y1, w.d)], n: [-F.n[0], -F.n[1]], house: !!S.house }));   // for the moving sun patches (sunpatch.mjs)
-  return { id: I.id, name: I.name, floor: y0, staff: STAFF, seats: SEATS, sunWins, chunk: CH, front: [F.o[0], F.o[1], F.n[0], F.n[1]],
+  return { id: I.id, name: I.name, floor: y0, staff: STAFF, seats: SEATS, sunWins, chunk: CH, mirror: REFL ? mirrorOf(I, F, ROOM, C, lamps, S.plank ? [] : opens, y0) : null, front: [F.o[0], F.o[1], F.n[0], F.n[1]],
     rect: [Math.min(...corners.map(c => c[0])), Math.min(...corners.map(c => c[2])), Math.max(...corners.map(c => c[0])), Math.max(...corners.map(c => c[2]))],
     leaf: leaf ?? { door: I.door, hinge: hp, w: S.ds1 - S.ds0, h: S.yT - S.yD, along, inward: [-F.n[0], -F.n[1]], col: S.fcol, glass: S.house ? null : [0.9, S.yT - S.yD - 0.1], bell: !S.house, plank: !!S.plank, pair } };
 
@@ -426,15 +428,8 @@ export function buildInterior(A, cols, I, S, H) {
   colL(sA, sA + bq.deep, 0, bq.seat, bq.d[0], bq.d[1], 'banquette');
   for (const t of I.tables) if (t.s < sA + bq.deep + 0.6 && t.d > bq.d[0] + 0.2 && t.d < bq.d[1] - 0.2) SEAT(ID, sA + bq.deep * 0.62, t.d, bq.seat, [1, 0], 'banquette');   // a place at each table along it
   const mr = I.mirror, GILT = C('#a8843a');
-  // the mirror: old silvered glass, dark with the room's warm glow in it and two pale streaks (not lit by the room: it reflects)
   A.shade = null;
-  { const M0 = [0.03, 0.03, 0.028], M1 = [0.075, 0.065, 0.05], at = (d, y) => W(sA + 0.03, y, d);
-    const ym = (mr.y[0] + mr.y[1]) / 2;
-    quad('i_plain', at(mr.d[0], mr.y[0]), at(mr.d[0], ym), at(mr.d[1], ym), at(mr.d[1], mr.y[0]), M1, dir(1, 0, 0));
-    quad('i_plain', at(mr.d[0], ym), at(mr.d[0], mr.y[1]), at(mr.d[1], mr.y[1]), at(mr.d[1], ym), M0, dir(1, 0, 0));
-    for (const d of [mr.d[0] + 1.2, mr.d[0] + 3.9]) { const a = at(d, mr.y[0] + 0.05), b = at(d + 0.35, mr.y[1] - 0.05), c = at(d + 0.55, mr.y[1] - 0.05), e = at(d + 0.2, mr.y[0] + 0.05);
-      const off = dir(1, 0, 0);
-      quad('i_plain', ...[a, b, c, e].map(v => [v[0] + off[0] * 0.002, v[1], v[2] + off[2] * 0.002]), [0.15, 0.145, 0.135], off); } }
+  { const at = (d, y) => W(sA + 0.03, y, d); quad(GLASSM, at(mr.d[0], mr.y[0]), at(mr.d[0], mr.y[1]), at(mr.d[1], mr.y[1]), at(mr.d[1], mr.y[0]), WH, dir(1, 0, 0)); }   // mirror.mjs draws the room in it
   A.shade = shade;
   const mT0 = { s: sA, d: 0, a: Math.PI / 2 };          // the north wall: x = d, -z into the room
   box(mT0, 'i_plain', mr.d[0] - 0.07, mr.d[1] + 0.07, mr.y[0] - 0.07, mr.y[0], -0.05, 0, GILT, 'tbzxX');
@@ -1042,7 +1037,10 @@ export function buildInterior(A, cols, I, S, H) {
       const h = it.h, D = C('#e6e2d8');
       box(T, 'i_plain', -w2, w2, 0, 0.1, z0 + 0.03, z1 - 0.03, mulc(OAK, 0.5), 'zZxXt');
       box(T, 'i_plain', -w2, w2, 0.1, h, -0.02, 0.02, D, 'xXt');
-      for (const x of [-w2, w2]) box(T, 'i_plain', x - 0.02, x + 0.02, 0.1, h, z0, z1, mulc(OAK, 0.7), 'zZxXt');
+      for (const x of [-w2, w2]) { box(T, 'i_plain', x - 0.02, x + 0.02, 0.1, h, z0, z1, C('#8a6238'), 'zZxXt');
+        const e = x + Math.sign(x) * 0.026, a = Math.min(x, e), b = Math.max(x, e), c = mulc(PAINT, 1.5), f = x < 0 ? 'xtbzZ' : 'XtbzZ';   // the end: two painted panels in its oak, a price card
+        for (const [ya, yb] of [[0.18, h * 0.5 - 0.03], [h * 0.5 + 0.03, h - 0.07]]) box(T, 'i_plain', a, b, ya, yb, z0 + 0.06, z1 - 0.06, c, f);
+        box(T, 'i_plain', Math.min(x, e * 1.002), Math.max(x, e * 1.002), h - 0.3, h - 0.16, -0.1, 0.1, C('#efe8d4'), f); }
       for (const [zz0, zz1, sg] of [[z0, -0.02, -1], [0.02, z1, 1]]) for (const [i, y] of [0.1, 0.5, 0.9].entries()) {
         box(T, 'i_plain', -w2 + 0.02, w2 - 0.02, y, y + 0.02, zz0, zz1, D, sg < 0 ? 'tz' : 'tZ');
         if (sg < 0) goods(T, -w2 + 0.04, w2 - 0.04, y + 0.02, zz0 + 0.02, zz1 - 0.02, 0.34, it.goods ?? 'pharma', i);
@@ -1261,16 +1259,16 @@ export function buildInterior(A, cols, I, S, H) {
     }
     // ---- a globe on a tripod stand, tilted on its axis in a brass meridian
     function globe(it, T) {
-      const D = mulc(OAK, 0.6), r = 0.24, cy = it.h - r;
-      for (let i = 0; i < 3; i++) { const t = i / 3 * Math.PI * 2; quad('i_plain', PT(T, Math.cos(t) * 0.25, 0, Math.sin(t) * 0.25), PT(T, 0, 0.55, 0), PT(T, 0.03, 0.55, 0), PT(T, Math.cos(t) * 0.25 + 0.03, 0, Math.sin(t) * 0.25), D, null); }
-      cyl(T, 'i_plain', 0, 0, 0.04, 0.04, 0.5, cy - r - 0.02, 6, D, 't');
-      const bands = 6;
-      for (let k = 0; k < bands; k++) { const a0 = -Math.PI / 2 + Math.PI * k / bands, a1 = a0 + Math.PI / bands;
-        cyl(T, 'i_plain', 0, 0, Math.cos(a0) * r, Math.cos(a1) * r, cy + Math.sin(a0) * r, cy + Math.sin(a1) * r, 12, C(k === 2 || k === 3 ? '#4a7a8a' : '#6a8a7a'), ''); }
-      for (let i = 0; i < 6; i++) { const t = rnd() * Math.PI * 2, yy = cy + (rnd() - 0.5) * 0.25, rr = Math.sqrt(Math.max(0, r * r - (yy - cy) ** 2)) + 0.003;
-        box({ ...loc(T, Math.cos(t) * rr, Math.sin(t) * rr, -t), a: T.a - t }, 'i_plain', -0.04, 0.04, yy - 0.03, yy + 0.03, -0.002, 0.002, C('#b89a5a'), 'zZ'); }   // continents
-      for (let k = 0; k < 10; k++) { const a0 = k / 10 * Math.PI * 2, a1 = (k + 1) / 10 * Math.PI * 2, R = r + 0.02;
-        box({ ...T }, 'i_plain', Math.cos(a0) * R - 0.006, Math.cos(a0) * R + 0.006, cy + Math.sin(a0) * R - 0.006, cy + Math.sin(a0) * R + 0.006, -0.006, 0.006, BRASS, 'zZtb'); }
+      const D = C('#5a3a24'), r = 0.24, cy = it.h - r - 0.03, t0 = (it.s * 7.3 + it.d * 3.1) % 6.28;
+      for (let i = 0; i < 3; i++) { const t = i / 3 * Math.PI * 2 + 0.4, c = Math.cos(t), q = Math.sin(t); bar(T, [c * 0.27, 0.02, q * 0.27], [c * 0.13, 0.13, q * 0.13], 0.017, D); bar(T, [c * 0.13, 0.13, q * 0.13], [0, 0.3, 0], 0.02, D); }   // a turned pillar on three splayed feet
+      for (const [a, b, ra, rb] of [[0.22, 0.32, 0.03, 0.05], [0.32, 0.38, 0.05, 0.028], [0.38, cy - r - 0.09, 0.028, 0.034], [cy - r - 0.09, cy - r - 0.05, 0.034, 0.06]]) cyl(T, 'i_plain', 0, 0, ra, rb, a, b, 8, D, 't');
+      // the map on the ball, cell by cell: seas, land by rough outlines, ice; its axis tilted in a brass meridian
+      const LAND = [[20, 5, 20, 30], [22, 52, 20, 13], [95, 48, 52, 24], [78, 20, 11, 14], [108, 18, 12, 14], [-102, 46, 30, 22], [-88, 18, 9, 9], [-60, -14, 17, 24], [-68, -42, 7, 15], [134, -25, 18, 11], [-42, 72, 14, 9]], tl = 0.41, NU = 22, NV = 12;
+      const P3 = (la, lo) => { const x = Math.cos(la) * Math.cos(lo) * r, y = Math.sin(la) * r, z = Math.cos(la) * Math.sin(lo) * r; return [x * Math.cos(tl) - y * Math.sin(tl), x * Math.sin(tl) + y * Math.cos(tl), z]; };
+      for (let j = 0; j < NV; j++) for (let i = 0; i < NU; i++) { const a = (j / NV - 0.5) * Math.PI, b = ((j + 1) / NV - 0.5) * Math.PI, u = i / NU * Math.PI * 2 + t0, v = (i + 1) / NU * Math.PI * 2 + t0, la = (a + b) / 2 * 57.3, lo = 180 - (i + 0.5) / NU * 360;
+        const land = LAND.some(([x, y, w, h]) => ((lo - x) / w) ** 2 + ((la - y) / h) ** 2 < 1), c = Math.abs(la) > 76 ? C('#e0ddd0') : land ? C(la > 12 && la < 32 && lo > -20 && lo < 60 ? '#c8a860' : (i + j) % 3 ? '#a89a5c' : '#8f9458') : C(j % 2 ? '#4f7f92' : '#4a788c');
+        const q = [P3(a, u), P3(b, u), P3(b, v), P3(a, v)], m = P3((a + b) / 2, (u + v) / 2); quad('i_plain', ...q.map(p => PT(T, p[0], cy + p[1], p[2])), c, DT(T, ...m.map(k => k / r))); }
+      for (let k = 0; k < 20; k++) { const a0 = k / 20 * Math.PI * 2, a1 = (k + 1) / 20 * Math.PI * 2, R = r + 0.018; bar(T, [Math.cos(a0) * R, cy + Math.sin(a0) * R, 0], [Math.cos(a1) * R, cy + Math.sin(a1) * R, 0], 0.008, BRASS); }
       colT(T, -0.3, 0.3, 0, it.h, -0.3, 0.3, 'globe');
     }
     // ---- a tea table: round, a white cloth, two chairs facing, a teapot, cups and saucers, a tiered cake stand
@@ -1476,6 +1474,7 @@ export function buildInterior(A, cols, I, S, H) {
     function radiator(it, T, w2) {
       const h = it.h, n = Math.round(it.w / (I.type === 'up' ? 0.09 : 0.065)), sw = it.w / n, CR = C('#e6dfcf');
       for (let i = 0; i < n; i++) { const x = -w2 + i * sw; box(T, 'i_plain', x + 0.004, x + sw - 0.004, 0.14, h, -0.05, 0.05, CR, i === 0 ? 'tzxX' : i === n - 1 ? 'tzX' : 'tzX'); }
+      box(T, 'i_plain', -w2 + 0.004, w2 - 0.004, 0.2, h - 0.06, -0.02, 0.02, mulc(CR, 0.55), 'z');                     // the web between the columns: no wall showing through the slits
       box(T, 'i_plain', -w2, w2, 0.14, 0.2, -0.04, 0.04, mulc(CR, 0.92), 'z'); box(T, 'i_plain', -w2, w2, h - 0.06, h - 0.02, -0.04, 0.04, mulc(CR, 0.92), 'z');
       for (const x of [-w2 + 0.06, w2 - 0.06]) box(T, 'i_plain', x - 0.03, x + 0.03, 0, 0.14, -0.05, 0.05, mulc(CR, 0.85), 'zxX');
       cyl(T, 'i_plain', w2 + 0.04, 0, 0.012, 0.012, 0, 0.2, 6, BRASS, ''); cyl(T, 'i_plain', w2 + 0.04, 0, 0.028, 0.028, 0.2, 0.25, 6, C('#2a2a2a'), 't');
@@ -1495,9 +1494,9 @@ export function buildInterior(A, cols, I, S, H) {
       for (const [x, a2] of [[-0.05, 0.2], [0.05, -0.25]]) box({ ...loc(T, x, zb + 0.03, a2), a: T.a + a2 }, 'i_plain', -0.18, 0.18, 0.05, 0.12, -0.04, 0.04, C('#5a3e28'), 'tzZxX');
       A.shade = null;
       for (const [x, ht, c] of [[-0.1, 0.22, [1.7, 0.75, 0.2]], [0.04, 0.3, [1.8, 1.05, 0.3]], [0.13, 0.18, [1.6, 0.6, 0.15]]]) quad('i_plain', PT(T, x - 0.07, 0.1, zb + 0.02), PT(T, x, 0.1 + ht, zb + 0.02), PT(T, x + 0.002, 0.1 + ht, zb + 0.02), PT(T, x + 0.07, 0.1, zb + 0.02), c, null);
-      const M0 = [0.03, 0.03, 0.028], M1 = [0.075, 0.065, 0.05], my0 = h + 0.25, my1 = Math.min(yc - 0.4, h + 1.45);         // the mirror's old silvered glass
-      quad('i_plain', PT(T, -w2 + 0.3, my0, zb - 0.025), PT(T, -w2 + 0.3, (my0 + my1) / 2, zb - 0.025), PT(T, w2 - 0.3, (my0 + my1) / 2, zb - 0.025), PT(T, w2 - 0.3, my0, zb - 0.025), M1, DT(T, 0, 0, -1));
-      quad('i_plain', PT(T, -w2 + 0.3, (my0 + my1) / 2, zb - 0.025), PT(T, -w2 + 0.3, my1, zb - 0.025), PT(T, w2 - 0.3, my1, zb - 0.025), PT(T, w2 - 0.3, (my0 + my1) / 2, zb - 0.025), M0, DT(T, 0, 0, -1));
+      const M0 = [0.03, 0.03, 0.028], M1 = [0.075, 0.065, 0.05], my0 = h + 0.25, my1 = Math.min(yc - 0.4, h + 1.45), ym = (my0 + my1) / 2;         // the mirror's old silvered glass
+      const glass = (ya, yb, c, m = 'i_plain') => quad(m, PT(T, -w2 + 0.3, ya, zb - 0.025), PT(T, -w2 + 0.3, yb, zb - 0.025), PT(T, w2 - 0.3, yb, zb - 0.025), PT(T, w2 - 0.3, ya, zb - 0.025), c, DT(T, 0, 0, -1));
+      if (REFL) glass(my0, my1, WH, GLASSM); else { glass(my0, ym, M1); glass(ym, my1, M0); }
       A.shade = shade;
       const GILT = C('#a8843a');
       for (const [xa, xb, ya, yb] of [[-w2 + 0.24, w2 - 0.24, my0 - 0.06, my0], [-w2 + 0.24, w2 - 0.24, my1, my1 + 0.08], [-w2 + 0.24, -w2 + 0.3, my0, my1], [w2 - 0.3, w2 - 0.24, my0, my1]])
@@ -2312,18 +2311,18 @@ const PO = I.panel ?? [1.9, 1.6, 1.35], pl = wn > 0 && I.dado !== 'none' && I.da
     }
     // ---- a barber's station on the wall: a marble shelf on brackets, a big mirror in a frame, bottles, a jar of combs
     function station(it, T, w2, z0, z1) {
-      const F2 = C('#2a2a2a'), y = 0.88;
-      box(T, 'i_plain', -w2, w2, y, y + 0.03, z0, z1, MARBLE, 'tbzxX');
-      for (const x of [-w2 + 0.1, w2 - 0.1]) box(T, 'i_plain', x - 0.015, x + 0.015, y - 0.25, y, z0 + 0.04, z1, BRASS, 'zxX');
-      box(T, 'i_plain', -w2 + 0.04, w2 - 0.04, 1.05, 1.95, z1 - 0.02, z1, F2, 'z');
-      A.shade = null; quad('i_plain', PT(T, -w2 + 0.08, 1.09, z1 - 0.021), PT(T, -w2 + 0.08, 1.91, z1 - 0.021), PT(T, w2 - 0.08, 1.91, z1 - 0.021), PT(T, w2 - 0.08, 1.09, z1 - 0.021), [0.15, 0.18, 0.2], DT(T, 0, 0, -1));
-      quad('i_plain', PT(T, -w2 + 0.12, 1.5, z1 - 0.022), PT(T, -w2 + 0.3, 1.88, z1 - 0.022), PT(T, -w2 + 0.38, 1.88, z1 - 0.022), PT(T, -w2 + 0.2, 1.5, z1 - 0.022), [0.3, 0.34, 0.37], DT(T, 0, 0, -1)); A.shade = shade;   // a streak of sky in the glass
+      const F2 = C('#2a2a2a'), y = 0.88, full = it.form === 'full', ya = full ? 0.3 : 1.05;                       // form 'full': a dress shop's long glass in an oak frame, no shelf; 'plain': no barber's bottles
+      const fr = full ? mulc(OAK, 0.8) : F2, zg = z1 - 0.021;
+      if (!full) { box(T, 'i_plain', -w2, w2, y, y + 0.03, z0, z1, MARBLE, 'tbzxX');
+        for (const x of [-w2 + 0.1, w2 - 0.1]) box(T, 'i_plain', x - 0.015, x + 0.015, y - 0.25, y, z0 + 0.04, z1, BRASS, 'zxX'); }
+      const ex = w2 - 0.04, yt = full ? 2.05 : 1.95; for (const [xa, xb, a, b] of [[-ex, ex, ya, ya + 0.04], [-ex, ex, yt - 0.04, yt], [-ex, -ex + 0.04, ya + 0.04, yt - 0.04], [ex - 0.04, ex, ya + 0.04, yt - 0.04]]) box(T, full ? 'i_oak' : 'i_plain', xa, xb, a, b, z1 - 0.035, z1, fr, 'zxXtb');
+      A.shade = null; quad(GLASSM, PT(T, -ex + 0.04, ya + 0.04, zg), PT(T, -ex + 0.04, yt - 0.04, zg), PT(T, ex - 0.04, yt - 0.04, zg), PT(T, ex - 0.04, ya + 0.04, zg), WH, DT(T, 0, 0, -1)); A.shade = shade;
+      colT(T, -w2, w2, full ? 0.3 : 0.6, full ? 2 : y + 0.03, full ? z1 - 0.05 : z0, z1, 'wall mirror'); if (it.form) return;
       ['#2a6a4a', '#c8b878', '#5a2a1a', '#e8e4d8', '#3a5a8a'].forEach((c, i) => { const x = -w2 + 0.15 + i * 0.12, z = (z0 + z1) / 2;
         cyl(T, 'i_plain', x, z, 0.03, 0.03, y + 0.03, y + 0.17, 6, C(c), ''); cyl(T, 'i_plain', x, z, 0.03, 0.01, y + 0.17, y + 0.21, 6, C(c), 't'); });
       cyl(T, 'i_plain', w2 - 0.18, (z0 + z1) / 2, 0.05, 0.05, y + 0.03, y + 0.2, 8, C('#bfe0d8'), 't');                          // the blue disinfectant jar
       for (let k = 0; k < 4; k++) box(T, 'i_plain', w2 - 0.21 + k * 0.02, w2 - 0.205 + k * 0.02, y + 0.15, y + 0.27, (z0 + z1) / 2 - 0.01, (z0 + z1) / 2 + 0.01, C('#1a1a1a'), 'zZxX');
       box(T, 'i_plain', w2 - 0.45, w2 - 0.3, y + 0.03, y + 0.05, z0 + 0.04, z0 + 0.1, C('#d8d4cc'), 'tzxX');                     // a folded towel
-      colT(T, -w2, w2, 0.6, y + 0.03, z0, z1, 'barber station');
     }
     // ---- meat under the counter glass on white enamel trays: steaks, coiled sausages, a terrine of pate, a tied roast, chops, parsley
     function meat(kind, T, yy) {
@@ -2392,10 +2391,18 @@ const PO = I.panel ?? [1.9, 1.6, 1.35], pl = wn > 0 && I.dado !== 'none' && I.da
       const h = it.h, CHR = [1.2, 1.2, 1.2];
       for (const x of [-w2, w2]) { box(T, 'i_zinc', x - 0.015, x + 0.015, 0, h, -0.015, 0.015, CHR, 'zZxX'); box(T, 'i_zinc', x - 0.02, x + 0.02, 0, 0.03, -0.25, 0.25, CHR, 'tzZxX'); }
       box(T, 'i_zinc', -w2, w2, h - 0.03, h, -0.012, 0.012, CHR, 'tbzZ');
-      for (let x = -w2 + 0.08; x < w2 - 0.06; x += 0.055 + rnd() * 0.03) {
-        const c = CLOTH[Math.floor(rnd() * CLOTH.length)], long = rnd() < 0.4, L = long ? 1.0 : 0.62, wd = long ? 0.26 : 0.22;
-        box(T, 'i_plain', x - 0.008, x + 0.008, h - 0.08, h - 0.03, -0.03, 0.03, mulc(OAK, 0.8), 'zZxX');
-        box(T, 'i_plain', x - 0.012, x + 0.012, h - 0.08 - L, h - 0.08, -wd, wd, c, 'tbzZxX'); }
+      // hung in runs of one cut and one cloth, as a shop does: each piece with sloping shoulders, a waist, a hem, sleeves
+      // on the jackets and shirts, seen edge-on as a thin lens; [half width, height below the hanger] down the outline
+      const CUT = { dress: [[0.05, 0], [0.2, 0.07], [0.19, 0.2], [0.14, 0.42], [0.25, 1.02]], coat: [[0.05, 0], [0.22, 0.07], [0.255, 0.3], [0.24, 0.62], [0.25, 0.98]], jacket: [[0.05, 0], [0.22, 0.07], [0.26, 0.3], [0.245, 0.64]], shirt: [[0.045, 0], [0.21, 0.08], [0.235, 0.3], [0.21, 0.7]], skirt: [[0.13, 0.02], [0.14, 0.06], [0.23, 0.66]] };
+      const kinds = Object.keys(CUT); let run = 0, kd = 0, c = null, y0h = h - 0.075;
+      for (let x = -w2 + 0.08; x < w2 - 0.06; x += 0.05 + rnd() * 0.022) {
+        if (run-- <= 0) { x += c ? 0.05 : 0; if (x > w2 - 0.06) break; run = 3 + Math.floor(rnd() * 4); kd = (kd + 1 + Math.floor(rnd() * 4)) % kinds.length; c = CLOTH[Math.floor(rnd() * CLOTH.length)]; }
+        const O = CUT[kinds[kd]], q = mulc(c, 0.82 + rnd() * 0.36), kl = 0.96 + rnd() * 0.06, tw = (rnd() - 0.5) * 0.02, zz = (rnd() - 0.5) * 0.02;
+        box(T, 'i_plain', x - 0.004, x + 0.004, y0h - 0.012, y0h + 0.012, -0.17 + zz, 0.17 + zz, mulc(OAK, 0.6), 'tzZxX'); box(T, 'i_zinc', x - 0.003, x + 0.003, y0h, h + 0.002, -0.003 + zz, 0.003 + zz, CHR, 'zZxX');
+        for (let k = 0; k + 1 < O.length; k++) { const [wa, da] = O[k], [wb, db] = O[k + 1], ya = y0h - da * kl, yb = y0h - db * kl, X = z => x + z * tw * 4, f = k % 2 ? 0.96 : 1;
+          for (const sx of [-1, 1]) for (const sz of [-1, 1]) quad('i_plain', PT(T, X(0) + sx * 0.021, ya, zz), PT(T, X(sz * wa) + sx * 0.004, ya, sz * wa + zz), PT(T, X(sz * wb) + sx * 0.004, yb, sz * wb + zz), PT(T, X(0) + sx * 0.021, yb, zz), mulc(q, f * (sx > 0 ? 1 : 0.9)), DT(T, sx, 0.05, sz * 0.12)); 
+          for (const sz of [-1, 1]) quad('i_plain', PT(T, X(sz * wa) - 0.004, ya, sz * wa + zz), PT(T, X(sz * wb) - 0.004, yb, sz * wb + zz), PT(T, X(sz * wb) + 0.004, yb, sz * wb + zz), PT(T, X(sz * wa) + 0.004, ya, sz * wa + zz), mulc(q, 1.08), DT(T, 0, k ? 0 : 0.8, sz)); }
+        if (kinds[kd] !== 'dress' && kinds[kd] !== 'skirt') for (const sz of [-1, 1]) box(T, 'i_plain', x - 0.024, x + 0.024, y0h - 0.6 * kl, y0h - 0.075, sz > 0 ? 0.2 + zz : -0.262 + zz, sz > 0 ? 0.262 + zz : -0.2 + zz, mulc(q, 0.9), 'zZxXtb'); }
       colT(T, -w2, w2, 0, h, -0.27, 0.27, 'clothes rail');
     }
     // ---- a dress-shop mannequin on a turned stand: a torso in a dress, a hat

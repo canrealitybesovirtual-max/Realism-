@@ -7,6 +7,7 @@
 // Local frame as church.mjs: X along the axis from the tower's west face, Z across (+ south), Y up.
 import { CHURCH as C } from './plan.mjs';
 import { archPts } from './church.mjs';
+import { buildAltarpiece } from './altar.mjs';
 
 const UP = [0, 1, 0], DOWN = [0, -1, 0];
 
@@ -392,28 +393,7 @@ export function buildNave(A, cols, THREE, D, H) {
     }
     box('i_plain', X + 0.28, y + 1.03, -0.02, X + 0.32, y + 1.9, 0.02, GOLD, 'xXzZt', 2);                              // crucifix
     box('i_plain', X + 0.28, y + 1.62, -0.22, X + 0.32, y + 1.66, 0.22, GOLD, 'xXzZtb', 2);
-    // the retable: a shrine with three carved figures under canopies, painted wings, a predella, the openwork crest
-    const R0 = X + 0.7, R1 = X + 1.0, yb = y + 1.15;
-    box('i_oak', R0, y, -1.5, R1, yb, 1.5, DARK, 'tx', 2);                                                            // predella
-    box('i_plain', R0 - 0.01, yb, -1.4, R0, yb + 2.6, 1.4, col('#1e2e5a'), 'x', 2);                                     // the shrine's blue ground
-    for (const z of [-0.85, 0, 0.85]) {                                                                                 // three gilded figures
-      const h = z === 0 ? 2.1 : 1.8;
-      box('i_plain', R0 - 0.2, yb + 0.1, z - 0.22, R0 - 0.02, yb + 0.1 + h * 0.78, z + 0.22, GOLD, 'txzZ', 2);
-      box('i_plain', R0 - 0.18, yb + 0.1 + h * 0.78, z - 0.1, R0 - 0.04, yb + 0.1 + h, z + 0.1, col('#d8b48a'), 'txzZ', 2);
-      box('i_plain', R0 - 0.25, yb + 2.35, z - 0.36, R0, yb + 2.6, z + 0.36, GOLD, 'bxzZ', 2);                          // canopy
-    }
-    for (const z of [-1.42, -0.42, 0.42, 1.42]) box('i_plain', R0 - 0.06, yb, z - 0.04, R0, yb + 2.6, z + 0.04, GOLD, 'xzZ', 2);   // gilt frame
-    box('i_plain', R0 - 0.06, yb + 2.6, -1.45, R1, yb + 2.75, 1.45, GOLD, 'txb', 2);
-    for (const sd of [-1, 1]) {                                                                                        // open wings, painted
-      const z0 = sd * 1.45, z1 = sd * 2.75, [a, b] = z0 < z1 ? [z0, z1] : [z1, z0];
-      box('i_plain', R0 + 0.05, yb, a, R0 + 0.09, yb + 2.6, b, col('#7a2a24'), 'x', 2);
-      for (const yy of [yb + 0.3, yb + 1.4]) box('i_plain', R0 + 0.045, yy, a + 0.12, R0 + 0.05, yy + 0.95, b - 0.12, col('#3c5a8a'), 'x', 2);
-      box('i_plain', R0 + 0.04, yb, sd > 0 ? b - 0.06 : a, R0 + 0.1, yb + 2.6, sd > 0 ? b : a + 0.06, GOLD, 'xzZ', 2);
-    }
-    for (const [z, h] of [[0, 2.6], [-0.85, 1.7], [0.85, 1.7]]) {                                                      // the crest: gilt spires
-      box('i_plain', R0 - 0.04, yb + 2.75, z - 0.06, R0 + 0.04, yb + 2.75 + h, z + 0.06, GOLD, 'xXzZ', 2);
-      cyl('i_plain', R0, z, 0.16, 0.0, yb + 2.75 + h * 0.55, yb + 2.75 + h + 0.2, 4, GOLD, '', Math.PI / 4);
-    }
+    buildAltarpiece({ A, W, CH, box, cyl, quadL, triL, col }, X, y, GOLD);   // altar.mjs: shrine, figures, painted wings
     colBox(cols, c.x0 + X + 0.2, c.zc, 1, 0, 0.8, 1.5, y, y + 1.2, 'high altar');
     // the sanctuary lamp: red glass in a brass cage on a chain
     const lx = XCe - 3.2, lz = 3.0;
@@ -436,7 +416,7 @@ export function buildNave(A, cols, THREE, D, H) {
   // ------------------------------------------------ what the game needs: the room, the floor, the west portal's four leaves
   const xd = wt - 0.1, h = 5.6, pw = 2.6, tr = 0.3, ow = pw - tr;          // door plane; each opening beside the trumeau
   const hinge = Z => [c.x0 + xd, 0, c.zc + Z];
-  return { id: 'eglise', name: 'Eglise Saint-Val', floor: 0, church: true, seats: SEATS, windows: WINS, candles: CANDLES, sanct: SANCT, flames: LAMPS.map(([x, y, z, k]) => [c.x0 + x, y, c.zc + z, k]),
+  return { id: 'eglise', name: 'Église Saint-Val', floor: 0, church: true, seats: SEATS, windows: WINS, candles: CANDLES, sanct: SANCT, flames: LAMPS.map(([x, y, z, k]) => [c.x0 + x, y, c.zc + z, k]),
     rect: [c.x0 + wt, c.zc - za, c.x0 + XCe + 5.4, c.zc + za],
     leaf: { door: 'eglise', hinge: hinge(-pw), w: ow, h, along: [0, 1], inward: [1, 0], col: col('#8a6440'), glass: null, bell: false, plank: true,
       pair: [{ hinge: hinge(-pw), along: [0, 1], w: ow / 2 }, { hinge: hinge(-tr), along: [0, -1], w: ow / 2 }, { hinge: hinge(tr), along: [0, 1], w: ow / 2 }, { hinge: hinge(pw), along: [0, -1], w: ow / 2 }] } };

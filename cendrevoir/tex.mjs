@@ -667,6 +667,7 @@ if (gGlass > 0.5 && vMapUv.x >= 1.0) { int wc = int(floor(vMapUv.x)); if (texelF
   const basic = (map, extra = {}) => new THREE.MeshBasicMaterial({ map, vertexColors: true, ...extra });
   for (const [k, t] of [['i_floor', 'ctile'], ['i_wall', 'plaster'], ['i_wood', 'wood'], ['i_oak', 'iwood'], ['i_panel', 'panel'], ['i_zinc', 'zinc'], ['i_menu', 'menu'], ['i_terra', 'terra'], ['i_tile', 'tile'], ['i_boards', 'boards'], ['i_damier', 'damier'], ['i_mosaic', 'mosaic'], ['i_straw', 'straw']]) M[k] = basic(tex[t]);
   M.i_plain = basic(null);
+  M.i_mirror = new THREE.MeshBasicMaterial({ vertexColors: true });          // mirrors indoors: mirror.mjs traces the room in them
   M.i_art = basic(artTexture(THREE));                                   // pictures, posters, enamel plates and notices on the walls (shopart.mjs)
   M.i_flags = basic(tex.flags);
   M.i_ashlar = basic(tex.sandstone);                                   // the church inside: bare sandstone, its light baked

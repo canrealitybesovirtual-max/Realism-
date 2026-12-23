@@ -36,7 +36,7 @@ export function makeSunPatches(THREE, SHOPLIT, interiors, getDay, getSun) {
     }`;
   let n = 0;
   for (const e of SHOPLIT) {
-    const I = byId[e.id]; if (!I || I.sunOff?.includes(e.mat)) continue;
+    const I = byId[e.id]; if (!I || I.sunOff?.includes(e.mat) || e.mat === 'i_mirror') continue;
     const W = I.sunWins, mk = () => Array.from({ length: NMAX }, () => new THREE.Vector3()), O = mk(), Uu = mk(), Vv = mk(), Nn = mk(), X = Array.from({ length: NMAX }, () => new THREE.Vector4());
     W.forEach((w, i) => { const [a, b, , d] = w.q; O[i].set(...a); Uu[i].set(b[0] - a[0], b[1] - a[1], b[2] - a[2]); Vv[i].set(d[0] - a[0], d[1] - a[1], d[2] - a[2]); Nn[i].set(w.n[0], 0, w.n[1]); X[i].set(w.house ? 1 : 0, w.house ? 0 : 0.55, 0, 0); });
     const U = { uPWo: { value: O }, uPWu: { value: Uu }, uPWv: { value: Vv }, uPWn: { value: Nn }, uPWx: { value: X }, uPN: { value: W.length } };
@@ -54,6 +54,10 @@ export function makeSunPatches(THREE, SHOPLIT, interiors, getDay, getSun) {
           #endif
           #if defined(OAKC) && defined(USE_COLOR)
             alb *= 0.6 * vColor.rgb / max(max(vColor.r, vColor.g), max(vColor.b, 0.02));   // a pale grain that takes its colour from the piece: without it the sun turns oak white
+          #elif defined(USE_COLOR) && !defined(USE_MAP)
+            alb = min(vColor.rgb * 1.7, vec3(0.8));   // painted things: their own colour (the baked light in it is about 0.6 this near a window), so red cloth in the sun is bright red, not white
+          #elif defined(USE_COLOR)
+            alb *= mix(vec3(1.0), vColor.rgb / max(max(vColor.r, vColor.g), max(vColor.b, 0.02)), 0.6);
           #endif
           outgoingLight += alb * sunPatch(vPW, pn);
         }

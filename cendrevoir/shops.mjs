@@ -47,10 +47,18 @@ export function makeShops(THREE, scene, camera, P, T, sfx = {}) {
   { const f = (P.FEATURES ?? []).find(q => q.kind === 'presse'); if (f && SH.kiosque) { const g = new THREE.Object3D(); g.position.set(f.x, P.terrainY(f.x, f.z), f.z); keepers.kiosque = { g, sh: SH.kiosque, stall: { x: f.x, z: f.z + f.face * 0.9, face: f.face } }; } }      // the newspaper kiosk: bought from in the street like a stall
 
   // ------------------------------------------------ the shop panel: a canvas held in front of you
-  const cv = document.createElement('canvas'); cv.width = 512; cv.height = 384; const cx = cv.getContext('2d');
+  const cv = document.createElement('canvas'); cv.width = 1024; cv.height = 768; const cx = cv.getContext('2d'); cx.scale(2, 2);
   const tex = new THREE.CanvasTexture(cv); tex.colorSpace = THREE.SRGBColorSpace;
   const panel = new THREE.Mesh(new THREE.PlaneGeometry(0.64, 0.48), new THREE.MeshBasicMaterial({ map: tex, transparent: true, depthTest: false, depthWrite: false }));
   panel.position.set(0, -0.05, -0.85); panel.renderOrder = 999; panel.visible = false; camera.add(panel);
+  // on a computer and a phone the list is laid over the page at the panel's own place: the picture is drawn in few big
+  // pixels, and on a phone held sideways nobody could read the prices; there it also grows (its right edge stays by the product)
+  cv.style.cssText = 'position:fixed;display:none;z-index:6;pointer-events:none;border-radius:3px'; document.body.append(cv); let laid = '';
+  function lay(xr) {
+    const on = panel.visible && !xr; panel.material.visible = xr; let k = '';
+    if (on) { const W = innerWidth, H = innerHeight, per = H / (2 * 0.85 * Math.tan(camera.fov * Math.PI / 360)), h0 = 0.48 * panel.scale.y * per, right = W / 2 + 0.32 * panel.scale.x * per, h = Math.round(Math.max(h0, Math.min(H * 0.7, 290, (right - 8) * 0.75))); k = [Math.round(right - h / 0.75), Math.round(H / 2 + 0.05 * per - h / 2), h].join(); }
+    if (k === laid) return; laid = k; cv.style.display = on ? 'block' : 'none'; if (on) { const [l, t, h] = k.split(','); cv.style.left = l + 'px'; cv.style.top = t + 'px'; cv.style.height = h + 'px'; }
+  }
   function draw(note = '') {
     const id = S.open, sh = SH[id], all = linesOf(id), V = 8, top = Math.max(0, Math.min(all.length - V, S.sel - 4)), L = all.slice(top, top + V); S.sel = Math.max(0, Math.min(all.length - 1, S.sel));
     cx.clearRect(0, 0, 512, 384); cx.fillStyle = 'rgba(28,30,28,0.92)'; cx.fillRect(0, 0, 512, 384); cx.strokeStyle = '#c9a24a'; cx.lineWidth = 4; cx.strokeRect(6, 6, 500, 372);
@@ -90,7 +98,8 @@ export function makeShops(THREE, scene, camera, P, T, sfx = {}) {
   function bagText() { if (!S.bag.length) return 'Your bag is empty · ' + euro(S.wallet); const c = {}; for (const b of S.bag) c[b.n] = (c[b.n] || 0) + 1; return 'Bag: ' + Object.entries(c).map(([n, k]) => (k > 1 ? k + ' x ' : '') + n.toLowerCase()).join(', ') + ' · ' + euro(S.wallet); }
 
   // every frame: counters open with the hours
-  function update(dt, pos, min, inside, say) {
+  function update(dt, pos, min, inside, say, xr = false) {
+    lay(xr);
     S.min = min;
     for (const id in keepers) keepers[id].g.visible = isOpen(keepers[id].sh, min);   // counter served in opening hours
     if (S.open && !SH[S.open].free && !keepers[S.open]?.g.visible) { close(); say?.('Closing time: the till is shut'); }   // the panel shuts at closing time

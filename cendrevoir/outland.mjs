@@ -221,7 +221,7 @@ export const groundY = (x, z) => { if (inTownBox(x, z)) return null; const a = b
 
 // where you are, out here
 export function outWhere(x, z, y) {
-  for (const gx of GATE.xs) if (Math.abs(x - gx) < 3 && z > GATE.zIn && z < EDGE.zs + 1) return gx < 0 ? 'Porte du Moulin' : "Porte de l'Ecluse";
+  for (const gx of GATE.xs) if (Math.abs(x - gx) < 3 && z > GATE.zIn && z < EDGE.zs + 1) return gx < 0 ? 'Porte du Moulin' : "Porte de l'Écluse";
   if (inTownBox(x, z, -0.2)) return null;
   if (MO.inHouse(x, z)) return 'Moulin du Val'; if (x > MO.YARD[0] && x < -140.6 && z > 9 && z < MO.YARD[3]) return 'Moulin du Val, the yard';
   { const f = FE.farmWhere(x, z, y); if (f) return f; }

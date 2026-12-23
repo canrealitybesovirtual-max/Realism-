@@ -483,6 +483,7 @@ export const INTERIORS = [{
     { k: 'counter', s: 1.25, d: 6.6, w: 5.6, dp: 0.7, h: 0.95, face: '-d', top: 'oak', col: '#3e2a1e', vitrine: true, on: [['till', 2.0], ['scale', -2.2], ['bags', 0.6]] },
     { k: 'vitrine', s: 5.6, d: 3.4, w: 3.6, dp: 0.5, h: 2.2, face: '-s' },
     { k: 'gondola', s: 0.4, d: 3.4, w: 2.6, dp: 0.8, h: 1.35, face: '-s' },
+    { k: 'gondola', s: -2.7, d: 4.6, w: 2.0, dp: 0.8, h: 1.3, face: '-s', goods: 'pharma' },
     { k: 'bench', s: -1.9, d: 0.75, w: 1.3, dp: 0.42, h: 0.45, face: '+d' },
     { k: 'weigh', s: 4.9, d: 0.95, w: 0.5, dp: 0.5, h: 1.6, face: '-d' },
     { k: 'cross', s: 4.8, d: -0.62, y: 3.7, w: 0.72, dp: 0.12, h: 0.72, face: '+s' },
@@ -912,6 +913,7 @@ INTERIORS.push({
   fit: [
     { k: 'rug', s: 0.4, d: 4.6, w: 2.6, dp: 3.4, h: 0.012, face: '-d', col: '#3a2a3a' }, { k: 'globe', s: 0.4, d: 4.6, w: 0.6, dp: 0.6, h: 1.1, face: '-d' },
     { k: 'billiard', s: -4.0, d: 7.0, w: 3.1, dp: 1.7, h: 0.8, face: '-d' },
+    { k: 'gueridon', s: -4.2, d: 1.9, w: 0.6, dp: 0.6, h: 0.6, face: '-d' }, { k: 'chester', s: -5.2, d: 1.9, w: 0.95, dp: 0.9, h: 0.76, face: '+s', col: '#5a2a1e', n: 1 }, { k: 'chester', s: -3.2, d: 1.9, w: 0.95, dp: 0.9, h: 0.76, face: '-s', col: '#5a2a1e', n: 1 },
     { k: 'cues', s: -4.0, d: 11.93, y: 0.9, w: 1.4, h: 1.5, face: '-d' },
     { k: 'mantel', s: 8.475, d: 5.0, w: 1.7, dp: 0.45, h: 1.15, face: '-s' },
     { k: 'rug', s: 6.4, d: 5.0, w: 3.6, dp: 3.4, face: '-s', col: '#5a2a24' },
@@ -1181,7 +1183,7 @@ INTERIORS.push({
     { k: 'vitrine', s: -3.29, d: 2.4, w: 2.6, dp: 0.45, h: 2.0, face: '+s', goods: 'specs', back: '#d8dcdc' },
     { k: 'vitrine', s: 3.29, d: 2.6, w: 2.4, dp: 0.45, h: 2.0, face: '-s', goods: 'specs', back: '#d8dcdc' },
     { k: 'vitrine', s: -3.29, d: 5.4, w: 2.4, dp: 0.45, h: 2.0, face: '+s', goods: 'specs', back: '#d8dcdc' },
-    { k: 'station', s: 3.38, d: 5.4, w: 1.0, dp: 0.3, h: 1.95, face: '-s' },
+    { k: 'station', s: 3.38, d: 5.4, w: 1.0, dp: 0.3, h: 1.95, face: '-s', form: 'plain' },
     { k: 'counter', s: -0.4, d: 6.4, w: 2.4, dp: 0.6, h: 0.9, face: '-d', top: 'oak', col: '#e8e6e2', on: [['till', 0.8], ['books', -0.6]] },
     { k: 'frame', s: 0.4, d: 7.99, y: 1.2, w: 0.7, h: 1.0, face: '-d', pic: 'eyechart' },
   ],
@@ -1247,7 +1249,7 @@ INTERIORS.push({
     { k: 'rail', s: -2.4, d: 4.2, w: 2.0, dp: 0.55, h: 1.6, face: '-d' },
     { k: 'rail', s: 2.4, d: 4.2, w: 2.0, dp: 0.55, h: 1.6, face: '-d' },
     { k: 'ottoman', s: 0, d: 6.2, w: 1.6, dp: 0.5, h: 0.45, face: '-d' },
-    { k: 'station', s: -5.94, d: 7.0, w: 1.0, dp: 0.3, h: 1.95, face: '+s' },
+    { k: 'station', s: -5.94, d: 7.0, w: 1.0, dp: 0.3, h: 2.05, face: '+s', form: 'full' },
     { k: 'rug', s: 0, d: 6.2, w: 3.6, dp: 2.4, h: 0.012, face: '-d', col: '#6a4a4a' }, { k: 'chester', s: -2.6, d: 6.2, w: 0.95, dp: 0.9, h: 0.8, face: '+s' }, { k: 'gueridon', s: -2.6, d: 7.3, w: 0.6, dp: 0.6, h: 0.74, face: '-d' }, { k: 'shelves', s: 5.88, d: 8.5, w: 2.4, dp: 0.42, h: 1.9, face: '-s', levels: 4, goods: 'shoes' },
     { k: 'counter', s: 3.0, d: 8.4, w: 2.4, dp: 0.6, h: 0.95, face: '-d', top: 'marble', col: '#e8e4dc', on: [['bags', -0.6], ['till', 0.6]] },
     { k: 'plant', s: 5.6, d: 6.6, w: 0.6, dp: 0.6, h: 1.8, face: '-s', kind: 'palm' },
@@ -1340,6 +1342,8 @@ INTERIORS.push({
     { k: 'shelves', s: 4.43, d: 3.8, w: 4.0, dp: 0.42, h: 2.4, face: '-s', levels: 5, goods: 'jars' },
     { k: 'counter', s: 0.6, d: 6.8, w: 3.4, dp: 0.65, h: 0.95, face: '-d', top: 'oak', col: '#4a5a3a', on: [['scale', -1.0], ['paper', 0.2], ['till', 1.3]] },
     { k: 'shelves', s: 1.2, d: 8.8, w: 3.6, dp: 0.36, h: 2.3, face: '-d', levels: 5, goods: 'pharma' },
+    { k: 'gueridon', s: -1.9, d: 3.7, w: 0.6, dp: 0.6, h: 0.73, face: '-d', on: 'cups' },   // a cup of tisane to try before you buy
+    { k: 'cane', s: -2.65, d: 3.7, w: 0.62, dp: 0.6, h: 0.8, face: '+s', col: '#7a8a5a' }, { k: 'cane', s: -1.15, d: 3.7, w: 0.62, dp: 0.6, h: 0.8, face: '-s', col: '#7a8a5a' },
     { k: 'sacks', s: 1.8, d: 3.6, w: 1.1, dp: 0.6, h: 0.6, face: '-d' },
     { k: 'hang', s: -1.0, d: 3.2, y: 2.25, w: 2.4, dp: 0.1, h: 0.5, face: '-d', herbs: true },
     { k: 'hang', s: 0.6, d: 5.8, y: 2.25, w: 2.6, dp: 0.1, h: 0.5, face: '-d', herbs: true },
@@ -1632,8 +1636,8 @@ export const BENCHES = [-1, 1].flatMap(sd => quayRow(sd * 9.75, 16, -106, 94).ma
   .concat([-31.5, 31.5].flatMap(x => [-1, 1].map(s => ({ p: [x + s * 2.0, 46], face: [s, 0], park: true }))), [{ p: [-94.2, -61.6], face: [-0.62, 0.78], park: true }, { p: [-38.6, -45], face: [-1, 0], park: true }])
   // four round the market fountain, facing it (no bins: park)
   .concat([[0, 4.6], [0, -4.6], [4.6, 0], [-4.6, 0]].map(([dx, dz]) => ({ p: [92 + dx, -55 + dz], face: [-Math.sign(dx), -Math.sign(dz)], park: true })))
-  // four on the west side of the bandstand, facing it (park: no bins)
-  .concat([112, 158, 202, 248].map(d => { const a = d * Math.PI / 180; return { p: [-8 + Math.cos(a) * 6.8, -74 + Math.sin(a) * 6.8], face: [-Math.cos(a), -Math.sin(a)], park: true }; }))
+  // four on the west side of the bandstand, facing it, clear of the florist's and the next house's doors (park: no bins)
+  .concat([102, 133, 227, 258].map(d => { const a = d * Math.PI / 180; return { p: [-8 + Math.cos(a) * 6.8, -74 + Math.sin(a) * 6.8], face: [-Math.cos(a), -Math.sin(a)], park: true }; }))
   // two for watching the boules, between the plane trees on the court's north side
   .concat([18, 24].map(x => ({ p: [x, -42.9], face: [0, 1], park: true })))
   // three between the plane trees of Place du Marche, looking at the church
@@ -1692,7 +1696,7 @@ export const PROPS = [
   { m: 'planter_box_01', p: [-15.7, -61.9], yaw: Math.PI / 2 }, { m: 'planter_box_01', p: [-15.7, -49.6], yaw: Math.PI / 2 },
   // planters by the florist, the bakery and the Brasserie du Quai, whose terrace looks over the canal
   ...flank(doorAt('fleuriste').p, doorAt('fleuriste').n), ...flank(doorAt('boulangerie').p, doorAt('boulangerie').n), ...flank(doorAt('brasserie').p, doorAt('brasserie').n),
-  ...terrace(38.4, 19.2, 'x', 0.5), ...terrace(29.6, 19.2, 'x', -0.4),
+  ...terrace(38.4, 19.2, 'x', 0.5), ...terrace(41.9, 19.2, 'x', -0.4),   // both before its own window, not the gendarmerie's
   // the grocer: produce crates stacked by the door
   { m: 'wooden_crate_01', p: [-74.35, 46.4], yaw: Math.PI / 2 }, { m: 'wooden_crate_01', p: [-74.35, 46.4], dy: 0.35, yaw: Math.PI / 2 + 0.08 },
   // the wine cellar on the south wharf: barrels either side of its door, a chest and a crate further on
@@ -1926,3 +1930,9 @@ export function valleyY(x, z) {
   return Math.max(0.3, y * rim + 0.3 * (1 - rim)) * cf;
 }
 
+
+// the names as they are written: capitals and accents (the ids stay plain; goods.mjs norm() reads either, so old bags still open)
+const ACCENTS = [[/\bCafe\b/, 'Café'], [/Petrin/, 'Pétrin'], [/\bEglise\b/, 'Église'], [/\bEcluse/, 'Écluse'], [/\bEcole\b/, 'École'], [/\bMusee\b/, 'Musée'], [/de the\b/, 'de thé'], [/Bibliotheque/, 'Bibliothèque'], [/\bEpicerie/, 'Épicerie'],
+  [/Antiquites/, 'Antiquités'], [/Creperie/, 'Crêperie'], [/Patisserie/, 'Pâtisserie'], [/Cinema/, 'Cinéma'], [/Cave a vins/, 'Cave à vins'], [/\bMarche\b/, 'Marché'], [/\bMontee\b/, 'Montée']];
+export const accent = n => ACCENTS.reduce((t, [a, b]) => t.replace(a, b), n);
+for (const o of [...DOORS, ...INTERIORS, ...SPACES, ...WAYS, ...Object.values(SHOPS)]) for (const k of ['name', 'title']) if (typeof o[k] === 'string') o[k] = accent(o[k]);

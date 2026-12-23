@@ -5047,3 +5047,16 @@ Lab (6 guns): grip R/L fires, off-angle grips settle, barrel grab can't fire, re
 - Water in the farm's troughs (`M.farmWater`) counts as wet for surfaces.mjs: nothing can be stood on it.
 - FLAMP (fermeplan.mjs): a lantern on the barn wall over the well, pushed into P.LAMPS; `lift` on a lamp raises its light pool onto paving that lies over the terrain.
 - Inside the barn the place name is the barn, the stable or the hay loft (interior id 'grange' defers to farmWhere).
+
+## Cendrevoir: shops walked through (mirrors, the altarpiece, sunlight, the price list; headset and real phone check needed)
+- mirror.mjs: mirrors in the shops show their room (cafe, brasserie, barber, optician, Boutique Odile, the mantels of Le Grand Val and Le Cercle). Material `i_mirror`: the reflected ray is traced per pixel through the room's box (wall, panelling, floor, ceiling and beams, lamps, the shopfront with the street's light by the hour) and up to 18 furniture boxes taken from the room's own plan. No second render. `mirrorOf()` is pure and hangs on `T.interiors[].mirror`; homes and upstairs rooms keep the painted glass. `station` has form 'plain' (optician) and 'full' (dress shop's long glass).
+- altar.mjs: the block figures on the high altar are replaced by a late Gothic winged altarpiece: brocade shrine, three carved figures, tracery canopies, crest, painted wings and predella (`ret-*` pictures in shopart.mjs, atlas now 1024 x 640), damask frontal, lace hem. Church budget 46k triangles (was 40k).
+- sunpatch.mjs: sun on painted things takes their own colour (vertex colour x 1.7, at most 0.8). Before, every untextured thing in the sun turned white (red carpets, cheeses, check cloths).
+- interior.mjs `box()` dropped faces 0.1 mm thick by rounding: the linings of the shops' back doors were missing and you saw the street past the door. The limit is now 0.05 mm.
+- shops.mjs `lay(xr)`: on a computer and a phone the price list is its canvas laid over the page at the panel's place (sharp in pixel view; larger on a phone held sideways, its right edge kept beside the product). In the headset it is the panel as before.
+- index.html `icull`: from inside a shop, rooms behind its own shopfront's plane are not drawn.
+- plan.mjs `accent()` at the end writes French names with accents (doors, rooms, shops, squares, streets); ids stay plain. test.mjs fails on a door or shop name without them.
+- Bandstand benches moved off the florist's door (its prompt said "Bench"); test.mjs: no bench within 2.4 m before a door. The second Brasserie du Quai table stood before the gendarmerie; both are now before its own window.
+- Clothes rails hang real cuts in runs; globes are a lat / lon ball on a turned stand; radiators have a web behind the columns; gondola ends are painted panels; the ice-cream cones differ; the cinema window has film reels between fewer repeated posters.
+- More on empty floors: Le Cercle (chairs round a table by the bar), pharmacie (second gondola), herboristerie (tisane table).
+- When testing with play.cjs, do not stand the camera exactly on a vertex line with yaw 0 (x or z equal to a plan coordinate): the software renderer then draws a black slab.
