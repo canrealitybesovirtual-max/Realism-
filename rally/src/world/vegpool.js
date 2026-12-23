@@ -302,11 +302,11 @@ export class VegPool {
     if (b.dead > 4096 && b.dead > b.fill * 0.5) { this.farCompact(); return; }
     this.farMark(b, B.o, B.n, true);
   }
-  farCompact() {   // rare: repack the live blocks (one full upload)
+  farCompact() {   // rare: repack the live blocks (one upload of them all)
     const b = this.far; let o = 0;
     for (const B of b.blocks.values()) { B.o = o; this.farWrite(B); o += B.n; }
     b.fill = o; b.free.length = 0; b.dead = 0; this.dirtyBlocks.clear();
-    for (const a of [b.mat, b.col, b.inst]) { a.clearUpdateRanges(); a.needsUpdate = true; }
+    for (const [a, sz] of [[b.mat, 16], [b.col, 3], [b.inst, 2]]) { a.clearUpdateRanges(); a.addUpdateRange(0, o * sz); a.needsUpdate = true; }
     this.farCount(b);
   }
   farMark(b, o, n, matOnly = false) {
@@ -332,8 +332,9 @@ export class VegPool {
     Object.assign(b, { cap, mat, col, inst }); this.meshVer = (this.meshVer || 0) + 1;
     if (b === this.far) this.dirtyBlocks.clear();   // the new attribute uploads whole
   }
-  // The stage is loaded: room for what the drive will need, so no buffer has to grow (a new one goes to the GPU whole, megabytes in one frame)
-  reserve() { for (const K of this.kinds) for (const b of K.bands) this.ensure(K, b, b === this.far ? b.fill * 1.4 : Math.max(48, b.n * 2)); }
+  // The stage is loaded: room for what the drive will need, so no buffer has to grow (a new one goes to the GPU whole, megabytes in one frame).
+  // The far trees of a whole stage came to 2.2 .. 3 x those of its start (tools/tests/motion.cjs, seven stages); ensure adds 1.4 x to this
+  reserve() { for (const K of this.kinds) for (const b of K.bands) this.ensure(K, b, b === this.far ? (b.fill ? Math.ceil(b.fill * 2.2) + 1000 : 0) : Math.max(48, b.n * 2)); }
   // Sorting pass over what is not ground cover: the chunk entries within reach of their kind's bands, a share of the work
   // per frame. A switch it finds starts its crossfade when the pass ends and the lists are drawn (tsw), not before.
   begin(pos) {
