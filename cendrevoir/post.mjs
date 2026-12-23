@@ -40,14 +40,14 @@ export function makePost(THREE, renderer) {
       float h12(vec2 p){ return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
       vec3 ok(vec3 v) { return vec3(v.r < 1e3 ? max(v.r, 0.0) : (v.r > 0.0 ? 1e3 : 0.0), v.g < 1e3 ? max(v.g, 0.0) : (v.g > 0.0 ? 1e3 : 0.0), v.b < 1e3 ? max(v.b, 0.0) : (v.b > 0.0 ? 1e3 : 0.0)); }
       void main(){
-        vec2 sv = vUv; float rim = 0.0;
+        vec2 sv = vUv; float rim = 0.0, shine = 0.0;
         if (uDrip > 0.0) {                                  // just out of the canal: drops hang on the lens and run down it, each a small upside-down picture (dunk.mjs)
           float asp = uRes.x / uRes.y; for (int l = 0; l < 2; l++) { float n = l == 0 ? 7.0 : 15.0, fl = float(l); vec2 q = vec2(vUv.x * asp, vUv.y) * n; float col = floor(q.x), hc = h12(vec2(col, 3.0 + fl)), run = l == 0 ? uTime * (0.25 + 0.5 * hc) * (0.6 + 0.4 * sin(uTime * 1.3 + hc * 20.0)) : 0.0;
             q.y += run + hc * 9.0; vec2 id = floor(q), f = fract(q) - 0.5; float h = h12(id + fl * 17.0); if (h > uDrip * (l == 0 ? 0.3 : 0.34 * h12(floor(id / 3.0) + 2.0))) continue;
-            vec2 o = (vec2(h12(id + 1.3), h12(id + 7.7)) - 0.5) * 0.5, d = f - o; d.y *= 0.8 - 0.25 * step(0.0, d.y); float r = length(d), R = (0.12 + 0.16 * h12(id + 4.1)) * min(1.0, uDrip * 1.6);
-            if (r < R) { sv += d / n * vec2(1.0 / asp, 1.0) * -(2.6 - 1.4 * r / R); rim = smoothstep(R * 0.6, R, r); } }
+            vec2 o = (vec2(h12(id + 1.3), h12(id + 7.7)) - 0.5) * 0.5, d = f - o; d.y *= 0.8 - 0.25 * step(0.0, d.y); float r = length(d), R = (0.08 + 0.13 * h12(id + 4.1)) * min(1.0, uDrip * 1.6); float an = atan(d.y, d.x), hs = h12(id + 5.5) * 6.28; R *= 1.0 + 0.1 * sin(an * 2.0 + hs) + 0.06 * sin(an * 3.0 - hs);      // no two alike, none quite round
+            if (r < R) { float k = r / R, lens = 1.0 - smoothstep(0.8, 1.0, k); sv += d / n * vec2(1.0 / asp, 1.0) * -(2.2 + 2.6 * k * k) * lens; rim = smoothstep(0.55, 0.9, k) * (1.0 - smoothstep(0.92, 1.0, k)) * smoothstep(-0.2, 1.0, d.y / R); shine = max(shine, smoothstep(0.2, 0.06, length(d / R - vec2(-0.32, 0.42)))); } }
           sv.x += 0.004 * uDrip * uDrip * sin(vUv.y * 24.0 + uTime * 3.0); sv = clamp(sv, 0.002, 0.998); }
-        vec3 c = ok(texture2D(tScene, sv).rgb) * (1.0 - 0.2 * rim);
+        vec3 c = ok(texture2D(tScene, sv).rgb) * (1.0 - 0.35 * rim); c += (c * 0.8 + 0.05) * shine;
         c += ok(texture2D(tBloom, vUv).rgb) * uBloom;
         // sun glare: only where the sun's own pixel is open sky (read back from the bloom target)
         if (uSun.z > 0.0 && uSunK > 0.0) {

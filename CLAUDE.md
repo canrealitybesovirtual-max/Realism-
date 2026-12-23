@@ -4717,3 +4717,10 @@ Lab (6 guns): grip R/L fires, off-angle grips settle, barrel grab can't fire, re
 - insideOf asks CAVE first (height counts), so the name reads "Chez les Huet, the potato cellar". Items can be put down there (own chunk, half the room light), saves work, counters above you are ignored (shops.mjs nearKeeper).
 - `node cellarcheck.mjs [part of an id]` (part of test.mjs): design rules, overlaps, NaN, 24k triangles at most, and a walk down and back up through every cellar with the real walker.
 - Not done: a floor hatch variant, cellar doors that open and shut, sitting on cellar stools, a cellar for the brasserie (its room fills the plot) or the slanted Cotswold houses.
+
+## Cendrevoir: things thrown into the canal, live water second pass (headset and real phone check needed)
+- afloat.mjs (`AFLOAT`): hold something, G (PUT, right grip), look at the canal (up to 13 m, not through a parapet or onto a boat), click / E / HERE throws it in: a true arc, a splash its size (`WATER.drop` + `RUN.step`). `floats(it)` by model family: BREAD and LIGHT things ride `WATER.h`, drift with `WATER.flow`, stop at walls, piers, gates and hulls; PAPER goes down after 45 s; everything else sinks at once. `refuses(it)`: rubbish, empty glass, the rod, the fishing permit and the room key stay in your hand. Six afloat at most; not saved. A new model family that floats must be added to one of the three sets.
+- useitems.mjs: `PLACE.toss` is set when the spot is water; options `canal`, `refuses`, `toss`; `holder` is exported.
+- Bread brings up to 5 ducks from 18 m (life.mjs `d.feed`, `d.fa` = its side of the bread, `d.peck`, `feed.eat` 0..1): they let you come 2.5 times closer while they eat and keep 0.42 m from each other.
+- row.mjs: pushing off goes 1.9 m out, and a boat met end on slides off along the other's stem. Before, holding W from the hire wharf left you stuck behind the next boat.
+- Falling in: the warning is cleared as you go over, the place keys do nothing while you are in the water. Lens drops (post.mjs) are smaller, uneven, with a soft lens edge and a glint.

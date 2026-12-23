@@ -25,7 +25,7 @@ export function makeDunk(THREE, o) {
     const zz = sd * (C.water + 1.25); return [freeSpot(x, zz, C.yWharf + 0.05), zz]; }
   function start(dirX = 0, dirZ = 0) {
     if (S.on) return; S.on = true; S.t = 0; S.push = 0; S.n++; S.vr = xr(); S.from.copy(PL.pos); const lvl = LOCK.levelAt(PL.pos.x), z1 = Math.max(-C.water + 0.9, Math.min(C.water - 0.9, PL.pos.z + dirZ * 1.7));
-    S.to.set(Math.max(-116, Math.min(116, PL.pos.x + dirX * 1.2)), lvl, z1); S.fell = PL.pos.y > lvl + 0.2; S.out = landing(S.to.x, S.from.z || z1); S.hit = false; PL.vy = 0; }
+    S.to.set(Math.max(-116, Math.min(116, PL.pos.x + dirX * 1.2)), lvl, z1); S.fell = PL.pos.y > lvl + 0.2; S.out = landing(S.to.x, S.from.z || z1); S.hit = false; PL.vy = 0; o.hush?.(); }
   // walking: is the edge being run at? (tick each frame on foot; grounded on a wharf, wish = where you want to go)
   function press(dt, wish, speed) {
     const p = PL.pos, az = Math.abs(p.z); if (S.on) return;

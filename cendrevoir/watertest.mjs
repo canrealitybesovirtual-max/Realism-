@@ -1,5 +1,6 @@
 // Checks for the live water (node test.mjs): it stays calm and finite, makes and loses no water, waves run at the speed of real
 // deep water waves, turn back off stone, a hull leaves a wake and still water does not move by itself; the flat trains match the shader.
+import { floats, refuses } from './afloat.mjs';
 import { makeSim, trains, WATER, WAVE_GLSL } from './watersim.mjs';
 export function testWater(fail) {
   const lines = [];
@@ -23,5 +24,8 @@ export function testWater(fail) {
   }
   let hi = 0; for (let i = 0; i < 4000; i++) hi = Math.max(hi, Math.abs(trains(i * 0.37, i * 0.11, i * 0.2))); if (hi < 0.02 || hi > 0.056) fail('water: height of the ambient waves', hi);
   if (WATER.h(0, 0) !== 0 || WATER.flow(0) !== 0 || !/wvH/.test(WAVE_GLSL)) fail('water: flat defaults');
+  // thrown in: bread floats and is bread, iron goes down, rubbish, glass and the rod stay out
+  for (const [n, k] of [['BAGUETTE', 'bread'], ['CROISSANT', 'bread'], ['BALLE', 'up'], ['JOURNAL', 'up'], ['CADENAS', null]]) { const q = floats({ n }); if (k ? !q?.[k] : q) fail('afloat:', n, JSON.stringify(q)); if (refuses({ n })) fail('afloat: refuses', n); }
+  if (!refuses({ n: '', k: '~crumple' }) || !refuses({ n: 'CANNE A PECHE' })) fail('afloat: rubbish or the rod goes in');
   console.log('live water: ' + lines.join('; '));
 }

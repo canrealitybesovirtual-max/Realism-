@@ -37,7 +37,7 @@ export function makeRowing(THREE, scene, P, boats, sfx = {}, lock = null) {
   function canBoard(pos) { return !R.on && pos.y < -2.4 && Math.hypot(pos.x - b.x, pos.z - b.z) < 2.6 && Math.abs(b.z) + W > P.CANAL.water - 0.7; }
   function board() {
     R.on = true; b.free = true; for (const l of b.lines) { l.lg.setDrawRange(0, 0); } b.lines.length = 0;   // untied
-    R.v = 0; R.w = 0; R.u = 1.25 * Math.sign(-b.z || 1) * Math.sign(Math.cos(b.yaw) || 1);   // a push off the wharf with the hand
+    R.v = 0; R.w = 0; R.u = 1.7 * Math.sign(-b.z || 1) * Math.sign(Math.cos(b.yaw) || 1);   // a push off the wharf with the hand
     wake.visible = true; sfx.creak?.(b.x, b.z); return seatWorld();
   }
   // step out: only alongside a wharf, onto it beside the boat
@@ -74,8 +74,8 @@ export function makeRowing(THREE, scene, P, boats, sfx = {}, lock = null) {
       if (o === b) continue;
       const cy = Math.abs(Math.cos(b.yaw - o.yaw)), sy = Math.abs(Math.sin(b.yaw - o.yaw)), hx = o.len / 2 + L / 2 * cy + W * sy, hz = o.beam / 2 + W * cy + L / 2 * sy, dx = nx - o.x, dz = nz - o.z;
       if (Math.abs(dx) < hx && Math.abs(dz) < hz) {
-        if (hx - Math.abs(dx) < hz - Math.abs(dz)) nx = o.x + Math.sign(dx) * hx; else nz = o.z + Math.sign(dz) * hz;
-        if (Math.abs(R.v) > 0.25) sfx.bump?.(nx, nz); R.v *= 0.4; R.u *= 0.5;
+        if (hx - Math.abs(dx) < hz - Math.abs(dz)) { nx = o.x + Math.sign(dx) * hx; if (Math.abs(R.v) > 0.25) sfx.bump?.(nx, nz); R.u += (Math.sign(-o.z) * c * (0.6 + Math.abs(R.v)) - R.u) * Math.min(1, dt * 3) * (Math.abs(R.u) < 0.6 ? 1 : 0); R.v *= -0.2; }      // end on: she slides off along the other's stem toward open water, never stuck behind it
+        else { nz = o.z + Math.sign(dz) * hz; if (Math.abs(R.v) > 0.25 && R.u * c * Math.sign(dz) < -0.1) sfx.bump?.(nx, nz); R.v *= 1 - 0.8 * dt; if (R.u * c * Math.sign(dz) < 0) R.u = 0; }
       }
     }
     b.x = nx; b.z = nz;

@@ -74,6 +74,7 @@ import { makeLock } from './lock.mjs';
 import { makeCruiser } from './cruiser.mjs';
 import { makeWaterSurface } from './watersurf.mjs';
 import { WATER } from './watersim.mjs';
+import { makeAfloat, refuses } from './afloat.mjs';
 import { makeDunk } from './dunk.mjs';
 import { makeDroppings } from './droppings.mjs';
 import { makeWebs } from './webs.mjs';
@@ -598,7 +599,7 @@ addEventListener('keydown', e => {
   if (ITEMS.key(e.code)) return;                   // the bag (B) and what you hold: G put down, C look closer, Q back in the bag
   if (e.code === 'KeyC') { CAL.open(); document.exitPointerLock?.(); return; }
   const pl = P.PLACES.find(p => e.code === 'Digit' + p.key);
-  if (pl) { if (ROW?.R.on) say('Step out of the boat first'); else { teleport(pl.at[0], pl.at[1], pl.at[2]); say(pl.name); } }
+  if (pl) { if (ROW?.R.on) say('Step out of the boat first'); else if (DUNK.S.on) return; else { teleport(pl.at[0], pl.at[1], pl.at[2]); say(pl.name); } }
   if (e.code === 'KeyE') use();
   if (e.code === 'KeyN') MAP.toggle(false);
   if (e.code === 'KeyT') say(DAY.cycleSpeed());
@@ -725,12 +726,12 @@ const NLIFE = makeNightLife(THREE, scene, P); const MURM = makeMurmur(THREE, sce
    // bats at dusk, moths round the lamps   // two grey herons fishing from the wharf edges
 const FISH = makeFish(THREE, scene, P, BOATS.list, REEDS, { plop: (x, z) => VIBES.splash?.(x, z, 0.3) });   // roach, perch and carp under the surface; frogs on the lily pads
 const BUGS = makeInsects(THREE, scene, P);   // wasps at the bins and fruit stalls, butterflies on the asters (sunny, mild hours)
-const LIFE = makeLife(THREE, scene, P, T, groundAt, { flutter: VIBES.flutter, coo: VIBES.coo, quack: VIBES.quack, splash: (x, z, k = 0.5) => { VIBES.splash?.(x, z, k); WATER.drop(x, z, 0.3, 0.07 * k); } }, BOATS.list);   // pigeons on the squares, ducks on the canal
+const LIFE = makeLife(THREE, scene, P, T, groundAt, { flutter: VIBES.flutter, coo: VIBES.coo, quack: VIBES.quack, splash: (x, z, k = 0.5) => { VIBES.splash?.(x, z, k); WATER.drop(x, z, 0.3, 0.07 * k); }, ring: (x, z) => WATER.drop(x, z, 0.2, 0.012) }, BOATS.list);   // pigeons on the squares, ducks on the canal
 const SWANS = makeSwans(THREE, scene, P, BOATS.list);                         // a swan family between the Pont-Neuf and the Pont des Tanneurs
 const CATS = makeCats(THREE, scene, P, groundAt);   // the town's six cats
 const YEAR = wireSeasons(THREE, SEAS, { P, T, M, tex, scene, TREEY, CLUT, FACADE, VIBES, FALL, SHROOMS, GRAVES, REEDS, STORKS, SWANS, NLIFE, WEBS, BUGS, FISH, CROPS, WEEDS, GRASS, GRASSOUT, PLOTCROPS, OUTSIDE, VFOG, DEW, MURM, DRIPS, RUN, FURN, stallCols: STALLCOLS, dirty: () => { WEATHER.fall.R.dirty = true; sun.shadow.needsUpdate = true; renderer.shadowMap.needsUpdate = true; if (YEAR.MARKET.up && PL.pos.y < 2 && YEAR.MARKET.near(PL.pos.x, PL.pos.z)) teleport(PL.pos.x, -54.5, renderer.xr.isPresenting ? rig.rotation.y : PL.yaw); } });   // the calendar's year in the town and on the land
 const ITEMS = makeItems(THREE, { scene, camera, rig, renderer, P, T, M, SHOP, SHOPLIT, LEAVES, PL, XR, say, touch: TOUCHDEV, moving: new Set(LOCK.gates), skip: new Set([SKYG, ...BOATS.list.map(b => b.g), ...LEAVES.map(D => D.g)]),
-  inside: () => insideOf(PL.pos.x, PL.pos.z), roomOn: I => I.cellar ? CAVE.roomOn(I) : I.up ? I.up.S.inside && Math.abs(PL.pos.y - I.floor) < 4.5 : ICULL.get(I.chunk)?.on ?? true, upAt: (x, y, z) => CAVE.roomAt(x, y, z) ?? UP.roomAt(x, y, z), upMesh: () => [...UP.solids(), ...CAVE.solids()], map: () => MAP.toggle(renderer.xr.isPresenting), night: () => DAY.night(), day: () => DAY.D.day, now: () => DAY.D.day * 1440 + DAY.D.min, gone: (x, y, z) => !YEAR.MARKET.up && y > P.terrainY(x, z) + 0.3 && YEAR.MARKET.near(x, z), busy: () => MAP.on || SET.on || CAL.on, mine: w => TABLE.sip(w), rod: () => FISHING.use(), tip: it => FISHING.tip(it), tap: () => TABLE.tap(), word: w => TABLE.word(w) });   // the bag, holding, eating, reading, putting things down
+  inside: () => insideOf(PL.pos.x, PL.pos.z), roomOn: I => I.cellar ? CAVE.roomOn(I) : I.up ? I.up.S.inside && Math.abs(PL.pos.y - I.floor) < 4.5 : ICULL.get(I.chunk)?.on ?? true, upAt: (x, y, z) => CAVE.roomAt(x, y, z) ?? UP.roomAt(x, y, z), upMesh: () => [...UP.solids(), ...CAVE.solids()], map: () => MAP.toggle(renderer.xr.isPresenting), night: () => DAY.night(), day: () => DAY.D.day, now: () => DAY.D.day * 1440 + DAY.D.min, gone: (x, y, z) => !YEAR.MARKET.up && y > P.terrainY(x, z) + 0.3 && YEAR.MARKET.near(x, z), busy: () => MAP.on || SET.on || CAL.on, mine: w => TABLE.sip(w), rod: () => FISHING.use(), tip: it => FISHING.tip(it), tap: () => TABLE.tap(), word: w => TABLE.word(w), refuses, canal: (a, d, hit) => AFLOAT.aim(a, d, hit ? hit.t : 99), toss: (it, from, to) => AFLOAT.toss(it, from, to) });   // the bag, holding, eating, reading, putting things down
 const _dbs = new THREE.Vector2();
 // the ground's height under (x, z): a ray down through the colliders (leaf drifts lie on the pavement, not the street)
 var shT = 0, _gRay = null;                                                       // one ray reused (pigeons ask every other frame); var: groundAt runs while the town is built
@@ -757,7 +758,8 @@ const FISHING = makeFishing(THREE, { scene, camera, renderer, P, PL, ITEMS, SHOP
 CRUISE.ST.hold = FISHING.holdBoat;
 const SURF = makeWaterSurface(THREE, { scene, P, M, LOCK, BOATS, ROW, CRUISE, ducks: LIFE.ducks, swans: SWANS.list, rain: () => WEATHER.W.I });   // the live surface of the canal near you
 const waterQ = v => SURF.build(v === 'auto' ? (LITE ? 'lite' : 'full') : v); waterQ(SET.S.water);
-const DUNK = makeDunk(THREE, { P, PL, LOCK, camera, POST, xr: () => renderer.xr.isPresenting, freeSpot, say, sky: M.water.userData.u.uSkyHor, spray: (x, y, z) => RUN.step(x, y, z, 0, 0, 2.4), place: (x, z, y) => teleport(x, z, renderer.xr.isPresenting ? rig.rotation.y : PL.yaw, y) });   // into the canal and out again
+const AFLOAT = makeAfloat(THREE, { scene, P, LOCK, BOATS, ITEMS, ducks: LIFE.ducks, say, spray: (x, y, z, k) => RUN.step(x, y, z, 0, 0, k) });                       // what you throw into the canal
+const DUNK = makeDunk(THREE, { hush: () => { msgT = 0; msgEl.style.opacity = 0; }, P, PL, LOCK, camera, POST, xr: () => renderer.xr.isPresenting, freeSpot, say, sky: M.water.userData.u.uSkyHor, spray: (x, y, z) => RUN.step(x, y, z, 0, 0, 2.4), place: (x, z, y) => teleport(x, z, renderer.xr.isPresenting ? rig.rotation.y : PL.yaw, y) });   // into the canal and out again
 const clock = new THREE.Clock(); let fpsT = 0, fpsN = 0, fps = 0;
 const wish = new THREE.Vector3(), head = new THREE.Vector3(), headQ = new THREE.Quaternion(), eul = new THREE.Euler(), desired = new THREE.Vector3();
 // the place name sits between the stats and the clock; where it would touch either (a long name, a narrow window, rain in the clock line) it goes under them
@@ -846,7 +848,7 @@ function step(dt) {
   TABLE.update(dt); SEATS.ease(dt); FISHING.update(dt); HOTEL.update(dt);                    // the view settles onto a seat and up from it
   tex.water.offset.x = (tex.water.offset.x + dt * 0.012) % 1;
   if (MAP.on) { let my = PL.yaw; if (xr) { eul.setFromQuaternion(headQ.copy(rig.quaternion).multiply(renderer.xr.getCamera().quaternion), 'YXZ'); my = eul.y; } MAP.update(dt, PL.pos, my, xr); }
-  M.water.userData.u.uTime.value += dt; SURF.update(dt, PL.pos); DUNK.update(dt); WIND.update(dt, WEATHER.W.wind); VANE.update(dt); REEDS.update(dt); BELLS.update(dt); SHUT?.update(DAY.D.min, sunShift(DAY.D.day).a * 60, sunShift(DAY.D.day).b * 60); BOATS.update(dt, M.water.userData.u.uTime.value);
+  M.water.userData.u.uTime.value += dt; SURF.update(dt, PL.pos); AFLOAT.update(dt, PL.pos); DUNK.update(dt); WIND.update(dt, WEATHER.W.wind); VANE.update(dt); REEDS.update(dt); BELLS.update(dt); SHUT?.update(DAY.D.min, sunShift(DAY.D.day).a * 60, sunShift(DAY.D.day).b * 60); BOATS.update(dt, M.water.userData.u.uTime.value);
   { const WB = M.water.userData.u; BOATS.list.slice(0, 8).forEach((b, i) => { const c = Math.abs(Math.cos(b.g.rotation.y)), sn = Math.abs(Math.sin(b.g.rotation.y)), hl = b.len / 2, hb = b.beam / 2;   /* boats in the canal's mirror */
     WB.uBoat.value[i].set(b.g.position.x, b.g.position.z, c * hl + sn * hb, sn * hl + c * hb); WB.uBoatC.value[i].set(b.len > 10 ? 2.6 : b.B.kind === 'cruiser' ? 1.9 : 0.75, b.len > 10 ? 0.16 : 0.26, b.len > 10 ? 0.2 : 0.24, b.len > 10 ? 0.24 : 0.22); }); } BOATS.light(1 - 0.92 * DAY.night());
   camera.getWorldPosition(_icp); icull(_icp.x, _icp.y, _icp.z); CAVE.update(dt, _icp, PL.pos, { night: DAY.night(), rain: WEATHER.W.rk }); UP.update(dt, _icp, PL.pos, { night: DAY.night(), min: DAY.D.min, rain: WEATHER.W.rk, sunDir: DAY.D.sunDir, sunK: SUNP.shared.uPK.value, sunCol: sun.color });
@@ -911,7 +913,7 @@ setInterval(saveGame, 20000);
 addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') saveGame(); });
 addEventListener('pagehide', saveGame);
 renderer.setAnimationLoop(frame);
-window.__THREE = THREE; window.__cdv = { HOTEL, SURF, WATER, DUNK, OUTSIDE, GATES, GRASSOUT, SEAS, YEAR, CAL, TREEY, renderer, ROW, UP, CAVE, FACADE, ITEMS, STREET, RUN, COVER, STORM, WIND, hemi, ICULL, RUST, MOSS, PUD, STAIRS, FOUNT, CORV, BUGS, FISH, SUNP, STAIN, STEPS, DSIGN, DIAL, GARG, VENTS, SET, saveGame, loadGame, MAP, SEATS, TABLE, FISHING, BELLS, GRAF, BIRDH, HFRONT, REEDS, SHROOMS, FALL, WEBS, DROPS, CRUISE, CIVIC, VANE, ROOFS, CROPS, GARD, SQUIR, DOGS, SWANS, LITTER, groundAt, FLAGS, SHUT, GRASS, DEW, VFOG, DRIPS, CONTR, MURM, POST, NLIFE, HERONS, STORKS, CATS, CLUT, MYSH, CLOUDS, WEATHER, SHOP, DAY, VIBES, LIFE, BOATS, ROW, LOCK, use, P, T, PL, LEAVES, toggleLeaf, M, sun, teleport, keys, renderer, scene, camera, world, frame, step, rig, XR, headW, setPose: (yaw, pitch) => { PL.yaw = yaw; PL.pitch = pitch; } };
+window.__THREE = THREE; window.__cdv = { AFLOAT, HOTEL, SURF, WATER, DUNK, OUTSIDE, GATES, GRASSOUT, SEAS, YEAR, CAL, TREEY, renderer, ROW, UP, CAVE, FACADE, ITEMS, STREET, RUN, COVER, STORM, WIND, hemi, ICULL, RUST, MOSS, PUD, STAIRS, FOUNT, CORV, BUGS, FISH, SUNP, STAIN, STEPS, DSIGN, DIAL, GARG, VENTS, SET, saveGame, loadGame, MAP, SEATS, TABLE, FISHING, BELLS, GRAF, BIRDH, HFRONT, REEDS, SHROOMS, FALL, WEBS, DROPS, CRUISE, CIVIC, VANE, ROOFS, CROPS, GARD, SQUIR, DOGS, SWANS, LITTER, groundAt, FLAGS, SHUT, GRASS, DEW, VFOG, DRIPS, CONTR, MURM, POST, NLIFE, HERONS, STORKS, CATS, CLUT, MYSH, CLOUDS, WEATHER, SHOP, DAY, VIBES, LIFE, BOATS, ROW, LOCK, use, P, T, PL, LEAVES, toggleLeaf, M, sun, teleport, keys, renderer, scene, camera, world, frame, step, rig, XR, headW, setPose: (yaw, pitch) => { PL.yaw = yaw; PL.pitch = pitch; } };
 if (QS.has('nostart')) document.getElementById('start').style.display = 'none';
 </script>
 </body>
