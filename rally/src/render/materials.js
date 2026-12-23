@@ -905,7 +905,8 @@ export function roadMaterial(biome, surface = BIOMES[biome].surface) {
             float fp = max(length(du1), length(du2));   // metres a pixel covers: thinner lines are drawn that wide and that much fainter, or they break into white dots
             for (int k = 0; k < 2; k++) { float sc = 4.2 + float(k) * 2.4, px = fp * sc; vec2 rp = p * sc + float(k) * 5.3; vec2 ri = floor(rp), rf = fract(rp) - .5; vec3 rh3 = hash3(ri); float rt = fract(uTime * (.9 + .3 * float(k)) + rh3.x);
               rf += (rh3.yz - .5) * .5; float on = step(rh3.y, .55), rr = smoothstep(.035 + px, 0., abs(length(rf) - rt * .24)) * (1. - rt) * on * .035 / (.035 + px); rv += rf * rr * 2.;
-              float cr = .02 + rt * .4; gSplash += on * smoothstep(.02 + px, .004, abs(length(rf) - cr)) * .012 / (.012 + px) * smoothstep(.35, .7, fract(dot(rf, rh3.zx + .3) * 38. + rh3.y * 9.)) * (1. - smoothstep(.04, .13, rt)); }   // the crown the drop throws up: droplets on a small ring that opens for a tenth of a second
+              float cr = .02 + rt * .4, rl = length(rf), c3 = rf.x / max(rl, 1e-4); c3 *= 4. * c3 * c3 - 3.;   // cos 3a: six droplets
+              gSplash += on * smoothstep(.014 + px, .003, abs(rl - cr)) * .012 / (.012 + px) * (.25 + .75 * smoothstep(-.4, .7, 2. * c3 * c3 - 1.)) * (1. - smoothstep(.04, .13, rt)); }   // the crown the drop throws up: droplets on a small ring that opens for a tenth of a second
             float rf2 = 1. - smoothstep(6., 18., dist); rv *= uRain * rf2; gSplash *= 1.6 * uRain * soak * rf2 * (1. - snowK);   // sub-pixel rings further out would only widen the roughness (specular AA) and dull the mirror
           }
           nT = mix(nT, rv, pud * mix(.7, 1., deep)); nT += rv * film * .6 * (1. - pud);
@@ -981,7 +982,7 @@ export function roadMaterial(biome, surface = BIOMES[biome].surface) {
           vSunSh = 1. - occ * .85 * kD;
         } }`);
   };
-  m.customProgramCacheKey = () => 'road20' + k + (lo ? 'q' : 'p') + (LOOK.night ? 'n' : '');
+  m.customProgramCacheKey = () => 'road21' + k + (lo ? 'q' : 'p') + (LOOK.night ? 'n' : '');
   return m;
 }
 

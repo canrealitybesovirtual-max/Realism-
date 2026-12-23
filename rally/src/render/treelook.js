@@ -114,9 +114,11 @@ export const snowOver = (t, a) => smooth(0, 0.28, t + 0.25 * (1 - a));
 // after the leaf's own colour is in diffuseColor
 const PAD_FRAG = `if (tlBark < .5) pad_ = 0.;
   { float cov_ = min(1., max(uSnowCov, uSnow)); if (cov_ > .02) {
-    float tN_ = texture2D(normalMap, vMapUv).a; padT_ = snowDepth(vLoad, vSnowN, tN_, dot(normalize(vNormal) * (dot(vNormal, vViewPosition) < 0. ? -1. : 1.), normalize((viewMatrix * vec4(0., 1., 0., 0.)).xyz)), cov_);
-    vec2 sz_ = vec2(textureSize(normalMap, 0)), dx_ = dFdx(vMapUv) * sz_, dy_ = dFdy(vMapUv) * sz_;   // its shape from the height map blurred to 2 cm: close by, the 8 bit steps of the full map were a weave in the snow
-    float t_ = padT_ + (textureLod(normalMap, vMapUv, max(log2(sz_.x / 256.), .5 * log2(max(dot(dx_, dx_), dot(dy_, dy_))) + 1.)).a - tN_) / .42; t_ = .09 * (1. - exp(-1.4 * max(t_, 0.))); padG_ = vec2(dFdx(t_), dFdy(t_));   // a cushion of 7 cm, steep at its rim, lumpy on top
+    vec3 w_ = cameraPosition - vViewPosition * mat3(viewMatrix);   // lumps of 20 to 40 cm: snow slides off and breaks, a bough carries a row of cushions, not a sheet
+    float tN_ = texture2D(normalMap, vMapUv).a, la_ = w_.x * 9. + w_.z * 4. + 2. * sin(w_.z * 5.3 + w_.y * 3.), lump_ = sin(la_) * sin(w_.z * 10. - w_.x * 3. + 2. * sin(w_.x * 4.7 - w_.y * 2.)) + .4 * sin(w_.x * 23. - w_.z * 19. + w_.y * 9. + 2. * sin(la_));   // bent waves: straight ones cross to a net
+   
+    padT_ = .5 * lump_ - .08 + snowDepth(vLoad, vSnowN, tN_, dot(normalize(vNormal) * (dot(vNormal, vViewPosition) < 0. ? -1. : 1.), normalize((viewMatrix * vec4(0., 1., 0., 0.)).xyz)), cov_);
+    float t_ = .09 * (1. - exp(-1.4 * max(padT_ + (.62 - tN_) / .42, 0.))); padG_ = vec2(dFdx(t_), dFdy(t_));   // a cushion of 7 cm, its shape from the lumps alone: close by, the texels of the height map were a weave in the snow
     if (tlBark < .5) { pad_ = smoothstep(-.12, .1, padT_); padK_ = smoothstep(0., .28, padT_ + .25 * (1. - min(diffuseColor.a, 1.)));
       diffuseColor = vec4(mix(diffuseColor.rgb, vec3(dot(diffuseColor.rgb, ${V(LUMA)})), .34 * cov_) * mix(vec3(1.), ${V(COLD)}, cov_), max(diffuseColor.a, pad_)); } } }`;
 // load per vertex: needle area above it, from 0.2 to 2.5 m up and within ~0.4 m sideways, as light left over
@@ -156,7 +158,7 @@ export function treeSnow(m, U, { bark = '0.', up = 'normal', open = '1.', baked 
           #ifdef TREE_PADS
           vec3 dx_ = dFdx(vViewPosition), dy_ = dFdy(vViewPosition);
           if (padK_ > 0.) {   // the cushion's own normal: the card's, bent up, less the slope of the snow
-            vec3 n_ = normalize(mix(normalize(vNormal) * faceDirection, up_, .5)), a_ = cross(dy_, n_), b_ = cross(n_, dx_); float d_ = dot(dx_, a_);
+            vec3 n_ = normalize(mix(normalize(vNormal) * faceDirection, up_, .65)), a_ = cross(dy_, n_), b_ = cross(n_, dx_); float d_ = dot(dx_, a_);
             n_ = normalize(abs(d_) * n_ + sign(d_) * (padG_.x * a_ + padG_.y * b_));
             diffuseColor.rgb = mix(diffuseColor.rgb, mix(${V(PAD_LO)}, ${V(PAD_HI)}, smoothstep(0., 1.3, padT_)), padK_); normal = normalize(mix(normal, n_, padK_));
           }

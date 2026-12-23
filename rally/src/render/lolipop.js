@@ -68,7 +68,7 @@ async function loadParts(file) {
   return out;
 }
 
-const firParts = (id, t, L) => Object.entries(firModel(id, t, L)).map(([role, m]) => {
+const firParts = (id, t, L, loaded) => Object.entries(firModel(id, t, L, loaded)).map(([role, m]) => {
   const geo = new THREE.BufferGeometry(); for (const [k, name, n] of [['pos', 'position', 3], ['nor', 'normal', 3], ['uv', 'uv', 2], ['crown', 'crown', 3], ['shade', 'shade', 1]]) if (m[k]) geo.setAttribute(name, new THREE.BufferAttribute(m[k], n));
   geo.setIndex(new THREE.BufferAttribute(m.idx, 1)); geo.computeBoundingSphere(); return { role, geo, ridge: m.ridge };
 });
@@ -163,7 +163,7 @@ function mergedMaterials(m, birch, ms, cutoff, winter) {
   const [bC, bN] = birch ? [tex(m.bark.c, tq, { srgb: true }), tex(m.bark.n, tq)] : [VEG.vtex('fir_bark_diff', { srgb: true, q: tq }), VEG.vtex('fir_bark_nor', { q: tq })];
   const mat = new THREE.MeshStandardMaterial({ map: lC, normalMap: lN, alphaTest: cutoff, side: THREE.DoubleSide, roughness: 1, metalness: 0, alphaToCoverage: ms });
   mat.normalScale.set(1, -1);   // glTF UVs (flipY false) with derivative tangents: green flipped, as GLTFLoader does
-  snowify(windMat(mat, 0.0011, birch ? 0.03 : 0.012, 'lpboth7-' + sp, s => {
+  snowify(windMat(mat, 0.0011, birch ? 0.03 : 0.012, 'lpboth8-' + sp, s => {
     s.uniforms.tBarkC = { value: bC }; s.uniforms.tBarkN = { value: bN };
     // the lowest ring of the trunk reaches 0.6 m into the ground: no gap on the downhill side of a slope
     s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute vec3 crown; attribute float shade; attribute float aBark; varying vec3 vCrownV; varying float vShade; varying float vBark; varying float vTrH;' + SHAPE_GLSL)
@@ -299,7 +299,7 @@ export async function loadLolipopLibrary(q = {}, opts = {}) {
     const bark = new THREE.MeshStandardMaterial({ map: tex(m.bark.c, tq, { srgb: true }), normalMap: tex(m.bark.n, tq), roughness: m.bark.rough, metalness: 0, side: THREE.DoubleSide });
     snowify(windMat(bark, 0.0011, 0.004, 'lpbark2-' + sp, barkExtra(sp)), { bark: '1.' });
     const leaf = new THREE.MeshStandardMaterial({ map: tex(m.leaf.c, tq, { srgb: true }), normalMap: tex(m.leaf.n, tq), alphaTest: man.cutoff ?? 0.4, side: THREE.DoubleSide, roughness: m.leaf.rough, metalness: 0, alphaToCoverage: ms });
-    snowify(windMat(leaf, 0.0011, birch ? 0.03 : 0.012, 'lpleaf3-' + sp, foliageExtra(sp)), SNOW_LEAF(sp));
+    snowify(windMat(leaf, 0.0011, birch ? 0.03 : 0.012, 'lpleaf4-' + sp, foliageExtra(sp)), SNOW_LEAF(sp));
     // glTF UVs (flipY false) with derivative tangents: green channel flipped, as GLTFLoader does
     bark.normalScale.set(1, -1); leaf.normalScale.set(1, -1);
     return { bark, leaf };
@@ -316,7 +316,7 @@ export async function loadLolipopLibrary(q = {}, opts = {}) {
   const lib = {};
   await Promise.all(Object.entries(man.trees).map(async ([id, t]) => {
     const M = matsFor(t.kind, t.mats), part = p => ({ geo: p.geo, mat: p.role === 'bark' ? M.bark : M.leaf, shadow: true, role: p.role, all: p.all, ridge: p.ridge });
-    const fir = t.kind === 'fir', lods = fir ? [0, 1, 2].map(L => firParts(id, t, L).map(part)) : await Promise.all([0, 1, 2].map(L => load(t.files[L]).then(ps => ps.map(part))));
+    const fir = t.kind === 'fir', lods = fir ? [0, 1, 2].map(L => firParts(id, t, L, opts.snowy).map(part)) : await Promise.all([0, 1, 2].map(L => load(t.files[L]).then(ps => ps.map(part))));
     // tier0 / tier1 are separate part lists (separate geometry objects: the pool sets per-band instance attributes)
     // Quest ('lo'): the lighter index buffers of tools/build_veg_lolipop_quest.mjs (quest.json: q0 over LOD1, or LOD2
     // where LOD1 is over 8k triangles; q1 over LOD2; cards and bark simplified, about 55 % / 27 % of the pack's LODs)

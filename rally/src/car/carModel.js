@@ -66,7 +66,7 @@ export const preloadCar = (id = DEFAULT_CAR, lod = 0) => load(CARS[id] ? id : DE
 const DIRT_PARS = /* glsl */`
 uniform float uDirt, uDirtW, uRainC, uWetC, uTimeC, uCarV; uniform vec3 uDirtCol; uniform mat4 uCarInv; varying vec3 vDirtP, vDirtN;
 uniform vec4 uRoadF, uCorrC; uniform vec3 uRoadA, uVergeL, uCarPos; uniform float uGroundE; uniform mat4 uCarM;
-float dHash(vec3 p) { p = fract(p * 0.3183099 + 0.1); p *= 17.0; return fract(p.x * p.y * p.z * (p.x + p.y + p.z)); }
+float dHash(vec3 p) { p = fract(p * .1031); p += dot(p, p.zyx + 31.32); return fract((p.x + p.y) * p.z); }   // no rows: a factor of 1 / pi repeats every 22 cells, the drops stood in bands
 ${GRIME_GLSL}`;
 // ---- what the paint and glass mirror (no extra pass): the env map holds the sky, a ring of treeline and flat
 // ground. Close to the car the real surroundings are a corridor: the road under and around it, the verge, the
@@ -146,13 +146,14 @@ function carEnv(sh) {
 // normal slope (xy), its lens shading (z: + below, where it holds the sky, - above) and how much there is (w)
 const RUNS = /* glsl */`
 vec4 dropsAt(vec2 q, float amount, float vertical) {
-  vec4 o = vec4(0.); float px = max(length(dFdx(q)), length(dFdy(q)));
+  vec4 o = vec4(0.); vec2 qx = dFdx(q), qy = dFdy(q); float px = sqrt(abs(qx.x * qy.y - qx.y * qy.x) + 1e-10);   // a pixel's size by its area: a pane seen at a slant keeps its drops
   for (int i = 0; i < 2; i++) {
     float cell = i == 0 ? .0062 : .017; vec2 u = q / cell + float(i) * 13.7, c = floor(u), f = fract(u) - .5;
     float fade = 1. - smoothstep(.3, .8, px / cell); if (fade <= 0.) continue;
     float h = dHash(vec3(c, 1.7)), h2 = dHash(vec3(c, 5.3)), h3 = dHash(vec3(c, 9.1)); if (h > amount * (i == 0 ? .8 : .5)) continue;
     float r = .12 + .27 * h3 * h3; vec2 d = (f - (vec2(h2, fract(h3 * 7.3)) - .5) * (.96 - 2. * r)) / r; d.y *= mix(1., .82 + .3 * h2, vertical); d.x += .25 * (h2 - .5) * d.y;
-    float l = dot(d, d); if (l < 1.) o = vec4(d, clamp(-d.y * 1.3 + .1, -1., 1.) * (.5 + .5 * l), (1. - l * l * l * .4) * fade * smoothstep(1., .75, l));
+    float l = length(d), aa = max(.5 * px / (r * cell), .1), l2 = min(l * l, 1.);   // the rim is a pixel wide: a drop of a pixel or two is a soft dot, not a splinter
+    if (l < 1. + aa) o = vec4(d / max(l, 1.), clamp(-d.y * 1.3 + .1, -1., 1.) * (.5 + .5 * l2), (1. - l2 * l2 * l2 * .4) * fade * smoothstep(1. + aa, 1. - aa, l));
   }
   if (vertical > .5 && uRainC > .05) {   // runs: one column in four, a head sliding down in fits, its trail above
     float x = q.x / .031, c = floor(x), h = dHash(vec3(c, 3.3, 7.7)); if (h < .3) {
@@ -231,7 +232,7 @@ function addDirt(mat, U, kind, M) {
     if (!wheel) sh.fragmentShader = sh.fragmentShader.replace('#include <aomap_fragment>', '#include <aomap_fragment>\n { float w = 1. - .22 * carW * (1. - dirtM); reflectedLight.indirectDiffuse *= w * (1. + .55 * carBead); reflectedLight.directDiffuse *= w * (1. + .3 * carBead); }');
     carEnv(sh);
   };
-  mat.customProgramCacheKey = () => 'cardirt12' + kind;
+  mat.customProgramCacheKey = () => 'cardirt13' + kind;
 }
 // ---- glass: what a real pane does. Light through it is tinted by the plastic (rally cars: polycarbonate, the rear ones
 // filmed darker), and both its faces mirror the surroundings by Fresnel: ~8 % looking straight in, everything at
@@ -253,14 +254,16 @@ function glassDirt(mat, U) {
           float ax = abs(p.x), lamp = step(.38, ax) * step(p.y, .92) * step(1.5, abs(p.z)) + step(1.3, p.y) * step(p.z, -1.34);   // covers of the lamps
           lampG = lamp;
           float screen = smoothstep(.25, .45, abs(gn.z)) * step(.85, p.y) * step(.0, p.z);   // forward-raked glass above the bonnet
+          vec3 ce = (uCarInv * vec4(cameraPosition, 1.)).xyz;   // eye inside the cabin: the glass's inner shell faces it
+          gInner = step(abs(ce.x), .78) * step(.35, ce.y) * step(ce.y, 1.4) * step(-1.6, ce.z) * step(ce.z, 1.15);
+          // the side and tail panes have no inner shell: from the seat their backs are drawn, in the rain only (the drops on them)
+          if (!gl_FrontFacing && (gInner < .5 || screen > .5 || uRainC < .02)) discard;
           float rear = (1. - lamp) * smoothstep(-1.2, -1.36, p.z), back = smoothstep(-.2, -.4, p.z);
           vec2 w = vec2(p.x, length(p.yz - vec2(.918, 1.104)) + .04);   // on the glass: across, up the slope from the pivot
           float r = length(w), ang = atan(w.y, w.x);
           vec4 g = grimeAt(p * .95, gn);
           float swept = screen * smoothstep(.79, .75, r + (g.z - .5) * .03) * smoothstep(.1, .16, r) * smoothstep(.0, .05, w.y - .04);
           float edge = screen * smoothstep(.72, .79, r) * (1. - smoothstep(.79, .85, r)) * smoothstep(.0, .06, w.y - .04);   // the rim of muck the blade pushes out
-          vec3 ce = (uCarInv * vec4(cameraPosition, 1.)).xyz;   // eye inside the cabin: the glass's inner shell faces it
-          gInner = step(abs(ce.x), .78) * step(.35, ce.y) * step(ce.y, 1.4) * step(-1.6, ce.z) * step(ce.z, 1.15);
           // how dirty: the unwiped screen, the tail pane, the side panes low down and toward the back; lamp covers little. The
           // swept arc keeps a haze that only shows from outside, against the dark cabin
           float a = (uDirt + .06 * rear) * mix(mix(.2 + .45 * (1. - smoothstep(.9, 1.2, p.y)) + .3 * back, 1.15, rear), mix(1. + .9 * edge, .27 - .22 * gInner, swept), screen) * (1. - .6 * lamp);
@@ -276,29 +279,30 @@ function glassDirt(mat, U) {
             if (screen > .5) {
               vec2 dc = vec2(w.x, w.y / (1. + uCarV * .05)) * 40.; vec2 ci = floor(dc), cf = fract(dc) - .5;
               float h = dHash(vec3(ci, 1.7)), h2 = dHash(vec3(ci, 5.3)), h3 = dHash(vec3(ci, 9.1)), rad = .08 + .26 * h3 * h3;
-              vec2 dv = (cf - (vec2(h2, h3) - .5) * (.9 - 2. * rad)) / rad; float dd = length(dv), on = step(h * 3., age * uRainC * (1. + uCarV * .03)) * step(h2, .55);   // jittered, mostly small drops
-              gDrop = on * (1. - smoothstep(.75, 1., dd)) * (1. - smoothstep(.6, 1.6, length(fwidth(dc)))); gDropC = gDrop * smoothstep(.9, -.6, dv.y + dd * .4) * (1. - dd * .5);
+              vec2 dv = (cf - (vec2(h2, h3) - .5) * (.9 - 2. * rad)) / rad; float dd = length(dv), fw = length(fwidth(dc)), aa = max(.35 * fw / rad, .12), on = step(h * 3., age * uRainC * (1. + uCarV * .03)) * step(h2, .55);   // jittered, mostly small drops
+              gDrop = on * smoothstep(1. + aa, 1. - aa, dd) * (1. - smoothstep(.6, 1.6, fw)); gDropC = gDrop * smoothstep(.9, -.9, dv.y);
             } else {   // the other panes, each in its own plane: drops and runs
-              vec4 q = dropsAt(abs(gn.x) > abs(gn.z) ? p.zy : p.xy, uRainC * .8, 1.); gDrop = q.w; gDropC = q.w * clamp(q.z, 0., 1.); }
+              vec4 q = dropsAt(abs(gn.x) > abs(gn.z) ? p.zy : p.xy, uRainC * .5, 1.); gDrop = q.w; gDropC = q.w * smoothstep(-.7, .9, q.z); }
             float da = ang - th; blade = screen * step(.15, r) * step(r, .79) * step(0., cos(da)) * (1. - smoothstep(.006, .012, abs(sin(da)) * r));
           }
           { float seen = 1. - gInner * screen * smoothstep(0., .01, p.y - 1.253 + .2 * max(0., ax - .34)); gDrop *= seen; gDropC *= seen; gDirt *= seen; }   // from the seat the painted sunstrip along the top (lower toward the pillars) hides the drops and the dirt on it
-          diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.03), gDrop * (1. - smoothstep(0., .35, gDropC)) * .8);
           // (seen from outside the cabin behind the pane is darker than any daylight scene: more of it is lost in the tint)
           float tint = mix(mix(mix(.34, .66, back), .58, rear), .1, max(screen, lamp)) * (1. - gInner * .78);
           tint = mix(max(tint, mix(mix(mix(.58, .8, back), .86, rear), .48, screen) * (1. - lamp)), tint, gInner);
           // the sliding vent: two rails and the clear moulded scoop standing in from the glass
-          gVent = step(.58, ax) * step(-.068, p.z) * step(p.z, .331) * step(.4, abs(gn.x) + abs(gn.y)) * (1. - screen);
+          gVent = step(.58, ax) * step(-.068, p.z) * step(p.z, .331) * step(.4, abs(gn.x) + abs(gn.y)) * (1. - screen) * float(gl_FrontFacing);
           gFrame = gVent * max(step(abs(p.y - 1.063), .0105), step(abs(p.y - 1.1595), .0105)) * FRAME_A;   // smoked plastic, not a black bar
           float vent = gVent * step(1.05, p.y) * step(p.y, 1.17) * step(p.z, .045) * step(.016, 1.105 - .3817 * p.y - ax), rimV = 1. - abs(dot(gn, normalize(ce - p)));
+          gDrop *= 1. - step(.01, gFrame);   // the rails are no pane: drops only on them stood in two rows
           tint = max(tint, max(vent * (.05 + .34 * rimV * rimV), gFrame)); diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.03), max(gFrame, vent * rimV));   // clear plastic: darkest seen edge on
           gDirt *= 1. - max(vent, step(.01, gFrame));
           diffuseColor.a = mix(tint, .92, gDirt);
           diffuseColor.rgb = mix(diffuseColor.rgb, uDirtCol * 1.1, gDirt);
-          diffuseColor.a = max(diffuseColor.a, gDrop * .6); diffuseColor = mix(diffuseColor, vec4(.015, .015, .016, 1.), blade); gFrame = max(gFrame, blade); }`)
+          gDropC *= step(.001, gDrop); diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.03), gDrop * (1. - smoothstep(0., .35, gDropC)) * .8); diffuseColor.a = max(diffuseColor.a, .2 * gDrop + .32 * gDropC);   // clear water: a faint dark rim above, the sky's light below, the view through both
+           diffuseColor = mix(diffuseColor, vec4(.015, .015, .016, 1.), blade); gFrame = max(gFrame, blade); }`)
       .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\n roughnessFactor = mix(roughnessFactor, .85, max(gDirt, gFrame * .7));')
       .replace('#include <aomap_fragment>', `#include <aomap_fragment>
-        reflectedLight.indirectDiffuse += mix(iblIrradiance * RECIPROCAL_PI, vec3(uGroundE), gInner) * gDropC * 1.1;   // a drop is a lens: the bright sky inverted in its core (seen from the seat too, where the pane's own normal looks into the cabin)
+        reflectedLight.indirectDiffuse += mix(iblIrradiance * RECIPROCAL_PI, vec3(uGroundE), gInner) * gDropC * .85;   // a drop is a lens: the bright sky inverted in its core (seen from the seat too, where the pane's own normal looks into the cabin)
         { float k = mix(1. - gInner * .75, .15, gDirt) * (1. - gVent * gInner); reflectedLight.indirectSpecular *= k; reflectedLight.directSpecular *= k * (1. - .9 * gInner);   // seen from inside the pane mirrors the dark cabin
           #if NUM_DIR_LIGHTS > 0
           float c = dot(-geometryViewDir, directLight.direction), g = .6, hg = (1. - g * g) / pow(1. + g * g - 2. * g * c, 1.5);
@@ -316,7 +320,7 @@ function glassDirt(mat, U) {
         #include <opaque_fragment>`);
     carEnv(sh);
   };
-  mat.customProgramCacheKey = () => 'glassdirt13';
+  mat.customProgramCacheKey = () => 'glassdirt16';
 }
 // ---- brake discs glow when hot: per-wheel temperature (instance attribute aHeat, C above ambient) drives a
 // blackbody-like emission on the friction ring (not the hat): dull red from ~550 C, orange-yellow toward 900 C.
@@ -511,7 +515,7 @@ export async function buildCar(seedText = '1977', opts = {}) {
   // ---- glass: reflective tinted glass, no transmission pass (Quest)
   const glass = part('glass');
   let windows = null;   // the windows' material (the GLB has a second one for the lamp covers)
-  if (glass) { glass.traverse(o => { if (o.isMesh) { o.material = once(o.material, m => { const g = new THREE.MeshPhysicalMaterial({ color: 0x1c2328, roughness: 0.03, metalness: 0, transparent: true, opacity: 0.3, envMapIntensity: 2, specularIntensity: 1, depthWrite: false, side: THREE.FrontSide }); if (lod === 0) glassDirt(g, U); if (m.name === 'mat_25') windows = g; return g; }); o.renderOrder = 2; o.castShadow = false; } }); model.add(glass); }
+  if (glass) { glass.traverse(o => { if (o.isMesh) { o.material = once(o.material, m => { const g = new THREE.MeshPhysicalMaterial({ color: 0x1c2328, roughness: 0.03, metalness: 0, transparent: true, opacity: 0.3, envMapIntensity: 2, specularIntensity: 1, depthWrite: false, side: lod ? THREE.FrontSide : THREE.DoubleSide, forceSinglePass: true }); if (lod === 0) glassDirt(g, U); if (m.name === 'mat_25') windows = g; return g; }); o.renderOrder = 2; o.castShadow = false; } }); model.add(glass); }
   // ---- body trim, interior, driver
   const body = part('body'), interior = part('interior'), driver = part('driver');
   // kind: which dirt it gets (GRIME; null: none), M: a wheel part's frame. The GLB's untextured black parts are pure

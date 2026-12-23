@@ -37,7 +37,8 @@ const add = (a, b, k = 1) => [a[0] + b[0] * k, a[1] + b[1] * k, a[2] + b[2] * k]
 const mixV = (a, b, t) => a.map((x, k) => x + (b[k] - x) * t);
 
 // crown: { y0, y1, B, R } of the manifest; -> { bark: { pos, nor, uv, idx }, leaf: { pos, nor, uv, idx, crown, shade, ridge } }
-export function firModel(id, t, L) {
+// loaded: snow lies on it (the Quest's near boughs get all the stations: the white top edge shows every corner)
+export function firModel(id, t, L, loaded = false) {
   const D = T[id], cp = t.crown, H = cp.y1 - cp.y0; let sd = 77 + id.charCodeAt(3) * 7919;
   const seed = i => { sd = 77 + id.charCodeAt(3) * 7919 + i * 104729; };   // every bough its own numbers: the same on every tier
   const rnd = () => { sd = (sd + 0x6d2b79f5) >>> 0; let q = Math.imul(sd ^ (sd >>> 15), sd | 1); q ^= q + Math.imul(q ^ (q >>> 7), q | 61); return ((q ^ (q >>> 14)) >>> 0) / 4294967296; };
@@ -91,7 +92,7 @@ export function firModel(id, t, L) {
       if (j && i) { const n = sides + 1, p = j * n + i; bark.idx.push(p - n - 1, p - n, p, p - n - 1, p, p - 1); } } }); }
 
   // ---------- boughs: whorl over whorl, each at its own angle ----------
-  const K = Math.round(D.n / 5.2), top = D.trunk.at(-1)[0], small = t.height < 2.5, S3 = [0, 0.32, 0.76, 1], S5 = [0, 0.16, 0.32, 0.54, 0.76, 0.89, 1], P3 = [0, 0.58, 1], P5 = [0, 0.29, 0.58, 0.8, 1]; let turn = rnd() * 6.28;
+  const K = Math.round(D.n / 5.2), top = D.trunk.at(-1)[0], small = t.height < 2.5, S3 = [0, 0.32, 0.76, 1], S5 = [0, 0.16, 0.32, 0.54, 0.76, 0.89, 1], P3 = [0, 0.58, 1], P5 = [0, 0.29, 0.58, 0.8, 1], SB = L && !(L === 1 && loaded) ? S3 : S5; let turn = rnd() * 6.28;
   for (let k = 0; k < K; k++) {
     const m = 5 + (k % 5 === 2 ? 1 : 0); turn += 2.4;
     for (let i = 0; i < m; i++) {
@@ -101,7 +102,7 @@ export function firModel(id, t, L) {
       const big = long > 1.05, f = 0.3 - 0.25 * h, fold = [f + (rnd() - 0.4) * 0.6, f + (rnd() - 0.4) * 0.6], roll = (rnd() - 0.5) * 0.6, c = rnd() < 0.5 ? 0 : 1;
       if (!small && L < 2 && long > 0.7) tube(at, 0.007 + 0.0075 * long, 0.003, L ? [0, 0.5] : [0, 0.3, 0.6], 3);
       if (!big) { roof(at, long, 'spray', Math.floor(rnd() * 3), L ? P3 : P5, fold, roll); if (small || h > 0.93) continue; }
-      else { const deep = (0.55 + 0.3 * rnd()) * Math.min(0.9, long / BOUGH) * (1.1 - 0.5 * h); roof(at, long, 'bough', c, L ? S3 : S5, fold, roll); fringe(at, long, 1 - c, L ? S3 : S5, deep, (rnd() - 0.5) * 0.7); across(at, 0.4 + 0.25 * rnd(), long, c, fold, roll, deep * 0.8); }
+      else { const deep = (0.55 + 0.3 * rnd()) * Math.min(0.9, long / BOUGH) * (1.1 - 0.5 * h); roof(at, long, 'bough', c, SB, fold, roll); fringe(at, long, 1 - c, SB, deep, (rnd() - 0.5) * 0.7); across(at, 0.4 + 0.25 * rnd(), long, c, fold, roll, deep * 0.8); }
       // side boughs, alternating, a little above the roof near the tip and hanging beside it further in
       const nS = L === 2 ? 0 : L ? (big ? 2 : long > 0.45 ? 2 : 0) : big ? 6 : 3; let e = rnd() < 0.5 ? 1 : -1;
       for (let j = 0; j < nS; j++) { const q = (L ? 0.36 : 0.2) + (0.8 - (L ? 0.36 : 0.2)) * (j + 0.3 + 0.5 * rnd()) / nS, [p, d] = at(q), a = Math.atan2(d[2], d[0]) + e * (0.65 + 0.35 * rnd()), sl = long * (0.42 - 0.2 * q) * (0.85 + 0.3 * rnd()); e = -e;
@@ -114,5 +115,5 @@ export function firModel(id, t, L) {
 }
 const arrays = g => Object.fromEntries(Object.entries(g).map(([k, a]) => [k, k === 'idx' ? Uint32Array.from(a) : Float32Array.from(a)]));
 // Snow has thickness: it lifts the ridge of a loaded bough, the needles of its sides hang from under it (load: treelook.js skyLoad)
-// 2 to 9 cm, by place: at one height the top of every bough was cut with a ruler
-export function snowRidge(leaf, load) { const P = leaf.pos; for (let i = 0; i < load.length; i++) { const j = i * 3; P[j + 1] += (0.055 + 0.035 * Math.sin(P[j] * 11 + P[j + 1] * 5) * Math.sin(P[j + 2] * 12 - P[j + 1] * 3 + 1)) * leaf.ridge[i] * Math.min(1, Math.max(0, load[i] * 1.6 - 0.5)); } }
+// 1 to 11 cm, by place: at one height the top of every bough was cut with a ruler
+export function snowRidge(leaf, load) { const P = leaf.pos; for (let i = 0; i < load.length; i++) { const j = i * 3; P[j + 1] += (0.06 + 0.05 * Math.sin(P[j] * 11 + P[j + 1] * 5) * Math.sin(P[j + 2] * 12 - P[j + 1] * 3 + 1)) * leaf.ridge[i] * Math.min(1, Math.max(0, load[i] * 1.6 - 0.5)); } }

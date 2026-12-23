@@ -22,7 +22,7 @@ import { LOOK } from '../render/look.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 
 // candela per lamp (peak of each pattern), lens luminance (scene radiance units)
-export const LAMP = { low: 25000, high: 150000, tail: 6, brake: 80, colour: [1.04, 0.99, 0.92], kick: 1,
+export const LAMP = { low: 25000, high: 150000, tail: 4, brake: 80, colour: [1.04, 0.99, 0.92], kick: 1,
   lens: { low: 40, high: 60, tail: 0.07, brake: 1.4, aux: 50 } };
 // lamp centres, model frame (x left, y up, z forward; ground at y 0): the left lamp, mirrored for the right
 const SPEC = {
