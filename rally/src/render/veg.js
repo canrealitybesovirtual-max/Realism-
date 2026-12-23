@@ -489,10 +489,10 @@ function brushMaterial(map, fadeEnd, ms, snowy) {
       .replace('#include <map_fragment>', `vec4 tx = texture2D(map, vMapUv, -.5);${snowy ? '' : ' tx.rgb *= clamp(pow(tx.g / .075, .3), .6, 1.35);   // near by the leaves stand out from the dark between them; from afar the mean stays'}
         diffuseColor = vec4(tx.rgb * vTone * mix(.78, 1.1, smoothstep(0., .7, vH.x)) * (1. - uWet * ${snowy ? '0.' : '.16'}), tx.a);   // the shade inside and at the foot is in the picture (tools/plantkit.py shade)
         ${snowy ? '' : 'diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.80, .825, .86), uSnow * .7 * smoothstep(.03, .1, tx.g) * smoothstep(.2, .8, vH.x));'}`)
-      // the picture's alpha is its true cover, and a cut at one half (bare winter twigs: a little lower) keeps that cover at every mip level (the tool prints it):
+      // the picture's alpha is its true cover, and a cut at one half keeps that cover at every mip level (the tool prints it):
       // leaves stay solid with a one-pixel edge at any distance, no half-transparent smear
       .replace('#include <alphatest_fragment>', `#ifdef ALPHA_TO_COVERAGE
-          diffuseColor.a = clamp((diffuseColor.a - ${snowy ? '.43' : '.5'}) / max(fwidth(diffuseColor.a), .02) + .5, 0., 1.); if (diffuseColor.a < .03) discard;
+          diffuseColor.a = clamp((diffuseColor.a - .5) / max(fwidth(diffuseColor.a), .02) + .5, 0., 1.); if (diffuseColor.a < .03) discard;
         #else
           if (diffuseColor.a < alphaTest) discard;
         #endif`)
