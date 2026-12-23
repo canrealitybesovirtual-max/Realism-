@@ -15,7 +15,7 @@ export function makeHouseFront(THREE, scene, P, T, avoid = []) {
   let bells = 0, phones = 0, meters = 0;
   doors.forEach((d, i) => {
     const p = plots[d.id], block = p?.style === 'block', y0 = d.y ?? 0;
-    let side = ['marche-e.9', 'ilot-o-s.0', 'ilot-e-n.1'].includes(d.id) ? -1 : H(i, 1) < 0.5 ? 1 : -1,   // the mairie, school and gendarmerie have their notice board on the + side
+    let side = ['marche-e.9', 'ilot-o-s.0', 'ilot-e-n.1', 'quai-n3.0', 'maison-tourelle'].includes(d.id) ? -1 : H(i, 1) < 0.5 ? 1 : -1,   // the mairie, school and gendarmerie have their notice board on the + side
       s = side > 0 ? d.s1 + 0.3 : d.s0 - 0.3; if (!onWall(d, s)) { side = -side; s = side > 0 ? d.s1 + 0.3 : d.s0 - 0.3; } if (!onWall(d, s)) return;
     if (block) {                                                                          // the intercom
       geoAt(G.steel, box(0.13, 0.3, 0.018), d, s, y0 + 1.35, 0);

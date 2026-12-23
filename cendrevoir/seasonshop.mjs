@@ -9,6 +9,7 @@ const pick = (sd, t) => { let v = t[t.length - 1][1]; for (const [from, x] of t)
 export function hoursOn(id, sh, day) {                    // [[from, to], ...] for that day
   const { wd, m } = dateOf(day);
   if (sh.stall) return marketUp(day, 600) ? (wd === 6 ? sh.sat : sh.hours) : [];
+  if (sh.always) return sh.hours;                          // the hotel's desk
   if (deadDay(day)) return [];
   if (id === 'barques' && (m > 10 || m < 4)) return [];
   if (wd === 0 || holiday(day)) return sh.sun ?? [];

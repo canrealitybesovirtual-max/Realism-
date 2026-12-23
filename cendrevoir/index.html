@@ -49,6 +49,7 @@
 <script type="module">
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { makeHotel } from './hotelgame.mjs';
 import RAPIER from '@dimforge/rapier3d-compat';
 import * as P from './plan.mjs';
 import { buildTown } from './build.mjs';
@@ -551,6 +552,7 @@ function nearDoor(dt = 0) {
   const cb = !!ROW?.canBoard(PL.pos); if (cb !== lastBoat) { lastBoat = cb; if (cb) { say('Hire rowboat No 2' + (renderer.xr.isPresenting ? ' (trigger: step in and row)' : ' (E: step in and row)')); lastDoor = null; } }
   if (cb) return;
   if (PL.sit) return;
+  if (HOTEL.prompt()) { lastDoor = null; return; }
   if (SEATS.prompt(dt, !!nearLeaf(1.4) || atCounter())) { lastDoor = null; return; }
   let best = null, bd = 3.2;
   for (const d of DOORS) {
@@ -573,6 +575,7 @@ function use() {
   if (PL.sit && !SHOP.S.open) { if (!TABLE.use()) SEATS.stand(); return; }      // at a cafe table: a sip, or the menu
   const lp = LOCK.nearPost(PL.pos); if (lp) { say(LOCK.press(lp)); return; }
   if (SHOP.S.open) { say(SHOP.buy()); return; }
+  if (HOTEL.use()) return;                                                 // a room's door, a bed that is yours, the cash machine
   if (SEATS.strong()) return;                                              // the chair you look at, before the counter behind it
   const kp = facingDoor() ? null : SHOP.nearKeeper(PL.pos); if (kp && SHOP.S.inside === kp) { SHOP.openPanel(kp); msgT = 0; msgEl.style.opacity = 0; return; }
   if (ROW?.canBoard(PL.pos) && !SHOP.S.hired) { say('Hire a boat first at the Location de barques (1 hour 15,00 \u20ac)'); return; }
@@ -742,6 +745,8 @@ const atCounter = () => { const k = SHOP.nearKeeper(PL.pos); return !!k && SHOP.
 const _cRay = new RAPIER.Ray({ x: 0, y: 0, z: 0 }, { x: 1, y: 0, z: 0 });   // a wall between you and the seat? (a level ray over the chairs and tables)
 const SEATS = makeSeats(THREE, { P, T, PL, XR, camera, rig, renderer, say, body, pcol, headW, teleport, touch: TOUCHDEV,
   up: () => UP.seats, words: s => TABLE.words(s), clear: (x, y, z, x2, z2) => { const l = Math.hypot(x2 - x, z2 - z); if (l < 0.05) return true; Object.assign(_cRay.origin, { x, y, z }); Object.assign(_cRay.dir, { x: (x2 - x) / l, y: 0, z: (z2 - z) / l }); return !world.castRay(_cRay, l, true, undefined, undefined, pcol); } });
+const HOTEL = makeHotel(THREE, { scene, camera, P, T, merge: mergeGeometries, PL, SHOP, UP, DAY, SEATS, RAPIER, world, renderer, say, touch: TOUCHDEV, coin, saved: () => saveGame(), hush: () => { msgT = 0; msgEl.style.opacity = 0; },
+  arrived: () => SEAS.set(DAY.D.day), home: () => { const I = insideOf(PL.pos.x, PL.pos.z); return !!I && (I.id === 'home' || I.id === 'home-up'); } });   // the hotel (rooms, keys, sleep), the bank and its cash machine, the newspaper kiosk
 function audioOn() { try { if (!actx) { actx = new (window.AudioContext || window.webkitAudioContext)(); actx.master = actx.createGain(); actx.master.gain.value = SET.S.vol; actx.master.connect(actx.destination); } if (actx.state === 'suspended') actx.resume(); VIBES.audio(actx); WEATHER.audio(actx); } catch { } }
 const TABLE = makeTableService(THREE, { P, T, PL, SHOP, ITEMS, SEATS, renderer, say, hush: () => { msgT = 0; msgEl.style.opacity = 0; }, touch: TOUCHDEV, day: () => DAY.D.day, now: () => DAY.D.day * 1440 + DAY.D.min, week: () => DAY.week(), roomOf: (x, y, z) => insideOf(x, z, y), meshes: I => ICULL.get(I.chunk)?.m ?? [] });   // served at the cafe and restaurant tables
 let mouseL = false; addEventListener('mousedown', e => { if (e.button === 0) mouseL = true; }); addEventListener('mouseup', e => { if (e.button === 0) mouseL = false; }); addEventListener('blur', () => { mouseL = false; });
@@ -768,7 +773,7 @@ function step(dt) {
       if (c.userData.hand === 'left') {
         if (Math.hypot(ax, ay) > 0.15) {
           eul.setFromQuaternion(headQ.copy(rig.quaternion).multiply(xcam.quaternion), 'YXZ'); const s = Math.sin(eul.y), co = Math.cos(eul.y);
-          if (!SHOP.S.open && !ITEMS.busy() && !CAL.on) wish.set(ax * co + ay * s, 0, -ax * s + ay * co); rowF = -ay; rowR = ax;
+          if (!SHOP.S.open && !ITEMS.busy() && !CAL.on && !HOTEL.S.asleep) wish.set(ax * co + ay * s, 0, -ax * s + ay * co); rowF = -ay; rowR = ax;
         }
         if (gp.buttons[3]?.pressed) speed = 5.2;
         const yb = !!gp.buttons[5]?.pressed;                       // Y: the time's speed; held half a second: the calendar
@@ -777,7 +782,7 @@ function step(dt) {
         const lg = !!gp.buttons[1]?.pressed; if (lg && !XR.lg) { if (CAL.on) CAL.close(); else say(WEATHER.cycle()); } XR.lg = lg;
         const lt = !!gp.buttons[0]?.pressed; if (lt && !XR.lt) MAP.toggle(true); XR.lt = lt;   // the left trigger: the town plan
       } else {
-        if (Math.abs(ax) > 0.7 && XR.turnArmed && !SHOP.S.open && !ITEMS.busy() && !CAL.on) {          // 30 degree snap turn about the head
+        if (Math.abs(ax) > 0.7 && XR.turnArmed && !SHOP.S.open && !ITEMS.busy() && !CAL.on && !HOTEL.S.asleep) {          // 30 degree snap turn about the head
           XR.turnArmed = false; headW(head); const a = -Math.sign(ax) * SET.S.snap * Math.PI / 180;
           rig.position.sub(head).applyAxisAngle(yUp, a).add(head); rig.rotation.y += a;
         }
@@ -789,7 +794,7 @@ function step(dt) {
         if (SHOP.S.open) { const st = Math.abs(ay) > 0.6 ? Math.sign(ay) : 0; if (st && st !== XR.sel) SHOP.move(st); XR.sel = st; if (gp.buttons[1]?.pressed) SHOP.close(); }
       }
     }
-  } else if ((locked || QS.has('auto') || TOUCH.T.on) && !SHOP.S.open && !ITEMS.busy() && !CAL.on) {
+  } else if ((locked || QS.has('auto') || TOUCH.T.on) && !SHOP.S.open && !ITEMS.busy() && !CAL.on && !HOTEL.S.asleep) {
     let f = (keys.has('KeyW') || keys.has('ArrowUp') ? 1 : 0) - (keys.has('KeyS') || keys.has('ArrowDown') ? 1 : 0);
     let r = (keys.has('KeyD') || keys.has('ArrowRight') ? 1 : 0) - (keys.has('KeyA') || keys.has('ArrowLeft') ? 1 : 0);
     if (TOUCH.T.on) { f -= TOUCH.T.y; r += TOUCH.T.x; if (TOUCH.T.run || Math.hypot(TOUCH.T.x, TOUCH.T.y) > 0.97) speed = 5.2; }
@@ -836,7 +841,7 @@ function step(dt) {
     if (xr) { headW(head); rig.position.x += PL.pos.x - head.x; rig.position.z += PL.pos.z - head.z; rig.position.y = PL.pos.y; }
     else { rig.position.copy(PL.pos); camera.position.set(0, PL.eye, 0); camera.rotation.set(PL.pitch, PL.yaw, 0, 'YXZ'); }
   }
-  TABLE.update(dt); SEATS.ease(dt); FISHING.update(dt);                                      // the view settles onto a seat and up from it
+  TABLE.update(dt); SEATS.ease(dt); FISHING.update(dt); HOTEL.update(dt);                    // the view settles onto a seat and up from it
   tex.water.offset.x = (tex.water.offset.x + dt * 0.012) % 1;
   if (MAP.on) { let my = PL.yaw; if (xr) { eul.setFromQuaternion(headQ.copy(rig.quaternion).multiply(renderer.xr.getCamera().quaternion), 'YXZ'); my = eul.y; } MAP.update(dt, PL.pos, my, xr); }
   M.water.userData.u.uTime.value += dt; SURF.update(dt, PL.pos); DUNK.update(dt); WIND.update(dt, WEATHER.W.wind); VANE.update(dt); REEDS.update(dt); BELLS.update(dt); SHUT?.update(DAY.D.min, sunShift(DAY.D.day).a * 60, sunShift(DAY.D.day).b * 60); BOATS.update(dt, M.water.userData.u.uTime.value);
@@ -885,7 +890,7 @@ function saveGame() {
   try {
     const [x, y, z] = PL.sit?.from ?? [PL.pos.x, PL.pos.y, PL.pos.z];
     localStorage.setItem(SAVE_K, JSON.stringify({ v: 1, at: Date.now(), pos: [x, y, z], yaw: renderer.xr.isPresenting ? rig.rotation.y : PL.yaw, day: DAY.D.day, min: DAY.D.min, speed: DAY.D.speed,
-      mist: WEATHER.W.mode, rain: WEATHER.W.rain, weather: WEATHER.save(), wallet: SHOP.S.wallet, bag: SHOP.S.bag, hired: SHOP.S.hired, use: ITEMS.save(), fish: FISHING.save(), where: whereIs(x, z, y), when: DAY.label() }));
+      mist: WEATHER.W.mode, rain: WEATHER.W.rain, weather: WEATHER.save(), wallet: SHOP.S.wallet, bag: SHOP.S.bag, hired: SHOP.S.hired, use: ITEMS.save(), fish: FISHING.save(), hotel: HOTEL.save(), where: whereIs(x, z, y), when: DAY.label() }));
   } catch { }
 }
 function loadGame() { try { const s = JSON.parse(localStorage.getItem(SAVE_K)); return s && s.v === 1 && Array.isArray(s.pos) && s.pos.every(Number.isFinite) && Number.isFinite(s.min) ? s : null; } catch { return null; } }
@@ -893,7 +898,7 @@ const SAVED = QS.has('new') || QS.has('nostart') ? null : loadGame();
 if (SAVED) {
   const s = SAVED; DAY.D.day = Math.max(0, Math.min(MAXDAY, s.day | 0)); DAY.D.speed = Math.max(0, Math.min(3, s.speed | 0)); DAY.setTime(0, Math.max(0, Math.min(1439.9, s.min))); SEAS.set(DAY.D.day);
   WEATHER.W.mode = Math.max(0, Math.min(4, s.mist | 0)); WEATHER.load(s);
-  if (Number.isFinite(s.wallet)) SHOP.S.wallet = s.wallet; if (Array.isArray(s.bag)) SHOP.S.bag = s.bag.filter(b => b && typeof b.n === 'string').slice(0, 500); SHOP.S.hired = !!s.hired;
+  if (Number.isFinite(s.wallet)) SHOP.S.wallet = s.wallet; if (Array.isArray(s.bag)) SHOP.S.bag = s.bag.filter(b => b && typeof b.n === 'string').slice(0, 500); SHOP.S.hired = !!s.hired; HOTEL.load(s.hotel);
   teleport(s.pos[0], s.pos[2], Number.isFinite(s.yaw) ? s.yaw : 0, s.pos[1]);
   const sl = document.getElementById('saveLine'); sl.textContent = 'Continue: ' + (s.when || '') + ' · ' + (s.where || ''); sl.style.display = '';
   document.getElementById('go').textContent = TOUCHDEV ? 'Continue (touch)' : 'Continue (computer)'; document.getElementById('newRow').style.display = '';
@@ -904,7 +909,7 @@ setInterval(saveGame, 20000);
 addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') saveGame(); });
 addEventListener('pagehide', saveGame);
 renderer.setAnimationLoop(frame);
-window.__THREE = THREE; window.__cdv = { SURF, WATER, DUNK, OUTSIDE, GATES, GRASSOUT, SEAS, YEAR, CAL, TREEY, renderer, ROW, UP, FACADE, ITEMS, STREET, RUN, COVER, STORM, WIND, hemi, ICULL, RUST, MOSS, PUD, STAIRS, FOUNT, CORV, BUGS, FISH, SUNP, STAIN, STEPS, DSIGN, DIAL, GARG, VENTS, SET, saveGame, loadGame, MAP, SEATS, TABLE, FISHING, BELLS, GRAF, BIRDH, HFRONT, REEDS, SHROOMS, FALL, WEBS, DROPS, CRUISE, CIVIC, VANE, ROOFS, CROPS, GARD, SQUIR, DOGS, SWANS, LITTER, groundAt, FLAGS, SHUT, GRASS, DEW, VFOG, DRIPS, CONTR, MURM, POST, NLIFE, HERONS, STORKS, CATS, CLUT, MYSH, CLOUDS, WEATHER, SHOP, DAY, VIBES, LIFE, BOATS, ROW, LOCK, use, P, T, PL, LEAVES, toggleLeaf, M, sun, teleport, keys, renderer, scene, camera, world, frame, step, rig, XR, headW, setPose: (yaw, pitch) => { PL.yaw = yaw; PL.pitch = pitch; } };
+window.__THREE = THREE; window.__cdv = { HOTEL, SURF, WATER, DUNK, OUTSIDE, GATES, GRASSOUT, SEAS, YEAR, CAL, TREEY, renderer, ROW, UP, FACADE, ITEMS, STREET, RUN, COVER, STORM, WIND, hemi, ICULL, RUST, MOSS, PUD, STAIRS, FOUNT, CORV, BUGS, FISH, SUNP, STAIN, STEPS, DSIGN, DIAL, GARG, VENTS, SET, saveGame, loadGame, MAP, SEATS, TABLE, FISHING, BELLS, GRAF, BIRDH, HFRONT, REEDS, SHROOMS, FALL, WEBS, DROPS, CRUISE, CIVIC, VANE, ROOFS, CROPS, GARD, SQUIR, DOGS, SWANS, LITTER, groundAt, FLAGS, SHUT, GRASS, DEW, VFOG, DRIPS, CONTR, MURM, POST, NLIFE, HERONS, STORKS, CATS, CLUT, MYSH, CLOUDS, WEATHER, SHOP, DAY, VIBES, LIFE, BOATS, ROW, LOCK, use, P, T, PL, LEAVES, toggleLeaf, M, sun, teleport, keys, renderer, scene, camera, world, frame, step, rig, XR, headW, setPose: (yaw, pitch) => { PL.yaw = yaw; PL.pitch = pitch; } };
 if (QS.has('nostart')) document.getElementById('start').style.display = 'none';
 </script>
 </body>

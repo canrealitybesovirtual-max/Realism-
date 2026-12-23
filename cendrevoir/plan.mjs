@@ -1,6 +1,7 @@
 // Cendrevoir-sur-Val, the first town (step 1 of the roadmap): the layout as data.
 // Single source of truth: check.mjs validates it, build.mjs turns it into geometry and colliders.
 import { APT_DOORS } from './apartments-data.mjs';
+import { hotelPlots } from './hotelplan.mjs';
 import { designApartments } from './apartments.mjs';
 // Units metres. x = east, z = south (north is -z), y = up. Street level is y = 0.
 // Rebuilt from the planning chat (docs/CHAT_TRANSCRIPT.md): 240 x 200 m town, 4 m grid, a split-level
@@ -306,6 +307,8 @@ export const FEATURES = [
   { id: 'monument', name: 'Monument aux morts', kind: 'monument', x: 26, z: -80, w: 4.4 },
   // the old phone box beside the post box, now the town's book exchange (bookbox.mjs), door to the square's middle
   { id: 'boite-livres', name: 'Boite a livres', kind: 'bookbox', x: 11.2, z: -49, n: [0, -1], w: 1.0 },
+  // the green octagonal newspaper kiosk where the lane from the quay opens on the square, its counter to the north (kiosk.mjs)
+  { id: 'kiosque-presse', name: 'Kiosque a journaux', kind: 'presse', x: 7.4, z: -45.2, r: 1.3, face: -1 },
   { id: 'recyclage', name: 'Point recyclage', kind: 'recycle', x: 86.78, z: -36.1, w: 4.2, d: 1.4 },   // three bell banks against the quay row's back wall (civic.mjs)
   // the boules court along the quiet south edge of Place du Petrin (the back walls of Quai Nord, no doors), boules.mjs
   { id: 'boules', name: 'Terrain de petanque', kind: 'boules', x: 20.5, z: -38.4, w: 13, d: 4 },
@@ -1444,7 +1447,7 @@ INTERIORS.push({
   ],
 });
 // ---------------------------------------------------------------- the flats behind every other house door (step 23, apartments.mjs)
-{ const AP = designApartments(APT_DOORS, KIT); DOORS.push(...AP.doors); INTERIORS.push(...AP.interiors); }
+{ const AP = designApartments(APT_DOORS, KIT); hotelPlots(AP); DOORS.push(...AP.doors); INTERIORS.push(...AP.interiors); }
 export function turretOf(I) {
   const d = DOORS.find(x => x.id === I.door), t = LANDMARKS.find(l => l.id === I.plot).turret, n = t.sides, c = I.turret, step = 2 * Math.PI / n;
   const Ro = t.r * Math.cos(Math.PI / n), Ri = Ro - c.wall, kd = ((Math.round(Math.atan2(d.n[1], d.n[0]) / step) % n) + n) % n;
@@ -1535,6 +1538,10 @@ export const SHOPS = {
   mercerie: { keeper: 'Madame Schaeffer', title: 'Mercerie Schaeffer', hours: [[9, 12], [14, 18.5]], sat: [[9, 12]], list: [['FIL', '2,40'], ['BOUTONS', '3,50'], ['RUBAN 1M', '1,80'], ['LAINE', '6,90'], ['AIGUILLES', '2,90'], ['TISSU 1M', '14,00']], col: '#6a3a3a', apron: '#e8d8d4', hair: '#c8c0b0', woman: true },
   cordonnier: { keeper: 'Monsieur Hertz', title: 'Cordonnerie Hertz', hours: [[9, 12], [14, 18.5]], sat: [[9, 12]], list: [['TALONS', '14,00'], ['RESSEMELAGE', '45,00'], ['CIRAGE', '5,50'], ['LACETS', '3,00'], ['DOUBLE DE CLE', '6,00']], col: '#5a3a22', apron: '#3a2a1a', hair: '#8a8a86', woman: false },
   laverie: { keeper: 'Madame Zimmer', title: 'Laverie du Val', hours: [[7, 21]], sun: [[7, 21]], list: [['LAVAGE 7KG', '4,50'], ['SECHAGE 15 MIN', '1,50'], ['LESSIVE', '1,00'], ['ADOUCISSANT', '1,00']], col: '#2a6a8a', apron: '#dfe8ea', hair: '#5a4a3a', woman: true },
+  // the hotel's desk, the bank's counter and the newspaper kiosk (hotelgame.mjs fills in what the first two do)
+  hotel: { keeper: 'Famille Rousseau', title: 'Hôtel du Val', hours: [[6.5, 23]], sun: [[6.5, 23]], always: true, lit: true, list: [], col: '#3a4a3e', apron: '#3a4a3e', hair: '#5a4a3a', woman: true },
+  banque: { keeper: 'Madame Schoettel', title: 'Caisse du Val', hours: [[8.5, 12], [13.75, 17.5]], sat: [], list: [], col: '#2e4a3a', apron: '#2e4a3a', hair: '#3a2e24', woman: true },
+  kiosque: { keeper: 'Raymond', title: 'Kiosque du Pétrin', hours: [[7, 19]], sat: [[7, 19]], sun: [[8, 13]], list: [['JOURNAL', '1,50'], ['MAGAZINE', '4,90'], ['CARTE POSTALE', '1,00'], ['TIMBRE', '1,39'], ['PLAN DE LA VILLE', '2,00'], ['BONBONS', '2,20'], ['LIMONADE', '2,80']], col: '#2a4a3a', apron: '#2a4a3a', hair: '#8a8a86', woman: false },
   poterie: { keeper: 'Ines Morel', title: 'Atelier Terre et Feu', hours: [[10, 13], [14.5, 19]], sat: [[10, 18]], list: [['BOL', '18,00'], ['TASSE', '14,00'], ['VASE', '45,00'], ['PICHET', '38,00'], ['COURS 1 H', '25,00']], col: '#8a6a4a', apron: '#b88a6a', hair: '#2a1e18', woman: true },
   photo: { keeper: 'Monsieur Bloch', title: 'Studio Photo Bloch', hours: [[9.5, 12], [14, 19]], sat: [[9.5, 18]], list: [['PHOTO IDENTITE', '10,00'], ['TIRAGE 10X15', '0,40'], ['PORTRAIT', '45,00'], ['CADRE', '12,00'], ['PELLICULE', '14,00']], col: '#2a2a2a', apron: '#2a2a2a', hair: '#5a4a3a', woman: false },
   primeur: { keeper: 'Monsieur Weiss', title: 'Primeur Weiss', hours: [[8, 12.5], [15, 19]], sat: [[7.5, 13]], sun: [[8.5, 12]], list: [['POMMES 1KG', '2,90'], ['POIRES 1KG', '3,40'], ['RAISIN 500G', '3,20'], ['COURGE', '2,50'], ['POMMES DE TERRE 2KG', '3,00'], ['CHAMPIGNONS', '4,80']], col: '#4a6a3a', apron: '#4a6a3a', hair: '#8a8a86', woman: false },

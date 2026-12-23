@@ -17,7 +17,8 @@ export function makeShops(THREE, scene, camera, P, T, sfx = {}) {
   const listOf = sh => (sh.stall ? stallList(sh.stall.kind, sh.list, today()) : shopList(sh.id, baseOf(sh), today())).map(([n, p]) => ({ n, p: price(p) })).filter(r => r.p !== null);
   // what the open panel lists: the price list; at a table only what is served there (tableservice.mjs sets S.menu); and what
   // this shop buys from you (S.extra, set by fishing.mjs: rows { n, p, sell })
-  const linesOf = id => { const L = listOf(SH[id]); return S.menu ? L.filter(S.menu.ok) : S.extra ? [...L, ...S.extra(id)] : L; };
+  const linesOf = id => { if (SH[id].rows) return SH[id].rows();      // a desk that does things (hotel, bank, cash machine: hotelgame.mjs): rows { n, p or t, act }
+     const L = listOf(SH[id]); return S.menu ? L.filter(S.menu.ok) : S.extra ? [...L, ...S.extra(id)] : L; };
   const hour = min => (min % 1440) / 60;
   // min counts from Friday 2 October 2026, 00:00 (day 0): Saturday has its own hours (default Friday's), Sunday mostly shut (sun: [] or a morning), holidays as a Sunday
   for (const id in SH) SH[id] = { ...SH[id], id };
@@ -43,6 +44,8 @@ export function makeShops(THREE, scene, camera, P, T, sfx = {}) {
   }
   for (const id in SH) { const m = SH[id].stall; if (!m) continue; const g = new THREE.Object3D(); g.position.set(m.x, P.terrainY(m.x, m.z), m.z - m.face * 0.75); keepers[id] = { g, sh: SH[id], stall: m }; }
 
+  { const f = (P.FEATURES ?? []).find(q => q.kind === 'presse'); if (f && SH.kiosque) { const g = new THREE.Object3D(); g.position.set(f.x, P.terrainY(f.x, f.z), f.z); keepers.kiosque = { g, sh: SH.kiosque, stall: { x: f.x, z: f.z + f.face * 0.9, face: f.face } }; } }      // the newspaper kiosk: bought from in the street like a stall
+
   // ------------------------------------------------ the shop panel: a canvas held in front of you
   const cv = document.createElement('canvas'); cv.width = 512; cv.height = 384; const cx = cv.getContext('2d');
   const tex = new THREE.CanvasTexture(cv); tex.colorSpace = THREE.SRGBColorSpace;
@@ -52,11 +55,11 @@ export function makeShops(THREE, scene, camera, P, T, sfx = {}) {
     const id = S.open, sh = SH[id], all = linesOf(id), V = 8, top = Math.max(0, Math.min(all.length - V, S.sel - 4)), L = all.slice(top, top + V); S.sel = Math.max(0, Math.min(all.length - 1, S.sel));
     cx.clearRect(0, 0, 512, 384); cx.fillStyle = 'rgba(28,30,28,0.92)'; cx.fillRect(0, 0, 512, 384); cx.strokeStyle = '#c9a24a'; cx.lineWidth = 4; cx.strokeRect(6, 6, 500, 372);
     cx.fillStyle = '#f2ecd8'; cx.font = 'bold 26px serif'; cx.fillText(titleOf(sh), 22, 44);
-    cx.font = '16px sans-serif'; cx.fillStyle = '#b9b09a'; cx.fillText(sh.keeper + ' · today ' + hoursOn(sh, dayOf(S.min)).map(([a, b]) => hhmm(a) + '–' + hhmm(b)).join(', '), 22, 68);
+    cx.font = '16px sans-serif'; cx.fillStyle = '#b9b09a'; if (sh.sub) cx.fillText(sh.sub(), 22, 68, 468); else cx.fillText(sh.keeper + ' · today ' + hoursOn(sh, dayOf(S.min)).map(([a, b]) => hhmm(a) + '–' + hhmm(b)).join(', '), 22, 68);
     L.forEach((r, i) => { const y = 102 + i * 30; if (i + top === S.sel) { cx.fillStyle = '#4a5a3a'; cx.fillRect(16, y - 21, 480, 28); }
-      cx.fillStyle = '#f2ecd8'; cx.font = 'bold 18px sans-serif'; if (r.sell) cx.fillStyle = '#cfe0a8'; cx.fillText(r.n, 26, y, 350); cx.textAlign = 'right'; cx.fillText((r.sell ? '+ ' : '') + euro(r.p), 486, y); cx.textAlign = 'left'; });
+      cx.fillStyle = '#f2ecd8'; cx.font = 'bold 18px sans-serif'; if (r.sell) cx.fillStyle = '#cfe0a8'; cx.fillText(r.n, 26, y, 350); cx.textAlign = 'right'; cx.fillText(r.act ? r.t ?? (r.p ? euro(r.p) : '') : (r.sell ? '+ ' : '') + euro(r.p), 486, y); cx.textAlign = 'left'; });
     if (all.length > V) { cx.fillStyle = 'rgba(201,162,74,0.25)'; cx.fillRect(499, 84, 3, V * 30 - 6); cx.fillStyle = '#c9a24a'; cx.fillRect(499, 84 + (V * 30 - 6) * top / all.length, 3, (V * 30 - 6) * V / all.length); }
-    cx.fillStyle = '#e8c45a'; cx.font = 'bold 18px sans-serif'; cx.fillText('Wallet ' + euro(S.wallet), 22, 362); cx.fillStyle = '#b9b09a'; cx.font = '14px sans-serif'; cx.textAlign = 'right'; cx.fillText(note || (S.menu ? S.menu.foot : all[S.sel]?.sell ? 'choose · sell · close' : 'choose · buy · close'), 490, 362); cx.textAlign = 'left';
+    cx.fillStyle = '#e8c45a'; cx.font = 'bold 18px sans-serif'; cx.fillText('Wallet ' + euro(S.wallet), 22, 362); cx.fillStyle = '#b9b09a'; cx.font = '14px sans-serif'; cx.textAlign = 'right'; cx.fillText(note || (S.menu ? S.menu.foot : sh.foot ? sh.foot : all[S.sel]?.sell ? 'choose · sell · close' : 'choose · buy · close'), 490, 362); cx.textAlign = 'left';
     tex.needsUpdate = true;
   }
 
@@ -64,7 +67,7 @@ export function makeShops(THREE, scene, camera, P, T, sfx = {}) {
   function doorOK(doorId, min, pos) {
     const id = shopOf(doorId), sh = id && SH[id]; if (!sh) return true;
     const I = T.interiors.find(x => shopOf(x.id) === id || x.id === doorId); if (I && pos.x > I.rect[0] && pos.x < I.rect[2] && pos.z > I.rect[1] && pos.z < I.rect[3] && Math.abs(pos.y - (I.floor ?? 0)) < 2.6) return true;
-    return isOpen(sh, min);
+    return isOpen(sh, min) || !!sh.pass?.();
   }
   const closedMsg = (doorId, min) => { const sh = SH[shopOf(doorId)]; const w = whyShut(sh.id, sh, dayOf(min)); return `${sh.title}: Fermé${w ? ' (' + w + ')' : ''} · opens ${nextOpen(sh, min)}`; };
   // in front of an open stall (null: not there), the same rule for its prompt and for E
@@ -76,6 +79,7 @@ export function makeShops(THREE, scene, camera, P, T, sfx = {}) {
   function move(d) { if (!S.open) return; const n = linesOf(S.open).length; S.sel = (S.sel + d + n) % n; draw(); }
   function buy() {
     if (!S.open) return ''; const sh = SH[S.open], r = linesOf(S.open)[S.sel]; if (!r) return '';
+    if (r.act) { const t = r.act(); if (S.open) draw(S.note ?? ''); S.note = null; return t ?? ''; }
     if (r.sell) { const t = r.sell(); sfx.coin?.(); draw('Merci !'); return t; }                    // the shop buys from you
     if (r.p > S.wallet + 1e-9) { draw('Pas assez d’argent'); return 'Not enough money'; }
     if (S.menu && !S.menu.order(r)) { draw('Plus de place'); return 'No room left on the table'; }
@@ -89,18 +93,18 @@ export function makeShops(THREE, scene, camera, P, T, sfx = {}) {
   function update(dt, pos, min, inside, say) {
     S.min = min;
     for (const id in keepers) keepers[id].g.visible = isOpen(keepers[id].sh, min);   // counter served in opening hours
-    if (S.open && !keepers[S.open]?.g.visible) { close(); say?.('Closing time: the till is shut'); }   // the panel shuts at closing time
+    if (S.open && !SH[S.open].free && !keepers[S.open]?.g.visible) { close(); say?.('Closing time: the till is shut'); }   // the panel shuts at closing time
     let here = inside ? shopOf(inside.id) : null;
     if (!here) { let bd = 2.3; for (const id in keepers) { const k = keepers[id]; if (!k.stall || !k.g.visible) continue;   // in front of an open market stall
       const d = atStall(k, pos); if (d !== null && d < bd) { bd = d; here = id; } } }
     if (here !== S.inside) {
       S.inside = here;
-      if (here && keepers[here]?.g.visible) say?.(`${titleOf(SH[here])} (E${keepers[here].stall ? '' : ' at the counter'}: buy)`);
+      if (here && keepers[here]?.g.visible) say?.(`${titleOf(SH[here])} (E${keepers[here].stall ? '' : ' at the counter'}: ${SH[here].what ?? 'buy'})`);
       if (!here) close();
     }
   }
-  const row = () => { if (!S.open) return null; const sh = SH[S.open], r = linesOf(S.open)[S.sel]; return r ? r.it ?? { n: r.n, from: sh.title, p: r.p, i: 3 } : null; };   // the thing chosen in the list (useitems.mjs shows it)
+  const row = () => { if (!S.open) return null; const sh = SH[S.open], r = linesOf(S.open)[S.sel]; return !r || r.act ? null : r ? r.it ?? { n: r.n, from: sh.title, p: r.p, i: 3 } : null; };   // the thing chosen in the list (useitems.mjs shows it)
   // are this interior's lights on? (shops by their hours; rooms that are not shops always)
-  const litNow = (intId, min) => { const sh = SH[shopOf(intId)]; return sh ? isOpen(sh, min) : true; };
+  const litNow = (intId, min) => { const sh = SH[shopOf(intId)]; return sh ? isOpen(sh, min) || !!sh.lit : true; };
   return { S, SH, listOf, titleOf, hoursOn, update, litNow, doorOK, closedMsg, nearKeeper, openPanel, close, move, buy, row, bagText, euro, keepers, shopOf };
 }

@@ -6,11 +6,10 @@
 // room's own windows, its lamp, contact shade), mixed in the shader by the hour (upstairs.mjs).
 import { Acc, hexRGB, uvOf, TILE } from './build.mjs';
 import { buildInterior } from './interior.mjs';
-import { UPKINDS } from './upkinds.mjs';
-import { UPEXTRA } from './upextra.mjs';
+import { HKINDS } from './hotelplan.mjs';
 import { WALL, PART, SLAB, GO } from './uppers.mjs';
 
-const KINDS = { ...UPKINDS, ...UPEXTRA };
+const KINDS = HKINDS;
 export const LAYERS = ['i_plain', 'i_wall', 'i_wood', 'i_oak', 'i_panel', 'i_boards', 'i_terra', 'i_tile', 'i_damier', 'i_flags', 'i_zinc', 'i_menu', 'i_floor', 'i_mosaic', 'u_brick', 'u_sprig', 'u_stripe', 'u_trellis', 'u_star'], KITL = 63;
 const LAY = new Map(LAYERS.map((k, i) => [k, i])); LAY.set('kit', KITL);
 const SECT = ['Fs', 'Fb', 'H', 'Bb', 'Bs'];                                  // front small things, front rooms, stair hall, back rooms, back small things: what is drawn is one run of these
@@ -322,8 +321,8 @@ export function* buildUpper(H, full = true) {
         const cut = holes.filter(q => q.y0 < y + R.dado + 0.05 || q === D); skirt(t, atw, a, b, y, cut.map(q => ({ u0: q.u0 + (q === D ? 0 : 0.085), u1: q.u1 - (q === D ? 0 : 0.085) })), R.tile ? mul(C(R.tile), 0.8) : TRIM);
         const railY = R.tile ? 1.25 : R.dado; if (railY) { let p = a; for (const q of holes.filter(q => q.y0 < y + railY && q.y1 > y + railY).sort((m, n) => m.u0 - n.u0)) { onb('i_plain', t, atw, p, q.u0 - (q === D ? 0.08 : 0), y + railY - 0.02, y + railY + 0.025, 0, 0.025, TRIM); p = q.u1 + (q === D ? 0.08 : 0); } onb('i_plain', t, atw, p, b, y + railY - 0.02, y + railY + 0.025, 0, 0.025, TRIM); } }
       for (const w of R.wins) windowIn(w, w.wall === 'F' ? R.d0 : w.wall === 'B' ? R.d1 : w.wall === 'L' ? R.s0 : R.s1, y, at ? topS((w.u0 + w.u1) / 2 + 0.4) : yc, R, WC);
-      // the door: four panels, folded back into the room on its hinges
-      { const hs = o.u + o.hinge * (o.w / 2 - 0.02), sg = o.wall === 'B' ? -1 : 1, dw = o.wall === 'B' ? R.d1 : R.d0, a = dw + sg * 0.02, b = dw + sg * (o.w - 0.03), d0 = Math.min(a, b), d1 = Math.max(a, b), s0 = hs - 0.02, s1 = hs + 0.02, lc = mul(TRIM, 1.02);
+      // the door: four panels, folded back into the room on its hinges (a hotel room's is a real leaf: hotelgame.mjs)
+      if (!R.leaf) { const hs = o.u + o.hinge * (o.w / 2 - 0.02), sg = o.wall === 'B' ? -1 : 1, dw = o.wall === 'B' ? R.d1 : R.d0, a = dw + sg * 0.02, b = dw + sg * (o.w - 0.03), d0 = Math.min(a, b), d1 = Math.max(a, b), s0 = hs - 0.02, s1 = hs + 0.02, lc = mul(TRIM, 1.02);
         box('i_plain', s0, s1, y + 0.01, y + o.h - 0.02, d0, d1, lc); for (const [p, q] of [[0.18, 0.86], [1.04, o.h - 0.16]]) for (const [e, f] of [[0.11, 0.5], [0.56, 0.89]]) for (const g of [-1, 1]) { const x = g < 0 ? s0 : s1; box('i_plain', Math.min(x, x + g * 0.006), Math.max(x, x + g * 0.006), y + p, y + q, d0 + (d1 - d0) * (e - 0.02), d0 + (d1 - d0) * f, mul(lc, 0.9), g < 0 ? 'ltbfk' : 'rtbfk'); }
         const hd = sg > 0 ? d1 - 0.08 : d0 + 0.08; box('i_plain', s0 - 0.05, s1 + 0.05, y + 0.99, y + 1.01, hd - 0.012, hd + 0.012, BRASS); for (const g of [-1, 1]) { const x = g < 0 ? s0 - 0.055 : s1 + 0.04; box('i_plain', x, x + 0.015, y + 0.985, y + 1.015, Math.min(hd, hd - sg * 0.1), Math.max(hd, hd - sg * 0.1), BRASS); }
         colB(s0, s1, y, y + o.h, d0, d1); }

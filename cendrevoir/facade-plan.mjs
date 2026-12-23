@@ -13,7 +13,7 @@ export const hash = str => { let x = 2166136261; for (let i = 0; i < str.length;
 const wiltHash = str => { let x = 2166136261; for (let i = 0; i < str.length; i++) { x ^= str.charCodeAt(i); x = Math.imul(x, 16777619); } return ((x >>> 0) % 100000) / 100000; };   // kit.mjs shutHash: the houses whose window boxes have gone over
 const H = (...k) => hash(k.join('|')), pick = (a, ...k) => a[Math.floor(H(...k) * a.length)];
 export const at = (F, s, d) => [F.o[0] + F.r[0] * s + F.n[0] * d, F.o[1] + F.r[1] * s + F.n[1] * d];
-const CIVIC = new Set(['villa-jaune', 'ilot-o-s.0', 'ilot-e-n.1', 'marche-e.9']);          // museum, school, gendarmerie, mairie: nobody's washing
+const CIVIC = new Set(['villa-jaune', 'ilot-o-s.0', 'ilot-e-n.1', 'marche-e.9', 'quai-n3.0', 'maison-tourelle']);          // museum, school, gendarmerie, mairie: nobody's washing
 
 // what hangs: atlas cell (facades.mjs), width, height, 'd' = drapes over a bar (no silhouette), tints it takes
 export const CLOTH = { shirt: [0.52, 0.74], check: [0.52, 0.74], tee: [0.5, 0.64], breton: [0.5, 0.64], jeans: [0.42, 0.98], trousers: [0.4, 0.96], dress: [0.52, 0.98], skirt: [0.48, 0.6],

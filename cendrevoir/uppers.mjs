@@ -8,6 +8,7 @@
 // out in x = side * s, so the flights always run toward +x (the party wall away from the ground-floor doorway).
 // Every house is seeded by its plot: who sleeps where, the papers, the beds, what stands in the corners.
 import { floorsOf } from './kit.mjs';
+import { dressHotel } from './hotelplan.mjs';
 
 const r3 = v => Math.round(v * 1000) / 1000;
 const hashStr = str => { let x = 2166136261; for (let i = 0; i < str.length; i++) { x ^= str.charCodeAt(i); x = Math.imul(x, 16777619); } return x >>> 0; };
@@ -19,7 +20,7 @@ const LINE = 1.02;                                                     // least 
 export function pickUppers(P) {
   const out = new Map(), plots = P.plots(), dd = P.doors();
   for (const I of P.INTERIORS) {
-    if (I.type !== 'home' || !(I.apt || ['home', 'stube', 'eclusier'].includes(I.id))) continue;      // the flats and the hand-made homes (not the school, the workshop, the town hall)
+    if (I.type !== 'home' || !(I.apt || ['home', 'stube', 'eclusier', 'hotel'].includes(I.id))) continue;      // the flats and the hand-made homes (not the school, the workshop, the town hall)
     const p = plots.find(q => q.id === I.plot), door = dd.find(d => d.id === I.door); if (!p || !door || p.lm?.oriel) continue;
     const n = door.n, along = Math.abs(n[0] * p.ux + n[1] * p.uz) < 0.5; if (!along) continue;                     // the door on the plot's front
     const hw = p.hw, depth = 2 * p.hd, L = floorsOf(p), sMax = hw - WALL, h0 = r3(I.back + PART), rest = depth - WALL - h0;
@@ -171,10 +172,10 @@ export function designUppers(U, T) {
     const roofR = T.roofs.find(q => q.id === p.id), tanR = roofR?.tan ?? 0, eav = p.eaves;
     H.roof = H.attic ? { e: eav, tan: tanR, rise: tanR * hw } : null;
     if (H.attic && roofR) H.chim = roofR.chim.map(([a, b]) => { const x = p.cx + p.ux * a + roofR.v[0] * b, z = p.cz + p.uz * a + roofR.v[1] * b; return toF([x, 0, z]); });
-    const theme = I.theme ?? { home: 'reader', stube: 'stube', eclusier: 'cottage' }[I.id] ?? 'home', wishes = (PROGRAM[theme] ?? PROGRAM.home).slice(); { const m = MORE.filter(k => !wishes.includes(k)); while (m.length) wishes.push(m.splice(Math.floor(rnd() * m.length), 1)[0]); }
-    H.oak = I.oak ?? pick(OAKS); H.boards = pick(BOARDS); H.trim = pick(['#efe9dc', '#e6decb', '#d8d2c0', '#c9c2ae', '#b8bfae', '#a9b3b6']); H.carpet = rnd() < 0.55 ? pick(['#7a2e28', '#3e4a5a', '#5a6a4a', '#6a4a3a', '#7a5a2a']) : null; H.hallCol = pick(['#ece2cc', '#e4dcc8', '#dfe0d2', '#ead8bc', '#e8d6c6', '#d9dcd8']); H.hallDado = rnd() < 0.5;
+    const I0 = I.was ?? I, theme = I0.theme ?? { home: 'reader', stube: 'stube', eclusier: 'cottage' }[I.id] ?? 'home', wishes = (PROGRAM[theme] ?? PROGRAM.home).slice(); { const m = MORE.filter(k => !wishes.includes(k)); while (m.length) wishes.push(m.splice(Math.floor(rnd() * m.length), 1)[0]); }
+    H.oak = I0.oak ?? pick(OAKS); H.boards = pick(BOARDS); H.trim = pick(['#efe9dc', '#e6decb', '#d8d2c0', '#c9c2ae', '#b8bfae', '#a9b3b6']); H.carpet = rnd() < 0.55 ? pick(['#7a2e28', '#3e4a5a', '#5a6a4a', '#6a4a3a', '#7a5a2a']) : null; H.hallCol = pick(['#ece2cc', '#e4dcc8', '#dfe0d2', '#ead8bc', '#e8d6c6', '#d9dcd8']); H.hallDado = rnd() < 0.5;
     H.floors = []; let baths = 0, first = true; const used = {};
-    H.pics = {}; H.n = {}; for (const q of I.fit) H.n[q.k] = (H.n[q.k] ?? 0) + 1; H.TOWN = TOWN; H.bath = { tile: new Set(), wall: new Set(), floor: new Set() }; H.wantClock = !H.n.clock && (H.H >>> 5) % 100 < 72;      // seven homes in ten have a longcase clock somewhere: one
+    H.pics = {}; H.n = {}; for (const q of I0.fit) H.n[q.k] = (H.n[q.k] ?? 0) + 1; H.TOWN = TOWN; H.bath = { tile: new Set(), wall: new Set(), floor: new Set() }; H.wantClock = !H.n.clock && (H.H >>> 5) % 100 < 72;      // seven homes in ten have a longcase clock somewhere: one
     const nF = storeys.length;
     for (let f = 1; f <= nF; f++) {
       const sb = storeys[f - 1], up = storeys[f] ?? null, attic = !!sb.attic, y = sb.y1, h = attic ? 0 : H.L[f].h, sq = ST.st[f - 1], nx = ST.st[f] ?? null;
@@ -241,6 +242,7 @@ export function designUppers(U, T) {
     // what stands against the end wall of each landing (and by the foot of the stair), where a door does not need the room
     H.hallForm = TOWN.form(); H.ends = [null, ...H.floors].map((FL, k) => { const x = Math.min(...(FL ? FL.rooms.map(R => side * R.doors[0].u) : [side * H.doorS])) - 0.42 + sMax; if (x <= 0.52 || FL?.attic || FL?.hallWins.some(w => w.wall === (side > 0 ? 'L' : 'R'))) return null;
       const q = H.wantClock && !H.n.clock && k ? 'clock' : TOWN.end(e => (H.n[e] ?? 0) < (CAP[e] ?? 9)) ?? 'lowbooks'; H.n[q] = (H.n[q] ?? 0) + 1; return q; });
+    if (I.hotel) dressHotel(H);                                              // (drawn as a home first: the town's own dealing of furniture stays as it was)
     H.windowCount = H.wins.filter(w => w.live).length;
   }
 }
