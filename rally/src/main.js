@@ -285,7 +285,8 @@ async function start(vr, override, xrReq) {
     // damage feedback
     while (veh.impacts.length) { const h = veh.impacts.shift(); car.dent(h.local, h.k); fx.impact(veh, h); audio.impact(h.k, h.what); vrs.impact(h.k); }
     car.sync(veh);
-    contact.material.opacity = contact.userData.base * veh.wheels.reduce((n, w) => n + (w.contact ? 0.25 : 0), 0);
+    contact.material.opacity = contact.userData.base * veh.wheels.reduce((n, w) => n + (w.contact && !w.onRoad ? 0.25 : 0), 0);   // on the road the road's shader darkens under the car (U.uCarAO)
+    contact.visible = contact.material.opacity > 0;
     // cameras
     const pre = st.phase === 'prestage' || (!!net && prestage.active), entering = st.phase === 'entry' || (!!net && entry.active), outside = pre || (entering && !entry.seated);
     vrs.outside = outside;   // no seat adjustment on the right stick while walking (it snap-turns)
@@ -297,7 +298,7 @@ async function start(vr, override, xrReq) {
     }
     const inCar = entering ? entry.seated : xr ? vrs.view === 0 : camMode === 0;   // VR: the right stick click picks cockpit / chase / bonnet
     car.cockpit.visible = inCar || outside; car.setView?.(outside ? 'pre' : inCar ? 'cockpit' : 'chase');
-    if (q.carLite) contact.visible = outside || !inCar;   // Quest: the under-car occlusion cannot be seen from the seat
+    if (q.carLite && inCar && !outside) contact.visible = false;   // Quest: the under-car occlusion cannot be seen from the seat
     vrs.update(dt, veh, st, road, note);   // XR only: wheel follows the hands, dash HUD, haptics, jolt vignette, foveation
     if (st.shown && st.phase !== 'done') { st.shown = false; closeResults(); vres.hide(); }   // a new run (multiplayer: the host's start) closes the results
     if (xr) vres.update(pause.isOpen); else if (vres.open) { vres.hide(); st.shown = false; }   // left the headset: the desktop panel instead
