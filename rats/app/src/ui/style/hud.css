@@ -1,0 +1,87 @@
+.hud { position: absolute; inset: 0; transition: opacity .5s; }
+.hud > * { pointer-events: auto; }
+.sh.idle .hud .timebar, .sh.idle .hud .tools, .sh.idle .stick { opacity: 0; }
+.sh.idle .hud .prompts { opacity: .55; }
+.timebar, .tools, .prompts, .stick { transition: opacity .7s; }
+.timebar:focus-within, .tools:focus-within { opacity: 1 !important; }
+
+.timebar { position: absolute; top: calc(14px + var(--safe-t)); left: calc(14px + var(--safe-l)); }
+.timebar .bar { display: flex; align-items: center; height: 52px; padding: 0 4px 0 12px; border-radius: 14px; background: var(--bg); box-shadow: var(--shadow); }
+.when { display: flex; align-items: center; gap: 11px; padding-right: 10px; }
+.when b { display: block; font-weight: 600; font-size: 16px; line-height: 1.15; font-variant-numeric: tabular-nums; min-width: 68px; }
+.when small { display: block; font-size: 13px; line-height: 1.2; color: var(--ink-2); }
+.pace { display: flex; align-items: center; gap: 6px; height: 44px; padding: 0 10px; border-radius: 10px; font-size: 14.5px; white-space: nowrap; }
+.pace:hover { background: var(--raise); }
+.pace .icon { color: var(--ink-2); }
+.bell { position: relative; }
+.bell i { position: absolute; top: 5px; right: 3px; min-width: 18px; height: 18px; padding: 0 4px; border-radius: 9px; background: var(--accent); color: var(--on-accent); font: 700 12.5px/18px var(--text); text-align: center; }
+.daycurve path { fill: none; stroke-width: 2; stroke-linecap: round; }
+.daycurve .hz { stroke: var(--line); stroke-width: 1; }
+.daycurve .day { stroke: var(--ink-2); opacity: .5; }
+.daycurve .night { stroke: var(--accent); }
+.daycurve .sun { fill: #f3c969; }
+.daycurve .moon { fill: #fff7ea; }
+
+.pop { position: absolute; top: 60px; left: 0; min-width: 210px; padding: 6px; border-radius: 14px; background: var(--bg-solid); box-shadow: var(--shadow); animation: sh-in .16s; z-index: 5; }
+.pop > button { display: flex; align-items: center; justify-content: space-between; width: 100%; min-height: 44px; padding: 0 12px; border-radius: 9px; }
+.pop > button:hover, .news li button:hover { background: var(--raise); }
+.pop .icon { color: var(--accent); }
+.pop .quiet { padding: 14px; color: var(--ink-2); }
+.news { width: min(370px, calc(100vw - 28px)); }
+.news ul { max-height: min(420px, calc(100dvh - 110px)); }
+.news li button { display: flex; gap: 12px; width: 100%; padding: 10px 12px; border-radius: 9px; color: var(--ink-2); }
+.news li.new button { color: var(--ink); }
+.news li .icon { margin-top: 1px; }
+.news small { display: block; font-size: 13px; color: var(--ink-2); }
+
+.notices { position: absolute; top: calc(76px + var(--safe-t)); left: calc(14px + var(--safe-l)); display: grid; gap: 8px; justify-items: start; max-width: min(400px, calc(100% - 28px)); pointer-events: none; }
+.notice { pointer-events: auto; display: flex; gap: 11px; min-height: 44px; padding: 11px 16px 11px 13px; border-radius: 12px; background: var(--bg); box-shadow: var(--shadow); animation: sh-rise .35s var(--ease); }
+.notice .icon { color: var(--accent); }
+.n-care .icon, .n-health .icon { color: var(--warn); }
+.n-social .icon, .n-training .icon, .n-money .icon { color: var(--good); }
+
+.hint { width: max-content; position: absolute; left: 50%; top: calc(14px + var(--safe-t)); translate: -50% 0; display: flex; align-items: center; gap: 6px; max-width: min(430px, calc(100% - 28px)); padding: 6px 6px 6px 18px; border-radius: 14px; background: var(--bg); box-shadow: var(--shadow); animation: sh-rise .5s var(--ease); }
+.hint p { font-size: 15.5px; padding: 6px 0; }
+@media (max-width: 960px) { .hint { top: calc(76px + var(--safe-t)); } .hint ~ .notices, .notices:has(~ .hint) { top: calc(140px + var(--safe-t)); } }
+
+.prompts { position: absolute; left: 50%; bottom: calc(22px + var(--safe-b)); translate: -50% 0; display: flex; flex-wrap: wrap; justify-content: center; gap: 6px 10px; width: max-content; max-width: calc(100% - 500px); min-width: 300px; }
+@media (max-width: 1199px) { .prompts:not(.touch) { left: 14px; translate: none; justify-content: flex-start; max-width: calc(100% - 290px); } }
+.prompts button { display: flex; align-items: center; gap: 9px; min-height: 40px; padding: 0 14px 0 8px; border-radius: 11px; background: var(--bg); }
+.prompts button:hover { background: var(--bg-solid); }
+kbd { display: inline-grid; place-items: center; min-width: 26px; height: 26px; padding: 0 7px; border-radius: 7px; background: var(--raise-2); font: 600 13.5px/1 var(--text); color: var(--ink); }
+.prompts.touch { left: auto; translate: none; right: calc(16px + var(--safe-r)); bottom: calc(var(--dock, 0px) + 84px + var(--safe-b)); flex-direction: column-reverse; align-items: flex-end; flex-wrap: nowrap; min-width: 0; max-width: 60%; gap: 9px; }
+.prompts.touch button { min-height: 50px; padding: 0 20px; border-radius: 25px; font-weight: 600; box-shadow: var(--shadow); }
+.prompts.touch button:active { background: var(--accent); color: var(--on-accent); }
+
+.tools { position: absolute; right: calc(14px + var(--safe-r)); bottom: calc(14px + var(--safe-b)); display: flex; gap: 2px; padding: 4px; border-radius: 14px; background: var(--bg); box-shadow: var(--shadow); }
+.tools button { position: relative; display: grid; justify-items: center; align-content: center; width: 58px; height: 54px; border-radius: 10px; color: var(--ink-2); }
+.tools button span { font-size: 12.5px; line-height: 1.3; }
+.tools button kbd { position: absolute; top: 2px; right: 3px; min-width: 0; height: 15px; padding: 0 2px; background: none; font-size: 12.5px; color: var(--ink-2); }
+.tools button:hover { background: var(--raise); }
+.tools [aria-checked=true] { background: var(--soft); color: var(--accent); }
+.tools.touch { padding: 0; background: none; box-shadow: none; right: calc(16px + var(--safe-r)); bottom: calc(var(--dock, 0px) + 16px + var(--safe-b)); }
+.tools .held { width: 56px; height: 56px; border-radius: 28px; background: var(--bg); color: var(--ink); box-shadow: var(--shadow); }
+.fan { position: absolute; right: 66px; bottom: 0; display: flex; gap: 2px; padding: 3px; border-radius: 16px; background: var(--bg-solid); box-shadow: var(--shadow); animation: sh-in .16s; }
+.fan button { height: 50px; }
+
+.sh.sheetfull .prompts, .sh.sheetfull .tools, .sh.sheetfull .stick { display: none; }
+
+.withpanel .prompts.touch, .withpanel .tools.touch { right: calc(354px + var(--safe-r)); } @media (max-height: 480px) { .withpanel .prompts.touch, .withpanel .tools.touch { right: calc(332px + var(--safe-r)); } }
+
+.dot { position: absolute; left: 50%; top: 50%; width: 5px; height: 5px; margin: -2.5px; border-radius: 50%; background: #fff; opacity: .8; box-shadow: 0 0 0 1.5px rgb(20 12 24 / .38); }
+
+.stick { position: absolute; width: 124px; height: 124px; margin: -62px; border-radius: 50%; border: 1.5px solid rgb(255 245 250 / .45); background: rgb(43 35 49 / .22); pointer-events: none; }
+.stick i { position: absolute; left: 50%; top: 50%; width: 54px; height: 54px; margin: -27px; border-radius: 50%; background: rgb(255 245 250 / .62); }
+.stick:not(.on) { opacity: .5; }
+.stick:not(.on) i { background: rgb(255 245 250 / .35); }
+
+/* Left handed on touch: the right thumb walks, so everything the other thumb presses changes sides. */
+.lefty .prompts.touch { right: auto; left: calc(16px + var(--safe-l)); align-items: flex-start; }
+.lefty .tools.touch { right: auto; left: calc(16px + var(--safe-l)); }
+.lefty .fan { right: auto; left: 66px; }
+.lefty .timebar { left: auto; right: calc(14px + var(--safe-r)); }
+.lefty .timebar .pop { left: auto; right: 0; }
+.lefty .layer .notices { left: auto; right: calc(14px + var(--safe-r)); justify-items: end; }
+.lefty .ratpanel:not(.sheet) { right: auto; left: calc(14px + var(--safe-l)); }
+.lefty .withpanel .prompts.touch, .lefty .withpanel .tools.touch { right: auto; left: calc(354px + var(--safe-l)); }
+@media (max-height: 480px) { .lefty .withpanel .prompts.touch, .lefty .withpanel .tools.touch { left: calc(332px + var(--safe-l)); } }

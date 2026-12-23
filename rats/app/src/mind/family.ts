@@ -1,0 +1,78 @@
+import { Vector3 } from 'three';
+import { MIN, type Affordance } from '../core/types';
+import { WEANED_DAY } from '../sim/lifecycle';
+import type { Agent, Script } from './agent';
+import { groom } from './daily';
+import { best, besideOthers } from './places';
+import { clamp, ramp } from './util';
+
+/** Days until pups can be trusted out of the nest, and until they are up to a normal day of their own. */
+export const NESTLING = 15.5, CRAWLS = 11;
+export const motherOf = (a: Agent): Agent | null => (a.rat.motherId ? a.hub.agents.get(a.rat.motherId) ?? null : null);
+export const pupsOf = (a: Agent, out: Agent[] = []): Agent[] => { out.length = 0; for (const o of a.hub.list) if (o.rat.motherId === a.id && o.days < WEANED_DAY && o.zone === a.zone) out.push(o); return out; };
+const list: Agent[] = [];
+export const isNursing = (a: Agent): boolean => a.rat.sex === 'f' && a.hub.state.time.bio - a.rat.lastLitter < WEANED_DAY * 86400 && pupsOf(a, list).length > 0;
+
+/** Where the litter lives: the covered bed nearest to most of the pups. */
+export function nursery(m: Agent, pups: readonly Agent[]): Affordance | null {
+  const c = new Vector3(); let n = 0; for (const p of pups) if (p.days < NESTLING || n === 0) { c.add(p.body.pos); n++; } if (n) c.divideScalar(n); else c.copy(m.body.pos);
+  return best(m, 'sleep', (o) => 1.4 * m.hub.world.cover(o.pos, m.zone) - o.pos.distanceTo(c));
+}
+/** 0..1 how much the pups need her now. They are fed about once an hour, less often as they grow. */
+export function callOfPups(m: Agent): number {
+  const pups = pupsOf(m, list); if (!pups.length) return 0; let h = 0, w = 0; for (const p of pups) { h += p.needs.hunger; if (p.days < 12) w = Math.max(w, p.needs.warmth); }
+  return clamp(ramp(h / pups.length, 0.22, 0.6) + 0.25 * ramp(w, 0.4, 0.8)) * (pups[0]!.days > 20 ? 0.6 : 1);
+}
+
+export function* nurse(m: Agent): Script {
+  const { hub } = m, r = hub.rng, pups = pupsOf(m), nest = nursery(m, pups); if (!pups.length || !nest) return; const at = nest.pos.clone();
+  try {
+    m.leave(); nest.users.add(m.id); m.home = nest.id; if (!(yield* m.go(at, { gait: 'walk' }))) { m.cant.add(nest.id); return; } m.packed = true;
+    yield* m.pose('sniff', r.range(1, 2), { look: pups[0]!.body.pos }); const lick = pups[Math.floor(r() * pups.length)]!; yield* m.pose('allogroom', r.range(3, 7), { partner: lick.id, look: lick.body.pos, power: 0.5 });
+    const total = Math.max((r.range(9, 18) * MIN) / hub.pace, 14); let left = total;
+    while (left > 0) {
+      const bout = Math.min(left, r.range(35, 90)); m.set('nurse', { power: 0.3, partner: pups[0]!.id, dur: bout });
+      yield (dt, bio) => {
+        for (const p of pups) if (p.zone === m.zone && p.body.pos.distanceTo(m.body.pos) < 0.17) { p.needs.hunger = clamp(p.needs.hunger - (dt / total) * 0.42); p.needs.thirst = clamp(p.needs.thirst - (dt / total) * 0.42); p.needs.warmth = clamp(p.needs.warmth - bio / 900); }
+        m.needs.sleep = clamp(m.needs.sleep - bio / 9000); m.needs.company = clamp(m.needs.company - bio / 900); return m.act.t >= bout;
+      };
+      left -= bout; if (left > 6) { const p = pups[Math.floor(r() * pups.length)]!; if (p.zone === m.zone) yield* m.pose('allogroom', r.range(3, 8), { partner: p.id, look: p.body.pos, power: 0.4 }); }
+    }
+    yield* m.pose('stretch', r.range(1.5, 2.2));
+  } finally { m.packed = false; m.leave(); }
+}
+
+/** A pup that is too young to walk and lies too far out. */
+export function stray(m: Agent): Agent | null {
+  const pups = pupsOf(m, list); if (!pups.length || pups[0]!.days > 14) return null; const nest = nursery(m, pups); if (!nest) return null;
+  for (const p of pups) if (p.days < 14 && p.hold < 3 && p.body.pos.distanceTo(nest.pos) > 0.19) return p; return null;
+}
+/** Pick it up by the loose skin and carry it home. */
+export function* retrieve(m: Agent, pup: Agent): Script {
+  const nest = nursery(m, pupsOf(m).filter((p) => p !== pup)); if (!nest) return; const home = nest.pos.clone(), r = m.hub.rng, d = { over: false }, spot = new Vector3();
+  if (!(yield* m.go(pup.body.pos.clone(), { gait: 'trot', near: 0.1 }))) return; yield* m.turn(pup.body.pos); yield* m.pose('sniff', r.range(0.5, 1.2), { look: pup.body.pos, partner: pup.id, power: 1 });
+  try {
+    pup.begin('carried', 3, (function* (): Script { try { pup.set('held', { partner: m.id, power: 0 }); pup.body.mode = 'held'; yield () => { const B = m.body; pup.body.pos.copy(B.pos).addScaledVector(B.fwd, 0.095 * m.size).addScaledVector(B.up, 0.018); pup.body.fwd.copy(B.fwd); pup.body.up.copy(B.up); return d.over; }; } finally { pup.body.mode = 'ground'; } })());
+    yield* m.go(home, { gait: 'trot', as: 'carry', partner: pup.id });
+  } finally { d.over = true; besideOthers(pup, m.body.pos.distanceTo(home) < 0.12 ? home : pup.body.pos, spot); if (m.hub.world.project(spot, pup.zone, m.hub.hit, 0.2)) pup.place(m.hub.hit.pos, m.hub.hit.normal); }
+}
+
+/** Before the eyes open: sleep in a heap, wriggle toward warmth, search for a teat. Later: crawl about and look out of the hole. */
+export function* nestling(p: Agent): Script {
+  const { hub } = p, r = hub.rng, m = motherOf(p), at = new Vector3(), nest = best(p, 'sleep', (o, d) => hub.world.cover(o.pos, p.zone) - 2 * d); p.packed = true;
+  try {
+    if (nest && p.body.pos.distanceTo(nest.pos) > 0.02 && r.chance(0.7)) { besideOthers(p, nest.pos, at); if (at.distanceTo(p.body.pos) < 0.3) yield* p.go(at, { gait: 'amble' }); }
+    const milk = m && m.act.id === 'nurse' && m.body.pos.distanceTo(p.body.pos) < 0.2; p.asleep = !milk && (p.needs.sleep > 0.2 || r.chance(0.5));
+    if (p.days > CRAWLS && !p.asleep && !milk) { const k = r(); if (k < 0.35) yield* p.sniff(r.range(1, 2.5)); else if (k < 0.55) yield* p.pose('groomFace', r.range(1.2, 3), { power: 0.4 }); else if (k < 0.75 && nest) { besideOthers(p, nest.pos, at); yield* p.go(at.set(at.x + r.range(-0.05, 0.05), at.y, at.z + r.range(-0.04, 0.04)), { gait: 'walk' }); } else yield* p.pose('peek', r.range(2, 4)); return; }
+    p.set(milk || p.days < 8 ? 'huddle' : 'sleepPile', { partner: milk ? m!.id : null, power: milk ? 0.6 : 0.2 }); const secs = r.range(9, 30); yield () => p.act.t > secs || (!milk && m?.act.id === 'nurse' && p.act.t > 2 && m.act.t < 1);
+    if (r.chance(0.06)) hub.sound('chirp', p.body.pos, 0.25, 1.6);
+  } finally { p.asleep = p.packed = false; }
+}
+/** An older pup joins its mother when she lies down to nurse. */
+export function* suckle(p: Agent): Script {
+  const m = motherOf(p), at = new Vector3(); if (!m) return; try { besideOthers(p, m.body.pos, at); p.packed = true; if (!(yield* p.go(at, { gait: 'trot' }))) return; p.set('huddle', { partner: m.id, power: 0.6 }); yield () => m.act.id !== 'nurse' && m.act.id !== 'allogroom'; } finally { p.packed = false; }
+}
+/** The last hours before a birth: settled in the nest, tidying, washing, resting. */
+export function* confinement(m: Agent): Script {
+  const r = m.hub.rng, nest = best(m, 'sleep', (o, d) => m.hub.world.cover(o.pos, m.zone) - 0.2 * d); if (!nest) return; try { m.leave(); nest.users.add(m.id); m.home = nest.id; if (!(yield* m.go(nest.pos.clone(), { gait: 'amble' }))) return; m.packed = true; yield* m.pose('nest', r.range(3, 7), { power: 0.5 }); yield* groom(m); yield* m.pose('rest', r.range(15, 40), { power: 0.2 }); } finally { m.packed = false; m.leave(); }
+}

@@ -1,0 +1,365 @@
+#!/usr/bin/env python3
+"""Builds the sound files from CC0 field recordings (freesound.org) and a few modelled impacts.
+
+    python3 tools/sfx.py <work dir>     (downloads the sources there once, needs ffmpeg and numpy)
+
+Writes public/assets/sfx/sfx.mp3 (every short sound in one file), src/audio/sprite.json (where each take is)
+and the outdoor loops day.mp3, street.mp3, evening.mp3, rain.mp3. Sources and licences: docs/LICENSES.md.
+"""
+import json, os, re, subprocess, sys
+import numpy as np
+
+SR = 44100
+APP = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+WORK = sys.argv[1] if len(sys.argv) > 1 else '/tmp/rat-sfx'
+RAW = os.path.join(WORK, 'raw')
+os.makedirs(RAW, exist_ok=True)
+rng = np.random.default_rng(20261223)
+
+# ── sources ──────────────────────────────────────────────────────────────
+def curl(url, out=None):
+    r = subprocess.run(['curl', '-sL', '-m', '120', '-A', 'Mozilla/5.0', url] + (['-o', out] if out else []), capture_output=True)
+    return r.stdout.decode('utf8', 'replace')
+
+def source(i):
+    """Download one freesound recording, refusing anything whose page does not carry the CC0 deed."""
+    f = f'{RAW}/{i}.ogg'
+    if not os.path.exists(f):
+        page = curl(f'https://freesound.org/s/{i}/')
+        if 'creativecommons.org/publicdomain/zero/1.0' not in page: raise SystemExit(f'{i} is not CC0')
+        url = next(u for a, u in re.findall(r'data-sound-id="(\d+)".{0,2500}?data-ogg="([^"]*)"', page, re.S) if a == str(i))
+        curl(url.replace('-lq.', '-hq.'), f)
+    return f
+
+cache = {}
+def load(i, channels=1):
+    if (i, channels) not in cache:
+        raw = subprocess.run(['ffmpeg', '-v', 'error', '-i', source(i), '-ac', str(channels), '-ar', str(SR), '-f', 'f32le', '-'], capture_output=True).stdout
+        x = np.frombuffer(raw, np.float32).astype(np.float64)
+        cache[i, channels] = x if channels == 1 else x.reshape(-1, channels)
+    return cache[i, channels]
+
+# ── tools ────────────────────────────────────────────────────────────────
+def band(x, lo=0, hi=0, order=4):
+    """Zero-phase band limit with Butterworth-shaped slopes."""
+    n = len(x); pad = 4096
+    y = np.fft.rfft(np.pad(x, (pad, pad)))
+    f = np.fft.rfftfreq(n + 2 * pad, 1 / SR) + 1e-3
+    if lo: y *= 1 / np.sqrt(1 + (lo / f) ** (2 * order))
+    if hi: y *= 1 / np.sqrt(1 + (f / hi) ** (2 * order))
+    return np.fft.irfft(y, n + 2 * pad)[pad:pad + n]
+
+def fade(x, a=0.002, b=0.012):
+    x = x.copy(); h = len(x) // 2; na, nb = min(h, max(2, int(a * SR))), min(h, max(2, int(b * SR)))
+    x[:na] *= 0.5 - 0.5 * np.cos(np.pi * np.arange(na) / na)
+    x[-nb:] *= 0.5 + 0.5 * np.cos(np.pi * np.arange(1, nb + 1) / nb)
+    return x
+
+def rate(x, k):
+    """Play k times faster (pitch goes up with it)."""
+    if k > 1: x = band(x, 0, SR / 2 / k * 0.95, 8)
+    return np.interp(np.arange(0, len(x) - 1, k), np.arange(len(x)), x)
+
+def cut(i, a, b, lo=0, hi=0, k=1.0, fa=0.003, fb=0.015):
+    x = band(load(i)[int(a * SR):int(b * SR)], lo, hi)
+    return fade(rate(x, k) if k != 1 else x, fa, fb)
+
+def denoise(x, noise, amount=1.6):
+    """Spectral gate with a noise print from a quiet stretch of the same recording."""
+    n, h = 1024, 256; w = np.hanning(n)
+    fr = lambda s: np.stack([np.fft.rfft(w * s[j:j + n]) for j in range(0, len(s) - n, h)])
+    p = np.sqrt((np.abs(fr(noise)) ** 2).mean(0))
+    s = np.pad(x, (n, n)); S = fr(s); m = np.abs(S)
+    g = np.clip(1 - amount * p / np.maximum(m, 1e-12), 0.02, 1)
+    g[1:-1] = (g[:-2] + 2 * g[1:-1] + g[2:]) / 4
+    out = np.zeros(len(s)); norm = np.zeros(len(s))
+    for j, row in enumerate(S * g): out[j * h:j * h + n] += w * np.fft.irfft(row, n); norm[j * h:j * h + n] += w * w
+    return (out / np.maximum(norm, 1e-6))[n:n + len(x)]
+
+def loud(x):
+    """A-weighted level of the loudest 50 ms, dB."""
+    f = np.fft.rfftfreq(len(x), 1 / SR) + 1e-6; f2 = f * f
+    a = 12194 ** 2 * f2 * f2 / ((f2 + 20.6 ** 2) * np.sqrt((f2 + 107.7 ** 2) * (f2 + 737.9 ** 2)) * (f2 + 12194 ** 2)) * 1.2589
+    y = np.fft.irfft(np.fft.rfft(x) * a, len(x)) ** 2
+    n = int(0.05 * SR); c = np.concatenate([[0], np.cumsum(y)])
+    e = (c[n:] - c[:-n]).max() / n if len(y) > n else c[-1] / n
+    return 10 * np.log10(e + 1e-14)
+
+def ticks(i, a, b, lo=900, gap=0.09, above=14, count=99):
+    """Onset times of separate impacts, loudest first choice kept in time order."""
+    x = np.abs(band(load(i)[int(a * SR):int(b * SR)], lo)); n = 220
+    e = 10 * np.log10(np.convolve(x * x, np.ones(n) / n, 'same')[::44] + 1e-14); base = np.median(e); out = []
+    for j in np.argsort(-e):
+        if e[j] < base + above or len(out) >= count: break
+        if all(abs(j - o) * 44 / SR > gap for o in out): out.append(j)
+    return [a + o * 44 / SR for o in sorted(out)]
+
+def modes(freqs, decays, gains, dur):
+    t = np.arange(int(dur * SR)) / SR
+    return sum(g * np.sin(2 * np.pi * f * t + rng.uniform(0, 0.6)) * np.exp(-t / d) for f, d, g in zip(freqs, decays, gains))
+
+def conv(x, ir, n=None):
+    m = len(x) + len(ir); y = np.fft.irfft(np.fft.rfft(x, m) * np.fft.rfft(ir, m), m)
+    return y[:n] if n else y
+
+def unit(x): return x / (np.abs(x).max() + 1e-12)
+def rnd(a, b): return float(rng.uniform(a, b))
+def noise(dur): return rng.standard_normal(int(dur * SR))
+
+def place(out, x, t, g=1.0):
+    """Mix x into a loop buffer at t seconds, wrapping round the end so the loop has no seam."""
+    j = (int(t * SR) + np.arange(len(x))) % len(out); np.add.at(out, j, g * x)
+
+def wrap(x, over=0.25):
+    """Turn a stretch into a seamless loop by folding its tail over its head (equal power)."""
+    n = int(over * SR); w = np.linspace(0, np.pi / 2, n)
+    if x.ndim > 1: w = w[:, None]
+    y = x[:-n].copy(); y[:n] = y[:n] * np.sin(w) + x[-n:] * np.cos(w)
+    return y
+
+# ── voices ───────────────────────────────────────────────────────────────
+takes, loops = {}, {}
+SQ = 143125   # a hand-tame pet rat, close microphone
+SQUEAK = [(0.055, 0.135), (0.615, 0.70), (2.685, 2.765), (3.935, 4.03), (5.745, 5.845), (6.385, 6.52), (6.905, 7.065), (8.54, 8.70), (9.35, 9.56), (9.795, 9.985)]
+takes['squeak'] = [cut(SQ, a, b, 1300, 9500, 1, 0.004, 0.025) for a, b in SQUEAK[3:]]
+SC = 728086   # a rat protesting loudly
+takes['squeal'] = [cut(SC, a, b, 1200, 8500, 1.12, 0.006, 0.06) for a, b in [(7.16, 7.70), (8.69, 9.20), (10.28, 10.68), (12.78, 13.16), (16.62, 17.18)]]
+
+def peep(f0, f1, dur, bend, breath):
+    """The soft upward 'bwip' of social grooming: 0.1 s, 2.2 to 4.3 kHz, two or three harmonics and a little breath."""
+    n = int(dur * SR); u = np.arange(n) / n
+    f = f0 + (f1 - f0) * u ** bend; f *= 1 + 0.006 * band(rng.standard_normal(n), 0, 60) * 8
+    ph = 2 * np.pi * np.cumsum(f) / SR
+    env = np.sin(np.pi * u ** 0.8) ** 1.4
+    x = np.sin(ph) + 0.34 * np.sin(2 * ph + 0.4) + 0.1 * np.sin(3 * ph)
+    return fade((x + breath * unit(band(rng.standard_normal(n), 2500, 8000))) * env, 0.004, 0.012)
+takes['chirp'] = [peep(rnd(2150, 2700), rnd(3500, 4400), rnd(0.075, 0.115), rnd(0.8, 1.5), rnd(0.05, 0.14)) for _ in range(4)] \
+    + [cut(SQ, a, b, 1600, 7500, rnd(1.12, 1.25), 0.008, 0.03) for a, b in SQUEAK[:4]]
+PUP = load(841571); quiet = PUP[int(4.5 * SR):int(5.3 * SR)]; pup = denoise(PUP, quiet)
+takes['pup'] = [fade(band(pup[int(a * SR):int(b * SR)], 2000, 11000), 0.006, 0.03) for a, b in
+    [(1.46, 1.62), (1.66, 1.82), (1.86, 2.03), (2.10, 2.30), (3.32, 3.50), (3.58, 3.86), (3.94, 4.16)]]
+takes['sneeze'] = [cut(742465, a, b, 500, 11000, k, 0.004, 0.05) for a, b, k in [(3.80, 3.97, 1.5), (0.36, 0.60, 2.0), (1.06, 1.30, 1.9), (2.42, 2.62, 2.1)]]
+
+# ── paws: one real claw tick each, coloured by what it lands on ──────────
+CLAW = 569255
+claw = [cut(CLAW, t - 0.004, t + 0.03, 1500, 14000, rnd(1.05, 1.35), 0.001, 0.015) for t in ticks(CLAW, 0, 18, 2000, 0.12, 22, 24)]
+def tick(j): return unit(claw[j % len(claw)])
+pad = lambda lo, hi, d: unit(fade(band(noise(d), lo, hi) * np.exp(-np.arange(int(d * SR)) / SR / (d / 4)), 0.002, d / 3))
+def step(kind, j):
+    c = tick(j); n = int(0.12 * SR); out = np.zeros(n)
+    def add(x, g): m = min(n, len(x)); out[:m] += g * x[:m]
+    j1 = lambda f: f * rnd(0.93, 1.08)
+    if kind == 'wire':      # thin steel bars: a bright short ring
+        add(c, 0.5); add(unit(conv(c, modes([j1(2350), j1(4180), j1(6900), j1(9800)], [0.022, 0.016, 0.010, 0.006], [1, 0.8, 0.5, 0.3], 0.1))), 0.55); add(pad(150, 700, 0.03), 0.16)
+    elif kind == 'metal':
+        add(c, 0.6); add(unit(conv(c, modes([j1(1650), j1(3300), j1(5400)], [0.018, 0.013, 0.008], [1, 0.7, 0.4], 0.1))), 0.4); add(pad(150, 700, 0.03), 0.2)
+    elif kind == 'plastic': # hollow tray
+        add(c, 0.5); add(unit(conv(c, modes([j1(620), j1(1180), j1(2050)], [0.013, 0.010, 0.006], [1, 0.8, 0.5], 0.08))), 0.6); add(pad(180, 900, 0.03), 0.25)
+    elif kind == 'wood':
+        add(c, 0.45); add(unit(conv(c, modes([j1(430), j1(910), j1(1720)], [0.012, 0.008, 0.005], [1, 0.8, 0.5], 0.07))), 0.6); add(pad(150, 700, 0.03), 0.25)
+    elif kind == 'floor':   # a solid floor gives less back than a shelf
+        add(c, 0.6); add(unit(conv(c, modes([j1(300), j1(720)], [0.008, 0.005], [1, 0.6], 0.05))), 0.35); add(pad(120, 500, 0.03), 0.25)
+    elif kind == 'card':
+        add(band(c, 0, 5000), 0.35); add(unit(conv(c, modes([j1(260), j1(540), j1(980)], [0.012, 0.009, 0.005], [1, 0.8, 0.4], 0.07))), 0.7); add(pad(500, 3500, 0.04), 0.2)
+    elif kind == 'bedding': # paper shreds giving under a paw
+        t = rnd(12.2, 22.5); x = band(load(658429)[int(t * SR):int(t * SR) + n], 500, 9000)
+        add(unit(x * np.exp(-(((np.arange(n) / SR - 0.035) / 0.026) ** 2))), 0.8); add(pad(150, 500, 0.05), 0.12)
+    else:                   # fabric, rug, skin
+        add(pad(140, 900, 0.045), 0.7); add(pad(900, 3500, 0.03), 0.14)
+    return fade(out, 0.001, 0.03)
+for s in ('wire', 'metal', 'plastic', 'wood', 'floor', 'card', 'bedding', 'fabric'): takes['step.' + s] = [step(s, 3 * j) for j in range(7)]
+
+def land(hard, j):
+    """A 300 g body arriving: four paws within 25 ms and a low soft thump."""
+    n = int(0.22 * SR); out = np.zeros(n); t = np.arange(n) / SR
+    f = rnd(95, 125) if hard else rnd(70, 95)
+    out += 0.8 * np.sin(2 * np.pi * (f * t - 60 * t * t)) * np.exp(-t / (0.028 if hard else 0.04)) * (1 - np.exp(-t / 0.002))
+    out[:int(0.09 * SR)] += (0.5 if hard else 0.42) * pad(150, 900 if hard else 600, 0.09)
+    for k in range(4):
+        x = step('plastic' if hard else 'fabric', j * 5 + k); a = int(rnd(0, 0.028) * SR); out[a:a + len(x)] += (0.5 if hard else 0.4) * x
+    return fade(out, 0.001, 0.05)
+takes['land.hard'] = [land(True, j) for j in range(4)]; takes['land.soft'] = [land(False, j) for j in range(4)]
+
+# ── things the rats and the player handle ────────────────────────────────
+takes['rustle.paper'] = [cut(344244, a, a + d, 350, 10000, 1, 0.04, 0.12) for a, d in [(0.5, 0.42), (1.5, 0.55), (2.6, 0.5), (4.4, 0.45), (5.6, 0.6), (6.7, 0.5)]]
+takes['rustle.cloth'] = [cut(435290, a, b, 200, 7000, 1, 0.05, 0.15) for a, b in [(0.05, 0.6), (1.4, 2.0), (3.1, 3.7), (4.9, 5.5)]]
+
+def ball(g=1.0):
+    """The steel ball in a sipper tube: a couple of tiny knocks a few milliseconds apart."""
+    out = np.zeros(int(0.09 * SR)); t = 0.0
+    for k in range(rng.integers(2, 4)):
+        x = modes([rnd(2300, 2600), rnd(5600, 6300), rnd(8600, 9500), rnd(11500, 12800)], [0.010, 0.007, 0.005, 0.003], [0.5, 1, 0.7, 0.35], 0.045) + 0.3 * pad(3000, 12000, 0.045)
+        x = fade(x, 0.0004, 0.01); a = int(t * SR); m = min(len(x), len(out) - a); out[a:a + m] += g * (0.62 ** k) * x[:m]; t += rnd(0.007, 0.017)
+    return out
+def lick():
+    """One touch of the tongue: the ball jumps in the spout and settles."""
+    out = np.pad(ball(), (0, int(0.06 * SR))); x = ball(rnd(0.15, 0.35)); a = int(rnd(0.03, 0.05) * SR); out[a:a + len(x)] += x
+    b = modes([rnd(390, 440), rnd(900, 1050)], [0.02, 0.012], [1, 0.5], 0.1); out[:len(b)] += 0.10 * b   # felt through the bottle
+    return fade(out, 0.0006, 0.04)
+takes['bottle'] = [lick() for _ in range(8)]
+takes['lever'] = [cut(637671, t - 0.012, t + 0.11, 250, 7000, 1.0, 0.004, 0.05) for t in ticks(637671, 0, 10.8, 900, 0.6, 20, 6)][:5]
+takes['door'] = [cut(594453, 2.64, 3.5, 250, 9000, 1, 0.004, 0.25), cut(594453, 8.86, 9.55, 250, 9000, 1, 0.004, 0.2), cut(594453, 13.66, 14.4, 250, 9000, 1, 0.004, 0.25),
+                 cut(478030, 4.82, 5.6, 250, 9000, 1, 0.004, 0.25), cut(478030, 20.28, 21.1, 250, 9000, 1, 0.004, 0.25)]
+CK = ticks(513862, 0, 4.7, 900, 0.1, 20, 12)                                                  # press and release of the metal tongue
+takes['clicker'] = [cut(513862, a - 0.006, b + 0.09, 500, 9000, 1, 0.003, 0.05) for a, b in zip(CK[::2], CK[1::2])]
+def morsel():
+    """A dry biscuit put down or dropped: a few light knocks close together."""
+    out = np.zeros(int(0.3 * SR)); t = 0.0
+    for k in range(rng.integers(3, 5)): x = 0.55 * step('card', rng.integers(24)) + 0.45 * step('wood', rng.integers(24)); a = int(t * SR); m = min(len(x), len(out) - a); out[a:a + m] += 0.6 ** k * x[:m]; t += rnd(0.03, 0.06) * 0.8 ** k
+    return fade(out, 0.001, 0.05)
+takes['treat'] = [morsel() for _ in range(4)]
+takes['pour'] = [cut(137243, a, a + 1.5, 300, 9000, 0.85, 0.15, 0.5) for a in (3.2, 6.3, 9.4)]
+WALK = [t for t in ticks(635054, 1.5, 7.8, 60, 0.45, 8, 12)]
+takes['footfall.wood'] = [cut(635054, t - 0.06, t + 0.24, 60, 4500, 1, 0.02, 0.12) for t in WALK][:8]
+takes['footfall.rug'] = [cut(853599, t - 0.08, t + 0.26, 70, 3500, 1, 0.03, 0.14) for t in ticks(853599, 0, 24, 200, 0.55, 5, 8)]
+takes['switch'] = [cut(352866, t - 0.006, t + 0.10, 300, 8500, 0.9, 0.002, 0.05) for t in ticks(352866, 0, 18, 900, 0.5, 20, 6)]
+def curtain(a, b, c):
+    x = cut(435290, a, a + 1.3, 200, 7000, 1, 0.2, 0.5); y = cut(668998, b, c, 500, 7000, 0.8, 0.05, 0.2); y = 0.6 * y * np.abs(x).max() / np.abs(y).max()
+    out = x.copy(); s = int(0.2 * SR); m = min(len(y), len(out) - s); out[s:s + m] += y[:m]; return out
+takes['curtain'] = [curtain(8.0, 0.08, 0.62), curtain(10.1, 0.80, 1.35), curtain(12.3, 0.08, 0.62)]
+
+# ── interface: felt-tipped mallets on small wooden bars ──────────────────
+def bar(f, dur=0.9, g=1.0):
+    x = modes([f, 3.93 * f, 9.4 * f], [0.20 * (440 / f) ** 0.5, 0.045, 0.012], [1, 0.16, 0.03], dur)
+    n = int(0.05 * SR); x[:n] += 0.12 * unit(band(noise(0.05), 200, 1400)) * np.exp(-np.arange(n) / SR / 0.008)
+    return g * fade(x, 0.004, 0.2)
+def tune(notes):
+    n = int((max(t for _, t, _ in notes) + 0.95) * SR); out = np.zeros(n)
+    for f, t, g in notes: x = bar(f, 0.9, g); a = int(t * SR); out[a:a + len(x)] += x
+    return fade(out, 0.002, 0.2)
+G4, A4, B4, D5, E5, G5 = 392.0, 440.0, 493.9, 587.3, 659.3, 784.0
+takes['key'] = [fade(bar(f, 0.12, 0.8) * np.exp(-np.arange(int(0.12 * SR)) / SR / 0.018) + 0.5 * np.pad(unit(band(tick(j), 0, 4500)), (0, int(0.12 * SR)))[:int(0.12 * SR)], 0.001, 0.03)
+                for j, f in enumerate((330, 349, 311, 340))]
+takes['chime'] = [tune([(G4, 0, 0.8), (D5, 0.13, 1)]), tune([(A4, 0, 0.8), (E5, 0.13, 1)])]
+takes['coin'] = [tune([(B4, 0, 0.9), (G5, 0.08, 0.7)]), tune([(D5, 0, 0.9), (G5, 0.08, 0.7)])]
+def birth(order):
+    out = tune([(G4, 0, 0.45), (B4, 0.22, 0.45), (D5, 0.44, 0.5)]); out = np.pad(out, (0, int(0.5 * SR)))
+    for k, j in enumerate(order): x = 0.5 * unit(takes['pup'][j]); a = int((0.55 + 0.27 * k + rnd(0, 0.06)) * SR); out[a:a + len(x)] += x
+    return out
+takes['birth'] = [birth((0, 3, 4)), birth((1, 5, 2))]
+
+# ── sounds that go on ────────────────────────────────────────────────────
+loops['chew'] = wrap(band(load(143250)[int(4.6 * SR):int(12.4 * SR)], 350, 11000), 0.12)          # a rat gnawing a rusk
+
+GR = load(219140)                                                                              # a rat bruxing: single grinds of the incisors
+grind = [unit(fade(band(GR[int(a * SR):int(b * SR)], 1100, 12000), 0.0015, 0.008)) for a, b in [(0.050, 0.062), (0.190, 0.202), (0.2285, 0.242), (0.281, 0.297), (0.307, 0.3195)]]
+def brux():
+    out = np.zeros(int(9.0 * SR)); t = 0.05
+    while t < 8.6:
+        end = min(t + rnd(0.7, 2.0), 8.7); hz = rnd(6.5, 11)
+        while t < end:
+            g = rnd(0.35, 1) ** 1.5; place(out, rate(grind[rng.integers(5)], rnd(0.9, 1.35)), t, g)
+            if rng.random() < 0.45: place(out, rate(grind[rng.integers(5)], rnd(1.1, 1.5)), t + rnd(0.014, 0.03), 0.6 * g)
+            t += rnd(0.7, 1.45) / hz
+        t += rnd(0.15, 0.6)
+    e = np.convolve(np.abs(out), np.hanning(4000) / 2000, 'same'); return out + 1.5 * e * unit(band(noise(9.0), 3000, 9000))   # the grinding between the ticks
+loops['brux'] = brux()
+
+FUR = [t for t in ticks(695629, 7.3, 11.9, 2500, 0.2, 3, 16)]
+stroke = [unit(cut(695629, t - 0.06, t + 0.06, 900, 11000, 1.7, 0.012, 0.02)) for t in FUR]
+def scratch():
+    out = np.zeros(int(4.2 * SR)); t = 0.0
+    while t < 3.9:
+        end = t + rnd(0.6, 1.1); hz = rnd(11.5, 13.5); k = 0
+        while t < min(end, 4.05):
+            x = stroke[rng.integers(len(stroke))]; place(out, x * np.exp(-np.linspace(0, rnd(1.2, 2.6), len(x))), t, rnd(0.45, 1) * (1 if k else 0.6)); place(out, tick(rng.integers(24)), t + 0.02, rnd(0.03, 0.12)); t += rnd(0.93, 1.07) / hz; k += 1
+        t += rnd(0.18, 0.45)
+    return out
+loops['scratch'] = scratch()
+
+def lap():
+    """Quick wet licks (a cat's laps, sped up to a rat's six or seven a second), now and then a bubble rising in the bottle."""
+    x = wrap(rate(band(load(791359)[int(0.6 * SR):int(12.6 * SR)], 700, 9000), 1.45), 0.08); x = x / np.sqrt((x * x).mean()) * 0.05
+    bub = unit(fade(rate(band(load(395556)[int(3.1 * SR):int(3.45 * SR)], 200, 5000), 1.5), 0.01, 0.04))
+    for t in (2.1, 5.9): place(x, bub, t, 0.16); place(x, rate(bub, 1.25), t + 0.19, 0.10)
+    return x
+loops['lap'] = lap()
+
+def sniff():
+    s = band(load(353107)[int(0.56 * SR):int(2.02 * SR)], 1400, 10000); s = s / np.sqrt(np.convolve(s * s, np.ones(8820) / 8820, 'same') + 1e-7)
+    out = np.zeros(int(4.4 * SR))
+    for t, k, g in ((0.0, 1.45, 1.0), (1.25, 1.6, 0.8), (2.3, 1.38, 1.0), (3.45, 1.7, 0.7)): place(out, fade(rate(s, k), 0.05, 0.08), t, g)
+    return out
+loops['sniff'] = sniff()
+
+SHRED = [t for t in ticks(658429, 11.8, 23, 700, 0.16, 5, 30)]
+def dig():
+    """Both forepaws raking, 8-9 strokes a second for about a second, then a breath and a push."""
+    bed = wrap(band(load(541229)[int(28.5 * SR):int(34.3 * SR)], 400, 9000), 0.3); bed *= 0.05 / np.sqrt((bed * bed).mean()); out = 0.35 * bed; t = 0.0; n = len(out) / SR
+    while t < n - 0.25:
+        end = min(t + rnd(0.7, 1.3), n - 0.2); hz = rnd(7.8, 9.2)
+        while t < end: a = rng.choice(SHRED); place(out, 0.3 * unit(cut(658429, a - 0.045, a + 0.055, 450, 9000, rnd(1.0, 1.2), 0.012, 0.025)), t, rnd(0.6, 1)); t += rnd(0.92, 1.08) / hz
+        t += rnd(0.12, 0.3)
+    return out
+loops['dig'] = dig()
+
+def wheel():
+    """A solid plastic running wheel, 0.28 m across, at 1 m/s: rolling rumble that breathes once a turn, air, and a faint axle."""
+    turn = np.pi * 0.28; n = int(4 * turn * SR); ov = int(0.3 * SR); th = 2 * np.pi * np.arange(n) / (turn * SR)
+    f = lambda lo, hi: wrap(band(rng.standard_normal(n + ov), lo, hi, 2), 0.3)
+    rms = lambda x: x / np.sqrt((x * x).mean())
+    x = 1.0 * rms(f(70, 330)) * (1 + 0.35 * np.sin(th) + 0.15 * np.sin(2 * th + 1)) + 0.30 * rms(f(350, 1500)) * (1 + 0.45 * np.sin(th + 0.7)) + 0.07 * rms(f(1500, 6000)) * (1 + 0.5 * np.sin(th + 1.2))
+    axle = unit(band(noise(0.06), 900, 2600) * np.hanning(int(0.06 * SR)))
+    for k in range(4): place(x, axle, (k + 0.31) * turn, 0.5); place(x, axle, (k + 0.36) * turn, 0.28)
+    return x
+loops['wheel'] = wheel()
+
+# ── pack ─────────────────────────────────────────────────────────────────
+GUARD = 0.06
+def pack():
+    parts, sprite, t = [], {'takes': {}, 'loops': {}}, 0.0
+    def push(x):
+        nonlocal t; parts.append(x); t += len(x) / SR
+    click = np.zeros(int(0.2 * SR)); click[int(0.1 * SR)] = 0.9; push(click)       # decoders add different leading silence: this mark says how much
+    push(np.zeros(int(0.1 * SR)))
+    for name, xs in takes.items():
+        xs = [x * 10 ** (-loud(x) / 20) for x in xs]; k = 0.7 / max(np.abs(x).max() for x in xs)
+        sprite['takes'][name] = {'db': round(20 * np.log10(k), 1), 'at': []}
+        for x in xs:
+            sprite['takes'][name]['at'].append([round(t, 4), round(len(x) / SR, 4)]); push(x * k); push(np.zeros(int(GUARD * SR)))
+    for name, x in loops.items():
+        k = 0.7 / np.abs(x).max(); g = int(GUARD * SR); y = x * k; push(np.concatenate([y[-g:], y, y[:g]]))
+        a = t - len(x) / SR - GUARD; sprite['loops'][name] = {'db': round(loud(y), 1), 'at': [round(a, 5), round(len(x) / SR, 5)]}; push(np.zeros(int(GUARD * SR)))
+    return np.concatenate(parts), sprite
+
+def mp3(x, path, kbps):
+    ch = 1 if x.ndim == 1 else x.shape[1]
+    subprocess.run(['ffmpeg', '-v', 'error', '-y', '-f', 'f32le', '-ar', str(SR), '-ac', str(ch), '-i', '-', '-c:a', 'libmp3lame', '-b:a', f'{kbps}k', '-map_metadata', '-1', path], input=x.astype(np.float32).tobytes(), check=True)
+
+def outdoor(i, a, dur, lo, hi):
+    """A stereo stretch folded into a loop, padded with its own ends so a decoder's leading silence does not matter."""
+    x = load(i, 2)[int(a * SR):int((a + dur + 3) * SR)]; return wrap(np.stack([band(x[:, c], lo, hi, 2) for c in (0, 1)], 1), 3.0)
+def crickets(dur):
+    """Three field crickets at different distances (chirps of 3-4 pulses near 4.5 kHz, two or three a second) over a faint recorded chorus."""
+    n = int(dur * SR); x = np.stack([level(outdoor(648470, 6, dur, 1200, 7000)[:n, c], -58) for c in (0, 1)], 1)
+    for f, every, g, pan, dull in ((4550, 0.36, 0.030, 0.25, 6000), (4780, 0.45, 0.016, 0.8, 5200), (4320, 0.52, 0.010, 0.5, 4800)):
+        y = np.zeros(n); t = rnd(0, 0.3)
+        while t < dur - 0.4:
+            rest = t + rnd(5, 14)
+            while t < min(rest, dur - 0.4):
+                for p in range(rng.integers(3, 5)):
+                    m = int(0.017 * SR); u = np.arange(m) / m; place(y, np.sin(2 * np.pi * f * (1 + 0.01 * (u - 0.5)) * u * 0.017) * np.sin(np.pi * u) ** 1.2, t + p * 0.031, 0.6 + 0.13 * p)
+                t += every * rnd(0.94, 1.1)
+            t += rnd(0.8, 4)
+        y = band(y, 0, dull, 1); tail = np.exp(-np.arange(int(0.18 * SR)) / SR / 0.05) * rng.standard_normal(int(0.18 * SR)); y = y + 0.05 * conv(y, tail, n)   # the garden answers a little
+        x[:, 0] += g * np.cos(pan * np.pi / 2) * y; x[:, 1] += g * np.sin(pan * np.pi / 2) * y
+    return x
+def level(x, db): return x * 10 ** ((db - 10 * np.log10((x * x).mean())) / 20)
+def loopfile(name, x):
+    p = int(0.3 * SR); x = np.clip(x, -0.98, 0.98); mp3(np.concatenate([x[-p:], x, x[:p]]), f'{out}/{name}.mp3', 80); return {'s': round(len(x) / SR, 5), 'db': round(10 * np.log10((x * x).mean()), 1)}
+
+if __name__ == '__main__':
+    out = f'{APP}/public/assets/sfx'; os.makedirs(out, exist_ok=True)
+    x, sprite = pack(); mp3(x, f'{out}/sfx.mp3', 112)
+    day = level(outdoor(691629, 30, 45, 120, 9000), -27)                                       # garden and street of a German suburb
+    street = level(outdoor(403489, 20, 40, 60, 1800), -30)                                    # a quiet street at night
+    evening = level(crickets(42.0), -36)
+    rain = level(outdoor(416209, 12, 40, 120, 9000), -27)                                      # rain on a window, heard from inside
+    sprite['beds'] = {'day': loopfile('day', day), 'street': loopfile('street', street), 'evening': loopfile('evening', evening), 'rain': loopfile('rain', rain)}
+    json.dump(sprite, open(f'{APP}/src/audio/sprite.json', 'w'), separators=(',', ':'))
+    print('sprite', round(len(x) / SR, 1), 's', {k: len(v['at']) for k, v in sprite['takes'].items()}, sprite['beds'])
+    print({f: os.path.getsize(f'{out}/{f}') // 1024 for f in os.listdir(out)}, 'KB')
+    if '--wav' in sys.argv:
+        os.makedirs(f'{WORK}/out', exist_ok=True)
+        for k, v in takes.items(): mp3(np.concatenate([np.concatenate([unit(t), np.zeros(8820)]) for t in v]), f'{WORK}/out/{k}.mp3', 192)
+        for k, v in loops.items(): mp3(unit(v), f'{WORK}/out/{k}.mp3', 192)

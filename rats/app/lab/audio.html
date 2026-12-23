@@ -1,0 +1,7 @@
+<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Sound lab</title>
+<style>body{font:15px system-ui;margin:24px;background:#f4efe8;color:#3a322b;max-width:760px}button{font:inherit;margin:3px;padding:6px 12px;border:1px solid #cbbfae;border-radius:8px;background:#fffaf2}label{display:block;margin:10px 0}</style>
+<h1>Sound lab</h1><p>Tap once to start the sound. Everything plays at the cage while you stand a metre away.</p>
+<label>Hour <input id="hour" type="range" min="0" max="24" step="0.25" value="20"> <span id="hourText"></span></label>
+<label>Distance <input id="dist" type="range" min="0.25" max="4" step="0.05" value="1"></label>
+<label>Curtains <input id="curtains" type="range" min="0" max="1" step="0.05" value="1"></label>
+<div id="board"></div><script type="module" src="./audio.ts"></script>

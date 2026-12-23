@@ -1,0 +1,30 @@
+/** Keeper's advice, worked out from who really lives in the cage. Each line is one plain fact and what to do. */
+import type { GameState, Rat, Sex } from '../core/types';
+import { CAGE_LIMIT, residents } from '../sim/housing';
+import { SEPARATE_DAY } from '../sim/lifecycle';
+import { ageDays, listWords, plural, them } from './text';
+
+export interface Advice { tone: 'good' | 'warn' | 'plain'; text: string }
+
+const isIntact = (r: Rat, now: number, sex: Sex) => r.sex === sex && !r.neutered && ageDays(r, now) >= SEPARATE_DAY;
+export const cageLimit = (s: GameState) => CAGE_LIMIT[s.housing.cage];
+
+/** What bringing `news` home would mean for the group. */
+export function groupAdvice(s: GameState, news: readonly Rat[]): Advice[] {
+  const now = s.time.bio, home = Object.values(s.rats), out: Advice[] = [], total = residents(s) + news.length, limit = cageLimit(s);
+  if (total === 1) out.push({ tone: 'warn', text: 'Rats need company. A rat living alone becomes withdrawn, so plan for a second one soon.' });
+  else if (home.length === 0) out.push({ tone: 'good', text: `${plural(news.length, 'rat')} coming together will keep each other company from the first night.` });
+  if (total > limit) out.push({ tone: 'warn', text: `Your cage suits ${limit} rats and this would make ${total}. Add the second storey first.` });
+  else if (total > 1 && home.length > 0) out.push({ tone: 'good', text: `There is room: this makes ${total} in a cage for ${limit}.` });
+  const all = [...home, ...news], does = all.filter((r) => isIntact(r, now, 'f')), bucks = all.filter((r) => isIntact(r, now, 'm'));
+  const newF = news.some((r) => isIntact(r, now, 'f')), newM = news.some((r) => isIntact(r, now, 'm'));
+  if (does.length && bucks.length && (newF || newM)) {
+    if (s.housing.divider) out.push({ tone: 'plain', text: 'Your cage divider will keep females and males apart.' });
+    else {
+      const other = (newF && !newM ? bucks : newM && !newF ? does : [...does, ...bucks]).filter((r) => !news.includes(r)).slice(0, 3).map((r) => r.name);
+      out.push({ tone: 'warn', text: `Females and males together will have pups within weeks${other.length ? `, and ${listWords(other)} would be living with ${news.length > 1 ? 'them' : them(news[0]!.sex)}` : ''}. Fit the divider or have the males neutered unless you want a litter.` });
+    }
+  }
+  if (home.length > 0) out.push({ tone: 'plain', text: 'New rats hide at first. Give it a few quiet days before you reach in.' });
+  return out;
+}

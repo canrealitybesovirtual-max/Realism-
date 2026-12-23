@@ -1,0 +1,238 @@
+import * as THREE from 'three';
+import { COAT_PARS, coatUniforms, type CoatUniforms } from './coat';
+import { FUR_FRAG_PARS, FUR_LIGHT_PARS, FUR_VERT, FUR_VERT_PARS, furUniforms, type FurUniforms } from './fur';
+
+/** Uniforms every rat shares. */
+export interface SharedUniforms {
+  [k: string]: THREE.IUniform;
+  uDetail: THREE.IUniform<THREE.Texture | null>; uMasks: THREE.IUniform<THREE.Texture | null>; uOrm: THREE.IUniform<THREE.Texture | null>;
+  uHash: THREE.IUniform<THREE.Texture>; uNoise3: THREE.IUniform<THREE.Data3DTexture>;
+  /** Eye centre (left, model space) and ball radius. */
+  uEyeAt: THREE.IUniform<THREE.Vector4>;
+  /** World size of a pixel one metre away. */
+  uPix: THREE.IUniform<number>;
+}
+export type RatUniforms = CoatUniforms & FurUniforms;
+export interface RatMaterials {
+  uniforms: RatUniforms;
+  body: THREE.MeshStandardMaterial; shells: THREE.MeshStandardMaterial; eyes: THREE.MeshStandardMaterial; mouth: THREE.MeshStandardMaterial; whiskers: THREE.MeshStandardMaterial;
+  depth: THREE.MeshDepthMaterial;
+  all: THREE.Material[];
+}
+
+type Shader = Parameters<THREE.Material['onBeforeCompile']>[0];
+function patch(src: string, pairs: readonly (readonly [string, string])[]): string {
+  for (const [from, to] of pairs) {
+    if (!src.includes(from)) throw new Error(`rat shader: three changed "${from.slice(0, 60)}"`);
+    src = src.replace(from, to);
+  }
+  return src;
+}
+const after = (chunk: string, code: string) => [`#include <${chunk}>`, `#include <${chunk}>\n${code}`] as const;
+const instead = (chunk: string, code: string) => [`#include <${chunk}>`, code] as const;
+
+const BODY_VERT = [after('common', FUR_VERT_PARS), instead('displacementmap_vertex', FUR_VERT),
+  // A thin ear lit from behind must not lie in its own shadow.
+  after('shadowmap_vertex', /* glsl */`
+  #if defined( USE_SHADOWMAP ) && NUM_DIR_LIGHT_SHADOWS > 0
+    #pragma unroll_loop_start
+    for ( int i = 0; i < NUM_DIR_LIGHT_SHADOWS; i ++ ) { vDirectionalShadowCoord[ i ].z -= region.x * 0.0012; }
+    #pragma unroll_loop_end
+  #endif`)] as const;
+
+/** Light from the ground is cut off close to it: the belly and the insides of the legs are dark. */
+const GROUND = /* glsl */`
+  vec3 upV = normalize( ( viewMatrix * vec4( 0.0, 1.0, 0.0, 0.0 ) ).xyz );
+  float under_ = clamp( 0.55 - 0.65 * dot( normal, upV ), 0.0, 1.0 ) * ( 1.0 - smoothstep( 0.0, 0.052, vShell.w ) ) * uGround;
+  float nearGround = 1.0 - 0.72 * under_;`;
+const EXIT = /* glsl */`
+  #ifdef USE_LIGHT_PROBES_GRID
+    if ( gThin > 0.02 ) irradiance += gThin * vec3( 0.62, 0.11, 0.05 ) * getLightProbeGridIrradiance( probeWorldPos, - probeWorldNormal );
+  #endif`;
+
+const BODY_FRAG = [
+  after('normalmap_pars_fragment', `${FUR_FRAG_PARS}${COAT_PARS}
+uniform sampler2D uDetail, uMasks, uOrm; uniform vec4 uEyeAt;
+float segment( vec3 p, vec3 a, vec3 b ) { vec3 q = p - a, d = b - a; return length( q - d * clamp( dot( q, d ) / dot( d, d ), 0.0, 1.0 ) ); }
+/** The comma-shaped nostrils and the cleft under the nose, 0..1. */
+float nostrils( vec3 p ) {
+  vec3 q = vec3( abs( p.x ), p.yz ) * 1000.0;
+  float d = min( segment( q, vec3( 1.55, 28.4, 104.6 ), vec3( 2.2, 29.2, 104.9 ) ) - 0.02, segment( q, vec3( 2.2, 29.2, 104.9 ), vec3( 2.75, 29.05, 103.7 ) ) - 0.20 );
+  float cleft = segment( q, vec3( 0.0, 28.0, 105.6 ), vec3( 0.0, 25.4, 103.4 ) );
+  return max( 1.0 - smoothstep( 0.05, 0.42, d ), 0.55 * ( 1.0 - smoothstep( 0.05, 0.32, cleft ) ) );
+}`),
+  after('lights_physical_pars_fragment', FUR_LIGHT_PARS),
+  after('map_fragment', /* glsl */`
+  vec4 m = texture2D( uMasks, vSkinUv );
+  float bare = uAge.z, grown = smoothstep( 0.10, 0.85, uFur.x );
+  float skinK = max( m.r, 1.0 - smoothstep( 0.0, 0.03, m.a ) );
+  // Short first fuzz and moulted patches let the skin through.
+  float patchy = texture( uNoise3, vRest * 23.0 + uSeed.xyz ).w;
+  float cover = clamp( uFur.w * uHair.w * 3.0 - 0.32 - patchy * 0.62 * ( 1.0 - uFur.w ), 0.0, 1.0 );
+  gFur = ( 1.0 - skinK ) * cover;
+  vec3 toEye = vec3( abs( vRest.x ), vRest.yz ) - uEyeAt.xyz;
+  float offEye = length( toEye ) - uEyeAt.w;
+  // The lids are a narrow rim that stretches over the ball when they close: any drawn hair would smear into stripes.
+  float lids = 1.0 - smoothstep( 0.0005, 0.0012, offEye );
+  float det = mix( texture2D( uDetail, vSkinUv ).r * 2.0, 1.0, lids );
+  float len = vShell.y;
+  // With shells on top this is the floor of the coat: roots in the dark. Without them it stands for the whole coat.
+  float shells = grown * smoothstep( 0.02, 0.10, len ) * ( 1.0 - lids );
+  float close = 1.0 - smoothstep( 0.0016, 0.0032, uHair.x * ( 1.0 + uHair.y ) );
+  vec4 who = vec4( 0.5 ); vec3 fur_ = vec3( 0.0 ); gGloss = 1.0;
+  if ( shells < 0.999 ) {
+    float stroke = mix( coatStrokes( who ), 0.42, lids ); who = mix( who, vec4( 0.5 ), lids );
+    gGloss = mix( 0.42, 0.15 + 0.9 * stroke * stroke, close );      // a flat surface must not shine like one
+    fur_ = hairColour( 0.8, mix( vec4( 0.5 ), who, 0.85 * close + 0.1 ), m, 1.0 ) * mix( 1.0, det, 0.55 ) * mix( 0.80, mix( 0.58, 1.08, stroke ), 0.25 + 0.55 * close );
+  }
+  if ( shells > 0.001 ) fur_ = mix( fur_, hairColour( mix( 0.10, 0.6, uSoft ), vec4( 0.5 ), m, 0.65 * uSoft ) * 0.9, shells );
+  vec3 skin_ = skinColour( m, mix( 1.0, det, 0.75 * ( 1.0 - bare * ( 1.0 - m.r ) ) ) );
+  vec3 orm = texture2D( uOrm, vSkinUv ).rgb;
+  float rough = mix( mix( 0.50, 0.34, bare ), 0.62, gFur );
+  // Nose leather is wet; so is the lid margin, dark in every rat but the pink-eyed ones.
+  float wet = vRegion.y;
+  float lid = 1.0 - smoothstep( 0.0001, 0.0011, offEye );
+  float shutEye = bare * ( 1.0 - smoothstep( -0.0012, 0.0050, offEye ) );
+  float lightEye = smoothstep( 0.02, 0.12, uEye.r );
+  vec3 margin = mix( uSkin * 0.10 + vec3( 0.006, 0.004, 0.004 ), vec3( 0.55, 0.22, 0.19 ), lightEye );
+  float hole = nostrils( vRest );
+  gFur *= 1.0 - lid;
+  // Dark eyes sit in a dark ring; without shells the bare skin round them would show pink.
+  skin_ *= mix( 1.0, 0.30, ( 1.0 - lightEye ) * ( 1.0 - bare ) * ( 1.0 - smoothstep( 0.0008, 0.0030, offEye ) ) );
+  skin_ *= mix( vec3( 1.0 ), vec3( 0.16, 0.09, 0.08 ), hole );
+  gFur *= 1.0 - hole * 0.8;
+  diffuseColor.rgb = mix( skin_, fur_, gFur );
+  diffuseColor.rgb = mix( diffuseColor.rgb, margin, lid * 0.9 );
+  diffuseColor.rgb = mix( diffuseColor.rgb, mix( vec3( 0.20, 0.10, 0.13 ), vec3( 0.62, 0.17, 0.16 ), lightEye ), shutEye * 0.34 );   // the closed eye shows dark through a newborn's lid
+  rough = mix( mix( rough, 0.24, max( wet * 0.85, lid ) ), 0.7, hole );
+  gThin = vRegion.x * ( 1.0 - gFur * 0.6 ) * smoothstep( 0.35, 0.9, vRegion.x ) + bare * 0.35;
+  gHairAo = mix( orm.r, mix( 0.85, mix( 0.42, 0.66, uSoft ), smoothstep( 0.05, 0.6, len ) ), shells );
+  gT = normalize( vHairT );`),
+  instead('roughnessmap_fragment', 'float roughnessFactor = rough;'),
+  after('normal_fragment_maps', /* glsl */`
+  {
+    // The scanned relief is fur; a naked pup has fine creases instead, and long shells hide it.
+    float relief = mix( 1.0, 0.15, shells ) * ( 1.0 - bare * ( 1.0 - m.r ) );
+    vec3 n0 = nonPerturbedNormal;
+    normal = normalize( mix( n0, normal, relief * mix( 1.0, 1.7, gFur ) ) );
+    if ( bare > 0.01 ) {
+      // Folds run round the body; a finer grain sits on them.
+      vec3 fold = texture( uNoise3, vRest * vec3( 22.0, 22.0, 105.0 ) ).xyz - 0.5, grain = texture( uNoise3, vRest * 210.0 ).xyz - 0.5;
+      vec3 g = ( viewMatrix * vec4( fold * 0.24 + grain * 0.15, 0.0 ) ).xyz;
+      normal = normalize( normal + ( g - n0 * dot( g, n0 ) ) * bare * ( 1.0 - m.r ) );
+    }
+    // Reflections off hair follow the hair, not the skin.
+    vec3 vd = normalize( vViewPosition ), nh = vd - gT * dot( gT, vd );
+    normal = normalize( mix( normal, normalize( nh + 1e-5 ), 0.28 * gFur ) );
+  }
+  ${GROUND}
+  gHairAo *= nearGround;`),
+  after('lights_fragment_begin', EXIT),
+  after('lights_fragment_end', 'reflectedLight.indirectDiffuse *= mix( nearGround * orm.r, 1.0, gFur ); reflectedLight.indirectSpecular *= mix( nearGround * mix( 0.4, 1.0, orm.r ), 1.0, gFur );'),
+] as const;
+
+const SHELL_FRAG = [
+  after('normalmap_pars_fragment', `${FUR_FRAG_PARS}${COAT_PARS}
+uniform sampler2D uMasks; uniform vec4 uEyeAt;`),
+  after('lights_physical_pars_fragment', FUR_LIGHT_PARS),
+  instead('clipping_planes_fragment', /* glsl */`
+  // Empty space between hairs first: most fragments end here.
+  float h = vShell.x;
+  if ( vShell.y < 0.012 || length( vec3( abs( vRest.x ), vRest.yz ) - uEyeAt.xyz ) < uEyeAt.w + 0.0008 ) discard;
+  vec4 who; float a = coatStrands( h, who );
+  if ( a < 0.10 || who.y > uFur.x * 4.0 ) discard;          // hairs go one by one as the coat hands over to the plain skin
+  vec4 m = texture2D( uMasks, vSkinUv );
+  if ( m.r > 0.75 + 0.2 * who.x ) discard;
+  float patchy = texture( uNoise3, vRest * 23.0 + uSeed.xyz ).w;
+  if ( uFur.w * uHair.w * 3.0 - 0.32 - patchy * 0.62 * ( 1.0 - uFur.w ) < who.z * 0.8 ) discard;
+  // As the coat thins out, its last hairs take on exactly the colour and light of the plain skin under them (BODY_FRAG).
+  float near = smoothstep( 0.10, 0.85, uFur.x );
+  diffuseColor = vec4( hairColour( h, mix( who, vec4( 0.5, 0.5, 0.5, 0.4 ), 0.6 * uSoft ), m, 0.65 * uSoft ), a );
+  if ( near < 0.999 ) diffuseColor.rgb = mix( hairColour( 0.8, vec4( 0.5 ), m, 1.0 ) * 0.795, diffuseColor.rgb, near );
+  gFur = 1.0; gThin = 0.0; gGloss = mix( 0.42, mix( 0.6 + 0.8 * who.y, 0.8, uSoft ), near );
+  gHairAo = mix( mix( mix( 0.72, mix( 0.30, 0.66, uSoft ), smoothstep( 0.08, 0.6, vShell.y ) ), mix( 1.12, 1.0, uSoft ), pow( h, 0.8 ) ), 0.95, vShell.z * 0.5 );
+  gHairAo = mix( 0.90, gHairAo, near );
+  gT = normalize( vHairT );`),
+  instead('roughnessmap_fragment', 'float roughnessFactor = 0.62;'),
+  after('normal_fragment_maps', /* glsl */`
+  {
+    vec3 vd = normalize( vViewPosition ), nh = vd - gT * dot( gT, vd );
+    normal = normalize( mix( normal, normalize( nh + 1e-5 ), 0.28 ) );
+  }
+  ${GROUND}
+  gHairAo *= nearGround;`),
+] as const;
+
+const EYE_FRAG = [
+  after('common', 'varying vec2 vBall; uniform vec3 uEye;'),
+  after('map_fragment', /* glsl */`
+  float ring = vBall.y, dark = 1.0 - smoothstep( 0.02, 0.12, uEye.r );
+  float pupil = 1.0 - smoothstep( 0.14, 0.26, ring );
+  // Black eyes: an iris barely lighter than the pupil. Pink and ruby ones glow with the blood behind them.
+  vec3 blood = mix( uEye, vec3( 0.32, 0.15, 0.15 ), 0.55 );
+  vec3 iris = mix( blood * 0.42, uEye * ( 1.55 + 0.25 * cos( vBall.x * 6.2832 * 40.0 ) ), dark );
+  diffuseColor.rgb = mix( iris, uEye * mix( 0.15, 0.35, dark ), pupil );
+  diffuseColor.rgb *= 1.0 - 0.55 * smoothstep( 0.45, 0.95, ring );`),
+  after('lights_fragment_end', /* glsl */`
+  {
+    // Light that entered the ball comes back out around the reflection.
+    float nv = clamp( dot( normal, geometryViewDir ), 0.0, 1.0 );
+    reflectedLight.indirectDiffuse += irradiance * blood * ( 1.0 - dark ) * RECIPROCAL_PI * ( 0.06 + 0.16 * nv * nv );
+  }`),
+] as const;
+
+const whiskerVert = (s: string) => patch(s, [
+  after('common', 'attribute vec2 _strand; uniform float uPix, uWhisk; uniform vec4 uAge; varying vec2 vStrand;'),
+  after('begin_vertex', /* glsl */`
+  { vec3 pad = vec3( sign( position.x ) * 0.0098, 0.030, 0.0925 ); transformed = pad + ( transformed - pad ) * uWhisk; }
+  // Rex rats have curled whiskers.
+  transformed += uAge.x * _strand.x * vec3( sin( position.z * 420.0 + position.y * 160.0 ), cos( position.x * 380.0 + position.y * 210.0 ), sin( position.x * 330.0 + 1.0 ) ) * 0.0026;`),
+  instead('displacementmap_vertex', /* glsl */`
+  {
+    // Never thinner than most of a pixel; what is added in width is taken off the opacity.
+    float r0 = _strand.y * 0.0001, scale_ = length( modelMatrix[ 0 ].xyz );
+    float px = uPix * - ( modelViewMatrix * vec4( transformed, 1.0 ) ).z / scale_, r1 = max( r0, 0.42 * px );
+    transformed += normalize( objectNormal ) * ( r1 - r0 );
+    vStrand = vec2( _strand.x, clamp( r0 / r1, 0.0, 1.0 ) );
+  }`)]);
+
+/** One rat's materials. All rats run the same few programs: only uniforms differ. */
+export function ratMaterials(shared: SharedUniforms, normalMap: THREE.Texture | null): RatMaterials {
+  const uniforms: RatUniforms = { ...coatUniforms(), ...furUniforms() };
+  const link = (m: THREE.Material, key: string, f: (s: Shader) => void) => {
+    m.onBeforeCompile = s => { Object.assign(s.uniforms, shared, uniforms); f(s); };
+    m.customProgramCacheKey = () => key;
+    return m;
+  };
+  const std = (o: THREE.MeshStandardMaterialParameters) => new THREE.MeshStandardMaterial({ metalness: 0, ...o });
+
+  const body = std({ normalMap, normalScale: new THREE.Vector2(1, 1) });
+  link(body, 'rat-body', s => { s.vertexShader = patch(s.vertexShader, BODY_VERT); s.fragmentShader = patch(s.fragmentShader, BODY_FRAG); });
+  const shells = std({ alphaToCoverage: true });
+  link(shells, 'rat-shells', s => {
+    s.vertexShader = '#define SHELLS\n' + patch(s.vertexShader, BODY_VERT);
+    s.fragmentShader = patch(s.fragmentShader, SHELL_FRAG);
+  });
+  const eyes = std({ roughness: 0.055 });
+  link(eyes, 'rat-eyes', s => {
+    s.vertexShader = patch(s.vertexShader, [after('common', 'varying vec2 vBall;'), after('begin_vertex', 'vBall = uv;')]);
+    s.fragmentShader = patch(s.fragmentShader, EYE_FRAG);
+  });
+  const mouth = std({ vertexColors: true, roughness: 0.34 });
+  const whiskers = std({ transparent: true, depthWrite: false, roughness: 0.38, side: THREE.DoubleSide });
+  link(whiskers, 'rat-whiskers', s => {
+    s.vertexShader = whiskerVert(s.vertexShader);
+    s.fragmentShader = patch(s.fragmentShader, [after('common', 'varying vec2 vStrand; uniform vec3 uBase; uniform vec4 uAge;'), after('map_fragment', /* glsl */`
+  float tone = dot( uBase, vec3( 0.2126, 0.7152, 0.0722 ) );
+  vec3 root = mix( mix( uBase, vec3( tone ), 0.5 ) * 1.4 + 0.02, vec3( 0.80, 0.77, 0.70 ), max( smoothstep( 0.05, 0.4, tone ), uAge.y * 0.5 ) );
+  diffuseColor.rgb = mix( root, vec3( 0.80, 0.77, 0.71 ), smoothstep( 0.15, 0.95, vStrand.x ) * 0.8 );
+  diffuseColor.a = vStrand.y * mix( 0.95, 0.55, vStrand.x );`),
+      // A whisker is a clear bristle: it takes light from all round, not from one side of a tube.
+      after('normal_fragment_maps', 'normal = normalize( normalize( vViewPosition ) + 0.8 * ( viewMatrix * vec4( 0.0, 1.0, 0.0, 0.0 ) ).xyz );')]);
+  });
+  const depth = new THREE.MeshDepthMaterial();
+  link(depth, 'rat-depth', s => {
+    s.vertexShader = '#define FUR_DEPTH\n' + patch(s.vertexShader, [after('common', FUR_VERT_PARS), ['#ifdef USE_DISPLACEMENTMAP', '#if 1'], instead('displacementmap_vertex', FUR_VERT)]);
+  });
+  return { uniforms, body, shells, eyes, mouth, whiskers, depth, all: [body, shells, eyes, mouth, whiskers, depth] };
+}

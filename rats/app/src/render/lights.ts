@@ -1,0 +1,105 @@
+import * as THREE from 'three';
+import type { LightMaps } from './lightmaps';
+
+const WIN = { x: 1.80, y0: 0.0, y1: 2.86, z0: -1.21, z1: 1.49 };
+
+/**
+ * Direct sun or moon. Its shadow camera is fitted to the window as seen from the sun, so every texel lands in the beam;
+ * a wall with a hole in it, drawn only into the shadow map, cuts the beam to the opening.
+ */
+export class Beam {
+  readonly light = new THREE.DirectionalLight(0xffffff, 1);
+  private centre = new THREE.Vector3(WIN.x, (WIN.y0 + WIN.y1) / 2, (WIN.z0 + WIN.z1) / 2);
+  private last = new THREE.Vector3(); private since = 0; private p = new THREE.Vector3();
+
+  constructor(scene: THREE.Scene) {
+    const l = this.light; l.castShadow = true; l.shadow.autoUpdate = false; l.shadow.needsUpdate = true;
+    l.shadow.bias = -0.00045; l.shadow.normalBias = 0.0035; l.shadow.radius = -5;      // negative: dark outside the map (see chunks.ts)
+    l.shadow.camera.near = 0.5; l.shadow.camera.far = 13;
+    l.target.position.copy(this.centre);
+    scene.add(l, l.target);
+    const wall = new THREE.Mesh(frameGeometry(), new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: false, side: THREE.DoubleSide }));
+    wall.castShadow = true; wall.name = 'window wall shadow'; wall.matrixAutoUpdate = false; wall.renderOrder = -20;
+    scene.add(wall);
+  }
+  /** Returns true when the map was thrown away and has to be drawn anew. */
+  size(n: number): boolean {
+    const s = this.light.shadow; if (s.mapSize.x === n) return false;
+    s.mapSize.set(n, n); s.map?.depthTexture?.dispose(); s.map?.dispose(); s.map = null; s.radius = -5 * n / 2048; s.needsUpdate = true;
+    return true;
+  }
+  aim(dir: THREE.Vector3, colour: THREE.Color, force: boolean, dt: number, every: number): void {
+    const l = this.light; this.since += dt;
+    l.color.copy(colour);
+    if (colour.g < 1e-5) return;
+    // Half a tenth of a degree of travel, or the refresh interval (things in the beam move), or the curtain.
+    if (!force && this.last.distanceToSquared(dir) < 1e-6 && this.since < every) return;
+    this.since = 0; this.last.copy(dir);
+    l.position.copy(this.centre).addScaledVector(dir, 4); l.updateMatrixWorld(); l.target.updateMatrixWorld();
+    const c = l.shadow.camera; c.position.copy(l.position); c.lookAt(this.centre); c.updateMatrixWorld(); c.matrixWorldInverse.copy(c.matrixWorld).invert();
+    let x0 = 9, x1 = -9, y0 = 9, y1 = -9;
+    for (let i = 0; i < 4; i++) {
+      this.p.set(WIN.x, i & 1 ? WIN.y1 : WIN.y0, i & 2 ? WIN.z1 : WIN.z0).applyMatrix4(c.matrixWorldInverse);
+      x0 = Math.min(x0, this.p.x); x1 = Math.max(x1, this.p.x); y0 = Math.min(y0, this.p.y); y1 = Math.max(y1, this.p.y);
+    }
+    c.left = x0 - 0.02; c.right = x1 + 0.02; c.bottom = y0 - 0.02; c.top = y1 + 0.02; c.updateProjectionMatrix();
+    l.shadow.needsUpdate = true;
+  }
+}
+
+function frameGeometry(): THREE.BufferGeometry {
+  const X = WIN.x + 0.03, R = 6, q: number[] = [];
+  const quad = (y0: number, y1: number, z0: number, z1: number) => q.push(X, y0, z0, X, y1, z0, X, y1, z1, X, y0, z0, X, y1, z1, X, y0, z1);
+  quad(-R, WIN.y0, -R, R); quad(WIN.y1, R, -R, R); quad(WIN.y0, WIN.y1, -R, WIN.z0); quad(WIN.y0, WIN.y1, WIN.z1, R);
+  return new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute(q, 3));
+}
+
+/**
+ * Soft light from the strongest source in the room, only for moving things: it models them and gives them a soft shadow.
+ * The room itself is lit by its light maps; its materials use this light's shadow to dim the baked light (roomMaterial.ts).
+ */
+export class KeyLight {
+  readonly light = new THREE.DirectionalLight(0xffffff, 1);
+  readonly dir = new THREE.Vector3(1, 0.4, 0);
+  /** Share of the baked light at the focus that comes from this direction. */
+  share = 0.5;
+  private focus = new THREE.Vector3(1e3, 0, 0); private want = new THREE.Vector3(); private s = new THREE.Vector3(); private l = new THREE.Vector3();
+  private all = new THREE.Color(); private toward = new THREE.Color(); private started = false;
+
+  constructor(scene: THREE.Scene, room: THREE.Object3D, alsoStill: THREE.Object3D[]) {
+    const l = this.light; l.castShadow = true;
+    l.shadow.bias = -0.0008; l.shadow.normalBias = 0.002; l.shadow.radius = 7;
+    const c = l.shadow.camera; c.near = 0.1; c.far = 5; c.left = c.bottom = -0.78; c.right = c.top = 0.78;
+    scene.add(l, l.target);
+    // The room casts sun shadows but not key shadows: those are already in the light maps.
+    const skip = (o: THREE.Object3D) => {
+      const m = o as THREE.Mesh; if (!m.isMesh) return;
+      let start = 0, count = Infinity;
+      m.onBeforeShadow = (_r, _o, _c, sc, g) => { if (sc === c) { start = g.drawRange.start; count = g.drawRange.count; g.setDrawRange(0, 0); } };
+      m.onAfterShadow = (_r, _o, _c, sc, g) => { if (sc === c) g.setDrawRange(start, count); };
+    };
+    room.traverse(skip); alsoStill.forEach(skip);
+  }
+  size(n: number): boolean {
+    const s = this.light.shadow; if (s.mapSize.x === n) return false;
+    s.mapSize.set(n, n); s.map?.depthTexture?.dispose(); s.map?.dispose(); s.map = null; s.radius = 7 * n / 1024;
+    return true;
+  }
+  update(dt: number, cam: THREE.Vector3, fwd: THREE.Vector3, cage: THREE.Vector3, src: readonly THREE.Vector4[], maps: LightMaps): void {
+    // Around the cage while it is close or in view; else in front of the player, wherever a rat has been let out.
+    const to = this.s.subVectors(cage, cam), d = to.length();
+    if (d < 1.7 || to.dot(fwd) / d > 0.80) this.want.copy(cage);
+    else { this.want.copy(cam).addScaledVector(fwd, 1.1); this.want.y = Math.min(this.want.y, 0.55); this.want.multiplyScalar(4).round().multiplyScalar(0.25); }
+    this.focus.copy(this.want);
+    this.l.set(0, 1e-5, 0);
+    for (const q of src) { const v = this.s.set(q.x, q.y, q.z).sub(this.focus), r2 = v.lengthSq(); this.l.addScaledVector(v, q.w / Math.sqrt(r2) / (r2 + 0.35)); }
+    this.l.normalize(); if (this.l.y < 0.42) { this.l.y = 0.42; this.l.normalize(); }
+    // Glide between sources when a lamp goes on, so the shadow swings instead of jumping.
+    if (this.started) this.dir.lerp(this.l, 1 - Math.exp(-dt * 7)).normalize(); else { this.dir.copy(this.l); this.started = true; }
+    maps.irradiance(this.focus, this.dir, this.toward); this.s.copy(this.dir).negate(); maps.irradiance(this.focus, this.s, this.all);
+    const t = this.toward.g + 1e-7, contrast = Math.max(0, 1 - this.all.g / t);
+    this.share = 0.42 + 0.45 * contrast;
+    const L = this.light; L.color.copy(this.toward).multiplyScalar(0.28 + 0.4 * contrast); L.intensity = 1;
+    L.target.position.copy(this.focus); L.position.copy(this.focus).addScaledVector(this.dir, 2.2); L.target.updateMatrixWorld();
+  }
+}

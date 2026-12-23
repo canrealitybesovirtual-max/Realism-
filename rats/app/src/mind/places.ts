@@ -1,0 +1,52 @@
+import { Vector3 } from 'three';
+import type { Affordance } from '../core/types';
+import type { Agent } from './agent';
+import { dread } from './memory';
+import { len } from './util';
+
+const p = new Vector3();
+type Kind = Affordance['kind'];
+
+/** The best thing of a kind by a score (higher is better); null when none is free, known and reachable. */
+export function best(a: Agent, kind: Kind, score: (o: Affordance, d: number) => number): Affordance | null {
+  let top = -1e9, pick: Affordance | null = null;
+  for (const o of a.hub.world.affordances(a.zone)) { if (o.kind !== kind || !a.can(o)) continue; const s = score(o, a.body.pos.distanceTo(o.pos)); if (s > top) { top = s; pick = o; } }
+  return top > -1e8 ? pick : null;
+}
+export const NO = -1e9;
+
+/** Somewhere to stop on a walk: near walls and things, not where it has just been, further afield for bold rats. */
+export function wander(a: Agent, out: Vector3, reach = 1): boolean {
+  const { hub } = a, r = hub.rng, h = hub.hit, bold = a.rat.personality.bold; let top = -1e9;
+  for (let i = 0; i < 6; i++) {
+    if (!hub.world.randomPoint(a.zone, r, h)) continue; const d = h.pos.distanceTo(a.body.pos); if (d < 0.09) continue;
+    let s = hub.world.cover(h.pos, a.zone) * (0.95 - 0.7 * bold) + r() * 0.55 - 0.9 * a.stale(h.pos) - 0.9 * dread(a, h.pos) - Math.max(0, d - reach) * 1.2;
+    for (const o of hub.list) if (o !== a && o.zone === a.zone && o.body.pos.distanceTo(h.pos) < 0.11) s -= 0.5;
+    if (s > top) { top = s; out.copy(h.pos); }
+  }
+  return top > -1e8;
+}
+/** A quiet corner to eat in: covered, close, and away from thieves. */
+export function quietSpot(a: Agent, out: Vector3): boolean {
+  const { hub } = a, r = hub.rng, h = hub.hit; let top = -1e9;
+  for (let i = 0; i < 7; i++) {
+    if (!hub.world.randomPoint(a.zone, r, h) || h.pos.y > a.body.pos.y + 0.1) continue; const d = h.pos.distanceTo(a.body.pos); if (d < 0.12) continue; let near = 9;
+    for (const o of hub.list) if (o !== a && o.zone === a.zone) near = Math.min(near, o.body.pos.distanceTo(h.pos));
+    const s = hub.world.cover(h.pos, a.zone) - 0.9 * d + r() * 0.25 - (near < 0.18 ? 0.8 : 0) - dread(a, h.pos); if (s > top) { top = s; out.copy(h.pos); }
+  }
+  return top > -1e8;
+}
+/** Best place to disappear to: enclosed first, then near. */
+export const refuge = (a: Agent): Affordance | null => best(a, 'hide', (o, d) => (dread(a, o.pos) > 0.6 ? 0.3 : 1) * (1.2 * a.hub.world.cover(o.pos, a.zone) + 0.25 * o.value()) - 0.7 * d - (o.users.size ? 0.05 * o.users.size : 0)) ?? best(a, 'sleep', (o, d) => a.hub.world.cover(o.pos, a.zone) - 0.7 * d);
+
+/** Room to lie next to the others: the free spot around `c` with the least overlap, a body's width apart. */
+export function besideOthers(a: Agent, c: Vector3, out: Vector3): void {
+  const { hub } = a, h = hub.hit; let top = 1e9; out.copy(c);
+  for (let i = 0; i < 13; i++) {
+    const ring = i === 0 ? 0 : i < 7 ? 0.055 : 0.1, ang = i * 1.047 + (i > 6 ? 0.5 : 0); p.set(c.x + Math.cos(ang) * ring * a.size, c.y, c.z + Math.sin(ang) * ring * a.size);
+    if (!hub.world.project(p, a.zone, h, 0.05) || len(h.pos.x - p.x, h.pos.z - p.z) > 0.012 || Math.abs(h.pos.y - c.y) > 0.03) continue;
+    let bad = ring * 0.6;
+    for (const o of hub.list) if (o !== a && o.zone === a.zone) { const want = 0.052 * (o.size + a.size), goal = o.packed && o.mover.busy ? o.mover.goal : o.body.pos, d = goal.distanceTo(h.pos); if (d < want) bad += 3 * (want - d); }
+    if (bad < top) { top = bad; out.copy(h.pos); }
+  }
+}

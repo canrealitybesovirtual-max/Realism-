@@ -1,0 +1,82 @@
+/** The laptop's own calm system: a sky that follows the clock, a rail of programs, one window at a time. */
+import type { FunctionComponent } from 'preact';
+import { useApp } from './ctx';
+import { upcoming } from './events';
+import { ALERT_ICON, Icon } from './icons';
+import { APPS, APP_NAME, NavCtx, useNav, type AppId, type Nav } from './nav';
+import { DayCurve } from './parts';
+import { ago, clock, dayNumber, hourOf, money, until } from './text';
+import { Adopt } from './apps/adopt';
+import { Breeding } from './apps/breeding';
+import { Homes } from './apps/homes';
+import { Rats } from './apps/rats';
+import { Settings } from './apps/settings';
+import { Supplies } from './apps/supplies';
+import { Training } from './apps/training';
+
+const VIEW: Record<AppId, FunctionComponent> = { adopt: Adopt, supplies: Supplies, rats: Rats, breeding: Breeding, training: Training, homes: Homes, settings: Settings };
+
+const skyName = (h: number) => (h < 5 || h >= 21 ? 'night' : h < 8 ? 'dawn' : h < 17 ? 'noon' : 'evening');
+
+/** When this household is awake, in words. */
+export function awake(h: number): string {
+  if (h >= 18.5 || h < 6) return 'The rats are up and about.';
+  const wait = Math.round(18.5 - h);
+  return wait < 2 ? 'The rats will be waking soon.' : `The rats are asleep. They wake in about ${wait} hours.`;
+}
+
+function Home() {
+  const app = useApp(), nav = useNav(), s = app.getState(), now = s.time.bio, h = hourOf(now);
+  const next = upcoming(s).slice(0, 3), news = s.alerts.filter((a) => !a.read).slice(-3).reverse(), n = Object.keys(s.rats).length;
+  return (
+    <div class="home scroll">
+      <div class="skyclock">
+        <p class="big">{clock(now)}</p>
+        <p>Day {dayNumber(now)}. {n === 0 ? 'The cage is empty.' : awake(h)}</p>
+        <DayCurve hour={h} w={520} h={120} big />
+      </div>
+      <ul class="grid">{APPS.map((a) => <li key={a}><button onClick={() => nav.go({ app: a })}><i><Icon name={a} size={28} /></i>{APP_NAME[a]}</button></li>)}</ul>
+      <div class="notes">
+        {n === 0 && (
+          <section>
+            <h3>Start here</h3>
+            <p>Rats are happiest in pairs or more. See who needs a home.</p>
+            <button class="btn" onClick={() => nav.go({ app: 'adopt' })}>Meet the rats</button>
+          </section>
+        )}
+        <section>
+          <h3>Coming up</h3>
+          {next.length === 0 && <p>Nothing planned.</p>}
+          <ul>{next.map((e) => <li key={e.text}><span>{e.text}</span><small>{until(e.bio, now)}</small></li>)}</ul>
+        </section>
+        {news.length > 0 && (
+          <section>
+            <h3>News</h3>
+            <ul>{news.map((a) => <li key={a.id}><Icon name={ALERT_ICON[a.kind]} size={18} /><span>{a.text}</span><small>{ago(a.bio, now)}</small></li>)}</ul>
+          </section>
+        )}
+      </div>
+    </div>
+  );
+}
+
+export function Laptop({ nav }: { nav: Nav }) {
+  const app = useApp(), s = app.getState(), View = nav.at ? VIEW[nav.at.app] : Home;
+  return (
+    <NavCtx.Provider value={nav}>
+      <div class={`os sky-${skyName(hourOf(s.time.bio))} ${nav.at ? 'inapp' : ''}`}>
+        <header class="osbar">
+          <button class="osbtn" onClick={() => nav.go(null)} aria-label="Desktop"><Icon name="desktop" size={19} /></button>
+          <span class="gapfill" />
+          <span class="purse">{money(s.economy.money)}</span>
+          <span class="oclock">{clock(s.time.bio)}</span>
+          <button class="osbtn leave" onClick={app.closeLaptop}><Icon name="power" size={17} />Leave</button>
+        </header>
+        <nav class="rail" aria-label="Programs">
+          {APPS.map((a) => <button key={a} aria-current={nav.at?.app === a ? 'page' : undefined} onClick={() => nav.go({ app: a })}><Icon name={a} size={21} /><span>{APP_NAME[a]}</span></button>)}
+        </nav>
+        <main><View /></main>
+      </div>
+    </NavCtx.Provider>
+  );
+}

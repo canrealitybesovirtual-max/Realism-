@@ -1,0 +1,56 @@
+# Rats: architecture
+
+`docs/BRIEF.md` is the owner's brief and the authority on what the game must do. `app/src/core/types.ts` is the contract between modules.
+Source is `rats/app` (Vite + TypeScript + three 0.186). The build goes to `rats/play` and is committed: the site is served as plain files.
+
+## Rules for every module
+- Realism first: looks, movement, behaviour, biology. Nothing cartoonish, no fake buttons, no placeholder text, no stubs, no TODOs, no dead code.
+- Other modules are reached only through `core/types.ts` interfaces and the bus. If a contract is wrong, change it in types.ts, keep it compiling, and say so in your report.
+- `GameState` is plain JSON. Everything saved lives there; everything live (three objects, runtimes) does not.
+- Fixed step 1/60 s simulation (`Minds.step`, `World.update`), rendering interpolates `prevPos -> pos`. No allocation per frame or per step in steady state: reuse vectors.
+- Randomness in the simulation comes from an `Rng` that is passed in, never `Math.random()` (tests must be repeatable). Cosmetic jitter may use its own seeded Rng.
+- Small readable files (aim for under 500 lines), a short comment on why, not what. British or American spelling is fine, plain words in the interface.
+- Works on phones (touch, mid-range GPU) and desktop. Never rely on hover.
+- Code imports `three` and `three/addons/...` only from npm. No CDN, no network at run time.
+
+## World layout (metres, Y up, +X toward the window, +Z toward the TV wall)
+- Room inside: x -2.9 .. 1.75, z -1.95 .. 1.53 (alcove x -3.55..-2.9 for z > 0.55 up to 1.72), ceiling 3.4. Floor y = 0.01. Rug x -1.55..1.08, z -1.11..0.53.
+- Window: the whole +X wall, z -1.21..1.49, y 0..2.86; glass plane about x 1.80. Curtains hang at x 1.41..1.67 (`curtain` 24k triangles heavy cloth, `curtain 1` a sheer strip).
+- Bed: mattress top y about 0.42-0.52, x -1.16..0.54, z -1.70..0.19, headboard at z -1.74..-1.96, frame to z 0.19.
+- Dressing table (desk) top y 0.73, x -2.87..-1.47, z -1.92..-1.42, with a round vanity lamp at (-2.62, 0.93, -1.67). Red stool (-2.17, 0.49, -1.25). Laptop at (-2.2, 0.73, -1.62) facing +Z.
+- TV wall z 1.46-1.54; TV shelf x -1.22..0.31, y 0.46..0.66, z 1.24..1.54. Door x 0.55..1.32 at z 1.6.
+- Lamps: `Hanging light` pendant over the marble bedside table (0.9, 0.95, -1.48); `roof Light` spots and `Round light` ceiling panel (-0.73, 3.35, -0.2); `Little light` vanity ring.
+- Cage table: `cage_table.glb` at (-2.54, 0, 0.45) rot Y 90 deg, top y 0.80. Cage: `rat_cage.glb` at (-2.54, 0.80, 0.45) rot Y 90 deg: 1.0 m along world Z, 0.6 along X, 0.4 high. The door faces the room (+X).
+
+## Modules
+| Folder | Exports | Job |
+|---|---|---|
+| `core/` | types, rng, bus, state (new game) | contracts |
+| `sim/` | genetics, lifecycle, care, economy, names, coat | pure rules, no three.js, unit tested |
+| `mind/` | `createMinds(deps): Minds` | needs, senses, memory, utility choice, learning, social, body movement along paths |
+| `world/` | `createWorld(assets, bus): World` | cage, items, maze, navigation, affordances |
+| `rig/` | `loadRatModel()`, `RatView`, `Animator` | rigged rat, levels of detail, coat + fur, procedural animation |
+| `render/` | `createStage()` | renderer, room, baked light, day/night, lamps, curtains, dust, post, quality |
+| `player/` | `createPlayer()` | walking, touch, lean-in, hand, interactions |
+| `ui/` | `createUi()` | HUD, laptop system, rat panel, training, settings, guidance |
+| `audio/` | `createAudio(bus)` | positional synthesised sound |
+| `save/` | save/load/migrate/export/import | IndexedDB |
+| `main.ts` | | boot, loop, wiring |
+
+## Rat skeleton (fixed names)
+All joints have IDENTITY rest rotation in model space (only translations), so `bone.quaternion` is directly a rotation about model axes (+Z nose, +Y up, +X left). Adult scale is built in (model scale 1 = 300 g adult, nose to tail base about 0.21 m).
+`root > pelvis > spine1 > spine2 > spine3 > spine4 > neck > head`; `head > jaw, nose, ear_l, ear_r, eye_l, eye_r, whisk_l, whisk_r`;
+`spine4 > scapula_l > humerus_l > radius_l > hand_l > fingers_l` (and `_r`); `pelvis > femur_l > tibia_l > foot_l > toes_l` (and `_r`); `pelvis > tail1 > ... > tail12`.
+Morph targets on the body mesh, every level of detail: `blink_l`, `blink_r`, `pup`, `fat`, `thin`, `belly`.
+Files: `public/assets/rat/rat_lod0.glb` (~57k tris), `rat_lod1.glb` (~15k), `rat_lod2.glb` (~4k), sharing textures in `public/assets/rat/`: `detail` (neutralised fur detail), `normal`, `orm`, `masks` (R bare skin, G hood region, B belly, A fur length), `flow` (fur direction, tangent space).
+
+## Time
+`time.speed` scales biology. Behaviour and animation always run at natural pace. Up to 60x needs are lived (they drift with biological seconds and actions satisfy them in biological seconds); above that `sim/care` feeds, waters, ages and socialises statistically and the visible rats keep acting naturally. Time away uses the same statistical step, capped at 3 days, and never kills a rat.
+
+## Machine etiquette (parallel agents, 4 cores, 15 GB, no GPU)
+- Run every headless browser or Blender command through `tools/gate.sh browser <cmd>` / `tools/gate.sh blender <cmd>`. Close browsers when done; never leave one open while you think or edit.
+- `tools/shot.mjs` takes screenshots. SwiftShader is slow: use small viewports (960x540), one view at a time.
+- Blender 5.3 is available as `python3 -I script.py` with `import bpy`.
+- Start your own Vite dev server on your assigned port, and stop only that one.
+- Lab pages for a single module go in `app/lab/<module>.html` with `app/lab/<module>.ts`.
+- Do not run git commands that change anything; the lead commits. Do not edit files owned by another module.

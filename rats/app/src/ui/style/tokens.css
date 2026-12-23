@@ -1,0 +1,79 @@
+/*
+ * Small Hours. Two rooms, one voice:
+ *   .dusk  everything drawn over the bedroom: plum shade, soft light text, so nothing glares at night
+ *   .day   the laptop: a lit screen, white with a breath of rose
+ * Rose is the inside of a rat's ear, hay is the sun and caution, sage is well-being.
+ */
+@font-face { font-family: 'Vollkorn'; font-weight: 400 900; font-display: swap; font-feature-settings: 'lnum'; src: url('@fontsource-variable/vollkorn/files/vollkorn-latin-wght-normal.woff2') format('woff2-variations'); unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+2000-206F, U+20AC, U+2212; }
+@font-face { font-family: 'Vollkorn'; font-weight: 400 900; font-display: swap; font-feature-settings: 'lnum'; src: url('@fontsource-variable/vollkorn/files/vollkorn-latin-ext-wght-normal.woff2') format('woff2-variations'); unicode-range: U+0100-0130, U+0132-0151, U+0154-02BA, U+1E00-1E9F; }
+@font-face { font-family: 'Commissioner'; font-weight: 100 900; font-display: swap; src: url('@fontsource-variable/commissioner/files/commissioner-latin-wght-normal.woff2') format('woff2-variations'); unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+2000-206F, U+20AC, U+2212; }
+@font-face { font-family: 'Commissioner'; font-weight: 100 900; font-display: swap; src: url('@fontsource-variable/commissioner/files/commissioner-latin-ext-wght-normal.woff2') format('woff2-variations'); unicode-range: U+0100-0130, U+0132-0151, U+0154-02BA, U+1E00-1E9F; }
+
+.sh {
+  --display: 'Vollkorn', Georgia, serif;
+  --text: 'Commissioner', system-ui, sans-serif;
+  --safe-t: env(safe-area-inset-top, 0px); --safe-r: env(safe-area-inset-right, 0px); --safe-b: env(safe-area-inset-bottom, 0px); --safe-l: env(safe-area-inset-left, 0px);
+  --ease: cubic-bezier(.25, .8, .35, 1);
+  position: absolute; inset: 0; overflow: hidden; pointer-events: none; user-select: none; -webkit-user-select: none; -webkit-tap-highlight-color: transparent;
+  font: 400 15px/1.45 var(--text); font-variant-numeric: lining-nums; text-align: left;
+}
+/* Vollkorn's old-style 1 reads as an I, and the font shorthand would switch lining figures off again. */
+.sh *, .sh *::before, .sh *::after { box-sizing: border-box; font-feature-settings: 'lnum' !important; }
+.dusk {
+  --bg: rgb(43 35 49 / .9); --bg-solid: #2b2331; --raise: rgb(255 240 246 / .09); --raise-2: rgb(255 240 246 / .16); --line: rgb(255 240 246 / .14);
+  --ink: #f6eff2; --ink-2: #cbbdc8; --accent: #f2bcc6; --on-accent: #3a1f2b; --soft: rgb(242 188 198 / .16);
+  --good: #a5cdb1; --warn: #ebca85; --bad: #f5a593; --track: rgb(255 240 246 / .17); --shadow: 0 10px 34px rgb(18 10 22 / .35);
+  color: var(--ink); color-scheme: dark;
+}
+.day {
+  --bg: #fdfbfc; --bg-solid: #fdfbfc; --raise: #f4eff2; --raise-2: #eae2e7; --line: #e4dbe0;
+  --ink: #2c2430; --ink-2: #6b5e6d; --accent: #8a3a56; --on-accent: #fff; --soft: #f7e6ea;
+  --good: #3f6d57; --warn: #8a6212; --bad: #a13d2d; --track: #ebe2e7; --shadow: 0 14px 44px rgb(44 28 50 / .22);
+  color: var(--ink); color-scheme: light;
+}
+
+/* ─── basics shared by both */
+:where(.sh) button, :where(.sh) input, :where(.sh) select, :where(.sh) textarea { font: inherit; color: inherit; letter-spacing: inherit; }
+:where(.sh) button { appearance: none; border: 0; background: none; padding: 0; margin: 0; cursor: pointer; text-align: inherit; touch-action: manipulation; }
+:where(.sh) h1, :where(.sh) h2, :where(.sh) h3, :where(.sh) p, :where(.sh) ul, :where(.sh) ol, :where(.sh) dl, :where(.sh) dd, :where(.sh) figure { margin: 0; padding: 0; }
+:where(.sh) ul, :where(.sh) ol { list-style: none; }
+:where(.sh) h1, :where(.sh) h2, :where(.sh) h3 { font-family: var(--display); font-weight: 600; line-height: 1.18; text-wrap: balance; }
+:where(.sh) p { text-wrap: pretty; }
+.sh :focus { outline: none; }
+.sh :focus-visible { outline: 2.5px solid var(--accent); outline-offset: 2px; }
+.sh .icon { display: block; flex: none; }
+.sh [hidden] { display: none !important; }
+.vh { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+
+.btn {
+  display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 44px; padding: 0 18px; border-radius: 10px;
+  background: var(--raise); font-weight: 600; text-align: center; transition: background .16s, transform .16s;
+}
+.btn:hover { background: var(--raise-2); }
+.btn:active { transform: scale(.98); }
+.btn.main { background: var(--accent); color: var(--on-accent); }
+.btn.main:hover { filter: brightness(1.08); }
+.btn.quiet { background: none; color: var(--accent); padding: 0 10px; }
+.btn.quiet:hover { background: var(--soft); }
+.btn.danger { color: var(--bad); }
+.btn.small { min-height: 38px; padding: 0 13px; font-size: 14px; }
+.btn[disabled], .btn[aria-disabled=true] { opacity: .45; cursor: default; pointer-events: none; }
+.iconbtn { display: inline-grid; place-items: center; width: 44px; height: 44px; border-radius: 10px; flex: none; }
+.iconbtn:hover { background: var(--raise); }
+
+.meter { display: block; height: 4px; border-radius: 4px; background: var(--track); overflow: hidden; }
+.meter i { display: block; height: 100%; border-radius: 4px; background: var(--ink-2); transition: width .6s var(--ease); }
+.meter.good i { background: var(--good); } .meter.warn i { background: var(--warn); } .meter.bad i { background: var(--bad); } .meter.accent i { background: var(--accent); }
+
+.portrait { position: relative; display: block; flex: none; overflow: hidden; border-radius: 12px; background: radial-gradient(circle at 50% 38%, #efe3e6 0, #dccfd6 72%, #cfc0c9 100%); }
+.portrait img { display: block; width: 100%; height: 100%; object-fit: cover; animation: sh-in .5s var(--ease); }
+.portrait .icon { position: absolute; inset: 0; margin: auto; color: #9d8795; }
+@keyframes sh-in { from { opacity: 0; } }
+@keyframes sh-rise { from { opacity: 0; transform: translateY(10px); } }
+
+.sh .field { width: 100%; min-height: 44px; padding: 0 12px; border-radius: 10px; border: 1px solid var(--line); background: var(--bg-solid); }
+.sh .field:focus { border-color: var(--accent); }
+.scroll { overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; scrollbar-color: var(--track) transparent; -webkit-overflow-scrolling: touch; touch-action: pan-y; }
+
+.still *, .still *::before, .still *::after { animation-duration: .01ms !important; transition-duration: .01ms !important; }
+@media (prefers-reduced-motion: reduce) { .sh *, .sh *::before, .sh *::after { animation-duration: .01ms !important; transition-duration: .01ms !important; } }

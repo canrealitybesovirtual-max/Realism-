@@ -1,0 +1,123 @@
+import type { ActDef } from '../ctx';
+import { clamp, hash, lerp, noise, ss, TAU } from '../math';
+import { C, F, paw, type Pose } from '../pose';
+import { curl, face, loaf, reach, sit, stance, tuck } from '../postures';
+
+/** Rise until the mouth can be about y metres up at z ahead; the last bit is done by the mouth reach. */
+function riseTo(p: Pose, y: number, z: number): number {
+  const up = clamp((y - 0.034) / 0.1), a = up * 0.95;
+  p[C.rx]! -= a; p[C.hy]! += up * 0.004 - 0.004; p[C.hz]! += clamp(z - 0.1, -0.03, 0.02) * 0.4 + up * 0.004; p[C.lx]! -= up * 0.1; p[C.nx]! += 0.02; p[C.dx]! += up * 0.25;
+  if (up > 0.12) for (let i = 2; i < 4; i++) stance(p, i, 0.004, 0.008 * up);
+  return up;
+}
+
+/** Sitting up with the food in both hands, turning it, gnawing in bursts, pausing to chew and look round. At a bowl it eats head down. */
+const eat: ActDef = {
+  ease: 0.4,
+  pose(c, p) {
+    const bite = c.soft(4, noise(c.t * 0.62, 3 + Math.floor(c.rnd(1) * 50)) > -0.28 ? 1 : 0, 9), th = (c.m[6]! += TAU * lerp(4.4, 5.6, bite) * c.dt), jaw = Math.sin(th);
+    p[C.sniff] = 0.15; p[C.lid] = 0.06;
+    if (!c.holding && c.hasLook) {                                                              // from a bowl
+      const lift = 1 - c.soft(8, Math.floor(c.t / 2.6) % 3 === 2 ? 0 : 1, 6);
+      riseTo(p, c.look.y, c.look.z); p[C.nx]! += 0.18 * (1 - lift); p[C.dx]! += 0.35 * (1 - lift); p[C.mouth] = 1 - lift; p[C.hy]! -= 0.004; p[C.look] = 0.3 * lift; p[C.idle] = 0.35 * lift;
+      p[C.jaw]! += 0.09 + 0.09 * jaw; p[C.nx]! += 0.015 * jaw * (1 - lift); stance(p, 0, 0.003, 0.004); stance(p, 1, 0.003, -0.003); return;
+    }
+    const small = c.holding === 'treat' ? 0.0015 : 0;
+    sit(p, 1, 0.04 + 0.1 * noise(c.t * 0.2, 5)); p[C.look] = 0.18; p[C.idle] = 0.35 + 0.3 * (1 - bite); p[C.nx]! += 0.06 * bite; p[C.dx]! += 0.05 + 0.08 * bite;
+    // Turn the food: the hands shuffle one after the other, every second or so.
+    const tw = c.t * 0.85, n = Math.floor(tw), x = tw - n, dir = hash(n) < 0.5 ? -1 : 1, roll = dir * Math.sin(Math.PI * ss(x, 0.55, 1)) * 0.003;
+    const away = (1 - bite) * 0.006;
+    for (let i = 0; i < 2; i++) face(p, i, 1, 0.0088 - small + (i ? roll : -roll) * 0.4, -0.0345 - away + (i ? -roll : roll) + 0.0006 * jaw, 0.0475 + away * 0.3 + (i ? roll : -roll) * 0.6, -0.35, -0.55, -0.95), curl(p, i, 0.75 + roll * 40);
+    p[C.jaw]! += 0.07 + (0.075 + 0.03 * bite) * jaw; p[C.dx]! += 0.012 * bite * jaw; p[C.nosex]! += 0.05 * jaw; p[C.whisk]! += 0.05 * jaw; p[C.earFlat] = 0.08;
+  },
+};
+
+/** Tongue on the ball of the spout, 6-7 laps a second in bouts, throat bobbing. */
+const drink: ActDef = {
+  ease: 0.38,
+  pose(c, p) {
+    const y = c.hasLook ? c.look.y : 0.05, up = riseTo(p, y, c.hasLook ? c.look.z : 0.11), pause = c.soft(4, noise(c.t * 0.42, 21) < -0.52 ? 1 : 0, 9), th = (c.m[6]! += TAU * 6.5 * c.dt), l = Math.sin(th), on = 1 - pause;
+    p[C.mouth] = 1 - 0.12 * pause; p[C.look] = 0; p[C.idle] = 0.12; p[C.sniff] = 0.08; p[C.lid] = 0.22; p[C.dx]! -= 0.3 * (1 - up) + 0.12; p[C.nx]! -= 0.1;
+    p[C.jaw]! += 0.12 + on * 0.1 * l; p[C.lick]! += on * ss(l, -0.4, 0.7); p[C.ux]! += 0.006 * on * l;
+    // Higher spouts: the hands come up, one now and then on the bottle or bars.
+    const f = ss(up, 0.18, 0.4);
+    if (f > 0) for (let i = 0; i < 2; i++) { const hold = c.soft(8 + i * 2, noise(c.t * 0.25, 30 + i) > 0.1 ? 1 : 0, 6) * (c.hasLook ? 1 : 0), o = paw(i); tuck(p, i, f, 0.013, 0.016, 0.064, 0.85, -0.1, 0); curl(p, i, 0.5); if (hold > 0) { p[o + F.body] = 1 - hold; p[o + F.x] = lerp(p[o + F.x]!, c.look.x + (i ? -0.012 : 0.012), hold); p[o + F.y] = lerp(p[o + F.y]!, y - 0.028, hold); p[o + F.z] = lerp(p[o + F.z]!, c.look.z + 0.004, hold); p[o + F.pitch] = lerp(0.85, -0.9, hold); } }
+  },
+};
+
+/** Gnawing something fixed: teeth on it, head tilted, hands braced against it. */
+const chew: ActDef = {
+  ease: 0.36,
+  pose(c, p) {
+    const on = c.soft(4, noise(c.t * 0.5, 13) > -0.4 ? 1 : 0, 9), th = (c.m[6]! += TAU * 5.4 * c.dt), j = Math.sin(th), tilt = c.soft(8, noise(c.t * 0.3, 15) > 0 ? 1 : -1, 5) * c.side, look = c.hasLook;
+    if (look) { riseTo(p, c.look.y, c.look.z); p[C.mouth] = 1 - 0.25 * (1 - on); } else { sit(p, 0.2, 0); p[C.nx]! += 0.2; }
+    p[C.look] = look ? 0 : 0.3; p[C.idle] = 0.2; p[C.sniff] = 0.2 + 0.4 * (1 - on); p[C.dz]! += 0.3 * tilt; p[C.nz]! += 0.12 * tilt; p[C.ny]! += 0.1 * tilt; p[C.lid] = 0.12;
+    p[C.jaw]! += 0.12 + 0.13 * on * j; p[C.nx]! += 0.022 * on * j; p[C.ux]! += 0.01 * on * Math.sin(th * 0.5);
+    if (look) { const i = tilt > 0 ? 1 : 0, k = ss(c.t, 0.15, 0.5); reach(p, i, k, 0.017 + Math.abs(c.look.x) * 0.5, Math.max(0.006, c.look.y * 0.55), c.look.z - 0.006, -0.45, -0.1, -0.2); curl(p, i, 0.5); }
+  },
+};
+
+/** Forepaws rake the bedding back in turns; every so often the hind feet kick the heap away. */
+const dig: ActDef = {
+  ease: 0.25,
+  pose(c, p) {
+    const phase = c.seq(0, c.vary(1, 0.9, 1.7), (was, n) => { const r = c.rnd(n); c.after = was === 0 ? (r < 0.7 ? 1 : 2) : was === 1 ? (r < 0.75 ? 0 : 2) : 0; return c.after === 0 ? 0.8 + 1.2 * r : c.after === 1 ? 0.5 : 0.5 + 0.7 * r; });
+    const rake = c.soft(4, phase === 0 ? 1 : 0, 16), kick = c.soft(6, phase === 1 ? 1 : 0, 24), hz = lerp(5.6, 3.6, c.stiff) * (0.85 + 0.3 * c.power), th = (c.m[8]! += TAU * hz * c.dt), turn = 0.25 * noise(c.t * 0.35, 17);
+    p[C.rx]! += 0.03 + 0.05 * kick; p[C.hy]! += 0.003 + 0.007 * kick; p[C.ux]! += 0.06; p[C.lx]! += 0.05 + 0.2 * kick; p[C.nx]! += 0.32; p[C.dx]! += 0.24; p[C.uy]! += turn; p[C.ny]! += turn; p[C.look] = 0.1; p[C.idle] = 0.3; p[C.sniff] = 0.8 - 0.5 * rake; p[C.lid] = 0.25 * rake; p[C.earFlat] = 0.3 * rake;
+    for (let i = 0; i < 2; i++) {
+      const a = th + i * Math.PI, z = Math.sin(a), pull = Math.cos(a);                          // pull < 0 while the paw comes back along the ground
+      reach(p, i, rake, 0.011 + 0.003 * z, 0.0035 + 0.012 * ss(pull, -0.1, 0.8), 0.05 + 0.019 * z, 0.45 - 0.45 * z, -0.12, 0); curl(p, i, 0.35 - 0.3 * z);
+    }
+    p[C.uz]! += 0.06 * rake * Math.sin(th); p[C.uy]! += 0.05 * rake * Math.cos(th); p[C.nx]! += 0.03 * rake * Math.sin(2 * th);
+    const kt = (c.m[10] = phase === 1 ? c.m[1]! / 0.5 : c.m[10]!);
+    for (let i = 2; i < 4; i++) { const u = clamp(kt * 2 - (i - 2) * 0.8), k = kick * Math.sin(Math.PI * clamp(u * 1.05)); if (k > 0.001) { reach(p, i, k, 0.026, 0.004 + 0.012 * u, -0.045 - 0.055 * u, 0.4 + 0.6 * u); curl(p, i, -0.3); } }
+    p[C.rz]! += 0.06 * kick * Math.sin(Math.PI * 2 * kt);
+  },
+};
+
+/** Trotting off with something in the teeth, head high. */
+const carry: ActDef = { ease: 0.25, pose(c, p) { const big = c.holding === 'paper' || c.holding === 'ball'; p[C.nx]! -= 0.24; p[C.dx]! += 0.06; p[C.ux]! -= 0.05; p[C.jaw]! += big ? 0.2 : 0.12; p[C.sniff] = 0.12; p[C.look] = 0.45; p[C.idle] = 0.3; p[C.whisk] = 0.25; p[C.tailUp]! += 0.08; } };
+const fetch: ActDef = { ease: 0.22, pose(c, p) { carry.pose(c, p); if (c.holding) { p[C.jaw]! += 0.06; } else { p[C.nx]! += 0.4; p[C.jaw] = 0; p[C.sniff] = 0.7; p[C.look] = 0.9; } } };
+
+/** Building: shove the heap forward with nose and hands, tug at strands with a shake of the head, pat it down, shred a piece. */
+const nest: ActDef = {
+  ease: 0.35,
+  pose(c, p) {
+    const phase = c.seq(0, c.vary(1, 0.9, 1.4), (_, n) => { const r = c.rnd(n); c.after = r < 0.4 ? 0 : r < 0.7 ? 1 : r < 0.86 ? 2 : 3; return c.after === 0 ? 1 + 0.6 * r : c.after === 1 ? 0.9 + 0.6 * r : c.after === 2 ? 0.8 : 1.8; });
+    const push = c.soft(4, phase === 0 ? 1 : 0, 9), tug = c.soft(6, phase === 1 ? 1 : 0, 9), pat = c.soft(8, phase === 2 ? 1 : 0, 9), shred = c.soft(10, phase === 3 ? 1 : 0, 8), th = (c.m[12]! += TAU * lerp(1.5, 3.2, pat + tug) * c.dt), s = Math.sin(th), a = 0.3 * noise(c.t * 0.3, 19);
+    p[C.look] = 0.1; p[C.idle] = 0.4; p[C.sniff] = 0.5; p[C.uy]! += a; p[C.ny]! += a;
+    p[C.ux]! += 0.14 * (push + pat); p[C.nx]! += 0.18 * (push + tug); p[C.dx]! += 0.18 * push + 0.12 * tug; p[C.rx]! += 0.06 * push;
+    p[C.hz]! += push * 0.009 * ss(s, -0.6, 0.6); p[C.hz]! -= tug * (0.006 + 0.004 * s); p[C.jaw]! += 0.1 * (tug + push); p[C.ny]! += tug * 0.2 * Math.sin(2.3 * th); p[C.dz]! += tug * 0.22 * Math.sin(2.3 * th + 0.5); p[C.nx]! -= tug * 0.12 * ss(s, -0.5, 0.5);
+    const u = push + pat;
+    if (u > 0.002) for (let i = 0; i < 2; i++) { const b = i ? -s : s; reach(p, i, clamp(u) * (1 - shred), 0.015, 0.005 + 0.008 * pat * ss(b, 0, 1) + 0.004 * push * ss(b, 0, 1), 0.052 + 0.016 * push * b, -0.15 + 0.2 * pat); curl(p, i, 0.15); }
+    if (shred > 0.002) { sit(p, shred, 0.05); const j = Math.sin(TAU * 4.6 * c.t); for (let i = 0; i < 2; i++) { face(p, i, clamp(shred + u), 0.008, -0.036 - 0.004 * ss(s, 0, 1) * (i ? 1 : 0.3), 0.048, -0.35, -0.5, -0.9); curl(p, i, 0.7); } p[C.jaw]! += shred * (0.1 + 0.08 * j); }
+  },
+};
+
+/** Up on the lever with both hands, weight on it, off again; the head dips to where the reward comes. */
+const pressLever: ActDef = {
+  ease: 0.25,
+  pose(c, p) {
+    const T = c.vary(1, 1.05, 1.3) * (1 + 0.4 * c.stiff), u = Math.min(c.t, 1e6) / T, n = Math.floor(u), x = n > 0 && c.dur < T * 1.6 ? 1 : u - n, up = ss(x, 0.05, 0.32) * (1 - ss(x, 0.72, 0.95)), press = ss(x, 0.36, 0.48) * (1 - ss(x, 0.6, 0.72));
+    const L = c.look, y = c.hasLook ? L.y : 0.05, z = c.hasLook ? L.z : 0.11, X = c.hasLook ? L.x : 0;
+    p[C.rx]! -= up * clamp(0.18 + y * 4.2, 0, 0.75); p[C.hy]! += 0.002 * up - 0.004 * press; p[C.hz]! += up * clamp(z - 0.105, -0.02, 0.02) + 0.004 * press; p[C.lx]! += 0.05 * up; p[C.nx]! += 0.18 * up + 0.12 * press; p[C.dx]! += 0.22 * up; p[C.look] = 0.25; p[C.sniff] = 0.5; p[C.idle] = 0.3;
+    for (let i = 0; i < 2; i++) { const d = ss(up, 0.12 + i * 0.1, 0.9); reach(p, i, d, 0.0095 + (i ? -X : X), y + 0.0035 + 0.01 * (1 - ss(up, 0.7, 1)) - 0.0045 * press, z - 0.004, 0.05, 0, 0); curl(p, i, 0.15); }
+  },
+};
+
+/** Mother crouched over the litter with the back arched, or a pup at the teat treading with its hands. */
+const nurse: ActDef = {
+  ease: 0.7,
+  pose(c, p) {
+    if (c.morph.pup > 0.45) {
+      const t = Math.sin(TAU * 1.5 * c.t), suck = Math.sin(TAU * 2.4 * c.t); loaf(p, 0.6); p[C.rx]! -= 0.12; p[C.nx]! -= 0.3; p[C.dx]! -= 0.2 - 0.04 * suck; p[C.jaw]! += 0.14 + 0.05 * suck; p[C.idle] = 0.15; p[C.look] = 0; p[C.sniff] = 0.1; p[C.rz]! += 0.06 * noise(c.t * 0.5, 4);
+      for (let i = 0; i < 2; i++) { reach(p, i, 0.9, 0.016, 0.016 + 0.004 * (i ? t : -t), 0.07 + 0.005 * (i ? -t : t), -0.8); }
+      return;
+    }
+    const lick = c.soft(4, noise(c.t * 0.16, 23) > 0.25 ? 1 : 0, 3), l = Math.sin(TAU * 5 * c.t);
+    p[C.lx]! += 0.52; p[C.ux]! += 0.34; p[C.rx]! -= 0.3; p[C.hy]! += 0.003; p[C.nx]! += lerp(-0.02, 0.35, lick); p[C.dx]! += lerp(0.05, 0.4, lick); p[C.ny]! += c.side * 0.35 * lick;
+    for (let i = 0; i < 4; i++) stance(p, i, i < 2 ? 0.007 : 0.009, i < 2 ? -0.004 : 0.002);
+    p[C.lid] = 0.3 + 0.25 * (1 - lick); p[C.look] = 0.25; p[C.idle] = 0.25; p[C.sniff] = 0.12; p[C.jaw]! += lick * (0.1 + 0.07 * l); p[C.lick]! += lick * ss(l, -0.2, 0.8);
+  },
+};
+export const FEED = { eat, drink, chew, dig, carry, fetch, nest, pressLever, nurse };

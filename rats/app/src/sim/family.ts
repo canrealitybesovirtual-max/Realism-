@@ -1,0 +1,139 @@
+import { DAY, HOUR, type Bus, type GameState, type Rat, type RatId, type Rng, type Sex } from '../core/types';
+import { say } from './alerts';
+import { cross } from './genetics';
+import { CAGE_LIMIT, liveTogether } from './housing';
+import {
+  ageDays, buckFertility, clamp, doeFertility, drawLitter, gestation, meanLitter, menopauseDay, MONTH, PUBERTY_F, PUBERTY_M, receptive, WEANED_DAY,
+} from './lifecycle';
+import { freshName } from './names';
+import { litterCoi } from './pedigree';
+import { bond, createRat, newId } from './rats';
+
+/** Does a nursing mother still have pups at the teat? */
+export function nursing(s: GameState, r: Rat): boolean {
+  if (r.sex !== 'f' || s.time.bio - r.lastLitter > WEANED_DAY * DAY) return false;
+  for (const id in s.rats) if (s.rats[id]!.motherId === r.id && ageDays(s.rats[id]!, s.time.bio) < WEANED_DAY) return true;
+  return false;
+}
+export const canSire = (r: Rat, bio: number): boolean => r.sex === 'm' && !r.neutered && ageDays(r, bio) >= PUBERTY_M;
+export const canConceive = (r: Rat, bio: number): boolean => {
+  const d = ageDays(r, bio);
+  return r.sex === 'f' && !r.neutered && !r.pregnancy && d >= PUBERTY_F && d < menopauseDay(r.id) && r.health > 0.3;
+};
+/** Is she in season right now? Also true for about a day after giving birth. Nursing pauses her cycle. */
+export function inSeason(s: GameState, r: Rat): boolean {
+  const bio = s.time.bio, since = bio - r.lastLitter;
+  if (!canConceive(r, bio)) return false;
+  if (since < 24 * HOUR) return since >= 8 * HOUR;
+  return !nursing(s, r) && receptive(r, bio);
+}
+
+/**
+ * Nature decides, out of sight: a doe in season sharing a home with a grown, intact buck will probably conceive over
+ * that night. Does stop cycling when the cage is badly overfull, which also keeps a neglected colony from growing for ever.
+ */
+export function matingHour(s: GameState, rng: Rng, bus: Bus): void {
+  let bucks = false, count = 0;
+  for (const id in s.rats) { const r = s.rats[id]!; if (r.where === 'cage' && canSire(r, s.time.bio)) bucks = true; count += 1 + (r.pregnancy?.litter ?? 0); }
+  if (!bucks) return;
+  for (const id in s.rats) {
+    const doe = s.rats[id]!;
+    if (count >= 2 * CAGE_LIMIT[s.housing.cage] || doe.where !== 'cage' || !inSeason(s, doe) || rng() > 0.12 * doeFertility(id, ageDays(doe, s.time.bio))) continue;
+    let mate: Rat | null = null, best = 0;
+    for (const other in s.rats) {
+      const b = s.rats[other]!;
+      if (b.where !== 'cage' || !canSire(b, s.time.bio) || !liveTogether(s, doe, b)) continue;
+      const w = buckFertility(ageDays(b, s.time.bio)) * (0.5 + 0.5 * b.health) * (0.4 + b.personality.bold) * rng();
+      if (w > best) { best = w; mate = b; }
+    }
+    if (!mate || rng() > buckFertility(ageDays(mate, s.time.bio))) continue;
+    conceive(s, doe, mate, rng);
+    count += doe.pregnancy!.litter;
+    say(bus, 'info', `${doe.name} and ${mate.name} have been very close tonight. There may be pups in about three weeks.`, id);
+  }
+}
+export function conceive(s: GameState, doe: Rat, buck: Rat, rng: Rng): void {
+  const bio = s.time.bio, coi = litterCoi(s, doe.id, buck.id), litter = drawLitter(meanLitter(doe, coi, bio), rng);
+  doe.pregnancy = { fatherId: buck.id, sire: buck.genome, conceived: bio, due: gestation(litter, bio, rng), litter, coi };
+}
+
+const NUMBER = ['no', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten', 'eleven', 'twelve', 'thirteen', 'fourteen', 'fifteen', 'sixteen'];
+
+/** The pups arrive, in the nest box when there is one. */
+export function giveBirth(s: GameState, mother: Rat, rng: Rng, bus: Bus): RatId[] {
+  const p = mother.pregnancy!, bio = s.time.bio, ids: RatId[] = [], names: string[] = [];
+  const nest = s.items.find((i) => i.kind === 'nestBox' && i.zone === 'cage'), [x, y, z] = nest ? [nest.x, nest.y, nest.z] : mother.pos;
+  for (let i = 0; i < p.litter; i++) {
+    const id = newId(s, 'r'), sex: Sex = rng.chance(0.5) ? 'f' : 'm', name = freshName(s, sex, rng, names);
+    names.push(name);
+    const a = (i / p.litter) * Math.PI * 2;
+    s.rats[id] = createRat({
+      id, name, sex, genome: cross(mother.genome, p.sire, rng), born: bio, source: 'bred', motherId: mother.id, fatherId: p.fatherId, coi: p.coi,
+      // Pups of a mother at ease with people start out braver, and learn the rest from her.
+      trust: 0.12 + 0.3 * mother.trust, health: clamp(0.98 - 0.4 * p.coi), pos: [x + Math.cos(a) * 0.025, y, z + Math.sin(a) * 0.025],
+    }, bio, rng);
+    ids.push(id);
+  }
+  for (let i = 0; i < ids.length; i++) {
+    const pup = s.rats[ids[i]!]!;
+    bond(pup, mother, 0.8, bio);
+    for (let j = 0; j < i; j++) bond(pup, s.rats[ids[j]!]!, 0.7, bio);
+  }
+  mother.pregnancy = null; mother.lastLitter = bio;
+  bus.emit('born', { motherId: mother.id, ids });
+  bus.emit('changed', { what: 'rats' });
+  say(bus, 'birth', `${mother.name} has given birth to ${NUMBER[ids.length] ?? ids.length} ${ids.length === 1 ? 'pup' : 'pups'}. Let her nest be for a few days.`, mother.id);
+  return ids;
+}
+
+// ─────────────────────────────── goodbyes
+export type Cause = 'old age' | 'illness' | 'neglect';
+
+function memorialWords(r: Rat, bio: number, cause: Cause): string {
+  const [she, her] = r.sex === 'f' ? ['She', 'her'] : ['He', 'his'], p = r.personality, m = (bio - r.born) / MONTH;
+  const lines: string[] = [];
+  if (cause === 'old age') lines.push(`${r.name} went to sleep in the nest and did not wake up, after ${span(m)}. A full life for a rat.`);
+  else if (cause === 'illness') lines.push(`${r.name} was tired, and slipped away quietly in the nest after ${span(m)}.`);
+  else lines.push(`${r.name} grew too weak and died in ${her} sleep. ${she} needed more than ${r.sex === 'f' ? 'she' : 'he'} got.`);
+  const top = (Object.keys(p) as (keyof typeof p)[]).sort((a, b) => Math.abs(p[b] - 0.5) - Math.abs(p[a] - 0.5))[0]!, hi = p[top] >= 0.5;
+  lines.push({
+    bold: hi ? `${she} was always the first to see what the noise was.` : `${she} took ${her} time with everyone, and it was worth the wait.`,
+    curious: hi ? `No pocket, sleeve or box went unsearched.` : `${she} liked ${her} own corner and ${her} own ways.`,
+    social: hi ? `${she} was never far from the middle of the pile.` : `${she} chose ${her} company with care.`,
+    food: hi ? `${she} could hear a seed drop from two rooms away.` : `${she} took treats politely, and only the good ones.`,
+    calm: hi ? `${she} made everyone around ${r.sex === 'f' ? 'her' : 'him'} slow down a little.` : `${she} did everything at a run.`,
+  }[top]);
+  const trick = Object.entries(r.skills).filter(([, k]) => k!.level > 0.7).map(([t]) => t);
+  if (trick.length) lines.push(`${she} learned to ${trick.length > 1 ? `${trick.slice(0, -1).map(trickWord).join(', ')} and ${trickWord(trick[trick.length - 1]!)}` : trickWord(trick[0]!)}.`);
+  if (r.showWins) lines.push(`${she} won ${r.showWins === 1 ? 'a rosette' : `${r.showWins} rosettes`}.`);
+  if (r.trust > 0.7) lines.push(`${she} trusted you completely.`);
+  else if (r.trust > 0.4) lines.push(`${she} was glad when you came.`);
+  return lines.join(' ');
+}
+const trickWord = (t: string) => ({ come: 'come when called', spin: 'spin', stand: 'stand tall', fetch: 'fetch', jump: 'jump a gap', lever: 'press a lever', maze: 'run a maze' })[t] ?? t;
+function span(months: number): string {
+  const y = Math.floor(months / 12), m = Math.floor(months - 12 * y);
+  const part = (n: number, w: string) => `${NUMBER[n]} ${w}${n === 1 ? '' : 's'}`;
+  return y && m ? `${part(y, 'year')} and ${part(m, 'month')}` : y ? part(y, 'year') : part(Math.max(1, m), 'month');
+}
+
+/** Move a rat out of the living records and into the pedigree. */
+export function depart(s: GameState, r: Rat, how: 'died' | 'rehomed'): void {
+  delete s.rats[r.id];
+  s.gone[r.id] = { id: r.id, name: r.name, sex: r.sex, coat: r.coat, born: r.born, motherId: r.motherId, fatherId: r.fatherId, source: r.source, left: s.time.bio, how };
+  for (const id in s.rats) delete s.rats[id]!.bonds[r.id];
+  const show = s.economy.shows;
+  if (show.entered.includes(r.id)) show.entered = show.entered.filter((x) => x !== r.id);
+  for (const k in s.marks) if (k.split(':')[1] === r.id) delete s.marks[k];
+}
+export function die(s: GameState, r: Rat, cause: Cause, bus: Bus): void {
+  const bio = s.time.bio, { id, name, sex, coat, born, motherId, fatherId, source } = r;
+  s.memorials.push({ rat: { id, name, sex, coat, born, motherId, fatherId, source }, died: bio, cause, words: memorialWords(r, bio, cause), photo: null });
+  depart(s, r, 'died');
+  bus.emit('died', { id, cause });
+  say(bus, 'death', cause === 'old age' ? `${name} died in ${sex === 'f' ? 'her' : 'his'} sleep of old age.` : `${name} has died.`, id);
+  bus.emit('changed', { what: 'rats' });
+  const left = Object.keys(s.rats);
+  if (left.some((o) => s.rats[o]!.motherId === id && ageDays(s.rats[o]!, bio) < WEANED_DAY)) say(bus, 'care', `${name}'s pups are being fed by hand every few hours until they are weaned.`);
+  if (left.length === 1) say(bus, 'social', `${s.rats[left[0]!]!.name} is alone now. Rats grieve, and need company.`, left[0]!);
+}

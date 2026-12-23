@@ -1,0 +1,128 @@
+import * as THREE from 'three';
+import { describe, expect, it } from 'vitest';
+import { ADULT, runtime, SCENARIOS, setAct, STAGES, STEP, step, view } from '../lab/anim.drive';
+import { makeRng } from '../src/core/rng';
+import rigText from '../public/assets/rat/rig.json?raw';
+import type { BehaviourId, Morph, RatRuntime, RatView } from '../src/core/types';
+import { Animator, type AnimatorOut, type RigInfo } from '../src/rig/animator';
+
+const info = JSON.parse(rigText) as RigInfo;
+const FEET = ['fingers_l', 'fingers_r', 'toes_l', 'toes_r'] as const;
+
+class Doll {
+  readonly bones: Record<string, THREE.Bone> = {}; readonly root = new THREE.Group(); readonly rt: RatRuntime; readonly anim: Animator; readonly out: AnimatorOut; readonly view: RatView;
+  constructor(m: Morph = ADULT, seed = 5) {
+    for (const j of info.joints) { const b = new THREE.Bone(); b.name = j.name; this.bones[j.name] = b; (j.parent ? this.bones[j.parent]! : this.root).add(b); }
+    this.rt = runtime(m); this.anim = new Animator(this.bones, info, seed); this.out = { morphs: { blinkL: 0, blinkR: 0, breath: 0 }, root: this.root }; this.view = view(this.root, this.bones);
+  }
+  tick(partner: RatView | null = null): void { this.anim.update(this.rt, 1, STEP, this.out, partner); }
+  world(bone: string, at?: [number, number, number]): THREE.Vector3 {
+    this.root.updateMatrixWorld(true); const j = info.joints.find((k) => k.name === bone)!.at;
+    return this.bones[bone]!.localToWorld(at ? new THREE.Vector3(at[0] - j[0], at[1] - j[1], at[2] - j[2]) : new THREE.Vector3());
+  }
+}
+/** Joint angles as the rig states its limits: q = Rx Ry Rz. */
+function overLimit(d: Doll): string | null {
+  const e = new THREE.Euler();
+  for (const [name, l] of Object.entries(info.limits)) {
+    e.setFromQuaternion(d.bones[name]!.quaternion, 'XYZ');
+    for (const k of ['x', 'y', 'z'] as const) if (e[k] < l[k][0] - 0.002 || e[k] > l[k][1] + 0.002) return `${name}.${k} = ${e[k].toFixed(3)} outside ${l[k].join('..')}`;
+  }
+  return null;
+}
+function sane(d: Doll): void {
+  for (const b of Object.values(d.bones)) { const q = b.quaternion; if (!Number.isFinite(q.x + q.y + q.z + q.w + b.position.x + b.position.y + b.position.z)) throw new Error(`${b.name} is not a number`); }
+}
+
+/** Longest drift of any paw between touching down and lifting off, and the order they land in. */
+function slide(speed: number, turn: number, seconds: number): { worst: number; plants: number; lh: number[]; order: string; over: string | null } {
+  const d = new Doll(); for (let i = 0; i < 40; i++) { step(d.rt, 0, 0); d.tick(); }
+  setAct(d.rt, 'walk'); const at: (THREE.Vector3 | null)[] = [null, null, null, null]; let worst = 0, plants = 0, order = '', over: string | null = null; const lh: number[] = [];
+  for (let i = 0; i < seconds * 60; i++) {
+    step(d.rt, speed, turn); d.tick(); over ??= overLimit(d);
+    FEET.forEach((f, k) => {
+      if (!d.anim.down[k]) { at[k] = null; return; }
+      const p = d.world(f);
+      if (!at[k]) { at[k] = p.clone(); if (i) { plants++; order += 'fFhH'[k]; if (k === 2) lh.push(i / 60); } }
+      worst = Math.max(worst, p.distanceTo(at[k]!));
+    });
+  }
+  return { worst, plants, lh, order, over };
+}
+
+describe('gait', () => {
+  it.each([[0.1, 0], [0.3, 0], [0.8, 0], [0.12, 1.2], [0, 1.5], [-0.07, 0]])('paws stay where they are planted at %f m/s, turning %f rad/s', (speed, turn) => {
+    const s = slide(speed, turn, 6);
+    expect(s.plants).toBeGreaterThan(speed === 0 ? 12 : 20); expect(s.worst).toBeLessThan(0.001); expect(s.over).toBeNull();
+  });
+  it('walks in lateral sequence (LH, LF, RH, RF) with a measured rat stride', () => {
+    const s = slide(0.2, 0, 6), cycle = s.order.slice(6);
+    for (let i = 0; i + 1 < cycle.length; i++) expect('hfHF'.indexOf(cycle[i + 1]!)).toBe(('hfHF'.indexOf(cycle[i]!) + 1) % 4);
+    const n = s.lh.length - 1, period = (s.lh[n]! - s.lh[1]!) / (n - 1);
+    expect(period * 0.2).toBeGreaterThan(0.09); expect(period * 0.2).toBeLessThan(0.125);
+  });
+});
+
+describe('behaviours', () => {
+  it('never snaps, breaks a joint or goes NaN across 2000 random changes of behaviour, speed, stage and support', () => {
+    const rng = makeRng(77), ids = [...new Set(Object.values(SCENARIOS).map((s) => { const r = { a: runtime(), b: runtime() }; s.start(r); return r.a.act.id; }))] as BehaviourId[], other = new Doll(), stages = Object.values(STAGES);
+    let d = new Doll(), worst = 0, where = '', limb = 0, limbAt = ''; const last = new Map<string, THREE.Quaternion>();
+    for (let i = 0; i < 20; i++) { step(other.rt, 0, 0); other.tick(); }
+    for (let n = 0; n < 2000; n++) {
+      if (n % 100 === 0) { d = new Doll(stages[(n / 100) % stages.length]!, n); last.clear(); }
+      const id = rng.pick(ids), b = d.rt.body, was = d.rt.act.id;
+      setAct(d.rt, id, { power: rng(), side: rng.pick([-1, 0, 1]), dur: rng.chance(0.5) ? rng.range(0.5, 4) : Infinity, holding: rng.pick([null, 'pellet', 'treat', 'paper']), look: rng.chance(0.5) ? d.view.root.localToWorld(new THREE.Vector3(rng.range(-0.05, 0.05), rng.range(0, 0.2), rng.range(0.05, 0.18))) : null });
+      d.rt.mood.fear = rng(); d.rt.mood.sleepiness = rng();
+      b.mode = id === 'held' ? 'held' : id === 'ride' ? 'ride' : id === 'wheel' ? 'wheel' : id === 'climb' ? 'climb' : id === 'jump' && rng.chance(0.5) ? 'air' : 'ground';
+      const v = rng.chance(0.5) ? 0 : rng.range(-0.05, 0.9), w = rng.chance(0.6) ? 0 : rng.range(-3, 3), partner = rng.chance(0.3) ? other.view : null, frames = rng.int(4, 40);
+      other.rt.body.pos.copy(b.pos).addScaledVector(b.fwd, 0.1); other.rt.body.prevPos.copy(other.rt.body.pos); other.tick();
+      for (let i = 0; i < frames; i++) {
+        step(d.rt, v, w); d.tick(partner); sane(d);
+        const over = overLimit(d); if (over) throw new Error(`${id}: ${over}`);
+        for (const [name, bone] of Object.entries(d.bones)) {
+          const q = last.get(name); if (!q) { last.set(name, bone.quaternion.clone()); continue; }
+          const a = q.angleTo(bone.quaternion), trunk = /pelvis|spine|neck|head|root|scap/.test(name); q.copy(bone.quaternion);
+          if (trunk) { if (a > worst) { worst = a; where = `${name} ${a.toFixed(2)} rad in ${id} after ${was}, frame ${i} v ${v.toFixed(2)} w ${w.toFixed(1)} ${d.rt.morph.stage}`; } }
+          else if (a > limb && !/tail/.test(name)) { limb = a; limbAt = `${name} ${a.toFixed(2)} rad in ${id} after ${was}, frame ${i} v ${v.toFixed(2)} w ${w.toFixed(1)}  ${d.rt.morph.stage}`; }
+        }
+      }
+    }
+    expect(worst, where).toBeLessThan(0.35); expect(limb, limbAt).toBeLessThan(0.9);
+  }, 60000);
+
+  /** Play a scenario and look at it every step once it has settled. */
+  function play(name: string, from: number, each: (d: Doll, t: number, other: Doll | null) => void, stage = 'adult'): void {
+    const sc = SCENARIOS[name]!, d = new Doll(STAGES[stage]!), o = sc.partner ? new Doll(STAGES[stage]!, 9) : null, s = { a: d.rt, b: o?.rt ?? null };
+    const tick = () => { d.tick(o?.view ?? null); o?.tick(d.view); };
+    for (let i = 0; i < 60; i++) { step(d.rt, 0, 0); if (o) step(o.rt, 0, 0); tick(); }
+    sc.start(s);
+    for (let i = 0; i * STEP < sc.dur; i++) { if (sc.run) sc.run(s, i * STEP); else step(d.rt, 0, 0); if (o) step(o.rt, 0, 0); tick(); if (i * STEP >= from) each(d, i * STEP, o); }
+  }
+  it.each(Object.keys(STAGES))('keeps every joint inside its limits in every behaviour (%s)', (stage) => {
+    for (const name of Object.keys(SCENARIOS)) play(name, 0, (d, t) => { sane(d); const over = overLimit(d); if (over) throw new Error(`${name} at ${t.toFixed(2)} s: ${over}`); }, stage);
+  }, 30000);
+
+  const bite = info.points.bite!.at as [number, number, number], hands = ['fingers_l', 'fingers_r'] as const;
+  it.each(['drink', 'chew', 'eatBowl'])('%s: the teeth are on the thing', (name) => {
+    let near = 0, n = 0; play(name, 1.2, (d) => { n++; if (d.world('head', bite).distanceTo(d.rt.act.look!) < 0.009) near++; });
+    expect(near / n).toBeGreaterThan(name === 'eatBowl' ? 0.35 : 0.85);
+  });
+  it('eating and washing bring the hands to the mouth', () => {
+    for (const name of ['eat', 'eatTreat', 'groomFace']) { let best = 1; play(name, 1.2, (d) => { const m = d.world('head', bite); for (const h of hands) best = Math.min(best, d.world(h).distanceTo(m)); }); expect(best, name).toBeLessThan(0.014); }
+  });
+  it('the lever is pressed and the wall is touched by the hands', () => {
+    let lever = 1; play('pressLever', 0.2, (d) => { for (const h of hands) lever = Math.min(lever, Math.abs(d.world(h).y - d.rt.act.look!.y) + Math.max(0, d.world(h).distanceTo(d.rt.act.look!) - 0.02)); }); expect(lever).toBeLessThan(0.006);
+    let wall = 0; play('rearWall', 1.8, (d) => { for (const h of hands) wall = Math.max(wall, Math.abs(d.world(h).z - d.rt.act.look!.z)); }); expect(wall).toBeLessThan(0.016);
+  });
+  it('sniffs and whisks at the rate rats do, and blinks rarely', () => {
+    const w: number[] = []; let shut = 0; play('sniff', 0.5, (d) => { w.push(2 * Math.asin(d.bones.whisk_l!.quaternion.y)); });
+    let peaks = 0; const mean = w.reduce((a, b) => a + b, 0) / w.length; for (let i = 1; i < w.length; i++) if (w[i - 1]! < mean && w[i]! >= mean) peaks++;
+    const hz = peaks / (w.length * STEP); expect(hz).toBeGreaterThan(5.5); expect(hz).toBeLessThan(12.5);
+    const d = new Doll(); let was = 0; for (let i = 0; i < 60 * 60; i++) { step(d.rt, 0, 0); d.tick(); const b = d.out.morphs.blinkL; if (b > 0.5 && was <= 0.5) shut++; was = b; } expect(shut).toBeGreaterThan(1); expect(shut).toBeLessThan(16);
+  });
+  it('costs little: under 0.15 ms a rat a frame', () => {
+    const d = new Doll(), o = new Doll(); setAct(d.rt, 'walk'); for (let i = 0; i < 3000; i++) { step(d.rt, 0.2, 0.3); d.tick(o.view); }
+    let best = 9; for (let k = 0; k < 8; k++) { const t = performance.now(); for (let i = 0; i < 400; i++) { step(d.rt, 0.2, 0.3); d.tick(o.view); } best = Math.min(best, (performance.now() - t) / 400); }
+    expect(best).toBeLessThan(0.15);
+  });
+});

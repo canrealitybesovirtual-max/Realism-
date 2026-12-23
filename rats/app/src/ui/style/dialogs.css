@@ -1,0 +1,8 @@
+.modal { pointer-events: auto; border: 0; padding: 26px 28px 22px; width: min(440px, calc(100vw - 32px)); max-height: calc(100dvh - 32px); overflow: auto; border-radius: 20px; background: var(--bg); color: var(--ink); box-shadow: 0 24px 70px rgb(15 8 22 / .45); font: 400 16px/1.48 var(--text); animation: sh-rise .3s var(--ease); }
+.modal::backdrop { background: rgb(26 18 32 / .5); animation: sh-in .3s; }
+.modal h2 { font-size: 25px; margin-bottom: 8px; }
+.modal .row { margin-top: 24px; gap: 12px; }
+.modal.wide { width: min(480px, calc(100vw - 32px)); padding-top: 34px; }
+.moment { display: grid; justify-items: center; text-align: center; gap: 6px; } .moment .portrait { border-radius: 50%; margin-bottom: 12px; } .moment p { max-width: 38ch; } .moment > .icon { color: var(--good); }
+.btn.dangerfill { background: var(--bad); color: #fff; } .btn.dangerfill:hover { background: #8a3021; }
+@media (max-width: 480px) { .modal { padding: 22px 18px 18px; } .modal .row .btn { flex: 1 1 auto; } }

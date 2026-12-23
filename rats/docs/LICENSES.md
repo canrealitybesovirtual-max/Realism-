@@ -1,0 +1,66 @@
+# Asset sources (all free)
+- street_rat.glb: "Street Rat" by Sean Buckley, Poly Haven, CC0. https://polyhaven.com/a/street_rat
+- cage_table.glb: "Wooden Table 02" by Serhii Khromov, Poly Haven, CC0. https://polyhaven.com/a/wooden_table_02
+- rat_cage.glb: "Bird Cage" by GenPolygon, BlenderKit, CC0. Wires rebuilt and a door added. https://www.blendkit.com/asset-gallery-detail/6558ecc3-627e-45d5-9db9-33999e2eb557/
+- rat_animations.glb: "Rat" by br-n518, OpenGameArt, CC0. https://opengameart.org/content/rat-0
+- bedroom.glb: "Neoclassic bedroom" by polimesh, BlenderKit, Royalty Free. Simplified and textures baked. https://www.blendkit.com/asset-gallery-detail/23caa39b-e0f2-4cf3-bff7-cd77e70d82fb/
+- laptop.glb: "Laptop 14 inches Aluminium" by Demycs, BlenderKit, Royalty Free. https://www.blendkit.com/asset-gallery-detail/e68dc9f3-b6cb-4088-9960-6ec8182c1871/
+
+Royalty Free items: check BlenderKit's licence page before selling the game or sharing the model files on their own.
+
+# Cage, items and bedding (`app/public/assets/cage`, built by `app/tools/cage`)
+- cage.glb and the bar list (`app/src/world/data/wires.json`): from rat_cage.glb above (CC0), cut into parts and thinned.
+- wood_c / wood_n: "Oak Veneer 02", Poly Haven, CC0. https://polyhaven.com/a/oak_veneer_02 (recoloured, contrast evened)
+- fleece_c / fleece_n: "Polar Fleece", Poly Haven, CC0. https://polyhaven.com/a/polar_fleece (turned to neutral grey, tinted in game)
+- card_c / card_n: "Cardboard004", ambientCG, CC0 1.0. https://ambientcg.com/view?id=Cardboard004 (recoloured)
+- soil_c / soil_n: "Ground048", ambientCG, CC0 1.0. https://ambientcg.com/view?id=Ground048 (darkened)
+- paper, hemp and aspen bedding (_c, _nh): made for this game, rendered from modelled pieces in Blender (`app/tools/cage/bake_bedding.py`).
+- Bowl, bottle, wheel, tunnels, hammock, nest box, chew branch, dig box, shelf, ramp, rope, lever box, platforms, ball, treats, nesting and maze: modelled in code for this game (`app/src/world/look`).
+
+# Sounds (`app/public/assets/sfx`, built by `app/tools/sfx.py`)
+Each source page was checked for the CC0 deed on 2026-12-23. The sounds not listed (paw resonances, landings, wheel, bottle ball, peeps, field crickets, interface notes, room tone, reverb) are synthesised by us.
+- pouring food: "Sunflower seed pour.wav by xenognosis", CC0 1.0. https://freesound.org/s/137243/
+- squeaks and chirps: "ratSqueak.wav by Zabuhailo", CC0 1.0. https://freesound.org/s/143125/
+- chewing: "rat gnawing a rusk.wav by Zabuhailo", CC0 1.0. https://freesound.org/s/143250/
+- bruxing: "ratbrux.wav by Reitanna", CC0 1.0. https://freesound.org/s/219140/
+- paper rustle: "Tissue Paper .wav by zmadyun", CC0 1.0. https://freesound.org/s/344244/
+- lamp switch: "Bedside Lamp Switch by PotatokingXII", CC0 1.0. https://freesound.org/s/352866/
+- sniffing: "Sniffing Dog.wav by ritaclare", CC0 1.0. https://freesound.org/s/353107/
+- bubble in the bottle: "Single Water Bubbles by Kinoton", CC0 1.0. https://freesound.org/s/395556/
+- street: "Atmo_Quiet_Street_Night.wav by LamaMakesMusic", CC0 1.0. https://freesound.org/s/403489/
+- rain: "Rain in a window by User391915396", CC0 1.0. https://freesound.org/s/416209/
+- cloth rustle, curtain: "Cloth Rustle 2.wav by zazz.sound.design", CC0 1.0. https://freesound.org/s/435290/
+- cage door: "ouverture fermeture cage.WAV by RanneM", CC0 1.0. https://freesound.org/s/478030/
+- clicker: "clicker_training.wav by EricsSoundschmiede", CC0 1.0. https://freesound.org/s/513862/
+- digging: "Hamster Making a Nest by karinalarasart", CC0 1.0. https://freesound.org/s/541229/
+- claw ticks for every footstep: "Claws animal (foley) by Nakhas", CC0 1.0. https://freesound.org/s/569255/
+- cage door: "Open and closing hamster cage.wav by GH0STY_XD", CC0 1.0. https://freesound.org/s/594453/
+- footsteps on wood: "Barefoot Walking Footsteps on Wood by sillygrizzlies", CC0 1.0. https://freesound.org/s/635054/
+- lever: "light switch wall6.flac by kyles", CC0 1.0. https://freesound.org/s/637671/
+- distant crickets: "Nebraska Crickets by rifualk", CC0 1.0. https://freesound.org/s/648470/
+- steps in bedding, digging: "Animal Footsteps by IENBA", CC0 1.0. https://freesound.org/s/658429/
+- curtain: "curtains drawn.wav by vestibule-door", CC0 1.0. https://freesound.org/s/668998/
+- daytime outside: "suburban background atmo with garden and birds by Garuda1982", CC0 1.0. https://freesound.org/s/691629/
+- scratching: "Petting-scratching a cat by Sadiquecat", CC0 1.0. https://freesound.org/s/695629/
+- squeals: "20240319_142259_1 distressed rat by macohibs", CC0 1.0. https://freesound.org/s/728086/
+- sneezes: "Kitten sneezes by RavenWolfProds", CC0 1.0. https://freesound.org/s/742465/
+- lapping: "01 cat drinking by lake_constance", CC0 1.0. https://freesound.org/s/791359/
+- pups: "Rodents - Brown Rats; Several Babies Squeaking, Close Perspective by TheKingOfGeeks360", CC0 1.0. https://freesound.org/s/841571/
+- footsteps on the rug: "Footsteps on Carpet by justamudkip", CC0 1.0. https://freesound.org/s/853599/
+
+# Interface code and fonts (bundled)
+- Preact 11: MIT, Jason Miller and contributors. https://preactjs.com
+- Vollkorn (variable), Friedrich Althausen: SIL Open Font License 1.1, via @fontsource-variable/vollkorn. https://fontsource.org/fonts/vollkorn
+- Commissioner (variable), Kostas Bartsokas: SIL Open Font License 1.1, via @fontsource-variable/commissioner. https://fontsource.org/fonts/commissioner
+
+# Room and light (`app/public/assets/room`, built by `app/tools/room`)
+- room.glb and the light maps: from bedroom.glb, cage_table.glb and laptop.glb above, merged, re-unwrapped and lit in Blender (Cycles).
+- view.webp (garden outside the window): "Lythwood Terrace" by Greg Zaal, Poly Haven, CC0. https://polyhaven.com/a/lythwood_terrace (cropped, sky keyed out)
+- basis/: Basis Universal transcoder shipped with three.js, Apache 2.0.
+- Light switch, garden sky, dust: made in code for this game (`app/src/render`).
+
+# The player's hand (`app/public/assets/hand`, built by `app/tools/hand`)
+- hand.glb, the hand: "GEO-body_female_realistic" from the Human Base Meshes bundle v1.4.1, Blender Studio and community, CC0. https://download.blender.org/demo/asset-bundles/human-base-meshes/human-base-meshes-bundle-v1.4.1.zip (hand cut out, posed joints and skin weights made for this game)
+- hand.glb, the sleeve; skin_c / skin_n / skin_r: made for this game, computed from the shape of the hand.
+- knit_c / knit_n: "Knitted Fleece" by colormass and Rico Cilliers, Poly Haven, CC0. https://polyhaven.com/a/knitted_fleece (turned to neutral grey, dyed in game)
+- Clicker, grooming brush and treats in the hand: modelled in code for this game (`app/src/player/hand/props.ts`).

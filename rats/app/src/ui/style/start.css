@@ -1,0 +1,11 @@
+#start { transition: opacity .9s, background-color .9s; }
+#start.ready { cursor: pointer; background: linear-gradient(rgb(29 25 48 / .78), rgb(59 45 74 / .5)); }
+#start.ready::before { content: ''; position: absolute; inset: 0; z-index: -1; background: linear-gradient(#1d1930, #3b2d4a); animation: sc-reveal 1.6s .1s forwards; }
+@keyframes sc-reveal { to { opacity: 0; } }
+#start.gone { opacity: 0; pointer-events: none; }
+.sc-done { transition: stroke-dashoffset .5s; }
+.sc-go { appearance: none; min-height: 52px; padding: 0 28px; border: 0; border-radius: 26px; background: #f2bcc6; color: #3a1f2b; font: 600 17.5px/1 'Commissioner', system-ui, sans-serif; cursor: pointer; animation: sh-in .7s; }
+.sc-go:focus { outline: none; } .sc-go:focus-visible { outline: 2.5px solid #fff4e2; outline-offset: 4px; }
+#start.failed .sc-line { max-width: 34ch; min-height: 0; margin-bottom: 18px; color: #f6eff2; }
+@media (max-height: 420px) { #start svg { width: 380px; } }
+@media (prefers-reduced-motion: reduce) { #start, #start *, #start::before { transition-duration: .01ms !important; animation-duration: .01ms !important; } }

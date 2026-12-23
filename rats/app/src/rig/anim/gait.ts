@@ -1,0 +1,198 @@
+import * as THREE from 'three';
+import { clamp, frac, hash, lerp, ss, TAU } from './math';
+import { F, paw, type Pose } from './pose';
+
+/** The rat's body frame in the world (model space = this frame, scaled). */
+export interface Frame { pos: THREE.Vector3; q: THREE.Quaternion; up: THREE.Vector3; fwd: THREE.Vector3; left: THREE.Vector3; scale: number; }
+
+class Foot {
+  /** Where the toe joint is planted or was lifted from, and where a swing is heading (world). Height of the joint above the ground is not included. */
+  readonly at = new THREE.Vector3(); readonly from = new THREE.Vector3(); readonly to = new THREE.Vector3();
+  /** Surface normal and paw heading of the plant. */
+  readonly n = new THREE.Vector3(0, 1, 0); readonly h = new THREE.Vector3(0, 0, 1);
+  readonly n0 = new THREE.Vector3(0, 1, 0); readonly h0 = new THREE.Vector3(0, 0, 1); readonly nTo = new THREE.Vector3(0, 1, 0);
+  swing = false; u = 0; dur = 0.13; height = 0.008; lift0 = 0;
+  /** Heel lift asked of the limb and lift it really used (fed back), and how far short the leg fell (m). */
+  lift = 0; used = 0; miss = 0;
+  /** 1 while the paw belongs to an action instead of the ground. */
+  free = 0; since = 9;
+}
+
+const v = new THREE.Vector3(), w = new THREE.Vector3(), home = new THREE.Vector3(), r = new THREE.Vector3();
+const TRAIL = 28;
+
+/**
+ * Footfalls. Every paw is either planted at a fixed world point or swinging to the next one; nothing in between, so paws cannot slide.
+ * Walk: lateral sequence LH, LF, RH, RF; the fore follows its own hind by 30% of the stride and by 50% in the trot. Above that a half bound.
+ */
+export class Gait {
+  readonly feet = [new Foot(), new Foot(), new Foot(), new Foot()] as const;
+  phase = 0;
+  /** 0 standing .. 1 moving, smoothed; bound share; speed in body units; stride rate Hz. */
+  amp = 0; bound = 0; speed = 0; rate = 0; lag = 0.3;
+  private readonly lead = 0.09;
+  private moving = false; private idle = 0; private steps = 0;
+  private readonly trailP: THREE.Vector3[] = []; private readonly trailN: THREE.Vector3[] = []; private head = 0; private trailCount = 0;
+  constructor(private readonly toeHeight: readonly number[], private readonly seed: number) {
+    for (let i = 0; i < TRAIL; i++) { this.trailP.push(new THREE.Vector3()); this.trailN.push(new THREE.Vector3(0, 1, 0)); }
+  }
+
+  /** Put all four paws at home (first frame, teleports). */
+  reset(f: Frame, p: Pose): void {
+    for (let i = 0; i < 4; i++) { const t = this.feet[i]!; this.homeOf(f, p, i, t.at); t.n.copy(f.up); t.h.copy(f.fwd); t.swing = false; t.lift = t.used = 0; }
+    this.amp = this.speed = 0; this.moving = false; this.trailCount = 0;
+  }
+
+  private homeOf(f: Frame, p: Pose, i: number, out: THREE.Vector3): THREE.Vector3 {
+    const o = paw(i);
+    return out.copy(f.pos).addScaledVector(f.left, p[o + F.sx]! * f.scale).addScaledVector(f.fwd, p[o + F.sz]! * f.scale);
+  }
+
+  /** Drop a point onto the ground the body has walked over: hind paws land where the body was, not on the plane it is on now. */
+  private ground(i: number, f: Frame, at: THREE.Vector3, normal: THREE.Vector3): void {
+    normal.copy(f.up); let k = -1;
+    if (i > 1 && this.trailCount) {
+      let best = v.subVectors(at, f.pos).lengthSq();
+      for (let j = 0; j < this.trailCount; j++) { const d = v.subVectors(at, this.trailP[j]!).lengthSq(); if (d < best) { best = d; k = j; } }
+    }
+    const o = k < 0 ? f.pos : this.trailP[k]!;
+    if (k >= 0) normal.copy(this.trailN[k]!);
+    const h = v.subVectors(at, o).dot(normal), lean = Math.max(0.35, normal.dot(f.up));
+    at.addScaledVector(f.up, -h / lean);
+  }
+
+  private liftOff(i: number, dur: number, f: Frame, height: number): void {
+    const t = this.feet[i]!; t.swing = true; t.u = 0; t.dur = dur; t.from.copy(t.at); t.n0.copy(t.n); t.h0.copy(t.h); t.lift0 = t.used; t.height = height * f.scale; this.steps++;
+  }
+
+  /**
+   * vel: ground velocity of the body (world), turn rate about up. coord: 0..1 coordination, legs: leg length ratio, climb: on a wall.
+   */
+  update(dt: number, f: Frame, p: Pose, vel: THREE.Vector3, turn: number, coord: number, legs: number, climb: boolean, stiff: number): void {
+    // The path under the body is only ground while a paw is on it.
+    const last = this.trailP[this.head]!; let onFoot = false; for (const t of this.feet) if (t.free < 0.9) onFoot = true;
+    if (!onFoot) this.trailCount = 0;
+    else if (!this.trailCount || v.subVectors(f.pos, last).lengthSq() > (0.009 * f.scale) ** 2) {
+      this.head = (this.head + 1) % TRAIL; this.trailP[this.head]!.copy(f.pos); this.trailN[this.head]!.copy(f.up); this.trailCount = Math.min(TRAIL, this.trailCount + 1);
+    }
+    const lin = vel.length() / f.scale, s = lin + Math.abs(turn) * 0.05;
+    this.speed += (s - this.speed) * (1 - Math.exp(-dt * 16));
+    const sp = this.speed, go = s > 0.018 || (this.moving && s > 0.008);
+    // Stride length grows with speed (7.9 cm at 0.1 m/s to 12.6 cm at 0.3 m/s in measured rats); the swing time stays nearly constant.
+    let len = 0.228 * Math.pow(Math.max(sp, 0.02), 0.47) * Math.pow(legs, 0.6) * (0.55 + 0.45 * coord) * (1 - 0.18 * stiff);
+    if (climb) len = Math.min(len, 0.085 * legs);
+    const wantBound = sp > (this.bound > 0.5 ? 0.6 : 0.7) && !climb ? 1 : 0;
+    this.bound += clamp(wantBound - this.bound, -dt * 5, dt * 5);
+    len *= 1 + 0.22 * this.bound;
+    // Turning on the spot takes quick small steps: a paw cannot twist far under the body.
+    const rate = Math.min(6.5, Math.max(sp / len, Math.abs(turn) * 1.9)); this.rate = rate;
+    const lag = lerp(lerp(0.3, 0.5, ss(sp, 0.2, 0.45)), 0.46, this.bound); this.lag = lag;
+    const swingT = lerp(climb ? 0.17 : 0.145, 0.105, ss(sp, 0.2, 0.9)) * (1 + 0.25 * stiff) * (1 + 0.5 * (1 - coord));
+    if (go && !this.moving) {
+      // Set off with the paw that has the furthest to go.
+      let best = 2, d = -1e9;
+      for (let i = 0; i < 4; i++) { const t = this.feet[i]!; if (t.free > 0.3) continue; const e = v.subVectors(this.homeOf(f, p, i, home), t.at).dot(vel) + (i > 1 ? 1e-7 : 0); if (e > d) { d = e; best = i; } }
+      this.phase = this.offset(best, lag) - Math.min(0.3, swingT * rate);
+      this.idle = 0;
+    }
+    this.moving = go;
+    if (go) this.phase = frac(this.phase + rate * dt + 1);
+    this.amp += ((go ? 1 : 0) - this.amp) * (1 - Math.exp(-dt * (go ? 12 : 8)));
+    this.idle += dt;
+    let swinging = 0;
+    for (const t of this.feet) if (t.swing) swinging++;
+
+    for (let i = 0; i < 4; i++) {
+      const t = this.feet[i]!, fore = i < 2;
+      t.since += dt;
+      const sw = fore ? swingT * 1.18 : swingT;
+      // The stance may not carry the paw further than the leg reaches.
+      const travel = (fore ? 0.062 : 0.074) * legs * (1 + 0.12 * this.bound), duty = Math.min(1 - clamp(sw * rate, 0.12, 0.62), travel * rate / Math.max(sp, 0.01));
+      const lead = go ? duty / (2 * Math.max(rate, 0.5)) : 0;
+      if (t.free > 0.3) {                                                                    // held by an action: come back down at home
+        this.homeOf(f, p, i, home); this.ground(i, f, home, t.n);
+        t.at.lerp(home, 1 - Math.exp(-dt * 25)); t.h.lerp(f.fwd, 1 - Math.exp(-dt * 25)).normalize(); t.swing = false; t.lift += (0 - t.lift) * (1 - Math.exp(-dt * 20)); continue;
+      }
+      if (!t.swing) {
+        this.homeOf(f, p, i, home);
+        const dx = v.subVectors(home, t.at).length() / f.scale, still = !go || dx > 0.05;
+        if (go) {
+          const psi = frac(this.phase - this.offset(i, lag) + 2);
+          const late = 1 - psi;
+          if ((psi > duty && late > (1 - duty) * 0.45 && t.since > 0.03) || this.outOfReach(i, f, t, vel, legs)) {
+            this.liftOff(i, clamp(late / Math.max(rate, 0.3), 0.075, 0.24), f, this.stepHeight(fore, coord, stiff, climb)); swinging++;
+          }
+        }
+        if (!t.swing && !go && still) {
+          // Standing: a paw that is off its mark steps back, one at a time, sooner when it is far off.
+          const off = dx > 0.012 && ((this.idle > 0.12 && dx > 0.02) || dx > 0.034 || this.idle > 1.2 + 2 * hash(this.steps + this.seed));
+          if (off && swinging < (dx > 0.034 ? 2 : 1)) { this.liftOff(i, 0.15 + 0.04 * hash(this.steps), f, 0.006); swinging++; this.idle = Math.min(this.idle, 0.6); }
+        }
+      }
+      if (t.swing) {
+        t.u += dt / t.dur;
+        const rem = Math.max(0, 1 - t.u) * t.dur + lead;
+        // Aim where the paw's home will be at the middle of the coming stance.
+        this.homeOf(f, p, i, home);
+        if (go) {
+          const back = fore ? -0.004 : -0.017, a = clamp(turn * rem, -0.7, 0.7);
+          r.subVectors(home, f.pos).addScaledVector(f.left, (i & 1 ? -1 : 1) * Math.min(0.011, Math.abs(turn) * 0.008) * f.scale).addScaledVector(f.fwd, back * f.scale * Math.min(1, sp * 6)); w.crossVectors(f.up, r);
+          home.copy(f.pos).addScaledVector(r, Math.cos(a)).addScaledVector(w, Math.sin(a));
+          // Land where the leg can hold on for the whole stance, not further ahead than it reaches.
+          const z = r.dot(f.fwd) / f.scale, along = vel.dot(f.fwd) / f.scale, room = along > 0 ? (fore ? 0.074 : -0.02) - z : z - (fore ? 0.018 : -0.088);
+          home.addScaledVector(vel, Math.max(0, 1 - t.u) * t.dur + Math.min(lead, Math.max(0, room) / Math.max(Math.abs(along), 0.02)));
+          if (coord < 0.75) home.addScaledVector(f.left, (hash(this.steps * 3 + i) - 0.5) * 0.02 * (0.75 - coord) * f.scale);
+        }
+        this.ground(i, f, home, t.nTo);
+        t.to.copy(home);
+        if (t.u >= 1) {
+          t.swing = false; t.since = 0; t.at.copy(t.to); t.n.copy(t.nTo); t.lift = 0;
+          t.h.copy(f.fwd).applyAxisAngle(f.up, clamp(turn * lead, -0.5, 0.5)); t.h.addScaledVector(t.n, -t.h.dot(t.n)).normalize();
+        } else {
+          const u = t.u, e = u * u * (3 - 2 * u), m = lerp(e, u, 0.25), arc = Math.sin(Math.PI * Math.pow(u, 0.8));
+          const rise = Math.max(0, v.subVectors(t.to, t.from).dot(f.up));
+          t.at.lerpVectors(t.from, t.to, m).addScaledVector(f.up, (t.height + rise * 0.9) * arc);
+          t.n.lerpVectors(t.n0, t.nTo, e).normalize();
+          t.h.lerpVectors(t.h0, f.fwd, e); t.h.addScaledVector(t.n, -t.h.dot(t.n)).normalize();
+          // Peel off the toes, fold, then reach with the toes up and settle flat.
+          const peel = (fore ? 0.95 : 0.7) * Math.sin(Math.PI * clamp(u / 0.62)), reach = (fore ? -0.35 : -0.25) * Math.sin(Math.PI * clamp((u - 0.55) / 0.45));
+          t.lift = t.lift0 * (1 - ss(u, 0, 0.55)) + peel * (1 - 0.3 * stiff) + reach + ss(u, 0.6, 1) * this.stanceLift(i, f, t, sp);
+        }
+      } else t.lift = this.stanceLift(i, f, t, sp);
+    }
+  }
+
+  /** A planted paw the body has left too far behind, ahead or inside: lift it now, whatever the rhythm says. */
+  private outOfReach(i: number, f: Frame, t: Foot, vel: THREE.Vector3, legs: number): boolean {
+    v.subVectors(t.at, f.pos).multiplyScalar(1 / f.scale); const s = vel.dot(f.fwd) / f.scale, z = v.dot(f.fwd) - s * 0.034, x = v.dot(f.left) * (i & 1 ? -1 : 1);
+    const mid = i < 2 ? 0.043 : -0.049, half = 0.037 * legs;
+    return t.miss > 0.00015 || (s >= 0 ? z < mid - half : z > mid + half) || x < (i < 2 ? 0.005 : 0.013);
+  }
+  /** Heel rises as the leg trails behind; a standing rat rests on the whole hind foot. */
+  private stanceLift(i: number, f: Frame, t: Foot, sp: number): number {
+    const z = v.subVectors(t.at, f.pos).dot(f.fwd) / f.scale, m = ss(sp, 0.03, 0.12);
+    return i < 2 ? 0.5 * ss(z, 0.036, 0.0) * m : (0.16 + 0.55 * ss(z, -0.045, -0.088)) * m;
+  }
+  private stepHeight(fore: boolean, coord: number, stiff: number, climb: boolean): number {
+    return ((fore ? 0.0095 : 0.0075) + 0.006 * this.bound + (climb ? 0.004 : 0)) * (1 - 0.55 * stiff) * (0.6 + 0.4 * coord);
+  }
+  /** Touch-down moment of a paw in the stride. */
+  private offset(i: number, lag: number): number {
+    const b = this.bound, right = lerp(0.5, this.lead, b);
+    return i === 2 ? 0 : i === 3 ? right : i === 0 ? lag : lag + lerp(0.5, this.lead * 1.3, b);
+  }
+
+  /** Paw pose in model space: toe joint position and flat-foot orientation. rim: radius of the wheel it runs in (m), 0 = plain ground. */
+  pose(i: number, f: Frame, pos: THREE.Vector3, q: THREE.Quaternion, inv: THREE.Quaternion, rim: number): void {
+    const t = this.feet[i]!;
+    pos.subVectors(t.at, f.pos).applyQuaternion(inv).multiplyScalar(1 / f.scale);
+    if (rim > 0) { pos.y += (pos.z * pos.z * f.scale) / (2 * rim); v.set(0, 1, (-pos.z * f.scale) / rim).normalize(); } else v.copy(t.n).applyQuaternion(inv);
+    w.copy(t.h).applyQuaternion(inv); r.crossVectors(v, w).normalize(); w.crossVectors(r, v);
+    pos.addScaledVector(v, this.toeHeight[i]!);
+    mat.makeBasis(r, v, w); q.setFromRotationMatrix(mat);
+  }
+
+  /** Sway of the body with the steps, added to the pose channels by the animator. */
+  sway(c: number): number { return Math.cos(TAU * (this.phase - c)); }
+}
+const mat = new THREE.Matrix4();
