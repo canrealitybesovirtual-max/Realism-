@@ -137,9 +137,15 @@ void main(){
   gl_FragColor = vec4(C.rgb / uK, C.a);
 }`;
 
+// Overhead a texel is several times taller than wide: a round spot of its height (k texels across) is averaged, or the
+// edges there would come out as combs of upright streaks.
 const SMOOTH = /* glsl */`
 uniform sampler2D tC; uniform vec2 uT; varying vec2 vUv;
-void main(){ gl_FragColor = .25 * (texture2D(tC, vUv + uT * vec2(.3, .3)) + texture2D(tC, vUv + uT * vec2(-.3, .3)) + texture2D(tC, vUv + uT * vec2(.3, -.3)) + texture2D(tC, vUv + uT * vec2(-.3, -.3))); }`;
+void main(){
+  float k = clamp(vUv.y * uT.y / (2. * uT.x * cos(vUv.y * vUv.y * 1.5707963)), 1., 14.) - .4; vec4 c = vec4(0.);
+  for (int i = 0; i < 12; i++) c += texture2D(tC, vUv + uT * vec2((float(i) - 5.5) / 12. * k, (i & 1) == 0 ? .3 : -.3));
+  gl_FragColor = c / 12.;
+}`;
 
 // o: { sunDir, sunE [rgb], amb [sky radiance rgb], gnd [ground radiance rgb], cover, cirrus, base [m], low [opacity of the
 //   low cloud under an overcast deck], dim [its brightness against plain stratocumulus], fold [relief of the deck], ovL [deck
