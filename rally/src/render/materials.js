@@ -284,7 +284,7 @@ ${desert ? '' : `          // forest floor: where trees stand over the ground (t
           // colour: each layer's scan as a ratio to its own mean (grass: its light and dark only) on the layer's tone;
           // with distance the tone is the mean of all layers
           // seen along the ground every flat blotch shortens to a brush stroke: there the scans and patches lose contrast (flt)
-          float graz = 1. - max(dot(Ng, normalize(cameraPosition - vW)), 0.), flt = 1. - .8 * smoothstep(.5, .88, graz) * smoothstep(4., 16., dist);
+          float graz = 1. - max(dot(Ng, normalize(cameraPosition - vW)), 0.), flt = 1. - .8 * smoothstep(.5, .88, graz) * smoothstep(4., 16., dist) * mix(.4, 1., smoothstep(.03, .1, st));
           float farT = smoothstep(18., 95., dist); vec3 alb = vec3(0.), nW = vec3(0.);   // nW: relief of slopes, world space
           for (int k = 0; k < GK; k++) { if (bb[k] <= 0.) continue;
             float g = uGG[id[k]]; vec3 mu = max(uGM[id[k]], vec3(.004)), r = cl[k] / mu;
@@ -314,7 +314,7 @@ ${desert ? '' : '            alb = mix(alb, tone * .6, max(top * .5 * smoothstep
             float ty = vW.y / .7 + nA.r * 1.5 + nB.r * .5, tw = clamp(length(vec2(dWx.y, dWy.y)) / .62, .04, 1.), tr = 1. - smoothstep(.10, .16 + tw, abs(fract(ty) - .5)), tk = smoothstep(.05, .1, st) * smoothstep(.45, .7, nA.a) * smoothstep(.3, .6, nB.g) * (1. - smoothstep(.25, .6, tw)) * gs;
             alb = mix(alb, uSwSoil * (.35 + .9 * hgt), gs * .5 * flt * smoothstep(.62, .8, nD.b * .6 + nC.b * .4)); alb *= mix(1., mix(.62, 1.36, .5 + (tu - .5) * flt) * mix(.94, 1.06, graz), gs); alb = mix(alb, mix(alb * .85, uSwSoil * 1.1, .5 * tr), tk * .5); nW.y += tr * tk * .3;
             // between the drawn plants: thatch, the scan's own blades dead and in the shade of the living ones, not a lawn
-            float btw = gs * (1. - smoothstep(16., 45., dist)); alb = mix(alb, dot(alb, vec3(.3, .59, .11)) * vec3(1.18, .96, .56), .75 * btw * mix(.5, smoothstep(.40, .60, nD.b * .4 + nC.g * .35 + hgt * .25), flt)) * (1. - .22 * btw); gLeaf *= 1. - .6 * btw;
+            float btw = gs * (1. - smoothstep(16., 45., dist)); alb = mix(alb, dot(alb, vec3(.3, .59, .11)) * vec3(1.18, .96, .56), .75 * btw * mix(.5, smoothstep(.34, .56, nD.b * .4 + nC.g * .35 + hgt * .25), flt)) * (1. - .22 * btw); gLeaf *= 1. - .6 * btw;
             float bare = smoothstep(.72, .84, nB.a * .55 + nA.r * .45) * gs; alb = mix(alb, uSwSoil * (.55 + .9 * hgt), bare * .6); gLeaf *= 1. - bare; }
           #ifdef DESERT
           { // ochre / red field (170, 37, 8 m), gravel lag, clay pans

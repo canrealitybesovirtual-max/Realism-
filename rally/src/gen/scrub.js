@@ -5,7 +5,7 @@
 export const SCRUB = { cell: 2.6, r: 0.85, far: [44, 90] };   // m: grid, radius of a plant of size 1, reach of the near models on Quest / PC (veg.js BANDS.shrub)
 // species by the plant's own number w: creosote, bur-sage, dead shrub, prickly pear (cells of desert_shrubs_c.webp):
 // upper end of w, height / radius, share of the radius
-export const SCRUB_KIND = [[0.36, 1.30, 1], [0.66, 0.90, 0.78], [0.93, 1.05, 0.8], [1.01, 0.85, 0.6]];
+export const SCRUB_KIND = [[0.36, 1.30, 1], [0.66, 1.05, 0.78], [0.93, 1.05, 0.8], [1.01, 0.85, 0.6]];
 const CLUMP = 7, CLUMP_SALT = 977;   // cells across a clump
 
 const fr = x => x - Math.floor(x), ss = (a, b, x) => { x = Math.min(1, Math.max(0, (x - a) / (b - a))); return x * x * (3 - 2 * x); };
