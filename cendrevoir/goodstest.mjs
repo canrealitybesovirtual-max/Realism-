@@ -3,11 +3,13 @@
 import { specOf, buildItem, title, shopName, lies, BOARD } from './goods.mjs';
 import { chunk } from './goodskit.mjs';
 import { shopList, stallList } from './seasonshop.mjs';
+import { FSTALLS } from './feastplan.mjs';
 import { makeSurfaces } from './surfaces.mjs';
 
 export function testGoods(THREE, P, T, fail) {
   const atlas = { tile: () => [0, 0, 1, 1], label: () => [0, 0, 1, 1], pic: () => [0, 0, 1, 1] }, SH = { ...P.SHOPS };
   for (const [i, m] of P.MARKET.entries()) SH['marche-' + i] = { title: 'Marché · ' + (P.MARKET_NAMES[m.kind] ?? m.kind), list: P.MARKET_LISTS[m.kind] };
+  for (const f of FSTALLS) SH[f.id] = f;
   let n = 0, tris = 0, most = 0, whole = null; const kinds = new Set();
   // every list as it is through a whole year (seasonshop.mjs), each product once
   const yearOf = id => { const b = Array.isArray(SH[id].list) ? SH[id].list : P.SIGNS[SH[id].list].list, L = new Map(b.map(r => [r[0], r])), m = id.startsWith('marche-') && P.MARKET[+id.slice(7)]; for (let d = 0; d < 366; d += 2) for (const r of m ? stallList(m.kind, b, d) : shopList(id, b, d)) if (!L.has(r[0])) L.set(r[0], r); return [...L.values()]; };

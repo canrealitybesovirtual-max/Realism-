@@ -118,7 +118,7 @@ export function makeFurniture(THREE, scene, P, T) {
   if (P.FURNITURE?.morris) {
     const [x, z] = P.FURNITURE.morris, y0 = P.terrainY(x, z), cv = document.createElement('canvas'); cv.width = 512; cv.height = 128; const c = cv.getContext('2d');
 
-    const posters = [['#8a2a2a', '#f2d9a0', 'FÊTE DES', 'VENDANGES', '3-4 OCT'], ['#1f2f4a', '#e8e2d0', 'RÉCITAL', "D'ORGUE", 'ST-VAL 20H'], ['#e0b040', '#202020', 'CINÉ-CLUB', 'JOUR DE FÊTE', 'VEN 21H'], ['#f2f0ea', '#222', 'CHAT', 'PERDU', 'MINOU'], ['#3a5a3a', '#f0eedc', 'MARCHÉ', 'DU SAMEDI', '7H-13H'], ['#6a2a5a', '#f2e6d0', 'BAL', 'MUSETTE', 'SALLE DES FÊTES']];
+    const posters = [['#8a2a2a', '#f2d9a0', 'FÊTE DU', 'VIN NOUVEAU', '10-11 OCT'], ['#1f2f4a', '#e8e2d0', 'RÉCITAL', "D'ORGUE", 'ST-VAL 20H'], ['#e0b040', '#202020', 'CINÉ-CLUB', 'JOUR DE FÊTE', 'VEN 21H'], ['#f2f0ea', '#222', 'CHAT', 'PERDU', 'MINOU'], ['#3a5a3a', '#f0eedc', 'MARCHÉ', 'DU SAMEDI', '7H-13H'], ['#6a2a5a', '#f2e6d0', 'BAL', 'MUSETTE', 'SALLE DES FÊTES']];
     const paste = L => { c.fillStyle = '#d8d0bc'; c.fillRect(0, 0, 512, 128); L.forEach(([bg, fg, a, b, d], i) => { const x0 = i * 85 + 3; c.fillStyle = bg; c.fillRect(x0, 8 + (i % 2) * 6, 78, 104); c.fillStyle = fg; c.textAlign = 'center'; c.font = 'bold 12px sans-serif'; c.fillText(a, x0 + 39, 36 + (i % 2) * 6, 74); c.font = 'bold 11px sans-serif'; c.fillText(b, x0 + 39, 56 + (i % 2) * 6, 74); c.font = '10px sans-serif'; c.fillText(d, x0 + 39, 90 + (i % 2) * 6, 74); }); };
     paste(posters);
     const t = new THREE.CanvasTexture(cv); t.colorSpace = THREE.SRGBColorSpace; t.wrapS = THREE.RepeatWrapping; morris = { base: posters, set: L => { paste(L); t.needsUpdate = true; } };

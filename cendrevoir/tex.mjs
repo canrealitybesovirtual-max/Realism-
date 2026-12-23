@@ -531,7 +531,7 @@ if (gGlass > 0.5 && vMapUv.x >= 1.0) { int wc = int(floor(vMapUv.x)); if (texelF
   M.water.userData.u = WU;
   M.water.onBeforeCompile = (sh) => {
     Object.assign(sh.uniforms, WU, WATER.U);
-    if (M.weatherU) { sh.uniforms.uLmp = M.weatherU.uLmp; sh.uniforms.uLmpK = M.weatherU.uLmpK; for (const k of ['uRainI', 'uRT', 'uPudL', 'uGustB', 'uPud', 'uStep', 'uRoof', 'uRoofB', 'uRoofOn']) sh.uniforms[k] = M.weatherU[k]; }
+    if (M.weatherU) { sh.uniforms.uLmp = M.weatherU.uLmp; sh.uniforms.uLmpK = M.weatherU.uLmpK; for (const k of ['uRainI', 'uRT', 'uPudL', 'uGustB', 'uPud', 'uStep', 'uRoof', 'uRoofB', 'uRoofOn', 'uFw', 'uFwC', 'uFwK']) sh.uniforms[k] = M.weatherU[k]; }
     sh.vertexShader = sh.vertexShader.replace('#include <common>', `#include <common>\nvarying vec3 vWPos;
       #ifdef WV_PATCH
       ${WAVE_GLSL}
@@ -547,7 +547,7 @@ if (gGlass > 0.5 && vMapUv.x >= 1.0) { int wc = int(floor(vMapUv.x)); if (texelF
       .replace('#include <project_vertex>', '#include <project_vertex>\nvWPos = (modelMatrix * vec4(transformed, 1.0)).xyz;');
     sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>
       varying vec3 vWPos; uniform float uTime, uRain; uniform vec3 uSun, uSkyTop, uSkyHor, uSunCol, uQuay, uCrA, uCrB; uniform float uCrL; uniform sampler2D uLine;
-      uniform vec3 uLmp[8]; uniform float uLmpK; uniform vec2 uBr[3]; uniform vec4 uBoat[8], uBoatC[8], uIce, uDuck;
+      uniform vec3 uLmp[8]; uniform vec4 uFw[3]; uniform vec3 uFwC[3]; uniform float uFwK; uniform float uLmpK; uniform vec2 uBr[3]; uniform vec4 uBoat[8], uBoatC[8], uIce, uDuck;
       ${WAVE_GLSL}
       float gSt = 0.0, gLt = 0.0;                      // how steep the live waves are here
       float fh(vec2 p) { return fract(sin(dot(p, vec2(269.5, 183.3))) * 43758.5453); }
@@ -630,6 +630,10 @@ if (gGlass > 0.5 && vMapUv.x >= 1.0) { int wc = int(floor(vMapUv.x)); if (texelF
           for (int i = 0; i < 8; i++) { vec3 l = normalize(uLmp[i] - vWPos); float dd = distance(uLmp[i], vWPos);
             S += pow(max(dot(Rg, l), 0.0), ex) / (1.0 + dd * dd * 0.0025); }
           gl_FragColor.rgb += vec3(1.0, 0.72, 0.42) * S * (1.1 + 4.0 * clamp(fr, 0.0, 0.65)) * uLmpK; }
+        // fireworks in the water: each burst a broad shaking glow with sparks in it, where no house stands in the way
+        if (uFwK > 0.001) for (int i = 0; i < 3; i++) { vec3 q = uFw[i].xyz - vWPos, S = normalize(q); float open = 1.0; if (abs(S.z) > 0.02) { float sd = sign(S.z), t2 = (sd * uQuay.y - vWPos.z) / S.z, x2 = vWPos.x + S.x * t2; open = smoothstep(0.2, 1.4, vWPos.y + S.y * (sd * uQuay.x - vWPos.z) / S.z); if (abs(x2) < 120.0) { float row = sd < 0.0 ? 0.0 : 2.0; open *= smoothstep(-0.6, 0.6, vWPos.y + S.y * t2 - max(texture2D(uLine, vec2((x2 + 120.0) / 240.0, (row + 0.5) / 6.0)).a, texture2D(uLine, vec2((x2 + 120.0) / 240.0, (row + 1.5) / 6.0)).a) * 64.0); } }
+          float w = uFw[i].w / length(q), c = max(dot(Rg, S), 0.0), a = acos(min(c, 1.0)) / (w + 0.02); vec2 cell = floor(vWPos.xz * 7.0) + floor(uTime * 9.0);
+          gl_FragColor.rgb += uFwC[i] * uFwK * open * (0.16 + 1.5 * clamp(fr, 0.0, 0.6)) * (0.5 * exp(-a * a * 1.1) + 1.7 * exp(-a * a * 0.7) * step(0.86, rh(cell + float(i) * 3.1))); }
         // the sun's (or moon's) glitter: only where its light comes down past the quay wall, the houses and the bridges, and in
         // small sparks off a chop finer than the waves, not in white pools
         float glint = 0.0; { vec3 S = normalize(uSun); if (S.y > 0.0) { float open = 1.0;
@@ -720,11 +724,12 @@ function weathering(THREE, M, P) {
     uIcy: { value: 0 }, uWet: WET, uWetSky: { value: new THREE.Color(0xa9b5be) }, ...rainUniforms(THREE),            // rain wets the town (weather.mjs, runoff.mjs)
     uFL: { value: Array.from({ length: 12 }, () => new THREE.Vector4()) }, uFD: { value: Array.from({ length: 12 }, () => new THREE.Vector4()) },
     uFlood: { value: 0 }, uFB: { value: new THREE.Vector4(66, -89, 30, 13) }, uFBox: { value: new THREE.Vector4(24, -112, 104, -64) },   // the church's floodlights (night.mjs sets them)
-    uLmp: { value: Array.from({ length: 8 }, () => new THREE.Vector3(0, -999, 0)) }, uLmpK: { value: 0 } };   // the lamps nearest you, mirrored in wet ground
+    uLmp: { value: Array.from({ length: 8 }, () => new THREE.Vector3(0, -999, 0)) }, uLmpK: { value: 0 },   // the lamps nearest you, mirrored in wet ground
+    uFw: { value: Array.from({ length: 3 }, () => new THREE.Vector4(0, -999, 0, 1)) }, uFwC: { value: Array.from({ length: 3 }, () => new THREE.Color(0, 0, 0)) }, uFwK: { value: 0 } };   // the brightest fireworks (fireworks.mjs): where, how wide, their light
   M.weatherU = U;
   const GL = `
     uniform float uIcy; uniform sampler2D uTer, uOcc, uWay; uniform vec4 uTerB, uCanal; uniform float uWet; uniform vec3 uWetSky, uMir; varying vec3 vWW, vWN;
-    uniform vec4 uFL[12], uFD[12], uFBox; uniform vec4 uFB; uniform float uFlood, uLmpK; uniform vec3 uLmp[8];
+    uniform vec4 uFL[12], uFD[12], uFBox; uniform vec4 uFB; uniform float uFlood, uLmpK; uniform vec3 uLmp[8]; uniform vec4 uFw[3]; uniform vec3 uFwC[3]; uniform float uFwK;
     float wh(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
     float wn(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(wh(i), wh(i + vec2(1.0, 0.0)), f.x), mix(wh(i + vec2(0.0, 1.0)), wh(i + vec2(1.0, 1.0)), f.x), f.y); }
     ${RAIN_DECL}${RINGS}
@@ -831,6 +836,9 @@ function weathering(THREE, M, P) {
       return c * k;
     }
     vec3 nightLight(vec3 col, vec3 alb) {     // floodlit church walls; lamps mirrored in wet ground
+      if (uFwK > 0.001) { vec3 n = normalize(vWN), E = vec3(0.0);                    // a firework lights what faces it; a street between houses only by what the walls send down
+        for (int i = 0; i < 3; i++) { vec3 L = uFw[i].xyz - vWW; float d = length(L); E += uFwC[i] * ((max(dot(n, L / d), 0.0) * (n.y > 0.8 ? 0.45 : 1.0) + 0.07) * uFw[i].w / 26.0 / (0.35 + d * d / 40000.0)); }
+        col += alb * E * uFwK * 0.34; }
       if (uFlood > 0.001) {                                       // what the bright church throws back on the squares round it: on the ground, and on whatever faces it
         vec2 q = max(abs(vWW.xz - uFB.xy) - uFB.zw, 0.0) * sign(vWW.xz - uFB.xy); float d = length(q);
         if (d < 60.0 && d > 0.02) { vec3 n = normalize(vWN); float f = 0.30 + 0.70 * max(n.y, 0.0) + 0.9 * max(dot(n.xz, -q / d), 0.0) * (1.0 - abs(n.y));
@@ -904,6 +912,6 @@ function weathering(THREE, M, P) {
         .replace(k === 'plaster' ? '#include <color_fragment>' : '#include <map_fragment>', k === 'plaster' ? '#include <color_fragment>\ndiffuseColor.rgb = weather(diffuseColor.rgb);' : '#include <map_fragment>\ndiffuseColor.rgb = weather(diffuseColor.rgb);')
         .replace('#include <fog_fragment>', 'gl_FragColor.rgb = mix(wetSheen(gl_FragColor.rgb), gl_FragColor.rgb, snK);\ngl_FragColor.rgb = nightLight(gl_FragColor.rgb, diffuseColor.rgb);\n#include <fog_fragment>');
     };
-    m.customProgramCacheKey = () => 'weather9snd' + wk + ({ plaster: 'p', setts: 's', glaze: 'g' }[k] ?? '');
+    m.customProgramCacheKey = () => 'weather9fw' + wk + ({ plaster: 'p', setts: 's', glaze: 'g' }[k] ?? '');
   }
 }

@@ -151,7 +151,8 @@ export function seasonOf(day) {
   for (const s of SPECIES) { o.leaf[s] = LEAF[s](x); o.leafc[s] = LEAFC[s](x); o.falling[s] = FALLING[s](x); }
   for (const k in BLOOM) o.bloom[k] = BLOOM[k](x); for (const k in AMT) o.amt[k] = AMT[k](x);
   o.litter = LITTER(x); o.wood = WOODC(x); o.woodLeaf = WOODLEAF(x); o.vine = VINEC(x); o.vineLeaf = VINELEAF(x); o.sward = SWARD(x);
-  o.fog = FOGK(x); o.fogHold = FOGHOLD(x); o.dew = DEWK(x); o.winter = 1 - clamp((tempC(day) - 2) / 8); o.storks = storksHere(day); o.cygnets = cygnets(day); o.holiday = holiday(day);
+  o.fog = FOGK(x); o.fogHold = FOGHOLD(x); if (o.date && (o.date.m === 12 && o.date.d === 31 || o.date.m === 1 && o.date.d === 1)) { o.fog *= 0.2; o.fogHold = 0; }      // clear and cold over the New Year (the sky is wanted)
+  o.dew = DEWK(x); o.winter = 1 - clamp((tempC(day) - 2) / 8); o.storks = storksHere(day); o.cygnets = cygnets(day); o.holiday = holiday(day);
   o.name = x >= 60 && x < 152 ? 'spring' : x < 244 && x >= 152 ? 'summer' : x >= 244 && x < 335 ? 'autumn' : 'winter';
   return _s = o;
 }

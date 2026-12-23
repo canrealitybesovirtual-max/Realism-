@@ -174,6 +174,7 @@ testGoods(THREE, P, T, fail);
 (await import('./errandtest.mjs')).testErrands(P, T, fail);
 (await import('./seasontest.mjs')).testSeasons(P, fail);
 (await import('./wintertest.mjs')).testWinter(P, T, fail);
+(await import('./feasttest.mjs')).testFeasts(P, T, fail);
 testSeats(P, T, fail);
 testWater(fail); testAngling(THREE, fail);
 // walking: the game's own character controller over scripted routes (stairs, wharves, bridges, the lock, the hill)

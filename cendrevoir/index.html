@@ -134,6 +134,8 @@ import { makeFlags } from './flags.mjs';
 import { installSnow, noSnow } from './snowglsl.mjs';
 import { makeSnow } from './snow.mjs';
 import { makeAdvent } from './advent.mjs';
+import { makeFeasts } from './feasts.mjs';
+import { makeFire } from './fireworks.mjs';
 import { makeWeather, sunShift } from './weather.mjs';
 import { makeRunoff } from './runoff.mjs';
 import { makeRainCover } from './raincover.mjs';
@@ -172,7 +174,8 @@ import { wallWhere } from './wallwalk.mjs';
 import { makeCellars } from './cellars.mjs';
 import { makeOutside } from './outside.mjs';
 import { makeGates, GATE_LAMPS } from './gates.mjs';
-import { outWhere, inTownBox, PLOTS } from './outland.mjs';
+import { outWhere, inTownBox, PLOTS, groundY as landY } from './outland.mjs';
+import { upGroundY } from './upland.mjs';
 import { makeStreet } from './street.mjs';
 import { makeItems } from './useitems.mjs';
 import { makeSeats } from './seats.mjs';
@@ -815,6 +818,9 @@ const ROLLS = makeRolls(THREE, { FALL, ground: FOLIAGE.under, wall: FOLIAGE.wall
 const YEAR = wireSeasons(THREE, SEAS, { FOLIAGE, P, T, M, tex, scene, TREEY, CLUT, FACADE, VIBES, FALL, SHROOMS, GRAVES, REEDS, STORKS, SWANS, NLIFE, WEBS, BUGS, FISH, CROPS, WEEDS, GRASS, GRASSOUT, PLOTCROPS, OUTSIDE, VFOG, DEW, MURM, DRIPS, RUN, FURN, stallCols: STALLCOLS, dirty: () => { WEATHER.fall.R.dirty = true; sun.shadow.needsUpdate = true; renderer.shadowMap.needsUpdate = true; if (YEAR.MARKET.up && PL.pos.y < 2 && YEAR.MARKET.near(PL.pos.x, PL.pos.z)) teleport(PL.pos.x, -54.5, renderer.xr.isPresenting ? rig.rotation.y : PL.yaw); } });   // the calendar's year in the town and on the land
 const ADVENT = makeAdvent(THREE, { scene, P, T, M, tex, merge: mergeGeometries, leaves: LEAVES, MK: CLUT.market, cols: NOELCOLS, dirty: () => { WEATHER.fall.R.dirty = true; sun.shadow.needsUpdate = true; renderer.shadowMap.needsUpdate = true; } });   // garlands, the fir, wreaths, the market's chalets (late November to 6 January)
 SEAS.on((S, day) => ADVENT.set(day));
+const FEASTS = makeFeasts(THREE, scene, { P, T, WIND, SHOP, world, RAPIER, body: ground, PL, teleport, groundAt, busy: [...CLUT.potAll, ...CLUT.pkAll], lite: LITE, dirty: () => { WEATHER.fall.R.dirty = true; sun.shadow.needsUpdate = true; renderer.shadowMap.needsUpdate = true; } });   // the feasts of the year, each on its days (feastplan.mjs)
+SEAS.on((S, day) => FEASTS.set(day));
+const FIRE = makeFire(THREE, scene, { P, M, MT: FEASTS.MT, S: FEASTS.S, DAY, hemi, lite: LITE, say, groundY: (x, z) => landY(x, z) ?? upGroundY(x, z) }), _fe = { wind: { x: 0, z: 0 } };   // fireworks, and the burning discs of Lent
 const ITEMS = makeItems(THREE, { scene, camera, rig, renderer, P, T, M, SHOP, SHOPLIT, LEAVES, PL, XR, say, touch: TOUCHDEV, acts: it => BOOK?.acts(it) ?? [], moving: new Set(LOCK.gates), skip: new Set([SKYG, ...BOATS.list.map(b => b.g), ...LEAVES.map(D => D.g), ...SHUTD.meshes]),
   inside: () => insideOf(PL.pos.x, PL.pos.z), roomOn: I => I.cellar ? CAVE.roomOn(I) : I.up ? I.up.S.inside && Math.abs(PL.pos.y - I.floor) < 4.5 : ICULL.get(I.chunk)?.on ?? true, upAt: (x, y, z) => CAVE.roomAt(x, y, z) ?? UP.roomAt(x, y, z), upMesh: () => [...UP.solids(), ...CAVE.solids()], map: () => MAP.toggle(renderer.xr.isPresenting), night: () => DAY.night(), day: () => DAY.D.day, now: () => DAY.D.day * 1440 + DAY.D.min, gone: (x, y, z) => !YEAR.MARKET.up && y > P.terrainY(x, z) + 0.3 && YEAR.MARKET.near(x, z), busy: () => MAP.on || SET.on || CAL.on, get throwing() { return THROW; }, mine: w => TABLE.sip(w), rod: () => FISHING.use(), tip: it => FISHING.tip(it), tap: () => TABLE.tap(), word: w => TABLE.word(w), refuses, canal: (a, d, hit) => AFLOAT.aim(a, d, hit ? hit.t : 99), toss: (it, from, to) => AFLOAT.toss(it, from, to) });   // the bag, holding, eating, reading, putting things down
 const _dbs = new THREE.Vector2();
@@ -961,7 +967,7 @@ function step(dt) {
   GARG.update(dt, WEATHER.W.I, WEATHER.W.wet, Math.min(1, 0.22 + sun.intensity / 1.5), xr ? 900 : renderer.getDrawingBufferSize(_dbs).y / 2);
   VIBES.update(dt, PL.pos, insideOf(PL.pos.x, PL.pos.z), grounded, xr ? 900 : renderer.getDrawingBufferSize(_dbs).y / 2);
   { const t = CAL.scrub(dt, (keys.has('BracketRight') ? 1 : 0) - (keys.has('BracketLeft') ? 1 : 0)); if (t) say(t); }   // [ ] held: the days run
-  const min0 = DAY.D.min; DAY.update(dt); SEAS.update(dt, DAY.D.day, DAY.D.min); YEAR.update(DAY.D.day, DAY.D.min); ADVENT.update(dt, { min: DAY.D.min, night: DAY.night(), market: YEAR.MARKET.up, halfH: xr ? 900 : renderer.getDrawingBufferSize(_dbs).y / 2, proj: camera.projectionMatrix.elements[5], far: scene.fog.far, snow: WEATHER.W.cold.sn }); WEATHER.update(dt, PL.pos, !!insideOf(PL.pos.x, PL.pos.z), DAY.D.min, DAY.night(), ((DAY.D.min - min0) + 1440) % 1440); UPL.air(_icp); NIGHT.update(dt, PL.pos, DAY.night(), DAY.D.min, xr ? 900 : renderer.getDrawingBufferSize(_dbs).y / 2); VALLEY.update(DAY.night(), DAY.D.min, NIGHT.halfH ?? (xr ? 900 : renderer.getDrawingBufferSize(_dbs).y / 2), dt);
+  const min0 = DAY.D.min; DAY.update(dt); SEAS.update(dt, DAY.D.day, DAY.D.min); YEAR.update(DAY.D.day, DAY.D.min); ADVENT.update(dt, { min: DAY.D.min, night: DAY.night(), market: YEAR.MARKET.up, halfH: xr ? 900 : renderer.getDrawingBufferSize(_dbs).y / 2, proj: camera.projectionMatrix.elements[5], far: scene.fog.far, snow: WEATHER.W.cold.sn }); FEASTS.update(dt, DAY.D.day, DAY.D.min, DAY.night()); WEATHER.update(dt, PL.pos, !!insideOf(PL.pos.x, PL.pos.z), DAY.D.min, DAY.night(), ((DAY.D.min - min0) + 1440) % 1440); UPL.air(_icp); { const b = WIND.blow; _fe.wind.x = b?.x ?? 0; _fe.wind.z = b?.z ?? 0; _fe.day = DAY.D.day; _fe.min = DAY.D.min; _fe.night = DAY.night(); _fe.flashes = SET.S.flashes; _fe.halfH = xr ? 900 : renderer.getDrawingBufferSize(_dbs).y / 2; _fe.proj = camera.projectionMatrix.elements[5]; _fe.far = scene.fog.far; FIRE.update(dt, _fe); } NIGHT.update(dt, PL.pos, DAY.night(), DAY.D.min, xr ? 900 : renderer.getDrawingBufferSize(_dbs).y / 2); VALLEY.update(DAY.night(), DAY.D.min, NIGHT.halfH ?? (xr ? 900 : renderer.getDrawingBufferSize(_dbs).y / 2), dt);
   SKYG.position.setFromMatrixPosition(camera.matrixWorld);
   { _shT -= dt; const inside = !!insideOf(PL.pos.x, PL.pos.z), sd = DAY.D.sunDir;          // your shadow: lit by the sun where you stand?
     if (_shT <= 0 && sd.y > 0.03) { _shT = 0.2; _shRay ??= new RAPIER.Ray({ x: 0, y: 0, z: 0 }, { x: 0, y: 1, z: 0 }); _shRay.origin.x = PL.pos.x; _shRay.origin.y = PL.pos.y + 1.2; _shRay.origin.z = PL.pos.z; _shRay.dir.x = sd.x; _shRay.dir.y = sd.y; _shRay.dir.z = sd.z;
@@ -992,7 +998,7 @@ function saveGame() {
   if (QS.has('nosave') || ROW?.R.on || DUNK.S.on || document.getElementById('start').style.display !== 'none') return;   // not while rowing (the boat is not kept): the last save on land stands
   try {
     const [x, y, z] = PL.sit?.from ?? [PL.pos.x, PL.pos.y, PL.pos.z];
-    localStorage.setItem(SAVE_K, JSON.stringify({ v: 1, at: Date.now(), pos: [x, y, z], yaw: renderer.xr.isPresenting ? rig.rotation.y : PL.yaw, day: DAY.D.day, min: DAY.D.min, speed: DAY.D.speed,
+    localStorage.setItem(SAVE_K, JSON.stringify({ v: 1, at: Date.now(), pos: [x, y, z], yaw: renderer.xr.isPresenting ? rig.rotation.y : PL.yaw, day: DAY.D.day, min: DAY.D.min, speed: FIRE.speed(),
       mist: WEATHER.W.mode, rain: WEATHER.W.rain, weather: WEATHER.save(), wallet: SHOP.S.wallet, bag: THROW ? THROW.inAir(SHOP.S.bag) : SHOP.S.bag, hired: SHOP.S.hired, use: ITEMS.save(), fish: FISHING.save(), hotel: HOTEL.save(), hill: UPL.save(), mill: MILL.save(), ferme: FERME.save(), loose: PLAY.save(), book: BOOK.save(), boules: PETANQUE?.save(), where: whereIs(x, z, y), when: DAY.label() }));
   } catch { }
 }
@@ -1014,7 +1020,7 @@ addEventListener('pagehide', saveGame);
 const SIGHT = makeSight(THREE, scene, camera, renderer, P, T, { skip: [rig, SKYG], towns: TOWNS, off: QS.get('sight') === 'off' });   // leaves out of each picture what the houses hide
 const FARROOMS = makeFarRooms(THREE, scene, SIGHT.RM);
 renderer.setAnimationLoop(frame);
-window.__THREE = THREE; window.__cdv = { FERME, FASC, MILL, PHYS, SIGHT, SHUTD, BOOK, BODIES, PLAY, PETANQUE, THROW, SWING, HIGH, SNOW, ADVENT, UPL, FOLIAGE, ROLLS, AFLOAT, HOTEL, SURF, WATER, DUNK, OUTSIDE, GATES, GRASSOUT, SEAS, YEAR, CAL, TREEY, UP, CAVE, FACADE, ITEMS, STREET, RUN, COVER, STORM, WIND, hemi, ICULL, RUST, MOSS, PUD, STAIRS, FOUNT, CORV, BUGS, FISH, SUNP, STAIN, STEPS, DSIGN, DIAL, GARG, VENTS, SET, saveGame, loadGame, MAP, SEATS, TABLE, FISHING, BELLS, GRAF, BIRDH, HFRONT, REEDS, SHROOMS, FALL, WEBS, DROPS, CRUISE, CIVIC, VANE, ROOFS, CROPS, GARD, SQUIR, DOGS, SWANS, LITTER, groundAt, FLAGS, SHUT, GRASS, DEW, VFOG, DRIPS, CONTR, MURM, POST, NLIFE, HERONS, STORKS, CATS, CLUT, MYSH, CLOUDS, WEATHER, SHOP, DAY, VIBES, LIFE, BOATS, ROW, LOCK, use, P, T, PL, LEAVES, toggleLeaf, M, sun, teleport, keys, renderer, scene, camera, world, frame, step, rig, XR, headW, setPose: (yaw, pitch) => { PL.yaw = yaw; PL.pitch = pitch; } };
+window.__THREE = THREE; window.__cdv = { FEASTS, FIRE, FERME, FASC, MILL, PHYS, SIGHT, SHUTD, BOOK, BODIES, PLAY, PETANQUE, THROW, SWING, HIGH, SNOW, ADVENT, UPL, FOLIAGE, ROLLS, AFLOAT, HOTEL, SURF, WATER, DUNK, OUTSIDE, GATES, GRASSOUT, SEAS, YEAR, CAL, TREEY, UP, CAVE, FACADE, ITEMS, STREET, RUN, COVER, STORM, WIND, hemi, ICULL, RUST, MOSS, PUD, STAIRS, FOUNT, CORV, BUGS, FISH, SUNP, STAIN, STEPS, DSIGN, DIAL, GARG, VENTS, SET, saveGame, loadGame, MAP, SEATS, TABLE, FISHING, BELLS, GRAF, BIRDH, HFRONT, REEDS, SHROOMS, FALL, WEBS, DROPS, CRUISE, CIVIC, VANE, ROOFS, CROPS, GARD, SQUIR, DOGS, SWANS, LITTER, groundAt, FLAGS, SHUT, GRASS, DEW, VFOG, DRIPS, CONTR, MURM, POST, NLIFE, HERONS, STORKS, CATS, CLUT, MYSH, CLOUDS, WEATHER, SHOP, DAY, VIBES, LIFE, BOATS, ROW, LOCK, use, P, T, PL, LEAVES, toggleLeaf, M, sun, teleport, keys, renderer, scene, camera, world, frame, step, rig, XR, headW, setPose: (yaw, pitch) => { PL.yaw = yaw; PL.pitch = pitch; } };
 if (QS.has('nostart')) document.getElementById('start').style.display = 'none';
 </script>
 </body>

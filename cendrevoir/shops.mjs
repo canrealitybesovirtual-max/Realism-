@@ -1,4 +1,5 @@
 import { hoursOn as calHours, whyShut, stallList, stallName, shopList } from './seasonshop.mjs';
+import { FSTALLS } from './feastplan.mjs';
 import { dateOf, WD, MO } from './season.mjs';
 // Cendrevoir: the shops (step 11). Every shop keeps its hours (plan.mjs SHOPS, by the calendar: seasonshop.mjs): shut, its door stays locked
 // ("Ferme" and when it opens again); open, the counter serves you (there are no people in the town).
@@ -44,6 +45,7 @@ export function makeShops(THREE, scene, camera, P, T, sfx = {}) {
   }
   for (const id in SH) { const m = SH[id].stall; if (!m) continue; const g = new THREE.Object3D(); g.position.set(m.x, P.terrainY(m.x, m.z), m.z - m.face * 0.75); keepers[id] = { g, sh: SH[id], stall: m }; }
 
+  for (const f of FSTALLS) { SH[f.id] = f; const g = new THREE.Object3D(); g.position.set(f.x, P.terrainY(f.x, f.z), f.z - f.face * 0.75); keepers[f.id] = { g, sh: f, stall: f }; }      // the feasts' own stalls
   { const f = (P.FEATURES ?? []).find(q => q.kind === 'presse'); if (f && SH.kiosque) { const g = new THREE.Object3D(); g.position.set(f.x, P.terrainY(f.x, f.z), f.z); keepers.kiosque = { g, sh: SH.kiosque, stall: { x: f.x, z: f.z + f.face * 0.9, face: f.face } }; } }      // the newspaper kiosk: bought from in the street like a stall
 
   // ------------------------------------------------ the shop panel: a canvas held in front of you

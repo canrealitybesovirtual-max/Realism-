@@ -5,10 +5,12 @@
 // list is plan.mjs's own.
 import { dateOf, holiday, deadDay, dayOf, easter, marketUp } from './season.mjs';
 import { adventOn } from './advent.mjs';
+import { stallOpen, on as feastOn } from './feastplan.mjs';
 const pick = (sd, t) => { let v = t[t.length - 1][1]; for (const [from, x] of t) if (sd >= from) v = x; return v; };   // the last entry carries over the new year
 // ---------------------------------------------------------------- open when
 export function hoursOn(id, sh, day) {                    // [[from, to], ...] for that day
   const { wd, m } = dateOf(day);
+  if (sh.feast) return stallOpen(sh, day) ? sh.hours : [];
   if (sh.stall) return marketUp(day, 600) ? (wd === 6 ? sh.sat : sh.hours) : [];
   if (sh.always) return sh.hours;                          // the hotel's desk
   if (deadDay(day)) return [];

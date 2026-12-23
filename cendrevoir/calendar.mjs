@@ -5,6 +5,7 @@
 //   Holding [ or ] runs the days back or on, slowly at first, then faster (scrub).
 // - Phone: MENU > Calendar, or a tap on the clock line. - Quest: hold Y; the right stick moves the ring, the trigger
 //   picks, Y or the grip closes (the page hangs in front of you).
+import { feastName } from './feastplan.mjs';
 import { dateOf, dayOf, holiday, marketUp, MO, WD, MAXDAY } from './season.mjs';
 import { moonPos } from './moon.mjs';
 import { solar } from './daytime.mjs';
@@ -55,6 +56,7 @@ export function makeCalendar(THREE, camera, a) {
       if (off) continue;
       if (h) { g.font = F(14.5); g.fillText(h.length > 17 ? h.replace('Lundi de ', 'L. de ').slice(0, 17) : h, x + 6, yy + 62, 100); }
       if (marketUp(c.day, 720)) { g.fillStyle = '#4a6a38'; g.font = F(18, 'italic'); g.fillText('marché', x + 9, yy + 58); }
+      const fe = feastName(c.day); if (fe && fe !== h) { g.fillStyle = '#6a2f5a'; g.font = F(13.5, 'italic'); g.fillText(fe, x + 6, yy + (h ? 46 : marketUp(c.day, 720) ? 73 : 64), 100); }           // the town's own feasts, in plum
       const p = phaseMark(c.day); if (p) { const cx = x + 90, cy = yy + 22, r = 9; g.lineWidth = 1.4; g.strokeStyle = '#4a4034'; g.fillStyle = p === 'full' ? '#fbf6e6' : p === 'new' ? '#3a3440' : '#fbf6e6'; g.beginPath(); g.arc(cx, cy, r, 0, 7); g.fill(); g.stroke();
         if (p === 'first' || p === 'last') { g.fillStyle = '#3a3440'; g.beginPath(); g.arc(cx, cy, r, p === 'first' ? Math.PI / 2 : -Math.PI / 2, p === 'first' ? Math.PI * 1.5 : Math.PI / 2); g.fill(); } }
     }

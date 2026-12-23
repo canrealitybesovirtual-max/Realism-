@@ -10,6 +10,7 @@ import * as P0 from './plan.mjs';
 import { LANES, RING, facetY, groundOf, laneAt, hsh, outH, rimR } from './outland.mjs';
 
 import { ss, mix, CX, CZ, STREET, COURT, UPLANES, REGION, inPoly, regionAt, HOUSES, SQUARE } from './upplan.mjs';
+import { PYRE } from './feastplan.mjs';
 export { STREET, COURT, UPLANES, addUpLanes, REGION, inPoly, regionAt, HOUSES, SQUARE } from './upplan.mjs';
 
 const PADS = [
@@ -141,6 +142,7 @@ export function plantUp(G, NLIM, VROW) {
   const kindOut = (x, z, R) => (R === 1 ? (Math.hypot(x - CX(8), z - CZ(4)) < 47 ? 0 : z < -486 + 9 * Math.sin(x * 0.07) - 26 * ss((x - 120) / 50) ? 11 : 6) : x < -497 && z < -374 && z > -440 ? 0 : 6);
   for (const [R, x0, x1, z0, z1] of [[1, -42, 212, -512, -302], [2, -688, -262, -462, -300]]) for (let r = Math.ceil(x0 / VROW), x; (x = r * VROW) < x1; r++) for (let z = z1 - 2.5; z > z0; z -= 5) {
     if (upBand(x, z) !== R || z > NLIM(Math.max(-339, Math.min(339, x))) - 3.4 || kindOut(x, z, R) !== 6 || kindOut(x, z - 3, R) !== 6) continue;
+    if (R === 1 && segD(x, z, [PYRE.x, PYRE.z], [-6.5, -406]) < 6.6) continue;                       // the shoulder by the lane's bend is left in grass: the bonfire's place (feastplan.mjs)
     let ok = true; for (const d of [-2.5, 0, 2.5]) { const q = laneAt(x, z + d, L => L.up); if (q && q.e < (q.L.kind === 3 ? 0.9 : 1.9)) { ok = false; break; } } if (!ok || hsh(x * 1.7, z) < 0.012) continue;
     const ya = G(x, z - 2.5), yb = G(x, z + 2.5); if (Math.abs(yb - ya) > 4.4) continue;
     vines[R].push({ x, z, y: (ya + yb) / 2, sl: (yb - ya) / 5, v: hsh(x * 3.1, z), row: r, last: false }); if (regionAt(x, z)) cols.push({ t: 'box', c: [x, (ya + yb) / 2 + 0.95, z], h: [0.13, 1.7, 2.5], yaw: 0, tag: 'vine row', thin: true });
