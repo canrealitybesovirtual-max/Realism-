@@ -8,12 +8,15 @@ import { buildUp, upDist, upKind, upGroundY, upBand } from './upland.mjs';
 import { UPLANES, STREET, HOUSES, COURT, SQUARE } from './upplan.mjs';
 import { groundMaterial, UPS, upNormal, Soup } from './outside.mjs';
 import { hexRGB } from './build.mjs';
-import { hsh } from './outland.mjs';
+import { hsh, groundY, VROW } from './outland.mjs';
 
 const MID = { 1: [85, -494, 202], 2: [-474, -372, 206] };                      // each ground's map: its middle and half its side
-function bake(THREE, R, N) {
+function bake(THREE, R, N, vines) {
   const [cx, cz, H] = MID[R], S = 2 * H / N, d = new Uint8Array(N * N * 4), k = new Uint8Array(N * N * 4), best = new Float32Array(N * N).fill(9), X = i => cx - H + (i + 0.5) * S, Z = j => cz - H + (j + 0.5) * S;
   for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) { const o = (j * N + i) * 4; d[o] = d[o + 1] = d[o + 3] = k[o + 3] = 255; k[o] = upKind(X(i), Z(j)); k[o + 2] = 255; }
+  // worked strips only where vines stand: a bank too steep or a headland left out is grass
+  { const has = new Set(vines.map(v => Math.round(v.x / VROW) + ',' + Math.round(v.z / 5 * 2))), on = (x, z) => { const r = Math.round(x / VROW); for (const e of [0, -1, 1]) for (let q = -1; q <= 1; q++) if (has.has((r + e) + ',' + (Math.round(z / 2.5) + q))) return true; return false; };
+    for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) { const o = (j * N + i) * 4; if (k[o] === 6 && upBand(X(i), Z(j)) === R && !on(X(i), Z(j))) k[o] = 0; } }
   for (const L of UPLANES) for (let q = 0; q + 1 < L.pts.length; q++) {         // the nearest lane, written as outside.mjs's bakeMaps does
     const [ax, az] = L.pts[q], [bx, bz] = L.pts[q + 1], ex = bx - ax, ez = bz - az, l2 = ex * ex + ez * ez, l = Math.sqrt(l2) || 1, m = 9;
     for (let j = Math.max(0, Math.floor((Math.min(az, bz) - m - cz + H) / S)); j < N && Z(j) < Math.max(az, bz) + m; j++) for (let i = Math.max(0, Math.floor((Math.min(ax, bx) - m - cx + H) / S)); i < N && X(i) < Math.max(ax, bx) + m; i++) {
@@ -31,7 +34,7 @@ function grassMap(R) {
   for (const [a, b, hw, kd] of seg) for (let j = Math.max(0, Math.floor((Math.min(a[1], b[1]) - 6 - z0) / C)); j < N && z0 + j * C < Math.max(a[1], b[1]) + 6; j++) for (let i = Math.max(0, Math.floor((Math.min(a[0], b[0]) - 6 - x0) / C)); i < N && x0 + i * C < Math.max(a[0], b[0]) + 6; i++) {
     const x = x0 + (i + 0.5) * C, z = z0 + (j + 0.5) * C, ex = b[0] - a[0], ez = b[1] - a[1], t = Math.max(0, Math.min(1, ((x - a[0]) * ex + (z - a[1]) * ez) / (ex * ex + ez * ez || 1))), e = Math.hypot(x - a[0] - ex * t, z - a[1] - ez * t) - hw; if (e < lane[j * N + i]) { lane[j * N + i] = e; lk[j * N + i] = kd; } }
   for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) {
-    const x = x0 + (i + 0.5) * C, z = z0 + (j + 0.5) * C, o = j * N + i, y = upGroundY(x, z); if (y === null || y === undefined) continue; const q = Math.max(0, Math.min(65535, Math.round((y + 6) * 256))), kd = upKind(x, z), e = lane[o]; let h = kd === 6 ? 0.3 : kd === 11 ? (hsh(x, z) < 0.35 ? 0.34 : 0) : 0.5;
+    const x = x0 + (i + 0.5) * C, z = z0 + (j + 0.5) * C, o = j * N + i, y = upGroundY(x, z) ?? groundY(x, z); if (y === null || y === undefined) continue; const q = Math.max(0, Math.min(65535, Math.round((y + 6) * 256))), kd = upKind(x, z), e = lane[o]; let h = kd === 6 ? 0.3 : kd === 11 ? (hsh(x, z) < 0.35 ? 0.34 : 0) : 0.5;
     if (e < 0.15) h = lk[o] === 2 && Math.abs(e + 1.4) < 0.5 ? 0.12 : 0; else if (e < 0.8 && h) h = Math.min(h, 0.34);
     const lx = x - COURT.x, lz = z - COURT.z; if (Math.abs(lx) < 60 && Math.abs(lz) < 60 && ((lx > -12.5 && lx < 0.5 && lz > -10.5 && lz < 2.5) || (lx > 5 && lx < 28 && lz > -15 && lz < -1) || (lx > 11 && lx < 28 && lz > 25 && lz < 33))) h = 0;   // the keep, the hall, the chapel have floors
     if (x > -663 && x < -503 && (z > -411 && z < -390 || HOUSES.some(g => Math.abs(x - g.x) < g.w / 2 + 3.7 && Math.abs(z - g.cz) < g.d / 2 + 0.8) || (Math.abs(x + 573) < 5 && z > -431 && z < -410))) h = 0;
@@ -52,7 +55,7 @@ export function makeUplands(THREE, scene, o) {
   const pos = new THREE.BufferAttribute(U.pos, 3), nor = new THREE.BufferAttribute(U.nor, 3), uv = new THREE.BufferAttribute(new Float32Array(U.pos.length / 3 * 2), 2);
   for (const R of [1, 2]) { const g = new THREE.BufferGeometry(); g.setAttribute('position', pos); g.setAttribute('normal', nor); g.setAttribute('uv', uv); g.setIndex(new THREE.BufferAttribute(new Uint32Array(U.part[R]), 1));
     const b = new THREE.Box3(), v = new THREE.Vector3(); for (const i of U.part[R]) b.expandByPoint(v.fromArray(U.pos, i * 3)); g.boundingBox = b; g.boundingSphere = b.getBoundingSphere(new THREE.Sphere());
-    const m = new THREE.Mesh(g, groundMaterial(THREE, M, tex, bake(THREE, R, lite ? 512 : 1024), P, OUT.gmat.userData.U)); m.matrixAutoUpdate = false; m.receiveShadow = true; m.name = 'hill ground'; m.userData.cover = 1; scene.add(m); }
+    const m = new THREE.Mesh(g, groundMaterial(THREE, M, tex, bake(THREE, R, lite ? 512 : 1024, OUT.O.up.vines[R]), P, OUT.gmat.userData.U)); m.matrixAutoUpdate = false; m.receiveShadow = true; m.name = 'hill ground'; m.userData.cover = 1; scene.add(m); }
   // ---- what is drawn near only: the castle's and the village's meshes (index.html made them from T.parts), the small things
   const near = { 1: [], 2: [] }, N1 = new THREE.Group(), N2 = new THREE.Group(); scene.add(N1, N2); near[1].push(N1, ...o.meshes('castle')); near[2].push(N2, ...o.meshes('haut-val'));
   const canvas = (w, h, fn, px = true) => { const c = document.createElement('canvas'); c.width = w; c.height = h; fn(c.getContext('2d'), w, h); const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; if (px) { t.magFilter = THREE.NearestFilter; t.minFilter = THREE.NearestMipmapLinearFilter; } return t; };

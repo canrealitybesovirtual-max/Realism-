@@ -114,7 +114,7 @@ export function groundMaterial(THREE, M, tex, maps, P, share = null) {      // s
         else if (kind < 4.5) { float f = abs(fract(c / 0.36) - 0.5) * 2.0, r = smoothstep(0.5, 0.8, f + (n2 - 0.5) * 0.8), tl = smoothstep(0.35, 0.2, abs(abs(mod(c, 18.0) - 9.0) - 0.9)); G = mix(soil, ${glv('#7f9f45')} * (0.8 + 0.4 * n1), mix(0.42, r, mid) * (1.0 - 0.8 * tl)); }   // winter wheat just up, tramlines
         else if (kind < 5.5) { float f = abs(fract(c / 0.7) - 0.5) * 2.0; G = mix(soil * 0.9, ${glv('#5f8068')} * (0.75 + 0.5 * n1), mix(0.62, smoothstep(0.75, 0.35, f), mid * 0.7)); }
         else if (kind < 6.5) { float f = abs(fract(W.x / ${VROW.toFixed(2)} + 0.5) - 0.5) * ${VROW.toFixed(2)}, u = smoothstep(0.42, 0.26, f + (n1 - 0.5) * 0.2); G = mix(meadow * 0.95, soil * 1.1, mix(0.32, u, mid)); G = mix(G, ${glv('#b08a34')}, step(0.86, n2) * fine * 0.8 * u * uFal); }   // vines: grass alleys, a worked strip under each row, fallen leaves on it
-        float hill = kind > 5.5 && kind < 6.5 ? smoothstep(-300.0, -304.0, W.y) * mix(1.0, smoothstep(70.0, 125.0, length(vViewPosition)), uUp) : 0.0;   // (on the hill itself the planted rows take over near you)
+        float hill = kind > 5.5 && kind < 6.5 ? smoothstep(-300.0, -304.0, W.y) * mix(1.0, smoothstep(70.0, 125.0, length(vViewPosition)), max(uUp, max(step(-41.0, W.x) * step(W.x, 211.0), step(W.x, -262.0)))) : 0.0;   // (on the hill itself the planted rows take over near you)
         if (hill > 0.0) { vec2 ck = floor(W / vec2(60.0, 45.0)), pc = floor(W / vec2(58.0, 42.0)); float h = fract(sin(dot(pc, vec2(12.9898, 78.233))) * 43758.5453), rc = h < 0.72 ? W.x / 1.9 : W.y / 1.3, s2 = abs(fract(rc) - 0.5) * 2.0;
           vec3 lf = mix(mod(ck.x + ck.y, 2.0) < 0.5 ? ${glv('#7a7a42')} : ${glv('#8a8248')}, mix(uOVA, uOVB, step(1.0 - uOVK.y, fract(h * 5.3))), uOVK.x), leaf = mix(vec3(1.06, 0.98, 0.72), vec3(1.12, 0.78, 0.55), step(0.82, fract(h * 7.31)));
           G = mix(G, lf * mix(vec3(1.0), mix(leaf, vec3(0.62, 0.55, 0.48), smoothstep(0.42, 0.62, s2)), clamp(1.0 - fwidth(rc) * 1.6, 0.0, 1.0) * 0.8) * mix(0.92, 1.08, fract(h * 3.7)) * 1.08, hill); }   // the hillside beyond the walk, as the far vines are drawn (tex.mjs M.vines)
@@ -385,7 +385,8 @@ export function makeOutside(THREE, scene, P, M, tex, merge, o = {}) {
     // from the castle's hill and Haut-Val you look over the walls, from 200 m and more: the houses, trees and roofs are worth drawing, a litter bin is not
     const hillK = eye.z < -300 && Math.hypot(Math.max(0, Math.abs(eye.x) - EDGE.x), eye.z - EDGE.zn) > 175;
     const cut = hillK ? 2 : !inTownBox(eye.x, eye.z, 0.8) && eye.y - G(eye.x, eye.z) < 2.6 ? 1 : 0;
-    if (!cut) { if (st.cut) { st.cut = 0; for (const L of low) L.m.layers.enable(0); } return; }
+    if (!hillK) st.farT?.update(false); else if (st.farT?.update(true)) { st.cut = 2; return; }   // from up there one plain town (fartown.mjs) once it is built
+    if (!cut) { if (st.cut) { st.cut = 0; for (const L of low ?? []) L.m.layers.enable(0); } return; }
     if (st.cut === cut && (cut === 2 || seenAt.distanceToSquared(eye) < 0.16)) return; st.cut = cut; seenAt.copy(eye); st.shown = 0;
     if (!low) { low = []; scene.traverse(m => { if (!(m.isMesh || m.isPoints || m.isLine) || !m.frustumCulled || !m.geometry?.attributes?.position) return; for (let q = m; q; q = q.parent) if (q === group || q.isCamera) return; const L = boxOf({ m }); if (L.in) low.push(L); }); }
     for (const L of low) { const e = L.m.matrixWorld.elements; if (Math.abs(e[12] - L.px) + Math.abs(e[13] - L.py) + Math.abs(e[14] - L.pz) > 0.05) boxOf(L);   // (boats, birds, the parasols move)

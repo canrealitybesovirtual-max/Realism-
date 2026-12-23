@@ -60,6 +60,7 @@ import { makeLife } from './life.mjs';
 import { makeCats } from './cats.mjs';
 import { makeStorks } from './storks.mjs';
 import { makeUplands } from './uplands.mjs';
+import { makeFarTown } from './fartown.mjs';
 import { VLAMPS } from './hautval.mjs';
 import { makeHerons } from './herons.mjs';
 import { makeCorvids } from './corvids.mjs';
@@ -721,7 +722,7 @@ const POST = makePost(THREE, renderer); POST.on = !QS.has('nopost');
 const CLOUDS = makeClouds(THREE, SKYG, camera); const CONTR = makeContrails(THREE, SKYG);   // airliners and contrails high overhead
 const MYSH = makeMyShadow(THREE, scene); let _shRay = null, _shT = 0, _shLit = true, _shLast = new THREE.Vector3();   // your shadow on the ground                         // the cloud layer and its shadows on the land
 const DEW = addDew(THREE, M.grass);   // dew on the grass at dawn
-for (const k of ['setts', 'flags', 'wharf', 'grass', 'garden', 'brick', 'quay', 'stone', 'plaster', 'sandstone', 'gres', 'roof', 'glaze', 'kit', 'wood', 'metal', 'door', 'bed', 'hills', 'vines', 'valley', 'leafp', 'twig', 'bough', 'needles', 'pine', 'bark', 'far']) CLOUDS.shade(M[k]);
+for (const k of ['setts', 'flags', 'wharf', 'grass', 'garden', 'brick', 'quay', 'stone', 'plaster', 'sandstone', 'gres', 'roof', 'glaze', 'kit', 'wood', 'metal', 'timber', 'steel', 'door', 'bed', 'hills', 'vines', 'valley', 'leafp', 'twig', 'bough', 'needles', 'pine', 'bark', 'far']) CLOUDS.shade(M[k]);
 { const r0 = VIBES.ring; VIBES.ring = (k, n) => { BELLS.ring(k, n); r0(k, n); }; }   // the bells move whether or not the sound is on
 const DAY = makeDay(THREE, { scene, sun, hemi, sky: SKY, renderer, M, lampGlass, vibes: VIBES, rig: SKYG });   // Friday 2 October 2026 from 06:30: the sun, the light, the bells
 const CAL = makeCalendar(THREE, camera, { DAY, touch: TOUCHDEV, arrived: () => SEAS.set(DAY.D.day), closed: xr => { if (!xr && !TOUCHDEV) canvas.requestPointerLock()?.catch?.(() => { }); } });   // the almanac: C, the pause menu, the clock line on a phone, Y held in the headset
@@ -756,6 +757,7 @@ const CATS = noSnow(scene, M, () => makeCats(THREE, scene, P, groundAt));   // t
 const UPL = makeUplands(THREE, scene, { P, M, tex, T, OUT: OUTSIDE, VALLEY, GRASSOUT, PL, say, renderer, camera, teleport, lite: LITE, touch: TOUCHDEV, uTime: M.water.userData.u.uTime, meshes: k => scene.children.filter(m => m.userData.chunk === k), dirty: () => { sun.shadow.needsUpdate = true; renderer.shadowMap.needsUpdate = true; } });   // the castle's hill and Haut-Val
 const FOLIAGE = makeLeaves(THREE, { scene, P, T, LIT: VIBES.litter, M, WIND, WEATHER, RUN, LOCK, BOATS, ducks: LIFE.ducks, swans: SWANS.list, TREEY, camera, groundAt, cover: COVER, clouds: m => CLOUDS.shade(m), lite: LITE, now: () => DAY.D.day + DAY.D.min / 1440, night: () => DAY.night(),
   ray: (x, y, z) => { _lRay ??= new RAPIER.Ray({ x: 0, y: 0, z: 0 }, { x: 0, y: -1, z: 0 }); _lRay.origin.x = x; _lRay.origin.y = y; _lRay.origin.z = z; const h = world.castRay(_lRay, 14, true, undefined, 0xfffffffd, pcol); return h ? y - h.timeOfImpact : null; } });   // the fallen leaves: shed, blown about, kicked through, afloat
+OUTSIDE.st.farT = makeFarTown(THREE, scene, { M, box: [-125, -132, 125, 108], group: OUTSIDE.group, dirty: () => { sun.shadow.needsUpdate = true; renderer.shadowMap.needsUpdate = true; } });   // the town from the castle's hill
 const ROLLS = makeRolls(THREE, { FALL, ground: FOLIAGE.under, wall: FOLIAGE.wall });                                        // conkers and acorns kicked along
 const YEAR = wireSeasons(THREE, SEAS, { FOLIAGE, P, T, M, tex, scene, TREEY, CLUT, FACADE, VIBES, FALL, SHROOMS, GRAVES, REEDS, STORKS, SWANS, NLIFE, WEBS, BUGS, FISH, CROPS, WEEDS, GRASS, GRASSOUT, PLOTCROPS, OUTSIDE, VFOG, DEW, MURM, DRIPS, RUN, FURN, stallCols: STALLCOLS, dirty: () => { WEATHER.fall.R.dirty = true; sun.shadow.needsUpdate = true; renderer.shadowMap.needsUpdate = true; if (YEAR.MARKET.up && PL.pos.y < 2 && YEAR.MARKET.near(PL.pos.x, PL.pos.z)) teleport(PL.pos.x, -54.5, renderer.xr.isPresenting ? rig.rotation.y : PL.yaw); } });   // the calendar's year in the town and on the land
 const ADVENT = makeAdvent(THREE, { scene, P, T, M, tex, merge: mergeGeometries, leaves: LEAVES, MK: CLUT.market, cols: NOELCOLS, dirty: () => { WEATHER.fall.R.dirty = true; sun.shadow.needsUpdate = true; renderer.shadowMap.needsUpdate = true; } });   // garlands, the fir, wreaths, the market's chalets (late November to 6 January)

@@ -105,6 +105,9 @@ const GEN = {
     for (let k = 0; k < p.w / 10; k++) { const y = Math.floor(r() * p.h), x0 = Math.floor(r() * p.w); for (let x = 0; x < 3 + r() * 8; x++) p.set((x0 + x) % p.w, y, [176, 166, 154]); }   // pores and short dark streaks
   },
   metal(p, r) { const c = hex('#2b2e31'); for (let y = 0; y < p.h; y++) for (let x = 0; x < p.w; x++) p.set(x, y, mul(c, 0.9 + r() * 0.2)); },
+  galva(p, r) {           // galvanised and weathered iron: a light spangle, each piece's own colour sets the shade
+    for (let y = 0; y < p.h; y++) for (let x = 0; x < p.w; x++) p.set(x, y, mul([226, 230, 232], 0.9 + r() * 0.1 - ((x * 5 + y * 3) % 23 < 3 ? 0.07 : 0)));
+  },
   bed(p, r) { const t = ['#2c2a22', '#33302a', '#26241d'].map(hex); for (let y = 0; y < p.h; y++) for (let x = 0; x < p.w; x++) p.set(x, y, pick(r, t)); },
   water(p, r) {           // dark canal water with pixel ripples (scrolled by the game)
     for (let y = 0; y < p.h; y++) for (let x = 0; x < p.w; x++) {
@@ -405,6 +408,7 @@ export function makeMaterials(THREE, renderer, P = null) {
   const lam = (map, extra = {}) => new THREE.MeshLambertMaterial({ map, vertexColors: true, ...extra });
   const M = {};
   for (const k of ['setts', 'wharf', 'flags', 'grass', 'brick', 'quay', 'stone', 'plaster', 'roof', 'door', 'wood', 'metal', 'bed', 'garden', 'far', 'sandstone', 'gres', 'glaze', 'glass', 'louvre']) M[k] = lam(tex[k]);
+  M.timber = lam(tex.iwood); M.steel = lam(tex.galva);                         // weathered oak boards and galvanised iron out of doors: light textures, each piece's own colour sets the shade
   M.openwork = lam(tex.openwork, { alphaTest: 0.5, side: THREE.DoubleSide });
   M.kit = lam(tex.kit, { alphaTest: 0.5 });
   M.castleFar = new THREE.MeshLambertMaterial({ vertexColors: true, fog: false }); M.hills = new THREE.MeshLambertMaterial({ vertexColors: true, fog: false });      // the valley: haze baked into its colours

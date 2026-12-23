@@ -56,6 +56,8 @@ if (T.interiors.filter(I => !I.church && !T.village.interiors.includes(I)).lengt
   console.log(`valley: ${(V.tris / 1000).toFixed(1)}k triangles, ` + Object.entries(V.inst).map(([k, v]) => `${k} ${v.length}`).join(', '));
   // (75k: the 283 trees you walk up to outside the walls have real crowns)
   if (V.tris > 82000) fail('valley over budget', V.tris);
+  // the far roads lie on the ground where you can walk up to them (past Haut-Val's barrier one hung 1.5 m in the air)
+  { const { upGroundY, upDist } = await import('./upland.mjs'), p = V.hills.p; let n = 0; for (let i = 0; i < p.length; i += 3) { if (p[i] > -640 || p[i] < -700 || p[i + 2] < -412 || p[i + 2] > -380 || upDist(p[i], p[i + 2]) > 8) continue; const y = upGroundY(p[i], p[i + 2]); if (y !== null && y !== undefined && p[i + 1] - y > 0.7) n++; } if (n) fail('a far road hangs over the ground at Haut-Val', n); }
   for (const o of [V.hills, V.vines, V.mesh, V.castle, V.hv]) if (o.p.some(v => !Number.isFinite(v)) || o.c.some(v => !Number.isFinite(v))) fail('NaN in the valley');
   for (const l of Object.values(V.inst)) for (const e of l) if (e.some(v => !Number.isFinite(v))) fail('NaN in a valley instance');
   console.log(`valley: ${V.wins.length / 6} lit windows`); if (V.wins.length + V.hvWins.length < 6 * 150 || V.wins.some(v => !Number.isFinite(v))) fail('valley windows'); }

@@ -4792,3 +4792,13 @@ Lab (6 guns): grip R/L fires, off-angle grips settle, barrel grab can't fire, re
 - myshadow.mjs: overlapping parts no longer darken twice (each part a hair lower, LessDepth).
 - wintertest.mjs in test.mjs; walk route 'past the lit fir and between the chalets'. Tests set the state directly: rainMode 5 (Dry), W.cold = {...}, WEATHER.snap(), then step a few frames.
 - Not built: slippery ice, animals sheltering from snow, ice floes, shovelled heaps, snow on what you put down outdoors is the shader's only.
+
+## Cendrevoir: the château and Haut-Val walked through (corrections)
+- fartown.mjs (`OUTSIDE.st.farT`): seen from the castle's hill or Haut-Val (cutTown's `hillK`) the town is one mesh per material (55k triangles, its faces over 0.3 m² only; built once, 3 ms a frame, the first time you are up there), and every other mesh inside the walls leaves the camera's layer 0, except trees, water, points and additive glows. Keep's top looking at town 548 -> 231 draws, village street end 551 -> 130. New town meshes need nothing; what must show from the hill needs `userData.far = 1` or `userData.town = 1`.
+- New lit materials `timber` (tex iwood) and `steel` (tex galva): light textures, the vertex colour is the real colour. The old `wood` / `metal` textures are nearly black: out of doors use them only for tarred beams and wrought iron (stairs, railings, gates, picnic tables, barrels read as black shapes with them).
+- Vineyard ground near the foot of the hill (inside outland.mjs's rim, z > about -420): the far stripes were drawn at your feet (outside.mjs `hill`: now fades near you where the hill's vines are planted) and had no grass (uplands.mjs grassMap takes outland.mjs groundY where upGroundY is null). Worked strips are baked only where a vine bay stands (`bake(..., vines)`).
+- castle.mjs: the keep's walls end 0.1 m under its platform (they fought with the slab), stone floor in the keep, limewashed chapel (`wall` option `mat2` = the inner face's material).
+- valley.mjs: far roads lie on the ground near the walkable regions (`upDist`), test.mjs checks it at Haut-Val's west barrier; the wood behind the castle (`nearC`) is taller and in the near trees' muted colours.
+- map.mjs has a third sheet for the hill (north of the wine road, and west of x -262): contours every 20 m, the lane, the path, castle, village, a key with distances.
+- interior.mjs palms: fronds are shortened toward every wall of their room (they came through facades on the quays).
+- A software-renderer quirk, not a bug: a camera exactly in the plane of a wall's end (x -513.00) draws a wedge.

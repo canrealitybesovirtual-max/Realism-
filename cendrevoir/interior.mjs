@@ -919,7 +919,7 @@ export function buildInterior(A, cols, I, S, H) {
           box({ ...loc(T, Math.cos(t) * r, Math.sin(t) * r, t), a: T.a + t }, 'i_plain', -0.07, 0.07, y, y + 0.05, -0.05, 0.05, C(i % 3 ? '#7a8a62' : '#8a9a72'), 'tbxXzZ'); }
       } else if (it.kind === 'palm') {                                     // a kentia palm: a slim cane, arching fronds of leaflets
         for (let k = 0; k < 3; k++) cyl(T, 'i_plain', (k - 1) * 0.05, (k % 2) * 0.04, 0.025, 0.02, pot * 1.55, 0.9 + k * 0.25, 5, C('#7a6a48'), 't');
-        for (let i = 0; i < 11; i++) { const t = i / 11 * Math.PI * 2 + rnd() * 0.4, L = 0.65 + rnd() * 0.35, yb = 0.95 + (i % 3) * 0.22, cs = Math.cos(t), sn = Math.sin(t), n = 5;
+        for (let i = 0; i < 11; i++) { const t = i / 11 * Math.PI * 2 + rnd() * 0.4, L0 = 0.65 + rnd() * 0.35, yb = 0.95 + (i % 3) * 0.22, cs = Math.cos(t), sn = Math.sin(t), n = 5; let L = L0; for (let q = 0; q < 14; q++) { const e = loc(T, cs * L, sn * L); if (e.d > dF + 0.2 && e.d < dB - 0.08 && e.s > sA + 0.1 && e.s < sB - 0.1) break; L *= 0.88; }   // a frond toward a wall is bent short of it
           const pt = (u, side) => { const r2 = u * L, y = yb + Math.sin(u * 2.2) * 0.45 * L - u * u * 0.35, w = 0.14 * Math.sin(u * Math.PI) + 0.02; return PT(T, cs * r2 - sn * w * side, y, sn * r2 + cs * w * side); };
           for (let k = 0; k < n; k++) { const u0 = k / n, u1 = (k + 1) / n, col = C(k % 2 ? '#3a6a32' : '#4a7a3a');
             quad('i_plain', pt(u0, -1), pt(u1, -1), pt(u1, 1), pt(u0, 1), col, UP); quad('i_plain', pt(u0, 1), pt(u1, 1), pt(u1, -1), pt(u0, -1), mulc(col, 0.8), DOWN); } }

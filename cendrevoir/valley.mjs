@@ -14,7 +14,7 @@ import { hexRGB, farRadii, FAR_NA, inCastleHill, farSkip, farKind, farCol, farHa
 import { rimR, outH, LIMIT } from './outland.mjs';
 import { HOUSES, SQUARE, STREET, UPLANES } from './upplan.mjs';
 import { layoutLand } from './outlay.mjs';
-import { upCell, upGroundY, upBand, upWood } from './upland.mjs';
+import { upCell, upGroundY, upBand, upWood, upDist } from './upland.mjs';
 
 const UP = [0, 1, 0];
 let seed = 7; const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
@@ -257,7 +257,7 @@ function buildRoads(gy, A) {
       const [ax, az] = p[i], [bx, bz] = p[i + 1]; if (Math.hypot(bx, bz) < rimR() - 4) continue;   // (near the town the lanes are outland.mjs's)
       const L = Math.hypot(bx - ax, bz - az), nx = -(bz - az) / L * hw, nz = (bx - ax) / L * hw;
       const lift = d => d < 300 ? 0.06 : 0.35 + (d - 300) / 400;
-      const v = (x, z) => [x, gy(x, z) + lift(Math.hypot(x, z)), z];
+      const v = (x, z) => { const k = Math.min(1, upDist(x, z) / 160), l = lift(Math.hypot(x, z)); return [x, gy(x, z) + 0.22 + (l - 0.22) * (Math.hypot(x, z) < 300 ? 1 : k), z]; };   // laid on the ground where you can walk up to it, held clear of it far off
       A.quad(v(ax - nx, az - nz), v(ax + nx, az + nz), v(bx + nx, bz + nz), v(bx - nx, bz - nz), farHazed(hexRGB(i % 7 ? '#968a70' : '#8c8067'), Math.max(300, Math.hypot(ax, az))), UP);
     }
   }
@@ -439,8 +439,9 @@ export function makeValley(THREE, scene, P, M) {
     const im = new THREE.InstancedMesh(shp, M.valley, list.length); im.userData.kind = kind;       // (landyear.mjs recolours them)
     list.forEach((e, i) => {
       const [x, y, z, w, h, yaw, r, g, b] = e;
-      p.set(x, y, z); q.setFromAxisAngle(Yax, kind === 'hedge' ? -yaw : yaw); s.set(w, h, kind === 'hedge' ? 1.6 : w);
-      im.setMatrixAt(i, m4.compose(p, q, s)); im.setColorAt(i, c.setRGB(r, g, b));
+      const wood = kind === 'broad' && nearC(e), l = 0.3 * r + 0.59 * g + 0.11 * b, t = wood ? 0.45 : 0;                           // the wood behind the castle, looked at from its walls: taller than wide, and the colours of the real trees before it
+      p.set(x, y, z); q.setFromAxisAngle(Yax, kind === 'hedge' ? -yaw : yaw); s.set(wood ? w * 0.8 : w, wood ? h * 1.25 : h, kind === 'hedge' ? 1.6 : wood ? w * 0.8 : w);
+      im.setMatrixAt(i, m4.compose(p, q, s)); im.setColorAt(i, c.setRGB((r + (l * 1.05 - r) * t) * (wood ? 0.72 : 1), (g + (l * 1.08 - g) * t) * (wood ? 0.8 : 1), (b + (l * 0.5 - b) * t) * (wood ? 0.8 : 1)));
     });
     im.instanceMatrix.needsUpdate = true; im.instanceColor.needsUpdate = true; im.computeBoundingSphere(); im.matrixAutoUpdate = false;
     scene.add(im); if (up) { im.userData.up = up; far.trees.push(im); }
