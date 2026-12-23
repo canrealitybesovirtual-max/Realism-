@@ -44,10 +44,10 @@ export const LOOK = {
 
 // ---- atmosphere --------------------------------------------------------------------------------
 function atmoGLSL(a) {
-  // clear air x 3.6 in all (scenery is compressed: a few km should read like tens of km of air), but less than half of it
+  // clear air x 3.3 in all (scenery is compressed: a few km should read like tens of km of air), but less than half of it
   // as Rayleigh: real distance is as much fine dust and moisture, which dims every colour alike, so a far wood turns pale
-  // grey-blue and not turquoise (blue : red 2.2, not 5.7). Less when the air is already grey with cloud
-  const br = [5.8e-6, 13.6e-6, 33.1e-6].map(x => (x * 1.6 + 26.7e-6) * (1 - 0.5 * a.ovW));
+  // grey-blue and not turquoise (blue : red 2.4, not 5.7). Less when the air is already grey with cloud
+  const br = [5.8e-6, 13.6e-6, 33.1e-6].map(x => (x * 1.6 + 23e-6) * (1 - 0.5 * a.ovW));
   return /* glsl */`
   #ifndef ATMO_FN
   #define ATMO_FN
