@@ -308,7 +308,9 @@ export class SunCascades {
 // a cloud of leaves with gaps of every size, and only what gets through all of it along the sun's ray is a sun fleck. So
 // the depth material of every foliage part cuts the same gaps through the whole tree: noise in light space (the shadow
 // camera's own axes, fixed for the stage), shifted per tree, so neighbours overlap at random and a dense stand stays dark.
-const PORE = 0.34;   // share of the sun one crown lets through
+// Half of the noise has blobs of about a metre (openings between boughs), half of 40 cm and less (between twigs): with the
+// first alone the shade on the road was a few large solid islands.
+const PORE = 0.424;   // 36 % of the sun comes through one crown (the sum of two fields is not evenly distributed)
 const _pored = new WeakMap();
 function porous(geo, mat, depthMat) {
   const bark = !!geo.attributes.aBark, leaf = bark || !!geo.attributes.crown;
@@ -324,7 +326,7 @@ function porous(geo, mat, depthMat) {
       vPore += instanceMatrix[ 3 ].xz * .137;
       #endif`);
     s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec2 vPore; uniform sampler2D tPore;')
-      .replace('#include <logdepthbuf_fragment>', `if ( ${bark ? 'vBark < .5 && ' : ''}texture2D( tPore, vPore ).r < ${PORE} ) discard;\n#include <logdepthbuf_fragment>`);
+      .replace('#include <logdepthbuf_fragment>', `if ( ${bark ? 'vBark < .5 && ' : ''}dot( texture2D( tPore, vPore ).rb, vec2( .5 ) ) < ${PORE} ) discard;\n#include <logdepthbuf_fragment>`);
   };
   d.customProgramCacheKey = () => id + 'pore';
   return d;

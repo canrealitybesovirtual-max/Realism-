@@ -10,12 +10,13 @@
 //  wood   the trunk as a tube through the scan's axis, swelling into lobed roots that go on 0.6 m into the ground (the scan
 //         ends in a plate of soil, which stood on every slope like a lamp base); boughs as three-sided tubes. One material
 // Writes assets/veg/trees.{json,bin} and tex/{hi,lo}/cards_{c,n}.webp (colour is linear-averaged under the needles, so
-// mips and compression never pull a background colour in).
+// mips and compression never pull a background colour in; alpha of the normals: where snow piles, snow_height.mjs).
 import sharp from 'sharp';
 import { readFileSync, writeFileSync, openSync, readSync, closeSync, mkdirSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { trunkProfile, trunkTube } from '../src/render/treetrunk.js';
+import { snowHeight } from './snow_height.mjs';
 sharp.cache(false);
 const HERE = dirname(fileURLToPath(import.meta.url)), SRC = process.env.ASSETS_SRC || join(HERE, '..', 'assets-src'), BAKE = join(SRC, 'veg', 'bake'), OUT = join(HERE, '..', 'assets', 'veg');
 const ATLAS = 2048, SS = 4, SCALE = 1.16;   // SCALE: a flat card shows a little less than the round twig
@@ -124,11 +125,11 @@ async function writeAtlas(tiles) {
     for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) { const o = y * N + x, i = (y / f | 0) * size + (x / f | 0); a[i] += A[o] / (f * f); for (let j = 0; j < 3; j++) { c[i * 3 + j] += C[o * 3 + j] * A[o]; g[i * 3 + j] += G[o * 3 + j] * A[o]; } }
     for (let i = 0; i < a.length; i++) if (a[i] > 0) for (let j = 0; j < 3; j++) { c[i * 3 + j] /= a[i] * f * f; g[i * 3 + j] /= a[i] * f * f; }
     bleed(c, a, size); bleed(g, a, size);
-    const oc = Buffer.alloc(size * size * 4), on = Buffer.alloc(size * size * 3);
-    for (let i = 0; i < a.length; i++) { const l = Math.hypot(g[i * 3], g[i * 3 + 1], g[i * 3 + 2]) || 1; for (let j = 0; j < 3; j++) { oc[i * 4 + j] = toS(c[i * 3 + j]); on[i * 3 + j] = Math.round((g[i * 3 + j] / l * 0.5 + 0.5) * 255); } oc[i * 4 + 3] = Math.round(a[i] * 255); }
+    const oc = Buffer.alloc(size * size * 4), on = Buffer.alloc(size * size * 4), { H } = snowHeight(a, size, size, f);
+    for (let i = 0; i < a.length; i++) { const l = Math.hypot(g[i * 3], g[i * 3 + 1], g[i * 3 + 2]) || 1; for (let j = 0; j < 3; j++) { oc[i * 4 + j] = toS(c[i * 3 + j]); on[i * 4 + j] = Math.round((g[i * 3 + j] / l * 0.5 + 0.5) * 255); } oc[i * 4 + 3] = Math.round(a[i] * 255); on[i * 4 + 3] = Math.max(1, Math.round(Math.min(1, H[i]) * 255)); }
     mkdirSync(join(OUT, 'tex', q), { recursive: true });
     await sharp(oc, { raw: { width: size, height: size, channels: 4 } }).webp({ quality: 88, alphaQuality: 92, smartSubsample: true, exact: true, effort: 6 }).toFile(join(OUT, 'tex', q, 'cards_c.webp'));
-    await sharp(on, { raw: { width: size, height: size, channels: 3 } }).webp({ quality: 82, smartSubsample: true, effort: 6 }).toFile(join(OUT, 'tex', q, 'cards_n.webp'));
+    await sharp(on, { raw: { width: size, height: size, channels: 4 } }).webp({ quality: 82, alphaQuality: 90, smartSubsample: true, exact: true, effort: 6 }).toFile(join(OUT, 'tex', q, 'cards_n.webp'));
   }
 }
 // empty texels take the average of the covered ones around them
