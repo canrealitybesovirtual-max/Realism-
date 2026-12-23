@@ -51,7 +51,7 @@ export class Chunks {
     this.blocks = new Map(); this.blockOf = new Map(); this.blockPool = []; this.stageQ = [];   // far blocks, staged near chunks
     this.cone = new ViewCone(q); this.liveN = new Map(); this.frameN = 0;   // view-direction budget (src/world/viewcone.js)
     this.veg = new VegPool(scene, lib, q, o => this.onAdd?.(o), this.cone);   // vegetation: global instancing, per-instance LOD bands
-    // far forest handover: impostors dither out over a band 150 .. 70 m inside the radius actually streamed in that
+    // far forest handover: impostors sink away over a band 240 .. 60 m inside the radius actually streamed in that
     // direction (viewcone.js VIEWU.uViewR, viewBand) while the horizon canopy rises over the same band, so trees of
     // chunks arriving / leaving at the edge are never seen, whatever the view budget does. Small trees thin out per
     // tree from the old LOD 2 ring on (FARFADE.zw; was: dropped with the chunk LOD), sooner beside the view.
@@ -68,7 +68,7 @@ export class Chunks {
     const res = 160, step = this.q.farField * 2 / res;
     this.workers[0].postMessage({ type: 'far', x: Math.round(pos.x / step) * step, z: Math.round(pos.z / step) * step, size: this.q.farField * 2, res });
   }
-  // horizon material; fringe: the crown fringe pass (below)
+  // horizon material; fringe: the crown line pass (below)
   farMaterial(fringe) {
     // The coarse horizon grid (50-110 m cells) is never drawn inside the far-band handover (viewcone.js viewBand of the
     // radius streamed in that direction: the impostors are still whole there); out to that radius R its bare ground
@@ -79,100 +79,94 @@ export class Chunks {
     // Ground (owner: "the far ridge is flat grey"): the sward / desert tone of the near terrain (src/render/sward.js: no
     // colour step where the streamed ground ends) with value noise 25-400 m, rock on steep ground broken by noise and
     // strata, darker than the soil; forest colour from the canopy cover.
-    // Crown fringe (owner: "the distant treeline is jagged every 50 m"; "white dots along the ridge"): the canopy sheet
-    // stands at 0.92 x the stand height and a second draw of the forested cells (worker 'fidx') at 1.1 x, cut to crown
-    // discs on a 4.5 m jittered grid (one hash per pixel, no texture): the outline against the sky and over ridges is
-    // the tops of crowns at tree spacing. Far away the crown cell doubles per level wherever a crown would be under
-    // ~3 px wide, so the outline never becomes sub-pixel noise. Crowns are dark conifer green with their own tint and
-    // a rounded shade (lit top, dark rim), never the ground colour under them (on rocky crests that made them pale
-    // grey: the "snow" band), no specular, and a hard cut (no alpha to coverage: an alpha below 1 written to the XR
-    // eye buffer composites as a light speckle in the headset).
+    // Forest: a hill of trees is seen from the side, crowns standing in front of crowns: the shader meets the view ray with
+    // upright crowns that stand on the sheet at fixed places (crowns), so none is stretched by the slant of the ground.
+    // The pattern fades to its mean as a crown gets under ~3 px: no noise in motion.
+    // Crown line: the sheet stands at 0.84 x the stand height; upright strips of tree tops (worker.js 'fidx', two
+    // triangles per forested cell) reach from inside it to 1.2 x, cut to the outline of crowns, so a hill's edge against the
+    // sky or the next hill is toothed at tree spacing. The crown cell doubles wherever a crown would be under ~3.5 px wide, and
+    // from 1.3 to 1.7 km the tops sink into the sheet (worker.js FIN_R follows this distance). A hard cut, no alpha to
+    // coverage: an alpha below 1 written to the XR eye buffer composites as a light speckle in the headset.
     // no polygon offset: at grazing angles it pushed the raised canopy behind the real terrain (bare ground sinks 6 m instead)
-    const m = new THREE.MeshStandardMaterial({ roughness: 1 }), biome = this.world.biome;
-    // The gap between the two sheets shows the sky under the tops on a crest: more than a pixel or two high it is a dashed
-    // white rim, so from 400 to 750 m the tops settle into the sheet. Past 1.3 km the sheet alone draws the forest, in one soft
-    // tone whose outline keeps the slight roughness of its own vertices (worker.js FRINGE_R follows this distance).
-    const raise = fringe ? 'mix(1.1, .93, smoothstep(400., 750., d))' : '.92';
+    const m = new THREE.MeshStandardMaterial({ roughness: 1, side: fringe ? THREE.DoubleSide : THREE.FrontSide }), biome = this.world.biome, snowy = biome === 'snow';
     // conifer green, a little lighter in the deciduous / young patches; snow biome: with the snow the near trees carry
-    const canopy = `mix(mix(vec3(.030, .046, .029), vec3(.045, .062, .033), smoothstep(.55, .8, m1)), vec3(.42, .45, .47), ${biome === 'snow' ? '.62 + .25 * m2' : '0.'})`;
+    const canopy = `mix(mix(vec3(.037, .055, .029), vec3(.060, .078, .033), smoothstep(.5, .8, m1)), vec3(.42, .45, .47), ${snowy ? '.62 + .25 * m2' : '0.'})`;
     m.onBeforeCompile = s => {
       Object.assign(s.uniforms, VIEWU, SWU);
-      s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute float aCan, aRock; varying float vRock, vMelt; varying vec3 vFarW; varying float vCan; varying vec3 vFarN;' + VIEW_GLSL)
+      s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute float aCan, aRock; varying float vRock, vCan, vTop; varying vec3 vFarW, vFarN;' + VIEW_GLSL)
         .replace('#include <begin_vertex>', `#include <begin_vertex>
           { vec3 wp = (modelMatrix * vec4(transformed, 1.)).xyz; vec2 dv = wp.xz - cameraPosition.xz; float d = length(dv), R = viewR(dv); vec2 bd = viewBand(R);
-            float o = smoothstep(bd.x, bd.y, d), sink = 6. * (1. - smoothstep(R, R + 150., d)); vFarN = normal; vMelt = smoothstep(650., 1300., d);
-            transformed.y += aCan * o * ${raise} - sink * (1. - o * clamp(aCan / 3., 0., 1.)); vCan = aCan * o / 16.; }`)
+            float o = smoothstep(bd.x, bd.y, d), sink = 6. * (1. - smoothstep(R, R + 150., d)); vFarN = normal; vTop = step(1.5, aRock);
+            transformed.y += aCan * o * ${fringe ? 'mix(.35, 1.2, vTop)' : '.84'} - sink * (1. - o * clamp(aCan / 3., 0., 1.)); vCan = aCan * o / 16.; }`)
         .replace('#include <project_vertex>', `#include <project_vertex>
           vRock = aRock; vFarW = (modelMatrix * vec4(transformed, 1.)).xyz;
           // A 24-bit depth buffer with the near plane at the driver's nose steps by ~100 m at 9 km: far hills cut each other
           // in blocks. Nothing but this mesh lies past ${FAR_D} m, so from there on it spreads the rest of the range evenly (~24 m on PC, ~11 m on Quest).
           if (gl_Position.w > ${FAR_D}.) gl_Position.z = gl_Position.w * mix(projectionMatrix[3][2] / ${FAR_D}. - projectionMatrix[2][2], 1., min((gl_Position.w - ${FAR_D}.) / ${(this.q.farField * 1.5).toFixed(1)}, .98));`);
       s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>
-          varying vec3 vFarW; varying float vCan, vRock, vMelt; varying vec3 vFarN;
+          varying vec3 vFarW, vFarN; varying float vCan, vRock, vTop; vec3 crN = vec3(0.); float cvF = 0.;   // crN: the way a crown's side faces (world), its length the share of it; cvF: forest cover
           ${VIEW_GLSL}${SWARD_GLSL}
-          float fhash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
-          float vnoise(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3. - 2. * f);
-            return mix(mix(fhash(i), fhash(i + vec2(1., 0.)), f.x), mix(fhash(i + vec2(0., 1.)), fhash(i + 1.), f.x), f.y); }
-          float crowns(vec2 p) { vec2 i = floor(p), f = fract(p); float d = 9.;
-            for (int y = -1; y <= 1; y++) for (int x = -1; x <= 1; x++) { vec2 g = vec2(x, y), o = vec2(fhash(i + g), fhash(i + g + 7.3)); d = min(d, length(g + o - f)); }
-            return d; }
-          // crown disc on a jittered grid: x coverage (edge antialiased, sharpened below), y shade (rounded crown: lit top,
-          // dark rim), z the crown's own tint; open stands: smaller crowns
-          vec3 farCrown(vec2 cp, float open) { vec2 ci = floor(cp), cc = ci + .2 + .6 * vec2(fhash(ci), fhash(ci + 3.1));
-            float r = length(cp - cc) / ((.36 + .2 * fhash(ci + 5.7)) * open), w = length(dFdx(cp)) * 2. + .02;
-            return vec3(1. - smoothstep(1. - w, 1. + w, r), 1.15 - .55 * r * r, .8 + .4 * fhash(ci + 9.1)); }`)
-        .replace('void main() {', 'void main() {\n { vec2 dv = vFarW.xz - cameraPosition.xz; if (length(dv) < viewBand(viewR(dv)).x) discard; }')
+          // Crowns of a wooded hill at q (world xz of the canopy sheet): trees on a jittered grid standing up from the sheet, seen along
+          // the view ray (hv: its way over the ground, k: metres it climbs above the sheet per metre back toward the eye). The nearest
+          // crown the ray meets is the one seen: 9 trees, one hash each. e: soft edge (m). Brightness (mean 1): lit top, dark gaps.
+          float crowns(vec2 q, vec2 hv, float k, float e) {
+            vec2 c0 = floor((q - hv * 5.) / 6.2); float far = -1e9, lum = .34; vec2 pr = vec2(-hv.y, hv.x);
+            for (int j = -1; j < 2; j++) for (int i = -1; i < 2; i++) {
+              vec2 c = c0 + vec2(i, j); float h = swH(c * vec2(1.37, 2.11) + vec2(11., 5.)), g = fract(h * 57.3), a = fract(h * 911.7); vec2 dv = (c + .5 + (vec2(h, g) - .5) * .8) * 6.2 - q;
+              float t = -dot(dv, hv), s = dot(dv, pr), y = t * k / (8. * (.6 + .55 * a)), yc = clamp(y, 0., 1.), w = 3.84 * (1. - yc * sqrt(yc)) * (.8 + .4 * g);   // y: height in the crown
+              float m = smoothstep(w + e, w - e, abs(s)) * step(-.35, y) * step(y, 1.) * step(far, t);
+              lum = mix(lum, (.40 + .72 * yc) * (.74 + .52 * a), m); crN = mix(crN, vec3(-pr.x, 0., -pr.y) * s / w, m); far = m > .5 ? t : far; }
+            return lum * 1.445; }
+          // brightness of the forest at this place (mean 1); px: metres per pixel across the view; up: metres above the canopy sheet
+          float forest(float px, vec2 hv, float up) {
+            vec3 v = vFarW - cameraPosition; float k = max(-dot(vFarN.xz, hv) / max(vFarN.y, .3) - v.y / length(v.xz), .06), c = 1.; vec2 q = vFarW.xz + hv * up / max(k, .25);
+            float vis = 1. - smoothstep(1.2, 3.2, px / clamp(k * 2.2, .3, 1.));   // seen flat, crowns are thinner than they are wide
+            if (vis > 0.) { c = mix(1., crowns(q, hv, max(k, .62), px / 3.), vis); crN = (crN + vec3(-hv.x, .7, -hv.y) * .5) * vis; }
+            // groups of trees of one age stay visible longer
+            return c * (1. + .36 * (swN(q / 27.) - .5) * (1. - smoothstep(5., 14., px))); }`)
+        .replace('void main() {', 'void main() {\n float px = min(length(dFdx(vFarW)), length(dFdy(vFarW))); vec2 hv = vFarW.xz - cameraPosition.xz; if (length(hv) < viewBand(viewR(hv)).x) discard; hv = normalize(hv);')
         .replace('#include <color_fragment>', fringe ? `#include <color_fragment>
-          { if (vCan <= .002 || vMelt > .99) discard;
-            // crown size by screen width (dFdx: across the view, not foreshortened): each level doubles the cell where a
-            // crown would get under ~3 px (far crowns stand together as clumps), crossfaded between levels
-            float lv = max(0., log2(length(dFdx(vFarW.xz)) / (4.5 * .35))), l0 = floor(lv), op = mix(.6, 1., clamp(vCan * 3., 0., 1.));
-            vec3 c0 = farCrown(vFarW.xz / (4.5 * exp2(l0)), op), c1 = farCrown(vFarW.xz / (4.5 * exp2(l0 + 1.)), op), c = mix(c0, c1, lv - l0);
-            if (c.x < .5) discard;
-            // the canopy sheet's own green; far crowns lose their own light and dark: dark crowns of a
-            // pixel or two on a lighter sheet read as pepper on the hills. What stays is the ragged outline.
-            float m1 = vnoise(vFarW.xz / 380.), m2 = vnoise(vFarW.xz / 95. + 17.), k = smoothstep(.2, 2., lv);
-            vec3 can = ${canopy} * (.85 + .3 * m2);
-            diffuseColor.rgb = can * mix(c.z * c.y, 1., max(k * .85, vMelt)) * mix(1., .86, vMelt); }` : `#include <color_fragment>
-          { float m1 = vnoise(vFarW.xz / 380.), m2 = vnoise(vFarW.xz / 95. + 17.), m3 = vnoise(vFarW.xz / 24. + 5.);
-            float cf = clamp(vCan * 3., 0., 1.), sl = 1. - normalize(vFarN).y;
-            diffuseColor.rgb = ${biome === 'snow' ? 'vec3(.78, .805, .84)' : 'swardTone(vFarW.xz, 1. - sl * .8) * .82'} * (.80 + .26 * m1 + .14 * m2)${biome === 'snow' ? '' : ' * mix(1., .72 + .5 * swGrain(vFarW.xz, sqrt(length(dFdx(vFarW.xz)) * length(dFdy(vFarW.xz)))), 1. - .8 * smoothstep(500., 2200., length(vFarW - cameraPosition)))'};   // macro tone and grain: no flat sheet; the grain is a few pixels wide at any distance, so it dies away where the air would have blurred it
-            // rock where the ground is steep, broken by noise, banded by strata; never where the canopy stands
-            float rk = smoothstep(.3, .55, max(sl, vRock * .5) + (m2 - .5) * .3 + (m3 - .5) * .16) * (1. - cf);
-            vec3 rock = ${biome === 'desert' ? 'vec3(.185, .108, .068)' : 'vec3(.15, .143, .13)'} * (.75 + .4 * m3) * (.85 + .3 * smoothstep(.3, .7, fract(vFarW.y / 7. + m2 * .8)));
-            diffuseColor.rgb = mix(diffuseColor.rgb, rock, rk * .85);
-            // canopy: conifer green, a little lighter in the deciduous / young patches; crown speckle (lit crowns, dark
-            // gaps) fading to its mean where a crown gets under ~1 px (no shimmer)
-            vec3 can = ${canopy} * (.85 + .3 * m2);
-            diffuseColor.rgb = mix(diffuseColor.rgb, can, cf);
-            vec2 cp = vFarW.xz / 4.2; float px = length(fwidth(cp)), vis = 1. - smoothstep(.35, 1.1, px);
-            float c = crowns(cp), crown = 1. - smoothstep(.25, .75, c);   // 1 on a crown, 0 in the gaps
-            diffuseColor.rgb *= mix(1., mix(.45, 1.25, crown), cf * vis) * (1. - .14 * cf); }`)   // the sheet is what shows between the crowns: a little darker than they are
+          { // tooth line: one crown per cell of the contour, some missing where the wood is open
+            float u = mix(vFarW.x, vFarW.z, step(.7071, abs(hv.x))), pu = length(vec2(dFdx(u), dFdy(u))), lv = max(0., log2(pu * 3.5 / 5.5)), l0 = floor(lv), cover = clamp(vCan * 2.6, 0., 1.), top = 0.;
+            for (int k = 0; k < 2; k++) { float cw = 5.5 * exp2(l0 + float(k)), a = 0.;
+              for (int n = 0; n < 2; n++) { float x = u / cw + float(n) * .5, i = floor(x), h = swH(vec2(i, float(n) * 9. + cw)); a = max(a, step(fract(h * 5.7), cover * 1.5) * (.58 + .42 * h - .42 * pow(abs(x - i - .5) * 2., 1.4))); }
+              top += a * (k == 0 ? 1. - lv + l0 : lv - l0); }
+            float d = length(vFarW - cameraPosition); if (vTop > mix(top, .5, smoothstep(1300., 1700., d)) || vCan < .02) discard;
+            float m1 = swN(vFarW.xz / 380.), m2 = swN(vFarW.xz / 95. + 17.); cvF = 1.;
+            diffuseColor.rgb = ${canopy} * (.85 + .3 * m2) * mix(forest(px, hv, (mix(.35, 1.2, vTop) - .84) * vCan * 16.), 1.25, .5 * smoothstep(.45, .8, vTop) * (1. - smoothstep(1.5, 4., px))); }` : `#include <color_fragment>
+          { float m1 = swN(vFarW.xz / 380.), m2 = swN(vFarW.xz / 95. + 17.), m3 = swN(vFarW.xz / 24. + 5.);
+            // the edge of a wood is ragged: the cover, which runs evenly from one grid point to the next, is cut by noise
+            cvF = vCan > .002 ? smoothstep(.36, .5, clamp(vCan * 2.6, 0., 1.) + (m3 - .5) * .55 + (m2 - .5) * .45) : 0.; float sl = 1. - normalize(vFarN).y;
+            if (cvF < .995) {
+              diffuseColor.rgb = ${snowy ? 'vec3(.78, .805, .84)' : 'swardTone(vFarW.xz, 1. - sl * .8) * .82'} * (.80 + .26 * m1 + .14 * m2)${snowy ? '' : ' * mix(1., .72 + .5 * swGrain(vFarW.xz, sqrt(length(dFdx(vFarW.xz)) * length(dFdy(vFarW.xz)))), 1. - .8 * smoothstep(500., 2200., length(vFarW - cameraPosition)))'};   // macro tone and grain: no flat sheet; the grain is a few pixels wide at any distance, so it dies away where the air would have blurred it
+              // rock where the ground is steep, broken by noise, banded by strata; never where the canopy stands
+              float rk = smoothstep(.3, .55, max(sl, vRock * .5) + (m2 - .5) * .3 + (m3 - .5) * .16) * (1. - cvF);
+              vec3 rock = ${biome === 'desert' ? 'vec3(.185, .108, .068)' : 'vec3(.15, .143, .13)'} * (.75 + .4 * m3) * (.85 + .3 * smoothstep(.3, .7, fract(vFarW.y / 7. + m2 * .8)));
+              diffuseColor.rgb = mix(diffuseColor.rgb, rock, rk * .85); }
+            if (cvF > .005) diffuseColor.rgb = mix(diffuseColor.rgb, ${canopy} * (.85 + .3 * m2) * forest(px, hv, 0.), cvF); }`)
+        // a wood takes light on all sides of its crowns: the slope under it counts only half, the side of each crown the rest
+        .replace('#include <normal_fragment_begin>', `#include <normal_fragment_begin>
+          normal = normalize((viewMatrix * vec4(mix(normalize(vFarN), vec3(0., 1., 0.), .5 * cvF) + crN * .45 * cvF, 0.)).xyz);`)
         // a canopy is porous, not a smooth surface: seen at a grazing angle its Fresnel sky reflection made the
-        // far forest as pale as bare ground (the impostors cut theirs the same way, src/render/veg.js)
-        .replace('#include <lights_fragment_end>', fringe ? `#include <lights_fragment_end>
-          reflectedLight.directSpecular *= 0.; reflectedLight.indirectSpecular *= 0.;
-          { float cf = clamp(vCan * 2., 0., 1.); reflectedLight.directDiffuse *= 1. - .45 * cf; reflectedLight.indirectDiffuse *= 1. - .45 * cf; }` : `#include <lights_fragment_end>
-          // rough ground shadows itself at a grazing angle: toward a low sun the smooth-surface specular is ~5 x its diffuse light
-          { float cf = clamp(vCan * 2., 0., 1.); reflectedLight.directSpecular *= .05; reflectedLight.indirectSpecular *= .05;
-            reflectedLight.directDiffuse *= 1. - .45 * cf; reflectedLight.indirectDiffuse *= 1. - .45 * cf; }   // crowns shade each other (the impostors' darkness)`);
+        // far forest as pale as bare ground (the impostors cut theirs the same way, src/render/veg.js); rough ground shadows
+        // itself at a grazing angle: toward a low sun the smooth-surface specular is ~5 x its diffuse light
+        .replace('#include <lights_fragment_end>', `#include <lights_fragment_end>
+          reflectedLight.directSpecular *= .05; reflectedLight.indirectSpecular *= .05;
+          reflectedLight.directDiffuse *= 1. - .4 * cvF; reflectedLight.indirectDiffuse *= 1. - .4 * cvF;   // crowns shade each other (the impostors' darkness)`);
     };
-    m.customProgramCacheKey = () => (fringe ? 'far21f' : 'far21') + (biome === 'snow' || biome === 'desert' ? biome : '');
+    m.customProgramCacheKey = () => (fringe ? 'far23f' : 'far23') + (snowy || biome === 'desert' ? biome : '');
     return m;
   }
   onFar(d) {
     this.farBusy = false;
-    if (!this.farMat) { this.farMat = this.farMaterial(false); this.farFrMat = this.farMaterial(true);
-      // the fringe is only an outline: were its depth written, the PC's ambient occlusion would blacken every gap between
-      // two far crowns (the sheet 3 m behind) into a single dark pixel, pepper on the hills
-      this.farFrMat.depthWrite = false; }
+    if (!this.farMat) { this.farMat = this.farMaterial(false); this.farFrMat = this.farMaterial(true); }
     // Double buffer: the grid is the same every rebuild (same vertex count, same index), so a rebuild is written
     // into the hidden geometry a slice per frame (bufferSubData) and swapped in when all of it is on the GPU;
     // a new 26k-vertex geometry uploaded whole (~1.7 MB with its index) was a frame spike every 700 m.
-    // Each geometry has a fringe twin (userData.fr: same attributes, own full-size index holding the forested
-    // cells first, drawn up to nf); its index is written in slices after the vertices.
+    // Each geometry has a fringe twin (userData.fr: same attributes, own full-size index holding the
+    // strips of the crown line first, drawn up to nf); its index is written in slices after the vertices.
     const n = d.pos.length / 3, A = [['position', d.pos, 3], ['normal', d.nor, 3], ['aRock', d.col, 1], ['aCan', d.can, 1]];
-    if (!this.far || !this.farBack || this.farBack.attributes.position.count !== n) {
+    if (!this.far || !this.farBack || this.farBack.attributes.position.count !== n) {   // n: the grid's points twice (the second set: the upper corners of the crown line's strips)
       const idx = new THREE.BufferAttribute(d.idx, 1);
       const mk = copy => { const g = new THREE.BufferGeometry(); for (const [k, a, sz] of A) g.setAttribute(k, new THREE.BufferAttribute(copy ? a.slice() : a, sz).setUsage(THREE.DynamicDrawUsage)); g.setIndex(idx);
         const f = g.userData.fr = new THREE.BufferGeometry(); for (const k of Object.keys(g.attributes)) f.setAttribute(k, g.attributes[k]);
