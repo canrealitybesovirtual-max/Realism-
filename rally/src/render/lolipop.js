@@ -10,6 +10,7 @@
 //   tier0 = LOD0 (q.texQ 'lo' / Quest: LOD1), tier1 = the pack's LOD2, tier2 = octahedral impostor (lit by the
 //   scene sun, normal + depth atlas, 3-frame blend, shadows via depthMat). Small firs (fir7-9, 1.3-1.5 m) have no
 //   impostor (sapling bands) and no obstacle.
+// opts.winter: snow stage, the birches are bare; opts.snowy: snow lies or falls, the needles need their `load`.
 // opts.band(key, tiers) -> bands: pass veg.js's own `band` helper so the distances follow its BANDS table and the
 //   q.lodScale / q.treeScale / q.groundScale rules; without it the same defaults are used here.
 // The material hooks are the same as veg.js applies (wind sway + branch flutter, crown normal blend + crown
@@ -20,7 +21,8 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { U } from './materials.js';
 import { LOOK } from './look.js';
-import { leafLook, barkGLSL, footGLSL, isFoot, treeSnow } from './treelook.js';
+import { leafLook, barkGLSL, footGLSL, depthGLSL, isFoot, treeSnow, skyLoad, WIDTH_GLSL, WIDTH_VERT } from './treelook.js';
+import { plantTrunks } from './treetrunk.js';
 import * as VEG from './veg.js';
 
 const BASE = new URL('../../assets/veg/lolipop/', import.meta.url).href;
@@ -67,8 +69,8 @@ async function loadParts(file) {
 
 // ---------- shader hooks (same model as src/render/veg.js; colour, light and snow in treelook.js) ----------
 const snowify = (m, o) => treeSnow(m, { uSnowCov: vu().uSnowCov, uSnow: U.uSnow, uWetV: U.uWet }, o);
-// foliage: snow settles by the branch's own plane (nGeo) and the crown's shape, less inside the crown
-const SNOW_LEAF = { up: 'normalize(nGeo + .5 * vCrownV)', patch: 'vSnowN', open: 'smoothstep(.45, .85, vShade)' };
+// leaves catch a little falling snow by the branch's own plane; needles carry pads (treelook.js); bare twigs only their frost
+const SNOW_LEAF = sp => ({ up: 'normalize(nGeo + .5 * vCrownV)', open: sp === 'bare' ? '0.' : 'smoothstep(.45, .85, vShade)' });
 const WIND_PARS = 'uniform float uTime, uWindK, uFlut; uniform vec2 uWind;';
 const WIND = /* glsl */`
   vec3 ip = vec3(0.);
@@ -105,12 +107,13 @@ const foliageExtra = sp => s => {
       vCrownV = normalize(mat3(viewMatrix) * mat3(modelMatrix) * cn);`);
   s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vCrownV; varying float vShade;')
     .replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\n vec3 nGeo = normal; normal = normalize(mix(normal, vCrownV, .5));')
-    .replace('#include <map_fragment>', 'diffuseColor *= texture2D(map, vMapUv, -.6); diffuseColor.rgb *= vShade * vShade * 1.05;')
-    .replace('#include <alphatest_fragment>', LEAF_ALPHA);
-  leafLook(s, sp);
+    .replace('#include <map_fragment>', 'diffuseColor *= texture2D(map, vMapUv, -.6); ' + depthGLSL('vShade'))
+    .replace('#include <alphatest_fragment>', leafAlpha(sp));
+  leafLook(s, sp, '0.', sp === 'fir');
 };
-const LEAF_ALPHA = `#ifdef ALPHA_TO_COVERAGE
-    diffuseColor.a = clamp((diffuseColor.a - .22) / .42, 0., 1.); if (diffuseColor.a < .03) discard;
+// bare twigs are thinner than leaves and sprays: their coverage starts lower
+const leafAlpha = sp => `#ifdef ALPHA_TO_COVERAGE
+    diffuseColor.a = clamp((diffuseColor.a - ${sp === 'bare' ? '.07) / .5' : '.22) / .42'}, 0., 1.); if (diffuseColor.a < .03) discard;
   #else
     if (diffuseColor.a < alphaTest) discard;
   #endif`;
@@ -125,30 +128,36 @@ const barkExtra = sp => s => {
 // coherent): half the draw calls of a separate bark / leaf pair, in the main pass and in every shadow cascade.
 // Same look as the pair: bark keeps its colour grade, moss foot and roughness, foliage its crown normal, crown
 // occlusion, translucency and alpha-to-coverage. Wind: the foliage flutter on both, so needles stay on their twigs.
-function mergeParts(parts, birch) {
+function mergeParts(parts, birch, snowy) {
   const geos = parts.map(p => {
     const g = p.geo.clone(), n = g.attributes.position.count, bark = p.role === 'bark';
     if (bark) { g.setAttribute('crown', g.attributes.normal.clone()); g.setAttribute('shade', new THREE.BufferAttribute(new Float32Array(n).fill(1), 1)); }
     const ab = new Float32Array(n).fill(bark ? 1 : 0), uv = g.attributes.uv;
+    g.setAttribute('load', new THREE.BufferAttribute(snowy && !bark && !birch ? skyLoad(g.attributes.position.array, g.index.array) : new Float32Array(n).fill(1), 1));   // snow on needles, treelook.js
     if (!bark && birch) for (let i = 0; i < n; i++) if (isFoot(uv.getX(i), uv.getY(i))) ab[i] = 2;
     g.setAttribute('aBark', new THREE.BufferAttribute(ab, 1));
-    for (const k of Object.keys(g.attributes)) if (!['position', 'normal', 'uv', 'crown', 'shade', 'aBark'].includes(k)) g.deleteAttribute(k);
+    for (const k of Object.keys(g.attributes)) if (!['position', 'normal', 'uv', 'crown', 'shade', 'load', 'aBark'].includes(k)) g.deleteAttribute(k);
     return g;
   });
   const g = mergeGeometries(geos); for (const x of geos) x.dispose(); g.computeBoundingSphere(); return g;
 }
-function mergedMaterials(m, birch, ms, cutoff) {
-  const tq = m.tq, bC = tex(m.bark.c, tq, { srgb: true }), bN = tex(m.bark.n, tq), lC = tex(m.leaf.c, tq, { srgb: true }), lN = tex(m.leaf.n, tq);
-  const sp = birch ? 'birch' : 'fir';
+// feet (treetrunk.js) and, on the firs, bark at the scale of the scan's texture. In place: a tier's geometry is its own copy
+function fitTrunk(ps, birch) {
+  const arr = p => p && { pos: p.geo.attributes.position.array, uv: p.geo.attributes.uv.array, idx: p.geo.index.array }, bark = arr(ps.find(p => p.role === 'bark')), leaf = arr(ps.find(p => p.role === 'leaf'));
+  if (bark && leaf) plantTrunks(bark, leaf, birch, isFoot);
+}
+function mergedMaterials(m, birch, ms, cutoff, winter) {
+  const tq = m.tq, sp = birch ? (winter ? 'bare' : 'birch') : 'fir', lC = tex(sp === 'bare' ? 'birch_winter_c' : m.leaf.c, tq, { srgb: true }), lN = tex(m.leaf.n, tq);
+  // the firs take the spruce bark of the scans (it is loaded for the dead trees anyway): the pack's looks like brickwork
+  const [bC, bN] = birch ? [tex(m.bark.c, tq, { srgb: true }), tex(m.bark.n, tq)] : [VEG.vtex('fir_bark_diff', { srgb: true, q: tq }), VEG.vtex('fir_bark_nor', { q: tq })];
   const mat = new THREE.MeshStandardMaterial({ map: lC, normalMap: lN, alphaTest: cutoff, side: THREE.DoubleSide, roughness: 1, metalness: 0, alphaToCoverage: ms });
   mat.normalScale.set(1, -1);   // glTF UVs (flipY false) with derivative tangents: green flipped, as GLTFLoader does
-  snowify(windMat(mat, 0.0011, birch ? 0.03 : 0.012, 'lpboth2-' + sp, s => {
+  snowify(windMat(mat, 0.0011, birch ? 0.03 : 0.012, 'lpboth3-' + sp, s => {
     s.uniforms.tBarkC = { value: bC }; s.uniforms.tBarkN = { value: bN };
-    // the lowest ring of the trunk reaches 0.6 m into the ground: no gap on the downhill side of a slope; the birches'
-    // foot tucks its rim under the trunk's bark: no ledge
-    s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute vec3 crown; attribute float shade; attribute float aBark; varying vec3 vCrownV; varying float vShade; varying float vBark; varying float vTrH;')
+    // the lowest ring of the trunk reaches 0.6 m into the ground: no gap on the downhill side of a slope
+    s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute vec3 crown; attribute float shade; attribute float aBark; varying vec3 vCrownV; varying float vShade; varying float vBark; varying float vTrH;' + WIDTH_GLSL)
       .replace('#include <begin_vertex>', `#include <begin_vertex>
-        vShade = shade; vBark = aBark; vTrH = position.y; vec3 cn = crown; if (aBark > .5) transformed.y -= smoothstep(.12, -.05, position.y) * .6;${birch ? ' if (aBark > 1.5) transformed -= normal * .05 * smoothstep(1., 1.8, position.y);' : ''}
+        ${WIDTH_VERT} vShade = shade; vBark = aBark; vTrH = position.y; vec3 cn = crown; if (aBark > .5) transformed.y -= smoothstep(.12, -.05, position.y) * .6;
         #ifdef USE_INSTANCING
         cn = mat3(instanceMatrix) * cn;
         #endif
@@ -158,14 +167,14 @@ function mergedMaterials(m, birch, ms, cutoff) {
         tlBark = vBark > .5 ? 1. : 0.;
         if (tlBark > .5) {
           ${birch ? `if (vBark > 1.5) { diffuseColor *= texture2D(map, vMapUv); ${footGLSL} } else ` : ''}diffuseColor *= texture2D(tBarkC, vMapUv); diffuseColor.a = 1.;
-          ${barkGLSL(sp)}
-        } else { diffuseColor *= texture2D(map, vMapUv, -.6); diffuseColor.rgb *= vShade * vShade * 1.05; }`)
-      .replace('#include <alphatest_fragment>', LEAF_ALPHA)
+          ${barkGLSL(birch ? 'birch' : 'fir')}
+        } else { diffuseColor *= texture2D(map, vMapUv, -.6); ${depthGLSL('vShade')} }`)
+      .replace('#include <alphatest_fragment>', leafAlpha(sp))
       .replace('#include <roughnessmap_fragment>', `float roughnessFactor = mix(${m.leaf.rough.toFixed(3)}, ${m.bark.rough.toFixed(3)}, tlBark);`)
       .replace('#include <normal_fragment_maps>', THREE.ShaderChunk.normal_fragment_maps.replace('texture2D( normalMap, vNormalMapUv )', `(${birch ? 'vBark > .5 && vBark < 1.5' : 'vBark > .5'} ? texture2D( tBarkN, vNormalMapUv ) : texture2D( normalMap, vNormalMapUv ))`)
         + '\n vec3 nGeo = normal; normal = normalize(mix(normal, vCrownV, .5 * (1. - tlBark)));');
-    leafLook(s, sp, 'aBark');
-  }), { ...SNOW_LEAF, bark: 'tlBark' });
+    leafLook(s, sp, sp === 'bare' ? '1.' : 'aBark', !birch);
+  }), { ...SNOW_LEAF(sp), bark: 'tlBark' });
   // shadow caster: the foliage alpha, bark solid
   const depth = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking, map: lC, alphaTest: cutoff });
   depth.onBeforeCompile = s => {
@@ -257,7 +266,7 @@ export async function loadLolipopLibrary(q = {}, opts = {}) {
     const bark = new THREE.MeshStandardMaterial({ map: tex(m.bark.c, tq, { srgb: true }), normalMap: tex(m.bark.n, tq), roughness: m.bark.rough, metalness: 0, side: THREE.DoubleSide });
     snowify(windMat(bark, 0.0011, 0.004, 'lpbark-' + sp, barkExtra(sp)), { bark: '1.' });
     const leaf = new THREE.MeshStandardMaterial({ map: tex(m.leaf.c, tq, { srgb: true }), normalMap: tex(m.leaf.n, tq), alphaTest: man.cutoff ?? 0.4, side: THREE.DoubleSide, roughness: m.leaf.rough, metalness: 0, alphaToCoverage: ms });
-    snowify(windMat(leaf, 0.0011, birch ? 0.03 : 0.012, 'lpleaf-' + sp, foliageExtra(sp)), SNOW_LEAF);
+    snowify(windMat(leaf, 0.0011, birch ? 0.03 : 0.012, 'lpleaf-' + sp, foliageExtra(sp)), SNOW_LEAF(sp));
     // glTF UVs (flipY false) with derivative tangents: green channel flipped, as GLTFLoader does
     bark.normalScale.set(1, -1); leaf.normalScale.set(1, -1);
     return { bark, leaf };
@@ -289,8 +298,9 @@ export async function loadLolipopLibrary(q = {}, opts = {}) {
     let tier0 = Q ? (await questParts(t.files[Q.q0.lod], Q.q0)).map(part) : lite ? (await loadParts(t.files[(t.tris?.[1] || 0) > 8000 ? 2 : 1])).map(part) : lods[0];
     let tier1 = Q ? (await questParts(t.files[Q.q1.lod], Q.q1)).map(part) : lods[2];
     if (opts.merge) {   // one draw per tier (bark + foliage), see mergedMaterials
-      const MM = merged[t.kind] || (merged[t.kind] = mergedMaterials({ ...t.mats, tq }, t.kind === 'birch', ms, man.cutoff ?? 0.4));
-      const one = ps => [{ geo: mergeParts(ps, t.kind === 'birch'), mat: MM.mat, depthMat: MM.depth, shadow: true }];
+      if (!t.small) for (const ps of [tier0, tier1]) fitTrunk(ps, t.kind === 'birch');
+      const MM = merged[t.kind] || (merged[t.kind] = mergedMaterials({ ...t.mats, tq }, t.kind === 'birch', ms, man.cutoff ?? 0.4, opts.winter));
+      const one = ps => [{ geo: mergeParts(ps, t.kind === 'birch', opts.snowy), mat: MM.mat, depthMat: MM.depth, shadow: true }];
       tier0 = one(tier0); tier1 = one(tier1);
     }
     const tiers = [tier0, tier1];

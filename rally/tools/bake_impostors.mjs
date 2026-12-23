@@ -1,52 +1,55 @@
-// Tree impostor atlases (src/render/veg.js far band): node tools/bake_impostors.mjs [name ...]   (no browser, ~150 MB)
-// Reads the shipped LOD0 models (assets/veg/trees.*, assets/veg/lolipop/*_lod0.glb) and writes assets/veg/tex/imp/:
-//   <name>_c.webp  1024 px: graded albedo (src/render/treelook.js, so an impostor has the colours of its model) with the
+// Tree impostor atlases (src/render/veg.js far band): node tools/bake_impostors.mjs [name ...]   (no browser, ~250 MB)
+// Reads the shipped LOD0 models (assets/veg/trees.*, assets/veg/lolipop/*_lod0.glb) and writes assets/veg/tex/imp/, and the
+// same trees for the snow stages (snow pads on the boughs, bare birches) into assets/veg/tex/imp/winter/:
+//   <name>_c.webp  768 px: graded albedo (src/render/treelook.js, so an impostor has the colours of its model) with the
 //                  crown occlusion in it; alpha: coverage, not a cut-out (the shader cuts needles / leaves into it)
-//   <name>_n.webp  512 px: tree-space normal; alpha: smoothed depth toward the viewer (the shader turns the crown with it)
+//   <name>_n.webp  384 px: tree-space normal; alpha: smoothed depth toward the viewer (the shader turns the crown with it)
 //   detail.webp    tiling needles / spruce twigs / leaves in R, G, B: uniformly distributed cut thresholds
 //   imp.json       atlas layout and the size of every tree
-// Atlas: 8 x 4 cells of 128 x 256 px fitted to the tree (radius x height; the old 8 x 8 hemisphere frames were square and
-// 2/3 empty): 16 azimuths seen level, then 8 from 30 deg and 8 from 60 deg above.
+// Atlas: 6 x 3 cells of 128 x 256 px fitted to the tree (radius x height): 12 azimuths seen level, then 6 from 35 deg above
+// (from a car, a tree 40 m away or more is seen nearly level; the shader turns a frame to the exact view).
 import sharp from 'sharp';
 import { NodeIO } from '@gltf-transform/core';
 import { ALL_EXTENSIONS } from '@gltf-transform/extensions';
 import { readFileSync, writeFileSync, mkdirSync, openSync, readSync, closeSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { leafGrade, barkGrade, footGrade, isFoot, clump } from '../src/render/treelook.js';
-import { trunkProfile, barkTrunk } from '../src/render/treetrunk.js';
+import { leafGrade, barkGrade, footGrade, depthGrade, isFoot, clump, skyLoad, snowNoise, snowPad, padFill, padGrade } from '../src/render/treelook.js';
+import { plantTrunks } from '../src/render/treetrunk.js';
 sharp.cache(false); sharp.concurrency(1);
-const VEG = join(dirname(fileURLToPath(import.meta.url)), '..', 'assets', 'veg'), OUT = join(VEG, 'tex', 'imp'); mkdirSync(OUT, { recursive: true });
-const COLS = 8, ROWS = 4, CW = 128, CH = 256, SS = 4, W = COLS * CW, H = ROWS * CH, SW = CW * SS, SH = CH * SS, MX = 1.04, MY = 1.03;
-const FRAMES = [[0, 16], [30, 8], [60, 8]];   // [elevation deg, azimuths]
+const VEG = join(dirname(fileURLToPath(import.meta.url)), '..', 'assets', 'veg'), OUT = join(VEG, 'tex', 'imp'), WIN = join(OUT, 'winter'); mkdirSync(WIN, { recursive: true });
+const COLS = 6, ROWS = 3, CW = 128, CH = 256, SS = 4, W = COLS * CW, H = ROWS * CH, SW = CW * SS, SH = CH * SS, MX = 1.04, MY = 1.03;
+const FRAMES = [[0, 12], [35, 6]];   // [elevation deg, azimuths]
 const LIN = Float32Array.from({ length: 256 }, (_, i) => { const x = i / 255; return x <= 0.04045 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4; });
 const toS = x => Math.round(255 * Math.min(1, x <= 0.0031308 ? x * 12.92 : 1.055 * Math.max(0, x) ** (1 / 2.4) - 0.055));
 const texs = new Map();
 // colour textures reduced to about the size of a bake sample (point sampling the full scan would only add noise)
 async function tex(file, div = 1) {
-  if (!texs.has(file)) { const im = sharp(file), m = await im.metadata(); const { data, info } = await im.ensureAlpha().resize(m.width / div, m.height / div).raw().toBuffer({ resolveWithObject: true }); texs.set(file, { d: data, w: info.width, h: info.height }); }
-  return texs.get(file);
+  const key = file + div; if (!texs.has(key)) { const im = sharp(file), m = await im.metadata(); const { data, info } = await im.ensureAlpha().resize(m.width / div, m.height / div).raw().toBuffer({ resolveWithObject: true }); texs.set(key, { d: data, w: info.width, h: info.height }); }
+  return texs.get(key);
 }
 
-// ---------- models: parts { pos, nor, uv, idx, crown?, shade?, tex, flip, leaf: species | null, bark: species, foot? } ----------
+// ---------- models: parts { pos, nor, uv, idx, crown?, shade?, file, div, flip, leaf: species | null, bark: species, foot? }
+// cut: alpha range of the coverage, fade: cards fade edge-on, both as in the model's shader; pad: snow lies on it in winter
 function phParts(T, id) {
   const t = T.trees[id], fd = openSync(join(VEG, 'trees.bin')), rd = (A, [o, n]) => { const b = Buffer.alloc(n * 4); readSync(fd, b, 0, n * 4, o); return new A(b.buffer, b.byteOffset, n); };
   const L = t.lods[0], geo = p => ({ pos: rd(Float32Array, p.pos), nor: rd(Float32Array, p.nor), uv: rd(Float32Array, p.uv), idx: rd(Uint32Array, p.idx) });
-  const sp = id === 'snag' ? 'snag' : 'pine', wood = (g, tex) => ({ ...g, file: join(VEG, 'tex/hi', tex.diff + '.webp'), div: 4, bark: sp }), bark = L.wood.find(w => w.mat === 'bark').tex;
-  const out = L.wood.flatMap(w => { const g = geo(w); if (!/trunk/.test(w.mat)) return [wood(g, w.tex)]; const c = barkTrunk(g, trunkProfile(g)); return [wood({ ...g, idx: c.flare }, w.tex), wood(c.bark, bark)]; });
-  if (L.cards) out.push({ ...geo(L.cards), crown: rd(Float32Array, L.cards.crown), shade: rd(Float32Array, L.cards.shade), file: join(VEG, `tex/hi/cards_${t.sp}_c.webp`), div: 4, flip: true, leaf: sp, bark: sp });
+  const sp = id === 'snag' ? 'snag' : 'pine', out = [{ ...geo(L.wood), file: join(VEG, 'tex/hi', L.wood.tex.diff + '.webp'), div: 4, bark: sp }], c = L.cardsHi || L.cards;
+  if (c) out.push({ ...geo(c), crown: rd(Float32Array, c.crown), shade: rd(Float32Array, c.shade), file: join(VEG, 'tex/hi/cards_c.webp'), div: 2, flip: true, leaf: sp, bark: sp, cut: [0.1, 0.45], fade: true, pad: true });
   closeSync(fd); return { parts: out, r: t.radius, h: t.height, sp };
 }
 const io = new NodeIO().registerExtensions(ALL_EXTENSIONS);
-async function lpParts(M, id) {
-  const t = M.trees[id], doc = await io.read(join(VEG, 'lolipop', t.files[0])), parts = [], sp = t.kind;
+async function lpParts(M, id, winter) {
+  const t = M.trees[id], doc = await io.read(join(VEG, 'lolipop', t.files[0])), parts = [], sp = t.kind, bare = winter && sp === 'birch';
   for (const node of doc.getRoot().listNodes()) for (const p of node.getMesh()?.listPrimitives() || []) {
     const m = node.getWorldMatrix(), get = (k, s) => { const a = p.getAttribute(k); if (!a) return null; const o = new Float32Array(a.getCount() * s), e = []; for (let i = 0; i < a.getCount(); i++) { a.getElement(i, e); for (let j = 0; j < s; j++) o[i * s + j] = e[j]; } return o; };
     const pos = get('POSITION', 3), leaf = p.getMaterial().getName() === 'leaf';
     for (let i = 0; i < pos.length; i += 3) { const [x, y, z] = pos.subarray(i, i + 3); for (let j = 0; j < 3; j++) pos[i + j] = m[j] * x + m[4 + j] * y + m[8 + j] * z + m[12 + j]; }
     parts.push({ pos, nor: get('NORMAL', 3), uv: get('TEXCOORD_0', 2), idx: Uint32Array.from(p.getIndices().getArray()), crown: get('_CROWN', 3), shade: get('_SHADE', 1),
-      file: join(VEG, `lolipop/tex/hi/${t.mats[leaf ? 'leaf' : 'bark'].c}.webp`), div: 2, leaf: leaf ? sp : null, bark: sp, foot: leaf && sp === 'birch' });
+      file: join(VEG, sp === 'fir' && !leaf ? 'tex/hi/fir_bark_diff.webp' : `lolipop/tex/hi/${leaf && bare ? 'birch_winter_c' : t.mats[leaf ? 'leaf' : 'bark'].c}.webp`), div: bare && leaf ? 1 : sp === 'fir' && !leaf ? 4 : 2,
+      leaf: leaf ? (bare ? 'bare' : sp) : null, bark: sp, foot: leaf && sp === 'birch', cut: bare ? [0.07, 0.5] : [0.22, 0.42], pad: leaf && sp === 'fir' });
   }
+  plantTrunks(parts.find(p => !p.leaf), parts.find(p => p.leaf), sp === 'birch', isFoot);
   return { parts, r: t.radius, h: t.height, sp };
 }
 
@@ -54,9 +57,9 @@ const IN = { pine: 0.25, fir: 0.6, birch: 0.5, snag: 0 };   // how much darker t
 
 // ---------- one tree ----------
 const Z = new Float32Array(SW * SH), TRI = new Int32Array(SW * SH), B1 = new Float32Array(SW * SH), B2 = new Float32Array(SW * SH);
-async function bake(name, { parts, r, h, sp }) {
+async function bake(name, { parts, r, h, sp }, winter) {
   const rx = r * MX, hh = h / 2, n = parts.reduce((a, p) => a + p.idx.length / 3, 0);
-  for (const p of parts) p.t = await tex(p.file, p.div);
+  for (const p of parts) { p.t = await tex(p.file, p.div); if (winter && p.pad) { p.blur = await tex(p.file, p.div * 8); p.load = skyLoad(p.pos, p.idx); } }
   // triangle soup: part, vertex indices
   const TP = new Uint8Array(n), TV = new Uint32Array(n * 3); let k = 0;
   parts.forEach((p, pi) => { for (let i = 0; i < p.idx.length; i += 3, k++) { TP[k] = pi; TV.set(p.idx.subarray(i, i + 3), k * 3); } });
@@ -70,23 +73,30 @@ async function bake(name, { parts, r, h, sp }) {
       Z.fill(-1e9); TRI.fill(-1);
       const P = parts.map(p => { const o = new Float32Array(p.pos.length); for (let i = 0; i < o.length; i += 3) { const x = p.pos[i], y = p.pos[i + 1] - hh, z = p.pos[i + 2];
         o[i] = ((x * X[0] + z * X[2]) / rx * 0.5 + 0.5) * SW; o[i + 1] = (0.5 - (x * Y[0] + y * Y[1] + z * Y[2]) / ry * 0.5) * SH; o[i + 2] = x * D[0] + y * D[1] + z * D[2]; } return o; });
-      for (let t = 0; t < n; t++) raster(t, P[TP[t]], parts[TP[t]], TV, foot[TP[t]]);
+      for (let t = 0; t < n; t++) raster(t, P[TP[t]], parts[TP[t]], TV, foot[TP[t]], D);
       shade(row0 + Math.floor(f / COLS), f % COLS, D);
     }
     row0 += na / COLS;
   }
-  function raster(t, P, p, V, ft) {
+  // height of the snow pad at a point of a card, and the up component of the side the viewer sees
+  function padAt(p, i0, i1, i2, a, b, c, D) {
+    const at = (A, s, q) => A[i0 * s + q] * a + A[i1 * s + q] * b + A[i2 * s + q] * c, nx = at(p.nor, 3, 0), ny = at(p.nor, 3, 1), nz = at(p.nor, 3, 2), l = (Math.hypot(nx, ny, nz) || 1) * (nx * D[0] + ny * D[1] + nz * D[2] < 0 ? -1 : 1);
+    return snowPad(at(p.load, 1, 0), snowNoise(at(p.pos, 3, 0), at(p.pos, 3, 1), at(p.pos, 3, 2)), ny / l);
+  }
+  function raster(t, P, p, V, ft, D) {
     const i0 = V[t * 3], i1 = V[t * 3 + 1], i2 = V[t * 3 + 2], ax = P[i0 * 3], ay = P[i0 * 3 + 1], bx = P[i1 * 3], by = P[i1 * 3 + 1], cx = P[i2 * 3], cy = P[i2 * 3 + 1];
     const det = (bx - ax) * (cy - ay) - (cx - ax) * (by - ay); if (Math.abs(det) < 1e-6) return;
     const x0 = Math.max(0, Math.ceil(Math.min(ax, bx, cx) - 0.5)), x1 = Math.min(SW - 1, Math.floor(Math.max(ax, bx, cx) - 0.5)), y0 = Math.max(0, Math.ceil(Math.min(ay, by, cy) - 0.5)), y1 = Math.min(SH - 1, Math.floor(Math.max(ay, by, cy) - 0.5));
-    const az = P[i0 * 3 + 2], bz = P[i1 * 3 + 2], cz = P[i2 * 3 + 2], cut = p.leaf && !(ft && ft[i0]), T = p.t, uv = p.uv;
+    const az = P[i0 * 3 + 2], bz = P[i1 * 3 + 2], cz = P[i2 * 3 + 2], cut = p.leaf && !(ft && ft[i0]), T = p.t, uv = p.uv; let edge = 1;
+    if (p.fade) { const N = p.nor, f = Math.min(1, Math.max(0, (Math.abs(N[i0 * 3] * D[0] + N[i0 * 3 + 1] * D[1] + N[i0 * 3 + 2] * D[2]) - 0.1) / 0.22)); edge = f * f * (3 - 2 * f); }
     for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) {
       const px = x + 0.5 - ax, py = y + 0.5 - ay, b = (px * (cy - ay) - (cx - ax) * py) / det, c = ((bx - ax) * py - px * (by - ay)) / det; if (b < 0 || c < 0 || b + c > 1) continue;
       const z = az + (bz - az) * b + (cz - az) * c, o = y * SW + x; if (z <= Z[o]) continue;
       if (cut) {   // the game's alpha to coverage, one threshold per sample
         let u = uv[i0 * 2] * (1 - b - c) + uv[i1 * 2] * b + uv[i2 * 2] * c, v = uv[i0 * 2 + 1] * (1 - b - c) + uv[i1 * 2 + 1] * b + uv[i2 * 2 + 1] * c; if (p.flip) v = 1 - v;
-        u -= Math.floor(u); v -= Math.floor(v); const al = T.d[(Math.min(T.h - 1, v * T.h | 0) * T.w + Math.min(T.w - 1, u * T.w | 0)) * 4 + 3] / 255;
-        const q = Math.imul(o ^ (t * 7919), 2654435761) >>> 24; if ((al - 0.22) / 0.42 * 256 <= q) continue;
+        u -= Math.floor(u); v -= Math.floor(v); let al = T.d[(Math.min(T.h - 1, v * T.h | 0) * T.w + Math.min(T.w - 1, u * T.w | 0)) * 4 + 3] / 255 * edge;
+        if (p.load) al = Math.max(al, padFill(soft(p.blur, u, v)) * padAt(p, i0, i1, i2, 1 - b - c, b, c, D));
+        const q = Math.imul(o ^ (t * 7919), 2654435761) >>> 24; if ((al - p.cut[0]) / p.cut[1] * 256 <= q) continue;
       }
       Z[o] = z; TRI[o] = t; B1[o] = b; B2[o] = c;
     }
@@ -103,9 +113,11 @@ async function bake(name, { parts, r, h, sp }) {
         let C = [LIN[T.d[q]], LIN[T.d[q + 1]], LIN[T.d[q + 2]]], N = [at(p.nor, 3, 0), at(p.nor, 3, 1), at(p.nor, 3, 2)], l = Math.hypot(...N) || 1;
         if (N[0] * D[0] + N[1] * D[1] + N[2] * D[2] < 0) l = -l; N = N.map(w => w / l);   // double-sided: toward the viewer
         if (p.leaf && !(foot[pi] && foot[pi][i0])) {
-          const s = at(p.shade, 1, 0), cl = clump(p.leaf, X, Y, Zz), k_ = s * s * 1.05; C = leafGrade(p.leaf, C).map((w, z) => w * k_ * cl[z]);
+          const cl = clump(p.leaf, X, Y, Zz); C = depthGrade(leafGrade(p.leaf, C), at(p.shade, 1, 0)).map((w, z) => w * cl[z]);
           const K = [at(p.crown, 3, 0), at(p.crown, 3, 1), at(p.crown, 3, 2)], kl = Math.hypot(...K) || 1; N = N.map((w, z) => w * 0.5 + K[z] / kl * 0.5);
+          if (p.load) { const s = padAt(p, i0, i1, i2, a, b, c, D); if (s > 0) { C = padGrade(C, s); N = N.map((w, z) => w * (1 - 0.6 * s) + (z === 1 ? 0.6 * s : 0)); } }
         } else C = barkGrade(p.bark, p.leaf ? footGrade(C, Y) : C, Y).map(w => w * (1 - IN[p.bark] * Math.min(1, Math.max(0, (Y / h - 0.1) * 8))));
+        if (winter && (!p.leaf || (foot[pi] && foot[pi][i0]))) { const up = Math.min(1, Math.max(0, (N[1] - 0.25) / 0.5)); C = C.map((w, z) => w + ([0.86, 0.88, 0.91][z] - w) * up * up * (3 - 2 * up) * 0.83); }   // snow on boughs of wood
         r_ += C[0]; g += C[1]; bl += C[2]; nx += N[0]; ny += N[1]; nz += N[2]; d += Z[o]; m++;
       }
       const o = (cr * CH + y) * W + cc * CW + x; if (!m) continue;
@@ -115,13 +127,18 @@ async function bake(name, { parts, r, h, sp }) {
   fill(col, 3, cov); fill(nrm, 3, cov); smoothDepth(dep, cov);
   const oc = Buffer.alloc(W * H * 4), on = Buffer.alloc(W * H);
   for (let i = 0; i < W * H; i++) { for (let c = 0; c < 3; c++) oc[i * 4 + c] = toS(col[i * 3 + c]); oc[i * 4 + 3] = Math.round(cov[i] * 255); }
-  await sharp(oc, { raw: { width: W, height: H, channels: 4 } }).webp({ quality: 88, alphaQuality: 90, smartSubsample: true, exact: true, effort: 6 }).toFile(join(OUT, name + '_c.webp'));
+  await sharp(oc, { raw: { width: W, height: H, channels: 4 } }).webp({ quality: 88, alphaQuality: 90, smartSubsample: true, exact: true, effort: 6 }).toFile(join(winter ? WIN : OUT, name + '_c.webp'));
   const w2 = W / 2, h2 = H / 2, n4 = Buffer.alloc(w2 * h2 * 4);
   for (let y = 0; y < h2; y++) for (let x = 0; x < w2; x++) for (let c = 0; c < 4; c++) { let s = 0; for (let q = 0; q < 4; q++) { const i = (y * 2 + (q >> 1)) * W + x * 2 + (q & 1); s += c < 3 ? nrm[i * 3 + c] : dep[i]; } n4[(y * w2 + x) * 4 + c] = Math.max(1, Math.min(255, Math.round((s / 8 + 0.5) * 255))); }
-  await sharp(n4, { raw: { width: w2, height: h2, channels: 4 } }).webp({ quality: 88, alphaQuality: 90, exact: true, effort: 6 }).toFile(join(OUT, name + '_n.webp'));
+  await sharp(n4, { raw: { width: w2, height: h2, channels: 4 } }).webp({ quality: 88, alphaQuality: 90, exact: true, effort: 6 }).toFile(join(winter ? WIN : OUT, name + '_n.webp'));
   let cs = 0, L = [0, 0, 0]; for (let i = 0; i < W * CH * 2; i++) if (cov[i] > 0.5) { cs++; for (let c = 0; c < 3; c++) L[c] += col[i * 3 + c]; }
   console.log(name, 'tris', n, 'cover', (cs / (W * CH * 2)).toFixed(2), 'mean albedo', L.map(x => (x / cs).toFixed(3)).join(' '));
   return { r: +rx.toFixed(3), h: +hh.toFixed(3), sp };
+}
+// alpha of a blurred texture, bilinear
+function soft(T, u, v) {
+  const x = u * T.w - 0.5, y = v * T.h - 0.5, x0 = Math.floor(x), y0 = Math.floor(y), f = x - x0, g = y - y0, A = (i, j) => T.d[((j + T.h) % T.h * T.w + (i + T.w) % T.w) * 4 + 3];
+  return ((A(x0, y0) * (1 - f) + A(x0 + 1, y0) * f) * (1 - g) + (A(x0, y0 + 1) * (1 - f) + A(x0 + 1, y0 + 1) * f) * g) / 255;
 }
 // colour of empty texels: the average of the covered ones around them (mips and filtering never pull in black), per cell
 function fill(A, s, cov) {
@@ -170,9 +187,9 @@ async function detail() {
 }
 
 const T = JSON.parse(readFileSync(join(VEG, 'trees.json'), 'utf8')), M = JSON.parse(readFileSync(join(VEG, 'lolipop/manifest.json'), 'utf8'));
-const LIST = [...['pine0', 'pine1', 'pine2', 'snag'].map(id => [id, () => phParts(T, id)]), ...Object.keys(M.trees).filter(id => !M.trees[id].small).map(id => ['lp' + id[0].toUpperCase() + id.slice(1), () => lpParts(M, id)])];
+const LIST = [...['pine0', 'pine1', 'pine2', 'snag'].map(id => [id, () => phParts(T, id)]), ...Object.keys(M.trees).filter(id => !M.trees[id].small).map(id => ['lp' + id[0].toUpperCase() + id.slice(1), w => lpParts(M, id, w)])];
 const want = process.argv.slice(2), file = join(OUT, 'imp.json');
 let J = { trees: {} }; if (want.length) J = JSON.parse(readFileSync(file, 'utf8'));
 if (!want.length || want.includes('detail')) await detail();
-for (const [name, load] of LIST) if (!want.length || want.includes(name)) J.trees[name] = await bake(name, await load());
-writeFileSync(file, JSON.stringify({ version: 2, my: MY, trees: J.trees }));
+for (const [name, load] of LIST) if (!want.length || want.includes(name)) for (const w of [true, false]) J.trees[name] = await bake(name, await load(w), w);
+writeFileSync(file, JSON.stringify({ version: 3, my: MY, trees: J.trees }));
