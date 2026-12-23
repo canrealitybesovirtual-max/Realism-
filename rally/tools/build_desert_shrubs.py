@@ -36,10 +36,10 @@ def grow(C, p, ang, l, w, lev, leafy, bark, curl=.25):
 def creosote():
     C = Cell()
     def leafy(C, p, a, lev):
-        if p[1] < .34 + U(-.08, .1) or rng.random() < .22: return
+        if p[1] < .34 + U(-.08, .1) or rng.random() < .12: return
         j = U(.5, 1.25)   # each sprig hangs in its own light or shade
-        for _ in range(3 + 2 * lev):
-            k = j * U(.8, 1.25); C.leaf((p[0] + U(-.012, .012), p[1] + U(-.012, .012)), a + U(-1.3, 1.3), U(.011, .021), U(.005, .009), np.array([.104, .106, .040]) * k + np.array([.05, .04, .0]) * (rng.random() < .2))
+        for _ in range(2 + 2 * lev):
+            k = j * U(.7, 1.35); C.leaf((p[0] + U(-.024, .024), p[1] + U(-.024, .024)), a + U(-1.3, 1.3), U(.008, .015), U(.0035, .006), np.array([.104, .106, .040]) * k + np.array([.05, .04, .0]) * (rng.random() < .2))
     for a in np.linspace(-1, 1, 9): grow(C, (a * .035 + U(-.01, .01), -.01), np.pi / 2 - a * .62 + U(-.08, .08), U(.72, .98), .0085, 0, leafy, [.105, .086, .07])
     return C.im
 def sage():
@@ -73,7 +73,7 @@ def pear():
     return C.im
 
 cells = [f() for f in (creosote, sage, dead, pear)]
-for q, size in (('hi', S), ('lo', S // 2)):
+for q, size in (('hi', S), ('lo', S)):
     out = np.zeros((size, size * 4, 4), 'f4')
     for i, im in enumerate(cells):
         a = np.asarray(im, 'f4') / 255; k = N // size; pm = a.copy(); pm[..., :3] = np.where(a[..., :3] <= .04045, a[..., :3] / 12.92, ((a[..., :3] + .055) / 1.055) ** 2.4) * a[..., 3:]
@@ -81,5 +81,5 @@ for q, size in (('hi', S), ('lo', S // 2)):
         mean = pm[..., :3].sum((0, 1)) / al.sum(); fill = col * (al > .02) + mean * (al <= .02)   # colour under the empty part: the plant's mean (no dark fringe in the mips)
         for _ in range(6):   # grow the edge colours outward a little
             b = sum(np.roll(fill, (y, x), (0, 1)) for y in (-1, 0, 1) for x in (-1, 0, 1)) / 9; fill = np.where(al > .02, col, b)
-        out[:, i * size:(i + 1) * size, :3] = np.where(fill <= .0031308, fill * 12.92, 1.055 * np.maximum(fill, 0) ** (1 / 2.4) - .055); out[:, i * size:(i + 1) * size, 3] = al[..., 0] ** .7   # thin twigs survive the mips
-    p = os.path.join(R, q, 'desert_shrubs_c.webp'); Image.fromarray((np.clip(out, 0, 1) * 255 + .5).astype('u1'), 'RGBA').save(p, quality=86, method=6, exact=True); print(p, os.path.getsize(p) // 1024, 'KB', [round(float((out[:, i * size:(i + 1) * size, 3] > .45).mean()), 3) for i in range(4)])
+        out[:, i * size:(i + 1) * size, :3] = np.where(fill <= .0031308, fill * 12.92, 1.055 * np.maximum(fill, 0) ** (1 / 2.4) - .055); out[:, i * size:(i + 1) * size, 3] = al[..., 0] ** (1 if i < 2 else .7)   # thin bare twigs survive the mips
+    p = os.path.join(R, q, 'desert_shrubs_c.webp'); Image.fromarray((np.clip(out, 0, 1) * 255 + .5).astype('u1'), 'RGBA').save(p, quality=86 if q == 'hi' else 72, method=6, exact=True); print(p, os.path.getsize(p) // 1024, 'KB', [round(float((out[:, i * size:(i + 1) * size, 3] > .45).mean()), 3) for i in range(4)])

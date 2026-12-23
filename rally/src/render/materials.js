@@ -220,6 +220,7 @@ export function terrainMaterial(biome) {
           float crag = smoothstep(0., .06, c0) * offR, scree = smoothstep(-.17, -.02, c0) * (1. - crag) * smoothstep(.07, .13, st) * offR;
           float raw = smoothstep(.13, .25, st + .07 * smoothstep(17., 5., vAux.x) + (nB.g - .5) * .14 + (nA.g - .5) * .20) * offR * (1. - .8 * smoothstep(.60, .70, nB.b * .55 + nA.a * .45));   // islands of turf hold on
           { float veg = (1. - raw * .92) * (1. - scree * .7) * (1. - crag); W[0] *= veg; W[1] *= veg; W[2] *= veg; W[3] = (W[3] + raw * (1. - scree * .6)) * (1. - crag); W[5] = (W[5] + scree * (.5 + nB.b)) * (1. - crag); W[4] *= 1. - crag; W[6] = max(W[6], crag);
+            W[4] *= .3 + 1.4 * (nB.r * .5 + nC.b * .5); W[5] *= .3 + 1.4 * (nB.a * .5 + nC.r * .5);   // ditch silt and stones lie in patches: the baked weights alone meet along a straight line
             float ed = (1. - smoothstep(.7, 2.3, vAux.x + (nB.g - .5) * 1.5 + (nC.r - .5) * .7)) * ${desert ? '0.' : '1.'}; W[2] *= 1. - .72 * ed; W[3] += .55 * ed * (1. - uSnowB); W[5] += .22 * ed; }   // turf breaks up into soil and grit toward the road
           // the K heaviest of the 8 layer weights
           vec3 tone = ${lo ? 'vTone' : 'swardTone(vW.xz, Ng.y)'};
@@ -293,8 +294,8 @@ ${desert ? '' : '            alb = mix(alb, tone * .8, max(top * .8 * smoothstep
                      : `float dn = (.45 + .6 * nA.a) * gs * smoothstep(2., 6., vAux.x) * (1. - smoothstep(.16, .3, st));`}
             if (${desert ? '' : 'cf > .01 && '}dn > .02) { vec3 V = normalize(cameraPosition - vW), hn; vec2 hp; float hl2 = max(length(V.xz), .05);
               vec4 c = clutter(vW.xz, vec3(V.x, max(dot(V, Ng), .02) / Ng.y, V.z) / hl2, uSunW.xz / max(uSunW.y, .25), dn, pw, hn, hp);
-              vec2 tw2 = textureLod(tNz, hp * ${desert ? '.33' : '1.1'}, log2(max(pw * 256. * ${desert ? '.2' : '.6'}, 1.))).${desert ? 'gb' : 'gg'}; float bl2 = tw2.y, cv = smoothstep(0., ${desert ? '.22' : '.6'}, c.x - ${desert ? '(tw2.x * .65 + bl2 * .5)' : 'bl2'} * mix(.25, ${desert ? '.95' : '.5'}, c.y)) * cf;   // the outline is blades and twigs, open toward the top
-              vec3 cc = ${desert ? `scrubLook(c.w).rgb` : `tone * mix(vec3(.85), vec3(1.2, 1.12, 1.05), c.w)`} * mix(${desert ? '.42, 1.25' : '.62, 1.12'}, smoothstep(0., .8, c.y)) * (${desert ? '.45 + 1.1' : '.7 + .6'} * bl2);
+              vec2 tw2 = textureLod(tNz, hp * ${desert ? '.33' : '1.1'}, log2(max(pw * 256. * ${desert ? '.2' : '.6'}, 1.))).${desert ? 'gb' : 'gg'}; float bl2 = tw2.y, cv = smoothstep(0., ${desert ? '.22' : '.6'}, c.x - ${desert ? '(tw2.x * .65 + bl2 * .5)' : 'bl2'} * mix(.25, ${desert ? '.95' : '.5'}, c.y)) * cf${desert ? ' * .86' : ''};   // the outline is blades and twigs, open toward the top
+              vec3 cc = ${desert ? `scrubLook(c.w).rgb` : `tone * mix(vec3(.85), vec3(1.2, 1.12, 1.05), c.w)`} * mix(${desert ? '.6, 1.25' : '.62, 1.12'}, smoothstep(0., .8, c.y)) * (${desert ? '.5 + 1.' : '.7 + .6'} * bl2);
               alb = mix(alb * (1. - .1 * dn * (1. - cf)), cc, cv); cAO = mix(1., c.z, ${desert ? '1. - cv' : 'cf * (1. - cv)'}); nT *= 1. - cv; nW = mix(nW, (hn - Ng) * ${desert ? '.8' : '.35'}, cv); hgt = mix(hgt, .6, cv); gLeaf = mix(gLeaf, .8, cv); } }
           // far: the road deck (no ribbon at LOD 2+) takes the road's gravel colour
           float onRoad = 1. - smoothstep(-.4, .2, vAux.x);

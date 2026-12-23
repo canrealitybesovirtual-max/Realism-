@@ -17,14 +17,14 @@ export const scrubDensity = (x, z) => ss(0.30, 0.68, n1(x / 70 + 3, z / 70 + 3) 
 export function scrubAt(i, j, dens, o) {
   let h = Math.imul(i, 1597334677) ^ Math.imul(j, 3812015801); h = Math.imul(h ^ (h >>> 15), 2246822519); h = (h ^ (h >>> 13)) >>> 0;
   const w = (h >>> 24) / 255, e = dens - ((h >>> 16) & 255) / 255;
-  o[0] = 0.25 + 0.5 * (h & 255) / 255; o[1] = 0.25 + 0.5 * ((h >>> 8) & 255) / 255; o[2] = e < 0 ? 0 : ss(0, 0.08, e) * (0.55 + 0.75 * fr(w * 7.3)); o[3] = w; return o;
+  o[0] = 0.25 + 0.5 * (h & 255) / 255; o[1] = 0.25 + 0.5 * ((h >>> 8) & 255) / 255; o[2] = e < 0 ? 0 : ss(0, 0.08, e) * (0.42 + 0.95 * fr(w * 7.3)); o[3] = w; return o;
 }
 const f3 = x => x.toFixed(3);
 export const SCRUB_GLSL = /* glsl */`
 vec4 groundBush(vec2 i, float dens) {
   uvec2 q = uvec2(ivec2(i)); uint h = (q.x * 1597334677u) ^ (q.y * 3812015801u); h = (h ^ (h >> 15)) * 2246822519u; h ^= h >> 13;
   vec4 r = vec4(h & 255u, (h >> 8) & 255u, (h >> 16) & 255u, h >> 24) / 255.; float e = dens - r.z;
-  return vec4(.25 + .5 * r.xy, step(0., e) * smoothstep(0., .08, e) * (.55 + .75 * fract(r.w * 7.3)), r.w); }
+  return vec4(.25 + .5 * r.xy, step(0., e) * smoothstep(0., .08, e) * (.42 + .95 * fract(r.w * 7.3)), r.w); }
 float scrubDensity(vec2 p) { return smoothstep(.30, .68, swN(p / 70. + 3.) * .7 + swN(p / 19. + 40.) * .3) * .7; }
 // mean colour, height / radius
 vec4 scrubLook(float w) { return ${SCRUB_KIND.map(([t, h, r, c], i) => `${i < 3 ? `w < ${f3(t)} ? ` : ''}vec4(${c.map(f3)}, ${f3(h / r)})`).join(' : ')}; }

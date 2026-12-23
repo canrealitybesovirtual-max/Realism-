@@ -245,7 +245,7 @@ const BITS = { 0: { n: 34, s: [0.009, 0.04], r: 0.88, f: 0.75, soft: 0.25, c: 0 
   2: { n: 22, s: [0.01, 0.042], r: 0.6, f: 0.6, soft: 0.55, c: 2 }, 3: { n: 34, s: [0.008, 0.036], r: 0.9, f: 0.8, soft: 0.75, c: 1 },
   4: { n: 10, s: [0.006, 0.025], r: 0.7, f: 0.7, soft: 0.5, c: 1 }, 5: { n: 18, s: [0.008, 0.032], r: 0.9, f: 0.7, soft: 0.25, c: 0 } };
 const SNOW = [0.84, 0.86, 0.9], NONE = new THREE.Matrix4().makeScale(0, 0, 0);
-const BACK = 10, AHEAD = 44, WIN = Math.ceil((BACK + AHEAD) / DS) + 2, BURY = 0.4, TURF = 14;
+const BACK = 10, AHEAD = 44, WIN = Math.ceil((BACK + AHEAD) / DS) + 2, BURY = 0.4, TURF = 10;
 // random numbers of one road sample (any order of visits gives the same stones)
 const sampleRnd = n => { let z = Math.imul(n + 1, 2654435761) >>> 0; return () => { z = (z + 0x6d2b79f5) >>> 0; let t = Math.imul(z ^ (z >>> 15), z | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; };
 // a unit sphere mesh with shared corners (three's polyhedra repeat them per face)
