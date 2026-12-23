@@ -149,8 +149,8 @@ function foliageExtra({ crown = false, ground = null, bias = -0.6, trans = 0.55,
         #endif`)
       .replace('#include <lights_fragment_end>', `#include <lights_fragment_end>
       { vec3 V = normalize(vViewPosition); vec3 L = normalize((viewMatrix * vec4(uSun, 0.)).xyz);
-        // ground plants as the cover and the terrain: only where the sun reaches
-        ${ground ? 'reflectedLight.directDiffuse *= 1. + vec3(.75, .95, .35) * pow(max(-dot(V, L), 0.), 4.) * .9;'
+        // ground plants as the cover and the terrain: only where the sun reaches; their normals point up, so without the damping leaves mirrored the blue sky like foil
+        ${ground ? 'reflectedLight.directDiffuse *= 1. + vec3(.75, .95, .35) * pow(max(-dot(V, L), 0.), 4.) * .9; reflectedLight.directSpecular *= .3; reflectedLight.indirectSpecular *= .3;'
     : `float back = pow(max(dot(V, L), 0.), 6.) * ${trans.toFixed(2)} + .03;
         reflectedLight.directDiffuse += uLightK * diffuseColor.rgb * vec3(.7, .95, .4) * back * ${crown ? 'vShade *' : ''} 1.2;`} }`)
       .replace('#include <common>', '#include <common>\nuniform vec3 uSun;');
@@ -324,9 +324,10 @@ function coverMaterial(map, fadeEnd, ms, B) {
         H *= max(.3, 1. - ${B.dryness > 0.8 || snowy ? '.62' : '.18'} * dot(position.xz, position.xz));   // single tussocks are round, a sward only a little uneven
         // the instance scale sc is the patch's footprint, heights are metres. The foot follows the slope and reaches into the
         // ground, the blades grow up, so a bank faces the eye with its grass. From above, cards would show as lines: near
-        // ones lose their foot (fragment shader), far ones sink into the terrain's own grass.
+        // ones lose their foot (fragment shader), far ones sink into the terrain's own grass; the few cards of the far
+        // patches do so on any ground that faces the eye (a hillside across the valley), and stay on what is seen edge-on.
         vec3 toE = (cameraPosition - wp0) / d0; float sc = length(instanceMatrix[1].xyz);
-        H *= 1. - smoothstep(.34, .62, toE.y) * smoothstep(8., 18., d0);
+        H *= 1. - max(smoothstep(.24, .48, toE.y) * smoothstep(8., 18., d0), smoothstep(.12, .3, dot(toE, instanceMatrix[1].xyz) / sc) * smoothstep(${(fadeEnd * 0.28).toFixed(1)}, ${(fadeEnd * 0.5).toFixed(1)}, d0));
         vec3 up = mix(vec3(0., 1., 0.), vec3(instanceMatrix[0].y, instanceMatrix[1].y, instanceMatrix[2].y) / sc, .75) / sc;
         vec3 transformed = vec3(position.x, position.y > 0. ? 0. : -.07, position.z) + up * (position.y * H); H /= sc; transformed.xz += aLean.xy * H;
         // gusts travel across the sward with the wind; tall thin stems move most
@@ -334,11 +335,11 @@ function coverMaterial(map, fadeEnd, ms, B) {
         transformed.xz += uWind * gu * position.y * position.y * H * H * .32;
         vec4 tn = uCvT[row]; vTone = mix(plantTone(swardTone(wp0.xz, normalize(instanceMatrix[1].xyz).y)), tn.rgb, tn.a); vCv = vec3(position.y, aLean.z, dot(toE, instanceMatrix[1].xyz) / sc);`);
     s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>
-        varying vec3 vTone, vCv; uniform vec3 uSun; uniform float uWet, uSnow;`)
+        varying vec3 vTone, vCv; uniform vec3 uSun; uniform float uWet, uSnow;` + SWARD_GLSL)
       // strip colours are ratios (mean 0.25); the foot of the sward gets little light; the tips fade before the next strip
       .replace('#include <map_fragment>', `vec4 tx = texture2D(map, vMapUv, -.5);
-        float vY = vCv.x;
-        diffuseColor = vec4(tx.rgb * 4. * vTone * mix(.42, 1.16, smoothstep(0., .62, vY)) * (1. - uWet * .14), tx.a * smoothstep(1., .93, vY)
+        float vY = vCv.x, rag = swH(floor(vMapUv * vec2(170., 8.))) * .34;   // each bunch of blades leaves the ground at its own height: no straight foot
+        diffuseColor = vec4(tx.rgb * 4. * vTone * mix(.56, 1.16, smoothstep(.05, .62, vY)) * (1. - uWet * .14), tx.a * smoothstep(1., .93, vY) * smoothstep(-.02, .04, vY - rag)
           - smoothstep(.45, 1., abs(vCv.y)) * (.25 + .9 * vY) - smoothstep(.2, .55, vCv.z) * (1. - smoothstep(0., .5, vY)) * .75);   // blades thin out to the sides, tall ones first; no straight foot seen from above
         diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.80, .825, .86), ${snowy ? '.22' : 'uSnow * .6'} * smoothstep(.2, .9, vY));`)
       .replace('#include <alphatest_fragment>', `#ifdef ALPHA_TO_COVERAGE
@@ -351,7 +352,7 @@ function coverMaterial(map, fadeEnd, ms, B) {
         { vec3 V = normalize(vViewPosition), L = normalize((viewMatrix * vec4(uSun, 0.)).xyz); float b = pow(max(-dot(V, L), 0.), 4.);
           reflectedLight.directDiffuse *= 1. + vec3(.75, .95, .35) * b * .9 * vCv.x; reflectedLight.directSpecular *= .3; reflectedLight.indirectSpecular *= .3; }`);
   };
-  m.customProgramCacheKey = () => 'cover4' + fadeEnd.toFixed(1) + snowy;
+  m.customProgramCacheKey = () => 'cover6' + fadeEnd.toFixed(1) + snowy;
   return m;
 }
 
@@ -419,7 +420,7 @@ export async function buildVegLib(renderer, q, world) {
     const m = new THREE.MeshStandardMaterial({ map: p.tex.map && vtex(p.tex.map, { srgb: true, q: tq, flip: fl }), normalMap: p.tex.nor && vtex(p.tex.nor, { q: tq, flip: fl }), roughnessMap: p.tex.arm && vtex(p.tex.arm, { q: tq, flip: fl }),
       roughness: p.tex.arm ? 1 : (p.rough ?? 0.85), metalness: 0, side: p.double ? THREE.DoubleSide : THREE.FrontSide, alphaTest: p.cut ? 0.45 : 0, alphaToCoverage: p.cut && ms, vertexColors: !!p.vcol });
     const [wk, fl2] = WINDY[grp] || [0, 0];
-    if (p.cut) windMat(m, wk, fl2, 'prop2' + grp + (ground || '') + (p.vcol ? 'v' : ''), foliageExtra({ ground, trans: grp === 'grass' ? 1.3 : 0.8, fadeEnd: ground ? BANDS[grp][BANDS[grp].length - 1] * s * (q.groundScale ?? 1) : 0 }));
+    if (p.cut) windMat(m, wk, fl2, 'prop3' + grp + (ground || '') + (p.vcol ? 'v' : ''), foliageExtra({ ground, trans: grp === 'grass' ? 1.3 : 0.8, fadeEnd: ground ? BANDS[grp][BANDS[grp].length - 1] * s * (q.groundScale ?? 1) : 0 }));
     else if (wk) windMat(m, wk, fl2, 'propw' + grp);
     snowify(m, p.cut ? 'card' : 'wood');
     mats.set(k, m); return m; };

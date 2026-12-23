@@ -79,6 +79,8 @@ export class Chunks {
     // no polygon offset: at grazing angles it pushed the raised canopy behind the real terrain (bare ground sinks 6 m instead)
     const m = new THREE.MeshStandardMaterial({ roughness: 1 }), biome = this.world.biome;
     const raise = fringe ? '1.1' : '.92';
+    // conifer green, a little lighter in the deciduous / young patches; snow biome: with the snow the near trees carry
+    const canopy = `mix(mix(vec3(.030, .046, .029), vec3(.045, .062, .033), smoothstep(.55, .8, m1)), vec3(.42, .45, .47), ${biome === 'snow' ? '.62 + .25 * m2' : '0.'})`;
     m.onBeforeCompile = s => {
       Object.assign(s.uniforms, VIEWU, SWU);
       s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute float aCan, aRock; varying float vRock; varying vec3 vFarW; varying float vCan; varying vec3 vFarN;' + VIEW_GLSL)
@@ -109,10 +111,13 @@ export class Chunks {
             float lv = max(0., log2(length(dFdx(vFarW.xz)) / (4.5 * .35))), l0 = floor(lv), op = mix(.6, 1., clamp(vCan * 3., 0., 1.));
             vec3 c0 = farCrown(vFarW.xz / (4.5 * exp2(l0)), op), c1 = farCrown(vFarW.xz / (4.5 * exp2(l0 + 1.)), op), c = mix(c0, c1, lv - l0);
             if (c.x < .5) discard;
-            float m2 = vnoise(vFarW.xz / 90. + 17.);
-            diffuseColor.rgb = vec3(.030, .047, .029) * c.z * c.y * (.85 + .3 * m2); }` : `#include <color_fragment>
+            // the canopy sheet's own green; far crowns lose their own light and dark: dark crowns of a
+            // pixel or two on a lighter sheet read as pepper on the hills. What stays is the ragged outline.
+            float m1 = vnoise(vFarW.xz / 380.), m2 = vnoise(vFarW.xz / 95. + 17.), k = smoothstep(.2, 2., lv);
+            vec3 can = ${canopy} * (.85 + .3 * m2);
+            diffuseColor.rgb = can * mix(c.z * c.y, 1., k * .85); }` : `#include <color_fragment>
           { float m1 = vnoise(vFarW.xz / 380.), m2 = vnoise(vFarW.xz / 95. + 17.), m3 = vnoise(vFarW.xz / 24. + 5.);
-            float cf = clamp(vCan * 1.4, 0., 1.), sl = 1. - normalize(vFarN).y;
+            float cf = clamp(vCan * 3., 0., 1.), sl = 1. - normalize(vFarN).y;
             diffuseColor.rgb = ${biome === 'snow' ? 'vec3(.78, .805, .84)' : 'swardTone(vFarW.xz, 1. - sl * .8) * .82'} * (.80 + .26 * m1 + .14 * m2)${biome === 'snow' ? '' : ' * (.72 + .5 * swGrain(vFarW.xz, sqrt(length(dFdx(vFarW.xz)) * length(dFdy(vFarW.xz)))))'};   // macro tone and grain: no flat sheet
             // rock where the ground is steep, broken by noise, banded by strata; never where the canopy stands
             float rk = smoothstep(.3, .55, max(sl, vRock * .5) + (m2 - .5) * .3 + (m3 - .5) * .16) * (1. - cf);
@@ -120,25 +125,29 @@ export class Chunks {
             diffuseColor.rgb = mix(diffuseColor.rgb, rock, rk * .85);
             // canopy: conifer green, a little lighter in the deciduous / young patches; crown speckle (lit crowns, dark
             // gaps) fading to its mean where a crown gets under ~1 px (no shimmer)
-            vec3 can = mix(vec3(.030, .046, .029), vec3(.045, .062, .033), smoothstep(.55, .8, m1)) * (.85 + .3 * m2);
+            vec3 can = ${canopy} * (.85 + .3 * m2);
             diffuseColor.rgb = mix(diffuseColor.rgb, can, cf);
             vec2 cp = vFarW.xz / 4.2; float px = length(fwidth(cp)), vis = 1. - smoothstep(.35, 1.1, px);
             float c = crowns(cp), crown = 1. - smoothstep(.25, .75, c);   // 1 on a crown, 0 in the gaps
-            diffuseColor.rgb *= mix(1., mix(.45, 1.35, crown), cf * vis); }`)
+            diffuseColor.rgb *= mix(1., mix(.45, 1.25, crown), cf * vis) * (1. - .14 * cf); }`)   // the sheet is what shows between the crowns: a little darker than they are
         // a canopy is porous, not a smooth surface: seen at a grazing angle its Fresnel sky reflection made the
         // far forest as pale as bare ground (the impostors cut theirs the same way, src/render/veg.js)
         .replace('#include <lights_fragment_end>', fringe ? `#include <lights_fragment_end>
           reflectedLight.directSpecular *= 0.; reflectedLight.indirectSpecular *= 0.;
-          reflectedLight.directDiffuse *= .6; reflectedLight.indirectDiffuse *= .6;` : `#include <lights_fragment_end>
-          { float cf = clamp(vCan * 2., 0., 1.); reflectedLight.directSpecular *= 1. - .9 * cf; reflectedLight.indirectSpecular *= 1. - .9 * cf;
+          { float cf = clamp(vCan * 2., 0., 1.); reflectedLight.directDiffuse *= 1. - .45 * cf; reflectedLight.indirectDiffuse *= 1. - .45 * cf; }` : `#include <lights_fragment_end>
+          // rough ground shadows itself at a grazing angle: toward a low sun the smooth-surface specular is ~5 x its diffuse light
+          { float cf = clamp(vCan * 2., 0., 1.); reflectedLight.directSpecular *= .05; reflectedLight.indirectSpecular *= .05;
             reflectedLight.directDiffuse *= 1. - .45 * cf; reflectedLight.indirectDiffuse *= 1. - .45 * cf; }   // crowns shade each other (the impostors' darkness)`);
     };
-    m.customProgramCacheKey = () => (fringe ? 'far9f' : 'far9') + (biome === 'snow' || biome === 'desert' ? biome : '');
+    m.customProgramCacheKey = () => (fringe ? 'far16f' : 'far16') + (biome === 'snow' || biome === 'desert' ? biome : '');
     return m;
   }
   onFar(d) {
     this.farBusy = false;
-    if (!this.farMat) { this.farMat = this.farMaterial(false); this.farFrMat = this.farMaterial(true); }
+    if (!this.farMat) { this.farMat = this.farMaterial(false); this.farFrMat = this.farMaterial(true);
+      // the fringe is only an outline: were its depth written, the PC's ambient occlusion would blacken every gap between
+      // two far crowns (the sheet 3 m behind) into a single dark pixel, pepper on the hills
+      this.farFrMat.depthWrite = false; }
     // Double buffer: the grid is the same every rebuild (same vertex count, same index), so a rebuild is written
     // into the hidden geometry a slice per frame (bufferSubData) and swapped in when all of it is on the GPU;
     // a new 26k-vertex geometry uploaded whole (~1.7 MB with its index) was a frame spike every 700 m.
@@ -153,7 +162,7 @@ export class Chunks {
       if (this.far) { this.scene.remove(this.far, this.farUp, this.farFr, this.farUpF); for (const g of [this.far.geometry, this.farBack]) { g.userData.fr.dispose(); g.dispose(); } }
       const g = mk(true); g.boundingSphere = farSphere(d); g.userData.fr.boundingSphere = g.boundingSphere; g.userData.fr.setDrawRange(0, d.nf);
       this.far = new THREE.Mesh(g, this.farMat); this.far.position.set(d.x, 0, d.z); this.far.renderOrder = -0.5;
-      this.farFr = new THREE.Mesh(g.userData.fr, this.farFrMat); this.farFr.position.copy(this.far.position); this.farFr.renderOrder = -0.5;
+      this.farFr = new THREE.Mesh(g.userData.fr, this.farFrMat); this.farFr.position.copy(this.far.position); this.farFr.renderOrder = -0.4;   // after the sheet it is tested against
       // the uploaders: the back geometry (and its fringe twin), drawn with an empty range (no draw call) so three
       // uploads their pending ranges every frame; in the scene from the start so the first (whole) upload happens while loading
       this.farBack = mk(false); this.farUp = new THREE.Mesh(this.farBack, this.farMat); this.farUp.frustumCulled = false; this.farUp.geometry.setDrawRange(0, 0);

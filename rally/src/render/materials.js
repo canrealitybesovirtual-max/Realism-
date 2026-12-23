@@ -90,15 +90,15 @@ function inject(sh, { vert = '', vMain = '', frag = '', fPars = '' }) {
 // pans, snow a bright clean cover with wind drifts. With distance the tone becomes the weighted mean of ALL layers and
 // the sampled ones only add relief, so far borders between layers are gradients, never flat patches with an edge.
 const GSET = {
-  forest: ['forrest_ground_03', 'forest_leaves_02', 'sparse_grass', 'stony_dirt_path', 'mud_forest', 'brown_mud_rocks_01', 'mossy_rock', 'snow_02'],
-  tarmac: ['forrest_ground_03', 'forest_leaves_02', 'sparse_grass', 'stony_dirt_path', 'mud_forest', 'brown_mud_rocks_01', 'mossy_rock', 'snow_02'],
+  forest: ['forrest_ground_03', 'forest_leaves_02', 'turf', 'stony_dirt_path', 'mud_forest', 'brown_mud_rocks_01', 'mossy_rock', 'snow_02'],
+  tarmac: ['forrest_ground_03', 'forest_leaves_02', 'turf', 'stony_dirt_path', 'mud_forest', 'brown_mud_rocks_01', 'mossy_rock', 'snow_02'],
   snow: ['forrest_ground_03', 'forest_leaves_02', 'snow_03', 'stony_dirt_path', 'mud_forest', 'snow_03', 'rock_boulder_dry', 'snow_02'],
-  mountain: ['grass_ground', 'forest_leaves_02', 'sparse_grass', 'forest_ground_04', 'mud_forest', 'brown_mud_rocks_01', 'rock_boulder_dry', 'snow_02'],
-  mud: ['brown_mud_02', 'leafy_grass', 'grass_ground', 'stony_dirt_path', 'mud_forest', 'brown_mud_rocks_01', 'mossy_rock', 'snow_02'],
+  mountain: ['sparse_grass', 'forest_leaves_02', 'turf', 'forest_ground_04', 'mud_forest', 'brown_mud_rocks_01', 'rock_boulder_dry', 'snow_02'],
+  mud: ['brown_mud_02', 'leafy_grass', 'turf', 'stony_dirt_path', 'mud_forest', 'brown_mud_rocks_01', 'mossy_rock', 'snow_02'],
   desert: ['red_sand', 'sandy_gravel_02', 'dry_ground_rocks', 'dry_ground_rocks', 'red_sand', 'rocky_gravel', 'rock_face', 'snow_02'],
 };
 // tile size (m) per set (tools/build_textures.py --ground writes assets/tex/ground.json; these are the same numbers)
-const GTILE = { forrest_ground_03: 2, forest_leaves_02: 3, sparse_grass: 2, stony_dirt_path: 2.17, forest_ground_04: 3.15, mud_forest: 2.35, brown_mud_rocks_01: 1.3, lichen_rock: 2, rock_boulder_dry: 1.8, snow_02: 2, snow_03: 2, grass_ground: 2.51, leafy_grass: 2, brown_mud_02: 1.3, mossy_rock: 3, red_sand: 3, sandy_gravel_02: 2.53, dry_ground_rocks: 4, rock_face: 2.38, rocky_gravel: 1.81 };
+const GTILE = { forrest_ground_03: 2, forest_leaves_02: 3, sparse_grass: 2, stony_dirt_path: 2.17, forest_ground_04: 3.15, mud_forest: 2.35, brown_mud_rocks_01: 1.3, lichen_rock: 2, rock_boulder_dry: 1.8, snow_02: 2, snow_03: 2, turf: 2, leafy_grass: 2, brown_mud_02: 1.3, mossy_rock: 3, red_sand: 3, sandy_gravel_02: 2.53, dry_ground_rocks: 4, rock_face: 2.38, rocky_gravel: 1.81 };
 // base roughness per slot: litter, moss, grass, soil, ditch mud, stones, rock, snow
 const GROUGH = [0.93, 0.86, 0.9, 0.9, 0.74, 0.84, 0.78, 0.55];
 // specular strength per slot: litter / moss / grass are not a smooth dielectric interface, their fibres
@@ -169,17 +169,17 @@ export function terrainMaterial(biome) {
         float drift(vec2 p, float fine) { vec2 w = vec2(dot(p, vec2(.86, .51)), dot(p, vec2(-.51, .86)));
           w += (vnoise(w * .21) - .5) * 3.; float a = vnoise(w * vec2(.34, .12)), b = vnoise(w * vec2(1.15, .38) + 7.);
           return a * .34 + b * .075 + (fine > 0. ? vnoise(w * vec2(5.2, 2.1)) * .011 * fine : 0.); }
-        // snow sparkle: ice facets that mirror the sun into the eye, always 2-4 px wide (world-fixed cells, octave by pixel size)
-        float sparkle(vec2 p, vec3 N, vec3 V, vec3 L, float px) { vec2 ci = mod(floor(p * exp2(-floor(log2(max(px, .0005) * 2.)))), 1021.);
-          return step(.5, swH(ci)) * pow(max(dot(normalize(N + (vec3(swH(ci + 17.3), swH(ci + 41.9), swH(ci + 5.1)) - .5) * .9), normalize(L + V)), 0.), 900.) * 30.; }
+        // snow sparkle: ice facets that mirror the sun into the eye, always 1-2 px wide (world-fixed cells, octave by pixel size)
+        float sparkle(vec2 p, vec3 N, vec3 V, vec3 L, float px) { vec2 ci = mod(floor(p * exp2(-floor(log2(max(px, .0005))))), 1021.);
+          return step(.7, swH(ci)) * pow(max(dot(normalize(N + (vec3(swH(ci + 17.3), swH(ci + 41.9), swH(ci + 5.1)) - .5) * .9), normalize(L + V)), 0.), 1400.) * 12.; }
         #ifdef DESERT
         // dry wash network: thin branching lines where two warped noises cross their middle (1 on the wash bed)
         float wash(vec2 p) { vec2 q = p / 62. + (vec2(vnoise(p / 21.), vnoise(p / 21. + 9.)) - .5) * .5; float a = abs(vnoise(q) - .5), b = abs(vnoise(q * 2.3 + 4.) - .5);
           return max(1. - smoothstep(.012, .05, a), (1. - smoothstep(.01, .045, b)) * .6 * smoothstep(.2, .1, a)); }
         // low scrub seen from afar, where the plants themselves are no longer drawn: one bush per jittered cell in loose
         // colonies (x: cover, y: light from the round top to the shaded foot); under ~1 px their mean
-        vec2 scrubDots(vec2 p, float px) { vec2 q = p / 2.7, i = floor(q), f = fract(q); float d = smoothstep(.35, .7, vnoise(p / 15. + 3.)) * .55 + .06, h = swH(i), r = .10 + .17 * swH(i + 9.7), l = length(f - .3 - .4 * vec2(swH(i + 3.1), swH(i + 7.7)));
-          float k = smoothstep(.3, 1., px); return vec2(mix(step(h, d) * smoothstep(r, r * .7, l), d * .12, k), mix(1.15 - .8 * l / r, .8, k)); }
+        vec2 scrubDots(vec2 p, float px) { vec2 q = p / 2.7, i = floor(q), f = fract(q); float d = smoothstep(.35, .7, vnoise(p / 15. + 3.)) * .55 + .06, h = swH(i), r = .10 + .17 * swH(i + 9.7), l = length(f - .3 - .4 * vec2(swH(i + 3.1), swH(i + 7.7))) + (swN(p * 2.7) - .5) * .13 + (swN(p * 7.) - .5) * .07;   // ragged, not round
+          float k = smoothstep(.3, 1., px); return vec2(mix(step(h, d) * smoothstep(r, r * .45, l), d * .12, k), mix(1.15 - .8 * l / r, .8, k)); }
         #endif`,
       frag: {
         map_fragment: `{
@@ -216,13 +216,13 @@ export function terrainMaterial(biome) {
           float farT = smoothstep(18., 95., dist); vec3 alb = vec3(0.);
           for (int k = 0; k < GK; k++) { if (bb[k] <= 0.) continue;
             float g = uGG[id[k]]; vec3 mu = max(uGM[id[k]], vec3(.004)), r = cl[k] / mu;
-            r = mix(r, vec3(dot(r, vec3(.3, .59, .11))), g * .8);
-            alb += bb[k] * mix(vec3(1.), clamp(r, .25, 2.4), 1. - .35 * g) * mix(mix(uGM[id[k]], tone, g), mW, farT); }
+            r = mix(r, vec3(dot(r, vec3(.3, .59, .11))), g * .5);
+            alb += bb[k] * mix(vec3(1.), clamp(r, .2, 2.4), 1. - .15 * g) * mix(mix(uGM[id[k]], tone, g), mW, farT); }
           vec2 nT = nl[0] * bb.x + nl[1] * bb.y + nl[2] * bb.z; float hgt = hl[0] * bb.x + hl[1] * bb.y + hl[2] * bb.z;
           float rough = uGR[id[0]] * bb.x + uGR[id[1]] * bb.y + uGR[id[2]] * bb.z, spec = uGP[id[0]] * bb.x + uGP[id[1]] * bb.y + uGP[id[2]] * bb.z;
           float rockW = (id[0] == 6 ? bb.x : 0.) + (id[1] == 6 ? bb.y : 0.) + (id[2] == 6 ? bb.z : 0.);
           float gs = mix(uGG[id[0]] * bb.x + uGG[id[1]] * bb.y + uGG[id[2]] * bb.z, gW, farT) * (1. - rockW); gLeaf = gs;
-          // detail normal close up (fine grain of the dominant set at 3.7x)
+${desert ? '' : '          alb *= mix(vec3(1.), vec3(1.09, 1., .84), rockW);   // the rock scans lean blue; dry stone under a blue sky is neutral to warm\n'}          // detail normal close up (fine grain of the dominant set at 3.7x)
           float near = 1. - smoothstep(4., 14., dist);
           if (near > 0.) { vec2 du = p * uGS[id[0]] * 3.7; vec4 dn = textureGrad(tGN, vec3(du, float(id[0])), pdx * uGS[id[0]] * 3.7, pdy * uGS[id[0]] * 3.7); nT += (dn.xy * 2. - 1.) * .45 * near * (1. - rockW); }
           // distance: the dominant set again at 1/8 scale (rotated) adds structure 10-30 m across (rock
@@ -237,10 +237,10 @@ export function terrainMaterial(biome) {
           float pg = sqrt(length(pdx) * length(pdy)), gr = swGrain(p, pg);
           // bare slopes: rain rills down the fall line, coarse grain
           float sb = (1. - gs) * smoothstep(.06, .22, 1. - Ng.y); if (sb > .02) { float ri = vnoise(vec2(pr.x * 1.7, vW.y * .22)) * .65 + vnoise(vec2(pr.x * 4.3, vW.y * .5)) * .35, rf = 1. - smoothstep(.12, .6, px); alb *= mix(1., (.62 + .7 * ri), sb * rf); }
-          alb *= mix(.74 + .5 * gr, 1., gs);
+          alb *= mix(.62 + .76 * gr, 1., gs);
           if (gs > .02) {
             float t1 = vnoise(p * .43), f1 = 1. - smoothstep(.3, 1.1, px);
-            float tu = .5 + (t1 - .5) * .5 * f1 + (gr - .5) * .95, graz = 1. - max(dot(Ng, normalize(cameraPosition - vW)), 0.);
+            float tu = .5 + (t1 - .5) * .5 * f1 + (gr - .5) * 1.8 * smoothstep(.002, .012, pg), graz = 1. - max(dot(Ng, normalize(cameraPosition - vW)), 0.);
             alb *= mix(1., mix(.62, 1.38, tu) * mix(.94, 1.06, graz), gs);
 ${lo ? '' : '            nT += (vec2(vnoise(p * .43 + vec2(.3, 0.)), vnoise(p * .43 + vec2(0., .3))) - t1) * -.8 * f1 * f1 * gs;\n'}            float bare = smoothstep(.60, .74, vnoise(p / 5.3 + 21.) * .6 + vnoise(p / 1.9 + 8.) * .28 + (1. - Ng.y) * .9 + (vAux.y - .85) * .35) * gs;
             alb = mix(alb, uSwSoil * (.55 + .9 * hgt), bare * .75); gLeaf *= 1. - bare; }
@@ -252,7 +252,7 @@ ${lo ? '' : '            nT += (vec2(vnoise(p * .43 + vec2(.3, 0.)), vnoise(p * 
             fl *= mix(1., mix(1.10, .42, smoothstep(.34, .46, peb)), pf * lag);
             fl = mix(fl, vec3(.42, .29, .185) * (.8 + .35 * L * .5), ws * .75);
             float pan = smoothstep(.62, .76, vnoise(p / 13. + 71.)) * smoothstep(.985, .996, Ng.y) * (1. - lag); fl = mix(fl, vec3(.36, .245, .16) * clamp(L, .45, 1.5), pan * .8);   // pale clay pans
-            float sf = smoothstep(${lo ? '26., 44.' : '55., 90.'}, dist) * (1. - ws); if (sf > 0.) { vec2 sd = scrubDots(p, pg); fl = mix(fl, mix(vec3(.150, .142, .088), vec3(.33, .262, .145), step(.6, vnoise(p / 31. + 8.))) * sd.y, sd.x * sf * .85); }
+            float sf = smoothstep(${lo ? '26., 44.' : '55., 90.'}, dist) * (1. - ws); if (sf > 0.) { vec2 sd = scrubDots(p, pg); fl = mix(fl, mix(vec3(.150, .128, .078), vec3(.33, .262, .145), step(.6, vnoise(p / 31. + 8.))) * sd.y, sd.x * sf * .85); }
             fl = mix(fl, textureLod(uRoadT, p * .37, 5.).rgb * vec3(.95, .92, .88) * clamp(L, .5, 1.6), .8 * smoothstep(3.2, .3, vAux.x + (vnoise(p * .7) - .5) * 1.6));   // the road's own sand thrown over the shoulder
             alb = mix(alb, fl, (1. - rockW) * .88);
             vec3 rk = mix(vec3(.150, .082, .050), vec3(.215, .128, .080), smoothstep(.35, .65, fract(vW.y / 3.1 + vnoise(p / 17.) * 1.4)));   // sandstone beds
@@ -265,7 +265,7 @@ ${lo ? '' : '            nT += (vec2(vnoise(p * .43 + vec2(.3, 0.)), vnoise(p * 
           float m1 = ${lo ? 'vnoise' : 'fbm2'}(p / 23.), m2 = fbm2(p / 140. + 3.7), m3 = vnoise(p / 6.3);
           alb *= mix(1., mix(.8, 1.16, m2) * mix(.9, 1.08, m1) * mix(.95, 1.04, m3), 1. - .6 * gs);
           // cavities: deep texels darker (light can not reach into gaps between stones / needles)
-          float cav = mix(.62, 1., smoothstep(.0, .55, hgt));
+          float cav = mix(mix(.62, 1., .6 * gs), 1., smoothstep(.0, .55, hgt));
           // ditch: moist, darker; standing water when wet (level follows uWet, fills the low texels first)
           float dd = vAux.z;
           alb *= 1. - .28 * smoothstep(.15, .7, dd);
@@ -308,7 +308,7 @@ ${lo ? '' : '            nT += (vec2(vnoise(p * .43 + vec2(.3, 0.)), vnoise(p * 
       },
     });
   };
-  m.customProgramCacheKey = () => 'terrain12' + (lo ? 'q' : 'p') + (desert ? 'd' : '');
+  m.customProgramCacheKey = () => 'terrain16' + (lo ? 'q' : 'p') + (desert ? 'd' : '');
   return m;
 }
 

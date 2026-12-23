@@ -26,7 +26,7 @@ float swN(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3. - 2. * f);
   return mix(mix(swH(i), swH(i + vec2(1., 0.)), f.x), mix(swH(i + vec2(0., 1.)), swH(i + 1.), f.x), f.y); }
 // light and dark of tufts, seed heads and stems, always at the size of a few pixels: world-fixed noise whose octave follows
 // the pixel's footprint (px m), so open ground keeps the grain of grass at any distance instead of going smooth
-float swGrain(vec2 p, float px) { float l = log2(max(px, .008)) + 2.2, i = floor(l), s = exp2(-i);
+float swGrain(vec2 p, float px) { float l = log2(max(px, .008)) + 1.7, i = floor(l), s = exp2(-i);
   return mix(swN(p * s + i * 7.3), swN(p * s * .5 + (i + 1.) * 7.3), l - i); }
 // p: world xz; ny: up part of the ground normal (slopes dry out). Patches of 170, 37 and 8 m.
 vec3 swardTone(vec2 p, float ny) {
