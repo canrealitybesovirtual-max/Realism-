@@ -9,14 +9,14 @@
 // day and in the dusk and the dark; at: places it keeps to; go: how it fights (pull, runs a second, stamina)
 // body: depth and thickness over the length, the back, the flank, the belly, the fins
 export const FISH = {
-  gardon: { n: 'Gardon', en: 'roach', L: [0.09, 0.175, 0.38], a: 0.013, w: 30, T: [3, 15, 27], day: 1, dusk: 1.1, dark: 0.25, at: {}, go: [0.5, 0.5, 0.7], body: { h: 0.27, t: 0.11, back: '#46544c', flank: '#aeb4ab', belly: '#dcdccf', fin: '#96483a', eye: '#b5532c', tail: 0.2 } },
+  gardon: { n: 'Gardon', en: 'roach', L: [0.09, 0.175, 0.38], a: 0.013, w: 30, T: [3, 15, 27], day: 1, dusk: 1.1, dark: 0.25, at: {}, go: [0.5, 0.5, 0.7], body: { h: 0.27, t: 0.11, back: '#46544c', flank: '#aeb4ab', belly: '#dcdccf', fin: '#8e5648', eye: '#b5532c', tail: 0.2 } },
   ablette: { n: 'Ablette', en: 'bleak', L: [0.08, 0.125, 0.19], a: 0.0085, w: 15, T: [9, 21, 29], day: 1.1, dusk: 0.6, dark: 0, at: { open: 1.4 }, go: [0.3, 1, 0.4], body: { h: 0.19, t: 0.08, back: '#5c7468', flank: '#ccd2cd', belly: '#e6e6de', fin: '#9aa39a', eye: '#d8d4b8', tail: 0.19 } },
-  breme: { n: 'Brème', en: 'bream', L: [0.16, 0.35, 0.62], a: 0.0125, w: 11, T: [6, 18, 27], day: 0.7, dusk: 1.5, dark: 1.2, at: { deep: 1.5 }, go: [0.45, 0.25, 0.9], body: { h: 0.4, t: 0.1, back: '#4c4a38', flank: '#a99b74', belly: '#cbbf98', fin: '#4a463c', eye: '#c9b46a', tail: 0.2 } },
-  perche: { n: 'Perche', en: 'perch', L: [0.1, 0.19, 0.45], a: 0.0135, w: 15, T: [4, 17, 26], day: 1.1, dusk: 1.2, dark: 0.05, at: { hull: 2.2, shade: 1.7, wall: 1.3 }, go: [0.65, 0.8, 0.8], body: { h: 0.29, t: 0.15, back: '#3f4a2a', flank: '#8a8c4a', belly: '#d8d2b0', fin: '#a8553a', eye: '#c89a3a', tail: 0.17, bars: '#2f3620', spiny: 1 } },
-  tanche: { n: 'Tanche', en: 'tench', L: [0.18, 0.33, 0.56], a: 0.0155, w: 4, T: [12, 21, 29], day: 0.8, dusk: 1.6, dark: 0.5, at: { reeds: 4 }, go: [0.75, 0.3, 1.2], body: { h: 0.28, t: 0.16, back: '#2e3a22', flank: '#5f6a34', belly: '#a89a54', fin: '#2f3426', eye: '#b8482a', tail: 0.17, round: 1, slime: 1 } },
-  carpe: { n: 'Carpe', en: 'carp', L: [0.26, 0.54, 0.95], a: 0.0175, w: 3.4, T: [9, 21, 30], day: 0.8, dusk: 1.4, dark: 1.1, at: { reeds: 2.4, deep: 1.3 }, go: [1, 0.28, 1.5], body: { h: 0.32, t: 0.19, back: '#4a3c22', flank: '#97793c', belly: '#cdb67c', fin: '#6a4a2a', eye: '#a8803a', tail: 0.2, scales: 1 } },
+  breme: { n: 'Brème', en: 'bream', L: [0.16, 0.35, 0.62], a: 0.0125, w: 11, T: [6, 18, 27], day: 0.7, dusk: 1.5, dark: 1.2, at: { deep: 1.5 }, go: [0.45, 0.25, 0.9], body: { h: 0.4, t: 0.1, back: '#4c4a38', flank: '#a0967a', belly: '#c6bd9e', fin: '#4a463c', eye: '#c9b46a', tail: 0.2 } },
+  perche: { n: 'Perche', en: 'perch', L: [0.1, 0.19, 0.45], a: 0.0135, w: 15, T: [4, 17, 26], day: 1.1, dusk: 1.2, dark: 0.05, at: { hull: 2.2, shade: 1.7, wall: 1.3 }, go: [0.65, 0.8, 0.8], body: { h: 0.29, t: 0.15, back: '#3f4a2a', flank: '#85875a', belly: '#d2cdb2', fin: '#985f46', eye: '#c89a3a', tail: 0.17, bars: '#2f3620', spiny: 1 } },
+  tanche: { n: 'Tanche', en: 'tench', L: [0.18, 0.33, 0.56], a: 0.0155, w: 4, T: [12, 21, 29], day: 0.8, dusk: 1.6, dark: 0.5, at: { reeds: 4 }, go: [0.75, 0.3, 1.2], body: { h: 0.28, t: 0.16, back: '#2e3a22', flank: '#5c6344', belly: '#9c9468', fin: '#2f3426', eye: '#b8482a', tail: 0.17, round: 1, slime: 1 } },
+  carpe: { n: 'Carpe', en: 'carp', L: [0.26, 0.54, 0.95], a: 0.0175, w: 3.4, T: [9, 21, 30], day: 0.8, dusk: 1.4, dark: 1.1, at: { reeds: 2.4, deep: 1.3 }, go: [1, 0.28, 1.5], body: { h: 0.32, t: 0.19, back: '#4a3c22', flank: '#8a7650', belly: '#c4b48c', fin: '#66503a', eye: '#a8803a', tail: 0.2, scales: 1 } },
   sandre: { n: 'Sandre', en: 'pike-perch', L: [0.22, 0.47, 0.9], a: 0.0088, w: 2.8, T: [4, 17, 26], day: 0.35, dusk: 2, dark: 1.6, at: { lock: 2.4, shade: 1.6, deep: 1.4 }, go: [0.8, 0.45, 1], body: { h: 0.19, t: 0.12, back: '#4c5444', flank: '#9aa08a', belly: '#dcd9cc', fin: '#8a8a76', eye: '#c8ccc0', tail: 0.18, bars: '#59604c', spiny: 1 } },
-  brochet: { n: 'Brochet', en: 'pike', L: [0.28, 0.57, 1.08], a: 0.0068, w: 3.6, T: [2, 14, 24], day: 1.2, dusk: 1.2, dark: 0.1, at: { reeds: 3, hull: 1.5 }, go: [0.95, 0.6, 0.9], body: { h: 0.16, t: 0.11, back: '#3a4426', flank: '#75803e', belly: '#d8d2b4', fin: '#8a5a34', eye: '#c8a83c', tail: 0.17, spots: '#c9c884', snout: 1 } },
+  brochet: { n: 'Brochet', en: 'pike', L: [0.28, 0.57, 1.08], a: 0.0068, w: 3.6, T: [2, 14, 24], day: 1.2, dusk: 1.2, dark: 0.1, at: { reeds: 3, hull: 1.5 }, go: [0.95, 0.6, 0.9], body: { h: 0.16, t: 0.11, back: '#3a4426', flank: '#707850', belly: '#d2cdb6', fin: '#80603f', eye: '#c8a83c', tail: 0.17, spots: '#c9c884', snout: 1 } },
   silure: { n: 'Silure', en: 'wels catfish', L: [0.4, 0.95, 1.95], a: 0.0072, w: 0.75, T: [13, 23, 30], day: 0.3, dusk: 1.4, dark: 2.2, at: { lock: 2.5, deep: 1.6 }, go: [1.15, 0.22, 2.2], body: { h: 0.17, t: 0.17, back: '#2c2e2a', flank: '#5a584a', belly: '#b8b0a0', fin: '#3c3a34', eye: '#8a8060', tail: 0.09, whiskers: 1, long: 1 } },
 };
 export const KINDS = Object.keys(FISH);
@@ -77,11 +77,11 @@ export function fight(F, dt, reel, rnd) {
   if (F.end) return F; const g = FISH[F.f.k].go; F.time += dt;
   if (F.run > 0) F.run -= dt; else if ((F.rest -= dt) <= 0) { F.run = 0.5 + rnd() * 1.1 * (0.5 + F.s); F.rest = (1.1 + rnd() * 1.6) / (0.45 + g[1]) / (0.35 + 0.65 * F.s); }
   const run = F.run > 0 ? 1 : 0, pull = F.pull * (0.3 + 0.7 * F.s) * (run ? 1 : 0.42), want = reel ? 0.34 + pull * 0.95 : 0.08 + pull * (run ? 0.5 : 0.3);
-  F.t += (want - F.t) * Math.min(1, dt * (want > F.t ? 3.4 : 5));
+  F.t += (want - F.t) * Math.min(1, dt * (want > F.t ? 2.3 : 5));
   if (reel) F.d -= dt * Math.max(0.08, 1.15 - pull * 1.15); else if (run) F.d += dt * pull * 1.5;
   F.d = Math.min(F.d, F.d0 + 9); F.s = Math.max(0, F.s - dt * (0.05 + 0.3 * F.t) / (1.6 + 5.2 * g[2] * F.pull));
   F.over = F.t > 1 ? F.over + dt : Math.max(0, F.over - dt * 2); F.slack = F.t < 0.13 ? F.slack + dt : 0;
-  if (F.over > 0.3) F.end = 'snap'; else if (F.slack > 2.2) F.end = 'off'; else if (F.d < 1.1) { if (F.s < 0.3 || F.f.kg < 0.25) F.end = 'land'; else F.d = 1.1; }
+  if (F.over > 0.55) F.end = 'snap'; else if (F.slack > 2.2) F.end = 'off'; else if (F.d < 1.1) { if (F.s < 0.3 || F.f.kg < 0.25) F.end = 'land'; else F.d = 1.1; }
   return F;
 }
 

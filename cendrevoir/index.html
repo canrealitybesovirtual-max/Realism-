@@ -553,6 +553,8 @@ function nearDoor(dt = 0) {
 }
 
 // E / the trigger: step into the rowboat or out of it, else open the nearest door
+// a shut door right in front of you comes before a counter beside it (the boat hire, the museum)
+function facingDoor() { const D = renderer.xr.isPresenting ? null : nearLeaf(1.25); if (!D || !SHOP.S.inside) return false; const dx = D.mid[0] - PL.pos.x, dz = D.mid[1] - PL.pos.z; return (-Math.sin(PL.yaw) * dx - Math.cos(PL.yaw) * dz) / (Math.hypot(dx, dz) || 1) > 0.88; }
 function use() {
   if (FISHING.use()) return;                                               // the rod in hand at the water: cast, strike, keep
   if (!SHOP.S.open && ITEMS.use()) return;                                 // the bag, what you hold, a thing of yours you look at
@@ -564,7 +566,7 @@ function use() {
   const lp = LOCK.nearPost(PL.pos); if (lp) { say(LOCK.press(lp)); return; }
   if (SHOP.S.open) { say(SHOP.buy()); return; }
   if (SEATS.strong()) return;                                              // the chair you look at, before the counter behind it
-  const kp = SHOP.nearKeeper(PL.pos); if (kp && SHOP.S.inside === kp) { SHOP.openPanel(kp); msgT = 0; msgEl.style.opacity = 0; return; }
+  const kp = facingDoor() ? null : SHOP.nearKeeper(PL.pos); if (kp && SHOP.S.inside === kp) { SHOP.openPanel(kp); msgT = 0; msgEl.style.opacity = 0; return; }
   if (ROW?.canBoard(PL.pos) && !SHOP.S.hired) { say('Hire a boat first at the Location de barques (1 hour 15,00 \u20ac)'); return; }
   if (ROW?.canBoard(PL.pos)) { ROW.board(); PL.eye = ROW.boat.F - 0.14 + 0.82; PL.yaw = ROW.boat.yaw + Math.PI / 2; PL.pitch = -0.1; say(renderer.xr.isPresenting ? 'Left stick: row and turn · trigger alongside a wharf: step out' : 'W / S row · A / D turn · E alongside a wharf: step out'); return; }
   if (!nearLeaf(1.4) && SEATS.weak()) return;
@@ -782,7 +784,7 @@ function step(dt) {
   if (wish.lengthSq() > 1) wish.normalize();
   if (FISHING.still(rowF, rowR)) { wish.set(0, 0, 0); rowF = rowR = 0; }   // a fish is on
   let grounded = false;
-  if (PL.sit && wish.lengthSq() > 0.04) SEATS.stand();
+  if (PL.sit) { if (wish.lengthSq() <= 0.04) PL.sit.free = true; else if (PL.sit.free) SEATS.stand(); }   // (still walking as you sat down: let the key go first)
   if (PL.sit) {                                        // seated: the body stays on the seat; look about freely
     stepLeaves(dt); grounded = true;
     PL.pos.set(PL.sit.s.x, PL.sit.s.y, PL.sit.s.z); body.setNextKinematicTranslation(PL.pos); world.step();

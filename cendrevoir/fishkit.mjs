@@ -15,27 +15,27 @@ const WELS = [[0, 0.3], [0.05, 0.66], [0.14, 0.95], [0.24, 1], [0.45, 0.82], [0.
 export function poisson(b, p) {
   const f = FISH[p.k], B = f.body, L = b.it?.L ?? f.L[1], tl = B.tail * L, x0 = -L / 2, x1 = L / 2 - tl, bl = x1 - x0, hz = B.h * L / 2, ty = B.t * L / 2, [A, T] = B.snout ? [PIKE, PIKET] : B.long ? [WELS, WELST] : [B.round ? DEEP.map(([u, v]) => [u, u > 0.8 ? v + 0.2 : v]) : DEEP, THICK], cy = ty * 1.0, sd = b.sd;
   const Z = u => hz * at(A, u), Y = u => ty * at(T, u), zc = u => hz * 0.1 * (B.long || B.snout ? 0 : Math.sin(Math.PI * Math.min(1, u * 1.15)));      // the back arches more than the belly
-  const back = C(B.back), flank = C(B.flank), belly = C(B.belly), n = b.lod ? 20 : 36;
+  const back = C(B.back), flank = C(B.flank), belly = C(B.belly), n = b.lod ? 20 : 52, na = b.lod ? 16 : 22, net = b.lod ? 0 : B.scales ? 0.15 : B.long || B.snout ? 0.03 : B.slime ? 0.05 : 0.075;
   const skin = (u, a) => {                                      // a: angle round the body from the back (0) to the belly (PI)
     const c = Math.cos(a), g = N3(u * 60, a * 9, sd); let q = c > 0 ? mix(flank, back, sm(0.32, 0.86, c + (g - 0.5) * 0.16)) : mix(flank, belly, sm(0.2, 0.72, -c));
-    if (B.scales) q = mul(q, 0.86 + 0.26 * Math.abs(Math.sin(u * 62 + a * 1.2) * Math.sin(a * 11))); else if (!B.long) q = mul(q, 0.95 + 0.1 * g);
+    if (u > 0.23) q = mul(q, 1 - net / 2 + net * ((Math.round(u * n) + Math.round(a / TAU * na)) % 2)); if (!B.long) q = mul(q, 0.94 + 0.12 * g);        // the net of scales (none on the head)
     if (B.bars && u > 0.2 && c > -0.45) q = mix(q, B.bars, 0.72 * sm(0.1, 0.65, Math.sin(u * 47 + Math.sin(a * 3) * 0.3)) * sm(-0.45, 0.1, c)); if (B.spots && c < 0.9 && c > -0.5) q = mix(q, B.spots, 0.75 * sm(0.62, 0.74, N3(u * 24, c * 4.5, sd + 2)));
     if (B.long) q = mix(q, '#77725c', 0.5 * sm(0.55, 0.75, N3(u * 14, a * 3, sd))); if (B.slime) q = mix(q, '#8a7a34', 0.3 * sm(-0.6, 0.2, c) * sm(0.8, 0.1, c));
-    if (Math.abs(u - 0.215 - 0.02 * c) < 0.017 && Math.abs(c) < 0.82) q = mul(q, 0.68); if (u < 0.03) q = mul(q, 0.8); return q;                       // the gill cover's edge, the lips
+    const gl = 0.215 - (B.snout ? -0.03 : 0.03) * c * c + 0.01 * c; if (Math.abs(u - gl) < 0.0125 && Math.abs(c) < 0.86) q = mul(q, 0.5); else if (u < gl && u > gl - 0.05 && c < 0.75) q = mul(q, 1.1); if (u < 0.03) q = mul(q, 0.75); if (u > 0.02 && u < (B.snout ? 0.1 : 0.06) && c < 0.05 && c > -0.3) q = mul(q, 0.55); return q;                       // the gill cover's edge, the lips
   };
-  b.patch(n, 16, (u, v) => { const a = v * TAU, s = Math.sin(a), c = Math.cos(a); return [x0 + bl * u, cy + Y(u) * Math.sign(s) * Math.pow(Math.abs(s), 0.86), zc(u) + Z(u) * c]; }, { col: (u, v) => skin(u, v <= 0.5 ? v * TAU : TAU - v * TAU) });
+  b.patch(n, na, (u, v) => { const a = v * TAU, s = Math.sin(a), c = Math.cos(a); return [x0 + bl * u, cy + Y(u) * Math.sign(s) * Math.pow(Math.abs(s), 0.86), zc(u) + Z(u) * c]; }, { col: (u, v) => skin(u, v <= 0.5 ? v * TAU : TAU - v * TAU) });
   b.patch(8, 1, (u, v) => { const a = u * TAU; return [x0 - 0.004 * L * (1 - v), cy + Y(0) * Math.sin(a) * v, zc(0) + Z(0) * Math.cos(a) * v]; }, { col: mul(B.belly, 0.72) });
   // fins, thin skins between rays in the middle plane; the paired ones on the side that shows and under it
   const fin = C(B.fin), ray = (u, v) => mul(fin, 0.82 + 0.3 * (Math.round(u * 8) % 2) + 0.1 * v), web = (u0, u1, side, h, lean, o = {}) => b.patch(8, 2, (u, v) => { const q = u0 + (u1 - u0) * u, z = zc(q) + side * Z(q) * 0.96, hh = h * L * (o.spiny ? 0.55 + 0.45 * Math.sin(Math.PI * Math.min(1, 0.22 + u)) - (Math.round(u * 8) % 2 ? 0.1 : 0) : Math.pow(1 - u, 0.55) * 0.9 + 0.12); return [x0 + bl * q + v * lean * L, cy, z + side * v * hh]; }, { col: ray });
   if (B.spiny) { web(0.29, 0.55, 1, 0.085, 0.02, { spiny: 1 }); web(0.58, 0.8, 1, 0.055, 0.03); web(0.64, 0.78, -1, 0.05, 0.03); } else if (B.snout) { web(0.76, 0.93, 1, 0.075, 0.035); web(0.79, 0.93, -1, 0.065, 0.035); } else if (B.long) { web(0.24, 0.28, 1, 0.035, 0.02); web(0.44, 0.99, -1, 0.032, 0.012, { spiny: 1 }); }
   else { web(B.scales ? 0.4 : 0.46, B.scales ? 0.76 : 0.62, 1, B.h * 0.36, 0.045); web(0.72, p.k === 'breme' ? 0.96 : 0.84, -1, B.h * 0.24, 0.035); }
   web(B.snout ? 0.52 : B.spiny ? 0.32 : 0.46, B.snout ? 0.58 : B.spiny ? 0.38 : 0.53, -1, 0.05, 0.03);
-  for (const s of [1, -1]) b.patch(5, 2, (u, v) => { const q = 0.225 + 0.02 * u; return [x0 + bl * q + v * L * 0.075, cy + s * (Y(q) * 0.93 + v * L * 0.011), zc(q) - Z(q) * 0.42 - (u - 0.35) * v * L * 0.06]; }, { col: ray });
+  for (const s of [1, -1]) b.patch(5, 2, (u, v) => { const q = 0.225 + 0.02 * u; return [x0 + bl * q + v * L * 0.075, cy + s * (Y(q) * 0.93 + v * L * 0.011), zc(q) - Z(q) * 0.42 - (u - 0.35) * v * L * 0.06]; }, { col: (u, v) => mix(mix(flank, belly, 0.4), fin, 0.25 + 0.5 * v) });
   // the tail: forked, round in the tench and the wels
   const ped = Z(1), fork = B.round || B.long ? 0.06 : B.snout ? 0.24 : 0.36, sp = L * (B.long ? 0.045 : B.h * 0.42 + 0.03); b.patch(10, 3, (u, v) => { const e = u * 2 - 1; return [x1 - 0.012 * L * (1 - v) + v * tl * (1.0 - fork * (1 - Math.abs(e))), cy, zc(1) + e * (ped * (1 - v * 0.2) + v * sp)]; }, { col: ray });
   // the eyes; the wels has long whiskers
-  const eu = B.long ? 0.045 : B.snout ? 0.115 : 0.095, er = L * (B.long ? 0.0065 : 0.0165 * Math.pow(0.18 / Math.max(0.12, L), 0.22)), ez = zc(eu) + Z(eu) * (B.long ? 0.55 : B.snout ? 0.5 : 0.3), ex = x0 + bl * eu, sa = Math.sqrt(Math.max(0, 1 - ((ez - zc(eu)) / Z(eu)) ** 2));
-  for (const s of [1, -1]) { const y = cy + s * Y(eu) * Math.pow(sa, 0.86); b.at(ex, y - s * er * 0.25, ez, () => b.blob(er, er * 0.55, er, { col: B.eye, seg: 8, nv: 5 })); b.at(ex, y + s * er * 0.1, ez, () => b.blob(er * 0.55, er * 0.36, er * 0.55, { col: '#0e0e0c', seg: 7, nv: 4 })); }
+  const eu = B.long ? 0.045 : B.snout ? 0.115 : 0.095, er = L * (B.long ? 0.0075 : 0.021 * Math.pow(0.18 / Math.max(0.12, L), 0.22)), ez = zc(eu) + Z(eu) * (B.long ? 0.55 : B.snout ? 0.5 : 0.3), ex = x0 + bl * eu, sa = Math.sqrt(Math.max(0, 1 - ((ez - zc(eu)) / Z(eu)) ** 2));
+  for (const s of [1, -1]) { const y = cy + s * Y(eu) * Math.pow(sa, 0.86); b.at(ex, y - s * er * 0.25, ez, () => b.blob(er, er * 0.55, er, { col: B.eye, seg: 8, nv: 5 })); b.at(ex, y + s * er * 0.1, ez, () => b.blob(er * 0.6, er * 0.42, er * 0.6, { col: '#0e0e0c', seg: 7, nv: 4 })); }
   if (B.whiskers) for (const s of [1, -1]) { b.tube([[x0 + 0.01 * L, cy + s * ty * 0.5, zc(0) + Z(0) * 0.6], [x0 + 0.04 * L, cy + s * ty * 0.9, hz * 0.2], [x0 + 0.17 * L, cy + s * ty * 0.7, -hz * 0.5]], v => L * 0.0035 * (1.15 - v), { col: '#4a463a', seg: 4, nv: 8 }); b.tube([[x0 + 0.02 * L, cy + s * ty * 0.35, -Z(0) * 0.8], [x0 + 0.045 * L, cy + s * ty * 0.4, -hz * 1.15]], L * 0.002, { col: '#a39a86', seg: 3 }); }
 }
 

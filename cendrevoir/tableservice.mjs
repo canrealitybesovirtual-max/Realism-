@@ -110,7 +110,7 @@ export function makeTableService(THREE, o) {
   // ------------------------------------------------ sitting down, getting up
   function sat(q) {                                          // called every frame while seated: the first time finds the table
     S.q = q; S.shop = q.seat.shop ?? SHOP.shopOf(q.seat.id ?? '') ?? null; if (S.shop && !(S.shop in SERVED)) S.shop = null; S.sh = S.shop ? P.SHOPS[S.shop] : null; S.table = null; S.menuT = 0;
-    if (!S.sh) return; q.shop = S.shop; const old = S.tables.find(t => t.seat === q.seat && Math.hypot(t.x - q.s.x, t.z - q.s.z) < 0.2); S.table = old ?? tableOf(q); if (!S.table) return; S.table.away = 0; if (open()) S.menuT = 0.7;
+    if (!S.sh) return; q.shop = S.shop; const old = S.tables.find(t => t.seat === q.seat && Math.hypot(t.x - q.s.x, t.z - q.s.z) < 0.2); S.table = old ?? tableOf(q); if (!S.table) return; S.table.away = 0; if (open()) { S.menuT = 0.7; if (ITEMS.S.held) ITEMS.hold(null, true); }      // hands free to eat: what you carried (a rod) goes into the bag
   }
   function left() { if (S.sip) end(S.sip); if (SHOP.S.open && SHOP.S.menu) SHOP.close(); SHOP.S.menu = null; S.q = null; S.table = null; S.shop = S.sh = null; }
   // the words when you sit down

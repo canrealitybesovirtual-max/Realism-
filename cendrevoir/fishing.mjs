@@ -79,9 +79,10 @@ export function makeFishing(THREE, o) {
   const env = () => ({ day: o.day(), el: o.el(), rain: o.rain(), over: o.over(), storm: o.storm(), wind: o.wind(), at: place(S.at[0], S.at[1]) });
 
   // ------------------------------------------------ doing it
-  const go = (st, t = 0) => { S.st = st; S.t = t; cardKey = ''; };
+  // the aiming dot would sit right on the float you are watching: gone while the line is out
+  const dot = document.getElementById('cross'), go = (st, t = 0) => { S.st = st; S.t = t; cardKey = ''; if (dot) dot.style.visibility = st === 'off' || st === 'out' || st === 'cast' ? '' : 'hidden'; };
   function takeOut() { if (!made) { butt.geometry = ITEMS.geo(ITEMS.made({ k: '~butt', n: 'butt', i: 1 }).s); made = true; } paint(specOf(rod()).hire ? '#4a2a22' : '#27352f'); G.visible = true; S.x0 = PL.pos.x; S.z0 = PL.pos.z; S.yaw = face(); S.el = 0.9; Bp.set(0, 0, 0); swing(true); ITEMS.S.quiet = ITEMS.S.out = true; ITEMS.drawHint(); }
-  function away(t) { if (!on()) return; S.st = 'off'; S.fish = S.F = null; G.visible = fishG.visible = false; ITEMS.S.quiet = ITEMS.S.out = false; ITEMS.drawHint(); card(null); if (t) say(t); }
+  function away(t) { if (!on()) return; go('off'); S.fish = S.F = null; G.visible = fishG.visible = false; ITEMS.S.quiet = ITEMS.S.out = false; ITEMS.drawHint(); card(null); if (t) say(t); }
   function lineIn(t) { S.F = S.fish = null; fishG.visible = false; go('out'); S.len = 1.1; if (t) say(t); }
   const face = () => { if (xrOn()) { const c = ctrl() ?? camera; c.updateWorldMatrix(true, false); _d.set(0, 0, -1).transformDirection(c.matrixWorld); return Math.atan2(-_d.x, -_d.z); } return PL.yaw; };
   // E, a click, the trigger, USE. false: nothing to do with fishing
@@ -197,7 +198,7 @@ export function makeFishing(THREE, o) {
     build(); if (S.st === 'out' || S.st === 'cast' && t < 0.6) S.len = 1.05; thread(Fp, sag);
     // the float: upright on the water or hanging on the line; bigger with distance so that it stays a few pixels wide
     const hangs = S.st === 'land' || S.st === 'show' || S.st === 'bag' || S.st === 'fight', cam = camera.matrixWorld.elements; if (hangs) { _p.copy(gp[5]).sub(Fp); const l = Math.max(0.01, _p.length()); _p.multiplyScalar(Math.min(0.55, l * 0.4) / l); bob.position.copy(Fp).add(_p); bob.quaternion.setFromUnitVectors(_s.set(0, 1, 0), _p.normalize()); } else { bob.position.copy(Fp); const tilt = S.st === 'wait' || S.st === 'nibble' ? 0.1 * Math.sin(time * 1.7) : 0; bob.quaternion.setFromEuler(_e.set(tilt, 0, tilt * 0.7 + (S.st === 'cast' && t > 0.6 ? 1.2 : 0))); }
-    const far = Math.hypot(bob.position.x - cam[12], bob.position.y - cam[13], bob.position.z - cam[14]); bob.scale.setScalar(clamp(1, 2.5, far * px() * 1.5 / 0.0185)); bob.scale.y = 1 + (bob.scale.x - 1) * 0.8; if (hid && S.st !== 'fight') bob.visible = bob.position.y > yW(bob.position.x) - 0.08; bob.material.emissiveIntensity = 0.02 + 0.28 * o.night(); hook.position.copy(bob.position); hook.position.y -= 0.16; hook.visible = S.st === 'out' || S.st === 'cast'; const day = 1 - 0.88 * o.night(); lineM.color.setRGB(0.62 * day, 0.66 * day, 0.65 * day);
+    const far = Math.hypot(bob.position.x - cam[12], bob.position.y - cam[13], bob.position.z - cam[14]); bob.scale.setScalar(clamp(1, 3.6, far * px() * 1.5 / 0.0185)); bob.scale.y = 1 + (bob.scale.x - 1) * 0.8; if (hid && S.st !== 'fight') bob.visible = bob.position.y > yW(bob.position.x) - 0.08; bob.material.emissiveIntensity = 0.02 + 0.28 * o.night(); hook.position.copy(bob.position); hook.position.y -= 0.16; hook.visible = S.st === 'out' || S.st === 'cast'; const day = 1 - 0.88 * o.night(); lineM.color.setRGB(0.62 * day, 0.66 * day, 0.65 * day);
     keepClear(dt);
   }
   // the birds swim round the line

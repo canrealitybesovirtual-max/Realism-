@@ -4638,3 +4638,13 @@ Lab (6 guns): grip R/L fires, off-angle grips settle, barrel grab can't fire, re
 - wet.mjs: wets(material, k, flat) darkens stone, soil and wood with the town's own wetness (WET = M.weatherU.uWet) where the weathering pass of tex.mjs does not reach: hydrant beds, covers and corner stones, grates and manholes, graves, the boules court, worn door steps. Use it on every new outdoor material that is not one of M's weathered ones.
 - Tourist finger signs read the right way round on both faces (both printed faces lay on the same side of the blade).
 - Lying leaves are never placed inside a house footprint (vibes.mjs housed(); seen through the flats' windows before).
+
+## Cendrevoir: sitting and fishing played through (corrections)
+- Fishing: the aiming dot (#cross) is hidden while the line is out (fishing.mjs go()): it lay exactly on the float. The float may grow up to 3.6x with distance (about 3 pixels wide).
+- The fight: the strain rises slower (2.3 / s) and the line breaks after 0.55 s over the limit, so there is close to a second between the red zone and the break (a pike broke it 1 s after you first held E).
+- Fish models: net of scales, gill cover, mouth, larger eyes, muted colours (fishkit.mjs, angling.mjs body).
+- Sitting while still holding the walking key no longer stands you up again at once (PL.sit.free: the key must be let go first).
+- Sitting down to be served puts what you hold (a rod) back in the bag, so you can eat (tableservice.mjs sat).
+- A shut door right in front of you comes before a counter beside it (index.html facingDoor: boat hire, museum).
+- Lamps mirrored close by in the canal are smaller, warmer and dimmer when seen steeply (tex.mjs, exponent 3200, Fresnel weight).
+- Played: every kind of seat on the ground floors (315 tried: none unreachable, no view inside furniture), 133 doors from both sides, the cruiser waiting for a fight, swans (1.4 m off the line at least), thunder, dark, permit run out, reload in a chair (what was on the table goes into the bag).
