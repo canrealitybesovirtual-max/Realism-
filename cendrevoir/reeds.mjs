@@ -8,12 +8,12 @@ export function makeReeds(THREE, scene, P, WIND) {
   const H = (a, b) => { const h = Math.sin(a * 77.3 + b * 157.9) * 43758.5453; return h - Math.floor(h); };
   const C = P.CANAL, Y = C.yWater, W = C.water, x0 = C.gates[0][1] + 0.8;                    // from the water gate's inner face
   // reed card: blades and stems rising from the water, plumes at the top
-  const rc = document.createElement('canvas'); rc.width = 64; rc.height = 128; const g = rc.getContext('2d');
-  for (let k = 0; k < 26; k++) { const x = 4 + H(k, 1) * 56, top = 14 + H(k, 2) * 40, bend = (H(k, 3) - 0.5) * 14, c = 70 + H(k, 4) * 60;
-    g.strokeStyle = `rgb(${c * 0.75 + 30},${c + 20},${c * 0.45})`; g.lineWidth = 1 + H(k, 5); g.beginPath(); g.moveTo(x, 128); g.quadraticCurveTo(x + bend * 0.3, 70, x + bend, top); g.stroke();
-    if (k % 3 === 0) { g.fillStyle = `rgba(${110 + H(k, 6) * 30},${78 + H(k, 7) * 20},${80 + H(k, 8) * 20},0.95)`; for (let j = 0; j < 14; j++) g.fillRect(x + bend - 3 + H(k, 9 + j) * 7, top - 12 + j, 2, 2); }   // the plume
-    else { g.strokeStyle = `rgb(${c * 0.7 + 40},${c + 30},${c * 0.4})`; g.lineWidth = 2; g.beginPath(); g.moveTo(x + bend * 0.5, 80 - H(k, 12) * 30); g.lineTo(x + bend * 0.5 + (H(k, 13) - 0.5) * 30, 60 - H(k, 14) * 30); g.stroke(); }   // a leaf
-  }
+  const rc = document.createElement('canvas'); rc.width = 96; rc.height = 192; const g = rc.getContext('2d');
+  // October: olive going to straw from the foot up, a dead leaf here and there, brown-buff plumes drooping to one side
+  for (let k = 0; k < 30; k++) { const x = 5 + H(k, 1) * 86, top = 24 + H(k, 2) * 66, bend = (H(k, 3) - 0.5) * 16, c = 62 + H(k, 4) * 40, dry = H(k, 21) < 0.3 ? 1 : H(k, 22) * 0.35, mix = (a, b) => a + (b - a) * dry, col = (m = 1) => `rgb(${mix(c * 0.86, 142) * m},${mix(c, 122) * m},${mix(c * 0.44, 78) * m})`;
+    g.strokeStyle = col(0.95); g.lineWidth = 1.1 + H(k, 5) * 0.7; g.beginPath(); g.moveTo(x, 192); g.quadraticCurveTo(x + bend * 0.3, 110, x + bend, top); g.stroke();
+    for (let f = 0; f < 3; f++) { const t = 0.25 + f * 0.22 + H(k, 12 + f) * 0.12, yy = 192 + (top - 192) * t, xx = x + bend * t * t, sd = (f + k) % 2 ? 1 : -1, l = 12 + H(k, 15 + f) * 14; g.strokeStyle = col(1.12 - f * 0.08); g.lineWidth = 1.8; g.beginPath(); g.moveTo(xx, yy); g.quadraticCurveTo(xx + sd * l * 0.5, yy - l * 1.1, xx + sd * l, yy - l * 0.7); g.stroke(); }   // long leaves arching off the stem
+    if (k % 3 === 0) { const t = 0.8 + H(k, 6) * 0.3; for (let j = 0; j < 34; j++) { const v = j / 34; g.fillStyle = `rgb(${(108 + H(k, j) * 26) * t},${(88 + H(k, j) * 20) * t},${(70 + H(k, j) * 14) * t})`; g.fillRect(x + bend + v * v * 5 * Math.sign(bend) - 3.5 * Math.sin(v * 3) + H(j, k) * 7 * Math.sin(v * 3), top - 14 + v * 22, 1.6, 2); } } }
   const rtex = new THREE.CanvasTexture(rc); rtex.colorSpace = THREE.SRGBColorSpace; rtex.magFilter = THREE.NearestFilter;
   const rmat = new THREE.MeshLambertMaterial({ map: rtex, alphaTest: 0.4, side: THREE.DoubleSide });
   const card = new THREE.PlaneGeometry(0.8, 2.2).translate(0, 1.1 - 0.25, 0), cards = [];

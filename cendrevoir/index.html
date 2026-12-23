@@ -76,6 +76,7 @@ import { makeBoats } from './boats.mjs';
 import { makeRowing } from './row.mjs';
 import { makeLock } from './lock.mjs';
 import { makeCruiser } from './cruiser.mjs';
+import { makeCanalKit } from './canalkit.mjs';
 import { makeWaterSurface } from './watersurf.mjs';
 import { WATER } from './watersim.mjs';
 import { makeLeaves } from './leaves.mjs';
@@ -414,7 +415,7 @@ const BIRDH = makeBirdhouses(THREE, scene, P, T, TREE_CROWNS.list);   // nest bo
   instanced(mergeGeometries(ends), M.lamp, P.BENCHES, place);
   // mooring bollards: cast-iron mushroom head on a waisted post, black paint worn
   const bol = mergeGeometries([new THREE.CylinderGeometry(0.13, 0.16, 0.34, 8).translate(0, 0.17, 0), new THREE.CylinderGeometry(0.17, 0.12, 0.1, 8).translate(0, 0.39, 0), new THREE.SphereGeometry(0.17, 8, 3, 0, Math.PI * 2, 0, Math.PI / 2).scale(1, 0.35, 1).translate(0, 0.44, 0)]);
-  instanced(bol, addDetail(THREE, new THREE.MeshLambertMaterial({ color: 0x1d1f21 }), 1, 3, 0.7), P.BOLLARDS, (b, k, p, q, s) => { p.set(b.p[0], b.y, b.p[1]); q.identity(); s.set(1, 1, 1); });
+  instanced(bol, addDetail(THREE, new THREE.MeshLambertMaterial({ color: 0x4a4b4b }), 1, 3, 0.5), P.BOLLARDS, (b, k, p, q, s) => { p.set(b.p[0], b.y, b.p[1]); q.identity(); s.set(1, 1, 1); });
   // litter bins: green steel drum on a post with a rim; Sheffield stands: galvanised hoops set in the paving
   const bin = mergeGeometries([new THREE.CylinderGeometry(0.2, 0.18, 0.6, 8).translate(0, 0.62, 0), new THREE.CylinderGeometry(0.22, 0.22, 0.05, 8).translate(0, 0.94, 0), new THREE.CylinderGeometry(0.035, 0.035, 0.35, 6).translate(0, 0.17, 0)]);
   instanced(bin, addDetail(THREE, new THREE.MeshLambertMaterial({ color: 0x2f4a3a }), 1, 3, 0.6), P.BINS, (b, k, p, q, s) => { p.set(b.p[0], 0, b.p[1]); q.identity(); s.set(1, 1, 1); });
@@ -769,6 +770,7 @@ WEATHER.attach({ run: RUN, cover: COVER, sky: STORM, snow: SNOW });
 const LOCK = makeLock(THREE, scene, P, M, { creak: VIBES.creak, clank: VIBES.clank, roar: VIBES.roar });   // the working lock
 const ROW = makeRowing(THREE, scene, P, BOATS, { splash: VIBES.splash, bump: VIBES.bump, creak: VIBES.creak }, LOCK);   // the hire rowboat you can take out
 const CRUISE = makeCruiser(THREE, scene, P, BOATS, LOCK, ROW);   // a hire cruiser passing through by day, through the water gates and the lock
+const CKIT = makeCanalKit(THREE, scene, P, { BOATS, CRUISE, uW: WIND.U.uW, shade: m => { CLOUDS.shade(m); return m; } });   // the canal's granite edges, arch stones, ladders and boards; the boats' names and ensigns
 T.chimneys = T.chimneys.filter(c => !T.village.vchim.includes(c));
 const STORKS = noSnow(scene, M, () => makeStorks(THREE, scene, T));   // stork nests on three chimneys (taken out of the pigeons' perches)
 const HERONS = noSnow(scene, M, () => makeHerons(THREE, scene, P));
@@ -794,7 +796,7 @@ const ITEMS = makeItems(THREE, { scene, camera, rig, renderer, P, T, M, SHOP, SH
 const _dbs = new THREE.Vector2();
 // the ground's height under (x, z): a ray down through the colliders (leaf drifts lie on the pavement, not the street)
 var shT = 0, _gRay = null, _lRay = null;                                                       // one ray reused (pigeons ask every other frame); var: groundAt runs while the town is built
-function groundAt(x, z) { const y0 = P.terrainY(x, z) + 8; _gRay ??= new RAPIER.Ray({ x: 0, y: 8, z: 0 }, { x: 0, y: -1, z: 0 }); _gRay.origin.x = x; _gRay.origin.y = y0; _gRay.origin.z = z; const h = world.castRay(_gRay, 20, true, undefined, 0xfffffffd, pcol); return h && h.timeOfImpact > 1e-4 ? y0 - h.timeOfImpact : P.terrainY(x, z); }   // from 8 m over the ground there (the Belvedere terrace is 9 m up); started inside a house: the street under it
+function groundAt(x, z) { const y0 = P.terrainY(x, z) + 8; _gRay ??= new RAPIER.Ray({ x: 0, y: 8, z: 0 }, { x: 0, y: -1, z: 0 }); _gRay.origin.x = x; _gRay.origin.y = y0; _gRay.origin.z = z; const h = world.castRay(_gRay, 20, true, undefined, 0xfffffffd, pcol); return P.copingAt(x, z, h && h.timeOfImpact > 1e-4 ? y0 - h.timeOfImpact : P.terrainY(x, z)); }   // from 8 m over the ground there (the Belvedere terrace is 9 m up); started inside a house: the street under it
 // a spot where the player's capsule touches nothing (stepping out of the boat beside a bollard or a barrel): along x from x
 var _cap = null, _rot = { x: 0, y: 0, z: 0, w: 1 };
 function freeSpot(x, z, y) {

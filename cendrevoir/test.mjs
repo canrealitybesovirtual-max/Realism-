@@ -135,6 +135,8 @@ console.log(`props: ${P.PROPS.length} placed (${P.PROPS.filter(e => !e.wall).len
 { const { buildBoat } = await import('./boats.mjs'), { readFileSync } = await import('node:fs');
   for (const B of P.BOATS) { const g = buildBoat(THREE, B), open = ['row', 'skiff', 'launch'].includes(B.kind); if (open !== !!g.well) { fail('boat lid', B.kind); continue; } if (!open) continue;
     g.well.computeBoundingBox(); g.hull.computeBoundingBox(); const w = g.well.boundingBox, h = g.hull.boundingBox; if (!(w.max.y > 0.04 && w.max.y < g.F - 0.2) || w.max.z > B.beam / 2 || w.max.z < B.beam / 2 - 0.12 || w.min.x < h.min.x || w.max.x > h.max.x || w.max.x - w.min.x < B.len * 0.85) fail('boat lid does not fit', B.kind, w); }
+  for (const B of [...P.BOATS, { kind: 'cruiser', len: 9.3, beam: 3 }]) { const g = buildBoat(THREE, B), a = g.hull.attributes.position.array, n = a.length / 9; if (a.some(v => !Number.isFinite(v)) || n > 7000) fail('boat hull', B.kind, n); }
+  if (P.copingAt(20.6, 8.7, 1.2) !== P.CANAL.parapetH || P.copingAt(20.6, 9.5, 0) !== 0 || Math.abs(P.copingAt(P.BRIDGES[1].x + P.BRIDGES[1].w / 2 - 0.1, 0, 1.6) - 1.3) > 0.01) fail('things on the canal parapets do not lie on the coping');
   for (const f of ['bookbox.mjs', 'clutter.mjs', 'dogs.mjs', 'furniture.mjs', 'index.html']) if (!readFileSync(new URL(f, import.meta.url), 'utf8').includes('userData.cover')) fail('rain falls through a roof of', f); }
 // the far hills and the storm deck fade to one colour (stormsky.mjs STORM_AIR), by depth like the town's fog: otherwise the castle
 // hill is cut out pale against the dark cloud, and the fields outside the walls stop in a line

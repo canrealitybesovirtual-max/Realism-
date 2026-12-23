@@ -33,15 +33,22 @@ class Px {
 }
 const pick = (r, list) => list[Math.floor(r() * list.length)];
 
+// brickwork at 60 px a metre (SIZE): 23.5 x 6.7 cm bricks with 1.6 cm joints, running bond, now and then a pair of headers.
+// At 32 px the thinnest joint was 3 cm wide and the walls looked built of toy bricks
+function bond(p, r, mortar, tones, burnt, kb, lo, span) {
+  const mt = hex(mortar), T = tones.map(hex), B = hex(burnt); for (let y = 0; y < p.h; y++) for (let x = 0; x < p.w; x++) p.set(x, y, mul(mt, 0.88 + r() * 0.2));
+  for (let y = 0, row = 0; y < p.h; y += 5, row++) for (let x = row % 2 ? 7 : 0, e = x + p.w; x < e - 0.5; x += 15) {
+    const one = () => mul(r() < kb ? B : pick(r, T), lo + r() * span); if (r() < 0.06) { p.block(x, y, 7, 4, one(), r, 0.12); p.block(x + 8, y, 6, 4, one(), r, 0.12); } else p.block(x, y, 14, 4, one(), r, 0.12); }
+}
 const GEN = {
   setts(p, r) {           // granite setts ~10 x 16 cm in rows, offset
-    p.fill(hex('#4a4e53'));
-    const tones = ['#6f747a', '#7a7f85', '#85898d', '#676c72', '#74797c'].map(hex);
+    p.fill(hex('#4c4d4e'));
+    const tones = ['#757571', '#807f7b', '#8a8883', '#6d6d6b', '#7a7975'].map(hex);
     for (let y = 0; y < p.h; y += 4) { let x = Math.floor(r() * 6); while (x < p.w + 6) { const w = 4 + Math.floor(r() * 3); p.block(x, y, w - 1, 3, mul(pick(r, tones), 0.92 + r() * 0.16), r); x += w; } }
   },
   wharf(p, r) {           // wharf setts: darker, damp
-    p.fill(hex('#33373b'));
-    const tones = ['#4a4f54', '#53585d', '#454a4f', '#585c5f'].map(hex);
+    p.fill(hex('#37373a'));
+    const tones = ['#55554f', '#5f5e59', '#4e4e4b', '#66645d'].map(hex);
     for (let y = 0; y < p.h; y += 4) { let x = Math.floor(r() * 6); while (x < p.w + 6) { const w = 4 + Math.floor(r() * 3); p.block(x, y, w - 1, 3, mul(pick(r, tones), 0.9 + r() * 0.15), r); x += w; } }
   },
   flags(p, r) {           // 50 cm stone flags with offset rows
@@ -61,16 +68,8 @@ const GEN = {
     for (let i = 0; i < p.w * p.h / 18; i++) { const x = Math.floor(r() * p.w), y = Math.floor(r() * p.h); p.set(x, y, mul(soil[2], 0.7)); p.set((x + 1) % p.w, y, mul(soil[3], 1.15)); }   // clods: a shadowed and a lit side
     for (let i = 0; i < p.w * p.h / 300; i++) p.set(Math.floor(r() * p.w), Math.floor(r() * p.h), hex('#8a8170'));   // small stones
   },
-  brick(p, r) {           // 25 x 9 cm bricks, running bond, lime mortar
-    p.fill(hex('#b8ab98'));
-    const tones = ['#8c4a3c', '#9a5444', '#7e4236', '#a35d4a', '#8a5040'].map(hex);
-    for (let y = 0, row = 0; y < p.h; y += 3, row++) for (let x = row % 2 ? 4 : 0; x < p.w + 8; x += 8) p.block(x, y, 7, 2, mul(r() < 0.07 ? hex('#5e3229') : pick(r, tones), 0.92 + r() * 0.14), r, 0.1);
-  },
-  quay(p, r) {            // quay brick: darker, damp (the green comes as slime and moss in the weathering pass, not whole green bricks)
-    p.fill(hex('#7b7266'));
-    const tones = ['#6e3d33', '#7a4639', '#64382f', '#5d4237'].map(hex);
-    for (let y = 0, row = 0; y < p.h; y += 3, row++) for (let x = row % 2 ? 4 : 0; x < p.w + 8; x += 8) p.block(x, y, 7, 2, mul(r() < 0.1 ? hex('#4f3029') : pick(r, tones), 0.85 + r() * 0.2), r, 0.12);
-  },
+  brick(p, r) { bond(p, r, '#cbc6bb', ['#aea39b', '#bcada3', '#a0968e', '#c3b5aa', '#ada49d'], '#7c706a', 0.06, 0.92, 0.14); },   // nearly grey: each house's own colour is multiplied in (red on red gave crimson fronts)
+  quay(p, r) { bond(p, r, '#6b645b', ['#754c3f', '#7f5546', '#6c463b', '#695046'], '#54382f', 0.07, 0.88, 0.18); },   // quay brick: darker, damp (the green comes as slime and moss in the weathering pass, not whole green bricks)
   stone(p, r) {           // ashlar, neutral (tinted per building)
     p.fill(hex('#a9a49a'));
     for (let y = 0; y < p.h; y += 10) { let x = Math.floor(r() * 10); while (x < p.w + 18) { const w = 10 + Math.floor(r() * 9); const g = 205 + Math.floor(r() * 35); p.block(x, y, w - 1, 9, [g, g - 3, g - 8], r, 0.05); x += w; } }
@@ -112,7 +111,7 @@ const GEN = {
   bed(p, r) { const t = ['#2c2a22', '#33302a', '#26241d'].map(hex); for (let y = 0; y < p.h; y++) for (let x = 0; x < p.w; x++) p.set(x, y, pick(r, t)); },
   water(p, r) {           // dark canal water with pixel ripples (scrolled by the game)
     for (let y = 0; y < p.h; y++) for (let x = 0; x < p.w; x++) {
-      const w = (Math.sin(x * 0.4 + Math.sin(y * 0.31) * 2.3 + Math.sin(y * 0.09 + x * 0.05) * 3) * 0.5 + 0.5) * (0.75 + 0.25 * Math.sin(x * 0.13 + y * 0.21)), c = w > 0.9 ? hex('#3e5a5c') : w > 0.55 ? hex('#2a4044') : hex('#22353a');
+      const w = (Math.sin(x * 0.4 + Math.sin(y * 0.31) * 2.3 + Math.sin(y * 0.09 + x * 0.05) * 3) * 0.5 + 0.5) * (0.75 + 0.25 * Math.sin(x * 0.13 + y * 0.21)), c = w > 0.9 ? hex('#30463f') : w > 0.55 ? hex('#293c38') : hex('#22332f');
       p.set(x, y, mul(c, 0.94 + r() * 0.1));
     }
   },
@@ -362,7 +361,7 @@ const GEN = {
   },
   pine(p, r) { const t = ['#2f4a36', '#355240', '#28402f'].map(hex); for (let y = 0; y < p.h; y++) for (let x = 0; x < p.w; x++) p.set(x, y, mul(pick(r, t), 0.85 + r() * 0.3)); },
 };
-const SIZE = { far: 64, hills: 64, bark: 32, leaf: 32, pine: 32, kit: 256, needles: 64, ctile: 32, panel: 32, zinc: 64, menu: 256, terra: 32, tile: 32, boards: 32, damier: 32, mosaic: 32, stain: 64, glaze: 144 };
+const SIZE = { brick: 120, quay: 120, far: 64, hills: 64, bark: 32, leaf: 32, pine: 32, kit: 256, needles: 64, ctile: 32, panel: 32, zinc: 64, menu: 256, terra: 32, tile: 32, boards: 32, damier: 32, mosaic: 32, stain: 64, glaze: 144 };
 
 export function makeMaterials(THREE, renderer, P = null) {
   const aniso = Math.min(8, renderer.capabilities.getMaxAnisotropy());
@@ -596,12 +595,14 @@ if (gGlass > 0.5 && vMapUv.x >= 1.0) { int wc = int(floor(vMapUv.x)); if (texelF
       .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
       vec3 nW = wN(vWPos.xz, uTime); normal = normalize((viewMatrix * vec4(nW, 0.0)).xyz);`)
       .replace('#include <opaque_fragment>', `#include <opaque_fragment>
-      { vec3 V = normalize(cameraPosition - vWPos), R = reflect(-V, normalize(mix(nW, vec3(0.0, 1.0, 0.0), 0.55))), Rg = reflect(-V, nW);   // a calmer mirror for the town, the full waves for the sun's glints
+      { vec3 V = normalize(cameraPosition - vWPos), R = reflect(-V, normalize(mix(nW, vec3(0.0, 1.0, 0.0), 0.55))), Rg; float near = 1.0 - smoothstep(6.0, 26.0, distance(cameraPosition, vWPos));
+        { vec2 q = vWPos.xz, f = vec2(cos(q.x * 23.0 + q.y * 9.0 - uTime * 5.1) + cos(q.x * 41.0 - q.y * 17.0 + uTime * 7.3), cos(q.y * 29.0 - q.x * 11.0 - uTime * 6.2) + cos(q.y * 47.0 + q.x * 19.0 + uTime * 8.1)) * 0.03 * near; Rg = reflect(-V, normalize(nW + vec3(f.x, 0.0, f.y))); }   // the sparks come off a chop finer than the waves
+        // a calmer mirror for the town, the full waves for the sun's glints
         float fr = 0.03 + 0.97 * pow(1.0 - max(dot(nW, V), 0.0), 5.0);
         vec3 sky = mix(uSkyHor * 0.8, uSkyTop, pow(max(R.y, 0.0), 0.45)) * 0.72;
         // what the slanting ray meets first: the quay wall (to street level), then the house fronts, else the sky
         if (abs(R.z) > 1e-3 && R.y > 0.0) { float sd = sign(R.z), t1 = (sd * uQuay.x - vWPos.z) / R.z, y1 = vWPos.y + R.y * t1;
-          if (t1 > 0.0 && y1 < 0.0) sky = vec3(0.13, 0.13, 0.12); else { float t2 = (sd * uQuay.y - vWPos.z) / R.z; float y2 = vWPos.y + R.y * t2, x2 = vWPos.x + R.x * t2;
+          if (t1 > 0.0 && y1 < 0.0) sky = vec3(0.17, 0.12, 0.103) * dot(uSkyHor, vec3(0.3, 0.55, 0.15)) * (0.9 + 0.2 * rh(floor(vec2((vWPos.x + R.x * t1) * 2.0, y1 * 6.0)))) + vec3(1.0, 0.6, 0.34) * 0.008 * uLmpK; else { float t2 = (sd * uQuay.y - vWPos.z) / R.z; float y2 = vWPos.y + R.y * t2, x2 = vWPos.x + R.x * t2;
             if (t2 > 0.0 && abs(x2) < 120.0) { float row = sd < 0.0 ? 0.0 : 2.0, u = (x2 + 120.0) / 240.0;
               vec4 wl = texture2D(uLine, vec2(u, (row + 0.5) / 6.0)), rf = texture2D(uLine, vec2(u, (row + 1.5) / 6.0));
               float ev = wl.a * 64.0, rg = rf.a * 64.0, lit = dot(uSkyHor, vec3(0.3, 0.55, 0.15));
@@ -617,7 +618,7 @@ if (gGlass > 0.5 && vMapUv.x >= 1.0) { int wc = int(floor(vMapUv.x)); if (texelF
         if (abs(R.x) > 1e-3 && R.y > -0.2) { float best = 1e9;
           for (int i = 0; i < 3; i++) { if (uBr[i].y < 0.1) continue; float xf = uBr[i].x - sign(R.x) * uBr[i].y * 0.5, tb = (xf - vWPos.x) / R.x;
             if (tb <= 0.0 || tb > best) continue; float zb = vWPos.z + R.z * tb, yb = vWPos.y + R.y * tb;
-            if (abs(zb) < 8.6 && yb < 1.2 && archOpen(zb, yb) < 0.5) { best = tb; sky = vec3(0.52, 0.5, 0.46) * dot(uSkyHor, vec3(0.3, 0.55, 0.15)) * 0.62 + vec3(1.0, 0.7, 0.4) * 0.05 * uLmpK; } }
+            if (abs(zb) < 8.6 && yb < 1.2 && archOpen(zb, yb) < 0.5) { best = tb; sky = (yb > 0.05 ? vec3(0.44, 0.41, 0.36) : vec3(0.21, 0.13, 0.11)) * dot(uSkyHor, vec3(0.3, 0.55, 0.15)) * 0.62 + vec3(1.0, 0.7, 0.4) * (yb > 0.05 ? 0.04 : 0.008) * uLmpK; } }
           // the boats moored or rowed on the canal: hull boxes
           for (int i = 0; i < 8; i++) { if (uBoat[i].z < 0.1) continue; vec3 lo = vec3(uBoat[i].x - uBoat[i].z, (-3.9), uBoat[i].y - uBoat[i].w), hi = vec3(uBoat[i].x + uBoat[i].z, (-3.9) + uBoatC[i].x, uBoat[i].y + uBoat[i].w);
             vec3 t0 = (lo - vWPos) / R, t1 = (hi - vWPos) / R, tn = min(t0, t1), tx = max(t0, t1); float a0 = max(max(tn.x, tn.y), tn.z), a1 = min(min(tx.x, tx.y), tx.z);
@@ -627,7 +628,13 @@ if (gGlass > 0.5 && vMapUv.x >= 1.0) { int wc = int(floor(vMapUv.x)); if (texelF
           for (int i = 0; i < 8; i++) { vec3 l = normalize(uLmp[i] - vWPos); float dd = distance(uLmp[i], vWPos);
             S += pow(max(dot(Rg, l), 0.0), ex) / (1.0 + dd * dd * 0.0025); }
           gl_FragColor.rgb += vec3(1.0, 0.72, 0.42) * S * (1.1 + 4.0 * clamp(fr, 0.0, 0.65)) * uLmpK; }
-        float glint = pow(max(dot(Rg, normalize(uSun)), 0.0), 380.0) * step(0.0, uSun.y);
+        // the sun's (or moon's) glitter: only where its light comes down past the quay wall, the houses and the bridges, and in
+        // small sparks off a chop finer than the waves, not in white pools
+        float glint = 0.0; { vec3 S = normalize(uSun); if (S.y > 0.0) { float open = 1.0;
+          if (abs(S.z) > 0.02) { float sd = sign(S.z), t1 = (sd * uQuay.x - vWPos.z) / S.z, t2 = (sd * uQuay.y - vWPos.z) / S.z, x2 = vWPos.x + S.x * t2; open = smoothstep(0.7, 1.1, vWPos.y + S.y * t1);
+            if (abs(x2) < 120.0) { float u = (x2 + 120.0) / 240.0, row = sd < 0.0 ? 0.0 : 2.0, top = max(texture2D(uLine, vec2(u, (row + 0.5) / 6.0)).a, texture2D(uLine, vec2(u, (row + 1.5) / 6.0)).a) * 64.0; open *= smoothstep(top - 0.6, top + 0.4, vWPos.y + S.y * t2); } }
+          if (abs(S.x) > 0.02) for (int i = 0; i < 3; i++) { if (uBr[i].y < 0.1) continue; float tb = (uBr[i].x - sign(S.x) * uBr[i].y * 0.5 - vWPos.x) / S.x, zb = vWPos.z + S.z * tb, yb = vWPos.y + S.y * tb; if (tb > -uBr[i].y / abs(S.x) && abs(zb) < 8.6 && yb < 1.2 && (tb < 0.0 || archOpen(zb, yb) < 0.5)) open = 0.0; }
+          if (open > 0.0) glint = pow(max(dot(Rg, S), 0.0), mix(520.0, 1500.0, near)) * open; } }
         if (uRain > 0.05) sky = mix(sky, uSkyHor * 0.5, clamp(uRain * gustBand(vWPos.xz) * 0.62, 0.0, 0.75) * wetHere(vWPos));                       // a beaten surface no longer mirrors the town: it goes grey and matt
         gl_FragColor.rgb = mix(gl_FragColor.rgb * 0.85, sky, clamp(fr * 0.85, 0.0, 0.62)) + uSunCol * glint * 2.2;
         gl_FragColor.rgb *= 1.0 + clamp(gLt * 5.0, -0.55, 1.6); gl_FragColor.rgb += uSkyHor * 0.16 * max(gLt - 0.015, 0.0) * 5.0;       // faces of the live waves turned to the bright side of the sky catch it, their backs go dark: seen from above too

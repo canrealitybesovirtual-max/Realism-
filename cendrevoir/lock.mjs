@@ -37,7 +37,7 @@ export function makeLock(THREE, scene, P, M, sfx = {}) {
   }
   function merge(list, colr) {
     const pos = [], col = []; let ci = 0;
-    for (const g0 of list) { const g = g0.toNonIndexed(), p = g.getAttribute('position'), c = colr[ci]; ci += 2; for (let i = 0; i < p.count; i++) { pos.push(p.getX(i), p.getY(i), p.getZ(i)); col.push(...c.map(v => v * (0.88 + 0.12 * Math.sin(i * 1.7)))); } }
+    for (const g0 of list) { const g = g0.toNonIndexed(), p = g.getAttribute('position'), c = colr[ci]; ci += 2; for (let i = 0; i < p.count; i++) { pos.push(p.getX(i), p.getY(i), p.getZ(i)); col.push(...c.map(v => v * (0.9 + 0.1 * Math.sin(ci * 2.3 + Math.floor(i / 6) * 1.7)))); } }
     const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3)); g.computeVertexNormals(); return g;
   }
   const lg = leafGeo(), mat = addDetail(THREE, new THREE.MeshLambertMaterial({ vertexColors: true }), 0, 1.1, 0.75);   // weathered oak (CC0 scan)
@@ -72,7 +72,8 @@ export function makeLock(THREE, scene, P, M, sfx = {}) {
   // the keeper's control posts: cast-iron pillars with a windlass, a painted number plate
   const postG = merge([new THREE.CylinderGeometry(0.16, 0.2, 1.0, 8).translate(0, 0.5, 0), new THREE.CylinderGeometry(0.22, 0.22, 0.08, 8).translate(0, 1.02, 0), new THREE.BoxGeometry(0.5, 0.05, 0.05).translate(0, 0.86, 0.2), new THREE.BoxGeometry(0.05, 0.05, 0.3).translate(0.25, 0.86, 0.33), new THREE.BoxGeometry(0.24, 0.16, 0.02).translate(0, 0.6, 0.2)],
     [[0.16, 0.24, 0.18], 0, [0.16, 0.24, 0.18], 0, iron, 0, iron, 0, white, 0]);
-  for (const [x, z] of LK.posts) { const m = new THREE.Mesh(postG, mat); m.position.set(x, 0, z); m.rotation.y = Math.PI; m.castShadow = true; scene.add(m); }
+  const postM = addDetail(THREE, new THREE.MeshLambertMaterial({ vertexColors: true }), 1, 2.4, 0.4);   // painted cast iron
+  for (const [x, z] of LK.posts) { const m = new THREE.Mesh(postG, postM); m.position.set(x, 0, z); m.rotation.y = Math.PI; m.castShadow = true; scene.add(m); }
 
   // ------------------------------------------------ operating: a queue of steps, each one when the last has finished
   const steps = {

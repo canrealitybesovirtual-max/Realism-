@@ -38,6 +38,10 @@ export const BRIDGE = { hump: 0.35, deck: 0.45, pier: 0.6, wharfArchR: 1.8, wate
 // through a gap in the parapet, 20 risers of 0.16 m down to the wharf.
 export const STAIR = { w: 1.3, risers: 20, tread: 0.31 };
 export const STAIRS = BRIDGES.flatMap(b => [-1, 1].map(side => ({ id: `${b.id}-${side < 0 ? 'n' : 's'}`, side, xs: b.x + b.w / 2 + 4 })));
+// the canal parapets' colliders stand 0.3 m over the drawn stone (so nobody climbs them): what lies on them lies on the coping
+export const copingAt = (x, z, h) => { const a = Math.abs(z), W = CANAL.wharf; if (h === null || a > W + CANAL.parapetT + 0.02 || h < 0.5) return h;
+  for (const b of BRIDGES) { const e = b.w / 2 - Math.abs(x - b.x); if (e > -0.02 && e < CANAL.parapetT + 0.02) return 0.95 + BRIDGE.hump * Math.cos(Math.PI * Math.min(W, a) / (2 * W)) ** 2; }
+  return a > W - 0.02 && h > CANAL.parapetH + 0.2 && h < CANAL.parapetH + 0.4 ? CANAL.parapetH : h; };
 export const stairRun = () => (STAIR.risers - 1) * STAIR.tread;
 
 // ---------------------------------------------------------------- terrain: the Belvedere hill
@@ -125,11 +129,11 @@ export const SPACES = [
 // ---------------------------------------------------------------- building styles
 // Storey heights per style; eaves = plinth + ground floor + upper floors.
 export const STYLE = {
-  canal: { gf: 3.8, up: 3.1, roof: 'gableFront', pitch: 52, walls: ['brick', 'plaster', 'brick'], cols: ['#9c5b4a', '#8a4e40', '#b07a5e', '#d9cfb8', '#c9b48f', '#a89a86', '#cfc6b2'], roofs: ['#4a5560', '#56606b', '#6b4a3c'] },
+  canal: { gf: 3.8, up: 3.1, roof: 'gableFront', pitch: 52, walls: ['brick', 'plaster', 'brick'], cols: ['#a06d5d', '#8d6152', '#b08468', '#d9cfb8', '#c9b48f', '#a89a86', '#cfc6b2'], roofs: ['#4a5560', '#56606b', '#6b4a3c'] },
   stone: { gf: 3.6, up: 3.0, roof: 'gable', pitch: 40, walls: ['stone'], cols: ['#cfc6b2', '#bdb4a0', '#d6ccb4', '#a89f8d'], roofs: ['#4a5560', '#565f69'] },
   cottage: { gf: 2.6, up: 2.5, roof: 'gable', pitch: 50, walls: ['stone'], cols: ['#cdb98f', '#c2ad80', '#d4c29a', '#b9a47a'], roofs: ['#5a5f62', '#646058'] },
   block: { gf: 4.2, up: 3.0, roof: 'hip', pitch: 38, walls: ['plaster', 'stone'], cols: ['#d9cfb8', '#cfc6b2', '#c9b48f', '#bfb39b'], roofs: ['#4a5560', '#525c66'] },
-  house: { gf: 3.2, up: 2.9, roof: 'gable', pitch: 48, walls: ['plaster', 'plaster', 'stone', 'brick'], cols: ['#d9cfb8', '#c9b48f', '#a89a86', '#9c5b4a', '#cfc6b2', '#c9ad86', '#b9958a', '#a3ad9d', '#a6adb6', '#cdbb8e'], roofs: ['#4a5560', '#6b4a3c', '#5a5f62', '#7a5040'] },
+  house: { gf: 3.2, up: 2.9, roof: 'gable', pitch: 48, walls: ['plaster', 'plaster', 'stone', 'brick'], cols: ['#d9cfb8', '#c9b48f', '#a89a86', '#a06d5d', '#cfc6b2', '#c9ad86', '#b9958a', '#a3ad9d', '#a6adb6', '#cdbb8e'], roofs: ['#4a5560', '#6b4a3c', '#5a5f62', '#7a5040'] },
 };
 export const PLINTH = 0.3;
 // ---------------------------------------------------------------- the house kit (step 3): real sizes per style

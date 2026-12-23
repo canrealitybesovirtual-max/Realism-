@@ -23,7 +23,7 @@ export function makeCruiser(THREE, scene, P, BOATS, LOCK, ROW) {
   const wave = new THREE.Group(); g.add(wave);
   for (const sd of [1, -1]) { const m = new THREE.Mesh(new THREE.PlaneGeometry(6, 0.7).rotateX(-Math.PI / 2).translate(-3, 0.02, 0), wm); m.position.set(hl - 0.3, 0, 0); m.rotation.y = sd * 0.42; wave.add(m); }
   scene.add(g); g.visible = false;
-  const boat = { B, g, lines: [], x: -140, z: -0.15, yaw: 0, len: B.len, beam: B.beam, F: geo.F, free: true, ph: 1.3 };
+  const boat = { B, g, lines: [], x: -140, z: -0.15, yaw: 0, len: B.len, beam: B.beam, F: geo.F, free: true, ph: 1.3, ensign: geo.ensign };
   BOATS.list.push(boat);
   // the portcullises: square bars up to the arch, cross bars; they rise straight up into the masonry
   const ys = C.yWater + 1.3, yc0 = -0.4, rise = yc0 - ys, R = (W * W + rise * rise) / (2 * rise), cy = yc0 - R;

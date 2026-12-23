@@ -497,10 +497,10 @@ export function makeClutter(THREE, scene, P, T, M, mergeGeometries, WU = null) {
     const bPlace = (t, pp, qq, ss) => { pp.set(t.x, t.y, t.z); qq.setFromAxisAngle(new THREE.Vector3(0, 1, 0), t.s > 0 ? 0 : Math.PI); ss.setScalar(1); };
     const atB = (t, pp, qq, ss) => { const ax = t.s > 0 ? bx : -bx; pp.set(t.x + ax, t.y + by - 0.42, t.z); qq.setFromAxisAngle(new THREE.Vector3(0, 1, 0), hs(t.x, 3) * 6.28); ss.setScalar(1.15); };
     inst(brk, basketMat, baskets, bPlace, null); HANG.basket = basketMat;
-    plant('leaf', inst(plantGeo.gera, plantMat, baskets, atB, (t, c) => c.setRGB(0.9, 0.95, 0.85)));
+    plant('leaf', inst(plantGeo.gera, plantMat, baskets, atB, (t, c) => c.setRGB(1.0, 0.74, 0.95)));
     plant('flower', inst(flowerGeo, plantMat, baskets, atB, (t, c) => c.set(t.c), false));
     plant('flower', inst(flowerGeo, plantMat, baskets, (t, pp, qq, ss) => { atB(t, pp, qq, ss); pp.y -= 0.2; ss.set(1.5, 1.1, 1.5); qq.multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), 1.3)); }, (t, c) => c.set(t.c), false), { trail: true });
-    plant('flower', inst(trail, plantMat, baskets, (t, pp, qq, ss) => { atB(t, pp, qq, ss); pp.y += 0.44; ss.setScalar(1); }, (t, c) => c.setRGB(0.85, 0.92, 0.8), false), { trail: true });
+    plant('flower', inst(trail, plantMat, baskets, (t, pp, qq, ss) => { atB(t, pp, qq, ss); pp.y += 0.44; ss.setScalar(1); }, (t, c) => c.setRGB(0.95, 0.72, 0.9), false), { trail: true });
   }
 
   // geranium boxes hung on the outside of the bridge parapets, over the water, following the hump
@@ -563,7 +563,7 @@ export function makeClutter(THREE, scene, P, T, M, mergeGeometries, WU = null) {
   // Dark evergreen curtains 2-5 m wide, densest under the coping, a ragged hem 0.8-2.6 m down; clear of the stairs,
   // the wharf doors, the lifebuoys and the bridges.
   const IV = document.createElement('canvas'); IV.width = IV.height = 64; const ig = IV.getContext('2d');
-  for (let i = 0; i < 80; i++) { const x = 4 + R(i, 91) * 56, y = 4 + R(i, 92) * 56, k = R(i, 93), c = k < 0.45 ? [34, 62 + R(i, 94) * 20, 30] : k < 0.8 ? [48, 84 + R(i, 94) * 22, 38] : [70, 96, 46];
+  for (let i = 0; i < 80; i++) { const x = 4 + R(i, 91) * 56, y = 4 + R(i, 92) * 56, k = R(i, 93), c = k < 0.45 ? [42, 54 + R(i, 94) * 14, 34] : k < 0.8 ? [56, 70 + R(i, 94) * 16, 42] : [78, 88, 54];
     ig.save(); ig.translate(x, y); ig.rotate(R(i, 95) * 6.28); ig.fillStyle = `rgb(${c.map(v => v | 0)})`;
     for (const a of [-1.1, -0.55, 0, 0.55, 1.1]) { ig.beginPath(); ig.ellipse(Math.sin(a) * 2.6, -Math.cos(a) * 2.6, 1.9, 3.2 - Math.abs(a), a, 0, 6.283); ig.fill(); }
     ig.strokeStyle = 'rgba(200,210,170,0.35)'; ig.beginPath(); ig.moveTo(0, 0); ig.lineTo(0, -3); ig.stroke(); ig.restore(); }

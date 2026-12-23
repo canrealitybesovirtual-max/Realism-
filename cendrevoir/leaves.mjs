@@ -20,8 +20,7 @@ const fract = x => x - Math.floor(x), cl = x => x < 0 ? 0 : x > 1 ? 1 : x;
 export function makeLeaves(THREE, o) {
   const { scene, P, T, LIT, M, WIND, WEATHER, RUN, LOCK, BOATS, ducks, swans, TREEY, camera, clouds, lite } = o, C = P.CANAL, WU = M.weatherU;
   // the parapets' colliders stand higher than the stone (so nobody climbs them): on top it is the coping that counts
-  const ray = (x, y, z) => { const h = o.ray(x, y, z), a = Math.abs(z), W = C.wharf, Z1 = W + C.parapetT; if (h === null || a > Z1 + 0.02 || h < 0.5) return h;
-    for (const b of P.BRIDGES) { const e = b.w / 2 - Math.abs(x - b.x); if (e > -0.02 && e < C.parapetT + 0.02) return 0.95 + P.BRIDGE.hump * Math.cos(Math.PI * Math.min(W, a) / (2 * W)) ** 2; } return a > W - 0.02 && h > C.parapetH + 0.2 && h < C.parapetH + 0.4 ? C.parapetH : h; };
+  const ray = (x, y, z) => P.copingAt(x, z, o.ray(x, y, z));
   const LIVE = lite ? 190 : 420, NFALL = lite ? 380 : 950, REACH = lite ? 10 : 14, CELL = 32, housed = LIT.housed, W3 = { x: 0, y: 0, z: 0 }, rnd = Math.random;
   // ------------------------------------------------ the leaf: a fan of fourteen (the first six triangles are the far one), a stalk
   const base = (() => { const p = [0, 0, 0], k = [-1], ix = []; for (let i = 0; i < 14; i++) { const a = i / 14 * Math.PI * 2; p.push(Math.sin(a), 0, Math.cos(a)); k.push(i <= 7 ? i : 14 - i); }

@@ -47,12 +47,12 @@ export function makeMoss(THREE, scene, P, T) {
     if (hs(x, 11) < 0.35) add(x + (hs(x, 12) - 0.5) * 0.2, yW, sd * (C.wharf - 0.06 - hs(x, 13) * 0.14), 0.012 + hs(x, 14) * 0.014, 0, 1);   // stray bits out in the joint
     if (hs(x, sd * 5) < 0.12) sprig(x, yW, sd * (C.wharf - 0.04), 0.06 + hs(x, 6) * 0.08);
   }
-  // the joints between the wharf's edge stones by the water (every 1.2 m), a cushion in one in four, now and then grass
+  // the joints between the wharf's edge stones by the water (now behind them, where the granite coping meets the setts: canalkit.mjs), a cushion in one in four, now and then grass
   for (const sd of [-1, 1]) for (let x = C.wharfX[0] + 1.2; x < C.wharfX[1] - 1; x += 1.2) {
     if (P.STAIRS.some(t => t.side === sd && x > t.xs - 1.5 && x < t.xs + 6.2)) continue;
     const h = hs(x * 1.7, sd);
-    if (h < 0.25) add(x, yW, sd * (C.water + 0.12 + hs(x, 9) * 0.12), 0.025 + hs(x, 4) * 0.025, Math.PI / 2, 1.6);
-    else if (h < 0.33) sprig(x, yW, sd * (C.water + 0.14), 0.05 + hs(x, 8) * 0.06);
+    if (h < 0.25) add(x, yW, sd * (C.water + 0.425 + hs(x, 9) * 0.12), 0.025 + hs(x, 4) * 0.025, Math.PI / 2, 1.6);
+    else if (h < 0.33) sprig(x, yW, sd * (C.water + 0.425), 0.05 + hs(x, 8) * 0.06);
   }
   // the wharf stairs: the back corner of each tread against the quay wall, and some along the riser above
   const rise = -C.yWharf / P.STAIR.risers;
