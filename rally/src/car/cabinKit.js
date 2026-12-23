@@ -40,9 +40,10 @@ function kitGeometry() {
     const t = Math.round(l / .13); for (let i = 0; i < t; i++) { const y = (i + .5) / t * l - l / 2, T = ring(r * .955, .0017, C.tie, 12, 3); T.rotateX(Math.PI / 2); T.translate(0, y, 0); add(T, M); const h = box(.007, .005, .006, C.tie, .001); h.translate(r * .97, y, 0); add(h, M); }
   };
   for (const s of [1, -1]) {
+    const o = s < 0 ? -.003 : 0;   // the cage sits a little off centre
     sleeve([.5125 * s, 1.287, .205], [.494 * s, 1.342, -.27], .031);          // side rail, over the door
-    sleeve([.4795 * s, 1.277, .20], [.335 * s, 1.355, -.04], .0245);          // roof diagonal
-    sleeve([.529 * s, 1.222, .324], [.569 * s, .93, .489], .0245);            // the tube down to the dash, beside the screen
+    sleeve([.4785 * s + o, 1.2955, .1985], [.275 * s + o, 1.3715, -.139], .0245);   // roof diagonal
+    sleeve([.528 * s + o, 1.222, .324], [.568 * s + o, .93, .489], .0245);            // the tube down to the dash, beside the screen
   }
   // ---- roof scoop outlets: a turned bezel, louvres behind it
   for (const [p, n, r] of [[[.1215, 1.3235, .1491], [.402, -.915, -.024], .0415], [[.1169, 1.3508, .0446], [.557, -.576, -.598], .041], [[-.123, 1.3335, .091], [-.51, -.792, -.335], .0455]]) {

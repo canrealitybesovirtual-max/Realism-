@@ -385,8 +385,8 @@ function cabinLook(m, U) {
           // the roof: grey felt glued to the skin, sagging a little between the roof bows it is stitched along
           cabRoof = smoothstep(.55, .8, -cabN.y) * smoothstep(1.325, 1.345, vCabP.y) * cabMatt;
           vec2 rq = vCabP.xz / vec2(.31, .235); vec2 rd = abs(fract(rq + vec2(.5, .3)) - .5) * vec2(.31, .235); float rl = min(rd.x, rd.y), rw = fwidth(rl) + .0012;
-          float seam = 1. - smoothstep(.0008, .0008 + rw, rl), st = step(.4, fract((rd.x < rd.y ? vCabP.z : vCabP.x) * 180.)) * (1. - smoothstep(.003, .006, rw));
-          diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.105, .107, .112) * (1. + grain * .5) * (.55 + .45 * smoothstep(0., .05, rl)) * (1. - .55 * seam * (1. - .8 * st)), cabRoof); }`)
+          float seam = 1. - smoothstep(.0008, .0008 + rw, rl), st = step(.4, fract((rd.x < rd.y ? vCabP.z : vCabP.x) * 240.)) * (1. - smoothstep(.0025, .005, rw));
+          diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.105, .107, .112) * (1. + grain * .5) * (.55 + .45 * smoothstep(0., .05, rl)) * (1. - .5 * seam * (1. - .5 * st)), cabRoof); }`)
       .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\n roughnessFactor = mix(roughnessFactor * .85, .95, cabMatt);')
       .replace('#include <metalnessmap_fragment>', '#include <metalnessmap_fragment>\n metalnessFactor *= 1. - cabMatt;')
       .replace('#include <aomap_fragment>', `#include <aomap_fragment>

@@ -2,12 +2,12 @@
 // names and the number on the rear side windows and the tail screen, the registration plate. An invented event,
 // invented people. All drawn on one canvas at about 1 mm per pixel (the livery texture has 4 mm), laid on the car as
 // one mesh: each decal is projected along its direction onto the panels (paint or glass) and clipped to its rectangle,
-// so it follows their curve. One draw, about 500 triangles, seen from outside only.
+// so it follows their curve. One draw, about 700 triangles, seen from outside only.
 import * as THREE from 'three';
 
 const W = 1024, H = 512, NUM = '14', CREW = ['E. NYGAARD', 'T. HOLMBERG'], EVENT = 'NORDSKOG RALLY';
 const FONT = '"Arial Black", "Helvetica Neue", Arial, "Liberation Sans", sans-serif', COND = '"Arial Narrow", "Helvetica Neue", Arial, "Liberation Sans Narrow", "Liberation Sans", sans-serif';
-// uv: its rectangle on the canvas (px); c: centre, n: outward, s: size (m), on: which panels (null: a flat plate of its own)
+// uv: its rectangle on the canvas (px); c: centre, n: outward, s: size (m), rot: turned by (rad), on: which panels (null: a flat plate of its own)
 const D = [
   ...[1, -1].map(k => ({ uv: [0, 0, 640, 194], c: [.82 * k, .762, .41], n: [k, .12, 0], s: [.56, .17], on: 'paint' })),
   { uv: [644, 0, 380, 80], c: [0, .7575, -1.8135], n: [0, .286, -.958], s: [.50, .105], on: null },
@@ -15,6 +15,10 @@ const D = [
   ...[1, -1].map(k => ({ uv: [0, 200, 500, 238], c: [.665 * k, 1.13, -.6], n: [k * .93, .37, 0], s: [.42, .2], on: 'glass' })),
   { uv: [504, 280, 512, 58], c: [0, 1.225, -1.475], n: [0, .784, -.621], s: [.62, .07], on: 'glass' },
   { uv: [504, 342, 160, 120], c: [.36, 1.095, -1.64], n: [0, .784, -.621], s: [.17, .1275], on: 'glass' },
+  // sponsor strips, over the small print of the livery, which its 4 mm pixels turn to mush
+  ...[1, -1].map(k => ({ uv: [4, 442, 496, 36], c: [.5665 * k, 1.349, -.6275], n: [.72 * k, .69, 0], s: [.59, .048], rot: -.025 * k, on: 'paint' })),
+  ...[1, -1].map(k => ({ uv: [4, 442, 496, 36], c: [.826 * k, .735, -.432], n: [k, .11, 0], s: [.69, .05], rot: .166 * k, on: 'paint' })),
+  { uv: [504, 468, 516, 38], c: [0, .62, -1.82], n: [0, -.24, -.97], s: [.88, .07], on: 'paint' },
 ];
 
 function sheet() {
@@ -39,6 +43,7 @@ function sheet() {
   for (let i = 0; i < 2; i++) { const y = 268 + i * 96; text(CREW[i], 244, y, 44, '#ffffff', COND, 700, 'left', 248); x.fillStyle = '#c8202c'; x.fillRect(244, y + 28, 46, 28); x.fillStyle = '#ffffff'; x.fillRect(258, y + 28, 10, 28); x.fillRect(244, y + 37, 46, 10); x.fillStyle = '#17346e'; x.fillRect(261, y + 28, 4, 28); x.fillRect(244, y + 40, 46, 4); text(i ? 'CO-DRIVER' : 'DRIVER', 302, y + 43, 20, '#e8eaea', COND, 700, 'left'); }
   // tail screen
   text(`${CREW[0].slice(3)}  /  ${CREW[1].slice(3)}`, 760, 310, 46, '#ffffff', COND, 700, 'center', 500); text(NUM, 584, 404, 118, '#e3f22a', FONT, 900, 'center', 150);
+  for (const [px, py, w, h, s] of [[4, 442, 496, 36, 'FJELLGRIP  RALLY TYRES'], [504, 468, 516, 38, 'NORDSKOG MOTOR CLUB']]) { plate(px, py, w, h, 6, '#111213'); mark(px + 14, py + 8, h - 16, '#f2c40f', '#ffffff'); text(s, px + w / 2 + 18, py + h / 2 + 1, h * .66, '#f4f4f1', FONT, 900, 'center', w - 90); }
   const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8; return t;
 }
 
@@ -46,6 +51,7 @@ function sheet() {
 export function carDecals(groups, model, material) {
   const P = [], N = [], U = [], v = [0, 1, 2].map(() => new THREE.Vector3()), nn = [0, 1, 2].map(() => new THREE.Vector3()), M = new THREE.Matrix4(), NM = new THREE.Matrix3(), G = new THREE.Vector3(), e = new THREE.Vector3();
   const frames = D.map(d => { const n = new THREE.Vector3(...d.n).normalize(), r = new THREE.Vector3(0, 1, 0).cross(n).normalize(), u = n.clone().cross(r), c = new THREE.Vector3(...d.c); return { d, n, r, u, c, R: Math.hypot(...d.s) / 2 + .02 }; });
+  for (const f of frames) if (f.d.rot) { const r = f.r.clone(), C = Math.cos(f.d.rot), S = Math.sin(f.d.rot); f.r.multiplyScalar(C).addScaledVector(f.u, S); f.u.multiplyScalar(C).addScaledVector(r, -S); }
   const put = (f, a, b, w, nx) => {   // a, b: 0..1 across / up the decal, w: height over its plane
     const [px, py, pw, ph] = f.d.uv; const q = f.c.clone().addScaledVector(f.r, (a - .5) * f.d.s[0]).addScaledVector(f.u, (b - .5) * f.d.s[1]).addScaledVector(f.n, w).addScaledVector(nx, .0015);
     P.push(q.x, q.y, q.z); N.push(nx.x, nx.y, nx.z); U.push((px + a * pw) / W, 1 - (py + (1 - b) * ph) / H);
