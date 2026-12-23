@@ -10,9 +10,10 @@
 //  energy, lit by the sky at about the sky's own radiance: they vanish against the sky and show against the dark
 //  forest, as in photos; and by the car lamps (src/render/lamps.js hlIrr, per vertex): at night the rain and snow
 //  show in the beams. None falls inside the car (U.uCarW).
-//  Depth, as a lens sees it: a few drops pass close to the eye, out of focus (wide, soft, long, bright); the thousands of
-//  sharp ones fill 1.5-7 m; beyond that no drop is resolved, so sheets of fine hatching (CARDS quads, 8-24 m) melt into
-//  the rain's own haze, which is thicker than plain fog and grows with distance.
+//  Depth, as a lens sees it: a few drops pass close to the eye, out of focus (wide, nearly transparent smears); the thousands of
+//  sharp ones fill 1.5-8 m, each with its own length, strength and a little sideways drift, fading in and out along the streak;
+//  beyond that no drop is resolved and nothing is drawn: far rain is the haze, which is thicker than plain fog and grows with
+//  distance (sheets of hatching drawn there read as a comb in front of the tree line).
 import * as THREE from 'three';
 import { U } from '../render/materials.js';
 import { LOOK } from '../render/look.js';
@@ -28,11 +29,11 @@ export class Weather {
     const BX = this.W.rain ? 13 : 26, BY = this.W.rain ? 9 : 16;   // the box that travels with the camera
     this.camV = new THREE.Vector3(); this.lastC = null;
     if (!n) return;
-    const snow = !this.W.rain, cards = snow ? 0 : q.rain < 2500 ? 36 : 90;   // aR > 1 marks a sheet, aR < 0 a drop close to the lens
+    const snow = !this.W.rain;   // aR < 0 marks a drop close to the lens
     const g = new THREE.BufferGeometry(), p = new Float32Array(n * 12), c = new Float32Array(n * 8), r = new Float32Array(n * 4), idx = new Uint32Array(n * 6);
     let s = 5; const rnd = () => (s = (s * 16807) % 2147483647) / 2147483647;
     for (let i = 0; i < n; i++) {
-      const x = (rnd() - 0.5) * BX, y = rnd() * BY, z = (rnd() - 0.5) * BX, k = i < cards ? 1.5 + rnd() : !snow && i % 28 === 0 ? -rnd() : rnd();
+      const x = (rnd() - 0.5) * BX, y = rnd() * BY, z = (rnd() - 0.5) * BX, k = !snow && i % 40 === 0 ? -rnd() : rnd();
       for (let j = 0; j < 4; j++) { p.set([x, y, z], (i * 4 + j) * 3); c.set([j & 1 ? 1 : -1, j >> 1], (i * 4 + j) * 2); r[i * 4 + j] = k; }
       idx.set([i * 4, i * 4 + 1, i * 4 + 2, i * 4 + 2, i * 4 + 1, i * 4 + 3], i * 6);
     }
@@ -46,37 +47,31 @@ export class Weather {
         ...(lamps ? { hlU: LAMPS.uniform } : {}) },
       vertexShader: /* glsl */`const float BX = ${BX.toFixed(1)}, BY = ${BY.toFixed(1)};
         ${lamps ? `#define HL_SETS ${LAMPS.sets}\nuniform vec4 hlU[${LAMPS.sets * 6}];\n${LAMP_GLSL}` : ''}
-        uniform float uT, uSnow, uPix, uCarOn; uniform mat4 uCarW; uniform vec3 uC, uV; uniform vec2 uWind; attribute vec2 aC; attribute float aR; varying float vA, vK, vS; varying vec2 vC; varying vec3 vL;
-        void main(){ vec3 p = position; bool sn = uSnow > .5, card = aR > 1., close = aR < 0.; float k = card ? aR - 1.5 : abs(aR), sp = sn ? 1.3 : 8. + k * 2.;
-          float bx = card ? BX * 3.6 : close ? BX * .35 : BX, by = card ? BY * 1.6 : BY;
-          if (card) p *= vec3(3.6, 1.6, 3.6);
-          p.y -= uT * sp; p.y = mod(p.y - uC.y + by * .5, by) + uC.y - by * .5;
+        uniform float uT, uSnow, uPix, uCarOn; uniform mat4 uCarW; uniform vec3 uC, uV; uniform vec2 uWind; attribute vec2 aC; attribute float aR; varying float vA, vK; varying vec2 vC; varying vec3 vL;
+        void main(){ vec3 p = position; bool sn = uSnow > .5, close = aR < 0.; float k = abs(aR), sp = sn ? 1.3 : 8. + k * 2.; vec3 h = fract(k * vec3(97.1, 211.7, 389.3));   // h: this drop's own drift and length
+          float bx = close ? BX * .35 : BX;
+          p.y -= uT * sp; p.y = mod(p.y - uC.y + BY * .5, BY) + uC.y - BY * .5;
           p.xz += uWind * uT * 1.4;   // the drops ride the same wind as the dust (src/fx/dust.js: 1.4 m/s per unit), and their streaks lean with it
           p.x = mod(p.x - uC.x + bx * .5 + (sn ? sin(uT + p.y) * .6 : 0.), bx) + uC.x - bx * .5; p.z = mod(p.z - uC.z + bx * .5, bx) + uC.z - bx * .5;
           // motion relative to the camera over the exposure: the streak runs from where the drop was to where it is
-          vec3 vel = vec3(uWind.x * 1.4, -sp, uWind.y * 1.4) - uV;
-          vec3 tail = p - (card ? normalize(vel) * 3.4 : vel * (sn ? .012 : close ? .034 : .02));
+          vec3 vel = vec3(uWind.x * 1.4, -sp, uWind.y * 1.4) - uV; if (!sn) vel.xz += (h.xy - .5) * 1.1;
+          vec3 tail = p - vel * (sn ? .012 : (close ? .03 : .014) + .024 * h.z * h.z);
           vec3 P = mix(tail, p, aC.y), ax = p - tail; float La = length(ax); ax /= max(La, 1e-5);
           vec3 toC = cameraPosition - P; float d = length(toC);
           vec3 side = cross(ax, toC / max(d, 1e-4)); float sl = length(side); side = sl > 1e-4 ? side / sl : vec3(1., 0., 0.);
-          float w0 = sn ? .003 + k * k * .006 : .0006 + k * k * .0009, w = card ? .8 + .5 * k : close ? .0012 + .001 * k + .0022 / max(d, .5) : max(w0, d * uPix * (sn ? .9 : .42));   // close: the blur circle of a lens focused on the road
-          P += side * aC.x * w; vK = card ? w / max(d * uPix, 1e-5) * .055 : close ? -2. : -1.; vS = k * 61.;
-          vA = card ? .26 * smoothstep(6., 11., d) * (1. - smoothstep(16., 24., d))
-            : close ? .16 * smoothstep(.45, .8, d) * (1. - smoothstep(1.6, 2.3, d))
-            : (sn ? .9 : .5) * clamp(w0 / w, .16, 1.) * (1. - smoothstep(sn ? 4. : 2.5, sn ? 13. : 7., d)) * smoothstep(sn ? .3 : .9, sn ? .8 : 1.8, d) * (.5 + .5 * k);
+          float w0 = sn ? .003 + k * k * .006 : .0006 + k * k * .0009, w = close ? .003 + .002 * k + .006 / max(d, .5) : max(w0, d * uPix * (sn ? .9 : .42));   // close: the blur circle of a lens focused on the road
+          P += side * aC.x * w; vK = close ? 1. : 0.;
+          vA = close ? .05 * smoothstep(.45, .8, d) * (1. - smoothstep(1.6, 2.3, d))
+            : (sn ? .9 : .36) * clamp(w0 / w, .16, 1.) * (1. - smoothstep(sn ? 4. : 2.5, sn ? 13. : 8., d)) * smoothstep(sn ? .3 : .9, sn ? .8 : 1.8, d) * (.5 + .5 * k);
           if (uCarOn > .5) { vec3 o = (uCarW * vec4(P, 1.)).xyz; if (abs(o.x) < .95 && o.y > 0. && o.y < 1.45 && abs(o.z) < 2.1) vA = 0.; }
           // lamp light: a flake is a white diffuser (0.85 / pi); a drop sends the beam on mostly forward, back toward
           // the driver less (~0.6 / pi, the glints of its back surface)
           vL = vec3(0.); ${lamps ? 'vL = hlIrr(P) * (sn ? .27 : .19);' : ''}
           vC = aC; gl_Position = projectionMatrix * viewMatrix * vec4(P, 1.); }`,
-      fragmentShader: /* glsl */`uniform vec3 uCol; uniform float uSnow; varying float vA, vK, vS; varying vec2 vC; varying vec3 vL;
-        float h1(float x) { return fract(sin(x * 12.9898) * 43758.5453); }
+      fragmentShader: /* glsl */`uniform vec3 uCol; uniform float uSnow; varying float vA, vK; varying vec2 vC; varying vec3 vL;
         void main(){   // bounded: MSAA shades a sub-pixel streak at pixel centres outside the quad, and a half-float target keeps negative light
           float x2 = min(vC.x * vC.x, 1.), y = clamp(vC.y, 0., 1.), a = max(vA, 0.);
-          if (vK > 0.) {   // a sheet: 36 columns of drops, each its own streaks; a column narrower than a pixel (vK = its width in pixels) only greys it
-            float c = clamp(vC.x, -1., 1.) * 18. + vS, id = floor(c), s = fract(y * (2. + 2. * h1(id + 3.)) + h1(id)), w = clamp(.12 / max(vK, .05), .12, .5);
-            a *= (1. - x2) * sin(3.1416 * y) * smoothstep(w, 0., abs(fract(c) - .5)) * smoothstep(.45, .6, s) * smoothstep(1., .92, s) * (.3 + .7 * h1(id + 7.)) * mix(1., .55, smoothstep(.12, .5, w));
-          } else a *= (vK < -1.5 ? (1. - x2) * (1. - x2) : 1. - .8 * x2) * (uSnow > .5 ? 1. - x2 : smoothstep(0., .3, y) * smoothstep(1., .8, y));
+          a *= uSnow > .5 ? (1. - .8 * x2) * (1. - x2) : mix(1. - .8 * x2, (1. - x2) * (1. - x2), vK) * smoothstep(0., .45, y) * smoothstep(1., .55, y);
           if (a < .003) discard;
           gl_FragColor = vec4(uCol + vL, a);
           #include <tonemapping_fragment>
