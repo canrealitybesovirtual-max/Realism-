@@ -2,7 +2,7 @@
 // FERME" board, turned over by hand when the shop opens and shuts (it swings round and settles); and on the glass,
 // white vinyl lettering with the shop's hours (HORAIRES, weekdays, Saturday, Sunday) taken from plan.mjs SHOPS, the
 // shop's name above them. Both are children of the door leaf, so they swing with the door. Every shop door has them.
-export function makeDoorSigns(THREE, P, LEAVES, SHOP) {
+export function makeDoorSigns(THREE, P, LEAVES, SHOP, mergeGeometries) {
   const SH = P.SHOPS ?? {}, hhmm = h => `${Math.floor(h)}h${String(Math.round((h % 1) * 60)).padStart(2, '0')}`;
   const span = list => !list || !list.length ? 'fermé' : list.map(([a, b]) => hhmm(a) + '–' + hhmm(b)).join(' · ');
   const doors = LEAVES.filter(D => D.L.glass && SHOP.shopOf(D.I.id) && !D.I.church);
@@ -21,7 +21,8 @@ export function makeDoorSigns(THREE, P, LEAVES, SHOP) {
   const bmat = new THREE.MeshLambertMaterial({ map: btex });
   const BW = 0.3, BH = 0.13;
   const face = v0 => { const g = new THREE.PlaneGeometry(BW, BH), uv = g.attributes.uv; for (let i = 0; i < uv.count; i++) uv.setY(i, v0 + uv.getY(i) * 0.5); return g; };
-  const gOpen = face(0.5), gShut = face(0).rotateY(Math.PI);
+  // both faces of the board in one piece
+  const gBoard = mergeGeometries([face(0.5).translate(0, 0, 0.0025), face(0).rotateY(Math.PI).translate(0, 0, -0.0025)]);
   const edge = new THREE.BoxGeometry(BW, BH, 0.004), emat = new THREE.MeshLambertMaterial({ color: 0x4a443c });
   const cordM = new THREE.LineBasicMaterial({ color: 0x3a342c });
   // ---------------------------------------------------------------- the hours in white vinyl, one atlas cell a shop
@@ -51,8 +52,8 @@ export function makeDoorSigns(THREE, P, LEAVES, SHOP) {
     const hook = new THREE.Group(); hook.position.set(w / 2, gy1 - 0.06, inS * 0.035); D.g.add(hook);
     const piv = new THREE.Group(); hook.add(piv);
     const plate = new THREE.Group(); plate.position.y = -0.17; plate.rotation.y = inS > 0 ? Math.PI : 0; piv.add(plate);   // the OUVERT face points along -z when unturned: toward the street
-    plate.add(new THREE.Mesh(gOpen, bmat), new THREE.Mesh(gShut, bmat), new THREE.Mesh(edge, emat));
-    plate.children[0].position.z = 0.0025; plate.children[1].position.z = -0.0025; plate.children[2].userData.near = 9;
+    plate.add(new THREE.Mesh(gBoard, bmat), new THREE.Mesh(edge, emat));
+    plate.children[1].userData.near = 9;
     const cord = new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(-BW / 2 + 0.03, -0.17 + BH / 2 - 0.02, 0), new THREE.Vector3(0, 0, 0), new THREE.Vector3(BW / 2 - 0.03, -0.17 + BH / 2 - 0.02, 0)]);
     const cl = new THREE.Line(cord, cordM); cl.userData.near = 16; piv.add(cl);
     const cup = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.016, 0.01, 10).rotateX(Math.PI / 2), new THREE.MeshLambertMaterial({ color: 0xd8dcd8, transparent: true, opacity: 0.7 }));

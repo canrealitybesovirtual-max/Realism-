@@ -24,7 +24,7 @@ export function makeFarTown(THREE, scene, { M, box, dirty, group }) {           
   const small = m => (m.isMesh || m.isLine || m.isPoints) && m.geometry?.attributes?.position && !made.includes(m) && !TREES.has(m.material) && !SKIP.has(m.material) && m.userData.far !== 1 && !m.isPoints && !(m.material.transparent && m.material.blending === THREE.AdditiveBlending) && m.name !== 'hill ground';
   function show(on) {
     S.on = on; for (const m of made) m.visible = on; if (!on) { for (const m of off) m.layers.enable(0); off = []; dirty?.(); return; }
-    scene.traverse(m => { if (!small(m) || !m.layers.isEnabled(0)) return; for (let q = m; q; q = q.parent) if (q.isCamera || q === group) return; if (inTown(m)) { m.layers.disable(0); off.push(m); } }); S.hidden = off.length;
+    scene.traverse(m => { if (m.userData.proxy || !small(m) || !m.layers.isEnabled(0)) return; for (let q = m; q; q = q.parent) if (q.isCamera || q === group) return; if (inTown(m)) { m.layers.disable(0); off.push(m); } }); S.hidden = off.length;
   }
   // want: you are far up the hill; the season's sheets (snow, leaves) are in the shared materials, so they follow by themselves
   function update(want) {

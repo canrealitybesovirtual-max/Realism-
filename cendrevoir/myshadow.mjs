@@ -8,7 +8,7 @@ export function makeMyShadow(THREE, scene) {
   const SEG = 8, MAXV = 7 * (6 + SEG * 6) + 64;                       // 7 capsules (rect + two caps), head circle
   const pos = new Float32Array(MAXV * 3), g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.BufferAttribute(pos, 3)); g.setDrawRange(0, 0);
-  const mat = new THREE.MeshBasicMaterial({ color: 0x000000, side: THREE.DoubleSide, transparent: true, opacity: 0.4, depthWrite: true, depthFunc: THREE.LessDepth, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2, fog: false }); overSnow(mat);              // a long winter shadow runs up over the drifts
+  const mat = new THREE.MeshBasicMaterial({ color: 0x000000, side: THREE.DoubleSide, transparent: true, opacity: 0.4, depthWrite: true, forceSinglePass: true, depthFunc: THREE.LessDepth, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2, fog: false }); overSnow(mat);              // a long winter shadow runs up over the drifts
   const mesh = new THREE.Mesh(g, mat); mesh.frustumCulled = false; mesh.renderOrder = 2; scene.add(mesh);
   let n = 0, phase = 0, k = 0, gy = 0; const S = new THREE.Vector3();
   const put = (x, z) => { pos[n * 3] = x; pos[n * 3 + 1] = gy; pos[n * 3 + 2] = z; n++; };

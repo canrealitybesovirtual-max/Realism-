@@ -15,6 +15,7 @@ export function makeVibes(THREE, scene, P, T, sunDir, groundY = () => 0, occ = n
   const canalY = (x, z) => (x < P.CANAL.wharfX[0] || x > P.CANAL.wharfX[1] || Math.abs(z) > P.CANAL.wharf || P.BRIDGES.some(b => Math.abs(x - b.x) < b.w / 2 + 0.2)) ? undefined : Math.abs(z) < P.CANAL.water + 0.1 ? null : Math.abs(z) > 7.25 ? undefined : P.CANAL.yWharf;   // the wharf stairs along the wall: the ray finds the step
   const church = T.interiors.find(I => I.church), L = sunDir.clone().negate();     // L: the way the sunlight travels
   const group = new THREE.Group(); scene.add(group);
+  const nave = new THREE.Group(); group.add(nave);                            // what burns, shines and drifts inside the church: gone with its room (index.html icull)
   // ------------------------------------------------ light shafts in the church
   let motes = null, shafts = null, lastL = null;
   // the beams: every window the sun reaches, swept along the sunlight down to the floor; rebuilt as the sun moves (step 10e)
@@ -49,12 +50,12 @@ export function makeVibes(THREE, scene, P, T, sunDir, groundY = () => 0, occ = n
   }
   if (church?.windows) {
     shafts = new THREE.Mesh(new THREE.BufferGeometry(), new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, fog: false }));
-    shafts.renderOrder = 5; shafts.frustumCulled = false; group.add(shafts);
+    shafts.renderOrder = 5; shafts.frustumCulled = false; nave.add(shafts);
     const NV = church.windows.length * 24; shafts.geometry.setAttribute('position', new THREE.BufferAttribute(new Float32Array(NV * 3), 3)); shafts.geometry.setAttribute('color', new THREE.BufferAttribute(new Float32Array(NV * 3), 3));
     const N = 700, base = new Float32Array(N * 3), mp = new Float32Array(N * 3), ph = new Float32Array(N);
     const mg = new THREE.BufferGeometry(); mg.setAttribute('position', new THREE.BufferAttribute(mp, 3));
     const pts = new THREE.Points(mg, new THREE.PointsMaterial({ color: 0xffe6b8, size: 0.035, transparent: true, opacity: 0.55, blending: THREE.AdditiveBlending, depthWrite: false, fog: false }));
-    pts.frustumCulled = false; pts.renderOrder = 6; group.add(pts);
+    pts.frustumCulled = false; pts.renderOrder = 6; nave.add(pts);
     motes = { pts, base, mp, ph, t: 0 };
     buildShafts(L);
   }
@@ -62,7 +63,7 @@ export function makeVibes(THREE, scene, P, T, sunDir, groundY = () => 0, occ = n
   const DAY = { sunK: 1, birdK: 1 }, _L2 = new THREE.Vector3();
   function setFogSun(k) { DAY.fogSun = k; }
   function setRain(I, wind, light = 1) { U.uLight.value *= light; DAY.birdK = Math.max(Math.min(DAY.birdK, 0.06), DAY.birdK * (1 - Math.min(1, I * 1.6))); WIND.set(0.55, 0, -0.18).multiplyScalar(1 + 1.5 * wind); }   // weather.mjs: the birds go quiet in the rain; smoke and leaves tear off faster in a blow, greyer under the cloud
-  function setCanalMist(k) { U.uMist.value = k; }            // weather.mjs: 0 a clear afternoon .. 1 dawn fog
+  function setCanalMist(k) { U.uMist.value = k; for (const m of mists) m.m.visible = k > 0.001; }            // weather.mjs: 0 a clear afternoon .. 1 dawn fog
   function setDay(sunDir, sunK, birdK, light = 1) {
     sunK *= DAY.fogSun ?? 1;
     DAY.sunK = sunK; DAY.birdK = birdK; U.uLight.value = light;
@@ -101,7 +102,7 @@ export function makeVibes(THREE, scene, P, T, sunDir, groundY = () => 0, occ = n
       fragmentShader: `varying float vK; varying float vR;
         void main() { float r = length(gl_PointCoord - 0.5) * 2.0; if (r > 1.0) discard; float a = pow(1.0 - r, 2.2) * vK;
           gl_FragColor = vec4(vR > 0.5 ? vec3(0.9, 0.12, 0.08) * 0.8 : vec3(1.0, 0.7, 0.35) * 0.45, a); }` });
-    for (const m of [glow, flame]) { const pts = new THREE.Points(g, m); pts.frustumCulled = false; pts.renderOrder = 7; group.add(pts); }
+    for (const m of [glow, flame]) { const pts = new THREE.Points(g, m); pts.frustumCulled = false; pts.renderOrder = 7; nave.add(pts); }
   }
 
   // ------------------------------------------------ outdoors: chimney smoke, falling leaves and leaf drifts, canal mist
@@ -233,7 +234,7 @@ export function makeVibes(THREE, scene, P, T, sunDir, groundY = () => 0, occ = n
       s.fragmentShader = 'uniform float uLight, uMist; varying float vMD; varying vec3 vMW;\n' + s.fragmentShader.replace('#include <opaque_fragment>',
         '#include <opaque_fragment>\n vec3 vd = cameraPosition - vMW; gl_FragColor.a *= smoothstep(3.0, 16.0, vMD) * uMist * smoothstep(0.05, 0.35, abs(vd.y) / length(vd)); gl_FragColor.rgb *= 0.25 + 0.75 * uLight;');
     };
-    m.renderOrder = 4; group.add(m); return { t, sp };
+    m.renderOrder = 4; group.add(m); return { t, sp, m };
   });
 
   // ------------------------------------------------ sound
@@ -453,5 +454,5 @@ export function makeVibes(THREE, scene, P, T, sunDir, groundY = () => 0, occ = n
     for (let k = 0; k < 9; k++) { const at = t + k * 0.11, o = ctx.createOscillator(), g = ctx.createGain(); o.type = 'square'; o.frequency.value = 1400 + (k % 2) * 300;
       g.gain.setValueAtTime(lvl * 0.25, at); g.gain.exponentialRampToValueAtTime(0.001, at + 0.04); o.connect(g).connect(S.fx); o.start(at); o.stop(at + 0.05); }
   }
-  return { season, litter: LIT, audio, update: (dt, pos, ...a) => { ear = pos; update(dt, pos, ...a); }, group, flutter, coo, quack, splash, bump, creak, roar, clank, setDay, setFogSun, setCanalMist, setRain, ring };
+  return { season, litter: LIT, audio, update: (dt, pos, ...a) => { ear = pos; update(dt, pos, ...a); }, group, nave, flutter, coo, quack, splash, bump, creak, roar, clank, setDay, setFogSun, setCanalMist, setRain, ring };
 }

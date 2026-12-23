@@ -9,6 +9,7 @@
 
 import { overSnow } from './snowglsl.mjs';
 export function makeNight(THREE, scene, P, T, M = null) {
+  const DARK = []; let dark = true;
   const NOOP = { value: null }, U = { uOpen: M?.kit?.userData.uOpen ?? NOOP, uKit: { value: M?.kit?.map ?? null }, uNight: { value: 0 }, uMin: { value: 390 }, uTime: { value: 0 }, uHalfH: { value: 300 }, uFog: { value: 0 }, uFogFar: { value: 900 } };   // uFog / uFogFar from weather.mjs (step 6b)
   // ------------------------------------------------ the windows
   {
@@ -38,7 +39,7 @@ export function makeNight(THREE, scene, P, T, M = null) {
         void main() { float ka = texture2D(uKit, vK2).a, glass = step(0.95, ka) * (1.0 - step(0.995, ka));   // only the glass glows: the frame and glazing bars stay dark against it
           if (glass < 0.5) discard; float curt = smoothstep(0.0, 0.22, vUv.x) * smoothstep(1.0, 0.78, vUv.x), low = 1.0 - 0.45 * vUv.y;
           gl_FragColor = vec4(vC * vK * (0.25 + 0.75 * curt) * low * 0.85, 1.0); }` });
-    const mesh = new THREE.Mesh(g, m); mesh.frustumCulled = false; mesh.renderOrder = 2; scene.add(mesh);
+    const mesh = new THREE.Mesh(g, m); mesh.frustumCulled = false; mesh.renderOrder = 2; scene.add(mesh); DARK.push(mesh);
   }
   // Light on the ground is a sheet 3.5 cm over the paving (over leaves, grates and covers), tested against real depth: pulled forward with a
   // polygon offset instead it drew over thin things standing in it (a bicycle's wheels). drape() lays a flat convex
@@ -71,7 +72,7 @@ export function makeNight(THREE, scene, P, T, M = null) {
       if (flat) drape(q(x - 5.5, z - 5.5, 11), 0, put); else for (let i = 0; i < 22; i++) for (let j = 0; j < 22; j++) fan(q(x - 5.5 + i / 2, z - 5.5 + j / 2, 0.5), lie, put); }   // on the Belvedere's bank: over the slope and its grass
     const pg = new THREE.BufferGeometry(); pg.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); pg.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
     const pools = new THREE.Mesh(pg, pm); pools.name = 'lamp pools'; pools.frustumCulled = false;
-    pools.renderOrder = 2; scene.add(pools); LOW.push(pools); overSnow(pm); U.pools = pm;
+    pools.renderOrder = 2; scene.add(pools); DARK.push(pools); LOW.push(pools); overSnow(pm); U.pools = pm;
     // halos: points at the lanterns, a soft glow a metre and a half across, more than a little haze in the October night
     const hg = new THREE.BufferGeometry(); hg.setAttribute('position', new THREE.Float32BufferAttribute(lamps.flatMap(([x, y, z]) => [x, y + 4.03, z]), 3));
     const hm = new THREE.ShaderMaterial({ uniforms: U, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
@@ -80,7 +81,7 @@ export function makeNight(THREE, scene, P, T, M = null) {
         vK = uNight * (1.0 + 0.5 * uFog) * exp(-max(-mv.z - 10.0, 0.0) / (uFogFar * 0.4)); }`,
       fragmentShader: `varying float vK; void main() { float r = length(gl_PointCoord - 0.5) * 2.0; if (r > 1.0) discard; float a = pow(1.0 - r, 2.5) * 0.9 + smoothstep(0.25, 0.0, r) * 0.8;
         gl_FragColor = vec4(vec3(1.0, 0.78, 0.48) * a * vK, 1.0); }` });
-    const halos = new THREE.Points(hg, hm); halos.frustumCulled = false; halos.renderOrder = 8; scene.add(halos);
+    const halos = new THREE.Points(hg, hm); halos.frustumCulled = false; halos.renderOrder = 8; scene.add(halos); DARK.push(halos);
   }
   // ------------------------------------------------ the church, floodlit from dusk to one in the morning (as real towns do)
   // eleven projectors on the ground round it, aimed up its faces: wide ones at the walls, narrow ones up the tower and spire.
@@ -135,7 +136,7 @@ export function makeNight(THREE, scene, P, T, M = null) {
       fragmentShader: `varying vec2 vUv; varying vec3 vC; varying float vK;
         void main() { float a = smoothstep(0.0, 0.35, vUv.x) * smoothstep(1.0, 0.65, vUv.x) * pow(1.0 - vUv.y, 1.6);   // brightest by the wall, fading out into the street
           gl_FragColor = vec4(vC * vK * a * 0.34, 1.0); }` });
-    const mesh = new THREE.Mesh(g, m); mesh.frustumCulled = false; mesh.renderOrder = 2; scene.add(mesh); LOW.push(mesh); overSnow(m);
+    const mesh = new THREE.Mesh(g, m); mesh.frustumCulled = false; mesh.renderOrder = 2; scene.add(mesh); DARK.push(mesh); LOW.push(mesh); overSnow(m);
   }
   // ------------------------------------------------ light beams under the lamps when the air is misty (one instanced draw)
   {
@@ -152,7 +153,7 @@ export function makeNight(THREE, scene, P, T, M = null) {
           gl_FragColor = vec4(vec3(1.0, 0.78, 0.5) * a * 0.13, 1.0); }` });
     const cones = new THREE.InstancedMesh(cg, cm, lamps.length), M4 = new THREE.Matrix4();
     lamps.forEach(([x, y, z], i) => cones.setMatrixAt(i, M4.makeTranslation(x, y + 3.95, z)));
-    cones.frustumCulled = false; cones.renderOrder = 7; scene.add(cones);
+    cones.frustumCulled = false; cones.renderOrder = 7; scene.add(cones); DARK.push(cones);
   }
   // the three nearest lamps light their surroundings for real (the count never changes, so nothing recompiles)
   const real = [0, 1, 2].map(() => { const l = new THREE.PointLight(0xffc68a, 0, 16, 1.6); scene.add(l); return l; });
@@ -161,7 +162,7 @@ export function makeNight(THREE, scene, P, T, M = null) {
   let near = [];
   function update(dt, pos, night, min, halfH) {
     U.uNight.value = night; U.uMin.value = min; U.uTime.value += dt; U.uHalfH.value = halfH;
-    U.pools.opacity = night * 0.55;
+    U.pools.opacity = night * 0.55; if (night > 0 !== dark) { dark = night > 0; for (const m of DARK) m.visible = dark; }   // by day none of it gives any light: not drawn at all
     if ((U.t = (U.t || 0) + dt) > 0.5 || !near.length) { U.t = 0; near = all.map((l, i) => [Math.hypot(l[0] - pos.x, (l[1] + 2.5 - pos.y) * (l[3] ? 1.5 : 0.5), l[2] - pos.z), i]).sort((a, b) => a[0] - b[0]).slice(0, 3); }
     near.forEach(([d, i], k) => { const [x, y, z, f] = all[i]; real[k].position.set(x, y + 3.9, z); real[k].intensity = night * (f ?? 14); });
     if (WU) {

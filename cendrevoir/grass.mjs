@@ -97,6 +97,10 @@ export function makeGrass(THREE, scene, P, T, uTime, opts = {}) {
       .replace('#include <normal_fragment_begin>', '#include <normal_fragment_begin>\n normal = normalize(vNormal); nonPerturbedNormal = normal;');
   };
   mat.customProgramCacheKey = () => 'grass2' + (lite ? 'l' : '') + (O ? 'o' : '');
+  // is there any lawn within reach of the patch? (squares of 4 m that hold some; down on the quays and in most streets there is none)
+  const Q = 4, QX = Math.ceil(NX * C / Q), QZ = Math.ceil(NZ * C / Q), lawn = new Uint8Array(QX * QZ);
+  for (let j = 0; j < NZ; j++) for (let i = 0; i < NX; i++) if (data[(j * NX + i) * 4 + 2] > 0) lawn[Math.floor(j * C / Q) * QX + Math.floor(i * C / Q)] = 1;
+  const near = (x, z) => { if (cur !== null) return true; const r = R + Q, a = Math.floor((x - x0) / Q), b = Math.floor((z - z0) / Q), n = Math.ceil(r / Q); for (let j = Math.max(0, b - n); j <= Math.min(QZ - 1, b + n); j++) for (let i = Math.max(0, a - n); i <= Math.min(QX - 1, a + n); i++) if (lawn[j * QX + i]) { const dx = Math.max(0, x0 + i * Q - x, x - x0 - (i + 1) * Q), dz = Math.max(0, z0 + j * Q - z, z - z0 - (j + 1) * Q); if (dx * dx + dz * dz < R * R) return true; } return false; };
   const mesh = new THREE.Mesh(geo, mat); mesh.frustumCulled = false; mesh.receiveShadow = true; mesh.name = 'grass';
   scene.add(mesh);
   const at = (x, z) => { const i = Math.floor((x - x0) / C), j = Math.floor((z - z0) / C); return i >= 0 && j >= 0 && i < NX && j < NZ && data[(j * NX + i) * 4 + 2] > 0; };   // is it lawn here?
@@ -104,5 +108,5 @@ export function makeGrass(THREE, scene, P, T, uTime, opts = {}) {
   const sets = new Map([[null, { map, b: U.uGB.value.clone(), n: U.uGN.value.clone(), h: U.uGH.value.clone() }]]); let cur = null;
   const use = L => { if (L === cur) return; cur = L; let q = sets.get(L); if (!q) { const t = new THREE.DataTexture(L.data, L.NX, L.NZ); t.magFilter = t.minFilter = THREE.NearestFilter; t.needsUpdate = true; sets.set(L, q = { map: t, b: new THREE.Vector4(L.x0, L.z0, 1 / (L.NX * L.C), 1 / (L.NZ * L.C)), n: new THREE.Vector2(L.NX, L.NZ), h: new THREE.Vector2(L.k, L.y0) }); }
     U.uGrassMap.value = q.map; U.uGB.value.copy(q.b); U.uGN.value.copy(q.n); U.uGH.value.copy(q.h); };
-  return { mesh, tufts: nT, U, at, use };
+  return { mesh, tufts: nT, U, at, use, near };
 }

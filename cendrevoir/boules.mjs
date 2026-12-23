@@ -2,6 +2,7 @@
 // with two benches for those watching (plan FEATURES kind 'boules', TREES, BENCHES). A 13 x 4 m bed of fine stabilised
 // sand-gravel edged with treated timber boards on edge and corner stakes; the throwing circle scratched at the west end,
 // dents where boules landed toward the east end, raked smoother down the middle; a small sign of the Amicale bouliste.
+import { bakeParts } from './melt.mjs';
 import { wets } from './wet.mjs';
 export function makeBoules(THREE, scene, P) {
   const f = (P.FEATURES ?? []).find(q => q.kind === 'boules'); if (!f) return null;
@@ -44,6 +45,6 @@ export function makeBoules(THREE, scene, P) {
   const st = new THREE.CanvasTexture(SC); st.colorSpace = THREE.SRGBColorSpace;
   const sg = new THREE.Group(); sg.position.set(x0 - 0.35, y, z1 - 0.4); sg.rotation.y = -Math.PI / 2 - 0.35; scene.add(sg);   // turned toward the square's middle
   const sp = new THREE.Mesh(new THREE.BoxGeometry(0.06, 1.25, 0.06).translate(0, 0.625, 0), wood); sp.castShadow = true; sg.add(sp);
-  const plate = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.21, 0.02), [wood, wood, wood, wood, new THREE.MeshLambertMaterial({ map: st }), wood]); plate.position.set(0, 1.12, 0.04); plate.castShadow = true; sg.add(plate);
+  const plate = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.21, 0.02), [wood, wood, wood, wood, new THREE.MeshLambertMaterial({ map: st }), wood]); plate.position.set(0, 1.12, 0.04); plate.castShadow = true; sg.add(plate); bakeParts(THREE, [sg]);
   return { boards: parts.length, posts: post.length };
 }

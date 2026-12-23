@@ -81,7 +81,7 @@ export function makeMoss(THREE, scene, P, T) {
   const mm = new THREE.InstancedMesh(cushion, new THREE.MeshLambertMaterial({ vertexColors: true, map: mtex, color: 0xffffff }), Math.max(1, moss.length));
   moss.forEach((o, k) => { q.setFromEuler(e.set(0, o.along + (o.rot - 3.14) * 0.25, 0)); p.set(o.x, o.y, o.z); sc.set(o.r * o.stretch, o.r, o.r);
     mm.setMatrixAt(k, m4.compose(p, q, sc)); mm.setColorAt(k, c.set(MC[Math.floor(o.t * MC.length)])); });
-  mm.count = moss.length; mm.receiveShadow = true; mm.computeBoundingSphere(); scene.add(mm);
+  mm.count = moss.length; mm.userData.near = 30; mm.receiveShadow = true; mm.computeBoundingSphere(); scene.add(mm);
   const gm = new THREE.InstancedMesh(tuft, new THREE.MeshLambertMaterial({ map: tex, alphaTest: 0.5, side: THREE.DoubleSide }), Math.max(1, grass.length));
   grass.forEach((o, k) => { q.setFromEuler(e.set(0, o.rot, 0)); p.set(o.x, o.y, o.z); sc.set(o.h, o.h, o.h); gm.setMatrixAt(k, m4.compose(p, q, sc)); });
   gm.count = grass.length; gm.receiveShadow = true; gm.computeBoundingSphere(); scene.add(gm);

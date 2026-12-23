@@ -10,13 +10,15 @@
 // - things smaller than a pixel from here are left out.
 // It works on whatever is in the scene: a new module needs no word here. Trusted: a mesh with frustumCulled on stays inside its
 // bounds. Left alone: shader effects and meshes that say frustumCulled = false (but for a few dozen moving instances).
+// A stand-in is nobody else's business: a module that switches layers at run time (fartown.mjs) must pass over userData.proxy.
 // ?sight=off turns it off; SIGHT.on = false too. SIGHT.why(mesh) tells what was decided.
 const N = 768, NB = 96, KB = 10.6, CELL = 16, TAU = Math.PI * 2, PAD = 0.5;
 
 // the horizon itself is plain numbers (sighttest.mjs tries it against real rays)
 export function makeHorizon(plots) {
+  // (town gates and water gates are seen through: their passages and the arch over the canal)
   const H = new Float32Array(N * NB), C = new Float32Array(N / 8 * NB), lo = new Float32Array(N), hi = new Float32Array(N), own = new Float64Array(4), S = { x: 0, y: 0, z: 0, inside: null, skip: null };
-  const R = plots.filter(p => !p.under && !p.lm?.gate).map(p => ({ p, cx: p.cx, cz: p.cz, ux: p.ux, uz: p.uz, hw: Math.max(0.1, p.hw - 0.35), hd: Math.max(0.1, p.hd - 0.35), top: p.eaves + (p.yb ?? 0), r: Math.hypot(p.hw, p.hd) }));
+  const R = plots.filter(p => !p.under && !p.lm?.gate && !p.lm?.waterArch).map(p => ({ p, cx: p.cx, cz: p.cz, ux: p.ux, uz: p.uz, hw: Math.max(0.1, p.hw - 0.35), hd: Math.max(0.1, p.hd - 0.35), top: p.eaves + (p.yb ?? 0), r: Math.hypot(p.hw, p.hd) }));
   const bk = t => Math.log2(t / 0.5) * KB;
   // a block seen from the eye: every direction it fills completely, from the bucket past its near face on
   function block(b) {
@@ -30,12 +32,13 @@ export function makeHorizon(plots) {
   function enter(b, u, v, a) { const c = Math.cos(a), s = Math.sin(a), du = c * b.ux + s * b.uz, dv = -c * b.uz + s * b.ux; let t0 = 0, t1 = 1e9;
     for (const [p, d, h] of [[u, du, b.hw], [v, dv, b.hd]]) { if (Math.abs(d) < 1e-9) { if (Math.abs(p) > h) return 1e9; continue; } const a0 = (-h - p) / d, a1 = (h - p) / d; t0 = Math.max(t0, Math.min(a0, a1)); t1 = Math.min(t1, Math.max(a0, a1)); }
     return t0 > t1 + 1e-6 ? 1e9 : t0; }
+  // thin: houses that hide only up to so high (a Map, plot > height)
   // ways: openings of the house the eye is in [{ x0, z0, x1, z1, y0, y1, via }], or null out of doors. skip: plots that hide nothing now
-  function look(x, y, z, ways = null, skip = null, extra = []) {
+  function look(x, y, z, ways = null, skip = null, extra = [], thin = null) {
     S.x = x; S.y = y; S.z = z; S.inside = ways; H.fill(-1e9); own.fill(1e9); own[2] = own[3] = -1e9;
     // the house you are in is always drawn: whatever touches it is
     for (const p of skip ?? []) { const ex = Math.abs(p.ux) * p.hw + Math.abs(p.uz) * p.hd + 0.6, ez = Math.abs(p.uz) * p.hw + Math.abs(p.ux) * p.hd + 0.6; own[0] = Math.min(own[0], p.cx - ex); own[1] = Math.min(own[1], p.cz - ez); own[2] = Math.max(own[2], p.cx + ex); own[3] = Math.max(own[3], p.cz + ez); }
-    for (const b of R) if (!skip?.has(b.p) && Math.hypot(b.cx - x, b.cz - z) < 260) block(b);
+    for (const b of R) if (!skip?.has(b.p) && Math.hypot(b.cx - x, b.cz - z) < 260) { const t = thin?.get(b.p); if (t === undefined || Math.hypot(b.cx - x, b.cz - z) > 60) block(b); else { const k = b.top; b.top = Math.min(k, t); block(b); b.top = k; } }
     for (const b of extra) block(b);
     for (let i = 0; i < N; i++) { let m = -1e9; for (let k = i * NB, e = k + NB; k < e; k++) { if (H[k] > m) m = H[k]; else H[k] = m; } }
     for (let i = 0; i < N / 8; i++) for (let k = 0; k < NB; k++) { let m = 1e9; for (let j = 0; j < 8; j++) { const v = H[(i * 8 + j) * NB + k]; if (v < m) m = v; } C[i * NB + k] = m; }     // eight directions at a time: the lowest of them
@@ -69,11 +72,15 @@ export function makeRooms(P, T) {
   // the whole front of the ground floor is one way out: the shop glass, the street door, the windows (simple, and never too little)
   for (const h of L) if (h.I && !h.I.turret) { const [ox, oz, nx, nz] = h.I.front, p = h.p, w = Math.abs(nx * p.ux + nz * p.uz) > 0.7 ? p.hd : p.hw, ax = -nz, az = nx, m = (p.cx - ox) * ax + (p.cz - oz) * az; h.gf = { x0: ox + ax * (m - w), z0: oz + az * (m - w), x1: ox + ax * (m + w), z1: oz + az * (m + w), y0: h.I.floor - 0.2, y1: h.I.floor + 3.6 }; }
   function at(x, y, z) {
-    for (const h of L) { const p = h.p; if (!inP(p, x, z, 0.6)) continue; if (p.church) return [p, null, L.filter(q => q.p.church).map(q => q.p)];
-      const H = h.H, top = p.eaves + (p.yb ?? 0); if (!h.gf || !inP(p, x, z, -0.45) || y > top - 0.4 || (H?.attic && y > H.floors[H.floors.length - 1].y)) return [p, null, [p]];
+    // (a party wall away stands the neighbour: the house you are really in comes first, else its windows hid the street)
+    const home = L.find(h => inP(h.p, x, z));
+    for (const h of home ? [home] : L) { const p = h.p; if (!inP(p, x, z, 0.6)) continue; if (p.church) return [p, null, L.filter(q => q.p.church).map(q => q.p)];
+      const H = h.H, top = p.eaves + (p.yb ?? 0); if (!h.gf || !home || y > top - 0.4 || (H?.attic && y > H.floors[H.floors.length - 1].y)) return [p, null, [p]];
       const ways = [], low = !H || y < H.L[1].y - 0.4; let hall = null;
       if (low) { if (H) { const F = H.F, d = -((x - F.o[0]) * F.n[0] + (z - F.o[1]) * F.n[1]); if (d > H.h0 + 0.1) { const a = F.W(H.doorS - 0.75, 0, -H.h0), b = F.W(H.doorS + 0.75, 0, -H.h0); hall = { x0: a[0], z0: a[2], x1: b[0], z1: b[2] }; } } ways.push(hall ? { ...h.gf, via: hall } : h.gf); }
       for (const w of h.wins) if (w.y0 < y + 3.2 && w.y1 > y - 3.4 && !(low && w.y1 < h.gf.y1 && Math.abs((w.x0 - h.gf.x0) * h.I.front[2] + (w.z0 - h.gf.z0) * h.I.front[3]) < 0.8)) ways.push(w);
+      // at a window or in the door you can lean out: from there all of the street counts
+      for (const w of ways) { const dx = w.x1 - w.x0, dz = w.z1 - w.z0, t = Math.max(0, Math.min(1, ((x - w.x0) * dx + (z - w.z0) * dz) / (dx * dx + dz * dz || 1))); if (Math.hypot(w.x0 + dx * t - x, w.z0 + dz * t - z) < 0.45) return [p, null, [p]]; }
       return [p, ways, [p]]; }
     return null; }
   return { at, L, inP };
@@ -91,6 +98,8 @@ export function makeSight(THREE, scene, camera, renderer, P, T, { skip = [], tow
   }
   const one = m => !Array.isArray(m), shader = m => m.isShaderMaterial || m.isRawShaderMaterial;
   function add(o) {
+    // a see-through thing with two sides was drawn twice (its backs, then its fronts): for panes, decals and films once is the same
+    for (const m of [].concat(o.material)) if (m && m.transparent && m.side === THREE.DoubleSide && !m.forceSinglePass && !m.depthWrite) { m.forceSinglePass = m.needsUpdate = true; m.userData.once = 1; }   // (needsUpdate: drawn the old way before, it still wears the program of its front side only)
     const g = o.geometry, mat = o.material, e = { o, how: 'none', hide: false, x0: 0, y0: 0, z0: 0, x1: 0, y1: 0, z1: 0, sz: 0, w: new Float32Array(6).fill(1e9), cells: null, px: null, live: 0, ver: 0, redo: 0, late: true }; ents.set(o, e); list.push(e);
     if (ghost.has(o)) { e.how = 'ghost'; e.hide = true; e.late = false; return; }     // drawn as part of its whole
     if (!g?.attributes?.position || o.isSkinnedMesh || (g.isInstancedBufferGeometry && !g.boundingBox)) return;
@@ -117,7 +126,8 @@ export function makeSight(THREE, scene, camera, renderer, P, T, { skip = [], tow
   // a thing that stands inside a house is seen through its front: it counts as wide as the house (its height stays its own)
   function indoor(e) {
     const x = (e.x0 + e.x1) / 2, z = (e.z0 + e.z1) / 2, ch = String(e.o.userData?.chunk ?? ''), all = ch.startsWith('in:'); if (e.y1 < -0.5 || (!all && Math.max(e.x1 - e.x0, e.z1 - e.z0) > 30)) return;
-    for (const h of RM.L) { const p = h.p, hit = all ? p.cx + p.hw > e.x0 - 2 && p.cx - p.hw < e.x1 + 2 && RM.inP(p, Math.max(e.x0, Math.min(e.x1, p.cx)), Math.max(e.z0, Math.min(e.z1, p.cz)), 0) : RM.inP(p, x, z, -0.45); if (!hit) continue;
+    const X0 = e.x0, X1 = e.x1, Z0 = e.z0, Z1 = e.z1;     // (as it was: a box that grew house by house took in the whole row)
+    for (const h of RM.L) { const p = h.p, hit = all ? RM.inP(p, Math.max(X0, Math.min(X1, p.cx)), Math.max(Z0, Math.min(Z1, p.cz)), -0.3) : RM.inP(p, x, z, -0.45); if (!hit) continue;
       const set = p.church ? RM.L.filter(q => q.p.church) : [h]; for (const { p } of set) { const ex = Math.abs(p.ux) * p.hw + Math.abs(p.uz) * p.hd + 0.3, ez = Math.abs(p.uz) * p.hw + Math.abs(p.ux) * p.hd + 0.3; e.x0 = Math.min(e.x0, p.cx - ex); e.x1 = Math.max(e.x1, p.cx + ex); e.z0 = Math.min(e.z0, p.cz - ez); e.z1 = Math.max(e.z1, p.cz + ez); } if (!all) return; }
   }
   // ---------------------------------------------------------------- spread over the town: cells and a stand-in
@@ -134,9 +144,11 @@ export function makeSight(THREE, scene, camera, renderer, P, T, { skip = [], tow
     for (const k in g.attributes) if (!g.attributes[k].isInstancedBufferAttribute) pg.setAttribute(k, g.attributes[k]);
     if (inst) { if (g.index) pg.setIndex(g.index); px = new THREE.InstancedMesh(pg, o.material, o.count); px.instanceMatrix.setUsage(THREE.DynamicDrawUsage); e.at = [[px.instanceMatrix, o.instanceMatrix]];
       const like = a => { const q = new THREE.InstancedBufferAttribute(new a.array.constructor(a.array.length), a.itemSize, a.normalized, a.meshPerAttribute); q.gpuType = a.gpuType; q.setUsage(THREE.DynamicDrawUsage); e.at.push([q, a]); return q; };
-      if (o.instanceColor) px.instanceColor = like(o.instanceColor); for (const k in g.attributes) if (g.attributes[k].isInstancedBufferAttribute) pg.setAttribute(k, like(g.attributes[k])); px.count = 0; e.sz = 0; }
+      if (o.instanceColor) px.instanceColor = like(o.instanceColor); for (const k in g.attributes) if (g.attributes[k].isInstancedBufferAttribute) pg.setAttribute(k, like(g.attributes[k]));
+      // see-through things are sorted by the middle of all their instances: the stand-in takes the same place in the row (lantern glass went behind shop windows)
+      if (o.boundingSphere) px.boundingSphere = o.boundingSphere.clone(); else { px.instanceMatrix.array.set(o.instanceMatrix.array); px.computeBoundingSphere(); } px.count = 0; e.sz = 0; }
     else { const src = g.index, big = g.attributes.position.count > 65535, ix = new (big ? Uint32Array : Uint16Array)((src ? src.count : g.attributes.position.count)); let i = 0;
-      for (const c of cells) { c.i0 = i; for (const t of c.ids) for (let j = 0; j < 3; j++) ix[i++] = src ? src.getX(t * 3 + j) : t * 3 + j; c.n = i - c.i0; c.ids = null; } pg.setIndex(new THREE.BufferAttribute(ix, 1)); px = new THREE.Mesh(pg, o.material); }
+      for (const c of cells) { c.i0 = i; for (const t of c.ids) for (let j = 0; j < 3; j++) ix[i++] = src ? src.getX(t * 3 + j) : t * 3 + j; c.n = i - c.i0; c.ids = null; } pg.setIndex(new THREE.BufferAttribute(ix, 1)); pg.boundingSphere = g.boundingSphere; px = new THREE.Mesh(pg, o.material); }
     px.userData.proxy = 1; px.frustumCulled = false; px.visible = false; px.matrixAutoUpdate = px.matrixWorldAutoUpdate = false; px.matrixWorld.copy(W); px.renderOrder = o.renderOrder; px.receiveShadow = o.receiveShadow; scene.add(px); e.px = px; e.cells = cells; e.inst = inst; if (!inst) ranged(e); e.sig = -1; e.mat = o.material;
   }
   function drop(e) { if (!e.px) return; scene.remove(e.px); e.px.geometry.setIndex(null); for (const k in e.px.geometry.attributes) if (!e.at?.some(q => q[0] === e.px.geometry.attributes[k])) e.px.geometry.deleteAttribute(k); e.px.geometry.dispose(); e.px.dispose?.(); e.px = e.cells = e.at = null; }
@@ -168,9 +180,10 @@ export function makeSight(THREE, scene, camera, renderer, P, T, { skip = [], tow
     if (e.cells) { if (o.geometry.attributes.position !== e.px.geometry.attributes.position && !o.isInstancedMesh || o.children.length || moved(e) || (version(o) !== e.ver && !o.userData.steady)) { drop(e); e.ver = version(o); bounds(e); e.redo++; e.calm = performance.now() + 2500; } }
     else if (moved(e) || (o.isInstancedMesh && version(o) !== e.ver)) { e.ver = version(o); bounds(e); e.live = 90; if (e.calm) e.calm = performance.now() + 2500; } else if (e.live) e.live--;
     else if (e.calm && performance.now() > e.calm) { e.calm = 0; if (e.redo < 60) split(e); }                  // a conker kicked away: whole while it rolls, in cells again once all lies still
-    if (e.cells) { const all = HZ.hidden(e.x0, e.y0, e.z0, e.x1, e.y1, e.z1); let h = 0; for (let i = 0; i < e.cells.length; i++) { const c = e.cells[i]; c.on = !all && !gone(c.x0, c.y0, c.z0, c.x1, c.y1, c.z1, c.sz, true); if (c.on) h = (h * 31 + i + 1) | 0; } e.want = h; e.hide = true; return; }
+    if (e.cells) { const all = HZ.hidden(e.x0, e.y0, e.z0, e.x1, e.y1, e.z1); let h = 0; for (let i = 0; i < e.cells.length; i++) { const c = e.cells[i]; c.on = !all && !(o.userData.near > 0 && Math.max(c.x0 - eye.x, eye.x - c.x1, c.z0 - eye.z, eye.z - c.z1) > o.userData.near) && !gone(c.x0, c.y0, c.z0, c.x1, c.y1, c.z1, c.sz, true); if (c.on) h = (h * 31 + i + 1) | 0; } e.want = h; e.hide = true; return; }
     e.hide = gone(e.x0, e.y0, e.z0, e.x1, e.y1, e.z1, e.sz, o.isInstancedMesh) || (o.userData.near > 0 && Math.max(e.x0 - eye.x, eye.x - e.x1, e.z0 - eye.z, eye.z - e.z1) > o.userData.near);
   }
+  let up = false; const THIN = new Map(RM.L.filter(h => h.H).map(h => [h.p, h.H.L[1].y]));
   let slack = 0;                                                                              // the headset's picture is taken from a head pose one frame newer than this one
   const inView = c => { sph.center.set((c.x0 + c.x1) / 2, (c.y0 + c.y1) / 2, (c.z0 + c.z1) / 2); sph.radius = Math.sqrt((c.x1 - c.x0) ** 2 + (c.y1 - c.y0) ** 2 + (c.z1 - c.z0) ** 2) / 2; if (slack) sph.radius += 0.5 + slack * (Math.abs(sph.center.x - eye.x) + Math.abs(sph.center.z - eye.z)); return fr.intersectsSphere(sph); };
   // the instances of the cells in sight and roughly ahead, side by side at the front of the stand-in's buffers
@@ -184,9 +197,11 @@ export function makeSight(THREE, scene, camera, renderer, P, T, { skip = [], tow
     const xr = A.xr ?? renderer.xr.isPresenting, now = performance.now(), jump = eye.distanceToSquared(last) > 4, hfov = xr ? 1.15 : Math.atan(Math.tan(camera.fov * Math.PI / 360) * camera.aspect); cosW = Math.cos(Math.min(Math.PI, hfov + 0.55)); slack = xr ? 0.1 : 0;
     K = xr ? xrK : 0.45 * 2 * Math.tan(camera.fov * Math.PI / 360) / Math.max(200, renderer.domElement.height);
     if (!A.freeze && (now > tScan || fresh)) { tScan = now + 2500; gather(); }
-    if (jump || eye.distanceToSquared(last) > 0.0144) { last.copy(eye); const r = RM.at(eye.x, eye.y, eye.z); wall = !r && Math.abs(eye.z) > 8.9 && Math.abs(eye.x) < 119 && eye.y > 0.4 && eye.y < 4 ? 1 : null; HZ.look(eye.x, eye.y, eye.z, r?.[1] ?? null, r ? new Set(r[2]) : null, eye.y < -0.4 && Math.abs(eye.z) < 8.5 ? QUAY : []); A.at = r; turn = list.length; }
+    if (jump || eye.distanceToSquared(last) > 0.0144) { last.copy(eye); const r = RM.at(eye.x, eye.y, eye.z); wall = !r && Math.abs(eye.z) > 8.9 && Math.abs(eye.x) < 119 && eye.y > 0.4 && eye.y < 4 ? 1 : null; const ways = r?.[1] ?? null, own = r ? new Set(r[2]) : null, quay = eye.y < -0.4 && Math.abs(eye.z) < 8.5 ? QUAY : []; A.at = r; turn = list.length;
+      // upstairs you look in at a window opposite and out at the back of that house: the walls and roofs beyond it count too
+      up = eye.y > 3; if (up) { HZ.look(eye.x, eye.y, eye.z, ways, own, quay, THIN); for (const e of wholes) judge(e); } HZ.look(eye.x, eye.y, eye.z, ways, own, quay); }
     // everything in the first picture and after a jump; walking, a fifth of it each frame; standing still, a little (things move)
-    if (jump || fresh || turn > 0 && (wt = (wt + 1) % 5) === 0) for (const e of wholes) judge(e);
+    if (!up && (jump || fresh || turn > 0 && (wt = (wt + 1) % 5) === 0)) for (const e of wholes) judge(e);
     const n = jump || fresh ? list.length : turn > 0 ? Math.ceil(list.length / 5) : Math.ceil(list.length / 24); turn -= n; for (let i = 0; i < n && list.length; i++) { cursor = (cursor + 1) % list.length; judge(list[cursor]); } fresh = false; for (const e of list) if (e.live) judge(e); A.evals += n;
     const re = jump || lastF.dot(fwd) < 0.97 || steep; if (re) lastF.copy(fwd);
     pm.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse); fr.setFromProjectionMatrix(pm);
@@ -201,7 +216,7 @@ export function makeSight(THREE, scene, camera, renderer, P, T, { skip = [], tow
   // ---------------------------------------------------------------- round each picture of the town; its shadows see everything
   const masks = [], put = () => { for (let i = 0; i < hids.length; i++) { masks[i] = hids[i].layers.mask; hids[i].layers.mask &= ~1; } for (const p of shown) p.visible = true; }, back = () => { for (let i = 0; i < hids.length; i++) hids[i].layers.mask = masks[i]; for (const p of shown) p.visible = false; };
   const draw = renderer.render, sm = renderer.shadowMap, shade = sm.render; let busy = false;
-  sm.render = function (l, s, c) { if (s !== scene || !l.length || !(sm.autoUpdate || sm.needsUpdate)) return shade.call(this, l, s, c); if (busy) back(); for (const e of wholes) { e.px.visible = true; e.px.geometry.setDrawRange(0, Infinity); } shade.call(this, l, s, c); for (const e of wholes) { e.px.visible = false; const R = e.R; if (R.n) e.px.geometry.setDrawRange(R.a[0], R.b[0]); } if (busy) put(); };
+  sm.render = function (l, s, c) { if (s !== scene || !l.length || !(sm.autoUpdate || sm.needsUpdate)) return shade.call(this, l, s, c); if (busy) back(); for (const e of wholes) { e.px.visible = e.cells.some(c => c.o.layers.mask & 1); e.px.geometry.setDrawRange(0, Infinity); } shade.call(this, l, s, c); for (const e of wholes) { e.px.visible = false; const R = e.R; if (R.n) e.px.geometry.setDrawRange(R.a[0], R.b[0]); } if (busy) put(); };
   renderer.render = function (s, c) { if (!A.on || s !== scene || c !== camera || s.overrideMaterial) return draw.call(this, s, c);
     const t = performance.now(); if (camera.parent === null) camera.updateMatrixWorld(); hids.length = shown.length = 0; look(); put(); A.ms += (performance.now() - t - A.ms) * 0.05; A.hid = hids.length; A.n = list.length; busy = true; try { draw.call(this, s, c); } finally { busy = false; back(); } };
   return Object.assign(A, { look: () => { hids.length = shown.length = 0; look(); }, HZ, RM, ents, list, refresh: () => { fresh = true; }, why: o => { const e = ents.get(o); return e && { how: e.how, hide: e.hide, cells: e.cells?.length, on: e.cells?.filter(c => c.on).length, box: [e.x0, e.y0, e.z0, e.x1, e.y1, e.z1], sz: e.sz }; } });

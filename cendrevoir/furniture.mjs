@@ -9,6 +9,7 @@
 //   Saint-Val, the cinema club, a lost cat);
 // - city bicycles parked at the bike stands, in faded colours, baskets and racks, chained to the hoops.
 
+import { bakeParts } from './melt.mjs';
 import { addDetail } from './detail.mjs';
 export function makeFurniture(THREE, scene, P, T) {
   const DOORS = T.doors ?? P.DOORS;                 // the built doors carry their facade normal
@@ -104,10 +105,11 @@ export function makeFurniture(THREE, scene, P, T) {
   }
   // ------------------------------------------------ La Poste letter boxes: yellow, a blue band, the slot
   const yellow = addDetail(THREE, new THREE.MeshLambertMaterial({ color: 0xf0c020 }), 1, 3, 0.45), blue = addDetail(THREE, new THREE.MeshLambertMaterial({ color: 0x1d3a7a }), 1, 3, 0.45), black = new THREE.MeshLambertMaterial({ color: 0x151515 });
+  const solid = [];                                                       // (put together from a few shapes each: one draw a material)
   const box = (parent, x, y, z) => { const b = new THREE.Group(); b.position.set(x, y, z); parent.add(b);
     const m = (geo, mt, yy, zz) => { const me = new THREE.Mesh(geo, mt); me.position.set(0, yy, zz); me.castShadow = true; b.add(me); };
     m(new THREE.BoxGeometry(0.4, 0.55, 0.22), yellow, 0, 0.11); m(new THREE.CylinderGeometry(0.2, 0.2, 0.22, 10, 1, false, -Math.PI / 2, Math.PI).rotateX(Math.PI / 2).rotateZ(Math.PI / 2), yellow, 0.27, 0.11);
-    m(new THREE.BoxGeometry(0.41, 0.06, 0.225), blue, 0.1, 0.11); m(new THREE.BoxGeometry(0.22, 0.02, 0.01), black, 0.2, 0.225); return b; };
+    m(new THREE.BoxGeometry(0.41, 0.06, 0.225), blue, 0.1, 0.11); m(new THREE.BoxGeometry(0.22, 0.02, 0.01), black, 0.2, 0.225); solid.push(b); return b; };
   const pst = DOORS.find(d => d.id === 'poste');
   if (pst) { const n = pst.n, r = [-n[1], n[0]], b = box(group, pst.p[0] - r[0] * 1.15, 1.05 + P.terrainY(pst.p[0], pst.p[1]), pst.p[1] - r[1] * 1.15); b.rotation.y = Math.atan2(n[0], n[1]); }
   if (P.FURNITURE?.postbox) { const [x, z] = P.FURNITURE.postbox, y0 = P.terrainY(x, z); const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.05, 1.05, 6).translate(0, 0.525, 0), black); pole.position.set(x, y0, z); group.add(pole); box(group, x, y0 + 1.05, z - 0.13); }
@@ -123,7 +125,7 @@ export function makeFurniture(THREE, scene, P, T) {
     const green = addDetail(THREE, new THREE.MeshLambertMaterial({ color: 0x2e4a36 }), 1, 3, 0.55), M = new THREE.Group(); M.position.set(x, y0, z); group.add(M);
     const add = (geo, mt, yy) => { const me = new THREE.Mesh(geo, mt); me.position.y = yy; me.castShadow = true; M.add(me); return me; };
     add(new THREE.CylinderGeometry(0.62, 0.68, 0.35, 16), green, 0.175); add(new THREE.CylinderGeometry(0.58, 0.58, 2.4, 16, 1, true), new THREE.MeshLambertMaterial({ map: t }), 1.55);
-    add(new THREE.CylinderGeometry(0.7, 0.62, 0.18, 16), green, 2.84); add(new THREE.ConeGeometry(0.7, 0.55, 16), green, 3.2).userData.cover = 1; add(new THREE.SphereGeometry(0.1, 8, 6), green, 3.55);
+    add(new THREE.CylinderGeometry(0.7, 0.62, 0.18, 16), green, 2.84); add(new THREE.ConeGeometry(0.7, 0.55, 16), green, 3.2).userData.cover = 1; add(new THREE.SphereGeometry(0.1, 8, 6), green, 3.55); solid.push(M);
   }
   // ------------------------------------------------ bicycles at the stands
   {
@@ -144,6 +146,6 @@ export function makeFurniture(THREE, scene, P, T) {
       const off = s.along === 'z' ? [0.12, 0] : [0, 0.12]; M4.compose(V.set(s.p[0] + off[0], 0.12, s.p[1] + off[1]), Q, S1); fm.setMatrixAt(k, M4); dm.setMatrixAt(k, M4); fm.setColorAt(k, C.setHex(cols[k % cols.length])); });
     for (const m of [fm, dm]) { m.castShadow = true; m.receiveShadow = true; group.add(m); }
   }
-  group.traverse(o => { if (o.isMesh) o.receiveShadow = true; });
+  group.traverse(o => { if (o.isMesh) o.receiveShadow = true; }); bakeParts(THREE, solid);
   return { signs, morris };
 }

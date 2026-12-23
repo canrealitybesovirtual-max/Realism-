@@ -4,7 +4,7 @@ import * as P from './plan.mjs';
 import { makeHorizon } from './sight.mjs';
 const plots = P.plots(), HZ = makeHorizon(plots), hs = i => { const h = Math.sin(i * 127.1) * 43758.5453; return h - Math.floor(h); };
 const inP = (p, x, z, m = 0) => { const u = (x - p.cx) * p.ux + (z - p.cz) * p.uz, v = -(x - p.cx) * p.uz + (z - p.cz) * p.ux; return Math.abs(u) < p.hw + m && Math.abs(v) < p.hd + m; };
-const clear = (a, b) => { const dx = b[0] - a[0], dz = b[2] - a[2], L = Math.hypot(dx, dz); for (const p of plots) { if (p.under || p.lm?.gate) continue; let t0 = 0, t1 = 1; const u = (a[0] - p.cx) * p.ux + (a[2] - p.cz) * p.uz, v = -(a[0] - p.cx) * p.uz + (a[2] - p.cz) * p.ux, du = dx * p.ux + dz * p.uz, dv = -dx * p.uz + dz * p.ux;
+const clear = (a, b) => { const dx = b[0] - a[0], dz = b[2] - a[2], L = Math.hypot(dx, dz); for (const p of plots) { if (p.under || p.lm?.gate || p.lm?.waterArch) continue; let t0 = 0, t1 = 1; const u = (a[0] - p.cx) * p.ux + (a[2] - p.cz) * p.uz, v = -(a[0] - p.cx) * p.uz + (a[2] - p.cz) * p.ux, du = dx * p.ux + dz * p.uz, dv = -dx * p.uz + dz * p.ux;
   for (const [q, d, h] of [[u, du, p.hw], [v, dv, p.hd]]) { if (Math.abs(d) < 1e-9) { if (Math.abs(q) > h) { t0 = 2; break; } continue; } const s0 = (-h - q) / d, s1 = (h - q) / d; t0 = Math.max(t0, Math.min(s0, s1)); t1 = Math.min(t1, Math.max(s0, s1)); }
   if (t0 < t1 && Math.min(a[1] + (b[1] - a[1]) * t0, a[1] + (b[1] - a[1]) * t1) < p.eaves + (p.yb ?? 0)) return false; } return true; };
 let n = 0, hid = 0, bad = 0, could = 0, k = 1;

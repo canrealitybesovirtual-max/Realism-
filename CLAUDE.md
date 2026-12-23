@@ -4944,3 +4944,14 @@ Lab (6 guns): grip R/L fires, off-angle grips settle, barrel grab can't fire, re
 - Linings: wall sheets run from floor to floor (a gap at floor thickness shows the sky beside the stairs). BOARD tint is for 'i_boards' only; on 'i_oak' it turns white.
 - Yard: leaning millstone, bench, flood-mark board (1919, 1947, 1990, 1983, 2020), plank bridge at z 24.4, foot bridge at z 171.4, 9 willows, 'Moulin du Val' on the Colmar signpost, on the town map. rainfall.mjs has a fourth roof-map zone here, so rain stops at the roof.
 - walk.mjs: 5 routes ('mill', 'leat').
+
+## Cendrevoir: what is drawn, checked by a second pair of eyes (corrections to sight.mjs; headset and real phone check needed)
+- About 700 random views (streets, wharves, rowing, rooms on every floor, shops, terraces, the tower, the valley; day, dusk, night, winter) compared with and without the culling: about 0-8 stray pixels a view are left, at half the draws (e.g. 44.0k > 21.2k over 70).
+- Fixed: the water gates (plots with `lm.waterArch`) counted as solid, so land, canal and the arch itself were missing seen from the canal and the wharves. Beside a party wall the neighbour was taken for the house you stand in: `RM.at` now asks for the plot you are really inside first; only right at a window or door (0.45 m) does all of the street count.
+- Stand-ins (`userData.proxy`) are nobody else's: fartown.mjs switched their layers off and the lanterns of Haut-Val vanished. Any module that walks the scene at run time to switch layers must pass over them.
+- See-through stand-ins keep the bounding sphere of the original, so they sort as it did. From upstairs (eye over 3 m) houses with real floors within 60 m hide the town's walls and roofs only up to their first floor: you can look in at one window and out at the back.
+- An interior's box no longer grows house by house along its row (it was never hidden behind anything).
+- Double-sided see-through materials without depth writing are drawn once (`forceSinglePass`, set in sight.mjs `add`), not twice with a program change each time: about 10 draws a view. If you set it on a material that has been drawn, set `needsUpdate` too.
+- Not drawn when there is nothing to see: the night's light meshes by day (31k triangles), the canal mist on clear days, the grass patch where no lawn is within reach (GRASS.near, 58k triangles), moss beyond 30 m, the church's inside with its candles and beams while you are outside and the portal is shut or you are not west of it (NAVE in index.html, `VIBES.nave`).
+- `userData.near` works for things spread over the town as well (a cell at a time). Petanque rack, boules sign, letter boxes and Morris column are melted; a door's OUVERT / FERME board is one mesh.
+- The bundler's two last duplicate keys are gone.
