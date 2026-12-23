@@ -94,7 +94,7 @@ float thrown(vec3 p) {
   float lip = 1. - smoothstep(.34, .47, length(vec2(abs(p.z) - 1.24, p.y - .32)));
   float liner = (1. - smoothstep(.40, .47, length(vec2(abs(p.z) - 1.24, p.y - .32)))) * (1. - smoothstep(.70, .77, abs(p.x)));   // inside the arch: everything the wheel throws
   float mouth = smoothstep(1.9, 1.96, p.z) * (1. - smoothstep(.40, .52, abs(p.x) + .35 * (.5 - p.y))) * smoothstep(.19, .22, p.y) * (1. - smoothstep(.47, .5, p.y));   // the air intake is a hole behind a mesh: spray goes in
-  return (low * .5 + tail * .85 + side * (max(fan.x, fan.y) * .75 + lip * .55) + nose * .35 + liner * 1.1) * (1. - .8 * mouth);
+  return (low * .5 + tail * .85 + side * (max(fan.x, fan.y) * .75 + lip * .55) + nose * .35 + liner * 1.1) * (1. - mouth) - .03 * mouth;
 }
 // where it packs: in the arches and round their lips, along the sill, on the flank and bumper behind the wheels, on every
 // ledge there
@@ -112,7 +112,7 @@ float packs(vec3 p, vec3 n) {
 float bodyGrime(vec3 p, vec3 n, float dirt) {
   vec4 g = grimeAt(p, n);
   float air = texture2D(uGrime, vec2((p.z + abs(p.x) * .8) * .17, p.y * .8 - abs(p.z) * .13)).b, snow = smoothstep(1.2, 1.5, uDirtW), far = smoothstep(.8, 4., grimePx);
-  float a = dirt * (thrown(p) * (.35 + 1.3 * air) + .04 + .12 * max(n.y, 0.) * n.y) * (.85 + .3 * g.z) * (1. - .45 * snow);
+  float a = dirt * max(thrown(p) * (.35 + 1.3 * air) + .04 + .12 * max(n.y, 0.) * n.y, .004) * (.85 + .3 * g.z) * (1. - .45 * snow);
   float film = 1. - exp(-3.2 * a);
   film += .7 * film * (1. - film) * (g.x - .5) * (1. - far);   // it is made of droplets
   float spray = cover(g.x, .38 * sqrt(a) * (1. - film) - .02, mix(.05, .5, far)) * .75;

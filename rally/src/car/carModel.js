@@ -183,9 +183,9 @@ const GRIME = {
   // faces, thicker toward the lip and round the hub; the spokes' flanks, their roots and the barrel (faces that do not look
   // outward) hold it caked, snow packs them white
   rim: `{ vec4 g = grimeAt(vTy, normalize(vTyN)); float r = length(vTy.yz), sn = smoothstep(1.2, 1.5, uDirtW), far = smoothstep(.8, 3., grimePx), corner = 1. - smoothstep(.45, .97, normalize(vTyN).x);
-    float a = (.3 + .7 * uDirt) * (.3 + .55 * smoothstep(.1, .22, r) + .3 * (1. - smoothstep(.05, .1, r)) + .75 * corner) * (.55 + .9 * g.z), film = 1. - exp(-3.4 * a * (1. - .55 * sn));
+    float a = (.3 + .7 * uDirt) * (.75 + .4 * smoothstep(.1, .22, r) + .3 * (1. - smoothstep(.05, .1, r)) + .75 * corner) * (.6 + .8 * g.z), film = 1. - exp(-3.8 * a * (1. - .55 * sn));
     film += .7 * film * (1. - film) * (g.x - .5) * (1. - far); float cake = smoothstep(.5, .85, corner * (.55 + .5 * g.z) + .5 * (g.y - .5) * (1. - .7 * far) + .25 * smoothstep(.15, .22, r)) * smoothstep(.02, .3, uDirt);
-    dirtM = min(1. - (1. - film) * (1. - cake), .96); dirtC *= mix(.94 + .16 * g.z, uDirtW * (.65 + .45 * g.y), cake); diffuseColor.rgb *= .8; }`,
+    dirtM = min(1. - (1. - film) * (1. - cake), .96); dirtC *= mix(.94 + .16 * g.z, uDirtW * (.65 + .45 * g.y), cake) * mix(.78, 1., sn); diffuseColor.rgb *= .8; }`,
   // tyres: black rubber, dusted all over by the road; the grooves hold more of it in one place than in the next and lie in
   // their own shade; snow packs them white
   tyre: `{ vec4 g = grimeAt(vTy, normalize(vTyN)); float d = .25 + .75 * uDirt, sn = smoothstep(1.2, 1.5, uDirtW), fill = smoothstep(.25, .75, g.z);
@@ -230,7 +230,7 @@ function addDirt(mat, U, kind, M) {
     if (!wheel) sh.fragmentShader = sh.fragmentShader.replace('#include <aomap_fragment>', '#include <aomap_fragment>\n { float w = 1. - .22 * carW * (1. - dirtM); reflectedLight.indirectDiffuse *= w * (1. + .55 * carBead); reflectedLight.directDiffuse *= w * (1. + .3 * carBead); }');
     carEnv(sh);
   };
-  mat.customProgramCacheKey = () => 'cardirt8' + kind;
+  mat.customProgramCacheKey = () => 'cardirt9' + kind;
 }
 // ---- glass: what a real pane does. Light through it is tinted by the plastic (rally cars: polycarbonate, the rear ones
 // filmed darker), and both its faces mirror the surroundings by Fresnel: ~8 % looking straight in, everything at
@@ -331,8 +331,8 @@ function discGlow(im, node, c0, U) {
     sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying float vHeat; varying vec2 vDisc; uniform float uDirt; uniform vec3 uDirtCol; float dRing, dDust;')
       .replace('#include <map_fragment>', `#include <map_fragment>
         { float r = length(vDisc), px = fwidth(r); dRing = smoothstep(.55, .68, r);
-          float swept = smoothstep(.62, .66, r) * (1. - smoothstep(.95, .975, r)), slot = 1. - smoothstep(.12, .3, dot(diffuseColor.rgb, vec3(.333)));
-          dDust = (.45 + .5 * uDirt) * mix(1., .16 + .5 * slot, swept);
+          float swept = smoothstep(.62, .66, r) * (1. - smoothstep(.95, .975, r)), slot = 1. - smoothstep(.025, .07, dot(diffuseColor.rgb, vec3(.333)));
+          dDust = (.45 + .5 * uDirt) * mix(1. - .8 * (1. - smoothstep(.36, .44, r)), .12 + .5 * slot, swept);   // (the hub's bore, seen through the rim's middle, stays a dark hole)
           diffuseColor.rgb = mix(diffuseColor.rgb * mix(1., .72 + .1 * sin(r * 190.) + .07 * sin(r * 463.), swept * (1. - smoothstep(.004, .012, px))), uDirtCol * .8, dDust); }`)
       .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\n roughnessFactor = mix(roughnessFactor, .95, dDust);')
       .replace('#include <metalnessmap_fragment>', '#include <metalnessmap_fragment>\n metalnessFactor *= 1. - dDust;')
@@ -341,7 +341,7 @@ function discGlow(im, node, c0, U) {
           vec3 bb = mix(vec3(.6, .03, 0.), vec3(2.2, .75, .12), t * t) * t;
           totalEmissiveRadiance += bb * dRing * 6.; }`);
   };
-  m.customProgramCacheKey = () => 'discglow2';
+  m.customProgramCacheKey = () => 'discglow3';
 }
 // exhaust flame: a short additive burst at the tailpipe (crossed quads along the pipe + a disc facing back),
 // procedural flickering core (blue-white at the pipe, orange tongue), ~70-140 ms per bang. No light (a point

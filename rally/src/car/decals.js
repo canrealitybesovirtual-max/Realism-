@@ -3,7 +3,7 @@
 // invented event, invented people, invented firms. The livery map itself carries no lettering (tools/build_livery.py: 4 mm
 // to the pixel is too coarse for it); this is one canvas at about 1 mm per pixel, laid on the car as one mesh: each decal is
 // projected along its direction onto the panels (paint or glass) and clipped to its rectangle, so it follows their curve.
-// One draw, about 1500 triangles, seen from outside only.
+// One draw, about 1700 triangles, seen from outside only.
 import * as THREE from 'three';
 
 const W = 1024, H = 800, NUM = '14', CREW = ['E. NYGAARD', 'T. HOLMBERG'], EVENT = 'NORDSKOG RALLY';

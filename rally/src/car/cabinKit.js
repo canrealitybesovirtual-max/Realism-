@@ -51,7 +51,7 @@ function kitGeometry() {
       const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(K, 3)); g.setIndex(I); g.computeVertexNormals(); add(g, M); };
     const hoop = Array.from({ length: NA }, (_, i) => [i / NA * Math.PI * 2, 1, 1]); mesh(rows, C.foam, ring);
     for (const y of ties) { mesh([[y - .0024, .925, 1], [y, .925 + .0014 / r, 1], [y + .0024, .925, 1]], C.tie, hoop);
-      const h = box(.0062, .0052, .0068, C.tie, .001), th = .55; h.rotateY(-th0 - th).translate(...at(y, th, .925 + .003 / r)); add(h, M); }   // the clasp, beside the slit
+      const h = box(.005, .0042, .0058, C.black, .0008), th = .55; h.rotateY(-th0 - th).translate(...at(y, th, .925 + .003 / r)); add(h, M); }   // the clasp, beside the slit
   };
   for (const s of [1, -1]) {
     const o = s < 0 ? -.003 : 0;   // the cage sits a little off centre
