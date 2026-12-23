@@ -409,10 +409,10 @@ function veg(w, road, ox, oz, lod, TF, HG) {
   // on the inside of corners, so the road ahead stays in sight.
   if (!desert) for (let j = Math.floor(oz / 2); j < Math.floor((oz + CHUNK) / 2); j++) for (let i = Math.floor(ox / 2); i < Math.floor((ox + CHUNK) / 2); i++) {
     const r = rngAt(w.seed, STREAM.VEG, i, j, 13), x = (i + r.next()) * 2, z = (j + r.next()) * 2, u = r.next(), mtn = w.biome === 'mountain';
-    if (u > 0.85 || !inside(x, z)) continue;
-    const st = treeShade(TF, x, z, 1, SH)[2], deep = sm(2.6, 5.5, st), tn = fbm(w.seed + 197, x / 13, z / 13, 2), edge = Math.max(sm(0.12, 0.9, st), 0.45 * sm(0.35, 0.8, forestMask(w, x, z)));
+    if (!inside(x, z)) continue;
+    const st = treeShade(TF, x, z, 1, SH)[2], deep = sm(2.6, 5.5, st), tn = fbm(w.seed + 197, x / 13, z / 13, 2), edge = Math.max(sm(0.08, 0.7, st), 0.45 * sm(0.35, 0.8, forestMask(w, x, z)));
     const core = sm(-0.12, 0.24, tn) * sm(0.25, 0.8, edge);   // 0 skirt of the thicket .. 1 its heart
-    let P = 0.85 * edge * (1 - 0.6 * deep) * (0.1 + 0.9 * sm(-0.36, 0.04, tn)) * (mtn ? 0.6 : 1);
+    let P = edge * (1 - 0.55 * deep) * (0.2 + 0.8 * sm(-0.38, 0, tn)) * (mtn ? 0.6 : 1);
     if (u > P) continue;
     const rd = roadD(x, z); if (rd < 2.6 || rd > 80) continue;
     const kv = info.dist < 1e8 ? road.curv[info.i] * info.d : 0, inner = kv > 0 && rd < 18 ? sm(0.004, 0.014, Math.abs(road.curv[info.i])) : 0;
@@ -424,7 +424,7 @@ function veg(w, road, ox, oz, lod, TF, HG) {
       : tall ? (st > 2.6 ? pick(BR.spruce, 0.6, BR.rowan, 0.4) : g < -0.1 ? pick(BR.birch, 0.4, BR.hazel, 0.35, BR.rowan, 0.15, BR.spruce, 0.1) : pick(BR.spruce, 0.34, BR.birch, 0.32, BR.rowan, 0.22, BR.hazel, 0.12))
       : st > 2.6 ? pick(BR.bracken, 0.75, BR.raspberry, 0.25) : g > 0.08 ? pick(BR.raspberry, 0.45, BR.nettle, 0.42, BR.bracken, 0.13) : pick(BR.bracken, 0.6, BR.raspberry, 0.25, BR.nettle, 0.15);
     const [h0, h1] = snowy ? [0.5, 1.2 + core] : BR_H[c], H = Math.min(cap, h0 + (h1 - h0) * r.next() * (0.35 + 0.65 * core)) * (0.9 + 0.2 * r.next());
-    put(K.brush, x, z, r.next() * 6.283, H, r, (0.86 + 0.28 * r.next()) * (1 - 0.25 * deep) * (!snowy && (c === BR.spruce || c === BR.heath) ? 1.35 : 1), 0.12, c + 0.98 * r.next());
+    put(K.brush, x, z, r.next() * 6.283, H, r, (0.86 + 0.28 * r.next()) * (1 - 0.25 * deep) * (!snowy && (c === BR.spruce || c === BR.heath) ? 1.2 : 1), 0.12, c + 0.98 * r.next());
   }
   if (lod > 0) return pack(lists);
   // ---- floor decals: needle duff ring at each trunk (contact darkening), litter / moss under canopy ----

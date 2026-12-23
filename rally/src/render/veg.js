@@ -389,7 +389,7 @@ function coverMaterial(map, fadeEnd, ms, B) {
 // a variation in aInst.x, its height in metres as the instance scale. Near, crossing cards with smaller ones leaning out
 // round them; further out one card that turns about its stem to face the eye (two triangles, no thin edge-on cards).
 // Width / height of the plant that fills each cell (printed by the tool):
-const BRUSH = { summer: [0.62, 0.86, 0.9, 1.0, 0.95, 1.0, 1.35, 0.78], snow: [0.72, 0.74, 0.86, 0.8, 0.85, 1.15, 0.85, 0.75] };
+const BRUSH = { summer: [0.56, 0.81, 0.97, 0.85, 0.87, 0.89, 1.3, 0.71], snow: [0.64, 0.66, 0.86, 0.72, 0.76, 1.17, 0.6, 0.75] };
 // inner cards through the stem, outer ones round it; 0 / 0: the turning card. Units: bush widths (x, z), heights (y); aCard: turns, hash, angle of the card
 function brushGeo(inner, outer) {
   const pos = [], nor = [], uv = [], card = [], idx = [];
@@ -409,7 +409,7 @@ function brushMaterial(map, fadeEnd, ms, snowy) {
   m.onBeforeCompile = s => {
     Object.assign(s.uniforms, U, VU, SWU, { uBrW: { value: snowy ? BRUSH.snow : BRUSH.summer } });
     s.vertexShader = s.vertexShader.replace('#include <common>', `#include <common>
-        attribute vec2 aInst; attribute vec3 aCard; uniform float uBrW[8]; uniform float uTime; uniform vec2 uWind; varying vec3 vTone; varying vec2 vH;` + SWARD_GLSL)
+        attribute vec2 aInst; attribute vec3 aCard; uniform float uBrW[8]; uniform float uTime; uniform vec2 uWind; varying vec3 vTone, vH;` + SWARD_GLSL)
       .replace('#include <uv_vertex>', `#include <uv_vertex>
         int cell = int(aInst.x); float vr = fract(aInst.x), mir = step(.5, fract(vr * 7.3 + aCard.y));
         vMapUv = (vec2(float(cell % 4), float(cell / 4)) + vec2(mix(uv.x, 1. - uv.x, mir), 1. - uv.y)) * vec2(.25, .5);`)
@@ -424,12 +424,20 @@ function brushMaterial(map, fadeEnd, ms, snowy) {
         vec3 transformed = aCard.x > .5 ? bR * position.x * W : vec3(position.x * W, 0., position.z * W); transformed.y += position.y * up - .1 * (1. - up);
         float gu = sin(uTime * 1.5 - dot(bw.xz, uWind) * .3) * .6 + sin(uTime * 3.3 + bw.x * 1.7 + position.x * 5.) * .3 + .4;
         transformed.xz += (bi * vec3(uWind.x, 0., uWind.y)).xz * gu * uv.y * uv.y * ${snowy ? '.012' : '.05'};
-        vH = vec2(uv.y, aCard.x > .5 ? 1. : smoothstep(.12, .4, abs(dot(vec2(-sin(aCard.z), cos(aCard.z)), vec2(dot(be, instanceMatrix[0].xz), dot(be, instanceMatrix[2].xz)) / bs))));   // a card seen edge on thins out instead of standing there as a blade
-        vTone = ${snowy ? 'vec3(1.)' : 'mix(vec3(1.), swardTone(bw.xz, 1.) / vec3(.106, .138, .032), .3)'};`);   // drier and lusher places tint the leaves a little
+        vH = vec3(uv.y, aCard.x > .5 ? 1. : smoothstep(.12, .4, abs(dot(vec2(-sin(aCard.z), cos(aCard.z)), vec2(dot(be, instanceMatrix[0].xz), dot(be, instanceMatrix[2].xz)) / bs))), ${snowy ? '.4' : 'cell == 2 || cell == 6 ? .35 : 1.'});   // needles let less through; a card seen edge on thins out instead of standing there as a blade
+        vTone = ${snowy ? 'vec3(1.)' : 'mix(vec3(1.), swardTone(bw.xz, 1.) / vec3(.106, .138, .032), .3)'};`)   // drier and lusher places tint the leaves a little
+      // a card is flat, a bush is not: a trunk's shadow would cross it as a ruled line. The shade is taken near the stem of
+      // the card instead (true height, a sixth of the width), so it comes as a soft change over the whole bush
+      .replace('#include <shadowmap_vertex>', `#ifdef USE_SHADOWMAP
+          vec2 cn = vec2(-sin(aCard.z), cos(aCard.z)), cs = aCard.x > .5 ? vec2(0.) : cn * dot(position.xz, cn) * W;
+          worldPosition.xz = mix(bw.xz + (mat3(instanceMatrix) * vec3(cs.x, 0., cs.y)).xz, worldPosition.xz, .16);
+        #endif
+        #include <shadowmap_vertex>`);
     s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>
-        varying vec3 vTone; varying vec2 vH; uniform vec3 uSun; uniform float uWet, uSnow;`)
+        varying vec3 vTone, vH; uniform vec3 uSun;   // vH: height in the bush, cover of the card, light its leaves let through
+        uniform float uWet, uSnow;`)
       .replace('#include <map_fragment>', `vec4 tx = texture2D(map, vMapUv, -.6);
-        diffuseColor = vec4(tx.rgb * vTone * ${snowy ? '1.' : 'mix(.55, 1.3, smoothstep(.1, .8, vH.x))'} * (1. - uWet * ${snowy ? '0.' : '.16'}), tx.a * vH.y);   // dark inside and at the foot
+        diffuseColor = vec4(tx.rgb * vTone * ${snowy ? '1.' : 'mix(.55, 1.2, smoothstep(.1, .8, vH.x))'} * (1. - uWet * ${snowy ? '0.' : '.16'}), tx.a * vH.y);   // dark inside and at the foot
         ${snowy ? '' : 'diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.80, .825, .86), uSnow * .7 * smoothstep(.03, .1, tx.g) * smoothstep(.2, .8, vH.x));'}`)
       .replace('#include <alphatest_fragment>', `#ifdef ALPHA_TO_COVERAGE
           float cut = mix(.34, .2, smoothstep(12., 45., vViewPosition.z)); diffuseColor.a = clamp((diffuseColor.a - cut) / .36, 0., 1.); if (diffuseColor.a < .03) discard;
@@ -437,13 +445,13 @@ function brushMaterial(map, fadeEnd, ms, snowy) {
           if (diffuseColor.a < alphaTest) discard;
         #endif`)
       // both faces take the light of the bush's outside, bent toward the sun: thin leaves pass light on, no side goes black
-      .replace('#include <normal_fragment_begin>', `#include <normal_fragment_begin>\n vec3 sunV = normalize((viewMatrix * vec4(uSun, 0.)).xyz); normal = normalize(normal * faceDirection + sunV * ${snowy ? '.3' : '.55'});`)
+      .replace('#include <normal_fragment_begin>', `#include <normal_fragment_begin>\n vec3 sunV = normalize((viewMatrix * vec4(uSun, 0.)).xyz); normal = normalize(normal * faceDirection + sunV * .55 * vH.z);`)
       .replace('#include <lights_fragment_end>', `#include <lights_fragment_end>
         { float b = pow(max(-dot(normalize(vViewPosition), sunV), 0.), 4.);
-          reflectedLight.directDiffuse *= 1. + vec3(.75, .95, .35) * b * ${snowy ? '.2' : '.7'} * vH.x; reflectedLight.directSpecular *= .2; reflectedLight.indirectSpecular *= .2;
+          reflectedLight.directDiffuse *= 1. + vec3(.75, .95, .35) * b * .7 * vH.x * vH.z; reflectedLight.directSpecular *= .2; reflectedLight.indirectSpecular *= .2;
           reflectedLight.indirectDiffuse *= mix(.55, 1.05, vH.x); }`);   // the sky does not reach into the thicket
   };
-  m.customProgramCacheKey = () => 'brush2' + fadeEnd.toFixed(1) + snowy;
+  m.customProgramCacheKey = () => 'brush3' + fadeEnd.toFixed(1) + snowy;
   return m;
 }
 
@@ -526,6 +534,7 @@ export async function buildVegLib(renderer, q, world) {
     const size = new THREE.Vector3(...P.size);
     const obst = grp === 'rock' ? { r: Math.max(size.x, size.z) * 0.4, h: size.y, rock: true } : (kind === 'stump' ? { r: 0.45, h: 0.5, rock: true } : kind === 'deadTree' ? { r: 0.15, h: 2.5 } : null);
     const bands = band(grp, lods);
+    if (lite && kind === 'twigs') bands[0].d = bands.pop().d * 0.8;   // Quest: one draw is enough for a few twigs
     if (lite && grp === 'deadTree') bands[0].d *= 0.6;   // Quest: the 5k-triangle twig LOD0 only within ~19 m
     lib[kind] = { bands, obst, size };
   }

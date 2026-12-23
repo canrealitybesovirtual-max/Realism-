@@ -1,7 +1,7 @@
 # Brush card atlas (src/render/veg.js brush kind): the soft growth along a forest edge, 4 x 2 cells, one plant group
 # per cell, standing on the lower edge of its cell. brush_c: summer; brush_snow_c: the same edge in winter, bare twigs and
-# young spruces with snow lying on them. Leaves are ambientCG's photographed ones (CC0: LeafSet005 / 009 / 013 / 020 / 024,
-# Foliage002 / 003), set on drawn twigs; needles, bracken and heather are drawn. Painted back to front, the inside and
+# young spruces with snow lying on them. Leaves are ambientCG's photographed ones (CC0: LeafSet005 / 009 / 013 / 024,
+# Foliage002), set on drawn twigs; needles, bracken and heather are drawn. Painted back to front, the inside and
 # the foot dark, so a card carries the depth of a bush. Colours are plain albedo (sRGB).
 #   cells: 0 birch   1 rowan   2 young spruce   3 bracken   4 raspberry   5 nettle and willowherb   6 juniper, heather   7 hazel
 #   winter: 0 1 3 4 6 bare twigs   2 5 7 young spruce
