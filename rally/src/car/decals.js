@@ -16,7 +16,7 @@ const D = [
   ...[1, -1].map(k => ({ uv: [0, 200, 500, 238], c: [.665 * k, 1.13, -.6], n: [k * .93, .37, 0], s: [.42, .2], on: 'glass' })),
   { uv: [504, 280, 512, 58], c: [0, 1.225, -1.475], n: [0, .784, -.621], s: [.62, .07], on: 'glass' },
   { uv: [504, 342, 160, 120], c: [.36, 1.095, -1.64], n: [0, .784, -.621], s: [.17, .1275], on: 'glass' },
-  { uv: [644, 84, 380, 190], c: [0, 1.412, -.42], n: [0, 1, 0], s: [.56, .28], on: 'paint' },
+  { uv: [644, 84, 380, 190], c: [0, 1.408, -.62], n: [0, 1, -.03], s: [.64, .32], on: 'paint' },   // (read from behind; n must not be straight up: put's axes come from it)
   // sponsors: strips on the doors and roof rails, the name on doors, bumpers, bonnet and tail, the lamp maker's beside the intake
   // and before the rear wheels
   ...[1, -1].map(k => ({ uv: [4, 442, 496, 36], c: [.5665 * k, 1.349, -.6275], n: [.72 * k, .69, 0], s: [.59, .048], rot: -.025 * k, on: 'paint' })),

@@ -101,22 +101,23 @@ float thrown(vec3 p) {
 float packs(vec3 p, vec3 n) {
   float d = length(vec2(abs(p.z) - 1.24, p.y - .32)), side = smoothstep(.6, .74, abs(p.x)), up = smoothstep(.18, .4, p.y);
   vec2 b = vec2(1.24, -1.24) - p.z; vec2 behind = smoothstep(vec2(.3), vec2(.4), b) * (1. - smoothstep(vec2(.45), vec2(1.), b)) * (1. - smoothstep(vec2(.3), vec2(.62), vec2(p.y)));
-  float lip = (1. - smoothstep(.39, .455, d)) * up, sill = side * (1. - smoothstep(.2, .33, p.y)), tail = smoothstep(-1.62, -1.86, p.z) * (1. - smoothstep(.3, .8, p.y));
-  return lip * .85 + sill * .7 + side * max(behind.x, behind.y) * .75 + tail * (.4 + .5 * max(n.y, 0.));
+  float nose = smoothstep(1.7, 1.95, p.z), lip = (1. - smoothstep(.39, .455, d)) * up, sill = max(side, nose) * (1. - smoothstep(.2, .33 + .08 * nose, p.y)), tail = smoothstep(-1.62, -1.86, p.z) * (1. - smoothstep(.3, .85, p.y));
+  return lip * .85 + sill * .7 + side * max(behind.x, behind.y) * .75 + tail * (.55 + .5 * max(n.y, 0.));
 }
-// amount of dirt at p (0..1) for the car's overall uDirt. What a stage leaves is one continuous film, thin and see-through at
-// the shoulder, nearly closed at the sill, drawn out along the car by the airflow (a stretched copy of the noise); fine
-// droplets thicken its rim; thick matt cake lies only where it packs, higher in the middle than at its soft edge.
+// amount of dirt at p (0..1) for the car's overall uDirt. What a stage leaves is a film, thin and see-through at the
+// shoulder, nearly closed at the sill, and never even: thrown in patches (air: drawn out along the car by the airflow; g.z)
+// that leave paint between them, spatter thickens their rims; thick matt cake lies where it packs, higher in the middle
+// than at its soft edge.
 // grimeTone: the colour against uDirtCol (film to cake), with the light on the cake's relief: its slope up the picture (its
 // upper edges see the sky, the lower ones the ground), one screen derivative of its height over the pixel's size.
 float bodyGrime(vec3 p, vec3 n, float dirt) {
   vec4 g = grimeAt(p, n);
   float air = texture2D(uGrime, vec2((p.z + abs(p.x) * .8) * .17, p.y * .8 - abs(p.z) * .13)).b, snow = smoothstep(1.2, 1.5, uDirtW), far = smoothstep(.8, 4., grimePx);
-  float a = dirt * max(thrown(p) * (.35 + 1.3 * air) + .04 + .12 * max(n.y, 0.) * n.y, .004) * (1. - .45 * snow);
-  float film = 1. - exp(-3.2 * a);
+  float a = dirt * max(thrown(p) * (.12 + 1.9 * smoothstep(.12, .88, .55 * air + .45 * g.z)) + .04 + .12 * max(n.y, 0.) * n.y, .004) * (1. - .45 * snow);
+  float film = 1. - exp(-2.3 * a);
   film += .7 * film * (1. - film) * (g.x - .5) * (1. - far);   // it is made of droplets
-  float spray = cover(g.x, .3 * sqrt(a) * (1. - film) - .02, mix(.05, .5, far));
-  float h = -1.; if (p.y < .82) h = packs(p, n) * smoothstep(.02, .45, dirt) * (.65 + .7 * air) + (g.y - .5) * (.42 - .3 * far) - .14 * (1. - snow);   // (nothing packs above the arches)
+  float spray = cover(g.x, .5 * sqrt(a) * (1. - film) - .03, mix(.05, .5, far));
+  float h = -1.; if (p.y < .82) h = packs(p, n) * smoothstep(.02, .45, dirt) * (.5 + mix(.8, 1., snow) * air) + (g.y - .5) * (.5 - .2 * far) - .1 * (1. - snow);   // (nothing packs above the arches)
   float cake = smoothstep(.3, .62, h);
   float slope = clamp(dFdy(h) * 13. / grimePx, -.35, .35) * cake;
   float dry = .94 + .16 * g.z, damp = uDirtW * (.85 + .25 * h);

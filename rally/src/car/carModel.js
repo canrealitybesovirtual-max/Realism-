@@ -230,7 +230,7 @@ function addDirt(mat, U, kind, M) {
     if (!wheel) sh.fragmentShader = sh.fragmentShader.replace('#include <aomap_fragment>', '#include <aomap_fragment>\n { float w = 1. - .22 * carW * (1. - dirtM); reflectedLight.indirectDiffuse *= w * (1. + .55 * carBead); reflectedLight.directDiffuse *= w * (1. + .3 * carBead); }');
     carEnv(sh);
   };
-  mat.customProgramCacheKey = () => 'cardirt10' + kind;
+  mat.customProgramCacheKey = () => 'cardirt11' + kind;
 }
 // ---- glass: what a real pane does. Light through it is tinted by the plastic (rally cars: polycarbonate, the rear ones
 // filmed darker), and both its faces mirror the surroundings by Fresnel: ~8 % looking straight in, everything at

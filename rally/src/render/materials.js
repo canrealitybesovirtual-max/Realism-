@@ -801,11 +801,11 @@ export function roadMaterial(biome, surface = BIOMES[biome].surface) {
           vec4 nW = vec4(.5); if (uWet + uWetBase > 0.) { vec2 q = ruv * vec2(.11, .047) + .63; nW = textureLod(tNz, q, log2(5.1 + 256. * length(vec2(.11, .047) * max(abs(du1), abs(du2))))); }
           float lvl = max(soak, mudK * step(.01, uWetBase) * .85);
           float qW = mix((nW.r - .5) * .7 + (nF.r - .5) * .42 + (nC.g - .5) * .1 + r1 * .42 - lw * .2 - vPrf.x * 3. - (hgtT - .4) * .1 * nearD - .52 + .41 * lvl,
-                         r1 * .34 + (nF.a - .5) * .6 + (nW.g - .5) * .7 + (nC.g - .5) * .05 - (hgtT - .4) * .05 * nearD - .8 + .34 * soak, asph);
+                         r1 * .34 + (nF.a - .5) * .6 + (nW.g - .5) * 1.1 + (nC.g - .5) * .05 - (hgtT - .4) * .05 * nearD - .62 + .3 * soak, asph);
           float pud = smoothstep(0., clamp(fwidth(qW), .02, .2), qW) * step(.01, lvl) * (1. - shz) * (1. - snowK), deep = smoothstep(0., .2, qW);
           if (uWet > .02) {   // the film around it: thin and dull on the crown, thicker toward the shores; on tarmac in streaks along the worn lanes
             float fL = soak * .4 - .25 + comp * .22 - (hgtT - .4) * .9 * nearD - lw * .3 - vPrf.x * 3. + (nF.a - .5) * .6 + (nW.g - .5) * .6;
-            film = mix(clamp(fL * 3.2, 0., 1.), smoothstep(.05, .6, uWet) * (.2 + .34 * r1 * (.35 + nS.b) + .36 * smoothstep(-.4, 0., qW)), asph) * (1. - shz * .8) * (1. - snowK); }
+            film = mix(clamp(fL * 3.2, 0., 1.), smoothstep(.05, .6, uWet) * (.42 + .4 * r1 * (.35 + nS.b) + .36 * smoothstep(-.4, 0., qW)), asph) * (1. - shz * .8) * (1. - snowK); }
           // grip.js puddles: base factor per road sample and side of its line (setRoadLine), linear along the road so the
           // ends taper, shaped by noise so the patch is a puddle, not a box. halo: the soaked rim round all standing water
           float halo = smoothstep(-.2, 0., qW) * step(.01, lvl) * (1. - shz) * (1. - snowK);
@@ -906,7 +906,7 @@ export function roadMaterial(biome, surface = BIOMES[biome].surface) {
           vSunSh = 1. - occ * .85 * kD;
         } }`);
   };
-  m.customProgramCacheKey = () => 'road17' + k + (lo ? 'q' : 'p') + (LOOK.night ? 'n' : '');
+  m.customProgramCacheKey = () => 'road19' + k + (lo ? 'q' : 'p') + (LOOK.night ? 'n' : '');
   return m;
 }
 
