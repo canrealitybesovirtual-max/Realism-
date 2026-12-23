@@ -49,10 +49,10 @@ def slab(seed, stems, spread, length, r0, bark, gap, size, wide, tone):
         if n: q, d = ats(k, p.r.uniform(.08, 1, n)); o = unit(p.r.normal(0, 1, (n, 3))); A.append(q + o * size * .5); B.append(unit(d * .6 + o)); C.append(unit(p.r.normal(0, .6, (n, 3)) + [0, .8, .5]))
     A, B, C = map(np.concatenate, (A, B, C)); ok = A[:, 1] > .07 + .09 * p.r.random(len(A)); A, B, C = A[ok], B[ok], C[ok]; sprig = np.repeat(p.r.uniform(.72, 1.28, len(A) // 25 + 1), 25)[:len(A)]   # each sprig hangs in its own light or shade
     p.leaves(A, B, C, size * p.r.uniform(.7, 1.3, len(A)), size * wide, flat_leaf(tone, 12, 6), px, sprig * p.r.uniform(.75, 1.25, len(A)) * np.where(p.r.random(len(A)) < .08, 1.3, 1), .2)
-    p.shade(1.6, .05, .25); im = p.draw(N // 2, -W / 2, W / 2, 1.08); im[:, :8] = im[:, -8:] = im[:8] = 0; print('mean', np.round(im[im[..., 3] > 0][:, :3].mean(0), 3), 'cover', round(im[..., 3].mean(), 2))
+    p.shade(.8, .05, .45); im = p.draw(N // 2, -W / 2, W / 2, 1.08); im[:, :8] = im[:, -8:] = im[:8] = 0; print('mean', np.round(im[im[..., 3] > 0][:, :3].mean(0), 3), 'cover', round(im[..., 3].mean(), 2))
     return Image.fromarray((np.dstack([np.clip(enc3(im[..., :3]), 0, 1), im[..., 3]]) * 255 + .5).astype('u1'), 'RGBA').resize((N, N), Image.NEAREST)
-def creosote(): return slab(41, 5, .80, .84, .0042, (.105, .088, .072), .0058, .0135, .5, (.168, .176, .060))
-def sage(): return slab(43, 7, 1.12, .62, .0036, (.17, .145, .115), .0052, .0165, .5, (.325, .33, .222))
+def creosote(): return slab(41, 5, .80, .84, .0042, (.125, .105, .085), .0042, .0135, .5, (.195, .205, .072))
+def sage(): return slab(43, 7, 1.12, .62, .0036, (.19, .165, .13), .0042, .0165, .5, (.33, .335, .225))
 def dead():
     C = Cell()
     for a in np.linspace(-1, 1, 10): grow(C, (a * .04, -.01), np.pi / 2 - a * .75 + U(-.1, .1), U(.55, .85), .0085, 0, None, [.215, .175, .135], .4)

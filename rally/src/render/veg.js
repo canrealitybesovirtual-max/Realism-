@@ -417,17 +417,17 @@ function bushMaterial(map, ms) {
         #endif
         #include <shadowmap_vertex>`);
     s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying float vBH; uniform vec3 uSun; uniform float uWet;')
-      .replace('#include <map_fragment>', '#include <map_fragment>\n diffuseColor.rgb *= mix(.34, 1.14, smoothstep(.12, .85, vBH)) * (1. - uWet * .2);')   // little light reaches the inside of the bush
+      .replace('#include <map_fragment>', '#include <map_fragment>\n diffuseColor.rgb *= mix(.5, 1.12, smoothstep(0., .75, vBH)) * (1. - uWet * .2);')   // little light reaches the stems inside
       .replace('#include <alphatest_fragment>', `#ifdef ALPHA_TO_COVERAGE
-          diffuseColor.a = clamp((diffuseColor.a - mix(.3, .45, smoothstep(.15, .4, vBH))) / max(fwidth(diffuseColor.a), .02) + .5, 0., 1.); if (diffuseColor.a < .03) discard;   // leaves with a one-pixel edge and sky between them, no haze; the thin stems stay whole
+          diffuseColor.a = clamp((diffuseColor.a - mix(.18, .36, smoothstep(.25, .5, vBH))) / .34, 0., 1.); if (diffuseColor.a < .03) discard;   // sky between the leaves; the thin stems stay whole
         #else
           if (diffuseColor.a < alphaTest) discard;
         #endif`)
-      .replace('#include <normal_fragment_begin>', '#include <normal_fragment_begin>\n normal = normalize(normal * faceDirection + normalize((viewMatrix * vec4(uSun + vec3(0., .6, 0.), 0.)).xyz) * .4);')   // both faces of a card take the light of the crown's outside, bent toward sun and sky: an open crown lets light through, no side of it goes black
+      .replace('#include <normal_fragment_begin>', '#include <normal_fragment_begin>\n normal = normalize(normal * faceDirection + normalize((viewMatrix * vec4(uSun + vec3(0., .6, 0.), 0.)).xyz) * .7);')   // both faces of a card take the light of the crown's outside, bent toward sun and sky: an open crown lets light through, no side of it goes black
       .replace('#include <lights_fragment_end>', `#include <lights_fragment_end>
         { vec3 V = normalize(vViewPosition), L = normalize((viewMatrix * vec4(uSun, 0.)).xyz); reflectedLight.directDiffuse *= 1. + vec3(.75, .85, .3) * pow(max(-dot(V, L), 0.), 4.) * .45 * vBH; reflectedLight.directSpecular *= .3; reflectedLight.indirectSpecular *= .3; }`);
   };
-  m.customProgramCacheKey = () => 'bush5';
+  m.customProgramCacheKey = () => 'bush4';
   return m;
 }
 
