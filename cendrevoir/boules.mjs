@@ -2,6 +2,7 @@
 // with two benches for those watching (plan FEATURES kind 'boules', TREES, BENCHES). A 13 x 4 m bed of fine stabilised
 // sand-gravel edged with treated timber boards on edge and corner stakes; the throwing circle scratched at the west end,
 // dents where boules landed toward the east end, raked smoother down the middle; a small sign of the Amicale bouliste.
+import { wets } from './wet.mjs';
 export function makeBoules(THREE, scene, P) {
   const f = (P.FEATURES ?? []).find(q => q.kind === 'boules'); if (!f) return null;
   const R = (a, b) => { const h = Math.sin(a * 41.17 + b * 93.71) * 43758.5453; return h - Math.floor(h); };
@@ -19,10 +20,10 @@ export function makeBoules(THREE, scene, P) {
   g.strokeStyle = 'rgba(80,66,48,0.6)'; g.lineWidth = 1; g.beginPath(); g.ellipse(X(cx), Z(cz), 0.25 * sx, 0.25 * sz, 0, 0, 6.3); g.stroke();   // the throwing circle, scratched with a heel
   g.strokeStyle = 'rgba(80,66,48,0.25)'; for (const k of [-1, 1]) { g.beginPath(); g.moveTo(X(cx - 0.4), Z(cz + k * 0.31)); g.lineTo(X(cx + 0.4), Z(cz + k * 0.33)); g.stroke(); }   // scuffs either side
   const tex = new THREE.CanvasTexture(C); tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 4; tex.magFilter = THREE.NearestFilter;
-  const bed = new THREE.Mesh(new THREE.PlaneGeometry(f.w - 0.1, f.d - 0.1).rotateX(-Math.PI / 2), new THREE.MeshLambertMaterial({ map: tex, polygonOffset: true, polygonOffsetFactor: 0, polygonOffsetUnits: -2 }));
+  const bed = new THREE.Mesh(new THREE.PlaneGeometry(f.w - 0.1, f.d - 0.1).rotateX(-Math.PI / 2), wets(new THREE.MeshLambertMaterial({ map: tex, polygonOffset: true, polygonOffsetFactor: 0, polygonOffsetUnits: -2 }), 0.4, true));
   bed.position.set(f.x, y + 0.006, f.z); bed.receiveShadow = true; scene.add(bed);
   // edging: treated pine boards on edge (15 x 5 cm), stakes at the corners and every 2 m, greyed and checked by the weather
-  const wood = new THREE.MeshLambertMaterial({ color: 0x6b5a44 }), parts = [], post = [];
+  const wood = wets(new THREE.MeshLambertMaterial({ color: 0x6b5a44 }), 0.35), parts = [], post = [];
   const board = (ax, az, bx, bz) => parts.push([ax, az, bx, bz]);
   board(x0, z0, x1, z0); board(x0, z1, x1, z1); board(x0, z0, x0, z1); board(x1, z0, x1, z1);
   for (const [ax, az, bx, bz] of parts) { const L = Math.hypot(bx - ax, bz - az), n = Math.max(1, Math.round(L / 2));

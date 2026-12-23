@@ -5,6 +5,7 @@
 // - Posters on blank wall: concerts, the wine fair, the cinema, a lost cat, the municipal elections; weathered and
 //   torn at the corners, never across a window or a door.
 // Every repeated thing is instanced with its own size, turn and colour so no two read as clones.
+import { wets } from './wet.mjs';
 import { standBy } from './facade-plan.mjs';
 // parasols open and close with the terrace: wound up over ~2.5 s, the furled one hidden once the canopy is out
 function terraceTick(TER, dt, isOpen, night) {
@@ -104,7 +105,7 @@ export function makeClutter(THREE, scene, P, T, M, mergeGeometries) {
           if (!PL.some(p => P.inObb(p, x, z, 0.3 + (p.pave || 0)))) { ok = true; x -= -uz * 0.2 * sd; z -= ux * 0.2 * sd; break; } }
         if (!ok || Math.abs(z) < P.CANAL.wharf + 0.5 || P.TREES.some(t => Math.hypot(t.p[0] - x, t.p[1] - z) < 1.15) || (T.houseDoors ?? []).some(dd => Math.hypot(dd.o[0] + dd.r[0] * (dd.s0 + dd.s1) / 2 - x, dd.o[1] + dd.r[1] * (dd.s0 + dd.s1) / 2 - z) < 2.2)) continue;
         grates.push({ x, z, y: P.terrainY(x, z), yaw: Math.atan2(ux, uz) }); } } }
-  inst(new THREE.PlaneGeometry(0.32, 0.6).rotateX(-Math.PI / 2), new THREE.MeshLambertMaterial({ map: gt, polygonOffset: true, polygonOffsetFactor: 0, polygonOffsetUnits: -3 }), grates,
+  inst(new THREE.PlaneGeometry(0.32, 0.6).rotateX(-Math.PI / 2), wets(new THREE.MeshLambertMaterial({ map: gt, polygonOffset: true, polygonOffsetFactor: 0, polygonOffsetUnits: -3 }), 0.35, true), grates,
     (t, pp, qq, ss) => { pp.set(t.x, t.y + 0.005, t.z); qq.setFromAxisAngle(new THREE.Vector3(0, 1, 0), t.yaw); ss.set(1, 1, 1); }, null, false);
 
   // ------------------------------------------------ cast-iron manhole covers down the middle of the streets, every 30-40 m
@@ -119,7 +120,7 @@ export function makeClutter(THREE, scene, P, T, M, mergeGeometries) {
       for (let t = 9 + hs(a[0], b[1]) * 10; t < L - 6; t += 30 + hs(t, a[0]) * 10) { const x = a[0] + (b[0] - a[0]) * t / L + (hs(t, 3) - 0.5) * 1.2, z = a[1] + (b[1] - a[1]) * t / L;
         if (Math.abs(z) < P.CANAL.wharf + 1 || PL.some(pl => P.inObb(pl, x, z, 0.5)) || P.BRIDGES?.some?.(br => Math.abs(x - (br.x ?? 1e9)) < 6)) continue;
         holes.push({ x, z, y: P.terrainY(x, z) + 0.006, yaw: hs(x, z) * 6.28 }); } } }
-  inst(new THREE.CircleGeometry(0.33, 12).rotateX(-Math.PI / 2), new THREE.MeshLambertMaterial({ map: mhTex, polygonOffset: true, polygonOffsetFactor: 0, polygonOffsetUnits: -3 }), holes,
+  inst(new THREE.CircleGeometry(0.33, 12).rotateX(-Math.PI / 2), wets(new THREE.MeshLambertMaterial({ map: mhTex, polygonOffset: true, polygonOffsetFactor: 0, polygonOffsetUnits: -3 }), 0.35, true), holes,
     (t, pp, qq, ss) => { pp.set(t.x, t.y, t.z); qq.setFromAxisAngle(new THREE.Vector3(0, 1, 0), t.yaw); ss.set(1, 1, 1); }, null, false);
 
   // ------------------------------------------------ the church clock: a painted dial over the rose on the west front, hands on the time
@@ -659,7 +660,7 @@ export function makeClutter(THREE, scene, P, T, M, mergeGeometries) {
     pick.forEach((o, k) => {
       const y = gy + 2.5 - k * 0.21, c = Math.cos(o.a), sn = Math.sin(o.a), W = (s, t, h) => [px + c * s, y + h, pz + sn * s];   // s along the blade, h up
       const s0 = 0.08, s1 = 0.86, s2 = 0.96, h = 0.085, u0 = 0, u1 = 1, v0 = 1 - (o.i + 1) / DEST.length, v1 = 1 - o.i / DEST.length;
-      for (const f of [1, -1]) { const nx = -sn * f, nz = c * f, off = 0.011 * f, P4 = (s, hh) => { const p = W(s, 0, hh); return [p[0] + nx * off, p[1], p[2] + nz * off]; };
+      for (const f of [1, -1]) { const nx = -sn * f, nz = c * f, off = 0.011, P4 = (s, hh) => { const p = W(s, 0, hh); return [p[0] + nx * off, p[1], p[2] + nz * off]; };
         const quad = (a, b, cc, d, ua, ub) => { for (const [q, u, v] of [[a, ua, v0], [b, ub, v0], [cc, ub, v1], [a, ua, v0], [cc, ub, v1], [d, ua, v1]]) { sPos.push(...q); sNor.push(nx, 0, nz); sUv.push(u, v); } };
         const A2 = P4(s0, -h), B2 = P4(s1, -h), C2 = P4(s1, h), D2 = P4(s0, h);
         if (f > 0) quad(A2, B2, C2, D2, u0, u1); else quad(B2, A2, D2, C2, u0, u1);                            // text reads left-to-right on both faces

@@ -4,6 +4,7 @@
 // shop steps (and the thresholds) out of the town mesh and records them (T.steps: frame, run, depth, height, the door's
 // centre, a wear factor: lower steps, used by everyone, wear most); here each top is a small grid lowered by the wear,
 // in the town's own stone material (same uvOf / TILE), its edges exactly at the step's height so the risers meet it.
+import { wets } from './wet.mjs';
 export function makeSteps(THREE, scene, T, M, uvOf, TILE) {
   const S = T.steps ?? [], base = new THREE.Color('#9a968c').toArray(), tS = TILE.stone || 4;
   const pos = [], nor = [], col = [], uv = [], idx = [], NS = 12, ND = 6;
@@ -40,7 +41,7 @@ export function makeSteps(THREE, scene, T, M, uvOf, TILE) {
   geo.setAttribute('color', new THREE.Float32BufferAttribute(col, 3)); geo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); geo.setIndex(idx);
   geo.computeVertexNormals();                                                               // a smooth hollow, not facets
   geo.computeBoundingSphere();
-  const mat = M.stone.clone(); mat.vertexColors = true;                         // the town's stone without its weathering pass: no moss where people tread
+  const mat = wets(M.stone.clone(), 0.38, true); mat.vertexColors = true;                         // the town's stone without its weathering pass: no moss where people tread
   const mesh = new THREE.Mesh(geo, mat); mesh.receiveShadow = true; scene.add(mesh);
   return { n: S.length, mesh, list: S };
 }

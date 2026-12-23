@@ -4633,3 +4633,8 @@ Lab (6 guns): grip R/L fires, off-angle grips settle, barrel grab can't fire, re
 - Shops (seasonshop.mjs): hours by the calendar (feasts as a Sunday; 1 January, 1 May and Christmas all shut; boats laid up November to March), lists by season. goodsyear.mjs: models and catalogue lines for the 77 products of the other seasons; goodstest.mjs walks a whole year of lists, so a new seasonal product needs a line there. newsyear.mjs: the newspaper outside October. posteryear.mjs: wall and Morris posters.
 - Creatures: storks away late August to mid-February (the 2026 pair leaves about 10 October), cygnets hatch 14 May and grow, starlings September to March, bats, moths, wasps, butterflies, frogs, webs in season.
 - Tests: seasontest.mjs (dates, moon, day length, October unchanged, market days, lists, newspapers).
+
+## Cendrevoir: small flaws (wet.mjs)
+- wet.mjs: wets(material, k, flat) darkens stone, soil and wood with the town's own wetness (WET = M.weatherU.uWet) where the weathering pass of tex.mjs does not reach: hydrant beds, covers and corner stones, grates and manholes, graves, the boules court, worn door steps. Use it on every new outdoor material that is not one of M's weathered ones.
+- Tourist finger signs read the right way round on both faces (both printed faces lay on the same side of the blade).
+- Lying leaves are never placed inside a house footprint (vibes.mjs housed(); seen through the flats' windows before).

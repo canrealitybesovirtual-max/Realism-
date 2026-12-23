@@ -3,6 +3,7 @@
 // stones. Every sign face, bollard paint job and stone is painted or shaped for itself (seeded): sun-bleached, chipped to
 // rust, rain-streaked, with the odd sticker. Castings, posts and iron are merged in 60 m squares of the town (frustum culled;
 // past 45 m small parts go and round shapes are simpler); the few flat and printed faces are one mesh each.
+import { wets } from './wet.mjs';
 import { addDetail } from './detail.mjs';
 import { GRATE_R, PIT, GUARD_R, GUARD_H } from './street-plan.mjs';
 
@@ -229,7 +230,7 @@ export function makeStreet(THREE, scene, P, T) {
 
   // ------------------------------------------------ the meshes
   const aT2 = texOf(ac), det = (m, ch, per, amt) => addDetail(THREE, m, ch, per, amt), lam = o => new THREE.MeshLambertMaterial({ vertexColors: true, ...o }), flat = { polygonOffset: true, polygonOffsetFactor: 0, polygonOffsetUnits: -4 };
-  F.mesh(lam({ map: aT2 }), true); D.mesh(lam({ map: aT2, ...flat }), false); stone.mesh(lam({ map: sT })); PB.mesh(lam({ map: texOf(lc), ...flat }), false); const squares = S.mesh(det(lam({ map: texOf(pc) }), 1, 3, 0.42));
+  F.mesh(lam({ map: aT2 }), true); D.mesh(wets(lam({ map: aT2, ...flat }), 0.42, true), false); stone.mesh(wets(lam({ map: sT }))); PB.mesh(lam({ map: texOf(lc), ...flat }), false); const squares = S.mesh(det(lam({ map: texOf(pc) }), 1, 3, 0.42));
   const tris = F.tris + S.tris + D.tris + stone.tris + PB.tris + L.grates.length * 56;
   return { list: L, tris: Math.round(tris), squares, atlas: ac, atlasUsed: ay };
 }

@@ -160,7 +160,12 @@ export function makeVibes(THREE, scene, P, T, sunDir, groundY = () => 0, occ = n
     const lit = [], lcol = [], sp = [];                       // sp: species, rank (under 1: as drawn on 2 October; 1 to 4: the big fall in November)
     // a lying leaf: a pointed oval (tip, two shoulders, base) with a darker midrib side, curled a little at the edges
     const LEAF = [[0, 1], [0.42, 0.35], [0.36, -0.35], [0, -0.8], [-0.36, -0.35], [-0.42, 0.35]];
+    // no leaf lies inside a house (their see-through ground floors would show it): the footprints on a 4 m grid
+    const HG = new Map(), hk = (x, z) => Math.floor(x / 4) * 4096 + Math.floor(z / 4);
+    for (const o of P.plots()) { if (o.under) continue; const R = Math.hypot(o.hw, o.hd) + 4; for (let i = Math.floor((o.cx - R) / 4); i <= (o.cx + R) / 4; i++) for (let j = Math.floor((o.cz - R) / 4); j <= (o.cz + R) / 4; j++) { const k = i * 4096 + j; if (!HG.has(k)) HG.set(k, []); HG.get(k).push(o); } }
+    const housed = (x, z) => (HG.get(hk(x, z)) ?? []).some(o => { const dx = x - o.cx, dz = z - o.cz; return Math.abs(dx * o.ux + dz * o.uz) < o.hw - 0.02 && Math.abs(-dx * o.uz + dz * o.ux) < o.hd - 0.02; });
     const leafAt = (x, y, z, s, q, c, k2) => {
+      if (housed(x, z)) return;
       const cq = Math.cos(q) * s, sq = Math.sin(q) * s, P2 = LEAF.map(([a, b], i) => [x + a * cq - b * sq, y + (i === 0 || i === 3 ? 0 : 0.006 * s * 10), z + a * sq + b * cq]), C0 = [x, y + 0.002, z];
       for (let i = 0; i < 6; i++) { const A = P2[i], B = P2[(i + 1) % 6], d = i < 3 ? 1 : 0.82;
         for (const p of [C0, A, B]) { lit.push(...p); lcol.push(c[0] * k2 * d, c[1] * k2 * d, c[2] * k2 * d); } }
