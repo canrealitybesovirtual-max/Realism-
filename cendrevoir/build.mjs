@@ -883,7 +883,7 @@ export function farCol(kind, x, z) {
   if (kind === 'lake') return C('#6f8086');
   if (kind === 'chaume') return C(n > 0 ? '#9c9672' : '#8d8a6a');
   if (kind === 'forest') return C(n > 0.3 ? '#3d5240' : n > -0.3 ? '#34493a' : '#4a5a3a');
-  if (kind === 'vine') return C((Math.floor(x / 60) + Math.floor(z / 45)) % 2 ? '#8a8248' : '#7a7a42');
+  if (kind === 'vine') { const a = Math.floor(x / 60), b = Math.floor(z / 45), m = (a * a * 3 + b * 7 + a * b) % 5; return C((m + 5) % 5 < 2 ? '#7a7a42' : '#8a8248'); }   // (parcels as they fell to their owners, not a chessboard; outside.mjs draws the same ones)
   return C(n > 0.4 ? '#7d7f4c' : n > -0.2 ? '#66784a' : '#8a7e52');
 }
 export function farHazed(col) { return col; }                                // the haze is worked out per pixel by the distance you see it from (tex.mjs airHaze), so it is right on foot out there too

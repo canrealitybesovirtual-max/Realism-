@@ -108,7 +108,7 @@ export function layoutLand() {
   sign({ id: 'vins', x: 106.4, z: -287.6, n: S, board: 'vins' });
   sign({ id: 'jardins', x: 62.6, z: -164.2, n: E, board: 'jardins' }); sign({ id: 'abeilles', x: -281.6, z: 152.2, n: E, board: 'abeilles' });
   sign({ id: 'dir-chateau', x: 124.9, z: -302.6, blades: [['Château du Haut-Val', '0,9', N], ['Sentier du Château (raide)', '0,4', N]] });
-  sign({ id: 'dir-haut-val', x: -279.2, z: -297.6, blades: [['Haut-Val', '0,3', W], ['Cendrevoir', '0,5', E]] });
+  sign({ id: 'dir-haut-val', x: -279.9, z: -299.9, blades: [['Haut-Val', '0,3', W], ['Cendrevoir', '0,5', E]] });
   sign({ id: 'haut-val', x: -506.8, z: -396.2, n: E, board: 'hautval' }); sign({ id: 'degustation', x: HOUSES[1].x + 6.9, z: -404.2, blades: [['Dégustation', '', W]] });
   // ---- the edge of the walk: barriers with their notices on the lanes, hedges and fences between them
   const bar = (o) => { const L = o.w / 2; o.y = G(o.x, o.z); O.barriers.push(o); box(o.x, o.y + 0.6, o.z, L, 0.9, 0.12, o.yaw, 'barrier'); };

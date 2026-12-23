@@ -420,26 +420,17 @@ export function makeMaterials(THREE, renderer, P = null) {
         diffuseColor.rgb *= mix(vec3(1.0), mix(leaf, vec3(0.62, 0.55, 0.48), gap), aa * 0.8) * mix(0.92, 1.08, fract(h * 3.7)); }`);
   };
   M.vines.customProgramCacheKey = () => 'vines1';
-  // the valley's own things (woods, hedges, poplars, villages, farms): their haze is worked out per pixel by distance,
-  // the same curve the baked hills use (valley.mjs)
+  // the valley's own things (woods, hedges, poplars, villages, farms): their haze is worked out per pixel by distance (air.mjs)
   M.valley = new THREE.MeshLambertMaterial({ vertexColors: true, fog: false }); M.valley.name = 'valley';
-  for (const [k, key] of [['hills', 'hills2'], ['vines', 'vines2']]) { const m = M[k], prev = k === 'vines' ? m.onBeforeCompile : null, hz = { value: new THREE.Color(P?.VALLEY?.fog || '#a9b5be') };   // the far terrain's haze, by the distance you see it from
-    m.onBeforeCompile = sh => { prev?.(sh); sh.uniforms.uHz = hz;
-      sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nuniform vec3 uHz;').replace('#include <alphatest_fragment>', `#include <alphatest_fragment>
-        { float d = length(vViewPosition), k = d < 300.0 ? clamp((d - 70.0) / 830.0, 0.0, 1.0) : min(0.86, 0.3 + 0.56 * (1.0 - exp(-(d - 300.0) / 1400.0)));
+  for (const [k, key] of [['hills', 'hills2'], ['vines', 'vines2']]) { const m = M[k], prev = k === 'vines' ? m.onBeforeCompile : null;   // (their haze: air.mjs, added by weather.mjs)
+    m.onBeforeCompile = sh => { prev?.(sh);
+      sh.fragmentShader = sh.fragmentShader.replace('#include <alphatest_fragment>', `#include <alphatest_fragment>
+        { float d = length(vViewPosition);
           if (d < 220.0) { vec2 w = (vec4(-vViewPosition, 0.0) * viewMatrix).xz + cameraPosition.xz, a = floor(w * 12.0), b = floor(w * 1.7); float g = fract(sin(dot(a, vec2(127.1, 311.7))) * 43758.5453), h = fract(sin(dot(b, vec2(12.99, 78.23))) * 43758.5453);
             diffuseColor.rgb *= 1.0 + ((g - 0.5) * 0.42 * (1.0 - smoothstep(12.0, 70.0, d)) + (h - 0.5) * 0.16) * (1.0 - smoothstep(110.0, 220.0, d)); }   // near a barrier you look at it from a few metres: grit and tufts, not a flat sheet
-          diffuseColor.rgb = mix(diffuseColor.rgb, uHz, k); }`); };
-    m.customProgramCacheKey = () => key + 'n'; }
-  { const hz = new THREE.Color(P?.VALLEY?.fog || '#a9b5be');
-    M.valley.onBeforeCompile = sh => {
-      sh.uniforms.uHz = { value: hz };
-      sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nuniform vec3 uHz;')
-        .replace('#include <color_fragment>', `#include <color_fragment>
-        { float d = length(vViewPosition), k = d < 300.0 ? clamp((d - 70.0) / 830.0, 0.0, 1.0) : min(0.86, 0.3 + 0.56 * (1.0 - exp(-(d - 300.0) / 1400.0)));
-          diffuseColor.rgb = mix(diffuseColor.rgb, uHz, k); }`);
-    };
-    M.valley.customProgramCacheKey = () => 'valley1'; }
+        }`); };
+    m.customProgramCacheKey = () => key + 'o'; }
+  M.valley.customProgramCacheKey = () => 'valley2';
   if (P) weathering(THREE, M, P);
   M.water = new THREE.MeshPhongMaterial({ map: tex.water, vertexColors: true, shininess: 90, specular: 0x2a3438, transparent: true, opacity: 0.94 });
   // moving water (step 8a): the surface is bent by six travelling wave trains (long swell along the canal, short
@@ -668,6 +659,9 @@ if (gGlass > 0.5 && vMapUv.x >= 1.0) { int wc = int(floor(vMapUv.x)); if (texelF
   M.leaf = new THREE.MeshLambertMaterial({ map: tex.leaf });
   M.pine = new THREE.MeshLambertMaterial({ map: tex.pine });
   M.needles = new THREE.MeshLambertMaterial({ map: tex.needles, alphaTest: 0.5, side: THREE.DoubleSide });
+  // far off the smaller copies of the bough card average their gaps in and fall under the cut: a fir stood as a black spike over the wall. The card fills up with distance instead
+  M.needles.onBeforeCompile = sh => { sh.fragmentShader = sh.fragmentShader.replace('#include <alphatest_fragment>', `{ vec2 q = vMapUv * vec2(textureSize(map, 0)); float lod = 0.5 * log2(max(max(dot(dFdx(q), dFdx(q)), dot(dFdy(q), dFdy(q))), 1.0)); diffuseColor.a *= 1.0 + 0.55 * lod; }
+    #include <alphatest_fragment>`); }; M.needles.customProgramCacheKey = () => 'needles2';
   M.lamp = new THREE.MeshLambertMaterial({ map: tex.metal });
   // interiors: unlit, the light is baked into the vertex colours (interior.mjs); shop glass is see-through
   const basic = (map, extra = {}) => new THREE.MeshBasicMaterial({ map, vertexColors: true, ...extra });
@@ -791,7 +785,7 @@ function weathering(THREE, M, P) {
       // rim), the render itself fallen off near the ground in places (rubble stone behind), hairline cracks
       vec3 q = floor(vWW * 32.0) / 32.0; float tq = abs(n.x) > abs(n.z) ? q.z : q.x;
       const vec3 vci = vec3(1.0);                                          // weathered after the paint colour (see the injection below)
-      float age = wn(vec2(t * 0.11, 9.0)), low = 1.0 - smoothstep(0.4, 3.2, up), pm = wn(vec2(tq, q.y) * 2.6 + 31.0) + 0.3 * wn(vec2(tq, q.y) * 11.0 + 5.0) - 0.15 + 0.18 * low + 0.15 * corner - 0.4 * (1.0 - age);
+      float age = wn(vec2(t * 0.11, 9.0)) * (p.z < -300.0 ? 0.5 : 1.0), low = 1.0 - smoothstep(0.4, 3.2, up), pm = wn(vec2(tq, q.y) * 2.6 + 31.0) + 0.3 * wn(vec2(tq, q.y) * 11.0 + 5.0) - 0.15 + 0.18 * low + 0.15 * corner - 0.4 * (1.0 - age);
       float peel = smoothstep(0.7, 0.71, pm) * wall, rim = (smoothstep(0.69, 0.7, pm) - smoothstep(0.7, 0.71, pm)) * wall;
       c = mix(c, mix(c, vec3(0.8, 0.77, 0.7), 0.5) * (0.92 + 0.1 * wn(vec2(tq, q.y) * 6.0)), peel * 0.8); c = mix(c, c * 0.78, rim * 0.6);
       float sm = wn(vec2(tq, q.y) * 2.3 + 57.0) + 0.5 * (1.0 - smoothstep(0.1, 1.1, up)) - 0.32 * (1.0 - age);   // spalled render at the foot

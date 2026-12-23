@@ -155,6 +155,10 @@ console.log(`props: ${P.PROPS.length} placed (${P.PROPS.filter(e => !e.wall).len
   for (const s of [-1, 1]) if (P.parapetRuns(s).length !== 7 || P.parapetRuns(s).some(([a, b]) => b <= a || P.BRIDGES.some(q => a < q.x && b > q.x))) fail('quay parapets do not stop at the bridges and stairs');
   if (P.copingAt(20.6, 8.7, 1.2) !== P.CANAL.parapetH || P.copingAt(20.6, 9.5, 0) !== 0 || Math.abs(P.copingAt(P.BRIDGES[1].x + P.BRIDGES[1].w / 2 - 0.1, 0, 1.6) - 1.3) > 0.01) fail('things on the canal parapets do not lie on the coping');
   for (const f of ['bookbox.mjs', 'clutter.mjs', 'dogs.mjs', 'furniture.mjs', 'index.html']) if (!readFileSync(new URL(f, import.meta.url), 'utf8').includes('userData.cover')) fail('rain falls through a roof of', f); }
+// the valley's air goes over the lit colour (air.mjs; under the light the October woods looked snowed on), and what follows you about
+// (rain, snow, blades of grass, your shadow) is never put away with the town when you look at it from the hill (fartown.mjs)
+{ const R = f => readFileSync(new URL(f, import.meta.url), 'utf8'); for (const f of ['./weather.mjs', './outside.mjs']) if (!/#include <opaque_fragment>\\n gl_FragColor\.rgb = airC\(/.test(R(f))) fail(`${f}: the valley's air is no longer laid over the lit colour`);
+  if (!/const small = [^\n]*m\.frustumCulled/.test(R('./fartown.mjs'))) fail('fartown.mjs: rain, grass and snow would vanish on the hill'); }
 // the far hills and the storm deck fade to one colour (stormsky.mjs STORM_AIR), by depth like the town's fog: otherwise the castle
 // hill is cut out pale against the dark cloud, and the fields outside the walls stop in a line
 { const { readFileSync } = await import('node:fs'), W = readFileSync(new URL('weather.mjs', import.meta.url), 'utf8'), S = readFileSync(new URL('stormsky.mjs', import.meta.url), 'utf8');

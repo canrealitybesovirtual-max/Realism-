@@ -5025,3 +5025,15 @@ Lab (6 guns): grip R/L fires, off-angle grips settle, barrel grab can't fire, re
 - Honesty table (129.4, 175.6), 7-20 h, a keeper stall without a room: P.SHOPS.ferme, goods in goods.mjs.
 - `window.__cdv.FERME` { life, beasts, EN, leaves, S }; `S.all = true` draws every animal (needed for shots with a detached camera).
 - Tests: test.mjs lives two farm days in Node (pens, no overlap, cows out and home, birds in, flock, hay found, winter, rain); 4 walk routes "the farm".
+
+## Cendrevoir: outside the walls, second pass (headset and real phone check needed)
+- air.mjs is the valley's one haze: `airK(d)` (how much) and `airC(c, fog, k)` (colour: the day's fog colour, bluer). It goes over the LIT colour (after `opaque_fragment`), for M.hills, vines, valley, castleFar (weather.mjs) and the ground outside (outside.mjs). It was mixed into the paint before the light: slopes facing the sky came out white and the October woods looked snowed on. Never put distance haze into diffuseColor.
+- The ground under the far woods lies in shade (landyear.mjs, field kind 4). The ruined castle takes 0.6 of the haze.
+- `UPL.air(eye)`: in clear weather the scene fog reaches 1200 m out in the fields and 1700 m on the hill; in rain or mist it is left alone, because the hills go by the weather's own reach.
+- fartown.mjs put away everything whose box lies in the town, also what follows you (`frustumCulled = false`, born at the origin): there was no rain, snow, grass or shadow of yours at the castle, in Haut-Val and on the lanes. test.mjs guards it. Cost up there: about 30 draws and 100-150k triangles more.
+- The hill's grass map (uplands.mjs grassMap, 1.25 m squares) and the valley's (outside.mjs `surf`) keep every way free of blades; the ground draws the green strip between the ruts.
+- Vine parcels are dealt by a small hash instead of a chessboard: the same formula in build.mjs farCol and outside.mjs (change both).
+- M.needles fills its card up with distance (alpha by texture level): firs over the wall were black spikes from 100 m.
+- Haut-Val: flags before the yard gates (grass grew in the doorways), five gate colours, plaster peels half as much as in town; the road beyond the barrier starts past the paving.
+- In a script, `h.at(-560, -393)` stands inside a house: what you see there is the inside of its walls.
+- The signpost for Haut-Val stands beside the lane (it stood in a wheel rut).

@@ -20,8 +20,9 @@ export function makeFarTown(THREE, scene, { M, box, dirty, group }) {           
       const m = new THREE.Mesh(g, mat); m.matrixAutoUpdate = false; m.name = 'far town'; m.castShadow = a.cast; m.receiveShadow = true; m.visible = false; scene.add(m); made.push(m); S.tris += a.p.length / 9; }
     acc = todo = null; S.ready = true;
   }
-  // everything of the town's but its trees, water, glows and smoke (nor sight.mjs's stand-ins, this far town's own among them)
-  const small = m => (m.isMesh || m.isLine || m.isPoints) && m.geometry?.attributes?.position && !made.includes(m) && !m.userData.proxy && !TREES.has(m.material) && !SKIP.has(m.material) && m.userData.far !== 1 && !m.isPoints && !(m.material.transparent && m.material.blending === THREE.AdditiveBlending) && m.name !== 'hill ground';
+  // everything of the town's but its trees, water, glows and smoke (nor sight.mjs's stand-ins, this far town's own among them); what is never
+  // culled by its box goes along with you: rain, snow and your own shadow are born at the town's middle and were gone up here
+  const small = m => (m.isMesh || m.isLine || m.isPoints) && m.frustumCulled && m.geometry?.attributes?.position && !made.includes(m) && !m.userData.proxy && !TREES.has(m.material) && !SKIP.has(m.material) && m.userData.far !== 1 && !m.isPoints && !(m.material.transparent && m.material.blending === THREE.AdditiveBlending) && m.name !== 'hill ground';
   function show(on) {
     S.on = on; for (const m of made) m.visible = on; if (!on) { for (const m of off) m.layers.enable(0); off = []; dirty?.(); return; }
     scene.traverse(m => { if (m.userData.proxy || !small(m) || !m.layers.isEnabled(0)) return; for (let q = m; q; q = q.parent) if (q.isCamera || q === group) return; if (inTown(m)) { m.layers.disable(0); off.push(m); } }); S.hidden = off.length;

@@ -19,6 +19,7 @@ import { MODES as RAIN, MODE_LEVEL, LEVELS as RL, auto, settle, stepGround, step
 import { airT, snowShare, stepSnow, settleSnow, fresh, snowName, LAPSE } from './coldmodel.mjs';
 import { makeRainfall } from './rainfall.mjs';
 import { STORM_AIR, SAIR } from './stormsky.mjs';
+import { AIR_GLSL } from './air.mjs';
 
 const LEVELS = [['Clear', 0], ['Light mist', 0.36], ['Dense fog', 0.72], ['Pea-soup', 1]];
 const MODES = ['Auto', ...LEVELS.map(l => l[0])];
@@ -91,10 +92,11 @@ export function makeWeather(THREE, o) {
     m.onBeforeCompile = (sh, r) => {
       if (prev && prev !== THREE.Material.prototype.onBeforeCompile) prev(sh, r);
       Object.assign(sh.uniforms, HU, { uSAir: SAIR });
-      sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nuniform vec3 uVC, uVR;' + STORM_AIR)
+      sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nuniform vec3 uVC, uVR;' + STORM_AIR + AIR_GLSL)
+        .replace('#include <opaque_fragment>', '#include <opaque_fragment>\n gl_FragColor.rgb = airC(gl_FragColor.rgb, uVC, airK(length(vViewPosition))' + (m === M.castleFar ? ' * 0.6' : '') + ');')       // (the ruin keeps more of its red: it is what the eye looks for up there)
         .replace('#include <dithering_fragment>', 'gl_FragColor.rgb = mix(gl_FragColor.rgb, uVC * stormAir(normalize(-vViewPosition * mat3(viewMatrix))), smoothstep(uVR.x, uVR.y, vViewPosition.z) * uVR.z);\n#include <dithering_fragment>');
     };
-    m.customProgramCacheKey = () => key + '-6d'; m.needsUpdate = true;
+    m.customProgramCacheKey = () => key + '-6e'; m.needsUpdate = true;
   }
 
   // ------------------------------------------------ the rain itself (rainfall.mjs), asked of the wind at street level

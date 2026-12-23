@@ -54,7 +54,8 @@ export function makeLandYear(THREE, o) {
   const vsH = s => vsW(s).replace('#include <common>', '#include <common>\nattribute float aKd, aHz; flat varying float vKd; varying float vHz;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvKd = aKd; vHz = aHz;');
   const FSH = '#include <common>\nflat varying float vKd; varying float vHz; varying vec3 vLw; uniform vec3 uFogC; float lh(vec2 p) { return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }';
   chain(M.hills, 'land1', vsH, s => s.replace('#include <common>', FSH + '\nuniform vec4 uLd[6];').replace('#include <color_fragment>', `#include <color_fragment>
-    { vec4 L = uLd[int(vKd + 0.5)]; if (L.w > 0.001) { vec3 raw = (diffuseColor.rgb - uFogC * vHz) / (1.0 - vHz); raw = mix(raw, L.rgb * (0.88 + 0.24 * lh(floor(vLw.xz / vec2(74.0, 52.0)))), L.w); diffuseColor.rgb = raw * (1.0 - vHz) + uFogC * vHz; } }`));
+    { vec4 L = uLd[int(vKd + 0.5)]; if (L.w > 0.001) { vec3 raw = (diffuseColor.rgb - uFogC * vHz) / (1.0 - vHz); raw = mix(raw, L.rgb * (0.88 + 0.24 * lh(floor(vLw.xz / vec2(74.0, 52.0)))), L.w); diffuseColor.rgb = raw * (1.0 - vHz) + uFogC * vHz; }
+      if (abs(vKd - 4.0) < 0.5) diffuseColor.rgb *= vec3(0.44, 0.47, 0.44); }`));                 // the ground under the woods lies in their shade
   chain(M.vines, 'land1', vsH, s => s.replace('#include <common>', FSH + '\nuniform vec3 uVA, uVB; uniform vec2 uVK;')
     .replace('vec3 leaf = mix(vec3(1.06, 0.98, 0.72), vec3(1.12, 0.78, 0.55), step(0.82, fract(h * 7.31)));', 'vec3 leaf = mix(mix(vec3(1.06, 0.98, 0.72), vec3(1.12, 0.78, 0.55), step(0.82, fract(h * 7.31))), vec3(1.08), uVK.x);')      // (the October rows' gold belongs to October)
     .replace('#include <color_fragment>', `#include <color_fragment>

@@ -15,6 +15,7 @@ import { inHouse, inRace, leatD, leatX, FOOT } from './moulinplan.mjs';
 import { bareFarm, grazed } from './fermeplan.mjs';
 import { upGroundY } from './upland.mjs';
 import { STORM_AIR, SAIR } from './stormsky.mjs';
+import { AIR_GLSL } from './air.mjs';
 
 const bareMill = (x, z) => inHouse(x, z, 0.9) || inRace(x, z, 0.9) || x > -145 && x < -143.3 && z > 9.4 && z < 17.6 || Math.abs(leatD(x, z) ?? 9) < 1.75 || Math.abs(z - FOOT.z) < 1 && Math.abs(x - leatX(z)) < 4 || Math.abs(z - 24.4) < 1.2 && x > -149.8 && x < -142;   // no grass through the mill's floors, planks and water; trodden short where people stand to watch the wheel
 const C = h => hexRGB(h), mul = (c, k) => c.map(v => v * k), glv = h => `vec3(${C(h).map(v => v.toFixed(4)).join(',')})`;
@@ -89,14 +90,14 @@ const YEARF = [one([[1, 0.4, 0x6c6450], [130, 0.4, 0x766a50], [160, 0.8, 0x64783
   one([[1, 0.2, 0x64783f], [110, 0.9, 0x5c8238], [150, 1, 0x73883f], [180, 1, 0xa3974e], [198, 1, 0xba9c58], [225, 0.9, 0xb2a068], [250, 0.7, 0x7c7a4c], [262, 0.4, 0x6f5f48], [275, 0, G0]]),
   one([[1, 1, 0x67553f], [150, 1, 0x6d5a43], [175, 0.7, 0x5f7a58], [210, 0.2, 0x5f8068], [275, 0, G0], [312, 0, G0], [325, 1, 0x67553f]])];
 export function groundMaterial(THREE, M, tex, maps, P, share = null) {      // share: the uniforms of the year, held in common by the hill's grounds (uplands.mjs; maps.cx, cz: their middle)
-  const U = { uLane: { value: maps.lane }, uKind: { value: maps.kind }, uRim: { value: maps.R }, uWetL: M.weatherU?.uWet ?? { value: 0 }, uHz: { value: new THREE.Color(P.VALLEY.fog) }, uFal: { value: 1 }, uCrop: { value: 1 }, uYr: { value: Array.from({ length: 4 }, () => new THREE.Vector4()) }, uOA: { value: new THREE.Vector3() }, uOB: { value: new THREE.Vector3() }, uOK: { value: new THREE.Vector2(0, 0.5) }, uOVA: { value: new THREE.Vector3() }, uOVB: { value: new THREE.Vector3() }, uOVK: { value: new THREE.Vector3(0, 0.4, 1) }, uMO: { value: new THREE.Vector2(maps.cx ?? 0, maps.cz ?? 0) }, uUp: { value: share ? 1 : 0 } };
-  if (share) for (const k of ['uFal', 'uCrop', 'uYr', 'uOA', 'uOB', 'uOVA', 'uOVB', 'uOVK', 'uOK', 'uHz']) U[k] = share[k];
+  const U = { uLane: { value: maps.lane }, uKind: { value: maps.kind }, uRim: { value: maps.R }, uWetL: M.weatherU?.uWet ?? { value: 0 }, uFal: { value: 1 }, uCrop: { value: 1 }, uYr: { value: Array.from({ length: 4 }, () => new THREE.Vector4()) }, uOA: { value: new THREE.Vector3() }, uOB: { value: new THREE.Vector3() }, uOK: { value: new THREE.Vector2(0, 0.5) }, uOVA: { value: new THREE.Vector3() }, uOVB: { value: new THREE.Vector3() }, uOVK: { value: new THREE.Vector3(0, 0.4, 1) }, uMO: { value: new THREE.Vector2(maps.cx ?? 0, maps.cz ?? 0) }, uUp: { value: share ? 1 : 0 } };
+  if (share) for (const k of ['uFal', 'uCrop', 'uYr', 'uOA', 'uOB', 'uOVA', 'uOVB', 'uOVK', 'uOK']) U[k] = share[k];
   const m = new THREE.MeshLambertMaterial({ map: tex.grass });
   m.onBeforeCompile = sh => {
-    Object.assign(sh.uniforms, U, { uVR: (M.hillFog ??= { uVC: { value: new THREE.Color() }, uVR: { value: new THREE.Vector3(70, 900, 0) } }).uVR });
+    Object.assign(sh.uniforms, U, { uVR: (M.hillFog ??= { uVC: { value: new THREE.Color() }, uVR: { value: new THREE.Vector3(70, 900, 0) } }).uVR, uVC: M.hillFog.uVC });
     sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vLW;').replace('#include <project_vertex>', '#include <project_vertex>\nvLW = transformed;');
     sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>
-      uniform sampler2D uLane, uKind; uniform vec2 uMO; uniform float uRim, uUp, uWetL; uniform float uFal, uCrop; uniform vec3 uVR; uniform vec4 uYr[4]; uniform vec3 uOA, uOB, uOVA, uOVB, uOVK; uniform vec2 uOK; uniform vec3 uHz; varying vec3 vLW;
+      uniform sampler2D uLane, uKind; uniform vec2 uMO; uniform float uRim, uUp, uWetL; uniform float uFal, uCrop; uniform vec3 uVR; uniform vec4 uYr[4]; uniform vec3 uOA, uOB, uOVA, uOVB, uOVK; uniform vec2 uOK; uniform vec3 uVC; varying vec3 vLW; float lAir = 0.0;${AIR_GLSL}
       float lh(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
       float ln(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(lh(i), lh(i + vec2(1, 0)), f.x), mix(lh(i + vec2(0, 1)), lh(i + vec2(1, 1)), f.x), f.y); }`)
       .replace('#include <map_fragment>', `
@@ -119,7 +120,7 @@ export function groundMaterial(THREE, M, tex, maps, P, share = null) {      // s
         else if (kind < 6.5) { float f = abs(fract(W.x / ${VROW.toFixed(2)} + 0.5) - 0.5) * ${VROW.toFixed(2)}, u = smoothstep(0.42, 0.26, f + (n1 - 0.5) * 0.2); G = mix(meadow * 0.95, soil * 1.1, mix(0.32, u, mid)); G = mix(G, ${glv('#b08a34')}, step(0.86, n2) * fine * 0.8 * u * uFal); }   // vines: grass alleys, a worked strip under each row, fallen leaves on it
         float hill = kind > 5.5 && kind < 6.5 ? smoothstep(-300.0, -304.0, W.y) * mix(1.0, smoothstep(70.0, 125.0, length(vViewPosition)), max(uUp, max(step(-41.0, W.x) * step(W.x, 211.0), step(W.x, -262.0)))) : 0.0;   // (on the hill itself the planted rows take over near you)
         if (hill > 0.0) { vec2 ck = floor(W / vec2(60.0, 45.0)), pc = floor(W / vec2(58.0, 42.0)); float h = fract(sin(dot(pc, vec2(12.9898, 78.233))) * 43758.5453), rc = h < 0.72 ? W.x / 1.9 : W.y / 1.3, s2 = abs(fract(rc) - 0.5) * 2.0;
-          vec3 lf = mix(mod(ck.x + ck.y, 2.0) < 0.5 ? ${glv('#7a7a42')} : ${glv('#8a8248')}, mix(uOVA, uOVB, step(1.0 - uOVK.y, fract(h * 5.3))), uOVK.x), leaf = mix(vec3(1.06, 0.98, 0.72), vec3(1.12, 0.78, 0.55), step(0.82, fract(h * 7.31)));
+          vec3 lf = mix(mod(ck.x * ck.x * 3.0 + ck.y * 7.0 + ck.x * ck.y, 5.0) < 1.5 ? ${glv('#7a7a42')} : ${glv('#8a8248')}, mix(uOVA, uOVB, step(1.0 - uOVK.y, fract(h * 5.3))), uOVK.x), leaf = mix(vec3(1.06, 0.98, 0.72), vec3(1.12, 0.78, 0.55), step(0.82, fract(h * 7.31)));
           G = mix(G, lf * mix(vec3(1.0), mix(leaf, vec3(0.62, 0.55, 0.48), smoothstep(0.42, 0.62, s2)), clamp(1.0 - fwidth(rc) * 1.6, 0.0, 1.0) * 0.8) * mix(0.92, 1.08, fract(h * 3.7)) * 1.08, hill); }   // the hillside beyond the walk, as the far vines are drawn (tex.mjs M.vines)
         if (kind > 1.5 && kind < 5.5) { vec4 Y = uYr[int(kind - 1.5)]; G = mix(G, Y.rgb * (0.82 + 0.36 * n1) * (0.9 + 0.2 * n2), Y.w); }
         if (kind < 6.5) { }
@@ -141,18 +142,18 @@ export function groundMaterial(THREE, M, tex, maps, P, share = null) {      // s
           else G = mix(G, mix(grav, ${glv('#a89a7c')}, 0.45), smoothstep(0.12, -0.15, ed) * (1.0 - 0.35 * smoothstep(0.6, 0.85, n1)));
         }
         G *= 1.0 - uWetL * 0.3; diffuseColor.rgb *= G * 0.92;
-        // the far terrain's haze (tex.mjs), light over the fields you walk in and full past them, so the two meet without a line
-        float hd = length(vViewPosition), hk = hd < 300.0 ? clamp((hd - 70.0) / 830.0, 0.0, 1.0) : min(0.86, 0.3 + 0.56 * (1.0 - exp(-(hd - 300.0) / 1400.0)));
-        diffuseColor.rgb = mix(diffuseColor.rgb, uHz, hk * mix(0.45, 1.0, smoothstep(230.0, 330.0, max(abs(W.x), abs(W.y)))));  }`);
+        // the far terrain's air (air.mjs) past the fields you walk in, the scene's fog over them: the two meet without a line
+        lAir = airK(length(vViewPosition)) * smoothstep(250.0, 330.0, max(abs(W.x), abs(W.y)));  }`)
+      .replace('#include <opaque_fragment>', '#include <opaque_fragment>\n gl_FragColor.rgb = airC(gl_FragColor.rgb, uVC, lAir);');
   };
   // near you the scene's fog, past the walk the hills' own (weather.mjs), so the slope and the far vines stay one
   const f0 = m.onBeforeCompile; m.onBeforeCompile = sh => { f0(sh); sh.fragmentShader = sh.fragmentShader.replace('#include <fog_fragment>', `#ifdef USE_FOG
     gl_FragColor.rgb = mix(gl_FragColor.rgb, fogColor, mix(smoothstep(fogNear, fogFar, vFogDepth), smoothstep(uVR.x, uVR.y, vFogDepth) * uVR.z, smoothstep(250.0, 330.0, max(abs(vLW.x), abs(vLW.z)))));
     #endif`); };
-  if (share) { const f1 = m.onBeforeCompile; m.onBeforeCompile = sh => { f1(sh); sh.uniforms.uVC = M.hillFog.uVC;                     // the hill's own ground is one with the hills round it: their air, not the street's
-    sh.fragmentShader = sh.fragmentShader.replace(/#ifdef USE_FOG\n\s*gl_FragColor[^\n]*\n\s*#endif/, '').replace('#include <common>', '#include <common>\nuniform vec3 uVC;' + STORM_AIR)
+  if (share) { const f1 = m.onBeforeCompile; m.onBeforeCompile = sh => { f1(sh);                     // the hill's own ground is one with the hills round it: their air, not the street's
+    sh.fragmentShader = sh.fragmentShader.replace(/#ifdef USE_FOG\n\s*gl_FragColor[^\n]*\n\s*#endif/, '').replace('#include <common>', '#include <common>' + STORM_AIR)
       .replace('#include <dithering_fragment>', 'gl_FragColor.rgb = mix(gl_FragColor.rgb, uVC * stormAir(normalize(-vViewPosition * mat3(viewMatrix))), smoothstep(uVR.x, uVR.y, vViewPosition.z) * uVR.z);\n#include <dithering_fragment>'); sh.uniforms.uSAir = SAIR; }; }
-  m.customProgramCacheKey = () => 'land6' + (share ? 'u' : ''); m.userData.U = U; return m;
+  m.customProgramCacheKey = () => 'land7' + (share ? 'u' : ''); m.userData.U = U; return m;
 }
 
 // ---------------------------------------------------------------- trees and leaves
@@ -205,7 +206,7 @@ export function makeOutside(THREE, scene, P, M, tex, merge, o = {}) {
   for (const g of O.gates) { const s = at(g.x, g.z), c = mul(oakC, 0.8 + 0.35 * hsh(g.x, 4)), u = [Math.cos(g.a), -Math.sin(g.a)], e = [g.x + Math.cos(g.a + g.open) * g.w, g.z - Math.sin(g.a + g.open) * g.w], lift = Math.max(0, G(...e) - g.y - 0.06); s.frame(g.x, g.y + lift, g.z, g.a + g.open); gate5(s, g.w, c);
     for (const [x, z] of [[g.x - u[0] * 0.12, g.z - u[1] * 0.12], [g.x + u[0] * (g.w + 0.14), g.z + u[1] * (g.w + 0.14)]]) { s.frame(x, G(x, z), z, g.a); s.box(-0.09, -0.3, -0.09, 0.09, 1.5 + lift, 0.09, grey); } }
   // the way to the castle: a shut gate in the terrace wall
-  for (const e of O.logSteps) { const s = at(e.x, e.z), k = hsh(e.x, e.z), earth = C('#6f5c45'); s.frame(e.x, e.y, e.z, e.yaw); s.rough = true; s.box(-e.l / 2 + 0.05, -0.5, -e.w, e.l / 2, -0.012, e.w, mul(earth, 0.85 + 0.3 * k), 'b'); s.rough = false; s.bar([-e.l / 2 + 0.05, -0.17, -e.w - 0.04 - 0.1 * hsh(e.z, 7)], [-e.l / 2 + 0.05, -0.17 + 0.02 * (hsh(e.x, 8) - 0.5), e.w + 0.05 + 0.1 * hsh(e.z, 9)], 0.058, mul(C('#6b5a45'), 0.72 + 0.4 * hsh(e.x, 9))); s.bar([-e.l / 2 + 0.06, -0.055, -e.w - 0.1 - 0.08 * k], [-e.l / 2 + 0.06, -0.055 + 0.02 * (k - 0.5), e.w + 0.08 + 0.1 * k], 0.062, mul(C('#6b5a45'), 0.8 + 0.4 * k)); for (const j of [-1, 1]) s.box(-e.l / 2 - 0.045, -0.45, j * (e.w - 0.12) - 0.03, -e.l / 2 + 0.01, 0.03 + 0.03 * k, j * (e.w - 0.12) + 0.03, mul(oakC, 0.8), 'b'); }   // (the logs pegged with stakes)
+  for (const e of O.logSteps) { const s = at(e.x, e.z), k = hsh(e.x, e.z), earth = C('#6f5c45'); s.frame(e.x, e.y, e.z, e.yaw); s.rough = true; s.box(-e.l / 2 + 0.012, -0.5, -e.w, e.l / 2, -0.012, e.w, mul(earth, 0.85 + 0.3 * k), 'b'); s.rough = false; s.bar([-e.l / 2 + 0.05, -0.17, -e.w - 0.04 - 0.1 * hsh(e.z, 7)], [-e.l / 2 + 0.05, -0.17 + 0.02 * (hsh(e.x, 8) - 0.5), e.w + 0.05 + 0.1 * hsh(e.z, 9)], 0.058, mul(C('#6b5a45'), 0.72 + 0.4 * hsh(e.x, 9))); s.bar([-e.l / 2 + 0.06, -0.055, -e.w - 0.1 - 0.08 * k], [-e.l / 2 + 0.06, -0.055 + 0.02 * (k - 0.5), e.w + 0.08 + 0.1 * k], 0.062, mul(C('#6b5a45'), 0.8 + 0.4 * k)); for (const j of [-1, 1]) s.box(-e.l / 2 - 0.045, -0.45, j * (e.w - 0.12) - 0.03, -e.l / 2 + 0.01, 0.03 + 0.03 * k, j * (e.w - 0.12) + 0.03, mul(oakC, 0.8), 'b'); }   // (the logs pegged with stakes)
   { const g = O.castleGate, s = at(g.x, g.z); s.frame(g.x - g.w / 2, g.y + 0.1, g.z - 0.1, g.open ?? 0); gate5(s, g.w, C('#7f8f86')); s.frame(g.x - g.w / 2, g.y, g.z); for (const x of [-0.16, g.w + 0.16]) s.box(x - 0.16, -0.3, -0.16, x + 0.16, 1.6, 0.16, lime); }
 
   // the hay shelter: oak posts, tie beams and braces, a board back, a tiled roof, small square bales, a rake and a fork
@@ -352,8 +353,8 @@ export function makeOutside(THREE, scene, P, M, tex, merge, o = {}) {
   // ---- for the grass blades (grass.mjs): where, how tall, straw or green, and the ground's height, 1.25 m cells over the walkable land
   const surf = (() => { const Cc = 1.25, x0 = -303, z0 = -303, NX = Math.ceil(606 / Cc), NZ = Math.ceil(612 / Cc), d = new Uint8Array(NX * NZ * 4); const { k, best, N, R, S } = maps, tall = { 0: 0.85, 1: 0.16, 2: 0, 3: 0.28, 4: 0.12, 5: 0, 6: 0.3, 7: 0, 8: 0.72, 9: 0.62, 10: 0.4 };
     for (let j = 0; j < NZ; j++) for (let i = 0; i < NX; i++) { const x = x0 + (i + 0.5) * Cc, z = z0 + (j + 0.5) * Cc, o4 = (j * NX + i) * 4; if (inTownBox(x, z, -1) || Math.abs(z) < 5.6 || bareMill(x, z) || bareFarm(x, z) || (Math.abs(x - O.barn.x) < O.barn.w / 2 + 0.3 && Math.abs(z - O.barn.z) < O.barn.d / 2 + 0.3)) { d[o4 + 3] = 0; const y = Math.round((0 + 6) * 2048); d[o4] = y >> 8; d[o4 + 1] = y & 255; continue; }
-      const y = Math.max(0, Math.min(65535, Math.round((G(x, z) + 6) * 2048))), q = Math.floor((z + R) / S) * N + Math.floor((x + R) / S), kd = k[q * 4], lk = Math.round(k[q * 4 + 1] / 40), e = lk ? best[q] : 9; let h = tall[kd] ?? 0.7; if (lk === 1 && e > 0.3 && e < 5.4) h = 0.75; if (e < 0.15) h = lk === 2 ? 0.14 : 0; else if (e < 0.8) h = Math.min(h || 0.3, 0.3); h = Math.min(h, grazed(x, z));
-      if (kd === 6) { const f = Math.abs((x / VROW + 0.5) % 1 + ((x / VROW + 0.5) % 1 < 0 ? 1 : 0) - 0.5) * VROW; h = 0.3; } d[o4] = y >> 8; d[o4 + 1] = y & 255; d[o4 + 2] = h > 0 ? 255 : 0; d[o4 + 3] = Math.round((kd === 3 ? 0.5 : 0) * 254 + h * 0.49 * 255); }
+      const y = Math.max(0, Math.min(65535, Math.round((G(x, z) + 6) * 2048))), q = Math.floor((z + R) / S) * N + Math.floor((x + R) / S), kd = k[q * 4], lk = Math.round(k[q * 4 + 1] / 40), e = lk ? best[q] : 9; let h = tall[kd] ?? 0.7; if (lk === 1 && e > 0.3 && e < 5.4) h = 0.75; if (kd === 6) h = 0.3; if (e < 0.2) h = 0; else if (e < 0.8) h = Math.min(h || 0.3, 0.3); h = Math.min(h, grazed(x, z));          // (the ways stay bare: the ground draws the strip between their ruts)
+      d[o4] = y >> 8; d[o4 + 1] = y & 255; d[o4 + 2] = h > 0 ? 255 : 0; d[o4 + 3] = Math.round((kd === 3 ? 0.5 : 0) * 254 + h * 0.49 * 255); }
     return { data: d, NX, NZ, C: Cc, x0, z0 }; })();
   const v3 = new THREE.Vector3(), st = { on: false, moved: false };
   // on: you are out here, or up high, or could see out through an open gate

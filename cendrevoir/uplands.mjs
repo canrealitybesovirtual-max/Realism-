@@ -8,7 +8,8 @@ import { buildUp, upDist, upKind, upGroundY, upBand } from './upland.mjs';
 import { UPLANES, STREET, HOUSES, COURT, SQUARE } from './upplan.mjs';
 import { groundMaterial, UPS, upNormal, Soup } from './outside.mjs';
 import { hexRGB } from './build.mjs';
-import { hsh, groundY, VROW } from './outland.mjs';
+import { hsh, groundY, VROW, EDGE, LANES } from './outland.mjs';
+import { AIR_FAR } from './air.mjs';
 
 const MID = { 1: [85, -494, 202], 2: [-474, -372, 206] };                      // each ground's map: its middle and half its side
 function bake(THREE, R, N, vines) {
@@ -29,13 +30,13 @@ function bake(THREE, R, N, vines) {
 }
 // the blades' map (grass.mjs use()): height in 1/256 m, how tall
 function grassMap(R) {
-  const [cx, cz, H] = MID[R], C = 1.25, N = Math.ceil(2 * H / C), x0 = cx - H, z0 = cz - H, d = new Uint8Array(N * N * 4), seg = UPLANES.flatMap(L => L.pts.slice(1).map((b, i) => [L.pts[i], b, L.hw, L.kind]));
-  const lane = new Float32Array(N * N).fill(9), lk = new Uint8Array(N * N);
-  for (const [a, b, hw, kd] of seg) for (let j = Math.max(0, Math.floor((Math.min(a[1], b[1]) - 6 - z0) / C)); j < N && z0 + j * C < Math.max(a[1], b[1]) + 6; j++) for (let i = Math.max(0, Math.floor((Math.min(a[0], b[0]) - 6 - x0) / C)); i < N && x0 + i * C < Math.max(a[0], b[0]) + 6; i++) {
-    const x = x0 + (i + 0.5) * C, z = z0 + (j + 0.5) * C, ex = b[0] - a[0], ez = b[1] - a[1], t = Math.max(0, Math.min(1, ((x - a[0]) * ex + (z - a[1]) * ez) / (ex * ex + ez * ez || 1))), e = Math.hypot(x - a[0] - ex * t, z - a[1] - ez * t) - hw; if (e < lane[j * N + i]) { lane[j * N + i] = e; lk[j * N + i] = kd; } }
+  const [cx, cz, H] = MID[R], C = 1.25, N = Math.ceil(2 * H / C), x0 = cx - H, z0 = cz - H, d = new Uint8Array(N * N * 4), seg = LANES.flatMap(L => L.pts.slice(1).map((b, i) => [L.pts[i], b, L.hw]));
+  const lane = new Float32Array(N * N).fill(9);                    // (no blades on the ways: a square of this map is wider than the green strip between the ruts, which the ground draws)
+  for (const [a, b, hw] of seg) for (let j = Math.max(0, Math.floor((Math.min(a[1], b[1]) - 6 - z0) / C)); j < N && z0 + j * C < Math.max(a[1], b[1]) + 6; j++) for (let i = Math.max(0, Math.floor((Math.min(a[0], b[0]) - 6 - x0) / C)); i < N && x0 + i * C < Math.max(a[0], b[0]) + 6; i++) {
+    const x = x0 + (i + 0.5) * C, z = z0 + (j + 0.5) * C, ex = b[0] - a[0], ez = b[1] - a[1], t = Math.max(0, Math.min(1, ((x - a[0]) * ex + (z - a[1]) * ez) / (ex * ex + ez * ez || 1))), e = Math.hypot(x - a[0] - ex * t, z - a[1] - ez * t) - hw; if (e < lane[j * N + i]) lane[j * N + i] = e; }
   for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) {
     const x = x0 + (i + 0.5) * C, z = z0 + (j + 0.5) * C, o = j * N + i, y = upGroundY(x, z) ?? groundY(x, z); if (y === null || y === undefined) continue; const q = Math.max(0, Math.min(65535, Math.round((y + 6) * 256))), kd = upKind(x, z), e = lane[o]; let h = kd === 6 ? 0.3 : kd === 11 ? (hsh(x, z) < 0.35 ? 0.34 : 0) : 0.5;
-    if (e < 0.15) h = lk[o] === 2 && Math.abs(e + 1.4) < 0.5 ? 0.12 : 0; else if (e < 0.8 && h) h = Math.min(h, 0.34);
+    if (e < 0.25) h = 0; else if (e < 0.8 && h) h = Math.min(h, 0.34);
     const lx = x - COURT.x, lz = z - COURT.z; if (Math.abs(lx) < 60 && Math.abs(lz) < 60 && ((lx > -12.5 && lx < 0.5 && lz > -10.5 && lz < 2.5) || (lx > 5 && lx < 28 && lz > -15 && lz < -1) || (lx > 11 && lx < 28 && lz > 25 && lz < 33))) h = 0;   // the keep, the hall, the chapel have floors
     if (x > -663 && x < -503 && (z > -411 && z < -390 || HOUSES.some(g => Math.abs(x - g.x) < g.w / 2 + 3.7 && Math.abs(z - g.cz) < g.d / 2 + 0.8) || (Math.abs(x + 573) < 5 && z > -431 && z < -410))) h = 0;
     d[o * 4] = q >> 8; d[o * 4 + 1] = q & 255; d[o * 4 + 2] = h > 0 ? 255 : 0; d[o * 4 + 3] = Math.round(h * 0.49 * 255);
@@ -109,6 +110,8 @@ export function makeUplands(THREE, scene, o) {
     if (S.read && Math.hypot(x - S.rx, z - S.rz) > 0.5) shut();
   }
   // seen from the hill the town is 500 m off: the street's air would white it out, so from up here it takes the hills' own (only in clear weather)
-  const air = eye => { const f = scene.fog, K = Math.min(1, Math.max(0, (eye.y - 18) / 40)) * Math.min(1, Math.max(0, (f.far - 300) / 250)); f.far += (Math.max(f.far, 2100) - f.far) * K; };
+  // the same out in the fields, a little less: the church stood paler than the castle 600 m behind it (never in rain or mist: the hills go by the weather's own reach)
+  const air = eye => { const f = scene.fog, clear = Math.min(1, Math.max(0, (f.far - 600) / 250)), up = Math.min(1, Math.max(0, (eye.y - 18) / 40)), out = Math.min(1, Math.max(0, Math.max(Math.abs(eye.x) - EDGE.x, eye.z - EDGE.zs, EDGE.zn - eye.z) / 50));
+    f.far += (Math.max(f.far, AIR_FAR + (1700 - AIR_FAR) * up) - f.far) * Math.max(up, out) * clear; };
   return { S, update, air, prompt, use, shut, reading: () => !!S.read, tris: U.tris, save: () => ({ ...S.found }), load: f => { if (f?.chateau) find('chateau', true); if (f?.village) find('village', true); } };
 }

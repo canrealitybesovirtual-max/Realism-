@@ -236,7 +236,7 @@ function buildCastle(P, A) {
 const ROADS = [
   { w: 5, pts: [[-1250, -320], [-900, -300], [-560, -305], [-200, -290], [120, -292], [450, -305], [900, -280], [1500, -235]] },   // the valley road, north of the canal
   ...UPLANES.filter(l => !l.flat).map(l => ({ w: l.hw * 2, pts: l.pts, up: true })),   // the ways up to the castle and to Haut-Val: drawn by the ground itself (uplands.mjs), kept clear here
-  { w: 4, pts: ONWARD },   // on from Haut-Val, down to the valley road
+  { w: 4, pts: [[ONWARD[0][0] - 6.5, ONWARD[0][1] - 0.4], ...ONWARD.slice(1)] },   // on from Haut-Val, down to the valley road
   { w: 5, pts: [[-78, 102], [-80, 220], [-120, 420], [-210, 700], [-260, 1000], [-330, 1450]] },   // out of the Porte du Moulin
   { w: 3, pts: [[-136, -22], [-136, -140], [136, -140], [136, -22]] },        // the cart track round the walls (north half)
   { w: 3, pts: [[-136, 22], [-136, 116], [136, 116], [136, 22]] },            // and the south half (the canal between)
