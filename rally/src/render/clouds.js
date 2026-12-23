@@ -4,16 +4,18 @@
 // one place (clouds are kilometres away) under one sun. So the volume is marched once, on the GPU, while the stage
 // loads, into an equirect panorama of the upper hemisphere, and the dome and the env capture (sky.js skyRadiance)
 // read it with a single fetch: cheaper per pixel than the flat noise layer it replaced.
-//  - Fair weather: cumulus between BASE and BASE + THICK on a curved earth (Perlin-Worley shape, billowy erosion),
-//    Beer-Lambert light march toward the sun with three scattering orders (Wrenninge), sky light from above, ground
-//    bounce on the bases; high cloud above, its wind, wave and kind (mares' tails or mackerel dapples) from the seed.
+//  - Fair weather: cumulus between BASE and BASE + THICK on a curved earth: big Perlin-Worley heaps with a flat base, and
+//    on their surface billows of 130, 50 and 20 m, each relief in proportion to its size (cauliflower). Beer-Lambert light
+//    march toward the sun with three scattering orders (Wrenninge), sky light from above, ground bounce on the bases;
+//    high cloud above, its wind, wave and kind (mares' tails or a mackerel sheet) from the seed.
 //    A gap is kept in front of the sun: the stage is sun-lit.
 //  - Overcast: a bright, softly mottled upper deck (its mean is the calibrated overcast radiance, brighter toward the
 //    hidden sun), and below it the same volume as broken low cloud, lit from the deck: dark ragged bases, light gaps.
 //    Rain: a deck with heavy folds, darker toward the horizon, and slate-grey scud under it.
-//  - Soft edges: nothing in the volume is finer than two texels of the panorama (an octave past that, cut hard by the
-//    density threshold, came out as single-pixel crumbs), the density starts with a soft toe, the last billows only
-//    fray the thin rim, and a 3 x 3 tent pass takes out what is left of the marching dither.
+//  - Edges: a real cumulus is as sharp as the trees in front of it. cloud() says how far a point is from the surface, so
+//    the march strides through empty air, steps back when it has walked in and goes on in steps of about a texel. A crisp
+//    density where the heap is thick, a thin one where only a billow sticks out: wisps, not crumbs; nothing finer than two
+//    texels is marched. The dome frays the edges below the texel with one noise fetch (sky.js CLOUD_FRAY).
 // Output: premultiplied rgb (radiance / K, sRGB-encoded 8 bit) and the cloud's opacity. u = azimuth, v = sqrt(elevation / 90 deg).
 import * as THREE from 'three';
 
@@ -100,10 +102,10 @@ vec4 cirrus(vec3 d){
   if (uHigh.z < .5) {
     // mares' tails: thin tufts combed into threads by the wind, which bend and fan out from place to place and fray to lace
     float y = p.y + 2600. * sin(p.x / 14000. + w) + 900. * sin(p.x / 5600. + p.y / 15000. + w * 2.3), l = P(vec3(p / 2900., .12));
-    float z = y + p.x * .2 + 2600. * (P(vec3(p / 29000., .25)) - .5) + 130. * (l - .5);
-    float f = P(vec3(p.x / 52000., z / 3900., .8)) * .3 + P(vec3(p.x / 27000., z / 1500., .15)) * .3 + P(vec3(p.x / 14000., z / 640., .55)) * .25 + P(vec3(p.x / 7000., z / 290., .3)) * .15;
+    float z = y + p.x * .2 + 3600. * (P(vec3(p / 91000., .25)) - .5) + 50. * (l - .5);
+    float f = P(vec3(p.x / 52000., z / 3900., .8)) * .34 + P(vec3(p.x / 21000., z / 1500., .15)) * .3 + P(vec3(p.x / 8000., z / 640., .55)) * .2 + P(vec3(p.x / 3600., z / 290., .3)) * .16;
     float s = big * .42 + tuft * .3 + P(vec3(p.x / 24000., y / 11000., .4)) * .28, m = smoothstep(.42, .85, s);
-    k = m * (.12 + .75 * smoothstep(.25, .95, f * .8 + l * .12 + (m - .5) * .35));
+    k = m * (.12 + .75 * smoothstep(.12, 1.08, f * .72 + l * .2 + (m - .5) * .4));
   } else {
     // a sheet of small cells, in places lined up in waves across the wind. Where the sheet is thick they are only its
     // relief, toward its edges gaps open between them, then it frays out: patches, not one dab strewn over the sky

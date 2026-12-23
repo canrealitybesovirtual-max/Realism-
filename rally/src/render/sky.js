@@ -120,8 +120,11 @@ function skyTable(sun, turb, alb) {
       }
       const o = (j * LW + i) * 4, gl = (0.2126 * L[0] + 0.7152 * L[1] + 0.0722 * L[2]) * SKY_B; for (let q = 0; q < 3; q++) data[o + q] = (L[q] * SKY_A + gl) * E0;
       // through tens of km of low haze every order of scattering has mixed: the last degrees above the horizon go white
-      // (a low sun is already reddened on its way in: the horizon on its side keeps the colour)
-      const wh = 0.6 * Math.exp(-Math.max(0, e) / 0.11) * Math.max(THREE.MathUtils.smoothstep(sun.y, 0.1, 0.35), 0.5 - 0.5 * c), lo = 0.2126 * data[o] + 0.7152 * data[o + 1] + 0.0722 * data[o + 2]; for (let q = 0; q < 3; q++) data[o + q] += (lo * [1, 1, 1.04][q] - data[o + q]) * wh; data[o + 3] = 1;
+      // (a low sun is already reddened on its way in: the horizon on its side keeps the colour, the one across from it
+      // gets the last red light thrown back over the blue, a pale rose, not the table's green)
+      const low = 1 - THREE.MathUtils.smoothstep(sun.y, 0.1, 0.35), across = low * (0.5 - 0.5 * c), rose = low * Math.max(0, -c);
+      const wh = (0.6 + 0.2 * rose) * Math.exp(-Math.max(0, e) / 0.11) * Math.max(1 - low, across), lo = 0.2126 * data[o] + 0.7152 * data[o + 1] + 0.0722 * data[o + 2], to = [1 + 0.08 * rose, 1 - 0.03 * rose, 1.04 + 0.03 * rose];
+      for (let q = 0; q < 3; q++) data[o + q] += (lo * to[q] - data[o + q]) * wh; data[o + 3] = 1;
     }
   }
   const sunT = tauToSpace(0, p0y, 0, sun.x, sun.y, sun.z, mie, 64).map(t => Math.exp(-t) * E0);
@@ -249,10 +252,10 @@ export function makeSky(scene, renderer, B, weather, q, biome = 'forest') {
   lut.wrapS = THREE.RepeatWrapping; lut.wrapT = THREE.ClampToEdgeWrapping; lut.minFilter = lut.magFilter = THREE.LinearFilter; lut.needsUpdate = true;
   // ---- fog / aerial perspective colours (look.js atmosphere chunk) from the same sky: haze far away is the sky just
   // above the horizon, so ridges fade into it with no line. An even part plus a Henyey-Greenstein lobe toward the sun,
-  // fitted to the table's horizon right under the sun and away from it (overcast: to the deck and its glow)
-  const cosE = Math.max(0.05, Math.hypot(sunDir.x, sunDir.z)), hg = c => 0.64 / (12.566 * (1.36 - 1.2 * c) ** 1.5), dHG = hg(cosE) - hg(-0.3);
+  // fitted to the table's horizon right under the sun and across from it (overcast: to the deck and its glow)
+  const cosE = Math.max(0.05, Math.hypot(sunDir.x, sunDir.z)), hg = c => 0.64 / (12.566 * (1.36 - 1.2 * c) ** 1.5), dHG = hg(cosE) - hg(-1);
   const ovBase = ovLum * ovK / glowMean, fsun = [0, 1, 2].map(k => ((1 - ovW) * Math.max(0, st.horizSun[k] - st.horizAway[k]) + ovW * ovTint[k] * ovBase * ovGlow * cosE ** 3) / dHG);
-  const fiso = [0, 1, 2].map(k => Math.max(0, (1 - ovW) * st.horizAway[k] + ovW * ovTint[k] * ovBase - fsun[k] * hg(-0.3)));
+  const fiso = [0, 1, 2].map(k => Math.max(0, (1 - ovW) * st.horizAway[k] + ovW * ovTint[k] * ovBase - fsun[k] * hg(-1)));
   LOOK.setAtmosphere({ sunDir, sunE, skyE, fiso, fsun, ovW, far: q.farField });
   scene.fog = new THREE.FogExp2(new THREE.Color(...fiso), 0.0006); scene.background = null;
   const fogD = (WEATHER[weather]?.fog ?? 0.0004) * (q.fog ?? 1);
@@ -340,7 +343,7 @@ export function makeSky(scene, renderer, B, weather, q, biome = 'forest') {
     // total horizontal irradiance, and what a camera's average metering of the view sees (look.js exposure): the open
     // ground and the sky low over the horizon (a low sun: dark ground under a bright sky, exposed for in between)
     // (a deck's mean over its lowest 20 deg stands for the horizon)
-    eTotal, eMeter: 0.5 * eTotal + 0.5 * Math.PI * (0.35 * lum(fsun) * dHG + lum(fiso) + lum(fsun) * hg(-0.3)) * (1 + ovW * 0.35 * (1 - ovK) / ovK),
+    eTotal, eMeter: 0.5 * eTotal + 0.5 * Math.PI * (0.35 * lum(fsun) * dHG + lum(fiso) + lum(fsun) * hg(-1)) * (1 + ovW * 0.35 * (1 - ovK) / ovK),
     // bright open ground (snow, pale desert under a dusty sky): a camera meters off it and stops down
     exposureK: { snow: 0.97, desert: 0.84 }[biome] ?? 1,
     lightK: (night ? MOON : 1) * (sunVis || 0.15),   // the light level against the daylight calibration (look.js uLightK); under a deck only its glow comes through a leaf

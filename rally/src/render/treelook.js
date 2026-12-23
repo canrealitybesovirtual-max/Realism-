@@ -154,8 +154,8 @@ export function treeSnow(m, U, { bark = '0.', up = 'normal', open = '1.', baked 
 
 // ---------- leaf light ----------
 // tlBark: 1 on bark (plain RE_Direct_Physical); tlSelf: share of the sun a crown lets through to this point where no
-// shadow map can say so (impostors); tlTrans: see LEAF.trans
-const PARS = 'float tlBark = 0., tlSelf = 1., tlTrans = 0.;\n';
+// shadow map can say so (impostors), reset before the car's lamps (lamps.js, TL_LEAF); tlTrans: see LEAF.trans
+const PARS = '#define TL_LEAF\nfloat tlBark = 0., tlSelf = 1., tlTrans = 0.;\n';
 const LIGHT = /* glsl */`
 void RE_Direct_Leaf( const in IncidentLight directLight, const in vec3 geometryPosition, const in vec3 geometryNormal, const in vec3 geometryViewDir, const in vec3 geometryClearcoatNormal, const in PhysicalMaterial material, inout ReflectedLight reflectedLight ) {
   if ( tlBark > .5 ) { RE_Direct_Physical( directLight, geometryPosition, geometryNormal, geometryViewDir, geometryClearcoatNormal, material, reflectedLight ); return; }
