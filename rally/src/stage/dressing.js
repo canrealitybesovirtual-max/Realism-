@@ -289,10 +289,10 @@ function postMaterial(biome, weather, normalMap) {
       .replace('#include <begin_vertex>', '#include <begin_vertex>\nvPp = position; vPs = fract(dot(floor(instanceMatrix[3].xz * .25), vec2(.37, .73)));');
     s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vPp; varying float vPs; uniform sampler2D tNz; uniform vec3 uDirtC; float gDt;')
       .replace('#include <color_fragment>', `#include <color_fragment>
-        { vec2 q = vec2(vPp.x + vPp.z, vPp.y); vec4 a = texture2D(tNz, q * vec2(.9, .45) + vPs * 7.), b = texture2D(tNz, q * 3.1 + vPs * 3.);
-          float y = vPp.y, spot = smoothstep(.62, .8, b.r * .6 + a.g * .4 + .28 - y * .55), foot = 1. - smoothstep(.04, .34, y + (a.r - .5) * .3 + (b.g - .5) * .1);
+        { vec2 q = vec2(vPp.x + vPp.z, vPp.y); vec4 a = texture2D(tNz, mat2(.8, .6, -.6, .8) * q * .55 + vPs * 7.), b = texture2D(tNz, mat2(.6, -.8, .8, .6) * q * 1.3 + vPs * 3.);
+          float y = vPp.y, spot = smoothstep(.62, .95, b.r * .55 + a.g * .45 + .3 - y * .6), foot = 1. - smoothstep(.04, .34, y + (a.r - .5) * .3 + (b.g - .5) * .1);
           float heap = step(.0085, vPp.x * vPp.x + vPp.z * vPp.z);   // the collar, outside the post
-          gDt = max(${snow ? 'foot * .9' : 'max(foot * .92, spot * .75)'}, heap); float film = ${snow ? '.1' : '.3 - .16 * y'} + .2 * a.b;
+          gDt = max(${snow ? 'foot * .9' : 'max(foot * .9, spot * .55)'}, heap); float film = ${snow ? '.1' : '.3 - .16 * y'} + .2 * a.b;
           diffuseColor.rgb = mix(diffuseColor.rgb, uDirtC * (.7 + .6 * b.b), max(gDt, film)) * (1. - .35 * smoothstep(.86, .93, b.a) * (1. - heap)); }`)
       .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = mix(roughness + .15 * step(.2, gDt), .95, gDt);');
   };

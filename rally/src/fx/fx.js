@@ -5,7 +5,7 @@ import * as THREE from 'three';
 import { BIOMES, surfaceOf } from '../gen/world.js';
 import { height, deckY } from '../gen/terrain.js';
 import { DS } from '../gen/road.js';
-import { U, PRF, WOB, profScale, setRoadLine, LINE, noiseTex, dirtOf } from '../render/materials.js';
+import { U, PRF, WOB, profScale, setRoadLine, LINE, noiseTex, dirtOf, ROAD_BIAS } from '../render/materials.js';
 import { LAMPS, LAMP_GLSL } from '../render/lamps.js';
 import { LOOK } from '../render/look.js';
 import { Dust } from './dust.js';
@@ -14,7 +14,7 @@ import { GRAV } from '../car/vehicle.js';
 // tyre groove depth (m) and rim height factor per surface (soft ground pushes material out beside the tyre)
 const TRACK = { gravel: [0.024, 0.5], sand: [0.035, 1], mud: [0.045, 1], snow: [0.032, 0.9], ice: [0.004, 0], asphalt: [0, 0], grass: [0.02, 0.6] };
 // how strongly a rolling tyre marks each loose surface (sliding adds to it)
-const MARK = { gravel: 0.5, sand: 0.62, mud: 0.85, snow: 0.72, grass: 0.35 };
+const MARK = { gravel: 0.5, sand: 0.62, mud: 0.85, snow: 0.95, grass: 0.35 };
 const COL = { gravel: [0.42, 0.38, 0.33], sand: [0.72, 0.52, 0.36], mud: [0.25, 0.19, 0.13], snow: [0.92, 0.94, 0.98], ice: [0.85, 0.9, 0.95], asphalt: [0.5, 0.5, 0.5], grass: [0.3, 0.34, 0.2] };
 let seed = 1; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;   // effects only (not world gen)
 
@@ -71,7 +71,7 @@ export class Fx {
     const tg = new THREE.BufferGeometry(), dyn = (a, n) => new THREE.BufferAttribute(a, n).setUsage(THREE.DynamicDrawUsage);
     this.tpA = dyn(this.tp, 3); this.taA = dyn(this.ta, 1); this.txA = dyn(this.tx, 4); this.tvA = dyn(this.tv, 2);
     tg.setAttribute('position', this.tpA); tg.setAttribute('aA', this.taA); tg.setAttribute('aX', this.txA); tg.setAttribute('uv', this.tvA); tg.setIndex(ti); tg.boundingSphere = new THREE.Sphere(new THREE.Vector3(), 1e5);
-    const tm = new THREE.ShaderMaterial({ transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -8, fog: false,
+    const tm = new THREE.ShaderMaterial({ transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: ROAD_BIAS - 8, fog: false,
       blending: THREE.CustomBlending, blendEquation: THREE.AddEquation, blendSrc: THREE.DstColorFactor, blendDst: THREE.SrcAlphaFactor,
       uniforms: { tNz: { value: noiseTex() }, uSun: { value: LOOK.sunDir } },
       vertexShader: `attribute float aA; attribute vec4 aX; varying float vA; varying vec2 vU; varying vec4 vX; varying float vD; varying vec2 vP;
@@ -89,8 +89,8 @@ export class Fx {
           // tread: staggered blocks along the tyre, printed only where the ground took it
           float row = floor(vU.y * 26.), tread = smoothstep(.16, .3, abs(fract(vU.y * 26.) - .5)) * smoothstep(.1, .2, abs(fract(x * 2.6 + .5 * mod(row, 2.)) - .5));
           float floorK = smoothstep(-.3, -.9, z), print = floorK * smoothstep(.35, .75, n2.b * .6 + n1.b * .4) * (1. - smoothstep(6., 18., vD));
-          if (soft > .8 && soft < .95) lit = mix(1., min(lit, 1.12), .7);   // snow scatters light into its own shade
-          vec3 g = vec3(lit) * (1. - .3 * floorK * min(depth / .03, 1.) - .34 * print * (1. - tread) * soft - .12 * floorK * step(soft, .7));   // gravel: the tyre bares darker, damp fines
+          if (soft > .8 && soft < .95) lit = mix(1., min(lit, 1.2), .8);   // snow scatters light into its own shade
+          vec3 g = vec3(lit) * (1. - (soft > .8 ? .42 : .3) * floorK * min(depth / .03, 1.) - .34 * print * (1. - tread) * soft - .12 * floorK * step(soft, .7));   // gravel: the tyre bares darker, damp fines
           g *= mix(vec3(1.), vec3(.84, .9, 1.), floorK * soft * step(.05, depth));   // packed snow: a little blue-grey
           if (depth < .002) g = vec3(1. - .5 * (.5 + .5 * n1.g) * smoothstep(.75, .5, ax));   // tarmac: rubber only
           float k = vA * (1. - smoothstep(25., 70., vD)) * smoothstep(1., .72, ax + (n1.g - .5) * .3) * mix(.35 + .65 * smoothstep(.2, .6, n2.r * .6 + n1.a * .4), 1., smoothstep(.5, .9, soft));
@@ -272,7 +272,7 @@ const BITS = { 0: { n: 34, s: [0.009, 0.04], r: 0.92, f: 0.72, soft: 0.1, c: 0 }
   2: { n: 22, s: [0.01, 0.042], r: 0.6, f: 0.6, soft: 0.35, c: 2 }, 3: { n: 34, s: [0.006, 0.032], r: 0.95, f: 0.62, soft: 0.2, c: 1 },
   4: { n: 10, s: [0.006, 0.025], r: 0.7, f: 0.7, soft: 0.5, c: 1 }, 5: { n: 18, s: [0.008, 0.032], r: 0.9, f: 0.7, soft: 0.25, c: 0 } };
 const SNOW = [0.88, 0.89, 0.91], NONE = new THREE.Matrix4().makeScale(0, 0, 0);
-const LIP = 14;   // lumps around each tyre
+const LIP = 16;   // lumps around each tyre
 const BACK = 10, AHEAD = 44, WIN = Math.ceil((BACK + AHEAD) / DS) + 2, BURY = 0.5, TURF = 14;
 // random numbers of one road sample (any order of visits gives the same stones)
 const sampleRnd = n => { let z = Math.imul(n + 1, 2654435761) >>> 0; return () => { z = (z + 0x6d2b79f5) >>> 0; let t = Math.imul(z ^ (z >>> 15), z | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; };
@@ -323,7 +323,7 @@ class RoadBits {
     const M = this.ring + LIP * 4, mesh = this.mesh = new THREE.InstancedMesh(ball(quest ? new THREE.OctahedronGeometry(1, 1) : new THREE.IcosahedronGeometry(1, 1)), stone, M);
     // shade: a soft dark footprint under each stone, drawn out away from the sun (a multiplier on the road)
     const A = LOOK.atmo, sunH = A ? Math.max(...A.sunE) * Math.max(0, LOOK.sunDir.y) : 1, sk = sunH / Math.max(1e-3, sunH + (A?.skyE || 0));
-    const shade = this.shade = new THREE.InstancedMesh(new THREE.PlaneGeometry(2, 2).rotateX(-Math.PI / 2), new THREE.ShaderMaterial({ depthWrite: false, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -2, fog: false,
+    const shade = this.shade = new THREE.InstancedMesh(new THREE.PlaneGeometry(2, 2).rotateX(-Math.PI / 2), new THREE.ShaderMaterial({ depthWrite: false, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: ROAD_BIAS - 2, fog: false,
       blending: THREE.CustomBlending, blendSrc: THREE.DstColorFactor, blendDst: THREE.ZeroFactor, uniforms: { uSun: { value: LOOK.sunDir }, uK: { value: sk }, uTint: { value: B.c === 1 ? new THREE.Vector3(0.7, 0.75, 0.83) : new THREE.Vector3(0.55, 0.53, 0.5) } },
       vertexShader: `uniform vec3 uSun; uniform float uK; varying vec2 vQ; varying float vK;
         void main() { vec3 c = instanceMatrix[3].xyz; float sx = length(instanceMatrix[0].xyz), sy = length(instanceMatrix[1].xyz), r = sx * .8, hl = max(length(uSun.xz), .02);
@@ -370,7 +370,7 @@ class RoadBits {
       const pr = prof(this.P, u, n * DS + e * DS, hw); if (pr.r1 > 0.5 && a >= 0.5 && c > 0.25) continue;   // the lanes are swept by the tyres, a few small ones lie there
       const rad = B.s[0] + (B.s[1] - B.s[0]) * g * g * (pr.r1 > 0.5 ? 0.4 : 1), sy = rad * B.f * (0.8 + 0.4 * c), y = this.y(n, u, e, hw) - sy * BURY;
       // rock: greys from dark to pale, some tan, some bluish; snow; wet earth
-      const L = B.c === 1 ? 0.92 + 0.08 * t : B.c === 2 ? 0.5 + 0.3 * t : 0.27 + 0.2 * t * (0.4 + 0.6 * c);
+      const L = B.c === 1 ? 0.92 + 0.08 * t : B.c === 2 ? 0.3 + 0.2 * t : 0.27 + 0.2 * t * (0.4 + 0.6 * c);
       if (B.c) LUM[0] = LUM[1] = LUM[2] = L;
       else for (let i = 0; i < 3; i++) LUM[i] = 0.55 * L * (1 + (i - 1) * -0.09 * w) + 0.45 * D.fine[i] / D.stone[i] * (0.75 + 0.7 * t);   // rock dulled by the road's own dust: a lone near-black or blue pebble catches the eye
       this.put(M, k++, n, u, e, y, rad * (0.9 + 0.5 * e), sy, rad * (0.8 + 0.4 * a), (a - 0.5) * 0.7, b * 6.283, (c - 0.5) * 0.7, B.c === 1 ? SNOW : B.c === 2 ? D.fine : D.stone, LUM);
@@ -398,10 +398,14 @@ class RoadBits {
       const n = Math.min(this.road.N - 1, Math.max(0, Math.round(veh.s / DS))), B = BITS[this.road.surf[n]] || BITS[0], h = (TRACK[wh.surf] || TRACK.gravel)[0] / 0.045, on = k > 0 && wh.contact && h > 0.2, R = sampleRnd(wh.i + 1);
       for (let j = 0; j < LIP; j++, i++) {
         const a = R(), b = R(), c = R(), t = R(); if (!on) { M.setMatrixAt(i, NONE); continue; }
-        const back = j >= 10, sd = j & 1 ? 1 : -1, al = back ? -0.17 - 0.1 * a : (a - 0.55) * 0.42, ac = back ? (b - 0.5) * 0.24 : sd * (0.125 + 0.05 * b * b), rad = (0.012 + 0.02 * c * c) * (0.5 + 0.5 * h) * k;
+        // eight long ones overlap into a ridge along both sidewalls and three into the bank it pushes ahead (they hide its lower edge, so it reads as sunk in); the rest are crumbs
+        const ridge = j < 8, bow = j >= 8 && j < 11, sd = j & 1 ? 1 : -1;
+        const al = ridge ? ((j >> 1) - 1.2) * 0.09 + (a - 0.5) * 0.04 : bow ? 0.15 + 0.03 * a : (a - 0.62) * 0.5, ac = ridge ? sd * (0.116 + 0.014 * b) : bow ? (j - 9) * 0.075 + (b - 0.5) * 0.03 : sd * (0.13 + 0.1 * b * b);
+        const rad = (ridge || bow ? 0.03 + 0.012 * c : 0.008 + 0.018 * c * c) * (0.4 + 0.6 * h) * k;
         const x = wh.cp.x + wh.ef.x * al + wh.el.x * ac, z = wh.cp.z + wh.ef.z * al + wh.el.z * ac; fx.edge(e, x, z, 1, 0, wh, veh.s, 0.001);
-        this.v.set(x, e[1] - 0.012 - rad * 0.1, z); this.e.set(a - 0.5, b * 6.283, c - 0.5); this.qt.setFromEuler(this.e); this.s.set(rad * (1 + a), rad * 0.8, rad * (1 + b * 0.6));
-        const D = B.c === 1 ? SNOW : this.dirt.fine, l = B.c === 1 ? 0.92 + 0.08 * t : 0.85 + 0.35 * t; M.setMatrixAt(i, this.m.compose(this.v, this.qt, this.s)); M.setColorAt(i, this.c.setRGB(D[0] * l, D[1] * l, D[2] * l));
+        this.v.set(x, e[1] - 0.012 - rad * 0.1, z); this.e.set((a - 0.5) * (ridge ? 0.3 : 1), ridge ? Math.atan2(wh.ef.x, wh.ef.z) + (b - 0.5) * 0.5 : b * 6.283, (c - 0.5) * 0.6); this.qt.setFromEuler(this.e); this.s.set(rad * (ridge ? 0.85 : 1 + a), rad * (ridge ? 1.1 : 0.85), rad * (ridge ? 1.7 + 0.7 * t : 1 + b * 0.6));
+        // darker than loose ground in the open: damp from below, and the tyre and the sill hide half the sky (most of it on the inner side)
+        const D = B.c === 1 ? SNOW : this.dirt.fine, l = (B.c === 1 ? 0.72 : B.c === 2 ? 0.3 : 0.5) * (0.85 + 0.3 * t) * (ac * (wh.left ? 1 : -1) < 0 ? 0.55 : 1); M.setMatrixAt(i, this.m.compose(this.v, this.qt, this.s)); M.setColorAt(i, this.c.setRGB(D[0] * l, D[1] * l, D[2] * l));
       }
     }
     for (const [A, w] of [[M.instanceMatrix, 16], [M.instanceColor, 3]]) { A.addUpdateRange(this.ring * w, LIP * 4 * w); A.needsUpdate = true; }

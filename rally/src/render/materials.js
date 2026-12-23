@@ -465,7 +465,7 @@ vec3 roadIBL(const in vec3 viewDir, const in vec3 normal, const in float roughne
       float vh = gV + s * dot(Rm.xz, gRoadDir), y = Rm.y * s;
       // the crowns thin out to their mean height where the ray runs so flat along the road that they alias
       float base = .3 + .35 * vnoise(vec2(vh * .09, uw)), crown = max(crownRow(vh * .27, sd), crownRow(vh * .41 + 7.7, sd * 2.) * .8);
-      float top = uCorr.w * 1.25 * max(base, mix(.6, crown, smoothstep(.04, .16, al)));
+      float top = uCorr.w * 1.25 * max(base, mix(.6, crown, smoothstep(.04, .16, al) * (1. - smoothstep(.15, .6, fwidth(vh) * .4))));
       float tw = .35 + roughness * 22. + s * .01, tree = (1. - smoothstep(-tw, tw, y - top)) * smoothstep(-.02, .02, Rm.y);
       L = mix(L, uCorr.rgb * mix(.7, 1.3, clamp(y / top, 0., 1.)), tree * cw * .92);
     }
@@ -496,21 +496,25 @@ vec3 roadIBL(const in vec3 viewDir, const in vec3 normal, const in float roughne
 }
 #endif
 `;
+// depth bias toward the eye (depth units) so the road wins over the verge that runs under its edge: 5 cm at 10 m, growing
+// with distance. No slope factor: on a facet seen nearly edge-on (every rut crest) that jumps by metres from pixel to pixel,
+// and the ambient occlusion pass, which reads this depth, drew each jump as a black dot. What lies on the road adds to it.
+export const ROAD_BIAS = -400;
 export function roadMaterial(biome, surface = BIOMES[biome].surface) {
   const k = surface, ids = ROADSET[k], [a, b] = ids.map(set), sh = set('scan_gravel'), dirt = dirtOf(biome), v3 = c => new THREE.Vector3(...c);
   const lo = ASSET.q === 'lo', tileOf = id => TILE[id] || 2.2;
-  const m = new THREE.MeshStandardMaterial({ roughness: 1, metalness: 0, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -4 });
+  const m = new THREE.MeshStandardMaterial({ roughness: 1, metalness: 0, polygonOffset: true, polygonOffsetFactor: 0, polygonOffsetUnits: ROAD_BIAS });
   m.onBeforeCompile = s => {
     Object.assign(s.uniforms, U, { tA: { value: a.diff }, tAN: { value: a.nor }, tAR: { value: a.arm }, tB: { value: b.diff }, tBN: { value: b.nor }, tS: { value: sh.diff }, tSN: { value: sh.nor }, tSR: { value: sh.arm }, tNz: { value: noiseTex() },
       uAlt: { value: ALTID[k] }, uTA: { value: tileOf(ids[0]) }, uPOM: { value: RELIEF[ids[0]] || 0 }, uTB: { value: tileOf(ids[1]) },
       uFine: { value: v3(dirt.fine) }, uStone: { value: v3(dirt.stone) }, uSoil: { value: v3(dirt.soil) }, uTurf: { value: new THREE.Vector4(...dirt.turf) },
       uPrf: { value: new THREE.Vector4(...(PRF[k] || PRF.gravel)) }, uAltK: { value: ALTK[k] ?? 1 }, uAltP: { value: ALTID[k] }, uWob: { value: WOB[k] ?? 0 }, uWetBase: { value: WETBASE[k] || 0 }, uSunW: { value: LOOK.sunDir } });
     inject(s, {
-      vert: NOISE + PROFILE + `attribute vec2 aSf; attribute vec2 aRU; attribute vec2 aLX; uniform vec3 uSunW; varying vec2 vRU; varying vec2 vSf; varying vec3 vW; varying vec3 vWN; varying vec3 vPrf; varying float vSunSh;`,
-      vMain: 'vRU = aRU; vSf = aSf; vW = (modelMatrix * vec4(transformed, 1.)).xyz; vWN = normalize(mat3(modelMatrix) * objectNormal);',
+      vert: NOISE + PROFILE + `attribute vec2 aSf; attribute vec2 aRU; attribute vec2 aLX; uniform vec3 uSunW; varying vec2 vRU; varying vec2 vSf; varying vec3 vW; varying vec3 vWN; varying vec3 vPrf; varying float vSunSh; varying vec2 vLX;`,
+      vMain: 'vRU = aRU; vLX = aLX; vSf = aSf; vW = (modelMatrix * vec4(transformed, 1.)).xyz; vWN = normalize(mat3(modelMatrix) * objectNormal);',
       fPars: `${lo ? '#define LO\n' : ''}#define KIND ${KIND_ID[k] ?? 0}\n#define TILE_S ${TILE_STONE.toFixed(2)}
         uniform sampler2D tA,tAN,tAR,tB,tBN,tS,tSN,tSR,tNz; uniform vec3 uSunW, uFine, uStone, uSoil; uniform vec4 uTurf; uniform float uTA, uTB, uPOM, uAlt, uWet, uWetBase, uRain, uTime, uPudFill;
-        varying vec2 vRU; varying vec2 vSf; varying vec3 vW; varying vec3 vWN; varying vec3 vPrf; varying float vSunSh; vec3 gAlb; vec3 gNW, gNS; float gRough; float gSpec; float gCav; float gSh; float gGlint; vec2 gRoadDir; float gSplash; float gU, gV, gHW; float gCar; uniform vec4 uCorr; uniform mat4 uCarW; uniform vec3 uCarC; uniform float uCarOn, uCarAO, uGroundE;` + PROFILE + GLINT + HEX2,
+        varying vec2 vRU; varying vec2 vSf; varying vec3 vW; varying vec3 vWN; varying vec3 vPrf; varying float vSunSh; varying vec2 vLX; vec3 gAlb; vec3 gNW, gNS; float gRough; float gSpec; float gCav; float gSh; float gGlint; vec2 gRoadDir; float gSplash; float gU, gV, gHW; float gCar; uniform vec4 uCorr; uniform mat4 uCarW; uniform vec3 uCarC; uniform float uCarOn, uCarAO, uGroundE;` + PROFILE + GLINT + HEX2,
       frag: {
         map_fragment: `{
           float dist = length(vW - cameraPosition), far = smoothstep(20., 140., dist);
@@ -519,11 +523,11 @@ export function roadMaterial(biome, surface = BIOMES[biome].surface) {
           ruv.x += vPrf.x * (vPrf.y > 0. ? 1. : -1.);   // the ploughed bank is steep: measure across it along its slope, not its plan (no stretched scan)
           #endif
           float alt = 1. - clamp(abs(vSf.x - uAlt) * 2., 0., 1.), mudD = (1. - clamp(abs(vSf.x - 2.) * 2., 0., 1.));
-          // cotangent frame (road UVs are metres): derivatives first, outside any branch
-          vec3 dp1 = dFdx(vW), dp2 = dFdy(vW); vec2 du1 = dFdx(vRU), du2 = dFdy(vRU);
-          vec3 Nw0 = normalize(vWN); vec3 dp2p = cross(dp2, Nw0), dp1p = cross(Nw0, dp1);
-          vec3 Tt = dp2p * du1.x + dp1p * du2.x, Bt = dp2p * du1.y + dp1p * du2.y;
-          Tt = normalize(Tt - Nw0 * dot(Nw0, Tt) + 1e-6); Bt = normalize(Bt - Nw0 * dot(Nw0, Bt) + 1e-6);
+          // tangent frame: across the road and along it, from the mesh (screen derivatives of metres that count up to
+          // kilometres lose their low bits close to the eye and speckle every normal and reflection)
+          vec2 du1 = dFdx(vRU), du2 = dFdy(vRU);
+          vec3 Nw0 = normalize(vWN), Tt = vec3(vLX.x, 0., vLX.y), Bt = vec3(vLX.y, 0., -vLX.x);
+          Tt = normalize(Tt - Nw0 * dot(Nw0, Tt)); Bt = normalize(Bt - Nw0 * dot(Nw0, Bt));
           // cross-section relief (vertex profile): ruts, windrows, berms, snow bank bend the surface normal
           vec3 Nw = normalize(Nw0 - Tt * vPrf.y - Bt * vPrf.z);
           Tt = normalize(Tt - Nw * dot(Nw, Tt)); Bt = normalize(Bt - Nw * dot(Nw, Bt));
@@ -605,7 +609,7 @@ export function roadMaterial(biome, surface = BIOMES[biome].surface) {
           vec3 fine = uFine * (.42 + 6.5 * LA) * .8 * (1. + (nS.g - .5) * .3 * smear); alb = fine * mix(1.05, .78, comp); nT = na * mix(1.35, .4, smear); nT.x += (nS.r - .5) * .7 * smear; rough = .8; hgtT = clamp(LA * 5., 0., 1.);
           { float tv = vRU.y * 14. + abs(fract(u * 4.3 + (nB.r - .5) * .8) - .5) * 1.5, tt = fract(tv), prt = comp * smoothstep(.42, .62, nB.a * .55 + nA.r * .3 + nC.b * .15) * (1. - smoothstep(6., 18., dist));
             float up = max(0., 1. - abs(tt - .14) * 9.) - max(0., 1. - abs(tt - .62) * 9.), lug = smoothstep(.05, .22, tt) * smoothstep(.72, .55, tt);
-            nT.y += up * .75 * prt; alb *= 1. - .38 * (1. - lug) * prt; hgtT = mix(hgtT, .25 + .5 * lug, prt); }
+            nT.y += up * (.35 + .5 * nC.r) * prt; alb *= 1. - .38 * (1. - lug) * prt; hgtT = mix(hgtT, .25 + .5 * lug, prt); }
           #elif KIND == 4
           // ---- snow road (Swedish stages): packed white snow, worn through in streaks along the passing line to grey ice and
           // the frozen gravel under it; loose crumbs beside the lanes; a lumpy ploughed bank at the edge
@@ -715,12 +719,12 @@ export function roadMaterial(biome, surface = BIOMES[biome].surface) {
           // rain rings on the water (two layers of drops), fainter ones in the film; faded out before they alias
           vec2 rv = vec2(0.);
           if (uRain > 0. && dist < 18.) {
-            for (int k = 0; k < 2; k++) { vec2 rp = p * (3. + float(k) * 1.7) + float(k) * 5.3; vec2 ri = floor(rp), rf = fract(rp) - .5; vec3 rh3 = hash3(ri); float rt = fract(uTime * (.9 + .3 * float(k)) + rh3.x);
+            for (int k = 0; k < 2; k++) { vec2 rp = p * (4.2 + float(k) * 2.4) + float(k) * 5.3; vec2 ri = floor(rp), rf = fract(rp) - .5; vec3 rh3 = hash3(ri); float rt = fract(uTime * (.9 + .3 * float(k)) + rh3.x);
               rf += (rh3.yz - .5) * .5; float on = step(rh3.y, .55), rr = smoothstep(.035, 0., abs(length(rf) - rt * .24)) * (1. - rt) * on; rv += rf * rr * 2.;
-              float cr = .018 + rt * .5; gSplash += on * smoothstep(.022, .006, abs(length(rf) - cr)) * (.35 + 1.3 * abs(rf.x * rf.y) / max(dot(rf, rf), 1e-5)) * (1. - smoothstep(.04, .11, rt)); }   // the crown the drop throws up: a small broken ring that opens for a tenth of a second
+              float cr = .02 + rt * .4; gSplash += on * smoothstep(.02, .004, abs(length(rf) - cr)) * smoothstep(.35, .7, fract(dot(rf, rh3.zx + .3) * 38. + rh3.y * 9.)) * (1. - smoothstep(.04, .13, rt)); }   // the crown the drop throws up: droplets on a small ring that opens for a tenth of a second
             float rf2 = 1. - smoothstep(6., 18., dist); rv *= uRain * rf2; gSplash *= 1.6 * uRain * soak * rf2 * (1. - snowK);   // sub-pixel rings further out would only widen the roughness (specular AA) and dull the mirror
           }
-          nT = mix(nT, rv * 1.4, pud); nT += rv * film * .6 * (1. - pud);
+          nT = mix(nT, rv, pud); nT += rv * film * .6 * (1. - pud);
           nT *= 1. - far * .5;
           vec3 Nb = normalize(mix(Nw, Nw0, pud)); gNS = Nb;   // standing water is level, whatever the rut wall does
           gNW = normalize(Tt * nT.x + Bt * nT.y + Nb * sqrt(max(.06, 1. - dot(nT, nT))));
@@ -784,13 +788,8 @@ export function roadMaterial(biome, surface = BIOMES[biome].surface) {
           for (int j = 1; j <= 4; j++) { float t = .1 * float(j * j); occ = max(occ, smoothstep(0., .02, (prof(u + sd.x * t, v + sd.y * t, hw) - h0) - t * tanE)); }
           vSunSh = 1. - occ * .85 * kD;
         } }`);
-    // MSAA shades a pixel once, at its centre, even when the triangle only covers a corner of it. Along the crest lines of the
-    // relief (triangles seen nearly edge-on) that centre lies past the horizon of the triangle's plane, where every varying is
-    // garbage: negative light, which a half-float target keeps and the resolve turns into a black pixel, a dotted seam along
-    // each rut and bank. Centroid varyings are read inside the triangle.
-    s.vertexShader = '#undef varying\n#define varying centroid out\n' + s.vertexShader; s.fragmentShader = '#undef varying\n#define varying centroid in\n' + s.fragmentShader;
   };
-  m.customProgramCacheKey = () => 'road7' + k + (lo ? 'q' : 'p');
+  m.customProgramCacheKey = () => 'road9' + k + (lo ? 'q' : 'p');
   return m;
 }
 

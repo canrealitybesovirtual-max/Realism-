@@ -59,10 +59,10 @@ export class Weather {
           vec3 P = mix(tail, p, aC.y), ax = p - tail; float La = length(ax); ax /= max(La, 1e-5);
           vec3 toC = cameraPosition - P; float d = length(toC);
           vec3 side = cross(ax, toC / max(d, 1e-4)); float sl = length(side); side = sl > 1e-4 ? side / sl : vec3(1., 0., 0.);
-          float w0 = sn ? .003 + k * k * .006 : .0006 + k * k * .0009, w = card ? .8 + .5 * k : close ? .0022 + .002 * k + .0035 / max(d, .5) : max(w0, d * uPix * (sn ? .9 : .42));   // close: the blur circle of a lens focused on the road
+          float w0 = sn ? .003 + k * k * .006 : .0006 + k * k * .0009, w = card ? .8 + .5 * k : close ? .0012 + .001 * k + .0022 / max(d, .5) : max(w0, d * uPix * (sn ? .9 : .42));   // close: the blur circle of a lens focused on the road
           P += side * aC.x * w; vK = card ? w / max(d * uPix, 1e-5) * .055 : -1.; vS = k * 61.;
-          vA = card ? .17 * smoothstep(6., 11., d) * (1. - smoothstep(16., 24., d))
-            : close ? .3 * smoothstep(.45, .8, d) * (1. - smoothstep(1.6, 2.3, d))
+          vA = card ? .26 * smoothstep(6., 11., d) * (1. - smoothstep(16., 24., d))
+            : close ? .24 * smoothstep(.45, .8, d) * (1. - smoothstep(1.6, 2.3, d))
             : (sn ? .9 : .5) * clamp(w0 / w, .16, 1.) * (1. - smoothstep(sn ? 4. : 2.5, sn ? 13. : 7., d)) * smoothstep(sn ? .3 : .9, sn ? .8 : 1.8, d) * (.5 + .5 * k);
           if (uCarOn > .5) { vec3 o = (uCarW * vec4(P, 1.)).xyz; if (abs(o.x) < .95 && o.y > 0. && o.y < 1.45 && abs(o.z) < 2.1) vA = 0.; }
           // lamp light: a flake is a white diffuser (0.85 / pi); a drop sends the beam on mostly forward, back toward
@@ -76,7 +76,7 @@ export class Weather {
           if (vK > 0.) {   // a sheet: 36 columns of drops, each its own streaks; a column narrower than a pixel (vK = its width in pixels) only greys it
             float c = clamp(vC.x, -1., 1.) * 18. + vS, id = floor(c), s = fract(y * (2. + 2. * h1(id + 3.)) + h1(id)), w = clamp(.12 / max(vK, .05), .12, .5);
             a *= (1. - x2) * sin(3.1416 * y) * smoothstep(w, 0., abs(fract(c) - .5)) * smoothstep(.45, .6, s) * smoothstep(1., .92, s) * (.3 + .7 * h1(id + 7.)) * mix(1., .55, smoothstep(.12, .5, w));
-          } else a *= (1. - .8 * x2) * (uSnow > .5 ? 1. - x2 : smoothstep(0., .3, y) * (.55 + .45 * y));
+          } else a *= (1. - .8 * x2) * (uSnow > .5 ? 1. - x2 : smoothstep(0., .3, y) * smoothstep(1., .8, y));
           if (a < .003) discard;
           gl_FragColor = vec4(uCol + vL, a);
           #include <tonemapping_fragment>
