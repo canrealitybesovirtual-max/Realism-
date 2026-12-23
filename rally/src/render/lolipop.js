@@ -188,14 +188,15 @@ function mergedMaterials(m, birch, ms, cutoff, winter) {
     leafLook(s, sp, sp === 'bare' ? '1.' : 'aBark', !birch);
     // Wood has no use for the two snow values, so there they carry its light. vSnowN: how much of the sky a side of the stem
     // sees, more toward the sun, little at the ground: a trunk stays round and stands on something in the shade too. vLoad
-    // (firs; the birches' foot has its place in the picture there): sun that comes through the boughs, in soft patches; the
+    // (firs; the birches' foot has its place in the picture there): sun that comes through the boughs, in soft patches (in_: among
+    // the boughs, where the sky is half hidden too); the
     // shadow map is read 2.5 m nearer the sun, past the outlines of the tree's own lowest needle cards.
     s.vertexShader = s.vertexShader.replace('vLoad = load;', `vLoad = load;
       if (aBark > .5) { vec3 bn_ = normal;
         #ifdef USE_INSTANCING
         bn_ = mat3(instanceMatrix) * bn_;
         #endif
-        vSnowN = (${birch ? '.95 + .3' : '.78 + .4'} * dot(normalize(mat3(modelMatrix) * bn_), normalize(vec3(uSun.x, .3, uSun.z)))) * mix(.45, 1., smoothstep(-.1, .7, position.y));${birch ? '' : ` float in_ = smoothstep(.4, 2.4, position.y); vSnowN *= 1. - .5 * in_; vLoad = mix(1., clamp(.34 + .3 * treeSnowN(position * .7), .08, .7), in_);   // among its boughs`} }`)
+        vSnowN = (${birch ? '.95 + .3' : '.78 + .4'} * dot(normalize(mat3(modelMatrix) * bn_), normalize(vec3(uSun.x, .3, uSun.z)))) * mix(.45, 1., smoothstep(-.1, .7, position.y));${birch ? '' : ` float in_ = smoothstep(.4, 2.4, position.y); vSnowN *= 1. - .5 * in_; vLoad = mix(1., clamp(.34 + .3 * treeSnowN(position * .7), .08, .7), in_);`} }`)
       .replace('#include <common>', '#include <common>\nuniform vec3 uSun;');
     if (!birch) s.vertexShader = s.vertexShader.replace('#include <shadowmap_vertex>', `#ifdef USE_SHADOWMAP
         vec4 wp_ = worldPosition; worldPosition.xyz += normalize(uSun) * 2.5 * aBark;
