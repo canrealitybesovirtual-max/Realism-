@@ -264,9 +264,10 @@ export function makeSky(scene, renderer, B, weather, q, biome = 'forest') {
         float sd = dot(d, uSunDir);
         // the sun: a disk (0.53 deg) far past white, and the veil a lens and the air around it spread over the sky,
         // falling off with the square of the angle (CIE glare; round and smooth, no bloom needed: Quest has none).
-        // Only where the sky is seen, so trees and ridges in front cut it like real backlight
+        // Only where the sky is seen, so trees and ridges in front cut it like real backlight. A closed deck, fog and
+        // snowfall hide the disk: the glow in the deck is all that shows where the sun stands
         float x = max(1. - sd, 0.);
-        L += uSunE * (1. - skyCov) * (${night ? '3000.' : '24.'} * smoothstep(4.5e-5, 3.2e-5, x) * step(0., d.y)${night ? MOON_DISK : ''} + ${night ? '1.' : '3.'} * uGlare / (1. + 1.4e4 * x));
+        L += uSunE * (1. - skyCov) * (${ovW > 0 ? '0.' : night ? '3000.' : '24.'} * smoothstep(4.5e-5, 3.2e-5, x) * step(0., d.y)${night ? MOON_DISK : ''} + ${night ? '1.' : '3.'} * uGlare / (1. + 1.4e4 * x));
         ${night ? STARS_ADD : ''}
         L = atmoSky(L, d);
         gl_FragColor = vec4(L, 1.);
