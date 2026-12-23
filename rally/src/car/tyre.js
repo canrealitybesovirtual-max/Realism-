@@ -49,10 +49,11 @@ export function tyreGeometry(R, W) {
       for (const [c, sg] of [[e[0], -1], [e[1], 1]]) { const t = [vert(c.x, c.r, c.t, 0, 0.1, sg, 0.2, id, 0), vert(X, r2, c.t - sg * 0.004, 0, 0.1, sg, 0.6, id, 0), vert(c.x * 0.93, 0.303, c.t, 0, 0.1, sg, 1, id, 0)]; if (sg * out > 0) I.push(t[0], t[2], t[1]); else I.push(t[0], t[1], t[2]); }
     }
   };
-  const row = (x0, x1, off, gap, sk, out = 0) => { for (let k = 0; k < PITCHES; k++) { const g = gap * (0.85 + rnd() * 0.4), j = (rnd() - 0.5) * 0.06; block(x0 * H, x1 * H, k + off + g / 2 + j, k + 1 + off - g / 2 + j, sk, out); } };
-  row(0.035, 0.345, 0, 0.24, 0.12); row(-0.345, -0.035, 0.5, 0.24, 0.12);
-  row(0.415, 0.70, 0.45, 0.24, -0.1); row(-0.70, -0.415, 0.95, 0.24, -0.1);
-  row(0.785, 0.965, 0.1, 0.3, 0.05, 1); row(-0.965, -0.785, 0.6, 0.3, 0.05, -1);
+  const row = (x0, x1, off, gap, sk, out = 0) => { for (let k = 0; k < PITCHES; k++) { const g = gap * (0.6 + rnd() * 0.75), j = (rnd() - 0.5) * 0.1; block(x0 * H, x1 * H, k + off + g / 2 + j, k + 1 + off - g / 2 + j, sk, out); } };
+  // the blocks slant back from the centre on both sides (a V), as gravel tyres are cut; the shoulder ones stand straighter
+  row(0.03, 0.36, 0, 0.24, 0.36); row(-0.36, -0.03, 0.5, 0.24, -0.36);
+  row(0.425, 0.70, 0.62, 0.26, 0.34); row(-0.70, -0.425, 0.12, 0.26, -0.34);
+  row(0.785, 0.965, 0.3, 0.32, 0.1, 1); row(-0.965, -0.785, 0.8, 0.32, -0.1, -1);
   // the winding follows the normals (front faces outward)
   const p = i => new THREE.Vector3().fromArray(P, i * 3), e1 = new THREE.Vector3(), e2 = new THREE.Vector3(), nv = new THREE.Vector3();
   for (let t = 0; t < I.length; t += 3) { const a = p(I[t]); e1.copy(p(I[t + 1])).sub(a); e2.copy(p(I[t + 2])).sub(a); e1.cross(e2); nv.set(0, 0, 0); for (let k = 0; k < 3; k++) nv.add(e2.fromArray(N, I[t + k] * 3)); if (e1.dot(nv) < 0) { const x = I[t + 1]; I[t + 1] = I[t + 2]; I[t + 2] = x; } }

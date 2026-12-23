@@ -41,7 +41,7 @@ function kitGeometry() {
   };
   for (const s of [1, -1]) {
     sleeve([.5125 * s, 1.287, .205], [.494 * s, 1.342, -.27], .031);          // side rail, over the door
-    sleeve([.4795 * s, 1.277, .20], [.26 * s, 1.396, -.165], .0245);          // roof diagonal
+    sleeve([.4795 * s, 1.277, .20], [.335 * s, 1.355, -.04], .0245);          // roof diagonal
     sleeve([.529 * s, 1.222, .324], [.569 * s, .93, .489], .0245);            // the tube down to the dash, beside the screen
   }
   // ---- roof scoop outlets: a turned bezel, louvres behind it
@@ -56,7 +56,7 @@ function kitGeometry() {
   const fz = y => .782 + y * .126 - .012, wall = (x0, x1, y0, y1) => { const g = new THREE.PlaneGeometry(1, 1, Math.round((x1 - x0) * 70), 7).rotateY(Math.PI), p = g.attributes.position;
     for (let i = 0; i < p.count; i++) { const x = x0 + (p.getX(i) + .5) * (x1 - x0), y = y0 + (p.getY(i) + .5) * (y1 - y0), rib = Math.max(0, Math.cos((x - x0) / .115 * Math.PI * 2)) ** 3 * THREE.MathUtils.smoothstep(Math.min(y - y0 - .04, y1 - .05 - y), 0, .02); p.setXYZ(i, x, y, fz(y) - .007 * rib); }
     g.computeVertexNormals(); add(paint(g, C.paint)); };
-  wall(-.5, .13, .36, .80); wall(.13, .52, .36, .80);
+  wall(-.62, .13, .36, .80); wall(.13, .62, .36, .80);
   const on = (x, y, out = .02) => frame(V(x, y, fz(y) - out), V(0, .125, -1));   // standing on the firewall, facing the seats
   // control boxes: finned aluminium cases, plugs with coloured locks on their lower edge
   const ecu = (x, y, w, h, c, locks) => { const M = on(x, y); add(box(w, h, .034, c, .003), M);

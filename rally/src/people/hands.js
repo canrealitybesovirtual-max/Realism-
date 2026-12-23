@@ -155,11 +155,12 @@ function gloveMaterial(mesh, W0i, side, rel0) {
   const M = new THREE.Matrix4().multiplyMatrices(W0i, mesh.matrixWorld), N = new THREE.Matrix3().getNormalMatrix(M);
   const glv = new Float32Array(n * 4), fold = new Float32Array(n), p = new THREE.Vector3(), nn = new THREE.Vector3(), d3 = new THREE.Vector3();
   const flex = [2, 3, 6, 7, 8, 11, 12, 13, 16, 17, 18, 21, 22, 23].map(i => ({ p: rel0[i].p, ax: new THREE.Vector3(0, 0, -1).applyQuaternion(rel0[i].q) }));
+  const thumbUp = new THREE.Vector3(0, 1, 0).applyQuaternion(rel0[2].q);
   for (let i = 0; i < n; i++) {
     p.fromBufferAttribute(pos, i).applyMatrix4(M); nn.fromBufferAttribute(nor, i).applyMatrix3(N).normalize();
-    // dorsal (+Y) vs palmar; the thumb's back faces sideways (toward the thumb side, +X for the left hand)
-    const thumbSide = side * p.x > 0.03 && p.z > -0.11, d = thumbSide ? 0.6 * nn.y + 0.8 * side * nn.x : nn.y;
-    glv.set([side * p.x, p.y, p.z, THREE.MathUtils.smoothstep(d, -0.25, 0.45)], i * 4);
+    // dorsal (+Y) vs palmar, the edge of the hand on the thumb's side counted to its back; the thumb has its own (its joint's +Y)
+    const onThumb = side * p.x > 0.036 && p.z > -0.11, d = onThumb ? nn.dot(thumbUp) : 0.9 * nn.y + 0.45 * side * nn.x;
+    glv.set([side * p.x, p.y, p.z, THREE.MathUtils.smoothstep(d, -0.4, 0.35)], i * 4);
     let best = 1e9; for (const j of flex) { const l = d3.subVectors(p, j.p).length(); if (l < best) { best = l; fold[i] = THREE.MathUtils.clamp(d3.dot(j.ax) * 1000, -16, 16); } }
   }
   g.setAttribute('aGlove', new THREE.BufferAttribute(glv, 4)); g.setAttribute('aFold', new THREE.BufferAttribute(fold, 1)); g.deleteAttribute('color'); g.deleteAttribute('uv');
@@ -176,19 +177,23 @@ function gloveMaterial(mesh, W0i, side, rel0) {
           float joint = (1. - smoothstep(5.5, 5.5 + px, abs(vFold))) * max(finger, thumb);   // elastic knit where the glove has to bend
           float side = back * smoothstep(17. - px, 17. + px, p.x - .1 * p.z - 12.) * (1. - finger) * (1. - thumb);   // gusset toward the thumb
           float knit = back * (1. - tip) * (1. - cuff);
-          vec3 light = vec3(.47, .485, .50), blue = vec3(.035, .115, .36), black = vec3(.034, .032, .031);
+          vec3 light = vec3(.47, .485, .50), blue = vec3(.035, .115, .36), black = vec3(.034, .032, .031), suede = vec3(.082, .088, .105);
           // printed on the back: two chevrons pointing at the fingers, rubber bars over the knuckles
           float ch = p.z + abs(p.x + 6.) * .75, bars = step(abs(p.x + 12.), 40.) * smoothstep(-79. + px, -79. - px, p.z) * smoothstep(-100. - px, -100. + px, p.z);
           float chev = smoothstep(px, -px, abs(ch + 40.) - 3.2) + smoothstep(px, -px, abs(ch + 28.) - 3.2);
           float bar = bars * smoothstep(px * .4, -px * .4, abs(fract(p.x / 6.5) - .5) * 6.5 - 2.);
           vec3 c = mix(light, blue, max(side, clamp(chev, 0., 1.)));
           c = mix(c, blue * .8, joint * (1. - thumb)); c = mix(c, black * 1.6, bar);
-          c = mix(black, c, knit); c = mix(c, vec3(.02, .021, .023), cuff);
-          float strap = smoothstep(px, -px, abs(p.z - 6.) - 5.5) * cuff; c = mix(c, mix(blue, light, smoothstep(px, -px, abs(p.z - 6.) - 1.2)), strap * back);
+          // the palm (what the driver sees of his own hands on the wheel): grey suede, a blue pad on the ball of the thumb, the
+          // grip print: slanted silicone lines
+          float ball = (1. - back) * smoothstep(30. + px, 30. - px, length(p.xz - vec2(26., -38.))) * (1. - finger), pr = abs(fract((p.x * .8 + p.z) / 7.5) - .5) * 7.5;
+          vec3 palm = mix(mix(suede, blue * .75, ball), vec3(.17, .175, .185), smoothstep(px * .7, -px * .7, pr - .8) * (1. - .7 * ball) * near);
+          c = mix(mix(palm, black, max(tip, finger * (1. - back) * .6)), c, knit); c = mix(c, blue * .55, cuff);
+          float strap = smoothstep(px, -px, abs(p.z - 6.) - 5.5) * cuff; c = mix(c, mix(black, light, smoothstep(px, -px, abs(p.z - 6.) - 1.6)), strap);
           // seams: a dark piped edge where the back meets the palm, light stitches 1.2 mm beside it
           float s = abs(vGlove.w - .5) / max(fwidth(vGlove.w), 1e-4) * px;   // ~mm from the seam
           float pipe = (1. - smoothstep(.7, 1.3 + px, s)) * (1. - cuff), st = (1. - smoothstep(.25, .35 + px, abs(s - 2.))) * step(.42, fract((p.z + p.x * .6) / 3.)) * near * (1. - cuff);
-          float seam2 = 1. - smoothstep(.5, .9 + px, abs(p.x - .1 * p.z - 29.)); seam2 *= back * (1. - finger) * (1. - thumb) * (1. - cuff);
+          float seam2 = max((1. - smoothstep(.5, .9 + px, abs(p.x - .1 * p.z - 29.))) * back * (1. - thumb), (1. - smoothstep(.6, 1. + px, abs(length(p.xz - vec2(26., -38.)) - 30.))) * (1. - back)) * (1. - finger) * (1. - cuff);
           c = mix(c, black, max(pipe, seam2 * .7)); c = mix(c, vec3(.5, .52, .54), st * .8);
           float rib = .5 + .5 * sin(p.x * 5.2) * sin(p.z * 3.6), nap = glHash(floor(p * 2.2)), nap2 = glHash(floor(p * .9 + 7.));
           // folds: wrinkles across each finger joint, broad creases over the hand where it closes
@@ -207,7 +212,7 @@ function gloveMaterial(mesh, W0i, side, rel0) {
           reflectedLight.indirectDiffuse *= glAO; reflectedLight.indirectSpecular *= glAO * glAO; reflectedLight.directDiffuse *= .5 + .5 * glAO;
           if (uGlowI > 0.) reflectedLight.directDiffuse += diffuseColor.rgb * glAO * dashGlow((uGlowInv * vec4(cameraPosition - inverseTransformDirection(vViewPosition, viewMatrix) * length(vViewPosition), 1.)).xyz, mat3(uGlowInv) * inverseTransformDirection(normal, viewMatrix)); }`);
   };
-  m.customProgramCacheKey = () => 'racing-glove3';
+  m.customProgramCacheKey = () => 'racing-glove4';
   return m;
 }
 

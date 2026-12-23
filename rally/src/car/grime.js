@@ -80,7 +80,8 @@ float thrown(vec3 p) {
   vec2 fan = smoothstep(vec2(.12), vec2(.4), b) * (1. - smoothstep(vec2(.6), vec2(1.8), b)) * (1. - smoothstep(top - .22, top + .24, vec2(p.y)));
   float lip = 1. - smoothstep(.34, .47, length(vec2(abs(p.z) - 1.24, p.y - .32)));
   float liner = (1. - smoothstep(.40, .47, length(vec2(abs(p.z) - 1.24, p.y - .32)))) * (1. - smoothstep(.70, .77, abs(p.x)));   // inside the arch: everything the wheel throws
-  return low * .5 + tail * .85 + side * (max(fan.x, fan.y) * .75 + lip * .55) + nose * .35 + liner * 1.1;
+  float mouth = smoothstep(1.9, 1.96, p.z) * (1. - smoothstep(.40, .52, abs(p.x) + .35 * (.5 - p.y))) * smoothstep(.19, .22, p.y) * (1. - smoothstep(.47, .5, p.y));   // the air intake is a hole behind a mesh: spray goes in
+  return (low * .5 + tail * .85 + side * (max(fan.x, fan.y) * .75 + lip * .55) + nose * .35 + liner * 1.1) * (1. - .8 * mouth);
 }
 // snow does not just splash, it packs: in the arches and round their lips, along the sill, on the flank and bumper behind
 // the wheels, on every ledge there

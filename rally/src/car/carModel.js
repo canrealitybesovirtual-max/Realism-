@@ -109,7 +109,13 @@ vec3 carIBL(const in vec3 viewDir, const in vec3 normal, const in float roughnes
         wall = 0.;
       }
     }
-    L = mix(L, uCorrC.rgb, wall * .85);   // gaps between the stems
+    // the edge of the forest is not a wall: lit and shaded crowns, stems, and sky through the gaps toward the top. This is what
+    // makes a pane or a flank read as a mirror
+    vec3 Lw = uCorrC.rgb;
+    if (wall > 0.) { vec2 wq = pw.xz + Rw.xz * tw; float wy = h + Rw.y * tw, wx = dot(wq, rd), lod = 1.5 + 4. * roughness;
+      float cr = textureLod(uGrime, vec2(wx * .11, wy * .05), lod).b, st = textureLod(uGrime, vec2(wx * .23 + .4, wy * .012), lod).b;
+      Lw *= .35 + 1.3 * cr * smoothstep(-1., 6., wy) + .35 * st; wall *= 1. - .85 * smoothstep(.55, .8, cr * .6 + st * .4 + .25 * smoothstep(.2, 1.1, wy / max(uCorrC.w, 1.)) - .12); }
+    L = mix(L, Lw, wall * .9);
     return mix(Le, L, sharp) * envMapIntensity;
   #else
     return vec3(0.);
@@ -157,7 +163,7 @@ vec4 dropsAt(vec2 q, float amount, float vertical) {
 `;
 // what the dirt does per kind of part: the GLSL that sets dirtM (0..1) and dirtC (its colour)
 const GRIME = {
-  // clear-coated livery / black plastic and lamps. Paint white is ~0.65, not paper: the texture's 0.93 leaves no room for form.
+  // clear-coated livery / black plastic and lamps. Paint white is ~0.58, not paper: the texture's 0.93 leaves no room for form.
   // The livery texture has 4 mm to the pixel; vinyl is cut with a knife: where it is magnified each pixel is pushed to the
   // nearer of the two colours around it, which turns the blurred border into a clean edge (five taps, close up only)
   paint: `
@@ -168,18 +174,20 @@ const GRIME = {
         vec3 k = smoothstep(.5 - w, .5 + w, clamp((c - lo) / max(r, vec3(1e-3)), 0., 1.));
         diffuseColor.rgb = mix(c, lo + r * k, (1. - smoothstep(.45, .8, tp)) * smoothstep(.06, .2, big)); } }
     #endif
-    diffuseColor.rgb *= .70 * (1. - .9 * vGap.x); dirtM = bodyGrime(vDirtP, normalize(vDirtN), uDirt); dirtC *= mix(1., uDirtW, grimeClod);`,
-  decal: 'diffuseColor.rgb *= .72; dirtM = bodyGrime(vDirtP, normalize(vDirtN), uDirt) * .9; dirtC *= mix(1., uDirtW, grimeClod);',
+    diffuseColor.rgb *= .62 * (1. - .9 * vGap.x); dirtM = bodyGrime(vDirtP, normalize(vDirtN), uDirt); dirtC *= mix(1., uDirtW, grimeClod);`,
+  decal: 'diffuseColor.rgb *= .66; dirtM = bodyGrime(vDirtP, normalize(vDirtN), uDirt) * .9; dirtC *= mix(1., uDirtW, grimeClod);',
   trim: 'dirtM = bodyGrime(vDirtP, normalize(vDirtN), uDirt); dirtC *= mix(1., uDirtW, grimeClod);',
   // wheels, in the wheel's own frame (the dirt turns with it): rims film over from the lip inward, thicker in the corners;
   // snow packs inside the lip and round the spokes' roots
-  rim: `{ vec4 g = grimeAt(vTy, normalize(vTyN)); float r = length(vTy.yz), sn = smoothstep(1.2, 1.5, uDirtW) * smoothstep(.05, .4, uDirt), a = uDirt * (.35 + .5 * smoothstep(.12, .22, r)) * (.45 + .9 * g.z);
+  rim: `{ vec4 g = grimeAt(vTy, normalize(vTyN)); float r = length(vTy.yz), sn = smoothstep(1.2, 1.5, uDirtW) * smoothstep(.05, .4, uDirt), a = uDirt * (.5 + .7 * smoothstep(.12, .22, r)) * (.45 + 1.1 * g.z);
     a += sn * (.75 * smoothstep(.17, .22, r) + .35 * (1. - smoothstep(.06, .1, r))) * (.4 + g.z);
     float cl = cover(g.x, a * .8 - .04, mix(.06, .5, smoothstep(.8, 3., grimePx))); cl = max(cl, sn * cover(g.y, a - .12, mix(.06, .5, smoothstep(1., 5., grimePx))));
     dirtM = min(1. - (1. - min(a, .85)) * (1. - .8 * cl), .94); dirtC *= mix(1., uDirtW, cl * sn); diffuseColor.rgb *= .85; }`,
-  // tyres: black rubber; grit (snow) packed in the grooves and on the shoulders, a thin film on the walls, the blocks scrubbed
-  tyre: `{ vec4 g = grimeAt(vTy, normalize(vTyN)); float d = .25 + .75 * uDirt;
-    dirtM = min((tyG * (.35 + .5 * d + .25 * smoothstep(1.2, 1.5, uDirtW)) + (1. - tyG) * mix(d * (.03 + .22 * tyS), d * .08, tyF)) * (.5 + g.z) * (1. - .5 * carW), .92); dirtC *= mix(1., uDirtW, tyG); }`,
+  // tyres: black rubber, dusted all over by the road; the grooves hold more of it in one place than in the next and lie in
+  // their own shade; snow packs them white
+  tyre: `{ vec4 g = grimeAt(vTy, normalize(vTyN)); float d = .25 + .75 * uDirt, sn = smoothstep(1.2, 1.5, uDirtW), fill = smoothstep(.25, .75, g.z);
+    dirtM = min((tyG * mix(.25 + .6 * d * fill, .5 + .5 * fill, sn) + (1. - tyG) * mix(d * (.05 + .34 * tyS), mix(.62 * d, .2 * d, sn) * (.35 + .9 * g.y), tyF)) * (.6 + .8 * g.z) * (1. - .5 * carW), .92);
+    dirtC *= mix(1., uDirtW, tyG * sn) * mix(1., .42, tyG * (1. - sn)); }`,
 };
 // kind: see GRIME; M (wheel parts): the geometry's matrix into the wheel's frame (x along the axle)
 function addDirt(mat, U, kind, M) {
@@ -277,7 +285,7 @@ function glassDirt(mat, U) {
           gVent = step(.58, ax) * step(-.068, p.z) * step(p.z, .331) * step(.4, abs(gn.x) + abs(gn.y)) * (1. - screen);
           gFrame = gVent * max(step(abs(p.y - 1.063), .0105), step(abs(p.y - 1.1595), .0105)) * FRAME_A;   // smoked plastic, not a black bar
           float vent = gVent * step(1.05, p.y) * step(p.y, 1.17) * step(p.z, .045) * step(.016, 1.105 - .3817 * p.y - ax), rimV = 1. - abs(dot(gn, normalize(ce - p)));
-          tint = max(tint, max(vent * (.12 + .55 * rimV * rimV), gFrame)); diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.03), max(gFrame, vent * rimV));   // clear plastic: darkest seen edge on
+          tint = max(tint, max(vent * (.05 + .34 * rimV * rimV), gFrame)); diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.03), max(gFrame, vent * rimV));   // clear plastic: darkest seen edge on
           gDirt *= 1. - max(vent, step(.01, gFrame));
           diffuseColor.a = mix(tint, .92, gDirt);
           diffuseColor.rgb = mix(diffuseColor.rgb, uDirtCol * 1.1, gDirt);
@@ -781,8 +789,8 @@ async function makeCrew(root, sw, eye, hasModelDriver, opts) {
     if (!L.f.lengthSq() || k >= 1) { L.p.copy(p); L.f.copy(f); L.th.copy(th); if (!L.f0.lengthSq()) { L.p0.copy(p); L.f0.copy(f); L.th0.copy(th); } }
     if (k < 1) { L.p.lerpVectors(L.p0, p, k); L.f.lerpVectors(L.f0, f, k).normalize(); L.th.lerpVectors(L.th0, th, k).normalize(); }
   }
-  // rim grip frame: fingers round the rim toward the dash and in, thumb along the rim toward 12 o'clock
-  const rimDirs = (p, side, f, th) => { const r = t1.subVectors(p, C); r.addScaledVector(Nn, -r.dot(Nn)).normalize(); f.copy(Nn).multiplyScalar(0.92).addScaledVector(r, -0.4).normalize(); th.crossVectors(Nn, r).multiplyScalar(side); };
+  // rim grip frame: the hand straight in line with the forearm, fingers round the rim toward the dash and in, thumb along the rim toward 12 o'clock
+  const rimDirs = (p, side, f, th) => { const r = t1.subVectors(p, C); r.addScaledVector(Nn, -r.dot(Nn)).normalize(); f.copy(Nn).multiplyScalar(0.99).addScaledVector(r, -0.13).normalize(); th.crossVectors(Nn, r).multiplyScalar(side); };
   // pedal pad frame (world): ball of the foot on the pad, ankle behind and above it along the pad face
   const ped = { gas: [V(), V()], brake: [V(), V()], clutch: [V(), V()], rest: [V(), V()], brakeL: [V(), V()] };
   const pedal = (name, out, dx = 0) => {
