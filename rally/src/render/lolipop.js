@@ -1,13 +1,13 @@
-// LOLIPOP tree library (Sketchfab, CC-BY 4.0, credits in docs/ASSETS.md): 9 firs + 5 birches, built by
-// tools/build_veg_lolipop.mjs into assets/veg/lolipop/ (one quantized GLB per tree and LOD, shared WebP atlases,
-// octahedral impostors baked from LOD0, manifest.json with the measurements).
+// LOLIPOP tree library (Sketchfab, CC-BY 4.0, credits in docs/ASSETS.md): 5 birches, built by tools/build_veg_lolipop.mjs
+// into assets/veg/lolipop/ (one quantized GLB per tree and LOD, shared WebP atlases, manifest.json with the measurements),
+// and 9 spruces grown by fir.js to the measurements of the pack's firs (its boughs were flat cards).
 //
 // loadLolipopLibrary(q, opts) -> { lpFir1 .. lpFir9, lpBirch1 .. lpBirch5 } in the vegetation library format of
 // src/render/veg.js / src/world/vegpool.js:
-//   entry = { bands: [{ d, parts }], tiers: [tier0 near, tier1 mid, tier2 far impostor], lods: [LOD0, LOD1, LOD2, (firs) LOD3 billboard],
+//   entry = { bands: [{ d, parts }], tiers: [tier0 near, tier1 mid, tier2 far impostor], lods: [LOD0, LOD1, LOD2],
 //             obst: { r, h } | null, size: Vector3, height, trunkR, crownR, kind: 'fir' | 'birch', id, small }
 //   part  = { geo, mat, shadow, depthMat?, imp? }
-//   tier0 = LOD0 (q.texQ 'lo' / Quest: LOD1), tier1 = the pack's LOD2, tier2 = octahedral impostor (lit by the
+//   tier0 = LOD0 (q.texQ 'lo' / Quest: LOD1), tier1 = LOD2 (firs on PC: LOD1), tier2 = octahedral impostor (lit by the
 //   scene sun, normal + depth atlas, 3-frame blend, shadows via depthMat). Small firs (fir7-9, 1.3-1.5 m) have no
 //   impostor (sapling bands) and no obstacle.
 // opts.winter: snow stage, the birches are bare; opts.snowy: snow lies or falls, the needles need their `load`.
@@ -22,7 +22,8 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { U } from './materials.js';
 import { LOOK } from './look.js';
 import { leafLook, barkGLSL, footGLSL, depthGLSL, isFoot, treeSnow, skyLoad, SHAPE_GLSL, SHAPE_VERT } from './treelook.js';
-import { plantFir, birchFeet, thinTwigs } from './treetrunk.js';
+import { birchCrown, birchFeet, addPart, thinTwigs } from './treetrunk.js';
+import { firModel, snowRidge } from './fir.js';
 import * as VEG from './veg.js';
 
 const BASE = new URL('../../assets/veg/lolipop/', import.meta.url).href;
@@ -61,11 +62,16 @@ async function loadParts(file) {
     geo.setIndex(src.index); geo.applyMatrix4(o.matrixWorld);   // the node carries the dequantization transform
     if (geo.attributes.crown) { const c = geo.attributes.crown; for (let i = 0; i < c.count; i++) { const v = new THREE.Vector3().fromBufferAttribute(c, i).normalize(); c.setXYZ(i, v.x, v.y, v.z); } }
     geo.computeBoundingSphere();
-    out.push({ role: o.material.name, geo });   // material names in the GLBs: bark | leaf | bb
+    out.push({ role: o.material.name, geo });   // material names in the GLBs: bark | leaf
     src.dispose(); o.material.map?.dispose(); o.material.normalMap?.dispose(); o.material.dispose();
   });
   return out;
 }
+
+const firParts = (id, t, L) => Object.entries(firModel(id, t, L)).map(([role, m]) => {
+  const geo = new THREE.BufferGeometry(); for (const [k, name, n] of [['pos', 'position', 3], ['nor', 'normal', 3], ['uv', 'uv', 2], ['crown', 'crown', 3], ['shade', 'shade', 1]]) if (m[k]) geo.setAttribute(name, new THREE.BufferAttribute(m[k], n));
+  geo.setIndex(new THREE.BufferAttribute(m.idx, 1)); geo.computeBoundingSphere(); return { role, geo, ridge: m.ridge };
+});
 
 // ---------- shader hooks (same model as src/render/veg.js; colour, light and snow in treelook.js) ----------
 const snowify = (m, o) => treeSnow(m, { uSnowCov: vu().uSnowCov, uSnow: U.uSnow, uWetV: U.uWet }, o);
@@ -109,7 +115,7 @@ const foliageExtra = sp => s => {
     .replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\n vec3 nGeo = normal; normal = normalize(mix(normal, vCrownV, .5));')
     .replace('#include <map_fragment>', 'diffuseColor *= texture2D(map, vMapUv, -.6); ' + depthGLSL('vShade', sp))
     .replace('#include <alphatest_fragment>', leafAlpha(sp));
-  leafLook(s, sp, '0.', sp === 'fir' ? 64 : 0);
+  leafLook(s, sp, '0.', sp === 'fir');
 };
 // bare twigs are thinner than leaves and sprays: their coverage starts lower
 const leafAlpha = sp => `#ifdef ALPHA_TO_COVERAGE
@@ -128,14 +134,19 @@ const barkExtra = sp => s => {
 // coherent): half the draw calls of a separate bark / leaf pair, in the main pass and in every shadow cascade.
 // Same look as the pair: bark keeps its colour grade, moss foot and roughness, foliage its crown normal, crown
 // occlusion, translucency and alpha-to-coverage. Wind: the foliage flutter on both, so needles stay on their twigs.
-function mergeParts(parts, birch, snowy, winter, L) {
-  const arr = p => ({ pos: p.geo.attributes.position.array, uv: p.geo.attributes.uv.array, idx: p.geo.index.array, all: p.all }), [B, F] = ['bark', 'leaf'].map(r => parts.find(p => p.role === r)), feet = birch && birchFeet(arr(B), arr(F), isFoot, L);
-  if (!birch) plantFir(arr(B));
+function mergeParts(parts, birch, snowy, winter, L) {   // birch: its manifest entry, null for a fir
+  let feet = null;
+  if (birch) {
+    parts = parts.map(p => ({ ...p, geo: p.geo.clone() }));   // changed in place
+    const [B, F] = ['bark', 'leaf'].map(r => { const p = parts.find(q => q.role === r), a = p.geo.attributes; return { pos: a.position.array, nor: a.normal.array, uv: a.uv.array, crown: a.crown?.array, shade: a.shade?.array, idx: p.geo.index.array, all: p.all }; });
+    const twigs = birchCrown(F, B, isFoot, birch); feet = birchFeet(B, F, isFoot, L); addPart(feet.foot, twigs);
+  }
   const geos = parts.map(p => {
     const g = p.geo.clone(), n = g.attributes.position.count, bark = p.role === 'bark';
     if (bark) { g.setAttribute('crown', g.attributes.normal.clone()); g.setAttribute('shade', new THREE.BufferAttribute(new Float32Array(n).fill(1), 1)); }
     if (feet && !bark) g.setIndex(winter ? thinTwigs(g.attributes.position.array, feet.leafIdx) : feet.leafIdx);
-    g.setAttribute('load', new THREE.BufferAttribute(snowy && !bark && !birch ? skyLoad(g.attributes.position.array, g.index.array) : new Float32Array(n).fill(1), 1));   // snow on needles, treelook.js
+    const load = snowy && !bark && !birch ? skyLoad(g.attributes.position.array, g.index.array) : new Float32Array(n).fill(1); g.setAttribute('load', new THREE.BufferAttribute(load, 1));   // snow on needles, treelook.js
+    if (p.ridge && snowy) snowRidge({ pos: g.attributes.position.array, ridge: p.ridge }, load);
     g.setAttribute('aBark', new THREE.BufferAttribute(new Float32Array(n).fill(bark ? 1 : 0), 1));
     for (const k of Object.keys(g.attributes)) if (!['position', 'normal', 'uv', 'crown', 'shade', 'load', 'aBark'].includes(k)) g.deleteAttribute(k);
     return g;
@@ -152,7 +163,7 @@ function mergedMaterials(m, birch, ms, cutoff, winter) {
   const [bC, bN] = birch ? [tex(m.bark.c, tq, { srgb: true }), tex(m.bark.n, tq)] : [VEG.vtex('fir_bark_diff', { srgb: true, q: tq }), VEG.vtex('fir_bark_nor', { q: tq })];
   const mat = new THREE.MeshStandardMaterial({ map: lC, normalMap: lN, alphaTest: cutoff, side: THREE.DoubleSide, roughness: 1, metalness: 0, alphaToCoverage: ms });
   mat.normalScale.set(1, -1);   // glTF UVs (flipY false) with derivative tangents: green flipped, as GLTFLoader does
-  snowify(windMat(mat, 0.0011, birch ? 0.03 : 0.012, 'lpboth5-' + sp, s => {
+  snowify(windMat(mat, 0.0011, birch ? 0.03 : 0.012, 'lpboth6-' + sp, s => {
     s.uniforms.tBarkC = { value: bC }; s.uniforms.tBarkN = { value: bN };
     // the lowest ring of the trunk reaches 0.6 m into the ground: no gap on the downhill side of a slope
     s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute vec3 crown; attribute float shade; attribute float aBark; varying vec3 vCrownV; varying float vShade; varying float vBark; varying float vTrH;' + SHAPE_GLSL)
@@ -174,7 +185,7 @@ function mergedMaterials(m, birch, ms, cutoff, winter) {
       .replace('#include <roughnessmap_fragment>', `float roughnessFactor = mix(${m.leaf.rough.toFixed(3)}, ${m.bark.rough.toFixed(3)}, tlBark);`)
       .replace('#include <normal_fragment_maps>', THREE.ShaderChunk.normal_fragment_maps.replaceAll('texture2D( normalMap, vNormalMapUv )', `(vBark > .5${birch ? ' && (vBark < 1.5 || vLoad > .22)' : ''} ? texture2D( tBarkN, vNormalMapUv ) : texture2D( normalMap, ${birch ? 'vBark > 1.5 ? vec2(vShade, vLoad) : ' : ''}vNormalMapUv ))`)
         + '\n vec3 nGeo = normal; normal = normalize(mix(normal, vCrownV, .5 * (1. - tlBark)));');
-    leafLook(s, sp, sp === 'bare' ? '1.' : 'aBark', birch ? 0 : 64);
+    leafLook(s, sp, sp === 'bare' ? '1.' : 'aBark', !birch);
     // Wood has no use for the two snow values, so there they carry its light. vSnowN: how much of the sky a side of the stem
     // sees, more toward the sun, little at the ground: a trunk stays round and stands on something in the shade too. vLoad
     // (firs; the birches' foot has its place in the picture there): sun that comes through the boughs, in soft patches; the
@@ -287,7 +298,7 @@ export async function loadLolipopLibrary(q = {}, opts = {}) {
     const bark = new THREE.MeshStandardMaterial({ map: tex(m.bark.c, tq, { srgb: true }), normalMap: tex(m.bark.n, tq), roughness: m.bark.rough, metalness: 0, side: THREE.DoubleSide });
     snowify(windMat(bark, 0.0011, 0.004, 'lpbark2-' + sp, barkExtra(sp)), { bark: '1.' });
     const leaf = new THREE.MeshStandardMaterial({ map: tex(m.leaf.c, tq, { srgb: true }), normalMap: tex(m.leaf.n, tq), alphaTest: man.cutoff ?? 0.4, side: THREE.DoubleSide, roughness: m.leaf.rough, metalness: 0, alphaToCoverage: ms });
-    snowify(windMat(leaf, 0.0011, birch ? 0.03 : 0.012, 'lpleaf2-' + sp, foliageExtra(sp)), SNOW_LEAF(sp));
+    snowify(windMat(leaf, 0.0011, birch ? 0.03 : 0.012, 'lpleaf3-' + sp, foliageExtra(sp)), SNOW_LEAF(sp));
     // glTF UVs (flipY false) with derivative tangents: green channel flipped, as GLTFLoader does
     bark.normalScale.set(1, -1); leaf.normalScale.set(1, -1);
     return { bark, leaf };
@@ -303,24 +314,17 @@ export async function loadLolipopLibrary(q = {}, opts = {}) {
   });
   const lib = {};
   await Promise.all(Object.entries(man.trees).map(async ([id, t]) => {
-    const M = matsFor(t.kind, t.mats), part = p => ({ geo: p.geo, mat: p.role === 'bark' ? M.bark : M.leaf, shadow: true, role: p.role, all: p.all });
-    const lods = await Promise.all([0, 1, 2].map(L => load(t.files[L]).then(ps => ps.filter(p => p.role !== 'bb').map(part))));
-    if (t.billboard) {
-      // fir LOD3: the pack's own billboard cross (per-tree atlas). Not in the tiers (the impostor is better); kept as
-      // lods[3] for tests / a cheaper far tier
-      const bm = new THREE.MeshStandardMaterial({ map: tex(t.billboard.c, tq, { srgb: true }), normalMap: tex(t.billboard.n, tq), alphaTest: man.cutoff ?? 0.4, side: THREE.DoubleSide, roughness: 0.85, metalness: 0, alphaToCoverage: ms });
-      bm.normalScale.set(1, -1); snowify(windMat(bm, 0.0011, 0, 'lpbb'));
-      lods.push((await load(t.files[3])).map(p => ({ geo: p.geo, mat: bm, shadow: true })));
-    }
+    const M = matsFor(t.kind, t.mats), part = p => ({ geo: p.geo, mat: p.role === 'bark' ? M.bark : M.leaf, shadow: true, role: p.role, all: p.all, ridge: p.ridge });
+    const fir = t.kind === 'fir', lods = fir ? [0, 1, 2].map(L => firParts(id, t, L).map(part)) : await Promise.all([0, 1, 2].map(L => load(t.files[L]).then(ps => ps.map(part))));
     // tier0 / tier1 are separate part lists (separate geometry objects: the pool sets per-band instance attributes)
     // Quest ('lo'): the lighter index buffers of tools/build_veg_lolipop_quest.mjs (quest.json: q0 over LOD1, or LOD2
     // where LOD1 is over 8k triangles; q1 over LOD2; cards and bark simplified, about 55 % / 27 % of the pack's LODs)
-    const Q = lite && questLods && questLods.json.trees[id];
-    let tier0 = Q ? (await questParts(t.files[Q.q0.lod], Q.q0)).map(part) : lite ? (await loadParts(t.files[(t.tris?.[1] || 0) > 8000 ? 2 : 1])).map(part) : lods[0];
-    let tier1 = Q ? (await questParts(t.files[Q.q1.lod], Q.q1)).map(part) : lods[2];
+    const Q = !fir && lite && questLods && questLods.json.trees[id];
+    let tier0 = Q ? (await questParts(t.files[Q.q0.lod], Q.q0)).map(part) : fir ? lods[lite ? 1 : 0] : lite ? (await loadParts(t.files[(t.tris?.[1] || 0) > 8000 ? 2 : 1])).map(part) : lods[0];
+    let tier1 = Q ? (await questParts(t.files[Q.q1.lod], Q.q1)).map(part) : fir ? firParts(id, t, lite ? 2 : 1).map(part) : lods[2];
     if (opts.merge) {   // one draw per tier (bark + foliage), see mergedMaterials
       const MM = merged[t.kind] || (merged[t.kind] = mergedMaterials({ ...t.mats, tq }, t.kind === 'birch', ms, man.cutoff ?? 0.4, opts.winter));
-      const one = (ps, L) => [{ geo: mergeParts(ps, t.kind === 'birch', opts.snowy, opts.winter, L), mat: MM.mat, depthMat: MM.depth, shadow: true }];
+      const one = (ps, L) => [{ geo: mergeParts(ps, t.kind === 'birch' ? t : null, opts.snowy, opts.winter, L), mat: MM.mat, depthMat: MM.depth, shadow: true }];
       tier0 = one(tier0, lite ? 1 : 0); tier1 = one(tier1, 2);
     }
     const tiers = [tier0, tier1];

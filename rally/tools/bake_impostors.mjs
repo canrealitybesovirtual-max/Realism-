@@ -15,8 +15,9 @@ import { ALL_EXTENSIONS } from '@gltf-transform/extensions';
 import { readFileSync, writeFileSync, mkdirSync, openSync, readSync, closeSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { leafGrade, barkGrade, footGrade, depthGrade, isFoot, clump, skyLoad, snowNoise, snowPad, padGrade } from '../src/render/treelook.js';
-import { plantFir, birchFeet, thinTwigs } from '../src/render/treetrunk.js';
+import { leafGrade, barkGrade, footGrade, depthGrade, isFoot, clump, skyLoad, snowNoise, snowDepth, snowCover, snowGrade, snowOver } from '../src/render/treelook.js';
+import { birchCrown, birchFeet, addPart, thinTwigs } from '../src/render/treetrunk.js';
+import { firModel, snowRidge } from '../src/render/fir.js';
 sharp.cache(false); sharp.concurrency(1);
 const VEG = join(dirname(fileURLToPath(import.meta.url)), '..', 'assets', 'veg'), OUT = join(VEG, 'tex', 'imp'), WIN = join(OUT, 'winter'); mkdirSync(WIN, { recursive: true });
 const COLS = 6, ROWS = 3, CW = 128, CH = 256, SS = 4, W = COLS * CW, H = ROWS * CH, SW = CW * SS, SH = CH * SS, MX = 1.04, MY = 1.03;
@@ -31,28 +32,31 @@ async function tex(file, div = 1) {
 }
 
 // ---------- models: parts { pos, nor, uv, idx, crown?, shade?, file, div, flip, leaf: species | null, bark: species, uv2?, old? (the birches' foot) }
-// cut: alpha range of the coverage, fade: cards fade edge-on, both as in the model's shader; pad: snow lies on it in winter
+// cut: alpha range of the coverage, fade: cards fade edge-on, both as in the model's shader; pad: atlas with the height of the snow on it in winter
 function phParts(T, id) {
   const t = T.trees[id], fd = openSync(join(VEG, 'trees.bin')), rd = (A, [o, n]) => { const b = Buffer.alloc(n * 4); readSync(fd, b, 0, n * 4, o); return new A(b.buffer, b.byteOffset, n); };
   const L = t.lods[0], geo = p => ({ pos: rd(Float32Array, p.pos), nor: rd(Float32Array, p.nor), uv: rd(Float32Array, p.uv), idx: rd(Uint32Array, p.idx) });
   const sp = id === 'snag' ? 'snag' : 'pine', out = [{ ...geo(L.wood), file: join(VEG, 'tex/hi', L.wood.tex.diff + '.webp'), div: 4, bark: sp }], c = L.cardsHi || L.cards;
-  if (c) out.push({ ...geo(c), crown: rd(Float32Array, c.crown), shade: rd(Float32Array, c.shade), file: join(VEG, 'tex/hi/cards_c.webp'), div: 2, flip: true, leaf: sp, bark: sp, cut: [0.17, 0.42], fade: true, pad: 128 });
+  if (c) out.push({ ...geo(c), crown: rd(Float32Array, c.crown), shade: rd(Float32Array, c.shade), file: join(VEG, 'tex/hi/cards_c.webp'), div: 2, flip: true, leaf: sp, bark: sp, cut: [0.17, 0.42], fade: true, pad: join(VEG, 'tex/hi/cards_n.webp') });
   closeSync(fd); return { parts: out, r: t.radius, h: t.height, sp };
 }
 const io = new NodeIO().registerExtensions(ALL_EXTENSIONS);
 async function lpParts(M, id, winter) {
-  const t = M.trees[id], doc = await io.read(join(VEG, 'lolipop', t.files[0])), parts = [], sp = t.kind, bare = winter && sp === 'birch';
+  const t = M.trees[id];
+  if (t.kind === 'fir') { const { bark, leaf } = firModel(id, t, 0), T = f => join(VEG, 'lolipop/tex/hi', f + '.webp');
+    return { parts: [{ ...bark, file: join(VEG, 'tex/hi/fir_bark_diff.webp'), div: 4, bark: 'fir' }, { ...leaf, file: T(t.mats.leaf.c), div: 2, leaf: 'fir', bark: 'fir', cut: [0.22, 0.42], pad: T(t.mats.leaf.n) }], r: t.radius, h: t.height, sp: 'fir' }; }
+  const doc = await io.read(join(VEG, 'lolipop', t.files[0])), parts = [], bare = winter;
   for (const node of doc.getRoot().listNodes()) for (const p of node.getMesh()?.listPrimitives() || []) {
     const m = node.getWorldMatrix(), get = (k, s) => { const a = p.getAttribute(k); if (!a) return null; const o = new Float32Array(a.getCount() * s), e = []; for (let i = 0; i < a.getCount(); i++) { a.getElement(i, e); for (let j = 0; j < s; j++) o[i * s + j] = e[j]; } return o; };
     const pos = get('POSITION', 3), leaf = p.getMaterial().getName() === 'leaf';
     for (let i = 0; i < pos.length; i += 3) { const [x, y, z] = pos.subarray(i, i + 3); for (let j = 0; j < 3; j++) pos[i + j] = m[j] * x + m[4 + j] * y + m[8 + j] * z + m[12 + j]; }
     parts.push({ pos, nor: get('NORMAL', 3), uv: get('TEXCOORD_0', 2), idx: Uint32Array.from(p.getIndices().getArray()), crown: get('_CROWN', 3), shade: get('_SHADE', 1),
-      file: join(VEG, sp === 'fir' && !leaf ? 'tex/hi/fir_bark_diff.webp' : `lolipop/tex/hi/${leaf && bare ? 'birch_winter_c' : t.mats[leaf ? 'leaf' : 'bark'].c}.webp`), div: bare && leaf ? 1 : sp === 'fir' && !leaf ? 4 : 2,
-      leaf: leaf ? (bare ? 'bare' : sp) : null, bark: sp, cut: bare ? [0.03, 0.9] : [0.22, 0.42], pad: leaf && sp === 'fir' ? 64 : 0 });
+      file: join(VEG, `lolipop/tex/hi/${leaf && bare ? 'birch_winter_c' : t.mats[leaf ? 'leaf' : 'bark'].c}.webp`), div: bare && leaf ? 1 : 2,
+      leaf: leaf ? (bare ? 'bare' : 'birch') : null, bark: 'birch', cut: bare ? [0.03, 0.9] : [0.22, 0.42] });
   }
   const B = parts.find(p => !p.leaf), F = parts.find(p => p.leaf);
-  if (sp === 'fir') plantFir(B); else { const { foot, leafIdx } = birchFeet(B, F, isFoot); F.idx = bare ? thinTwigs(F.pos, leafIdx) : leafIdx; parts.push({ ...B, ...foot, crown: null, shade: null, old: F.file, oldDiv: F.div }); }
-  return { parts, r: t.radius, h: t.height, sp };
+  const twigs = birchCrown(F, B, isFoot, t), { foot, leafIdx } = birchFeet(B, F, isFoot); addPart(foot, twigs); F.idx = bare ? thinTwigs(F.pos, leafIdx) : leafIdx; parts.push({ ...B, ...foot, crown: null, shade: null, old: F.file, oldDiv: F.div });
+  return { parts, r: t.radius, h: t.height, sp: 'birch' };
 }
 
 const IN = { pine: 0.5, fir: 0.6, birch: 0.5, snag: 0 };   // how much darker the wood is inside the crown (the models: shadow maps)
@@ -62,7 +66,7 @@ const old = (p, u, v) => { const T = p.t2, q = (Math.min(T.h - 1, v * T.h | 0) *
 const Z = new Float32Array(SW * SH), TRI = new Int32Array(SW * SH), B1 = new Float32Array(SW * SH), B2 = new Float32Array(SW * SH);
 async function bake(name, { parts, r, h, sp }, winter) {
   const rx = r * MX, hh = h / 2, n = parts.reduce((a, p) => a + p.idx.length / 3, 0);
-  for (const p of parts) { p.t = await tex(p.file, p.div); if (p.old) p.t2 = await tex(p.old, p.oldDiv); if (winter && p.pad) { p.blur = await tex(p.file, p.t.w * p.div / p.pad); p.load = skyLoad(p.pos, p.idx); } }
+  for (const p of parts) { p.t = await tex(p.file, p.div); if (p.old) p.t2 = await tex(p.old, p.oldDiv); if (winter && p.pad) { p.snow = await tex(p.pad, p.div); p.load = skyLoad(p.pos, p.idx); if (p.ridge) snowRidge(p, p.load); } }
   // triangle soup: part, vertex indices
   const TP = new Uint8Array(n), TV = new Uint32Array(n * 3); let k = 0;
   parts.forEach((p, pi) => { for (let i = 0; i < p.idx.length; i += 3, k++) { TP[k] = pi; TV.set(p.idx.slice(i, i + 3), k * 3); } });
@@ -80,10 +84,10 @@ async function bake(name, { parts, r, h, sp }, winter) {
     }
     row0 += na / COLS;
   }
-  // height of the snow pad at a point of a card, and the up component of the side the viewer sees
-  function padAt(p, i0, i1, i2, a, b, c, D, u, v, al) {
+  // depth of the snow at a point of a card
+  function snowAt(p, i0, i1, i2, a, b, c, D, u, v) {
     const at = (A, s, q) => A[i0 * s + q] * a + A[i1 * s + q] * b + A[i2 * s + q] * c, nx = at(p.nor, 3, 0), ny = at(p.nor, 3, 1), nz = at(p.nor, 3, 2), l = (Math.hypot(nx, ny, nz) || 1) * (nx * D[0] + ny * D[1] + nz * D[2] < 0 ? -1 : 1);
-    return snowPad(at(p.load, 1, 0), snowNoise(at(p.pos, 3, 0), at(p.pos, 3, 1), at(p.pos, 3, 2)), soft(p.blur, u, v), al, ny / l);
+    return snowDepth(at(p.load, 1, 0), snowNoise(at(p.pos, 3, 0), at(p.pos, 3, 1), at(p.pos, 3, 2)), p.snow.d[(Math.min(p.snow.h - 1, v * p.snow.h | 0) * p.snow.w + Math.min(p.snow.w - 1, u * p.snow.w | 0)) * 4 + 3] / 255, ny / l);
   }
   function raster(t, P, p, V, D) {
     const i0 = V[t * 3], i1 = V[t * 3 + 1], i2 = V[t * 3 + 2], ax = P[i0 * 3], ay = P[i0 * 3 + 1], bx = P[i1 * 3], by = P[i1 * 3 + 1], cx = P[i2 * 3], cy = P[i2 * 3 + 1];
@@ -97,7 +101,7 @@ async function bake(name, { parts, r, h, sp }, winter) {
       if (cut) {   // the game's alpha to coverage, one threshold per sample
         let u = uv[i0 * 2] * (1 - b - c) + uv[i1 * 2] * b + uv[i2 * 2] * c, v = uv[i0 * 2 + 1] * (1 - b - c) + uv[i1 * 2 + 1] * b + uv[i2 * 2 + 1] * c; if (p.flip) v = 1 - v;
         u -= Math.floor(u); v -= Math.floor(v); let al = T.d[(Math.min(T.h - 1, v * T.h | 0) * T.w + Math.min(T.w - 1, u * T.w | 0)) * 4 + 3] / 255 * edge;
-        if (p.load) al = Math.max(al, padAt(p, i0, i1, i2, 1 - b - c, b, c, D, u, v, al));
+        if (p.load) al = Math.max(al, snowCover(snowAt(p, i0, i1, i2, 1 - b - c, b, c, D, u, v)));
         const q = Math.imul(o ^ (t * 7919), 2654435761) >>> 24; if ((al - p.cut[0]) / p.cut[1] * 256 <= q) continue;
       }
       Z[o] = z; TRI[o] = t; B1[o] = b; B2[o] = c;
@@ -119,7 +123,7 @@ async function bake(name, { parts, r, h, sp }, winter) {
         if (p.leaf) {
           const cl = clump(p.leaf, X, Y, Zz); C = depthGrade(leafGrade(p.leaf, C), at(p.shade, 1, 0), p.leaf).map((w, z) => w * cl[z]);
           const K = [at(p.crown, 3, 0), at(p.crown, 3, 1), at(p.crown, 3, 2)], kl = Math.hypot(...K) || 1; N = N.map((w, z) => w * 0.5 + K[z] / kl * 0.5);
-          if (p.load) { const s = padAt(p, i0, i1, i2, a, b, c, D, u, v, T.d[q + 3] / 255); C = padGrade(C, s); N = N.map((w, z) => w * (1 - 0.6 * s) + (z === 1 ? 0.6 * s : 0)); }
+          if (p.load) { const s = snowAt(p, i0, i1, i2, a, b, c, D, u, v), al = T.d[q + 3] / 255, k = 0.5 * snowOver(s, al); C = snowGrade(C, s, al); N = N.map((w, z) => w * (1 - k) + (z === 1 ? k : 0)); }
         } else C = barkGrade(p.bark, p.old ? footGrade(C, old(p, at(p.uv2, 2, 0), at(p.uv2, 2, 1)), at(p.uv2, 2, 0), at(p.uv2, 2, 1)) : C, Y).map(w => w * (1 - IN[p.bark] * Math.min(1, Math.max(0, (Y / h - 0.1) * 8))) * Math.min(1, 0.4 + Math.max(0, Y)));   // little light at the ground: the foot stands on it instead of ending in a pale edge
         if (winter && !p.leaf) { const up = Math.min(1, Math.max(0, (N[1] - 0.25) / 0.5)); C = C.map((w, z) => w + ([0.86, 0.88, 0.91][z] - w) * up * up * (3 - 2 * up) * 0.83); }   // snow on boughs of wood
         r_ += C[0]; g += C[1]; bl += C[2]; nx += N[0]; ny += N[1]; nz += N[2]; d += Z[o]; m++;
@@ -138,11 +142,6 @@ async function bake(name, { parts, r, h, sp }, winter) {
   let cs = 0, L = [0, 0, 0]; for (let i = 0; i < W * CH * 2; i++) if (cov[i] > 0.5) { cs++; for (let c = 0; c < 3; c++) L[c] += col[i * 3 + c]; }
   console.log(name, 'tris', n, 'cover', (cs / (W * CH * 2)).toFixed(2), 'mean albedo', L.map(x => (x / cs).toFixed(3)).join(' '));
   return { r: +rx.toFixed(3), h: +hh.toFixed(3), sp };
-}
-// alpha of a blurred texture, bilinear
-function soft(T, u, v) {
-  const x = u * T.w - 0.5, y = v * T.h - 0.5, x0 = Math.floor(x), y0 = Math.floor(y), f = x - x0, g = y - y0, A = (i, j) => T.d[((j + T.h) % T.h * T.w + (i + T.w) % T.w) * 4 + 3];
-  return ((A(x0, y0) * (1 - f) + A(x0 + 1, y0) * f) * (1 - g) + (A(x0, y0 + 1) * (1 - f) + A(x0 + 1, y0 + 1) * f) * g) / 255;
 }
 // colour of empty texels: the average of the covered ones around them (mips and filtering never pull in black), per cell
 function fill(A, s, cov) {
