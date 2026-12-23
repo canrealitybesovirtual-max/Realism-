@@ -1,7 +1,7 @@
 // What looks solid is solid, at the size it is drawn; what looks thin gives way. Node only. Run from rally/:
 //   node tools/tests/solids.mjs
 // Covers src/world/solids.js (trees, rocks, logs), the collision pass of src/car/vehicle.js against them, and the stage
-// dressing's obstacles (src/stage/dressing.js) on real stages.
+// dressing's obstacles (src/stage/dressing.js) on real stages; standing water.
 import fs from 'node:fs';
 import { Vehicle } from '../../src/car/vehicle.js';
 import { makeWorld } from '../../src/gen/world.js';
@@ -43,6 +43,16 @@ const tree = (h, r, small) => make('tree', { height: h, trunkR: r, small }, 1);
 { const o = tree(3, 0.03, true); o[0].x = 3; const a = drive(o, 0, 0, 1, 3); ok('sapling, full throttle from rest', a.fell === 1 && a.x > 5); }
 for (const k of [30, 60, 100, 200]) { const a = drive(make('log', {}, 1, Math.PI / 2), k); ok(`log across at ${k}`, a.x < 10 && a.back > -0.25 * k, `thrown back at ${(-a.back).toFixed(0)} km/h`); }
 { const a = drive(make('stump', {}, 0.5), 60, 0.76), b = drive(make('stump', {}, 0.9), 60, 0.76); ok('stump 24 cm / 44 cm high at 60', a.x > 15 && a.up > 0.05 && a.up < 0.5 && b.x < 9, `rides over (+${(a.up * 100).toFixed(0)} cm) / stops`); }
+// ---- standing water under the left wheels for 12 m at 120 km/h: it holds that side back
+{
+  const wet = makeWorld({ seed: 1977, biome: 'tarmac', weather: 'rain' }), go = deep => {
+    const v = new Vehicle(wet, null, null, 'awd', { ground: { height: () => 0, surf: () => 'asphalt' } }), f = v.surfaceAt.bind(v), u = 120 / 3.6;
+    v.surfaceAt = (wh, x, z) => { f(wh, x, z); if (deep && wh.left && x > 10 && x < 22) wh.puddle = 1; };
+    v.speed = u; v.v.set(u, 0, 0); for (const w of v.wheels) w.omega = u / v.C.wheelR; let yaw = 0;
+    while (v.p.x < 40) { v.in.throttle = 0.15; v.update(1 / 72); yaw = Math.max(yaw, v.w.y); } return { v: v.speed * 3.6, yaw: yaw * 57.3, off: -v.p.z };
+  }, a = go(false), b = go(true);
+  ok('puddle under the left wheels at 120', a.v - b.v > 1 && b.yaw > 2 && b.yaw < 15 && b.off > 0.2, `-${(a.v - b.v).toFixed(1)} km/h, pulls left ${b.off.toFixed(2)} m, ${b.yaw.toFixed(1)} deg/s`);
+}
 // ---- stage dressing: everything that stands there can be hit, and nothing stands in the road (any leg of it)
 const soft = new Set(['wire']), kinds = new Set(), ghosts = new Set(); let inRoad = [], n = 0;
 for (const biome of ['forest', 'snow', 'desert', 'mountain', 'tarmac', 'mud']) for (const seed of [1, 1977]) {

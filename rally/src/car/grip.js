@@ -30,6 +30,7 @@ export function conditions(world) {
   const tr = TEMP[world.weather] || TEMP.clear, b = BIOMES[world.biome] || {};
   let temp = tr[0] + (tr[1] - tr[0]) * r(1) + (BIOME_DT[world.biome] || 0);
   if (W.snowfall) temp = Math.min(temp, 0); else if (W.rain) temp = Math.max(temp, 2);
+  else if (b.snow) temp = -10 + 9 * r(1);   // a snow road that has not melted (it was up to +16 C on a clear day)
   return {
     weather: world.weather, seed, temp,
     rain: W.rain || 0, snowfall: W.snowfall || 0,

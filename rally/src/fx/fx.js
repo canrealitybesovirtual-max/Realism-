@@ -2,7 +2,7 @@
 // One Points mesh for all particles (ring buffer, CPU integration, fixed pool: no garbage),
 // one dynamic ribbon mesh for tracks (ring buffer of quads laid on the ground).
 import * as THREE from 'three';
-import { BIOMES, WEATHER, surfaceOf } from '../gen/world.js';
+import { BIOMES, surfaceOf } from '../gen/world.js';
 import { height, deckY } from '../gen/terrain.js';
 import { DS } from '../gen/road.js';
 import { PRF, profScale, setRoadLine, LINE } from '../render/materials.js';
@@ -10,6 +10,7 @@ import { PRF, profScale, setRoadLine, LINE } from '../render/materials.js';
 import { LOOK } from '../render/look.js';
 import { Dust } from './dust.js';
 import { conditions } from '../car/grip.js';
+import { GRAV } from '../car/vehicle.js';
 // tyre groove depth (m) and rim height factor per surface (soft ground pushes material out beside the tyre)
 const TRACK = { gravel: [0.014, 0.5], sand: [0.035, 1], mud: [0.045, 1], snow: [0.055, 1], ice: [0.004, 0], asphalt: [0, 0], grass: [0.02, 0.6] };
 const COL = { gravel: [0.42, 0.38, 0.33], sand: [0.72, 0.52, 0.36], mud: [0.25, 0.19, 0.13], snow: [0.92, 0.94, 0.98], ice: [0.85, 0.9, 0.95], asphalt: [0.5, 0.5, 0.5], grass: [0.3, 0.34, 0.2] };
@@ -17,7 +18,7 @@ let seed = 1; const rnd = () => (seed = (seed * 16807) % 2147483647) / 214748364
 
 export class Fx {
   constructor(scene, world, road, q) {
-    this.world = world; this.road = road; this.wet = WEATHER[world.weather].wet; this.dry = BIOMES[world.biome].dryness;
+    this.world = world; this.road = road; this.dry = BIOMES[world.biome].dryness;
     const N = this.N = q.particles;
     this.P = new Float32Array(N * 3); this.V = new Float32Array(N * 3); this.life = new Float32Array(N); this.max = new Float32Array(N); this.size = new Float32Array(N); this.kind = new Uint8Array(N);
     const g = new THREE.BufferGeometry();
@@ -97,32 +98,32 @@ export class Fx {
   impact(veh, h) {
     const p = h.local.clone().applyQuaternion(veh.q).add(veh.p);
     for (let i = 0; i < 20 * h.k + 5; i++) this.emit(p.x, p.y, p.z, (rnd() - 0.5) * 6, rnd() * 4, (rnd() - 0.5) * 6, 0.8 + rnd(), 0.05 + rnd() * 0.06, 0.6, 0.62, 0.66, 0.9, 1);
-    const c = COL[veh.wheels[0]?.surf] || COL.gravel, snow = veh.wheels[0]?.surf === 'snow';   // a cloud of whatever the car hit / ploughed into
+    const c = COL[veh.wheels[0]?.surf] || COL.gravel, snow = veh.wheels[0]?.surf === 'snow' || veh.wheels[0]?.layer > 0.3;   // a cloud of whatever the car hit / ploughed into
     for (let i = 0; i < 3 + 4 * Math.min(1, h.k); i++) this.dust.puff(p.x + (rnd() - 0.5), p.y + 0.2, p.z + (rnd() - 0.5), veh.v.x * 0.3 + (rnd() - 0.5) * 3, 0.5 + rnd() * 1.5, veh.v.z * 0.3 + (rnd() - 0.5) * 3, 0.9 + rnd() * 0.6, 4 + rnd() * 3, snow ? 0.9 : c[0] * 1.25, snow ? 0.92 : c[1] * 1.25, snow ? 0.96 : c[2] * 1.25, this.wet > 0.4 && !snow ? 0.2 : 0.5, 2.5);
   }
   update(dt, veh, cam) {
     this.bits.update(veh);
-    const sp = Math.abs(veh.speed);
+    const sp = Math.abs(veh.speed), wet = veh.cst && !veh.cond.snowfall ? veh.cst.water : 0;   // the film the tyres feel now (src/car/grip.js), not a fixed one per weather
     for (const wh of veh.wheels) {
       if (!wh.contact) { this.last[wh.i] = null; continue; }
-      const s = wh.surf, c = COL[s] || COL.gravel, loose = s === 'gravel' || s === 'sand' || s === 'mud' || s === 'snow' || s === 'grass';
+      const s = wh.layer > 0.3 ? 'snow' : wh.surf, c = COL[s] || COL.gravel, loose = s === 'gravel' || s === 'sand' || s === 'mud' || s === 'snow' || s === 'grass';
       const slip = wh.slipV, cp = wh.cp;
       // rate: loose surfaces throw stuff whenever the tyre moves; sliding throws much more
       let n = (loose ? sp * 0.12 + slip * 0.9 : slip > 2 ? slip * 0.4 : 0) * dt * 30;
-      if (this.wet > 0.3 && !loose) n += sp * 0.15 * this.wet * dt * 30;
+      if (wet > 0.1 && !loose) n += sp * 0.15 * wet * dt * 30;
       for (let k = 0; k < n; k++) {
         if (rnd() > Math.min(1, n - k)) break;
         const vx = veh.v.x * 0.4 + (rnd() - 0.5) * 2, vz = veh.v.z * 0.4 + (rnd() - 0.5) * 2, up = 0.8 + rnd() * 2.2 + slip * 0.2;
-        if (this.wet > 0.3 && !loose) { this.emit(cp.x, cp.y + 0.05, cp.z, vx * 1.2, up * 0.8, vz * 1.2, 0.4 + rnd() * 0.3, 0.02, 0.55, 0.58, 0.6, 0.8, 1); continue; }   // droplets (the mist is a dust puff below)
+        if (wet > 0.1 && !loose) { this.emit(cp.x, cp.y + 0.05, cp.z, vx * 1.2, up * 0.8, vz * 1.2, 0.4 + rnd() * 0.3, 0.02, 0.55, 0.58, 0.6, 0.8, 1); continue; }   // droplets (the mist is a dust puff below)
         const stone = rnd() < 0.35 && s !== 'snow';
         if (stone) this.emit(cp.x, cp.y + 0.05, cp.z, vx * 1.3 - veh.v.x * 0.6, up, vz * 1.3 - veh.v.z * 0.6, 0.7 + rnd() * 0.5, 0.03 + rnd() * 0.04, c[0] * 0.8, c[1] * 0.8, c[2] * 0.8, 1, 1);
         else this.emit(cp.x, cp.y + 0.08, cp.z, vx * 1.1 - veh.v.x * 0.3, up * 0.9, vz * 1.1 - veh.v.z * 0.3, 0.6 + rnd() * 0.5, (s === 'mud' ? 0.05 : 0.035) + rnd() * 0.06, c[0] * 0.9, c[1] * 0.9, c[2] * 0.9, 1, 1);   // roost: clods / snow lumps / grit (the cloud is src/fx/dust.js)
       }
       // dust plume: dry loose ground behind a moving car, rear wheels most (the classic rally cloud that hangs
       // over the road); snow: a lighter, short-lived powder cloud. Puffs per second by speed and slip.
-      const dry = loose && s !== 'mud' && (this.wet < 0.4 || s === 'snow') && sp > 3;
+      const dry = loose && s !== 'mud' && wet < 0.3 && sp > 3;
       if (dry) {
-        const powder = s === 'snow', rear = wh.front ? 0.45 : 1, rate = (sp * 0.55 + slip * 2.2) * rear * (powder ? 0.8 : 0.35 + this.dry * 0.9) * (this.quest ? 0.55 : 1);
+        const powder = s === 'snow', rear = wh.front ? 0.45 : 1, rate = (sp * 0.55 + slip * 2.2) * rear * (powder ? 0.8 : 0.35 + this.dry * 0.9) * (1 - 2.5 * wet) * (this.quest ? 0.55 : 1);
         let acc = this.dAcc[wh.i] + rate * dt;
         while (acc >= 1) { acc -= 1;
           const life = (powder ? 2.2 : 6 + this.dry * 5) * (this.quest ? 0.6 : 1) * (0.8 + rnd() * 0.4), sz = (powder ? 0.5 : 0.7) + rnd() * 0.4 + sp * 0.012;
@@ -131,11 +132,17 @@ export class Fx {
             sz, life, cr, cg, cb, (powder ? 0.55 : 0.32 + this.dry * 0.26) * Math.min(1, sp / 15 + slip * 0.1), powder ? 2 : 3.2);
         }
         this.dAcc[wh.i] = acc;
-      } else if (this.wet > 0.3 && !loose && sp > 6) {   // wet tarmac: spray mist off the tyres, hangs briefly behind the car
-        let acc = this.dAcc[wh.i] + sp * 0.3 * this.wet * (wh.front ? 0.4 : 1) * (this.quest ? 0.55 : 1) * dt;
+      } else if (wet > 0.1 && !loose && sp > 6) {   // wet tarmac: spray mist off the tyres, hangs briefly behind the car
+        let acc = this.dAcc[wh.i] + sp * 0.3 * wet * (wh.front ? 0.4 : 1) * (this.quest ? 0.55 : 1) * dt;
         while (acc >= 1) { acc -= 1;
           this.dust.puff(cp.x, cp.y + 0.2 + rnd() * 0.2, cp.z, veh.v.x * 0.45 + (rnd() - 0.5) * 1.5, 0.5 + rnd() * 0.8, veh.v.z * 0.45 + (rnd() - 0.5) * 1.5, 0.45 + rnd() * 0.3, 1.2 + rnd() * 0.8, 0.82, 0.85, 0.88, 0.3 * Math.min(1, sp / 25), 2.2); }
         this.dAcc[wh.i] = acc;
+      }
+      // standing water (grip.js puddles, the same spots the road shader draws): a sheet thrown out to the wheel's side
+      if (wh.puddle > 0.15 && sp > 4) {
+        const side = wh.left ? 1 : -1, ox = wh.el.x * side, oz = wh.el.z * side, k = wh.puddle * Math.min(1, sp / 20), out = 1.5 + sp * 0.16, nd = k * dt * (this.quest ? 260 : 480);
+        for (let j = 0; j < nd; j++) { if (rnd() > nd - j) break; const u = out * (0.5 + rnd() * 0.7); this.emit(cp.x, cp.y + 0.05, cp.z, veh.v.x * 0.5 + ox * u, 1 + rnd() * (1 + sp * 0.1), veh.v.z * 0.5 + oz * u, 0.5 + rnd() * 0.4, 0.03 + rnd() * 0.02, 0.6, 0.63, 0.65, 0.85, 1); }
+        if (rnd() < k * dt * 22) this.dust.puff(cp.x + ox * 0.4, cp.y + 0.3, cp.z + oz * 0.4, veh.v.x * 0.45 + ox * out * 0.6, 1 + sp * 0.05, veh.v.z * 0.45 + oz * out * 0.6, 0.5 + rnd() * 0.4, 0.9 + rnd() * 0.5, 0.84, 0.86, 0.88, 0.4 * k, 2.4);
       }
       // tracks: soft surfaces always, hard ones when sliding
       const mark = loose ? 0.25 + Math.min(0.5, slip * 0.08) : slip > 3 ? Math.min(0.7, slip * 0.06) : 0;
@@ -151,7 +158,7 @@ export class Fx {
     for (let i = 0; i < this.N; i++) {
       if (this.life[i] <= 0) { if (sz[i]) sz[i] = 0; continue; }
       this.life[i] -= dt; const k = this.kind[i], t = this.life[i] / this.max[i];
-      const drag = k === 2 ? 0.6 : k === 0 ? 1.6 : 0.2, grav = k === 1 ? 9.8 : k === 0 ? 0.6 : -0.15;
+      const drag = k === 2 ? 0.6 : k === 0 ? 1.6 : 0.2, grav = k === 1 ? GRAV : k === 0 ? 0.6 : -0.15;
       V[i * 3] *= 1 - drag * dt; V[i * 3 + 2] *= 1 - drag * dt; V[i * 3 + 1] = V[i * 3 + 1] * (1 - drag * dt) - grav * dt;
       P[i * 3] += V[i * 3] * dt; P[i * 3 + 1] += V[i * 3 + 1] * dt; P[i * 3 + 2] += V[i * 3 + 2] * dt;
       if (k === 1 && V[i * 3 + 1] < 0 && (i & 7) === 0) { const gy = height(this.world, this.road, P[i * 3], P[i * 3 + 2]); if (P[i * 3 + 1] < gy) { P[i * 3 + 1] = gy; V[i * 3 + 1] *= -0.25; V[i * 3] *= 0.5; V[i * 3 + 2] *= 0.5; } }

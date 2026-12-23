@@ -16,7 +16,7 @@ export const BIOMES = {
   mountain: { name: 'Mountain roads',   relief: 150, ridge: 0.75, treeDensity: 0.45, surface: 'gravel', ground: ['sparse_grass', 'forrest_ground_01', 'rock_boulder_dry', 'rock_boulder_dry'], ibl: 'kloofendal_overcast', fog: [0.66, 0.71, 0.76], snow: 0, dryness: 0.3 },
   desert:   { name: 'Desert',           relief: 45, ridge: 0.55, treeDensity: 0.03, surface: 'sand',   ground: ['red_sand', 'red_sand', 'rock_face', 'rock_face'],              ibl: 'drakensberg_solitary_mountain', fog: [0.86, 0.78, 0.68], snow: 0, dryness: 1 },
   mud:      { name: 'Muddy countryside', relief: 30, ridge: 0.15, treeDensity: 0.35, surface: 'mud',   ground: ['leafy_grass', 'brown_mud_02', 'mossy_rock', 'rock_boulder_dry'],      ibl: 'kloofendal_overcast', fog: [0.64, 0.66, 0.64], snow: 0, dryness: 0 },
-  tarmac:   { name: 'Wet asphalt',      relief: 70, ridge: 0.45, treeDensity: 0.6, surface: 'asphalt', ground: ['forrest_ground_01', 'sparse_grass', 'mossy_rock', 'rock_boulder_dry'],  ibl: 'kloofendal_overcast', fog: [0.6, 0.63, 0.66], snow: 0, dryness: 0.1 },
+  tarmac:   { name: 'Tarmac roads',     relief: 70, ridge: 0.45, treeDensity: 0.6, surface: 'asphalt', ground: ['forrest_ground_01', 'sparse_grass', 'mossy_rock', 'rock_boulder_dry'],  ibl: 'kloofendal_overcast', fog: [0.6, 0.63, 0.66], snow: 0, dryness: 0.1 },
 };
 export const WEATHER = {
   clear:  { wet: 0, rain: 0, snowfall: 0, fog: 0.0004 },

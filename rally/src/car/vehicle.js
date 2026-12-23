@@ -95,6 +95,8 @@ export const TUNE = {
   // brake discs: heat capacity front / rear (J/K, about 10 and 7 kg of steel), cooling (1/s, + per m/s of air), fade
   // from fade0 (deg C, pads glazing) to fade1, where fadeMax of the torque is gone
   discC: [4600, 3200], discCool: 0.002, discAir: 0.0002, fade0: 600, fade1: 1000, fadeMax: 0.4,
+  // puddle: 0.5 x 1000 kg/m3 x Cd 0.7 x (tyre 0.2 m x 2 cm of water) = 1.4 N per (m/s)^2 a wheel, held from 27 m/s (planing)
+  pudDrag: 1.4, pudV2: 730,
   lsdPreR: 120, lsdBiasR: 0.45,                                          // plated LSD (rear)
 };
 const g = 11.5, DT = 1 / 240; // owner: heavier than real 9.81 for a planted feel
@@ -564,6 +566,7 @@ export class Vehicle {
       let fx = wh.fxA / N, fy = wh.fyA / N;
       // rolling resistance + loose-surface ploughing (gravel / snow / sand pile up in front of a sliding tyre)
       fx -= Math.sign(vx) * Fs * (S.roll + 0.02 * wh.layer) * Math.min(1, wh.ax * 2);   // a snow layer drags and ploughs
+      if (wh.puddle > 0) fx -= Math.sign(vx) * U.pudDrag * wh.puddle * Math.min(vx * vx, U.pudV2);   // standing water pushed aside: grows with v^2 until the tyre planes over it; one side in it pulls that way
       const pl = S.plough + 0.07 * wh.layer; if (pl) fy -= Math.sign(vy) * Fs * pl * Math.min(1, Math.abs(vy) / 4);
       wh.fx = fx; wh.fy = fy; wh.kappa = wh.ux / S.sx; wh.tanA = wh.uy / S.sy;
       // self-aligning torque about the kingpin (+ turns the wheels left): the side force acts behind the contact

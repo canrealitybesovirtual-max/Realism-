@@ -45,9 +45,10 @@ export class Weather {
         uniform float uT, uSnow, uPix; uniform vec3 uC, uV; uniform vec2 uWind; attribute vec2 aC; attribute float aR; varying float vA; varying vec2 vC; varying vec3 vL;
         void main(){ vec3 p = position; bool sn = uSnow > .5; float sp = sn ? 1.3 : 8. + aR * 2.;
           p.y -= uT * sp; p.y = mod(p.y - uC.y + BY * .5, BY) + uC.y - BY * .5;
+          p.xz += uWind * uT * 1.4;   // the drops ride the same wind as the dust (src/fx/dust.js: 1.4 m/s per unit), and their streaks lean with it
           p.x = mod(p.x - uC.x + BX * .5 + (sn ? sin(uT + p.y) * .6 : 0.), BX) + uC.x - BX * .5; p.z = mod(p.z - uC.z + BX * .5, BX) + uC.z - BX * .5;
           // motion relative to the camera over the exposure: the streak runs from where the drop was to where it is
-          vec3 vel = vec3(uWind.x * (sn ? .4 : 1.2), -sp, uWind.y * (sn ? .4 : 1.2)) - uV;
+          vec3 vel = vec3(uWind.x * 1.4, -sp, uWind.y * 1.4) - uV;
           vec3 tail = p - vel * (sn ? .012 : .02);
           vec3 P = mix(tail, p, aC.y), ax = p - tail; float La = length(ax); ax /= max(La, 1e-5);
           vec3 toC = cameraPosition - P; float d = length(toC);

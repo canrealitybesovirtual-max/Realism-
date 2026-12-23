@@ -33,7 +33,7 @@ const SURF_LP = { gravel: 16000, gravelIn: 9000, asphalt: 9000, mud: 2200, snow:
 const SURF_OF = { gravel: 'gravel', grass: 'gravel', sand: 'sand', mud: 'mud', snow: 'snow', ice: 'snow', asphalt: 'asphalt' };
 const BANKS = ['antilag/pops_814880', 'antilag/crackle_814880', 'surface/stones_179365', 'surface/gravel_179341'];
 const SHOTS = ['impact/car_crash', 'impact/metal_hit', 'impact/collision', 'impact/fast_collision', 'impact/clank_collision', 'impact/tree_trunk_hits', 'impact/rock_smash', 'impact/hood_impact',
-  'gearbox/gear_select', 'antilag/antilag_bangs', 'antilag/backfire_reverb', 'surface/gravel_launch_336787', 'start/beep_count', 'start/beep_go'];
+  'gearbox/gear_select', 'antilag/antilag_bangs', 'antilag/backfire_reverb', 'surface/gravel_launch_336787', 'surface/puddle_splash', 'surface/puddle_car', 'start/beep_count', 'start/beep_go'];
 const AMB = { forest: 'ambience/forest_day', tarmac: 'ambience/forest_spring_afternoon', mud: 'ambience/forest_spring_afternoon', snow: 'ambience/wind_in_trees', mountain: 'ambience/mountain_wind_birds', desert: 'ambience/wind_strong_2' };
 const WHEEL_R = 0.31, PINION = 11, MESH = 23;   // tyre radius (m); diff pinion and gearbox mesh teeth (whine pitch)
 const C_SOUND = 343, REF_D = 12;                 // speed of sound (doppler); full level up to REF_D m (the chase camera's distance + its lag)
@@ -386,6 +386,11 @@ export class CarAudio {
       // launch on a loose surface: the gravel thrown up behind the car (once per launch)
       this.launchT -= dt;
       if (looseK > 0.5 && sp < 6 && slip > 5 && pedal > 0.6 && this.launchT < 0 && kind !== 'snow') { this.launchT = 6; this.shot('surface/gravel_launch_336787', { gain: inCabin ? 0.35 : 0.6, lp: kind === 'mud' ? 1500 : 0 }); }
+      // a wheel running into standing water (src/car/grip.js puddles)
+      let pud = 0; for (const wh of veh.wheels) if (wh.contact && wh.puddle > pud) pud = wh.puddle;
+      this.pudT = (this.pudT || 0) - dt;
+      if (pud > 0.15 && !this.inPud && sp > 3 && this.pudT < 0) { this.pudT = 0.3; this.shot(sp > 14 ? 'surface/puddle_car' : 'surface/puddle_splash', { gain: pud * Math.min(1, 0.3 + sp / 30) * (inCabin ? 0.5 : 0.9) }); }
+      this.inPud = pud > 0.1;
       // stones in the underbody and wheel arches (gravel / sand): more with speed and wheelspin
       const stoneK = gravelK * (kind === 'sand' ? 0.5 : 1);
       if (stoneK > 0 && sp > 2) {
