@@ -72,6 +72,9 @@ export class Weather {
         void main(){   // bounded: MSAA shades a sub-pixel streak at pixel centres outside the quad, and a half-float target keeps negative light
           float x2 = min(vC.x * vC.x, 1.), y = clamp(vC.y, 0., 1.), a = max(vA, 0.);
           a *= uSnow > .5 ? (1. - .8 * x2) * (1. - x2) : mix(1. - .8 * x2, (1. - x2) * (1. - x2), vK) * smoothstep(0., .45, y) * smoothstep(1., .55, y);
+          #ifdef TONE_MAPPING
+          if (uSnow < .5) a = pow(a, .7);   // Quest and VR blend onto the finished picture (sRGB), where a thin bright layer over dark ground comes out weaker
+          #endif
           if (a < .003) discard;
           gl_FragColor = vec4(uCol + vL, a);
           #include <tonemapping_fragment>

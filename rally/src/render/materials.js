@@ -517,11 +517,12 @@ vec3 roadIBL(const in vec3 viewDir, const in vec3 normal, const in float roughne
       // Only still water draws single crowns: on a wet film those are blotches nobody can place. There the wall is one mass of uneven height, lighter
       // and darker by where along the road the ray meets it (vh is the same down a whole line of sight): streaks that hang from the trees above them
       float grp = vnoise(vec2(vh * .09, uw)), fw = fwidth(vh), solo = smoothstep(.15, .4, al) * (1. - smoothstep(.15, .6, fw * .4)) * (1. - smoothstep(.05, .16, roughness)), crown = .4 + .45 * grp;
-      float str = fw < 2.4 ? mix(vnoise(vec2(vh * .42, uw + 9.)), .5, smoothstep(.3, 1., fw * .42)) : .5, dens = .22 + .5 * smoothstep(.25, .75, str) + .4 * grp;
+      float wd = fw + roughness * roughness * s * .45, str = wd < 2.4 ? mix(vnoise(vec2(vh * .42, uw + 9.)), .5, smoothstep(.2, 1., wd * .42)) : .5;   // wd: metres of tree line one pixel's lobe covers, wider the farther the ray flies
+      float dens = .22 + .45 * smoothstep(.2, .8, str) + .4 * mix(grp, .5, smoothstep(.2, 1., wd * .12));
       if (solo > 0.) crown = mix(crown, max(crownRow(vh * .27, sd), crownRow(vh * .41 + 7.7, sd * 2.) * .8), solo);
       float top = uCorr.w * 1.25 * max(.3 + .35 * grp, crown);
       float tw = .35 + roughness * 22. + s * .01, tree = (1. - smoothstep(-tw, tw, y - top)) * smoothstep(-.02, .02, Rm.y);
-      L = mix(L, uCorr.rgb * mix(.7, 1.3, clamp(y / top, 0., 1.)) , tree * cw * mix(min(dens, .92), .92, solo));
+      L = mix(L, uCorr.rgb * mix(.7, 1.3, clamp(y / top, 0., 1.)), tree * cw * mix(min(dens, .92), .92, solo));
     }
     // the car above the road: rays that meet its body (two boxes: lower body, cabin) see the car instead of the sky: a dark
     // floor and sills, its paint above them, black glass, pale wheels, red lamps at the back; and on a dry road the sky's
@@ -866,7 +867,7 @@ export function roadMaterial(biome, surface = BIOMES[biome].surface) {
           vSunSh = 1. - occ * .85 * kD;
         } }`);
   };
-  m.customProgramCacheKey = () => 'road15' + k + (lo ? 'q' : 'p') + (LOOK.night ? 'n' : '');
+  m.customProgramCacheKey = () => 'road16' + k + (lo ? 'q' : 'p') + (LOOK.night ? 'n' : '');
   return m;
 }
 
