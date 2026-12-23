@@ -4,13 +4,20 @@
 // before anything compiles) evaluates the lamps analytically in lights_fragment_begin, so the road, terrain,
 // trees, props, dust and other cars all get them with nothing to set up per material:
 //  - a projected beam pattern per lamp in its own frame (x right, y up, z ahead; tx = x / z, ty = y / z):
-//    ECE-style low beam with a sharp cutoff 0.57 deg down on the oncoming side and the 15 deg kick-up on the near
-//    side, the hot spot ~1.3 deg under the cutoff, a foreground tail and ~1 % stray light above; high beam;
-//    the light bar (wide flood) or the four-lamp pod (two pencil + two driving beams) from the lights upgrade
+//    ECE-style low beam: cutoff 0.5 deg down on the oncoming side and the 15 deg kick-up on the near side, soft over
+//    ~1.4 deg (a razor line across every trunk is what a projector on a wall shows, not a dusty lens in a forest), the
+//    hot spot right under it and the foreground held back with 1 / angle^2, so the road is lit evenly from 4 to 20 m and
+//    falls off smoothly beyond; ~2 % stray light above; high beam with a skirt that climbs the trunks into the lower
+//    boughs; the light bar (wide flood) or the four-lamp pod (two pencil + two driving beams) from the lights upgrade
 //  - candela / d^2 (inverse square, lux) times the surface's own N.L and BRDF (RE_Direct: diffuse and GGX, so a
 //    wet road shows the lamps' specular streak; the lamp's specular lobe is widened to roughness 0.16, the
 //    water's ripples / the macro texture under the film, which stretches it into the long streak at grazing angles)
-//  - behind the car the tail / brake lamps: a wide red lobe (the road behind glows red when braking)
+//  - rough ground under grazing light: the lamps sit near the eye and 0.6 m up, so N.L on flat ground is 0.06 at 10 m
+//    and 0.006 at 100 m, and a normal map's facets went from burnt out to black. Real gravel is lumps down to the grain:
+//    from the lamp's side one sees their lit faces, with the shadows hidden behind them (the opposition effect, Oren-
+//    Nayar for large slopes). So rough surfaces take a normal between the mapped and the geometric one, turned toward the
+//    lamp when the eye is on the lamp's side: even light, soft relief, and a road that stays visible to ~150 m
+//  - behind the car the tail / brake lamps: a wide red lobe from the lens on (the road glows red from the bumper back)
 //  - the light direction from the lamp positions, passed as uniforms each frame (world space: the XR eyes share them)
 // Units: scene irradiance (sky.js: E0 = 6 is the solar constant, ~128 klx), so 1 lux = LUX. A low-beam hot spot
 // of 25 000 cd gives 250 lux at 10 m: invisible against daylight (~70 klx), the main light at night.
@@ -27,7 +34,8 @@ export const LAMPS = {
   // what the world sees: hlU (shared Vector4 elements: every material's cloned uniform reads these objects)
   vec: [], submitted: new Set(), ambient: 3.2, night: false,
   autoOn: false,   // the conditions call for lamps (src/car/lights.js): other players' cars follow it
-  lit: false,      // the player's head lamps light the world (night metering, look.js)
+  lit: false,      // the player's head lamps light the world (night metering, look.js) ...
+  high: false,     // ... on main beam
   eye: new THREE.Vector3(),
   uniform: null,
 };
@@ -40,19 +48,16 @@ export const LAMP_GLSL = /* glsl */`
 #ifndef HL_FN
 #define HL_FN
 float hlLow(float tx, float ty, float kick) {
-  float cut = -.010 + clamp(tx * kick * .27, 0., .03);
-  float b = cut - ty, edge = smoothstep(-.0035, .0035, b), hb = (b - .022) * 22.;
-  float v = edge * (.78 * exp(-hb * hb) + .22 * exp(-max(b, 0.) * 4.)) + (1. - edge) * .012;
-  float hx = tx - .04 * kick;
-  return v * (.62 * exp(-hx * hx * 30.) + .38 * exp(-tx * tx * 2.2));
+  float b = -.008 + clamp(tx * kick * .27, 0., .03) - ty, edge = smoothstep(-.016, .008, b), hx = tx - .04 * kick; b = max(b, 0.);
+  return mix(.02 / (1. + 30. * max(ty, 0.)), 1. / (1. + 2000. * b * b), edge) * (.62 * exp(-hx * hx * 30.) + .38 * exp(-tx * tx * 2.2));
 }
 float hlHigh(float tx, float ty) {
-  float hv = (ty - .004) * 28.;
-  return (exp(-hv * hv) + .08 * exp(min(ty, 0.) * 6.)) * (.7 * exp(-tx * tx * 90.) + .3 * exp(-tx * tx * 8.));
+  float v = 1. + (ty - .004) * (ty - .004) * 600.;
+  return (.98 / (v * v) + .02 / (1. + 8. * ty * ty)) * (.7 * exp(-tx * tx * 90.) + .3 * exp(-tx * tx * 8.));
 }
 float hlAux(float tx, float ty, float kind) {
-  if (kind < 1.5) { float v = (ty + .012) * 16.; return exp(-v * v) * (.5 * exp(-tx * tx * 12.) + .5 * exp(-tx * tx * 2.5)); }   // LED bar: wide flood
-  float v = ty * 30.; return exp(-v * v) * (.5 * exp(-tx * tx * 300.) + .5 * exp(-tx * tx * 25.));                                // pod: pencil + driving
+  if (kind < 1.5) { float v = 1. + (ty + .012) * (ty + .012) * 150.; return (.5 * exp(-tx * tx * 12.) + .5 * exp(-tx * tx * 2.5)) / (v * v); }   // LED bar: wide flood
+  float v = 1. + ty * ty * 700.; return (.5 * exp(-tx * tx * 300.) + .5 * exp(-tx * tx * 25.)) / (v * v);                                     // pod: pencil + driving
 }
 // candela x LUX of set b toward d (lamp -> point, world), z = distance ahead of the lamp; front lamps only
 float hlFront(int b, vec3 d, float z) {
@@ -63,8 +68,9 @@ float hlFront(int b, vec3 d, float z) {
   if (hlU[b + 2].w > 0.) I += hlU[b + 2].w * hlAux(tx, ty, hlU[b + 3].w);
   return I * smoothstep(.25, .8, z);   // nothing of the own car (bumper, pod) in front of the lens gets lit
 }
-// tail / brake: a wide red lobe behind the tail lamp (zr: distance behind it)
-float hlRear(int b, vec3 dr, float zr) { float c = zr / max(length(dr), 1e-3); return hlU[b + 4].w * c * sqrt(c) * smoothstep(.25, .8, zr); }
+// tail / brake: a diffuse lens's red lobe behind the tail lamp (zr: distance behind it), from the lens on: the car's own
+// tail panel faces away from it, so nothing has to be kept dark and no gap opens behind the bumper
+float hlRear(int b, vec3 dr, float zr) { return hlU[b + 4].w * zr / max(length(dr), 1e-3) * smoothstep(0., .12, zr); }
 const vec3 HL_RED = vec3(1., .03, .015);
 // incident light (irradiance at normal incidence, rgb) from every lamp of every set at world point p: for things
 // without a surface (rain drops, snow flakes, the beam in the air)
@@ -111,11 +117,13 @@ function lightBlock(perSet) {
 			IncidentLight hlL; hlL.visible = true; hlL.color = col * I;
 			hlL.direction = normalize( mat3( viewMatrix ) * Ld );
 			hlE += hlL.color;
-			if ( dot( geometryNormal, hlL.direction ) <= 0.0 ) continue;
 			#ifdef STANDARD
-			float hlRo = material.roughness; material.roughness = max( hlRo, 0.16 );
+			float hlRo = material.roughness, hlS = smoothstep( 0.35, 0.8, hlRo ); material.roughness = max( hlRo, 0.16 );
+			#else
+			const float hlS = 1.0;
 			#endif
-			RE_Direct( hlL, geometryPosition, geometryNormal, geometryViewDir, geometryClearcoatNormal, material, reflectedLight );
+			vec3 hlN = normalize( mix( geometryNormal, nonPerturbedNormal, 0.5 * hlS ) + hlL.direction * ( 0.08 + 0.07 * dot( geometryViewDir, hlL.direction ) ) * hlS );   // rough ground: see above
+			if ( dot( hlN, hlL.direction ) > 0.0 ) RE_Direct( hlL, geometryPosition, hlN, geometryViewDir, geometryClearcoatNormal, material, reflectedLight );
 			#ifdef STANDARD
 			material.roughness = hlRo;
 			#endif
@@ -162,6 +170,6 @@ export function flushLamps(camera) {
     if (!e) { v[b].w = v[b + 1].w = v[b + 2].w = v[b + 4].w = 0; continue; }
     for (let k = 0; k < V; k++) v[b + k].copy(e.set[k]);
   }
-  LAMPS.lit = !!player?.head;
+  LAMPS.lit = !!player?.head; LAMPS.high = LAMPS.lit && player.set[1].w > 0;
   sub.clear();
 }

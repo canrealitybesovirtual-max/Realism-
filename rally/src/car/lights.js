@@ -1,6 +1,8 @@
 // Headlamp control for the player's car (docs/VISUALS.md "Headlamps"). The lamps themselves: src/car/lamps.js.
 //  Auto: on at the start when the conditions call for them (the 'Night' time of day, the sun under 12 deg, rain,
-//    fog or snow), as a rally crew would run them; the player's switch takes over from the first press.
+//    fog or snow), as a rally crew would run them: main beam on a clear night (nobody comes the other way on a stage),
+//    low beam in fog, rain and snowfall, where a high beam lights the air in front of the driver instead of the road.
+//    The player's switch takes over from the first press.
 //  Controls: L lamps on / off, H high beam (desktop); pad D-pad up: tap lamps, hold 0.5 s high beam; VR: left stick
 //    pushed forward: tap lamps, hold 0.5 s high beam (the left stick only steers sideways; ignored while walking
 //    round the car). High beam switches the lamps on; with the lights upgrade fitted, its bar / pod comes on with it.
@@ -18,7 +20,7 @@ export class Headlights {
     this.why = LOOK.night ? 'night' : WET_AIR[world.weather] ? world.weather : sunEl < 12 ? 'low sun' : '';
     LAMPS.autoOn = !!this.why;
     if (!this.L) return;
-    this.L.state.on = LAMPS.autoOn;
+    this.L.state.on = LAMPS.autoOn; this.L.state.high = !!LOOK.night && !WET_AIR[world.weather];
     if (q.lampBeam && WET_AIR[world.weather]) this.L.setBeam(true, WET_AIR[world.weather]);
   }
   get on() { return !!this.L?.state.on; }

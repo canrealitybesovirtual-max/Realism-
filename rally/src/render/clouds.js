@@ -6,9 +6,14 @@
 // read it with a single fetch: cheaper per pixel than the flat noise layer it replaced.
 //  - Fair weather: cumulus between BASE and BASE + THICK on a curved earth (Perlin-Worley shape, billowy erosion),
 //    Beer-Lambert light march toward the sun with three scattering orders (Wrenninge), sky light from above, ground
-//    bounce on the bases; a thin sheet of cirrus above. A gap is kept in front of the sun: the stage is sun-lit.
+//    bounce on the bases; high cloud above, its wind, wave and kind (mares' tails or mackerel dapples) from the seed.
+//    A gap is kept in front of the sun: the stage is sun-lit.
 //  - Overcast: a bright, softly mottled upper deck (its mean is the calibrated overcast radiance, brighter toward the
 //    hidden sun), and below it the same volume as broken low cloud, lit from the deck: dark ragged bases, light gaps.
+//    Rain: a deck with heavy folds, darker toward the horizon, and slate-grey scud under it.
+//  - Soft edges: nothing in the volume is finer than two texels of the panorama (an octave past that, cut hard by the
+//    density threshold, came out as single-pixel crumbs), the density starts with a soft toe, the last billows only
+//    fray the thin rim, and a 3 x 3 tent pass takes out what is left of the marching dither.
 // Output: premultiplied rgb (radiance / K, sRGB-encoded 8 bit) and the cloud's opacity. u = azimuth, v = sqrt(elevation / 90 deg).
 import * as THREE from 'three';
 
@@ -20,7 +25,7 @@ function noiseVolume() {
   const N = 32, M = N * N * N; let seed = 11;
   const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
   const out = new Uint8Array(M * 2), P = new Float32Array(M), W = new Float32Array(M), at = (x, y, z) => (z * N + y) * N + x;
-  for (const [F, amp] of [[4, 1], [8, 0.5], [16, 0.25]]) {
+  for (const [F, amp] of [[4, 1], [8, 0.55]]) {   // no finer: 2 voxels per cell cannot carry a smooth one
     const gr = Array.from({ length: F * F * F }, () => { const a = rnd() * 6.2832, z = rnd() * 2 - 1, r = Math.sqrt(1 - z * z); return [r * Math.cos(a), r * Math.sin(a), z]; });
     const pt = Array.from({ length: F * F * F }, () => [rnd(), rnd(), rnd()]);
     const id = (x, y, z) => (((z + F) % F) * F + ((y + F) % F)) * F + ((x + F) % F);
@@ -40,60 +45,70 @@ function noiseVolume() {
 }
 
 const BAKE = /* glsl */`
-uniform sampler3D uN; uniform vec3 uSun, uKey, uKeyE, uAmb, uGnd, uOvL; uniform vec2 uOff; uniform float uK, uCover, uCirrus, uOvW, uOvGlow, uOvK, uLow, uBase;
+uniform sampler3D uN; uniform vec3 uSun, uKey, uKeyE, uAmb, uGnd, uOvL; uniform vec2 uOff; uniform vec3 uHigh; uniform float uK, uCover, uCirrus, uOvW, uOvGlow, uOvK, uFold, uLow, uBase;
 varying vec2 vUv;
 const float RE = 6.36e6, THICK = 800., PI = 3.14159265;
 float shell(float s, float h){ return sqrt(RE * RE * s * s + 2. * RE * h + h * h) - RE * s; }   // distance to height h along elevation sine s
 float P(vec3 p){ return texture(uN, p).r; }
 float B(vec3 p){ return texture(uN, p).g; }
-// low cloud density 0..1 at p (metres; p.y height); lod x, y: the 250 m and 100 m billows (1 near .. 0 where they would alias)
-float cloud(vec3 p, vec2 lod){
+// low cloud density 0..1 at p (metres; p.y height); lod: the fraying billows (1 near .. 0 where they would alias)
+float cloud(vec3 p, float lod){
   float h = (p.y - uBase) / THICK; if (h <= 0. || h >= 1.) return 0.;
   p.xz += uOff;
   float m = P(vec3(p.x / 15100., .37, p.z / 15100.)) * .5 + P(vec3(p.z / 5300., .71, p.x / 5300.)) * .5;
   float c = smoothstep(.86 - uCover * .8, 1.3 - uCover * .55, m); c = sqrt(c);   // rounded crowns, no plateaus
   if (c <= 0.) return 0.;
-  float prof = c * smoothstep(0., .07, h) * (1. - smoothstep(.2 + .3 * c, .4 + .6 * c, h));   // flat base, dome-shaped top, taller where the cover is thick
-  float n = B(p / 2300.) * .42 + B(p / 930. + .3) * .33 + B(p / 410. + .6) * .25;
-  float d = (prof * 1.5 - (1. - n) * 1.25) * 2.1;
-  if (d <= 0.) return 0.;
-  d -= (1. - min(d, 1.)) * (lod.x * .75 * B(p / 223.) + lod.y * .55 * B(p / 91.));   // cauliflower edges
-  return clamp(d, 0., 1.);
+  float prof = c * smoothstep(0., .09, h) * (1. - smoothstep(.2 + .3 * c, .4 + .6 * c, h));   // flat base, dome-shaped top, taller where the cover is thick
+  float n = B(p / 2700.) * .5 + B(p / 1130. + .3) * .5, d = prof * 1.5 - (1. - n) * 1.1 - .05;
+  if (d <= -.1) return 0.;
+  if (lod > 0.) d += (B(p / 530. + vec3(.1, .6, .2)) * .7 + B(p / 190. + .4) * .3 - .72) * .46 * lod * (1. - min(max(d, 0.) * 1.4, 1.));   // cauliflower rim
+  d = clamp(d * 1.9, 0., 1.); return d * d * (3. - 2. * d);
 }
 float hg(float c, float g){ return (1. - g * g) / pow(1. + g * g - 2. * g * c, 1.5); }   // x 4 pi: 1 = isotropic
 vec4 lowCloud(vec3 d){
   float s0 = d.y + .012, t0 = shell(s0, uBase), t1 = min(shell(s0, uBase + THICK), t0 + 16000.); if (t0 > 6e4) return vec4(0.);
-  float dt = (t1 - t0) / float(STEPS), T = 1., c = dot(d, uKey), t = t0 + dt * (.25 + .5 * fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(.06711056, .00583715)))));   // dithered start: no slices
-  vec2 lod = clamp(vec2(170., 80.) / dt - .4, 0., 1.) * (1. - smoothstep(5000., 30000., t0));
+  float dt = (t1 - t0) / float(STEPS), T = 1., c = dot(d, uKey), t = t0 + dt * (fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(.06711056, .00583715)))));   // dithered start: no slices
+  float lod = clamp(260. / dt - .6, 0., 1.) * (1. - smoothstep(9000., 40000., t0));
   // forward lobe (silver lining), a weak back lobe, and the broad light of the higher orders
   float ph = .6 + .28 * min(hg(c, .75), 6.) + .12 * hg(c, -.25);
   vec3 L = vec3(0.);
   for (int i = 0; i < STEPS; i++, t += dt) {
     vec3 p = d * t; p.y += dot(p.xz, p.xz) / (2. * RE);
     float r = cloud(p, lod); if (r <= 0.) continue;
-    float tl = 0., s = 30.;
-    for (int j = 0; j < 5; j++) { tl += cloud(p + uKey * s, lod) * s; s *= 1.9; }
+    float tl = 0., s = 35.;
+    for (int j = 0; j < 5; j++) { tl += cloud(p + uKey * s, j < 3 ? lod : 0.) * s; s *= 1.9; }
     tl *= .02;
     float h = (p.y - uBase) / THICK, ms = .6 * exp(-tl) + .27 * exp(-tl * .3) + .13 * exp(-tl * .06);
     vec3 S = uKeyE / PI * ms * ph + uAmb * mix(.7, 1.2, smoothstep(0., .7, h)) + uGnd * .6 * (1. - h);
-    float a = 1. - exp(-r * .024 * dt);
+    float a = 1. - exp(-r * .02 * dt);
     L += T * a * S; T *= 1. - a; if (T < .01) break;
   }
   // far clouds sink into the air (the clear-sky table behind already holds that air's light)
   float air = exp(-t0 / 38000.) * smoothstep(.0, .04, d.y);
   return vec4(L, 1. - T) * air;
 }
+// high cloud, uHigh: wind direction, wave phase, kind (0 fibres .. 1 dapples). The fibres are drawn out along the wind,
+// which wanders in waves of several lengths, and come in patches with torn ends: no evenly combed streaks
 vec4 cirrus(vec3 d){
-  float t = shell(d.y + .02, 8500.); vec2 p = d.xz * t + uOff * 3.; p = mat2(.82, .57, -.57, .82) * p;
-  float w = P(vec3(p / 52000., .13)), a = P(vec3(p.x / 9000. + w * .5, p.y / 47000., .4 + w * .5)) * .6 + P(vec3(p.x / 2600. + w, p.y / 21000., .8)) * .4;
-  float k = smoothstep(.42, 1., a) * smoothstep(.45, .95, P(vec3(p / 97000., .55))) * uCirrus * .7 * exp(-t / 120000.) * smoothstep(.02, .15, d.y);
+  float t = shell(d.y + .02, 8500.), cs = cos(uHigh.x), sn = sin(uHigh.x), w = uHigh.y; vec2 p = mat2(cs, -sn, sn, cs) * (d.xz * t);
+  p.y += 2600. * sin(p.x / 11000. + w) + 1500. * sin(p.x / 4700. + p.y / 13000. + w * 2.3) + 900. * sin(p.x / 2300. - p.y / 6000. + w * 1.7); p.x += 2500. * sin(p.y / 7000. + w * 3.1);
+  p += uOff * 3.;
+  float big = P(vec3(p.x / 71000., p.y / 59000., .55)), tuft = P(vec3(p.x / 21000., p.y / 16000., .31)), k;
+  if (uHigh.z < .5) {
+    float f = P(vec3(p.x / 67000., p.y / 8300., .4)) * .42 + P(vec3(p.x / 31000., p.y / 3700., .8)) * .33 + P(vec3(p.x / 12000., p.y / 1700., .15)) * .25;
+    k = (smoothstep(.42, 1.05, f) * .8 + .16 * tuft) * smoothstep(.46, .9, big * .55 + tuft * .45);
+  } else {
+    float f = B(vec3(p.x / 3900., p.y / 2700., .23)) * .6 + B(vec3(p.y / 1500., p.x / 1900., .61)) * .4;
+    k = .5 * smoothstep(.45, .85, f) * smoothstep(.5, .9, big * .6 + tuft * .4);
+  }
+  k *= uCirrus * .8 * exp(-t / 120000.) * smoothstep(.02, .15, d.y);
   return vec4((uKeyE / PI * (.55 + .12 * min(hg(dot(d, uSun), .7), 8.)) + uAmb * .4) * k, k);
 }
-// the upper deck: soft mottling (rolls a few km across), thin and light toward the hidden sun
+// the upper deck: soft mottling (rolls a few km across, uFold deep), thin and light toward the hidden sun
 vec3 deck(vec3 d){
-  float t = 2600. / (d.y + .13), sd = max(dot(d, uSun), 0.); vec2 p = d.xz * t + uOff;
-  float m = .45 * P(vec3(p / 17000., .2)) + .35 * B(vec3(p.x / 7600., p.y / 11000., .31)) + .2 * B(vec3(p / 3300., .67));
-  float st = 1. + (.5 - m) * .75 * smoothstep(.0, .2, d.y);
+  float t = 2300. / (d.y + .1), sd = max(dot(d, uSun), 0.); vec2 p = d.xz * t + uOff;
+  float m = .5 * P(vec3(p / 21000., .2)) + .3 * P(vec3(p.x / 7600. + .3, p.y / 9800., .31)) + .2 * B(vec3(p / 4300., .67));
+  float st = 1. + (.5 - m) * uFold * smoothstep(-.02, .16, d.y);
   return uOvL * (uOvK + (1. - uOvK) * d.y) * (1. + uOvGlow * sd * sd * sd) * st;
 }
 void main(){
@@ -109,23 +124,31 @@ void main(){
   gl_FragColor = vec4(C.rgb / uK, C.a);
 }`;
 
+const SMOOTH = /* glsl */`
+uniform sampler2D tC; uniform vec2 uT; varying vec2 vUv;
+void main(){ gl_FragColor = .25 * (texture2D(tC, vUv + uT * vec2(.5, .5)) + texture2D(tC, vUv + uT * vec2(-.5, .5)) + texture2D(tC, vUv + uT * vec2(.5, -.5)) + texture2D(tC, vUv + uT * vec2(-.5, -.5))); }`;
+
 // o: { sunDir, sunE [rgb], amb [sky radiance rgb], gnd [ground radiance rgb], cover, cirrus, base [m], low [opacity of the
-//   low cloud under an overcast deck], ovL [deck zenith radiance rgb], ovW, ovGlow, ovK, seed, lo }
+//   low cloud under an overcast deck], dim [its brightness against plain stratocumulus], fold [relief of the deck], ovL [deck
+//   zenith radiance rgb], ovW, ovGlow, ovK, seed 0..1, lo }
 export function bakeClouds(renderer, o) {
-  const W = o.lo ? 3072 : 4096, H = o.lo ? 512 : 768, V = a => new THREE.Vector3(...a);
+  const W = o.lo ? 3072 : 4096, H = o.lo ? 512 : 768, V = a => new THREE.Vector3(...a), over = o.ovW > 0, dim = o.dim ?? 1, fold = o.fold ?? 0.75, fr = x => x - Math.floor(x);
   // 8 bits hold up to K: the brightest cloud edge (~2 x a white surface facing the sun), or the deck's glow
-  const K = Math.max(1e-9, o.ovW > 0 ? 0 : Math.max(...o.sunE) * 0.75, Math.max(...o.ovL) * o.ovW * (1 + o.ovGlow) * 1.4);
-  const rt = new THREE.WebGLRenderTarget(W, H, { depthBuffer: false, colorSpace: THREE.SRGBColorSpace, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter, wrapS: THREE.RepeatWrapping });
+  const K = Math.max(1e-9, over ? 0 : Math.max(...o.sunE) * 0.75, Math.max(...o.ovL) * o.ovW * (1 + o.ovGlow) * (1 + fold / 2));
+  const target = () => new THREE.WebGLRenderTarget(W, H, { depthBuffer: false, colorSpace: THREE.SRGBColorSpace, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter, wrapS: THREE.RepeatWrapping });
   // overcast: the low cloud's key light is the deck above it, a little from the hidden sun's side
-  const key = o.ovW > 0 ? new THREE.Vector3(o.sunDir.x * 0.7, 1, o.sunDir.z * 0.7).normalize() : o.sunDir, keyE = o.ovW > 0 ? o.ovL.map(x => x * 1.4) : o.sunE, amb = o.ovW > 0 ? o.ovL.map((x, k) => x * [0.24, 0.245, 0.27][k]) : o.amb;
-  const m = new THREE.ShaderMaterial({ depthTest: false, depthWrite: false, defines: { STEPS: o.lo ? 36 : 52 },
+  const key = over ? new THREE.Vector3(o.sunDir.x * 0.7, 1, o.sunDir.z * 0.7).normalize() : o.sunDir, keyE = over ? o.ovL.map(x => x * 1.4 * dim) : o.sunE, amb = over ? o.ovL.map((x, k) => x * [0.24, 0.245, 0.27][k] * dim) : o.amb;
+  const vertexShader = 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = vec4(position.xy, 0., 1.); }', opts = { depthTest: false, depthWrite: false, vertexShader };
+  const m = new THREE.ShaderMaterial({ ...opts, defines: { STEPS: o.lo ? 32 : 44 }, fragmentShader: BAKE,
     uniforms: { uN: { value: noiseVolume() }, uSun: { value: o.sunDir }, uKey: { value: key }, uKeyE: { value: V(keyE) }, uAmb: { value: V(amb) }, uGnd: { value: V(o.gnd) }, uOvL: { value: V(o.ovL) }, uK: { value: K },
-      uOff: { value: new THREE.Vector2(o.seed * 91000, (o.seed * 7.31 % 1) * 91000) }, uCover: { value: o.cover }, uCirrus: { value: o.cirrus }, uBase: { value: o.base }, uLow: { value: o.low }, uOvW: { value: o.ovW }, uOvGlow: { value: o.ovGlow }, uOvK: { value: o.ovK } },
-    vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = vec4(position.xy, 0., 1.); }', fragmentShader: BAKE });
+      uOff: { value: new THREE.Vector2(o.seed * 91000, fr(o.seed * 7.31) * 91000) }, uHigh: { value: new THREE.Vector3(fr(o.seed * 3.7) * 2 * Math.PI, fr(o.seed * 5.3) * 19, fr(o.seed * 11.3) > 0.65 ? 1 : 0) },
+      uCover: { value: o.cover }, uCirrus: { value: o.cirrus }, uBase: { value: o.base }, uLow: { value: o.low }, uFold: { value: fold }, uOvW: { value: o.ovW }, uOvGlow: { value: o.ovGlow }, uOvK: { value: o.ovK } } });
+  const raw = target(), out = target(), soft = new THREE.ShaderMaterial({ ...opts, fragmentShader: SMOOTH, uniforms: { tC: { value: raw.texture }, uT: { value: new THREE.Vector2(1 / W, 1 / H) } } });
   const scene = new THREE.Scene(), cam = new THREE.Camera(), quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), m); quad.frustumCulled = false; scene.add(quad);
   const prev = renderer.getRenderTarget(), ac = renderer.autoClear; renderer.autoClear = false;
-  rt.scissorTest = true;   // in strips: no single long GPU job on a mobile driver
-  for (let i = 0; i < 16; i++) { rt.scissor.set(0, i * H / 16, W, H / 16); renderer.setRenderTarget(rt); renderer.render(scene, cam); }
-  renderer.setRenderTarget(prev); renderer.autoClear = ac; m.dispose(); quad.geometry.dispose();
-  return { texture: rt.texture, K, dispose: () => rt.dispose() };
+  raw.scissorTest = true;   // in strips: no single long GPU job on a mobile driver
+  for (let i = 0; i < 16; i++) { raw.scissor.set(0, i * H / 16, W, H / 16); renderer.setRenderTarget(raw); renderer.render(scene, cam); }
+  quad.material = soft; renderer.setRenderTarget(out); renderer.render(scene, cam);
+  renderer.setRenderTarget(prev); renderer.autoClear = ac; m.dispose(); soft.dispose(); raw.dispose(); quad.geometry.dispose();
+  return { texture: out.texture, K, dispose: () => out.dispose() };
 }

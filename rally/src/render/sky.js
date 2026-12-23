@@ -11,8 +11,8 @@
 //    are all made from that table, so the sky you see is the sky that lights the scene.
 //  - Clouds are ray-marched once, while the stage loads, into a panorama the dome and the env capture read with one
 //    fetch (src/render/clouds.js): cumulus with sun-lit tops and shaded flat bases, high cirrus, the overcast deck.
-//    Overcast weathers dim the sun and raise the share of sky light (soft, grey, faint shadows).
-//  - Night (LOOK.night, the 'Night' time of day): LOOK.sunDir is a bright moon (~0.35 lux, 34 deg up). The moonlit
+//    Under a closed deck, fog or snowfall there is no direct sun at all: every shadow and glint is the sky's.
+//  - Night (LOOK.night, the 'Night' time of day): LOOK.sunDir is a gibbous moon (~0.08 lux, 34 deg up). The moonlit
 //    sky is the same single-scattering sky lit by the moon (moonlight is sunlight off grey rock, a little redder),
 //    so the whole chain (sky, IBL, fog colours, the key light and its shadows) scales down together; plus airglow
 //    (the moonless sky's own ~2e-4 cd/m2, brighter toward the horizon), stars and the moon's disk on the dome. The eye's
@@ -35,12 +35,9 @@ const AIR = {   // turbidity (haze), ground albedo (bounce light), canopy share 
 };
 // cloud cover and how much of the clear-day light remains
 const COVER = { clear: 0.18, overcast: 0.72, rain: 1, fog: 0.92, snow: 0.95 };
-// direct sun that gets through: under a closed deck next to none, so nothing casts a hard shadow; fog and snowfall let
-// a pale sun show
-const SUN_THROUGH = { overcast: 0.05, rain: 0.03, fog: 0.1, snow: 0.07 };
-
-// the low cloud under an overcast deck (clouds.js): broken stratocumulus, rain's ragged scud, none in fog / snowfall
-const CLOUDS = { overcast: { cover: 0.62, cirrus: 0, base: 850, low: 0.9 }, rain: { cover: 0.72, cirrus: 0, base: 600, low: 0.75 }, fog: { cover: 0, cirrus: 0, base: 600, low: 0 }, snow: { cover: 0.5, cirrus: 0, base: 700, low: 0.35 } };
+// the low cloud under an overcast deck (clouds.js): broken stratocumulus, rain's dark ragged scud under a deck with heavy
+// folds, none in fog / snowfall
+const CLOUDS = { overcast: { cover: 0.62, cirrus: 0, base: 850, low: 0.9 }, rain: { cover: 0.55, cirrus: 0, base: 600, low: 0.95, dim: 0.68, fold: 1.4 }, fog: { cover: 0, cirrus: 0, base: 600, low: 0 }, snow: { cover: 0.5, cirrus: 0, base: 700, low: 0.35 } };
 
 // ---- the sun from the seed ------------------------------------------------------------------
 // Elevation 24-44 deg on clear days (long, readable shadows; never noon-flat), higher and
@@ -171,9 +168,11 @@ vec3 atmoSky(vec3 L, vec3 d){
 }
 `;
 // ---- night ---------------------------------------------------------------------------------------------------
-// A bright moon: ~0.35 lux at 34 deg (full moon high in clean air ~0.25-0.3), i.e. the sun's light x 2.7e-6, its
-// colour a little redder (the moon's albedo rises toward red). Airglow: ~2e-4 cd/m2 at the zenith, x ~3 at the horizon.
-const MOON = 0.35 / 128000 / Math.sin(34 * Math.PI / 180) * 1.25, MOON_COL = [1.05, 1.0, 0.9], AIRGLOW = 2e-4 / (128000 / E0), AIRGLOW_COL = [0.92, 1.0, 0.9];
+// A gibbous moon: ~0.08 lux at 34 deg (a full moon ~0.25; the light drops fast with the phase), i.e. the sun's light
+// x 1.4e-6, its colour a little redder (the moon's albedo rises toward red). So beside the own lamps (look.js adaptNight)
+// the sky is almost black and the clouds a faint soft tone, as in any photo of a night stage. Airglow: ~2e-4 cd/m2 at the
+// zenith, x ~3 at the horizon.
+const MOON = 0.08 / 128000 / Math.sin(34 * Math.PI / 180) * 1.25, MOON_COL = [1.05, 1.0, 0.9], AIRGLOW = 2e-4 / (128000 / E0), AIRGLOW_COL = [0.92, 1.0, 0.9];
 function moonlit(tab) {
   const d = tab.data;
   for (let j = 0; j < LH; j++) {
@@ -182,21 +181,26 @@ function moonlit(tab) {
   }
   tab.sunE = tab.sunE.map((x, k) => x * MOON * MOON_COL[k]);
 }
-// stars on the dome: a hashed cell grid on the cube faces (~0.06 deg cells, ~1.5 % hold a star), brightness from a
-// steep distribution (many faint, few bright: the eye adapted to the lamps sees only the brightest), hidden by
-// cloud and dimmed by the air toward the horizon; the moon's disk gets its grey maria
+// stars on the dome: a hashed cell grid on the cube faces (~0.08 deg cells, ~1500 stars per sr of which the lamp-adapted
+// eye sees the brighter half), brightness from a steep distribution, hidden by cloud and dimmed by the air toward the
+// horizon. The moon: 0.6 deg across, lit from its upper left (the phase its light belongs to), with grey maria
 const STARS_GLSL = /* glsl */`
 float starField(vec3 d) {
   vec3 a = abs(d); vec2 uv; float f;
   if (a.x > a.y && a.x > a.z) { uv = d.yz / a.x; f = sign(d.x); } else if (a.y > a.z) { uv = d.xz / a.y; f = 2. + sign(d.y); } else { uv = d.xy / a.z; f = 4. + sign(d.z); }
   vec2 g = uv * 720., c = floor(g); float h = sh(c + f * 37.1);
-  if (h < .985) return 0.;
+  if (h < .9985) return 0.;
   vec2 o = vec2(sh(c + 1.7 + f), sh(c + 9.3 + f)) * .5 + .25; float r = length(fract(g) - o);
-  return pow(fract(h * 71.3), 7.) * smoothstep(.45, .05, r);
+  return pow(fract(h * 713.7), 6.) * smoothstep(.45, .05, r);
+}
+float moonDisk(vec3 d) {
+  vec3 X = normalize(cross(uSunDir, vec3(0., 1., 0.))); vec2 p = vec2(dot(d, X), dot(d, cross(X, uSunDir))) / .0052; float r2 = dot(p, p);
+  if (r2 > 1.1 || dot(d, uSunDir) < 0.) return 0.;
+  float lit = smoothstep(-.02, .5, dot(vec3(p, sqrt(max(1. - r2, 0.))), vec3(-.80, .38, .46)));
+  return smoothstep(1.05, .92, r2) * (.004 + lit * (.62 + .38 * smoothstep(.25, .75, sn(p * 1.7 + 4.) * .7 + sn(p * 5. + 9.) * .3)));
 }
 `;
-const STARS_ADD = /* glsl */`L += vec3(.92, .96, 1.) * 6e-4 * starField(d) * (1. - skyCov) * smoothstep(.0, .25, d.y);`;
-const MOON_DISK = ' * (.72 + .28 * sn((d.xz - uSunDir.xz) * 2600.) * sn((d.xz - uSunDir.xz) * 900. + 3.))';
+const STARS_ADD = /* glsl */`L += vec3(.92, .96, 1.) * 1.6e-4 * starField(d) * (1. - skyCov) * smoothstep(.0, .25, d.y);`;
 export function makeSky(scene, renderer, B, weather, q, biome = 'forest') {
   const sunDir = LOOK.sunDir, A = AIR[biome] || AIR.forest, cover = COVER[weather] ?? 0.2;
   const turb = A.turb + (weather === 'fog' ? 1.5 : weather === 'clear' ? 0 : 0.6);
@@ -206,14 +210,17 @@ export function makeSky(scene, renderer, B, weather, q, biome = 'forest') {
   const st = tableStats(tab.data, sunDir);
   // weather: how much direct sun gets through, and the overcast sky that replaces the clear one
   const cv = Math.max(0, (cover - 0.2) / 0.8);                    // scattered fair-weather cloud does not dim the sun
-  const sunVis = SUN_THROUGH[weather] ?? 1;
+  // a closed deck, fog and snowfall let no direct sun through (nothing casts a shadow or glints under them, and look.js
+  // skips the shadow maps): its light is part of the deck's
+  const sunVis = weather in CLOUDS ? 0 : 1;
   const sunH = lum(tab.sunE) * sunDir.y, skyClear = lum(st.E);
   const totalClear = sunH + skyClear, keep = 1 - 0.72 * cv;          // overcast days are ~0.3x as bright
   const ovW = Math.min(1, Math.max(0, (cover - 0.25) / 0.6));
   const skyTarget = Math.max(skyClear, totalClear * keep - sunVis * sunH);
-  // the deck's luminance from the zenith Lz down to ovK Lz at the horizon (the CIE overcast sky has 1/3; seen under
-  // broken low cloud, and in rain haze or fog, the horizon is about as bright as the zenith): E = 2 pi (1/3 + ovK / 6) Lz
-  const ovK = { rain: 0.85, overcast: 1 }[weather] ?? 0.95, Eov = 2 * Math.PI * (1 / 3 + ovK / 6);
+  // the deck's luminance from the zenith Lz down to ovK Lz at the horizon: the CIE overcast sky has 1/3 and a rain sky
+  // comes near it (weight over the hills); seen under broken low cloud, or in fog, the horizon is about as bright as the
+  // zenith. E = 2 pi (1/3 + ovK / 6) Lz
+  const ovK = { rain: 0.4, overcast: 1 }[weather] ?? 0.95, Eov = 2 * Math.PI * (1 / 3 + ovK / 6);
   const ovLum = ovW > 0 ? Math.max(0, skyTarget - (1 - ovW) * skyClear) / (ovW * Eov) : 0;
   const ovTint = weather === 'rain' ? [0.93, 0.96, 1.0] : [0.96, 0.975, 1.0];
   // brighter deck toward the hidden sun: the glow's cosine-weighted mean over the dome is divided out, so the sky's
@@ -227,7 +234,7 @@ export function makeSky(scene, renderer, B, weather, q, biome = 'forest') {
   const glowMean = gm / gw;
   const skyE = ovW > 0 ? skyTarget : skyClear, skyRGB = st.E.map((x, k) => x * (1 - ovW) + ovTint[k] * ovLum * Eov * ovW);
   const sunE = tab.sunE.map(x => x * sunVis);                        // rgb irradiance, perpendicular
-  const sunI = Math.max(...sunE), sunCol = new THREE.Color(sunE[0] / sunI, sunE[1] / sunI, sunE[2] / sunI);
+  const sunMax = Math.max(...tab.sunE), sunI = sunMax * sunVis, sunCol = new THREE.Color(...tab.sunE.map(x => x / sunMax));
   // half-float table (core linear filtering everywhere, Quest included)
   const half = new Uint16Array(tab.data.length); for (let i = 0; i < half.length; i++) half[i] = THREE.DataUtils.toHalfFloat(tab.data[i]);
   const lut = new THREE.DataTexture(half, LW, LH, THREE.RGBAFormat, THREE.HalfFloatType);
@@ -250,7 +257,7 @@ export function makeSky(scene, renderer, B, weather, q, biome = 'forest') {
     const gE = (skyE + sunHz * 0.6) / Math.PI; U.uGroundE.value = gE; U.uVergeL.value.set(alb[0] * gE * 0.8, alb[1] * gE * 0.8, alb[2] * gE * 0.8); }
   // ---- clouds: marched once into a panorama (clouds.js)
   const skyRad = st.E.map(x => x / Math.PI), gndRad = alb.map((x, k) => x * (sunE[k] * Math.max(0, sunDir.y) + st.E[k]) / Math.PI);
-  const cl = bakeClouds(renderer, { sunDir, sunE, amb: skyRad, gnd: gndRad, ...CLOUDS[weather] || { cover: A.clouds[0], cirrus: A.clouds[1], base: 1300, low: 1 }, ovL: ovTint.map(x => x * ovLum / glowMean), ovW, ovGlow, ovK, seed: (Math.atan2(sunDir.z, sunDir.x) / (2 * Math.PI) * 17.3 + 40) % 1, lo: q.texQ === 'lo' });   // the sun's azimuth is the seed's: every player gets the same clouds
+  const cl = bakeClouds(renderer, { sunDir, sunE, amb: skyRad, gnd: gndRad, ...CLOUDS[weather] || { cover: A.clouds[0], cirrus: A.clouds[1], base: 1300, low: 1 }, ovL: ovTint.map(x => x * ovLum / glowMean), ovW, ovGlow, ovK, seed: (Math.atan2(sunDir.z, sunDir.x) / (2 * Math.PI) * 17.3 + 40 + Object.keys(AIR).indexOf(biome) * 0.377) % 1, lo: q.texQ === 'lo' });   // the sun's azimuth is the seed's: every player gets the same clouds, every biome its own
   const uni = () => ({
     uLut: { value: lut }, uClouds: { value: cl.texture }, uCloudK: { value: cl.K }, uSunDir: { value: sunDir }, uSunE: { value: new THREE.Vector3(...sunE) }, uSkyE: { value: skyE },
     uGlare: { value: q.post ? 0.6 : 1 }, uAlb: { value: new THREE.Vector3(...alb) }, uFogD: { value: fogD }, uCanopy: { value: A.canopy * Math.min(1, B.treeDensity * 1.2) }, uTime: U.uTime,
@@ -262,13 +269,13 @@ export function makeSky(scene, renderer, B, weather, q, biome = 'forest') {
     fragmentShader: SKY_GLSL + LOOK.atmoGLSL() + ATMO_SKY + (night ? STARS_GLSL : '') + /* glsl */`
       void main(){ vec3 d = normalize(vD); vec3 L = skyRadiance(d);
         float sd = dot(d, uSunDir);
-        // the sun: a disk (0.53 deg) far past white, and the veil a lens and the air around it spread over the sky,
-        // falling off with the square of the angle (CIE glare; round and smooth, no bloom needed: Quest has none).
-        // Only where the sky is seen, so trees and ridges in front cut it like real backlight. A closed deck, fog and
-        // snowfall hide the disk: the glow in the deck is all that shows where the sun stands
-        float x = max(1. - sd, 0.);
-        L += uSunE * (1. - skyCov) * (${ovW > 0 ? '0.' : night ? '3000.' : '24.'} * smoothstep(4.5e-5, 3.2e-5, x) * step(0., d.y)${night ? MOON_DISK : ''} + ${night ? '1.' : '3.'} * uGlare / (1. + 1.4e4 * x));
-        ${night ? STARS_ADD : ''}
+        // the sun: a disk far past white and the bright air right around it, falling off with the square of the angle.
+        // Only where the sky is seen, so trees and ridges in front cut it like real backlight; the glare in the lens,
+        // which lies over them too, is look.js sunGlare. A closed deck, fog and snowfall hide the disk: the glow in the
+        // deck is all that shows where the sun stands
+        ${ovW > 0 ? '' : `float x = max(1. - sd, 0.);
+        L += uSunE * (1. - skyCov) * (${night ? '9000. * moonDisk(d)' : '24. * smoothstep(4.5e-5, 3.2e-5, x) * step(0., d.y)'} + uGlare / (1. + 1.4e4 * x));`}
+        ${night && ovW < 1 ? STARS_ADD : ''}
         L = atmoSky(L, d);
         gl_FragColor = vec4(L, 1.);
         #include <tonemapping_fragment>
@@ -324,10 +331,11 @@ export function makeSky(scene, renderer, B, weather, q, biome = 'forest') {
     dome, sun, fogCol: scene.fog.color, sunDir, info, sunE, skyE, skyRGB,
     // total horizontal irradiance, and what a camera's average metering of the view sees (look.js exposure): the open
     // ground and the sky low over the horizon (a low sun: dark ground under a bright sky, exposed for in between)
-    eTotal, eMeter: 0.5 * eTotal + 0.5 * Math.PI * (0.35 * lum(fsun) * dHG + lum(fiso) + lum(fsun) * hg(-0.3)),
+    // (a deck's mean over its lowest 20 deg stands for the horizon)
+    eTotal, eMeter: 0.5 * eTotal + 0.5 * Math.PI * (0.35 * lum(fsun) * dHG + lum(fiso) + lum(fsun) * hg(-0.3)) * (1 + ovW * 0.35 * (1 - ovK) / ovK),
     // bright open ground (snow, pale desert under a dusty sky): a camera meters off it and stops down
     exposureK: { snow: 0.97, desert: 0.84 }[biome] ?? 1,
-    lightK: night ? MOON : 1,   // the light level against the daylight calibration (look.js uLightK)
+    lightK: (night ? MOON : 1) * (sunVis || 0.15),   // the light level against the daylight calibration (look.js uLightK); under a deck only its glow comes through a leaf
     follow(p) { dome.position.copy(p); domeMat.uniforms.uFogD.value = scene.fog.density; },
   };
 }
