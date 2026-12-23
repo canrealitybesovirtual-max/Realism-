@@ -29,7 +29,7 @@ import { pickUppers, designUppers, windowTable } from './uppers.mjs';
 const { CANAL, BRIDGES, BRIDGE, STAIRS, STAIR, TOWN, PARK, PARK_STAIR, FEATURES } = P;
 
 // metres per texture repeat; the canvases in tex.mjs are 32 px per metre
-export const TILE = { dressed: 2, oakdoor: 2, i_floor: 1, i_terra: 1, i_tile: 1, i_boards: 1, i_flags: 2, i_ashlar: 4, i_stain: 2, i_damier: 0.66, i_mosaic: 1, i_wall: 2, i_wood: 2, i_oak: 2, i_zinc: 2, i_plain: 1, glazing: 2, setts: 2, flags: 2, grass: 2, garden: 2, straw: 1, i_straw: 1, wharf: 2, brick: 2, quay: 2, stone: 4, plaster: 2, roof: 2, door: 2, metal: 2, wood: 2, bed: 4, water: 4, far: 8, hills: 64, vines: 64, sandstone: 4, gres: 3.4, glaze: 3.75, glass: 2, louvre: 1, openwork: 2 };
+export const TILE = { dressed: 2, oakdoor: 2, i_floor: 1, i_terra: 1, i_tile: 1, i_boards: 2, i_flags: 2, i_ashlar: 4, i_stain: 2, i_damier: 0.66, i_mosaic: 1, i_wall: 2, i_wood: 2, i_oak: 2, i_zinc: 2, i_plain: 1, glazing: 2, setts: 2, flags: 2, grass: 2, garden: 2, straw: 1, i_straw: 1, wharf: 2, brick: 2, quay: 2, stone: 4, plaster: 2, roof: 2, door: 2, metal: 2, wood: 2, bed: 4, water: 4, far: 8, hills: 64, vines: 64, sandstone: 4, gres: 3.4, glaze: 3.75, glass: 2, louvre: 1, openwork: 2 };
 
 const CHUNK_W = 80, CHUNK_D = 100;
 export function chunkOf(x, z) {

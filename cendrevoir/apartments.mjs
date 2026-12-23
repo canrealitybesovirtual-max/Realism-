@@ -19,7 +19,7 @@ const UPH = ['#5d6e66', '#8a5a3a', '#6a5a7a', '#4a5a6a', '#8a6a4a', '#7a3a2e', '
 const RUGS = ['#8a3a2e', '#6a3a2a', '#3a4a6a', '#7a5a3a', '#5a3a4a', '#4a5a4a', '#7a2a2a', '#5a4a2a'];
 const DUVET = ['#8a9aa8', '#c8b89a', '#7a8a6a', '#a87a6a', '#e0d8c8', '#6a7a9a', '#b8a0a8', '#9aa890'];
 const OAKS = ['#b08a5a', '#7a5232', '#9a7048', '#6a4a30', '#a07a50', '#8a6440'];
-const PICS = ['canal', 'portrait', 'vines', 'mountain', 'villa', 'still', 'harbour', 'portrait', 'vines'];
+const PICS = ['canal', 'portrait', 'vines', 'mountain', 'village', 'still', 'harbour', 'portrait', 'vines'];
 // themes: who lives here. f = weight per house style
 const THEMES = {
   stube:    { f: { cottage: 2, house: 3, stone: 1, canal: 0.5, block: 0.3 }, floor: ['i_boards', 'i_boards', 'i_flags'], dado: 'panel', beams: 0.9, lamp: 'shade' },
@@ -209,6 +209,9 @@ export function designApartments(APT, KIT) {
     // ---- a rug under every dining and tea table, and one in the middle of a room that still has none
     const rugFree = (c) => { const R = rectOf(c); return !fit.some(f => f.k === 'rug' && hit(R, rectOf(f), 0.05)) && R[0] >= -sMax && R[1] <= sMax && R[2] >= dF && R[3] <= dB; };   // rugs never overlap (same height: they would flicker)
     for (const it of fit.slice()) if ((it.k === 'dining' || it.k === 'teatable') && rnd() < 0.7) { const c = { k: 'rug', s: it.s, d: it.d, w: r3(it.w + 1.1), dp: r3(it.dp + 1.0), face: it.face, ...rugX() }; if (rugFree(c)) fit.push(c); }
+    // a rug ends short of a partition or an outer wall (a bedside one came out into the next room)
+    for (const it of fit) if (it.k === 'rug') { const [ra, rb] = rooms.find(([a, b]) => it.s >= a && it.s <= b) ?? [-sMax, sMax], R = rectOf(it), a = Math.max(R[0], ra + (ra > -sMax + 0.01 ? 0.12 : 0.06)), b = Math.min(R[1], rb - (rb < sMax - 0.01 ? 0.12 : 0.06));
+      if (a > R[0] || b < R[1]) { it.s = r3((a + b) / 2); if (it.face[1] === 's') it.dp = r3(b - a); else it.w = r3(b - a); } }
     rooms.forEach(([ra, rb]) => { if (fit.some(f => f.k === 'rug' && f.s > ra && f.s < rb)) return;
       const c = { k: 'rug', s: r3((ra + rb) / 2), d: r3(dF + (dB - dF) * 0.5), w: r3(Math.min(2.4, rb - ra - 1.6)), dp: r3(Math.min(1.7, (dB - dF) - 2.4)), face: '-d', ...rugX() };
       if (c.w > 1 && c.dp > 0.9 && rugFree(c)) fit.push(c); });

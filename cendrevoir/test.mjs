@@ -12,6 +12,7 @@ import { testWater } from './watertest.mjs';
 import { testLeaves, testRolls } from './leaftest.mjs';
 import { stepWheel, train } from './mill.mjs';
 import { testBodies } from './bodytest.mjs';
+import { lampAt } from './homelight.mjs';
 
 let bad = 0; const fail = (...m) => { console.log('FAIL', ...m); bad++; };
 // the layout checker and the walk routes run beside the build checks (three processes, the slowest sets the time)
@@ -200,5 +201,11 @@ for (const p of [CHECK, LAND, HILL, CAVES, SIGHTS, ...WALKS, ...UPPER]) { const 
     for (const b of T.parts.values()) if (b.chunk === 'in:' + I.id && b.mat !== 'glazing') for (let i = 0; i < b.p.length; i += 3) if ((b.p[i] - ox) * nx + (b.p[i + 2] - oz) * nz > (I.id === 'pharmacie' ? 1.6 : 0.12)) out++;
     if (out) fail('shop fittings through the front wall', I.id, out); }
 }
+{ // the homes' evenings (homelight.mjs): most living rooms lit at nine, not all, none in the small hours or by day
+  const H = P.INTERIORS.filter(I => I.apt).map(I => I.id), n = (nk, m) => H.filter(id => lampAt(id, nk, m) > 0.5).length, a = n(1, 1250), b = n(1, 1390);
+  if (a < H.length * 0.7 || a > H.length * 0.95 || b < 5 || b > H.length * 0.7 || n(1, 120) || n(0, 780)) fail('the homes\' evening lamps', H.length, a, b, n(1, 120), n(0, 780)); }
+{ // nothing on the floor comes through a partition into the next room
+  for (const I of P.INTERIORS) { const F = I.fit ?? []; for (const p of F) if (p.k === 'partition' && p.face[1] === 's') for (const r of F) { if (r === p || r.k === 'frame') continue; const sd = r.face[1] === 's', hs = (sd ? r.dp : r.w) / 2, hd = (sd ? r.w : r.dp) / 2;
+    if (Math.min(r.s + hs - p.s + 0.06, p.s + 0.06 - r.s + hs) > 0.02 && Math.abs(r.d - p.d) < hd + p.w / 2 - 0.02) fail('through a partition', I.id, r.k, r.s); } } }
 console.log(bad ? `TESTS FAIL (${bad})` : 'TESTS OK');
 process.exitCode = bad ? 1 : 0;

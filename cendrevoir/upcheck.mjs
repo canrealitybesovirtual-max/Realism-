@@ -31,6 +31,7 @@ if (arg.startsWith('geo')) {
   }
   for (const [k, q] of Object.entries(sets)) if (q.length > 1 && (q[0].kind !== 'bath' || q.length > 4)) fail('the same room', q.length, 'times:', k, q.map(R => R.id).join(' '));
   console.log(`upstairs: ${L.length} houses, ${two} with two or more floors up, ${attic} attics, ${rooms} rooms, ${L.reduce((a, H) => a + H.wins.filter(w => w.live).length, 0)} see-through windows; a house averages ${(tot / Math.ceil((L.length - k) / n) / 1000).toFixed(1)}k triangles, the largest ${(mx / 1000).toFixed(1)}k (built only near you)`);
+  const { UNKNOWN } = await import('./upfloor.mjs'); if (UNKNOWN.size) fail('materials with no picture upstairs', [...UNKNOWN].join(' '));
   console.log(bad ? `UPSTAIRS GEO FAIL (${bad})` : 'UPSTAIRS GEO OK'); process.exitCode = bad ? 1 : 0;
 } else {
   // -------------------------------------------------------------- the walk

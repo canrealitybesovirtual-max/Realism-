@@ -112,6 +112,8 @@ export function buildInterior(A, cols, I, S, H) {
 
   // ------------------------------------------------ the shell
   const WALL = C(I.wallCol ?? '#e9dcc0'), CEIL = C(I.ceilCol ?? '#e2d4b6'), OAK = I.panel ?? [1.9, 1.6, 1.35], PAINT = C(I.paint ?? '#33493f'), BRASS = C('#b8923e'), ZINC = [1, 1, 1];
+  // the homes' panelling: natural oak, dark oak, or painted long ago (cream, grey-green, grey-blue); t tints the oak texture, p paints rail and skirting
+  const PK = I.apt && !I.panel ? [{ t: [1.4, 1.45, 1.5] }, { t: [0.85, 0.88, 0.92] }, { t: [1.7, 2.75, 4.5], p: '#c6bba2' }, { t: [1.1, 2.4, 3.9], p: '#97a28c' }, { t: [1.05, 2.3, 5.4], p: '#93a0a8' }, { t: [1.65, 1.5, 1.35] }][[...I.plot].reduce((a, c) => a * 31 + c.charCodeAt(0) >>> 0, 7) % 6] : null, PANT = PK?.t ?? OAK, RAILM = PK?.p ? 'i_plain' : 'i_wood', RAILC = PK?.p ? C(PK.p) : PK?.t ?? OAK;
   const TILEC = C(I.tileCol ?? '#f2ecdc'), FRIEZE = C(I.frieze ?? '#5f7f72');
   const MARBLE = C('#e6e1d6'), IRON = C('#2a2a2a'), BENT = C('#3a2418'), CANE = C('#b89a62');
   if (RM) { shopFit(); return { seats: SEATS }; }
@@ -144,14 +146,16 @@ export function buildInterior(A, cols, I, S, H) {
       for (let u = u0; u < u1 - 1e-6; u += 0.5) { const ue = Math.min(u1, u + 0.5);
         if (I.dado === 'none') continue;
         if (I.dado === 'tile') uvq('i_tile', at(u, 0), at(u, wn), at(ue, wn), at(ue, 0), [u, 0], [u, wn], [ue, wn], [ue, 0], TILEC, face);
-        else uvq('i_panel', at(u, 0), at(u, wn), at(ue, wn), at(ue, 0), [u, 0], [u, 1], [ue, 1], [ue, 0], OAK, face); }
+        else uvq('i_panel', at(u, 0), at(u, wn), at(ue, wn), at(ue, 0), [u, 0], [u, 1], [ue, 1], [ue, 0], PANT, face); }
       const T = key === 'k' ? { s: 0, d: dB, a: 0 } : { s: key === 'n' ? sA : sB, d: 0, a: Math.PI / 2 * (key === 'n' ? 1 : -1) };
       // dado rail (a painted frieze over tiles) and skirting as thin boxes (frame x along the wall, -z into the room)
       const xs = key === 's' ? [-u1, -u0] : [u0, u1];
-      if (I.dado === 'none') box(T, 'i_plain', xs[0], xs[1], 0, 0.1, -0.015, 0, mulc(WALL, 0.72), 'tz');
-      else if (I.dado === 'tile') { box(T, 'i_plain', xs[0], xs[1], wn, wn + 0.09, -0.012, 0, FRIEZE, 'tbz'); box(T, 'i_plain', xs[0], xs[1], 0, 0.1, -0.014, 0, mulc(FRIEZE, 0.8), 'tz'); }
-      else { box(T, 'i_wood', xs[0], xs[1], wn - 0.03, wn + 0.03, -0.04, 0, OAK, 'tbz');
-        box(T, 'i_wood', xs[0], xs[1], 0, 0.12, -0.025, 0, mulc(OAK, 0.7), 'tz'); }
+      // (in metre lengths: lit at its ends only, a whole wall's skirting came out as dark as the corners)
+      for (let q = 0, nq = Math.max(1, Math.round((xs[1] - xs[0]) / 1.2)); q < nq; q++) { const xa = xs[0] + (xs[1] - xs[0]) * q / nq, xb = xs[0] + (xs[1] - xs[0]) * (q + 1) / nq;
+      if (I.dado === 'none') box(T, 'i_plain', xa, xb, 0, 0.1, -0.015, 0, mulc(WALL, 0.72), 'tz');
+      else if (I.dado === 'tile') { box(T, 'i_plain', xa, xb, wn, wn + 0.09, -0.012, 0, FRIEZE, 'tbz'); box(T, 'i_plain', xa, xb, 0, 0.1, -0.014, 0, mulc(FRIEZE, 0.8), 'tz'); }
+      else { box(T, RAILM, xa, xb, wn - 0.03, wn + 0.03, -0.04, 0, RAILC, 'tbz');
+        box(T, RAILM, xa, xb, 0, 0.12, -0.025, 0, mulc(RAILC, PK?.p ? 0.85 : 0.7), 'tz'); } }
     }
     return at;
   }
@@ -201,7 +205,7 @@ export function buildInterior(A, cols, I, S, H) {
       const a = xs[k], b = xs[k + 1], o = hs.find(q => q.s0 <= a + 1e-6 && q.s1 >= b - 1e-6);
       const spans = o ? [[0, o.y0], [o.y1, yc]] : [[0, yc]], pw = I.frontDado && wn > 0 ? wn : 0;     // oak panels run on along the front (museum)
       for (const [ya0, yb] of spans) for (let u = a; u < b - 1e-6; u += 0.5) { const ue = Math.min(b, u + 0.5), ya = ya0 === 0 && pw ? Math.min(yb, pw) : ya0;
-        if (ya > ya0) uvq('i_panel', W(u, 0, dF), W(u, ya, dF), W(ue, ya, dF), W(ue, 0, dF), [u, 0], [u, ya / pw], [ue, ya / pw], [ue, 0], OAK, face);
+        if (ya > ya0) uvq('i_panel', W(u, 0, dF), W(u, ya, dF), W(ue, ya, dF), W(ue, 0, dF), [u, 0], [u, ya / pw], [ue, ya / pw], [ue, 0], PANT, face);
         for (let y = ya; y < yb - 1e-6; y += 0.6) { const ye = Math.min(yb, y + 0.6); quad(WM, W(u, y, dF), W(u, ye, dF), W(ue, ye, dF), W(ue, y, dF), WALL, face); } }
       if (pw && (!o || o.y0 > pw)) box(ID, 'i_wood', a, b, pw - 0.03, pw + 0.03, dF, dF + 0.04, OAK, 'tbZ');
       if (!o || !o.door) box(ID, 'i_plain', a, b, 0, 0.1, dF, dF + 0.015, mulc(WALL, 0.72), 'tZ');
@@ -1671,7 +1675,15 @@ export function buildInterior(A, cols, I, S, H) {
         for (const x of [-0.25, 0.25]) box(T, 'i_plain', x - 0.015, x + 0.015, h + 0.04, h + 0.5, z1 - 0.12, z1 - 0.09, mulc(D, 0.9), 'zZxX');
         box(T, 'i_plain', -0.22, 0.22, h + 0.1, h + 0.52, z1 - 0.115, z1 - 0.095, mulc(D, 0.95), 'zZxXtb');
         box(T, 'i_plain', -0.19, 0.19, h + 0.13, h + 0.49, z1 - 0.12, z1 - 0.115, C('#b8c4c8'), 'z'); }
-      const J = C(it.jug ?? '#efe9dc'); cyl(T, 'i_plain', -w2 + 0.22, (z0 + z1) / 2, 0.16, 0.1, h, h + 0.07, 10, J, 't'); cyl(T, 'i_plain', -w2 + 0.22, (z0 + z1) / 2, 0.06, 0.08, h + 0.02, h + 0.26, 8, J, 't');
+      // on top: an ewer in its basin, or photographs and a clock, or scent bottles and a jewel box, or a few books and a dish
+      const zc = (z0 + z1) / 2, X = -w2 + 0.2, v = it.jug ? 0 : Math.abs(Math.round((it.s ?? 0) * 37 + (it.d ?? 0) * 53)) % 4, J = C(it.jug ?? ['#efe9dc', '#dfe6e6', '#e8dccb'][Math.abs(Math.round((it.d ?? 0) * 91)) % 3]), tn = (x, z, R, c, cap = '') => { for (let i = 0; i + 1 < R.length; i++) cyl(T, 'i_plain', x, z, R[i][0], R[i + 1][0], h + R[i][1], h + R[i + 1][1], 9, c, i === R.length - 2 ? cap : ''); };
+      box(T, 'i_plain', X - 0.17, X + 0.17, h, h + 0.003, zc - 0.13, zc + 0.13, C('#efeade'), 't');
+      if (v === 0) { tn(X, zc, [[0.075, 0.003], [0.15, 0.06], [0.165, 0.075]], J); cyl(T, 'i_plain', X, zc, 0.085, 0.085, h + 0.02, h + 0.021, 9, mulc(J, 0.86), 't'); tn(X, zc, [[0.05, 0.02], [0.078, 0.07], [0.07, 0.13], [0.036, 0.19], [0.034, 0.22], [0.05, 0.25]], J); cyl(T, 'i_plain', X, zc, 0.044, 0.044, h + 0.238, h + 0.24, 9, mulc(J, 0.5), 't'); cyl(T, 'i_plain', X, zc, 0.0795, 0.0755, h + 0.085, h + 0.1, 9, C('#5a7090'), '');
+        for (const [ya, yb, xa, xb] of [[0.22, 0.235, 0.036, 0.09], [0.12, 0.23, 0.078, 0.092], [0.11, 0.125, 0.06, 0.09]]) box(T, 'i_plain', X + xa, X + xb, h + ya, h + yb, zc - 0.007, zc + 0.007, J, 'tbzZxX'); }
+      else if (v === 1) { for (const [dx, w, q] of [[-0.09, 0.05, 0.17], [0.05, 0.04, 0.12]]) { box(T, 'i_plain', X + dx - w - 0.012, X + dx + w + 0.012, h, h + q, zc + 0.02, zc + 0.035, dx < 0 ? BRASS : mulc(D, 0.6), 'tzxX'); box(T, 'i_plain', X + dx - w, X + dx + w, h + 0.014, h + q - 0.012, zc + 0.018, zc + 0.02, C('#cbbb98'), 'z'); box(T, 'i_plain', X + dx - w * 0.5, X + dx + w * 0.5, h + 0.02, h + q * 0.62, zc + 0.0165, zc + 0.018, C('#54463a'), 'z'); }
+        const cx = w2 - 0.17; box(T, 'i_plain', cx - 0.085, cx + 0.085, h, h + 0.02, zc - 0.045, zc + 0.045, mulc(OAK, 0.6), 'tzZxX'); box(T, 'i_plain', cx - 0.065, cx + 0.065, h + 0.02, h + 0.16, zc - 0.035, zc + 0.035, mulc(OAK, 0.7), 'tzZxX'); box(T, 'i_plain', cx - 0.045, cx + 0.045, h + 0.05, h + 0.14, zc - 0.037, zc - 0.035, C('#f0ead8'), 'z'); box(T, 'i_plain', cx - 0.003, cx + 0.003, h + 0.095, h + 0.13, zc - 0.039, zc - 0.037, C('#202020'), 'z'); box(T, 'i_plain', cx - 0.003, cx + 0.024, h + 0.092, h + 0.098, zc - 0.039, zc - 0.037, C('#202020'), 'z'); }
+      else if (v === 2) { box(T, 'i_plain', X - 0.13, X + 0.01, h, h + 0.075, zc - 0.05, zc + 0.06, mulc(OAK, 0.55), 'tzZxX'); box(T, 'i_plain', X - 0.07, X - 0.05, h + 0.035, h + 0.055, zc - 0.053, zc - 0.05, BRASS, 'z'); for (const [dx, dz, r, q, c] of [[0.07, 0.03, 0.022, 0.07, '#a8b8a0'], [0.12, -0.02, 0.016, 0.05, '#c8a888'], [0.05, -0.05, 0.018, 0.045, '#9aa8b8']]) tn(X + dx, zc + dz, [[r, 0.003], [r, q], [0.007, q + 0.012], [0.01, q + 0.03]], C(c), 't'); }
+      else { for (const [k, c] of ['#5a2a24', '#2e4258', '#b8a57c'].entries()) { const o = [0, 0.012, -0.008][k], w = 0.085 - k * 0.008; box(T, 'i_plain', X + o - w, X + o + w, h + 0.003 + k * 0.026, h + 0.028 + k * 0.026, zc - 0.06, zc + 0.06 - k * 0.006, C(c), 'tzZxX'); } tn(w2 - 0.18, zc, [[0.03, 0], [0.09, 0.035], [0.095, 0.045]], J); cyl(T, 'i_plain', w2 - 0.18, zc, 0.07, 0.07, h + 0.026, h + 0.027, 9, mulc(J, 0.8), 't'); }
       colT(T, -w2, w2, 0, h, z0, z1, 'commode');
     }
     function armoire(it, T, w2, z0, z1) {
@@ -1688,12 +1700,13 @@ export function buildInterior(A, cols, I, S, H) {
     }
     function partition(it, T, w2) {
       const th = (it.dp ?? 0.12) / 2, dx0 = (it.door ?? 0) - 0.46, dx1 = (it.door ?? 0) + 0.46, dh = 2.1, P2 = C(I.wallCol ?? '#ece4d2'), wn = I.wainscot ?? 0;
-const PO = I.panel ?? [1.9, 1.6, 1.35], pl = wn > 0 && I.dado !== 'none' && I.dado !== 'tile';      // the room's own plaster and panelling run on over it
+const PO = RAILC, pl = wn > 0 && I.dado !== 'none' && I.dado !== 'tile';      // the room's own plaster and panelling run on over it
       const seg = (xa, xb, ya, yb) => { if (xb - xa < 0.01) return; colT(T, xa, xb, ya, yb, -th, th, 'partition'); const nx = Math.max(1, Math.ceil((xb - xa) / 0.8)), yb2 = yb > yc - 0.01 ? yb + 0.03 : yb;
         for (const sg of [-1, 1]) { const N = DT(T, 0, 0, sg), z = sg * th; for (let i = 0; i < nx; i++) { const x0 = xa + (xb - xa) * i / nx, x1 = xa + (xb - xa) * (i + 1) / nx, y1 = pl && ya < wn ? wn : ya, ny = Math.max(1, Math.ceil((yb2 - y1) / 0.8));
           for (let j = 0; j < ny; j++) { const p = y1 + (yb2 - y1) * j / ny, q = y1 + (yb2 - y1) * (j + 1) / ny; quad(I.wallMat ?? 'i_wall', PT(T, x0, p, z), PT(T, x0, q, z), PT(T, x1, q, z), PT(T, x1, p, z), P2, N); }
-          if (y1 > ya) for (let j = 0; j < 2; j++) { const u0 = x0 + (x1 - x0) * j / 2, u1 = x0 + (x1 - x0) * (j + 1) / 2; uvq('i_panel', PT(T, u0, 0, z), PT(T, u0, wn, z), PT(T, u1, wn, z), PT(T, u1, 0, z), [u0, 0], [u0, 1], [u1, 1], [u1, 0], PO, N); } }
-          if (pl && ya < wn) { const f = sg < 0 ? 'tbz' : 'tbZ'; box(T, 'i_wood', xa, xb, wn - 0.03, wn + 0.03, Math.min(z, z + sg * 0.03), Math.max(z, z + sg * 0.03), PO, f); box(T, 'i_wood', xa, xb, 0, 0.12, Math.min(z, z + sg * 0.02), Math.max(z, z + sg * 0.02), mulc(PO, 0.7), f); } } };
+          if (y1 > ya) for (let j = 0; j < 2; j++) { const u0 = x0 + (x1 - x0) * j / 2, u1 = x0 + (x1 - x0) * (j + 1) / 2; uvq('i_panel', PT(T, u0, 0, z), PT(T, u0, wn, z), PT(T, u1, wn, z), PT(T, u1, 0, z), [u0, 0], [u0, 1], [u1, 1], [u1, 0], PANT, N); } }
+          if (I.dado === 'none' && ya < 0.01) for (let i = 0; i < nx; i++) box(T, 'i_plain', xa + (xb - xa) * i / nx, xa + (xb - xa) * (i + 1) / nx, 0, 0.1, Math.min(z, z + sg * 0.015), Math.max(z, z + sg * 0.015), mulc(P2, 0.72), sg < 0 ? 'tz' : 'tZ');
+          if (pl && ya < wn) { const f = sg < 0 ? 'tbz' : 'tbZ'; box(T, RAILM, xa, xb, wn - 0.03, wn + 0.03, Math.min(z, z + sg * 0.03), Math.max(z, z + sg * 0.03), PO, f); box(T, RAILM, xa, xb, 0, 0.12, Math.min(z, z + sg * 0.02), Math.max(z, z + sg * 0.02), mulc(PO, 0.7), f); } } };
       seg(-w2, dx0, 0, yc); seg(dx1, w2, 0, yc); seg(dx0, dx1, dh, yc);
       box(T, 'i_plain', dx0, dx1, dh - 0.002, dh, -th, th, P2, 'b'); for (const x of [dx0, dx1]) box(T, 'i_plain', x - 0.001, x + 0.001, 0, dh, -th, th, P2, x === dx0 ? 'X' : 'x');
       for (const sg of [-1, 1]) {                                              // oak panelling to the wainscot height and an architrave round the doorway, both faces
@@ -2103,7 +2116,21 @@ const PO = I.panel ?? [1.9, 1.6, 1.35], pl = wn > 0 && I.dado !== 'none' && I.da
       for (let i = 0; i < n; i++) SEAT(T, -w2 + aw + (i + 0.5) * iw, (z0 + zb) / 2 + 0.04, sh, [0, -1], n > 1 ? 'sofa' : 'armchair');
     }
     // ---- a rattan tub chair: a woven skirt, a linen cushion, a back that wraps round and drops to the arms
+    // at home not every easy chair is the same rattan tub: a ladder-back with a rush seat, a padded chair with bare wooden arms
+    function easychair(it, T, w2, v) {
+      const h = it.h, D = mulc(OAK, [0.62, 0.9, 1.1][Math.abs(Math.round((it.d ?? 0) * 29)) % 3]), r = 0.02, X = 0.255, zf = -0.23, zb = 0.2, ST = v === 1 ? C('#c2a468') : C(it.cushion && it.cushion !== '#e8dcc4' ? it.cushion : ['#6a7a6a', '#8a4a3a', '#5a6a80', '#a08a5a'][Math.abs(Math.round((it.s ?? 0) * 17)) % 4]);
+      for (const x of [-X, X]) { box(T, 'i_oak', x - r, x + r, 0, 0.66, zf - r, zf + r, D, 'xXzZ'); box(T, 'i_oak', x - r, x + r, 0, 0.44, zb - r, zb + r, D, 'xXzZ'); box(T, 'i_oak', x - 0.028, x + 0.028, 0.66, 0.69, zf - 0.04, zb + 0.04, mulc(D, 1.08), 'tbzZxX');
+        quad('i_oak', PT(T, x - r, 0.44, zb - r), PT(T, x - r, h, zb + 0.07 - r), PT(T, x + r, h, zb + 0.07 - r), PT(T, x + r, 0.44, zb - r), D, DT(T, 0, 0, -1)); quad('i_oak', PT(T, x - r, 0.44, zb + r), PT(T, x - r, h, zb + 0.07 + r), PT(T, x + r, h, zb + 0.07 + r), PT(T, x + r, 0.44, zb + r), D, DT(T, 0, 0, 1));
+        for (const s of [-1, 1]) quad('i_oak', PT(T, x + s * r, 0.44, zb - r), PT(T, x + s * r, h, zb + 0.07 - r), PT(T, x + s * r, h, zb + 0.07 + r), PT(T, x + s * r, 0.44, zb + r), D, DT(T, s, 0, 0)); box(T, 'i_oak', x - 0.012, x + 0.012, 0.16, 0.185, zf, zb, D, 'tbxX'); }
+      for (const [y, z] of [[0.2, zf], [0.26, zb]]) box(T, 'i_oak', -X, X, y, y + 0.025, z - 0.012, z + 0.012, D, 'tbzZ');
+      box(T, 'i_oak', -X, X, 0.37, 0.42, zf - 0.015, zb + 0.015, D, 'bzZxX'); box(T, 'i_plain', -X + 0.01, X - 0.01, 0.42, v === 1 ? 0.445 : 0.48, zf - 0.02, zb - 0.02, ST, 'tzxXZ');
+      const at = y => zb + 0.07 * (y - 0.44) / (h - 0.44);
+      if (v === 1) for (const y of [0.56, 0.68, 0.8, h - 0.09]) if (y < h - 0.06) box(T, 'i_oak', -X + r, X - r, y, y + 0.065, at(y) - 0.008, at(y) + 0.008, mulc(D, 1.06), 'tbzZ');
+      if (v === 2) { for (let k = 0; k < 2; k++) { const ya = 0.52 + (h - 0.56) * k / 2, yb = 0.52 + (h - 0.56) * (k + 1) / 2; box(T, 'i_plain', -X + 0.03, X - 0.03, ya, yb, at(ya) - 0.045 + k * 0.012, at(ya) + 0.03 + k * 0.012, k ? mulc(ST, 1.04) : ST, 'tbzZxX'); } box(T, 'i_oak', -X, X, h - 0.035, h + 0.01, at(h) - 0.03, at(h) + 0.03, mulc(D, 1.05), 'tbzZxX'); }
+    }
     function cane(it, T, w2) {
+      const v = I.type === 'home' || I.room ? Math.abs(Math.round((it.s ?? 0) * 41 + (it.d ?? 0) * 67)) % 3 : 0;
+      if (v) easychair(it, T, w2, v); else {
       const R = w2, h = it.h, R1 = C(it.col ?? '#c49a5e'), R2 = mulc(R1, 0.78), CU = C(it.cushion ?? '#e8dcc4'), n = 14, a0 = 0.64 * Math.PI;
       cyl(T, 'i_plain', 0, 0, R * 0.8, R * 0.9, 0, 0.4, 12, R1, ''); for (const y of [0.08, 0.2, 0.32]) cyl(T, 'i_plain', 0, 0, R * 0.8 + y * 0.25 + 0.003, R * 0.8 + y * 0.25 + 0.006, y, y + 0.025, 12, R2, '');
       cyl(T, 'i_plain', 0, 0, R * 0.86, R * 0.84, 0.4, 0.47, 12, CU, 't');
@@ -2112,9 +2139,9 @@ const PO = I.panel ?? [1.9, 1.6, 1.35], pl = wn > 0 && I.dado !== 'none' && I.da
         const P = (t, r, y) => PT(T, Math.sin(t) * r, y, Math.cos(t) * r);
         quad('i_plain', P(t0, R, 0.4), P(t0, R, top(t0)), P(t1, R, top(t1)), P(t1, R, 0.4), col, DT(T, Math.sin(tm), 0, Math.cos(tm)));
         quad('i_plain', P(t0, R - 0.06, 0.47), P(t0, R - 0.06, top(t0)), P(t1, R - 0.06, top(t1)), P(t1, R - 0.06, 0.47), mulc(col, 0.92), DT(T, -Math.sin(tm), 0, -Math.cos(tm)));
-        quad('i_plain', P(t0, R - 0.06, top(t0)), P(t0, R, top(t0)), P(t1, R, top(t1)), P(t1, R - 0.06, top(t1)), R2, UP); }
-      colT(T, -R, R, 0, h, -R, R, 'cane chair');
-      SEAT(T, 0, 0, 0.47, [0, -1], 'cane chair');
+        quad('i_plain', P(t0, R - 0.06, top(t0)), P(t0, R, top(t0)), P(t1, R, top(t1)), P(t1, R - 0.06, top(t1)), R2, UP); } }
+      colT(T, -w2, w2, 0, it.h, -w2, w2, 'cane chair');
+      SEAT(T, 0, 0, 0.47, [0, -1], v ? 'armchair' : 'cane chair');
     }
     // ---- a winstub table: oak, a red and white checked cloth that hangs over the edge, benches both sides, a pichet and glasses
     function wtable(it, T, w2) {

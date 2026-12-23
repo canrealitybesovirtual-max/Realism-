@@ -10,15 +10,17 @@ import { HKINDS } from './hotelplan.mjs';
 import { WALL, PART, SLAB, GO } from './uppers.mjs';
 
 const KINDS = HKINDS;
-export const LAYERS = ['i_plain', 'i_wall', 'i_wood', 'i_oak', 'i_panel', 'i_boards', 'i_terra', 'i_tile', 'i_damier', 'i_flags', 'i_zinc', 'i_menu', 'i_floor', 'i_mosaic', 'u_brick', 'u_sprig', 'u_stripe', 'u_trellis', 'u_star', 'u_rubble', 'u_earth', 'u_oldbrick'], KITL = 63;
-const LAY = new Map(LAYERS.map((k, i) => [k, i])); LAY.set('kit', KITL);
+export const LAYERS = ['i_plain', 'i_wall', 'i_wood', 'i_oak', 'i_panel', 'i_boards', 'i_terra', 'i_tile', 'i_damier', 'i_flags', 'i_zinc', 'i_menu', 'i_floor', 'i_mosaic', 'u_brick', 'u_sprig', 'u_stripe', 'u_trellis', 'u_star', 'u_rubble', 'u_earth', 'u_oldbrick', 'u_chevron', 'u_lambris'], KITL = 63, ARTL = 62;
+const LAY = new Map(LAYERS.map((k, i) => [k, i])); LAY.set('kit', KITL); LAY.set('i_art', ARTL);       // (the house kit's atlas and the picture atlas are textures of their own)
 const SECT = ['Fs', 'Fb', 'H', 'Bb', 'Bs'];                                  // front small things, front rooms, stair hall, back rooms, back small things: what is drawn is one run of these
 const BIG = new Set(['bed', 'kidbed', 'armoire', 'bookcase', 'linenpress', 'tub', 'rug', 'commode', 'dresser', 'chester', 'upright', 'traintable', 'trunk', 'bureau', 'toyshelf']);
 const nil = { push() {} }, IX = [0, 1, 2, 0, 2, 3];
 
+const NIL = { p: nil, n: nil, u: nil, c: nil, l: nil, k: nil };           // clear glass is left out up here (a clock's door used to be a white board)
+export const UNKNOWN = new Set();                                         // materials asked for upstairs that have no layer (they would come out blank: upcheck.mjs fails on them)
 export class UAcc extends Acc {
   constructor() { super(); this.S = {}; this.sec = 'H'; this.room = 0; this.m = 0; this.shade = null; this.q0 = [0, 0, 0, 0]; this.lq = [0, 1, 2, 3].map(() => [0, 0, 0, 0, 0, 0]); }
-  bucket(mat) { this.m = LAY.get(mat) ?? 0; return this.S[this.sec] ??= { p: [], n: nil, u: [], c: [], l: [], k: [] }; }
+  bucket(mat) { if (mat === 'glazing') return NIL; this.m = LAY.get(mat) ?? (UNKNOWN.add(mat), 0); return this.S[this.sec] ??= { p: [], n: nil, u: [], c: [], l: [], k: [] }; }
   // one flat quad: its four corners lit once (the plain Acc lights each triangle's corners on its own)
   quad(mat, a, b, c, d, col, face) {
     let ux = b[0] - a[0], uy = b[1] - a[1], uz = b[2] - a[2], vx = c[0] - a[0], vy = c[1] - a[1], vz = c[2] - a[2], nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx, l = Math.sqrt(nx * nx + ny * ny + nz * nz);
@@ -31,7 +33,7 @@ export class UAcc extends Acc {
   }
   col(B, c, v, nx, ny, nz) { B.c.push(c[0], c[1], c[2]); B.k.push(this.m, this.room); if (this.shade) { const q = this.shade(v, nx, ny, nz); B.l.push(q[0], q[1], q[2], 0); } else B.l.push(0, 0, 0, 1); }
 }
-const PAPERS = new Set(['u_sprig', 'u_stripe', 'u_trellis', 'u_star']);      // wallpaper repeats every metre
+const PAPERS = new Set(['u_lambris', 'u_sprig', 'u_stripe', 'u_trellis', 'u_star']);      // wallpaper repeats every metre
 class NoAcc { constructor() { this.parts = new Map(); this.tris = 0; } tri() {} triN() {} triUV() {} quad() {} }
 
 const HF = new Float32Array(1), HI = new Int32Array(HF.buffer), half = v => { HF[0] = v; const x = HI[0]; let e = (x >> 23 & 255) - 112, m = x >> 13 & 1023, s = x >> 16 & 32768; return e <= 0 ? s : s | e << 10 | m; };
@@ -303,11 +305,14 @@ export function* buildUpper(H, full = true) {
   function dressHall(k, FL, xe) {
     const y = FL.y, len = xe + sMax, items = [], sh = A.shade, end = -side * sMax, fc = side > 0 ? '+s' : '-s', u = q => ((Math.imul(H.H ^ (q * 7919 + k * 104729), 1597334677) >>> 8) % 1000) / 1000, yc = FL.attic ? roofAt(0) : FL.ceil, dl = k ? FL.rooms.map(R => ({ z: R.zone, x: side * R.doors[0].u })) : [{ z: 'F', x: side * gd.s }];
     const tone = q => [0, 1, 2].map(k2 => 0.8 + u(q + k2) * 0.32); const clear = Math.min(...dl.map(o => o.x - 0.42 + sMax));                                              // how far the nearest door is from the end wall
-    if (!FL.hallWins?.some(w => w.wall === (side > 0 ? 'L' : 'R')) && !FL.attic) { items.push({ k: 'frame', s: end + side * 0.02, d: (h0 + h1) / 2, y: 1.45, w: 0.5 + u(1) * 0.25, h: 0.48, face: fc, pic: ['canal', 'villa', 'mountain', 'vines', 'harbour', 'portrait'][Math.floor(u(2) * 6)], tone: tone(13) });
+    if (!FL.hallWins?.some(w => w.wall === (side > 0 ? 'L' : 'R')) && !FL.attic) { items.push({ k: 'frame', s: end + side * 0.02, d: (h0 + h1) / 2, y: 1.45, w: 0.5 + u(1) * 0.25, h: 0.48, face: fc, pic: ['canal', 'village', 'mountain', 'vines', 'harbour', 'portrait'][Math.floor(u(2) * 6)], tone: tone(13) });
       if (items[0].pic === 'portrait') { items[0].w = 0.48; items[0].h = 0.6; } const kind = H.ends?.[k]; if (kind) { const [w0, dp, h] = { commode: [1, 0.42, 0.85], lowbooks: [1, 0.3, 0.85], trunk: [0.95, 0.42, 0.5], bench: [1, 0.42, 0.45], weddingchest: [1.1, 0.42, 0.6], plantstand: [0.4, 0.4, 1.25], clock: [0.46, 0.3, 2.0], hatstand: [0.44, 0.44, 1.85], suitcases: [0.76, 0.44, 0.85], birdcage: [0.4, 0.4, 1.55] }[kind], w = Math.min(w0, h1 - h0 - 0.7), hi = h > 1; items[0].y = 1.62; if (hi) items.length = 0;       // (no picture behind a tall piece)
         items.push({ k: kind, s: end + side * (dp / 2 + 0.01), d: hi && kind !== 'clock' ? h0 + 0.3 : (h0 + h1) / 2, w, dp, h, face: fc, mirror: false, col: kind === 'clock' ? H.clockCol : ['#7a6a5a', '#6a3a2a', '#5a6a4a', '#5a5a6a'][Math.floor(u(4) * 4)] }); } }
     const free = [-sMax + 0.1, Math.min(xe, 9) - 0.15]; if (!k && !(ST.type === 'straight')) { const w = Math.min(1.1, free[1] - free[0]); if (w > 0.95 && !H.cellar) items.push({ k: 'hallstand', form: H.hallForm ?? 0, s: side * (free[0] + w / 2), d: h1 - 0.16, w, dp: 0.3, h: 0.8, face: '-d' }); }
     if (k && !H.back && !FL.hallWins.length && !FL.attic && len > 1.5) items.push({ k: 'frame', s: side * (-sMax + len * 0.5), d: h1 - 0.02, y: 1.5, w: 0.5, h: 0.62, face: '-d', pic: ['portrait', 'still', 'portrait', 'kids', 'abstract'][Math.floor(u(8) * 5)], tone: tone(9) });
+    if (k && !FL.attic) for (const [z, d, face] of [['F', h0 + 0.02, '+d'], ['B', h1 - 0.02, '-d']]) { if (z === 'B' && !H.back) continue;      // the long walls between the doors: a picture in the middle of a wide enough stretch
+      const ds = dl.filter(o => o.z === z).map(o => o.x).sort((a, b) => a - b), c = [-sMax - 0.35, ...ds, Math.min(xe, sMax) + 0.35]; let b = [0.95, 0]; for (let i = 0; i + 1 < c.length; i++) { const w = c[i + 1] - c[i] - 1.1; if (w > b[0]) b = [w, (c[i] + c[i + 1]) / 2]; }
+      if (!b[1]) continue; const q = z === 'F' ? 21 : 31, pic = ['vines', 'portrait', 'canal', 'mountain', 'still', 'harbour', 'print', 'village'][Math.floor(u(q) * 8)], up = pic === 'portrait'; items.push({ k: 'frame', s: side * b[1], d, y: 1.42, w: up ? 0.42 : Math.min(0.72, b[0] - 0.2), h: up ? 0.55 : 0.46, face, pic, tone: tone(q + 2), wood: ['#2a2220', '#a8843a', '#5a3a24', '#8a7a62'][Math.floor(u(q + 1) * 4)] }); }
     if (len > 1.5 && !FL.attic) items.push({ k: 'rug', s: side * (-sMax + len / 2 + 0.05), d: ST.type === 'straight' ? (h0 + ST.d0) / 2 : (h0 + h1) / 2, w: Math.min(1.7, len - 0.6), dp: Math.min(0.8, h1 - h0 - 0.9), face: '-d', col: ['#8a3a2e', '#3a4a6a', '#5a4a3a', '#4a5a4a'][Math.floor(u(5) * 4)], pat: Math.floor(u(6) * 4), c2: '#d8b878', c3: '#3a2a24' });
     put(items, { s0: -sMax, s1: sMax, d0: h0, d1: h1 }, y, yc, sh, 7 + k * 13 + H.H % 97);
   }
@@ -324,7 +329,7 @@ export function* buildUpper(H, full = true) {
       yield;
       for (const t of ['F', 'B', 'L', 'R']) { const atw = t === 'F' ? R.d0 : t === 'B' ? R.d1 : t === 'L' ? R.s0 : R.s1, [a, b] = t === 'F' || t === 'B' ? [R.s0, R.s1] : [R.d0, R.d1], holes = [...R.wins.filter(w => w.wall === t), ...(o.wall === t ? [D] : [])], tp = at ? (t === 'F' || t === 'B' ? topS : roofAt(R.s0)) : yc;
         if (R.tile) { wall('i_tile', t, atw, a, b, y, y + 1.25, holes, C(R.tile)); wall(R.wallMat, t, atw, a, b, y + 1.25, tp, holes.map(q => ({ ...q, y0: Math.max(q.y0, y + 1.25) })).filter(q => q.y1 > y + 1.25), WC); }
-        else if (R.dado) { wall(R.dadoMat ?? 'i_oak', t, atw, a, b, y, y + R.dado, holes, mul(TRIM, 0.95)); wall(R.wallMat, t, atw, a, b, y + R.dado, tp, holes.map(q => ({ ...q, y0: Math.max(q.y0, y + R.dado) })).filter(q => q.y1 > y + R.dado), WC); }
+        else if (R.dado) { wall(R.dadoMat ?? 'u_lambris', t, atw, a, b, y, y + R.dado, holes, mul(TRIM, 0.95)); wall(R.wallMat, t, atw, a, b, y + R.dado, tp, holes.map(q => ({ ...q, y0: Math.max(q.y0, y + R.dado) })).filter(q => q.y1 > y + R.dado), WC); }
         else wall(R.wallMat, t, atw, a, b, y, tp, holes, WC);
         const cut = holes.filter(q => q.y0 < y + R.dado + 0.05 || q === D); skirt(t, atw, a, b, y, cut.map(q => ({ u0: q.u0 + (q === D ? 0 : 0.085), u1: q.u1 - (q === D ? 0 : 0.085) })), R.tile ? mul(C(R.tile), 0.8) : TRIM);
         const railY = R.tile ? 1.25 : R.dado; if (railY) { let p = a; for (const q of holes.filter(q => q.y0 < y + railY && q.y1 > y + railY).sort((m, n) => m.u0 - n.u0)) { onb('i_plain', t, atw, p, q.u0 - (q === D ? 0.08 : 0), y + railY - 0.02, y + railY + 0.025, 0, 0.025, TRIM); p = q.u1 + (q === D ? 0.08 : 0); } onb('i_plain', t, atw, p, b, y + railY - 0.02, y + railY + 0.025, 0, 0.025, TRIM);

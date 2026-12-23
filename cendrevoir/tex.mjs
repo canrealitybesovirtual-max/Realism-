@@ -334,7 +334,7 @@ const GEN = {
   mosaic(p, r) {          // brasserie floor: small white marble tesserae (2 px), grey joints, a small slate-grey lozenge every metre
     for (let y = 0; y < p.h; y++) for (let x = 0; x < p.w; x++) {
       const j = x % 2 === 1 && y % 2 === 1, cx = (x % 32) - 15.5, cy = (y % 32) - 15.5, m = Math.abs(cx) + Math.abs(cy);
-      const base = m < 3 ? [72, 74, 78] : m < 4.2 ? [168, 160, 146] : [230, 226, 216];
+      const base = m < 2.5 ? [104, 108, 116] : m > 4.4 && m < 5.6 ? [138, 142, 148] : [226, 222, 212];      // (a grey lozenge in a thin grey frame)
       p.set(x, y, mul(base, (j ? 0.9 : 1) * (0.95 + r() * 0.07)));
     }
   },
@@ -345,15 +345,12 @@ const GEN = {
       p.set(x, y, mul(v ? (dark ? [80, 82, 84] : [196, 194, 188]) : base, k * (0.96 + r() * 0.06)));
     }
   },
-  boards(p, r) {          // oak floorboards 12.5 cm (4 px) wide, end joints staggered, waxed (neutral: tinted per room)
-    for (let x = 0; x < p.w; x++) {
-      const b = Math.floor(x / 4), cut = Math.floor((b * 13 % 7) / 7 * p.h), tone = 0.86 + ((b * 37) % 11) / 11 * 0.22;
-      for (let y = 0; y < p.h; y++) {
-        const edge = x % 4 === 3, joint = (y - cut + p.h) % p.h === 0 || (y - cut - 17 + 2 * p.h) % p.h === 0;
-        const grain = 0.94 + 0.06 * Math.sin(y * 0.9 + b * 2.1 + Math.sin(x * 1.7) * 0.8);
-        p.set(x, y, edge || joint ? [92, 70, 50] : mul([168, 132, 96], tone * grain * (0.95 + r() * 0.08)));
-      }
-    }
+  boards(p, r) {          // oak floorboards 12.5 cm (4 px) wide and one to two metres long (the tile is 2 m), thin grey-brown joints, waxed (neutral: tinted per room)
+    const B = Array.from({ length: p.w / 4 }, (_, b) => ({ cut: Math.floor(((b * 0.382) % 1) * p.h), two: b % 5 === 2, t: [0.93 + r() * 0.15, 0.93 + r() * 0.15], w: r() * 0.08 - 0.04, f: r() * 6 }));
+    for (let x = 0; x < p.w; x++) { const b = B[x >> 2], e = x & 3;
+      for (let y = 0; y < p.h; y++) { const v = (y - b.cut + p.h) % p.h, half = b.two && v >= p.h * 0.55, joint = v === 0 || (b.two && v === Math.floor(p.h * 0.55));
+        const fig = 0.965 + 0.05 * Math.sin(y * 0.21 + b.f + Math.sin(y * 0.07 + e * 1.3) * 1.6 + e * 1.1), k = b.t[half ? 1 : 0] * fig * (0.965 + r() * 0.06);
+        p.set(x, y, joint ? [124, 101, 78] : e === 3 ? mul([140, 115, 88], 0.95 + r() * 0.08) : mul([178 + b.w * 120, 147, 113 - b.w * 120], k)); } }
   },
   stain(p, r) {           // church glass seen from inside: leaded diamond quarries of pale grisaille, coloured lozenges, a ruby and blue border band
     const lead = [34, 30, 28], pale = ['#d8dcc4', '#cfd6c0', '#e0dfc8', '#c8d2c4'].map(hex), col = ['#b8242c', '#2f4fa8', '#d8a43a', '#3c8a52', '#7a3c8c', '#9c2a26', '#28468e'].map(hex);
@@ -369,7 +366,7 @@ const GEN = {
   },
   pine(p, r) { const t = ['#2f4a36', '#355240', '#28402f'].map(hex); for (let y = 0; y < p.h; y++) for (let x = 0; x < p.w; x++) p.set(x, y, mul(pick(r, t), 0.85 + r() * 0.3)); },
 };
-const SIZE = { straw: 64, brick: 120, quay: 120, far: 64, hills: 64, bark: 32, leaf: 32, pine: 32, kit: 256, needles: 64, ctile: 32, panel: 32, zinc: 64, menu: 256, terra: 32, tile: 32, boards: 32, damier: 32, mosaic: 32, stain: 64, glaze: 144 };
+const SIZE = { straw: 64, brick: 120, quay: 120, far: 64, hills: 64, bark: 32, leaf: 32, pine: 32, kit: 256, needles: 64, ctile: 32, panel: 32, zinc: 64, menu: 256, terra: 32, tile: 32, boards: 64, damier: 32, mosaic: 32, stain: 64, glaze: 144 };
 
 export function makeMaterials(THREE, renderer, P = null) {
   const aniso = Math.min(8, renderer.capabilities.getMaxAnisotropy());

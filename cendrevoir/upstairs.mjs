@@ -8,7 +8,7 @@
 // - light: baked daylight and lamplight are kept apart and mixed by the hour; a room's lamp goes on and off with the
 //   window glow of nightlights.mjs, and wherever you go upstairs the lamps are on.
 import { fitSeats, solids as solids_ } from './seats.mjs';
-import { buildUpper, packing, sillsOf, addColliders, LAYERS, KITL } from './upfloor.mjs';
+import { buildUpper, packing, sillsOf, addColliders, LAYERS, KITL, ARTL } from './upfloor.mjs';
 import { TILE } from './build.mjs';
 import { FLOORS } from './uppers.mjs';
 
@@ -21,7 +21,7 @@ export function makeUpstairs(THREE, scene, P, T, M, tex, { RAPIER, world, body, 
   // ------------------------------------------------ which windows are open onto their room (tex.mjs, nightlights.mjs, the panes)
   const OPEN = M.kit.userData.uOpen, od = OPEN.value.image.data;
   // ------------------------------------------------ the rooms' material: one program, uniforms per house
-  const G = { uTex: { value: ARR }, uKit: { value: M.kit.map }, uAmb: { value: new THREE.Color() }, uDay: { value: new THREE.Color() }, uSunD: { value: new THREE.Vector3(0, 1, 0) }, uSunC: { value: new THREE.Color() }, uTime: { value: 0 } };
+  const G = { uTex: { value: ARR }, uKit: { value: M.kit.map }, uArt: { value: M.i_art.map }, uAmb: { value: new THREE.Color() }, uDay: { value: new THREE.Color() }, uSunD: { value: new THREE.Vector3(0, 1, 0) }, uSunC: { value: new THREE.Color() }, uTime: { value: 0 } };
   const VS = `attribute vec2 aT; attribute vec4 aC, aL; uniform float uLamp[${NR}]; uniform vec3 uO, uR, uN;
     varying vec2 vT; varying vec3 vC, vL, vF; flat varying vec2 vI;
     #include <common>
@@ -34,7 +34,7 @@ export function makeUpstairs(THREE, scene, P, T, M, tex, { RAPIER, world, body, 
       vec4 mvPosition = modelViewMatrix * vec4(position, 1.0); gl_Position = projectionMatrix * mvPosition;
       #include <fog_vertex>
     }`;
-  const FS = `precision highp sampler2DArray; uniform sampler2DArray uTex; uniform sampler2D uKit; uniform vec3 uSunD, uSunC; uniform float uExp; uniform vec4 uWa[${NW}], uWb[${NW}]; uniform vec2 uWr[${NR}];
+  const FS = `precision highp sampler2DArray; uniform sampler2DArray uTex; uniform sampler2D uKit, uArt; uniform vec3 uSunD, uSunC; uniform float uExp; uniform vec4 uWa[${NW}], uWb[${NW}]; uniform vec2 uWr[${NR}];
     varying vec2 vT; varying vec3 vC, vL, vF; flat varying vec2 vI;
     #include <common>
     #include <fog_pars_fragment>
@@ -45,7 +45,7 @@ export function makeUpstairs(THREE, scene, P, T, M, tex, { RAPIER, world, body, 
         float t = (a.x - (fb ? p.z : p.x)) / sd; if (t < 0.01) continue; vec3 h = p + uSunD * t; float u = ((fb ? h.x : h.z) - a.y) / (a.z - a.y), v = (h.y - b.x) / (b.y - b.x); if (u < 0.0 || u > 1.0 || v < 0.0 || v > 1.0) continue;
         float w = (a.z - a.y), e = 0.02 + t * 0.012, fr = min(min(u, 1.0 - u) * w, min(v, 1.0 - v) * (b.y - b.x)), m = smoothstep(0.03, 0.03 + e, fr) * smoothstep(0.018, 0.018 + e, abs(u - 0.5) * w); m *= smoothstep(0.012, 0.012 + e, (0.5 - abs(fract(v * b.z) - 0.5)) * (b.y - b.x) / b.z); k = max(k, m * (1.0 - 0.35 * smoothstep(0.62, 0.95, abs(u - 0.5) * 2.0))); }
       return k * nl; }
-    void main() { vec4 t = vec4(1.0); if (vI.x > ${KITL - 1}.5) { t = texture2D(uKit, vT); if (t.a < 0.5 || (t.a > 0.95 && t.a < 0.995)) discard; } else if (vI.x > 0.5) t = texture(uTex, vec3(vT, vI.x));
+    void main() { vec4 t = vec4(1.0); if (vI.x > ${KITL - 1}.5) { t = texture2D(uKit, vT); if (t.a < 0.5 || (t.a > 0.95 && t.a < 0.995)) discard; } else if (vI.x > ${ARTL - 1}.5) t = texture2D(uArt, vT); else if (vI.x > 0.5) t = texture(uTex, vec3(vT, vI.x));
       vec3 alb = t.rgb * vC, c = alb * vL; if (uSunC.r > 0.004) { vec3 n = normalize(cross(dFdx(vF), dFdy(vF))); c += alb * uSunC * sunIn(vF, n); }
       gl_FragColor = vec4(c * uExp * mix(vec3(1.0), vec3(1.2, 1.0, 0.7), clamp(uExp - 1.0, 0.0, 1.0)), 1.0);      // (seen from the dark street the lamplight is warmer)
       #include <tonemapping_fragment>
@@ -148,6 +148,12 @@ function makeLayers(THREE, tex, PX) {
     u_star: () => { c.fillStyle = '#f6f5f0'; c.fillRect(0, 0, PX, PX); for (let j = 0; j < 6; j++) for (let i = 0; i < 4; i++) { const x = i * 16 + (j % 2) * 8 + 4, y = Math.round(j * 10.67) + 2, f = ['#d8b45a', '#8aa8b8', '#cf8f7c'][(i + j) % 3]; px(x, y - 1, 1, 3, f); px(x - 1, y, 3, 1, f); } grain(0.03); },
     u_brick: () => { c.fillStyle = '#8a7f72'; c.fillRect(0, 0, PX, PX); for (let j = 0; j < 27; j++) { const y = Math.round(j * PX / 27); for (let i = 0; i < 9; i++) { const g = 0.8 + r() * 0.35; c.fillStyle = `rgb(${150 * g | 0},${88 * g | 0},${66 * g | 0})`; c.fillRect(Math.round(i * 7.11 + (j % 2) * 3.5), y, 6, 2); if (j % 2 && i === 8) c.fillRect(0, y, 3, 2); } } grain(0.14); },
   };
+  // point de Hongrie: strips of short oak battens meeting at 45 degrees (two metres a repeat, 50 cm a strip)
+  DRAW.u_chevron = () => { const T = Array.from({ length: 256 }, () => 0.87 + r() * 0.24); for (let x = 0; x < PX; x++) for (let y = 0; y < PX; y++) { const s = x >> 4, u = x & 15, v = (((s & 1 ? y + u : y - u) % PX) + PX) % PX, b = v >> 2, g = T[(b * 4 + s * 7) & 255] * (0.965 + r() * 0.06), j = (v & 3) === 3, e = u === 0; c.fillStyle = e ? '#6c5742' : j ? `rgb(${142 * g | 0},${116 * g | 0},${88 * g | 0})` : `rgb(${180 * g | 0},${148 * g | 0},${113 * g | 0})`; c.fillRect(x, y, 1, 1); } };
+  // lambris: painted matchboard, eight upright boards a metre with a bead and a groove between them (the room's paint colours it)
+  DRAW.u_lambris = () => { for (let i = 0; i < 8; i++) { const g = 226 + r() * 14, col = v => `rgb(${v | 0},${v | 0},${v * 0.985 | 0})`; c.fillStyle = col(g); c.fillRect(i * 8, 0, 8, PX); c.fillStyle = col(g * 0.74); c.fillRect(i * 8, 0, 1, PX); c.fillStyle = col(g * 1.05); c.fillRect(i * 8 + 1, 0, 1, PX); for (let k = 0; k < 5; k++) { c.fillStyle = col(g * (0.95 + r() * 0.03)); c.fillRect(i * 8 + 2 + r() * 5 | 0, r() * PX | 0, 1, 6 + r() * 14 | 0); } } };
+  // faience, 12.5 cm: each tile glazed a little differently, a lit upper edge, a hair of grout (finer than the shops' 32 px)
+  DRAW.i_tile = () => { for (let j = 0; j < 8; j++) for (let i = 0; i < 8; i++) { const g = 232 + r() * 16, w = (r() - 0.5) * 8, q = k => `rgb(${(g + w) * k | 0},${g * k | 0},${(g - w) * k * 0.985 | 0})`, x = i * 8, y = j * 8; c.fillStyle = q(0.87); c.fillRect(x, y, 8, 8); c.fillStyle = q(1); c.fillRect(x + 1, y + 1, 7, 7); c.fillStyle = q(1.04); c.fillRect(x + 1, y + 1, 7, 1); c.fillStyle = q(0.97); c.fillRect(x + 2 + (r() * 3 | 0), y + 3, 3, 3); } };
   // rubble: rough stones in uneven courses, wide lime joints; trodden earth: lumps, straw and coal grit
   DRAW.u_rubble = () => { c.fillStyle = '#b4aa98'; c.fillRect(0, 0, PX, PX); let y = 0; for (const h of [9, 7, 10, 8, 6, 9, 8, 7]) { let x = -Math.floor(r() * 8); const x0 = x; while (x < x0 + PX) { const w = Math.min(5 + Math.floor(r() * 12), x0 + PX - x), g = 0.8 + r() * 0.3, k = r(); for (const dx of [0, PX, -PX]) { for (let j = 0; j < h - 1; j++) for (let i = 0; i < w - 1; i++) { const e = (i === 0 || i === w - 2) && (j === 0 || j === h - 2); if (e) continue; const s = g * (j === 0 ? 1.13 : j === h - 2 ? 0.8 : 1) * (0.94 + 0.12 * Math.abs(Math.sin(i * 12.9 + j * 7.3 + x))); c.fillStyle = k < 0.2 ? `rgb(${182 * s | 0},${154 * s | 0},${136 * s | 0})` : k < 0.7 ? `rgb(${184 * s | 0},${172 * s | 0},${152 * s | 0})` : `rgb(${164 * s | 0},${160 * s | 0},${150 * s | 0})`; c.fillRect(x + i + dx, y + j, 1, 1); } } x += w; } y += h; } };
   DRAW.u_oldbrick = () => { c.fillStyle = '#a89c8c'; c.fillRect(0, 0, PX, PX); for (let j = 0; j < 16; j++) for (let i = 0; i < 5; i++) { const g = 0.86 + r() * 0.24, k = r(), x = Math.round(i * 12.8 + (j % 2) * 6.4), q = k < 0.62 ? [176, 128, 106] : k < 0.86 ? [186, 146, 122] : [142, 108, 96]; for (const dx of [0, -PX]) for (let v = 0; v < 3; v++) { const s = g * [1.06, 1, 0.88][v]; c.fillStyle = `rgb(${q[0] * s | 0},${q[1] * s | 0},${q[2] * s | 0})`; c.fillRect(x + dx, j * 4 + v, 12, 1); } } };      // cellar brick: one and a quarter metres a repeat, lime over it

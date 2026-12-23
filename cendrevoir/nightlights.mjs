@@ -8,6 +8,7 @@
 // uNight (0 by day, 1 in the dark) and the clock come from daytime.mjs.
 
 import { overSnow } from './snowglsl.mjs';
+import { evening } from './homelight.mjs';
 export function makeNight(THREE, scene, P, T, M = null) {
   const DARK = []; let dark = true;
   const NOOP = { value: null }, U = { uOpen: M?.kit?.userData.uOpen ?? NOOP, uKit: { value: M?.kit?.map ?? null }, uNight: { value: 0 }, uMin: { value: 390 }, uTime: { value: 0 }, uHalfH: { value: 300 }, uFog: { value: 0 }, uFogFar: { value: 900 } };   // uFog / uFogFar from weather.mjs (step 6b)
@@ -117,6 +118,9 @@ export function makeNight(THREE, scene, P, T, M = null) {
       const A = [cx + tx * hw + nx * b0, cz + tz * hw + nz * b0], B = [cx - tx * hw + nx * b0, cz - tz * hw + nz * b0];
       sheet(A, B, nx, nz, dep, gy, [thr, off, hue + (lit || shop ? 4 : 0) + shop * 8, wk]);
     }
+    for (const I of T.interiors || []) { if (!T.uppers?.size || !I.sunWins) continue; const H = [...T.uppers.values()].find(H => H.id === I.id); if (!H || H.I.public) continue; const [out, on, bed, up] = evening(H.id); if (out) continue;      // the homes' see-through ground-floor windows: with their own lamps
+      for (const w of I.sunWins) { const [a, d] = w.q, l = Math.hypot(d[0] - a[0], d[2] - a[2]), ex = (d[0] - a[0]) / l * 0.4, ez = (d[2] - a[2]) / l * 0.4, nx = -w.n[0], nz = -w.n[1], o = 0.46; if (a[1] - H.L[0].y > 1.6) continue; const x0 = (a[0] + d[0]) / 2, z0 = (a[2] + d[2]) / 2;
+        sheet([a[0] - ex + nx * o, a[2] - ez + nz * o], [d[0] + ex + nx * o, d[2] + ez + nz * o], nx, nz, 2.6, P.terrainY(x0 + nx, z0 + nz), [on / 0.85, bed, 4, (up - 345) / 130]); } }
     for (const f of T.shopFronts || []) {                           // shop windows: lit while the shop is open, the display until ten
       if (!f.n) continue; const nx = f.n[0], nz = f.n[2], o = 0.1;
       sheet([f.a[0] + nx * o, f.a[2] + nz * o], [f.b[0] + nx * o, f.b[2] + nz * o], nx, nz, 3.6, P.terrainY((f.a[0] + f.b[0]) / 2, (f.a[2] + f.b[2]) / 2), [0, 0, 12, 0.5]);

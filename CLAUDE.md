@@ -5082,3 +5082,17 @@ Lab (6 guns): grip R/L fires, off-angle grips settle, barrel grab can't fire, re
 - The bonfire has a collider while it stands or burns (py.col), flames are tongues, the discs are 20 cm. The wine stalls' ends are closed.
 - FIRE costs 0.02 ms a frame of JS with 12 shells in the air (measured); 15 shells at most at once, so phones' 16 slots are enough.
 - For pictures of a burst wait 0.5-1 s after `FIRE.k` peaks: at the peak it is still a point.
+
+## Cendrevoir: inside the homes, flaw hunt (headset and real phone check needed)
+- About 40 homes of all five styles walked through (all room kinds, landings, attics, cellars, hotel rooms), by day, at 20:50 and at night, and from the street.
+- upfloor.mjs `LAYERS` is the list of materials upstairs can draw. A furniture kind that uses another one drew nothing: every picture upstairs was a blank board (`i_art`, now its own layer `ARTL` with M.i_art's atlas). `node upcheck.mjs geo` fails on a material without a layer (`UNKNOWN`); 'glazing' is dropped upstairs (clock doors were white boards).
+- homelight.mjs `makeHomeLights`: each household's own evening in its ground-floor flat (`evening(id)` = out, on, bed, up; `lampAt` is pure and tested). Flats share one mesh a street corner, so the vertex shader finds the house (8 at most a chunk). Before, all of them were the same cold grey all night. Lamp on where you are. nightlights.mjs lays their light on the pavement by the same times.
+- Floors: 'boards' redrawn as long planks (64 px = 2 m, TILE.i_boards 2; it read as brick). It is lighter: whoever tints it (moulin.mjs BOARD) must allow for it. Best rooms of blocks and better canal and stone houses have a point de Hongrie parquet (`u_chevron`).
+- Panelling upstairs is upright painted boards (`u_lambris`). Ground-floor flats: panelling by plot hash natural, dark or reddish oak, or painted cream, grey-green, grey-blue (`PK`, `PANT`, `RAILM`, `RAILC` in interior.mjs, also on partitions). It was the same orange everywhere.
+- Skirting and rails are cut into 1.2 m lengths: light is baked at the corners of a box, so one long box is as dark as the room's corners all along. Do the same with any long thin thing. Partitions without panelling have a skirting too.
+- Round tables in homes (upkinds.mjs `gueridon`): tea, dried flowers, books and spectacles, photo and candle, or apples; they were cafe tables with wine glasses, in children's rooms and bathrooms as well. Commode tops in 4 variants, `easychair` alternates with the rattan tub, quilts in 4 patterns, herb bunches as sprigs.
+- Pictures: subjects `village` and `print` in shopart.mjs; the same view of the villa hung everywhere. Landings have pictures on their long walls.
+- Large attics carry more lumber (by area / 4.2), and finer tile joints in bathrooms.
+- apartments.mjs: rugs end short of partitions (one bedside rug came out into the next room); test.mjs checks every fitting against the partitions.
+- Upstairs budget unchanged (82k triangles a house, largest 79k). Cellars needed nothing.
+- Left: rug patterns are still blocky; interiors with winter light not looked at.

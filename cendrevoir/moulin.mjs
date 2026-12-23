@@ -142,7 +142,7 @@ export function buildMill(A, cols, lib) {
 
   // ================================================================ inside
   inside(() => {
-    const X0 = H.x0 + H.wall, X1 = H.x1 - H.wall, Z0 = H.z0 + H.wall, Z1 = H.z1 - H.wall, OAK = C('#a98a62'), BOARD = [1.12, 1.2, 1.24], DARK = C('#6e5540'), WOOD = 'i_oak', PL = 'i_plain';
+    const X0 = H.x0 + H.wall, X1 = H.x1 - H.wall, Z0 = H.z0 + H.wall, Z1 = H.z1 - H.wall, OAK = C('#a98a62'), BOARD = [0.88, 0.9, 0.93], DARK = C('#6e5540'), WOOD = 'i_oak', PL = 'i_plain';
     const flat = (m, x0, z0, x1, z1, y, col, n, hole = null, st = 0.7) => { const xs = [x0, x1], zs = [z0, z1]; if (hole) { xs.push(hole[0], hole[2]); zs.push(hole[1], hole[3]); } const lin = l => { l = [...new Set(l)].sort((a, b) => a - b); const o = []; for (let i = 0; i + 1 < l.length; i++) { const k = Math.max(1, Math.ceil((l[i + 1] - l[i]) / st)); for (let j = 0; j < k; j++) o.push(l[i] + (l[i + 1] - l[i]) * j / k); } o.push(l[l.length - 1]); return o; }, X = lin(xs), Z = lin(zs);
       for (let i = 0; i + 1 < X.length; i++) for (let j = 0; j + 1 < Z.length; j++) { const cx = (X[i] + X[i + 1]) / 2, cz = (Z[j] + Z[j + 1]) / 2; if (hole && cx > hole[0] && cx < hole[2] && cz > hole[1] && cz < hole[3]) continue; quad(m, [X[i], y, Z[j]], [X[i + 1], y, Z[j]], [X[i + 1], y, Z[j + 1]], [X[i], y, Z[j + 1]], col, n); } };
     const hD = [STAIRS_X[0], ST.down[0], STAIRS_X[1], ST.down[1]], hU = [STAIRS_X[0], ST.up[0], STAIRS_X[1], ST.up[1]];
