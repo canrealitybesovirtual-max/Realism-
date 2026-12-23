@@ -122,6 +122,7 @@ export const SPACES = [
   // the churchyard lane on the north; a flag apron round the church's foot
   { id: 'parvis-dalles', name: 'Parvis Saint-Val', kind: 'apron', surface: 'flags', rect: [33.5, -105.5, 97, -72.5] },
   { id: 'allee-cimetiere', name: 'Churchyard walk', kind: 'walk', surface: 'flags', rect: [67.6, -121, 70.4, -110] },
+  { id: 'allee-villa', name: 'Villa garden', kind: 'walk', surface: 'flags', rect: [-1.5, 86, 1.5, 88.5] },
   { id: 'cimetiere', name: 'The old churchyard', kind: 'garden', surface: 'grass', rect: [38, -121, 100, -110], fenced: true },
   { id: 'place-petrin', name: 'Le Petrin Square', kind: 'square', surface: 'setts', rect: [-16, -104, 36, -35], faces: 'eglise' },
   { id: 'place-marche', name: 'Place du Marche', kind: 'square', surface: 'setts', rect: [36, -74, 104, -35] },
@@ -1661,7 +1662,8 @@ export const GRAVES = (() => {
   }
   return out;
 })();
-export const BIKE_STANDS = [[-23, -18.6], [-21.8, -18.6], [-14.2, -40.5], [-14.2, -41.7], [-30, 19.2], [-28.8, 19.2], [-4.6, 43], [-4.6, 44.2]].map(p => ({ p, along: Math.abs(p[1]) === 18.6 || Math.abs(p[1]) === 19.2 ? 'z' : 'x' }));
+export const BIKE_STANDS = [[-23, -18.6], [-21.8, -18.6], [-14.2, -40.5], [-14.2, -41.7], [-30, 19.2], [-28.8, 19.2], [-4.6, 43], [-4.6, 44.2]].map(p => ({ p, along: Math.abs(p[1]) === 18.6 || Math.abs(p[1]) === 19.2 ? 'z' : 'x' }))
+  .concat([-41.2, -40.3, -39.4, -38.5].map(x => ({ p: [x, 56.85], along: 'z', y: 0 })));      // under the bicycle shelter in Cour Ouest (lanes.mjs)
 // ---------------------------------------------------------------- PS1 props converted from CC0 scans (props.mjs, step 4)
 // { m: model in props.mjs, p: [x, z], y: floor height (default terrain), dy: stacked on something, yaw (rad, 0 = model's +z) }
 // box: collider half size [x, y, z] in the model's frame (none for things on walls)
@@ -1708,7 +1710,7 @@ export const LAMPS = [
 LAMPS.push(...[[5, -41], [21, -57.5], [-5, -93], [35.4, -57.5], [43, -47.5], [-3.2, -58], [3.2, -70], [-3.2, -82], [13, -68.6], [28.5, -68.8], [51.4, -41], [68.3, -41], [59.4, -46.6], [73.8, -46.6], [80.4, -52], [60, -70.5], [65, -63], [85, -43], [97, -67], [40.5, -102.5], [74.5, -76.5], [90.5, -82.5],
   [-35, -44], [-101, -54], [-37, 38], [36, 38], [-9, 75], [9, 75], [-27, 54.6], [27, 54.6], [-3.6, 87.2], [3.6, 87.2]].map(p => ({ p, kind: 'square' })));
 // street furniture (step 7): a Morris column with the week's posters, a La Poste box on a post, bicycles at the stands
-export const FURNITURE = { morris: [49, -61], postbox: [13, -49], bikes: [0, 2, 4, 5, 7] };
+export const FURNITURE = { morris: [49, -61], postbox: [13, -49], bikes: [0, 2, 4, 5, 7, 8, 9, 11] };
 
 // ---------------------------------------------------------------- 2D geometry helpers
 export const segDist2 = (px, pz, ax, az, bx, bz) => {

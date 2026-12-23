@@ -4990,3 +4990,12 @@ Lab (6 guns): grip R/L fires, off-angle grips settle, barrel grab can't fire, re
 - The castle's sandstone ('gres') has lime mortar joints and worn edges instead of black outlines.
 - Valley fog is gone by 10:45 (was 12:45) and thinner seen from the hills: at 11:00 it looked like snow over the fields.
 - The forest path's steps: earth treads without wood grain, two logs a riser. Leeks are earthed up (less white shaft).
+
+## Cendrevoir: the streets and lanes, second pass (headset and real phone check needed)
+- lanes.mjs `backDoor`: shut service doors in a dressed surround (planks, panels or half glazed) on 47 yards and kitchen gardens and on the blank sides of Cour Ouest, Cour Est and Cour de la Fontaine, between the ground-floor windows; the stepping stones start at them (`T.lanes.backs`; test.mjs: at least 50, none over a window).
+- Cour Ouest: a tiled bicycle shelter (BIKE_STANDS 8-11, `y: 0`; stands may carry `y`), two raised beds. Cour Est: two raised beds, a cast-iron hand pump with a stone trough, a hopscotch in chalk (marelle.mjs: rain and snow take it off, drawn again when dry). clutter.mjs keeps its log stacks and bins off the stands and back doors.
+- Wall lanterns (clutter.mjs `hangLamp`): a second round hangs one wherever a street, lane or alley is over 11 m from a light (Rue du Moulin and Rue de l'Ecluse had 35 m of dark), never against a balcony.
+- Villa Jaune: a flagged path from the gate to the museum steps (SPACES 'allee-villa').
+- Drain puddles shrink to a damp patch on dry days (`shore` 0.2 to 0.84 with wetness); washing lines across the courts are wound in from 19:30 to 08:20 (`W.dark`); pigeons roost on the chimneys after dark; net curtains upstairs no longer glow white from the street.
+- The white ground outside the walls was only the test camera (the land is drawn by where the player stands), not a fault.
+- Left: the long avenue blocks still share one window pattern; the back doors do not open.

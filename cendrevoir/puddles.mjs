@@ -52,7 +52,7 @@ export function makePuddles(THREE, scene, P, WU, grates, LU) {
         return mix(mix(h2(i), h2(i + vec2(1, 0)), f.x), mix(h2(i + vec2(0, 1)), h2(i + vec2(1, 1)), f.x), f.y); }
       void main() {
         float n = vn(vW.xz * 7.0) * 0.6 + vn(vW.xz * 19.0) * 0.4;           // a ragged shoreline, not the polygon's
-        float shore = 0.64 + 0.2 * uWet + 0.1 * uPudL + (n - 0.5) * 0.22;                   // water reaches out to here (edge 0 centre .. 1.2 rim)
+        float shore = 0.2 + 0.64 * smoothstep(0.0, 0.7, uWet) + 0.1 * uPudL + (n - 0.5) * 0.22;                   // water reaches out to here (edge 0 centre .. 1.2 rim)
         float e = vE;
         if (e > shore + 0.28) discard;
         float water = 1.0 - smoothstep(shore - 0.03, shore + 0.03, e);
@@ -66,11 +66,11 @@ export function makePuddles(THREE, scene, P, WU, grates, LU) {
         vec3 sky = mix(uSkyHor, uSkyTop, smoothstep(0.3, 0.9, R.y));
         vec3 env = uRoofOn > 0.5 && pd < 40.0 ? townMirror(vW, R, sky, uLmpK) : mix(vec3(0.075, 0.07, 0.065) * uLight, sky, smoothstep(0.12, 0.38, R.y));   // low rays meet the facades across the way, steep ones the sky
         float glint = pow(max(dot(R, normalize(uSun)), 0.0), 600.0) * step(0.0, uSun.y) * 6.0;
-        vec3 col = env * fr * 1.1 + uSunCol * glint + sky * (clamp((-sl.x * 0.8 + sl.y * 0.6) * 0.4, 0.0, 0.3) + bounce(vW.xz, uRT, uRainI, pd) * 0.4);
+        vec3 col = env * fr * (0.6 + 0.5 * uWet) + uSunCol * glint + sky * (clamp((-sl.x * 0.8 + sl.y * 0.6) * 0.4, 0.0, 0.3) + bounce(vW.xz, uRT, uRainI, pd) * 0.4);
         if (uLmpK > 0.01) { float S = 0.0;                                  // the street lamps mirrored: a still puddle gives a sharp image
           for (int i = 0; i < 8; i++) { vec3 l = normalize(uLmp[i] - vW); float dd = distance(uLmp[i], vW); S += pow(max(dot(R, l), 0.0), 400.0) / (1.0 + dd * dd * 0.004); }
           col += vec3(1.0, 0.72, 0.42) * S * 5.0 * uLmpK * (0.3 + 0.7 * fr); }                          // the sky is several times brighter than the stone                         // what the surface sends back
-        float a = water * (0.74 + 0.24 * fr) + damp * 0.38;                    // under it the setts go dark as water fills every pore
+        float a = water * (0.42 + 0.32 * smoothstep(0.0, 0.5, uWet) + 0.24 * fr) + damp * 0.38;                    // under it the setts go dark as water fills every pore
         gl_FragColor = vec4(col * water, max(a, glint * water));    // premultiplied: the reflection adds, alpha darkens what is under
         #ifdef USE_FOG
           #ifdef FOG_EXP2
@@ -83,5 +83,5 @@ export function makePuddles(THREE, scene, P, WU, grates, LU) {
       }`,
   });
   const mesh = new THREE.Mesh(geo, mat); mesh.renderOrder = 2; mesh.frustumCulled = list.length > 0; scene.add(mesh);
-  return { n: list.length, pools: list, get shore() { return 0.64 + 0.2 * U.uWet.value + 0.1 * U.uPudL.value; }, list: list.map(p => [+p.x.toFixed(1), +p.z.toFixed(1)]), update(wet, light) { U.uWet.value = wet; U.uLight.value = light; } };
+  return { n: list.length, pools: list, get shore() { const k = Math.min(1, U.uWet.value / 0.7); return 0.2 + 0.64 * k * k * (3 - 2 * k) + 0.1 * U.uPudL.value; }, list: list.map(p => [+p.x.toFixed(1), +p.z.toFixed(1)]), update(wet, light) { U.uWet.value = wet; U.uLight.value = light; } };
 }

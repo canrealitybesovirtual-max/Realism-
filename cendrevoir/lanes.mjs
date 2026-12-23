@@ -11,7 +11,7 @@ const hs = (a, b) => { const h = Math.sin(a * 12.9898 + b * 78.233) * 43758.5453
 const OAK = [0.62, 0.5, 0.37], BOARD = [0.5, 0.41, 0.31], UP = [0, 1, 0], DOWN = [0, -1, 0], IRON = [0.2, 0.195, 0.19], DRESS = [0.8, 0.75, 0.66];
 const mul = (c, k) => c.map(v => v * k);
 
-export function buildLanes(A, cols, P, T, { obox, abox, cyl, cone, colBox, surf, yards, lamps }) {
+export function buildLanes(A, cols, P, T, { obox, abox, cyl, cone, colBox, surf, yards, kitchens = [], windows = [], plots = [], lamps }) {
   const L = { trees: [], sheds: 0, yards: 0, items: [] };
   // ------------------------------------------------ passages (along x)
   for (const p of P.LANDMARKS.filter(l => l.under)) {
@@ -61,6 +61,45 @@ export function buildLanes(A, cols, P, T, { obox, abox, cyl, cone, colBox, surf,
     B(-0.17, 0.17, 0.98, 1.5, pale); for (const a of [-0.17, -0.05, 0.07]) B(a, a + 0.1, 1.5, 1.6, pale); B(-0.05, 0.05, 0.98, 1.2, [0.25, 0.2, 0.18], 0.032);        // a tower, crenellated, its gate open
     for (let i = 0; i < 6; i++) for (const k of [0, 1]) { const w = 0.98 - 0.0, a = -0.4 + i * 0.8 / 6, dy = i % 2 ? 0.03 : -0.02; if (k && (i === 0 || i === 5)) continue; B(a, a + 0.8 / 6 + 0.004, 0.76 - k * 0.14 + dy, 0.82 - k * 0.14 + dy, pale, 0.025); }                         // the canal: two wavy bars
   }
+  // ------------------------------------------------ back doors: into the yards and kitchen gardens, and the service doors of the courts
+  // A leaf in a dressed surround standing proud of the wall (no hole: they are shut), where the ground-floor windows leave 1.2 m
+  // of wall, nearest to `want` along it. Three kinds: ledged planks, two panels, half glazed with a dark pane.
+  const DOORC = [[0.42, 0.33, 0.25], [0.3, 0.38, 0.33], [0.36, 0.42, 0.47], [0.5, 0.42, 0.33], [0.4, 0.24, 0.21]];
+  const backDoor = (fx, fz, ax, az, nx, nz, half, want, k) => {
+    const W2 = windows.filter(w => w.n[0] * nx + w.n[2] * nz > 0.95 && Math.abs((w.q[0][0] - fx) * nx + (w.q[0][2] - fz) * nz) < 0.7 && Math.min(...w.q.map(q => q[1])) < P.terrainY(fx, fz) + 2.55).map(w => { const a = w.q.map(q => (q[0] - fx) * ax + (q[2] - fz) * az); return [Math.min(...a), Math.max(...a)]; });
+    let t = null; for (let d = 0; d < 2 * half && t === null; d += 0.05) for (const s of [1, -1]) { const c = want + s * d; if (Math.abs(c) < half - 0.75 && W2.every(([a, b]) => c + 0.6 < a || c - 0.6 > b) && plots.some(q => P.inObb(q, fx + ax * (c - 0.6) - nx * 0.3, fz + az * (c - 0.6) - nz * 0.3)) && plots.some(q => P.inObb(q, fx + ax * (c + 0.6) - nx * 0.3, fz + az * (c + 0.6) - nz * 0.3))) { t = c; break; } }
+    if (t === null) return null;
+    const x = fx + ax * t, z = fz + az * t, y = P.terrainY(x, z) + 0.17, hw = 0.43, h = 2.02, B = (mat, u, hu, d0, d1, y0, y1, c) => obox(A, mat, x + ax * u + nx * (d0 + d1) / 2, z + az * u + nz * (d0 + d1) / 2, ax, az, hu, (d1 - d0) / 2, y + y0, y + y1, c);
+    const c = DOORC[Math.floor(hs(k, 3) * 5)], kind = Math.floor(hs(k, 7) * 3), st = mul(DRESS, 0.7 + 0.14 * hs(k, 5));
+    for (const s of [-1, 1]) B('dressed', s * (hw + 0.075), 0.075, -0.02, 0.075, 0, h, st); B('dressed', 0, hw + 0.2, -0.02, 0.095, h, h + 0.2, mul(st, 1.04)); B('dressed', 0, hw + 0.16, -0.02, 0.3, -0.17, 0, mul(st, 0.94));
+    B('timber', 0, hw, -0.02, 0.012, 0, h, c);
+    if (kind === 0) { for (const yy of [0.25, 1.0, 1.72]) B('timber', 0, hw - 0.03, 0.012, 0.032, yy, yy + 0.11, mul(c, 0.86)); }
+    else { for (const s of [-1, 1]) B('timber', s * (hw - 0.055), 0.055, 0.012, 0.03, 0, h, c); for (const [a, b] of [[0, 0.2], [0.88, 1.02], [h - 0.12, h]]) B('timber', 0, hw - 0.11, 0.012, 0.03, a, b, c); B('timber', 0, hw - 0.17, 0.012, 0.022, 0.27, 0.81, mul(c, 0.9));
+      if (kind === 2) { B('steel', 0, hw - 0.11, 0.012, 0.016, 1.02, h - 0.12, [0.1, 0.115, 0.125]); B('timber', 0, 0.014, 0.012, 0.028, 1.02, h - 0.12, c); B('timber', 0, hw - 0.11, 0.012, 0.028, 1.44, 1.468, c); } else B('timber', 0, hw - 0.17, 0.012, 0.022, 1.09, h - 0.19, mul(c, 0.9)); }
+    const sd = hs(k, 9) < 0.5 ? -1 : 1; B('steel', sd * (hw - 0.055), 0.02, 0.03, 0.036, 0.92, 1.1, IRON); B('steel', sd * (hw - 0.095), 0.055, 0.05, 0.064, 1.03, 1.05, [0.42, 0.4, 0.36]); B('steel', sd * (hw - 0.055), 0.008, 0.03, 0.06, 1.03, 1.05, [0.42, 0.4, 0.36]);
+    colBox(cols, x + nx * 0.14, z + nz * 0.14, ax, az, hw + 0.16, 0.16, y - 0.17, y, 'back step'); (L.backs ??= []).push([x, z]); return t; };
+  for (const [i, y] of [...yards, ...kitchens].entries()) if (y.depth > 3.2 && y.half > 1.6) y.door = backDoor(y.f[0], y.f[1], y.a[0], y.a[1], y.n[0], y.n[1], y.half, (hs(i, 41) - 0.5) * y.half, i);
+  for (const [id, L0] of [['cour-ouest', [['n', -39.6], ['n', -27.2], ['e', 40], ['s', -29.5]]], ['cour-est', [['n', 27.4], ['s', 36.2], ['w', 42.5]]], ['cour-fontaine', [['s', -38.2]]]]) { const r = P.SPACES.find(q => q.id === id).rect;
+    for (const [s, at0] of L0) { const e = s === 'e' || s === 'w', c = e ? (r[1] + r[3]) / 2 : (r[0] + r[2]) / 2, fx = e ? (s === 'e' ? r[2] : r[0]) : c, fz = e ? c : (s === 's' ? r[3] : r[1]); backDoor(fx, fz, e ? 0 : 1, e ? 1 : 0, s === 'w' ? 1 : s === 'e' ? -1 : 0, s === 'n' ? 1 : s === 's' ? -1 : 0, (e ? r[3] - r[1] : r[2] - r[0]) / 2, at0 - c, 100 + at0); } }
+  // ------------------------------------------------ the two big courts: a bicycle shelter, the neighbours' raised beds, a hand pump
+  { const x0 = -41.95, x1 = -37.75, zW = 58, zF = 56.0, yW = 2.62, yF = 2.2;                                  // against the blank end of Cour Ouest's south wall
+    for (const x of [x0 + 0.1, (x0 + x1) / 2, x1 - 0.1]) { abox(A, 'timber', x - 0.05, zF + 0.05, x + 0.05, zF + 0.15, 0.06, yF - 0.05, OAK, 'nsew'); abox(A, 'dressed', x - 0.09, zF + 0.01, x + 0.09, zF + 0.19, 0, 0.07, DRESS); colBox(cols, x, zF + 0.1, 1, 0, 0.06, 0.06, 0, yF, 'shelter post');
+      for (const n of [[-1, x - 0.035], [1, x + 0.035]]) A.quad('timber', [n[1], yF - 0.02, zF], [n[1], yF + 0.09, zF], [n[1], yW + 0.09, zW], [n[1], yW - 0.02, zW], mul(OAK, 0.9), [n[0], 0, 0]); A.quad('timber', [x - 0.035, yF - 0.02, zF], [x + 0.035, yF - 0.02, zF], [x + 0.035, yW - 0.02, zW], [x - 0.035, yW - 0.02, zW], mul(OAK, 0.8), DOWN); }
+    abox(A, 'timber', x0, zF + 0.05, x1, zF + 0.15, yF - 0.05, yF + 0.07, OAK); const ny = [0, 0.98, -0.2];
+    A.quad('timber', [x0 - 0.12, yF + 0.08, zF - 0.12], [x1 + 0.12, yF + 0.08, zF - 0.12], [x1 + 0.12, yW + 0.09, zW], [x0 - 0.12, yW + 0.09, zW], BOARD, ny.map(v => -v)); A.quad('roof', [x0 - 0.12, yF + 0.13, zF - 0.12], [x1 + 0.12, yF + 0.13, zF - 0.12], [x1 + 0.12, yW + 0.14, zW], [x0 - 0.12, yW + 0.14, zW], [0.29, 0.155, 0.11], ny);
+    A.quad('timber', [x0 - 0.12, yF + 0.08, zF - 0.12], [x1 + 0.12, yF + 0.08, zF - 0.12], [x1 + 0.12, yF + 0.13, zF - 0.12], [x0 - 0.12, yF + 0.13, zF - 0.12], OAK, [0, 0, -1]); for (const [x, s] of [[x0 - 0.12, -1], [x1 + 0.12, 1]]) A.quad('timber', [x, yF + 0.08, zF - 0.12], [x, yF + 0.13, zF - 0.12], [x, yW + 0.14, zW], [x, yW + 0.09, zW], OAK, [s, 0, 0]); }
+  const leafy = (x, z, y, w, h, k, c) => { for (let i = 0; i < 4; i++) { const a = i * 0.79 + k, cs = Math.cos(a) * w / 2, sn = Math.sin(a) * w / 2, P0 = [x - cs, y, z - sn], P1 = [x + cs, y, z + sn], P2 = [x + cs, y + h, z + sn], P3 = [x - cs, y + h, z - sn]; A.triUV('leafp', P0, P1, P2, [0, 0], [1, 0], [1, 1], c, null); A.triUV('leafp', P0, P2, P3, [0, 0], [1, 1], [0, 1], c, null); } };
+  for (const [i, [x, z, ux, uz]] of [[-38.6, 41.2, 1, 0], [-38.3, 43.1, 1, 0], [38.6, 47.6, 0, 1], [36.9, 48.1, 0, 1]].entries()) { const nx = -uz, nz = ux, c = mul([0.6, 0.53, 0.43], 0.9 + 0.2 * hs(i, 61)), hw = 0.85, hd = 0.4;
+    for (let r = 0; r < 3; r++) for (const s of [-1, 1]) { const j = mul(c, 0.92 + 0.14 * hs(i * 3 + r, s)); obox(A, 'timber', x + nx * s * hd, z + nz * s * hd, ux, uz, hw, 0.02, 0.02 + r * 0.165, 0.175 + r * 0.165, j); obox(A, 'timber', x + ux * s * hw, z + uz * s * hw, ux, uz, 0.02, hd - 0.02, 0.02 + r * 0.165, 0.175 + r * 0.165, j); }
+    for (const s of [-1, 1]) for (const q of [-1, 1]) obox(A, 'timber', x + ux * s * (hw + 0.005) + nx * q * (hd + 0.005), z + uz * s * (hw + 0.005) + nz * q * (hd + 0.005), ux, uz, 0.045, 0.045, 0, 0.55, mul(c, 0.85));
+    obox(A, 'garden', x, z, ux, uz, hw - 0.02, hd - 0.02, 0.1, 0.45, [0.8, 0.72, 0.6], 't'); colBox(cols, x, z, ux, uz, hw + 0.04, hd + 0.04, 0, 0.55, 'raised bed');
+    for (let n = 0; n < 11; n++) { if (hs(i, n + 20) > 0.86) continue; const a = -0.7 + (n % 6) * 0.28 + 0.05 * hs(n, i), b = (n < 6 ? -0.18 : 0.17) + 0.06 * hs(i, n), T0 = hs(i + 5, Math.floor(n / 2)), tall = T0 > 0.7; leafy(x + ux * a + nx * b, z + uz * a + nz * b, 0.43, tall ? 0.24 : 0.3, tall ? 0.42 : 0.2, n * 1.3, T0 < 0.35 ? [0.75, 0.95, 0.7] : T0 < 0.7 ? [0.95, 1, 0.75] : [0.8, 0.9, 0.9]); } }
+  { const x = 26.2, z = 47.4, G = [0.2, 0.27, 0.23];                                                       // Cour Est: the old cast-iron hand pump and its stone trough
+    cyl(A, 'steel', x, z, 0.13, 0, 0.07, 10, G); cyl(A, 'steel', x, z, 0.075, 0.07, 1.0, 10, G); cyl(A, 'steel', x, z, 0.1, 1.0, 1.06, 10, mul(G, 1.15)); cyl(A, 'steel', x, z, 0.088, 1.06, 1.3, 10, G); cyl(A, 'steel', x, z, 0.1, 1.3, 1.34, 10, mul(G, 1.15)); cone(A, 'steel', x, z, 0.09, 1.34, 1.5, 10, G);
+    abox(A, 'steel', x + 0.06, z - 0.025, x + 0.34, z + 0.025, 0.9, 0.95, G); abox(A, 'steel', x + 0.29, z - 0.025, x + 0.34, z + 0.025, 0.82, 0.9, G);                                                                            // the spout
+    abox(A, 'steel', x - 0.17, z - 0.018, x - 0.06, z + 0.018, 1.18, 1.22, G); for (const [a, b, c, d] of [[-0.2, -0.17, 0.62, 1.32], [-0.2, -0.02, 1.32, 1.35]]) abox(A, 'steel', x + a, z - 0.015, x + b, z + 0.015, c, d, G);         // the handle, hanging
+    const S = [0.72, 0.66, 0.58], X = x + 0.52; for (const [a, b, c, d] of [[-0.3, -0.22, -0.42, 0.42], [0.22, 0.3, -0.42, 0.42], [-0.22, 0.22, -0.42, -0.34], [-0.22, 0.22, 0.34, 0.42]]) abox(A, 'dressed', X + a, z + c, X + b, z + d, 0, 0.46, S); abox(A, 'dressed', X - 0.22, z - 0.34, X + 0.22, z + 0.34, 0, 0.3, mul(S, 0.55), 't');
+    colBox(cols, x, z, 1, 0, 0.12, 0.12, 0, 1.4, 'hand pump'); colBox(cols, X, z, 1, 0, 0.3, 0.42, 0, 0.46, 'trough'); }
   // ------------------------------------------------ yards and the orchard: free ground only
   const { g, NX, NZ, C, x0: gx0, z0: gz0 } = surf, YARD = 5, at = (x, z) => { const i = Math.floor((x - gx0) / C), j = Math.floor((z - gz0) / C); return i < 0 || j < 0 || i >= NX || j >= NZ ? 0 : g[j * NX + i]; };
   const SOL = cols.filter(c => c.c && c.h && c.t === 'box' && c.c[1] + c.h[1] > P.terrainY(c.c[0], c.c[2]) + 0.12 && c.c[1] - c.h[1] < 3 && !/^(ground|land)/.test(c.tag ?? '')).concat(cols.filter(c => c.t === 'cyl'));
@@ -88,14 +127,14 @@ export function buildLanes(A, cols, P, T, { obox, abox, cyl, cone, colBox, surf,
     hive: (x, z, [ux, uz], k) => { const c = [[0.86, 0.84, 0.78], [0.5, 0.62, 0.72], [0.82, 0.7, 0.4], [0.55, 0.66, 0.5]][Math.floor(k * 4)]; for (const s of [-1, 1]) obox(A, 'timber', x + ux * s * 0.2, z + uz * s * 0.2, ux, uz, 0.03, 0.22, 0, 0.3, OAK, 'nsew'); obox(A, 'timber', x, z, ux, uz, 0.25, 0.22, 0.3, 0.56, c, 'nsewb'); obox(A, 'timber', x, z, ux, uz, 0.25, 0.22, 0.565, 0.8, mul(c, 0.92), 'nsew'); obox(A, 'steel', x, z, ux, uz, 0.28, 0.25, 0.8, 0.88, [0.62, 0.64, 0.65]); const n = [-uz, ux]; obox(A, 'timber', x - n[0] * 0.225, z - n[1] * 0.225, ux, uz, 0.13, 0.01, 0.33, 0.35, [0.06, 0.05, 0.04], 'snewt'); obox(A, 'timber', x - n[0] * 0.27, z - n[1] * 0.27, ux, uz, 0.18, 0.05, 0.3, 0.32, OAK); colBox(cols, x, z, ux, uz, 0.28, 0.25, 0, 0.88, 'hive'); } };
   const SIZE = { shed: 1.3, table: 1.2, dryer: 1.15, compost: 0.7, swing: 1.35, hive: 0.4 };
   for (const [i, y] of yards.entries()) {
-    const u = y.a, n = y.n, W2 = y.half, dep = y.depth, R = k => hs(y.f[0] + k * 3.1, y.f[1] - k * 1.7), pos = (t, d) => [y.f[0] + u[0] * t + n[0] * d, y.f[1] + u[1] * t + n[1] * d]; if (dep < 4.5 || W2 < 1.9) continue; let any = 0;
+    const u = y.a, n = y.n, W2 = y.half, dep = y.depth, R = k => hs(y.f[0] + k * 3.1, y.f[1] - k * 1.7), pos = (t, d) => [y.f[0] + u[0] * t + n[0] * d, y.f[1] + u[1] * t + n[1] * d]; if (dep < 4.5 || W2 < 1.9) continue; let any = 0; const td = y.door ?? 0; if (y.door !== null) placed.push([...pos(td, 0.75), 0.75]);
     const put = (k, t, d) => { const [x, z] = pos(t, d); if (!take(k, x, z, SIZE[k])) return false; KINDS[k](x, z, [n[1], -n[0]], R(9)); any++; return true; };      // (u, -n): the front looks back at the house
     const s = R(1) < 0.5 ? -1 : 1, far = Math.min(dep, 14) - 2.2;
     let sh = null; if (R(2) < 0.5) for (const t of [s * (W2 - 1.85), -s * (W2 - 1.85), 0]) if (put('shed', t, far)) { sh = [t, far]; break; }
     if (R(3) < 0.62) { const [x, z] = pos(-s * (W2 - 1.9) * (0.6 + 0.4 * R(4)), dep * (0.5 + 0.2 * R(5))); if (tree(x, z)) any++; }
     if (R(6) < 0.45) put('table', s * Math.max(0, W2 - 1.7) * R(7), 2.7); else if (R(6) < 0.8) put('dryer', s * Math.max(0, W2 - 1.6) * 0.7, 3.2 + R(7));
     if (R(8) < 0.24 && dep > 9) put('swing', 0, dep * 0.55); if (R(10) < 0.45) put('compost', -s * (W2 - 1.25), far + 0.4);
-    if (sh || R(11) < 0.4) { const [t1, d1] = sh ?? [0, dep - 3]; for (let d = 1.0; d < d1 - 1.0; d += 0.72) { const [x, z] = pos(t1 * Math.min(1, d / 3) + (hs(d, i) - 0.5) * 0.1, d); if (at(x, z) === YARD && clear(x, z, 0.24)) obox(A, 'flags', x, z, u[0], u[1], 0.2 + 0.04 * hs(i, d), 0.2, 0, 0.022, mul([0.9, 0.88, 0.84], 0.85 + 0.2 * hs(d, i)), 'tnsew'); } }
+    if (sh || R(11) < 0.4) { const [t1, d1] = sh ?? [0, dep - 3]; for (let d = 1.0; d < d1 - 1.0; d += 0.72) { const [x, z] = pos(td + (t1 - td) * Math.min(1, d / 3) + (hs(d, i) - 0.5) * 0.1, d); if (at(x, z) === YARD && clear(x, z, 0.24)) obox(A, 'flags', x, z, u[0], u[1], 0.2 + 0.04 * hs(i, d), 0.2, 0, 0.022, mul([0.9, 0.88, 0.84], 0.85 + 0.2 * hs(d, i)), 'tnsew'); } }
     for (let k = 0, m = 2 + Math.floor(R(12) * 4); k < m; k++) { const [x, z] = pos(s * (W2 - 0.9), 1.6 + k * 1.15 + hs(k, i) * 0.4); if (take('shrub', x, z, 0.34)) { shrub(x, z, 0.36 + 0.2 * hs(k, i + 5), 0.6 + 0.6 * hs(i, k + 3), k + i); any++; } }
     if (any) L.yards++; }
   // the orchard: old rows, a gap where a tree died

@@ -84,7 +84,7 @@ export function makeRainCover(THREE, o) {
     if (s.I > 0.3 || s.wind > 0.5) S.want = 1; else if (s.I < 0.02 && s.wind < 0.35 && s.wet < 0.75) S.want = 0;
     if (S.fold !== S.want) { S.fold = S.want > S.fold ? Math.min(1, S.fold + dt / 16) : Math.max(0, S.fold - dt / 18); F.uFold.value = S.fold; const op = S.fold < 0.5; if (op !== S.open || S.fold === S.want) { S.open = op; onFold?.(); } }
     // washing: in at the first drops, out by day once the stone is dry
-    const wr = s.I > 0.03 || s.over > 0.9 && s.wind > 0.45 ? 1 : s.I < 0.01 && s.wet < 0.25 ? 0 : S.wr ?? 0; S.wr = wr;
+    const wr = s.dark || s.I > 0.03 || s.over > 0.9 && s.wind > 0.45 ? 1 : s.I < 0.01 && s.wet < 0.25 ? 0 : S.wr ?? 0; S.wr = wr;
     if (S.reel !== wr) { S.reel = wr > S.reel ? Math.min(1, S.reel + dt / 9) : Math.max(0, S.reel - dt / 12); }
     if (CLUT.cloth) { CLUT.cloth.uReel.value = S.reel; CLUT.cloth.uGustK.value = 1 + 1.1 * s.wind; if (CLUT.cloth.mesh) CLUT.cloth.mesh.visible = S.reel < 1; }
     // glass: wet within a minute, dry in about ten
@@ -92,6 +92,6 @@ export function makeRainCover(THREE, o) {
     G.uGl.value = Math.min(1, S.glass * (0.45 + 0.6 * Math.min(1, s.I * 1.6 + 0.25))); G.uGT.value = (G.uGT.value + dt) % 3600; G.uGI.value = s.I; G.uGA.value.copy(s.air);
     WI.uSp.value = Math.max(0, (s.I - 0.4) / 0.6); WI.uSt.value = s.I < 0.05 ? Math.max(0, Math.min(1, (s.wet - 0.12) * 1.8)) * s.sun : 0; WI.uV.value.set(s.vx, s.vz); WI.uAir.value.copy(s.air); wisps.visible = WI.uSp.value > 0.02 || WI.uSt.value > 0.03; }
   // loading a save, or a jump of the clock: as it would have been left by now, nobody running to wind the awnings in
-  function snap(s) { S.want = S.fold = s.I > 0.3 || s.wind > 0.5 ? 1 : 0; F.uFold.value = S.fold; S.open = S.fold < 0.5; S.wr = S.reel = s.I > 0.03 || s.wet >= 0.25 || s.rk > 0.9 && s.wind > 0.45 ? 1 : 0; S.glass = s.I > 0.03 ? 1 : s.wet > 0.5 ? 0.3 : 0; onFold?.(); }
+  function snap(s) { S.want = S.fold = s.I > 0.3 || s.wind > 0.5 ? 1 : 0; F.uFold.value = S.fold; S.open = S.fold < 0.5; S.wr = S.reel = s.dark || s.I > 0.03 || s.wet >= 0.25 || s.rk > 0.9 && s.wind > 0.45 ? 1 : 0; S.glass = s.I > 0.03 ? 1 : s.wet > 0.5 ? 0.3 : 0; onFold?.(); }
   return { snap, S, F, G, AW, rainGlass, drips, wisps, WI, update, get open() { return 1 - S.fold; } };
 }

@@ -148,7 +148,7 @@ export function makeWeather(THREE, o) {
     const k = W.k, rk = W.rk, I = W.I, X = Math.max(I, W.S);                                  // X: whatever falls (it closes the view and the sky alike)
     // the ground in game time (a jump of the clock: as the calendar's last hours would have left it, in Auto)
     const wk = week(), dm = W.last == null ? 1e9 : wk - W.last, jump = dm < -0.01 || dm > 20, gm = jump ? 0 : Math.max(0, dm); W.last = wk;
-    if (jump && W.rainMode === 0) { const g = settle(W.seed, week()); W.wet = g.wet; W.pud = g.pud; auto(W.seed, week(), now); part(now.I); W.rk = now.over; W.storm = now.storm; W.wind = now.wind; W.cell = now.cell; W.gone = now.gone; W.runoff = Math.max(0, Math.min(1, (W.I - 0.08) * 1.5)); cover?.snap(W); }
+    if (jump && W.rainMode === 0) { const g = settle(W.seed, week()); W.wet = g.wet; W.pud = g.pud; auto(W.seed, week(), now); part(now.I); W.rk = now.over; W.storm = now.storm; W.wind = now.wind; W.cell = now.cell; W.gone = now.gone; W.runoff = Math.max(0, Math.min(1, (W.I - 0.08) * 1.5)); (W.dark = isNight(), cover?.snap(W)); }
     else { stepGround(W, Math.max(I, thaw() * 0.13), W.cold.fz > 0.5 && I === 0 ? gm * 0.12 : gm, (1 - rk) * (1 - nightK) + W.wind); W.runoff = stepRunoff(W.runoff, Math.max(I, thaw() * 0.4), gm); }
     cold(wk, dm, gm, min, nightK);
     // fog: distance, colour (greyer the thicker; lit warm by the town at night)
@@ -190,7 +190,7 @@ export function makeWeather(THREE, o) {
     if (W.flash > 0.004) { const f = W.flash * (0.1 + 0.08 * (1 - nightK)); air.r += 0.74 * f; air.g += 0.82 * f; air.b += f; }      // each drop catches the flash
     FALL.update(dt, I, vx, vz, air, far);
     run?.update(dt, { I, runoff: W.runoff, pud: W.pud, sky: WU.uMir.value, air, pos: o.walker?.(), grounded: o.grounded?.() ?? true, halfH: o.halfH?.() });
-    cover?.update(dt, { I, wind: W.wind, wet: W.wet, over: rk, air, sun: Math.min(1, sun.intensity / 1.1) * (o.day && o.day.D.el > 2 ? 1 : 0), vx, vz, gm });
+    W.dark = isNight(); cover?.update(dt, { dark: W.dark, I, wind: W.wind, wet: W.wet, over: rk, air, sun: Math.min(1, sun.intensity / 1.1) * (o.day && o.day.D.el > 2 ? 1 : 0), vx, vz, gm });
     snow?.update(dt, { W, nightK, sky: scene.fog.color, sun, hemi, vx, vz, air, far, min, day: o.day, fall: FALL });
     // sound
     if (S.ctx && S.ctx.state === 'running' && S.g) {
@@ -228,7 +228,8 @@ export function makeWeather(THREE, o) {
     if (w.cold) { W.cold = fresh(); for (const k in W.cold) if (Number.isFinite(w.cold[k])) W.cold[k] = Math.max(0, Math.min(k === 'fd' || k === 'fall' ? 1e4 : k === 'hs' ? 3 : 1, w.cold[k])); } else W.cold = settleSnow(W.seed, week(), { fog: autoFog }); snow?.load?.(w.prints);
     settleIn(); }
   // (W.last: the first frame after a load is no jump of the clock; it threw the saved snow and puddles away) you come back into the rain you left: falling, the gutters running, awnings and washing already in
-  function settleIn() { W.last = week(); snap(); W.k = target(week() % 1440); W.runoff = Math.max(0, Math.min(1, (W.I - 0.08) * 1.5)); cover?.snap(W); }
+  const isNight = () => { const m = week() % 1440; return m < 500 || m > 1170; };                 // the hours nobody leaves washing out
+  function settleIn() { W.last = week(); snap(); W.k = target(week() % 1440); W.runoff = Math.max(0, Math.min(1, (W.I - 0.08) * 1.5)); (W.dark = isNight(), cover?.snap(W)); }
   // tests and jumps: be at this weather now
   function snap() { const lv = RL[MODE_LEVEL[W.rainMode]], T = W.rainMode === 0 ? auto(W.seed, week(), now) : lv; if (lv) now.over = lv.over; part(T.I); W.rk = T.over; W.storm = T.storm; W.wind = T.wind; W.cell = T.cell ?? 0; W.gone = T.gone ?? 0; }
   return { W, update, cycle, cycleRain, toggleRain: cycleRain, mood, label, audio, save, load, snap, fall: FALL, bow, attach: x => { cover = x.cover ?? cover; sky2 = x.sky ?? sky2; run = x.run ?? run; snow = x.snow ?? snow; if (x.cover) x.cover.onRoof = () => { FALL.R.dirty = true; }; } };

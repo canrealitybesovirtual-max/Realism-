@@ -143,7 +143,7 @@ export function makeFurniture(THREE, scene, P, T) {
     const fm = new THREE.InstancedMesh(fg, new THREE.MeshLambertMaterial({ color: 0xffffff }), idx.length), dm = new THREE.InstancedMesh(dg, new THREE.MeshLambertMaterial({ color: 0x232220 }), idx.length);
     const M4 = new THREE.Matrix4(), Q = new THREE.Quaternion(), E = new THREE.Euler(), V = new THREE.Vector3(), S1 = new THREE.Vector3(1, 1, 1), C = new THREE.Color();
     idx.forEach((i, k) => { const s = P.BIKE_STANDS[i], along = s.along === 'z' ? Math.PI / 2 : 0; Q.setFromEuler(E.set(0, along + (k % 2 ? Math.PI : 0), 0.06, 'YXZ'));
-      const off = s.along === 'z' ? [0.12, 0] : [0, 0.12]; M4.compose(V.set(s.p[0] + off[0], 0.12, s.p[1] + off[1]), Q, S1); fm.setMatrixAt(k, M4); dm.setMatrixAt(k, M4); fm.setColorAt(k, C.setHex(cols[k % cols.length])); });
+      const off = s.along === 'z' ? [0.12, 0] : [0, 0.12]; M4.compose(V.set(s.p[0] + off[0], s.y ?? 0.12, s.p[1] + off[1]), Q, S1); fm.setMatrixAt(k, M4); dm.setMatrixAt(k, M4); fm.setColorAt(k, C.setHex(cols[k % cols.length])); });
     for (const m of [fm, dm]) { m.castShadow = true; m.receiveShadow = true; group.add(m); }
   }
   group.traverse(o => { if (o.isMesh) o.receiveShadow = true; }); bakeParts(THREE, solid);

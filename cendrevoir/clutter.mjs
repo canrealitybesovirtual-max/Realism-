@@ -418,6 +418,7 @@ export function makeClutter(THREE, scene, P, T, M, mergeGeometries, WU = null) {
     let n = 0;
     for (let k = 0; k < 4 && n < 2; k++) { const [wx, wz, nx, nz, L] = walls[(k + Math.floor(hs(x0, z1) * 4)) % 4], tx = -nz, tz = nx;
       for (const u of [-0.32, 0.3]) { const off = u * L, cx = wx + tx * off + nx * 0.25, cz = wz + tz * off + nz * 0.25;
+        if (P.BIKE_STANDS.some(b => Math.hypot(b.p[0] - cx, b.p[1] - cz) < 2.2) || (T.lanes?.backs ?? []).some(b => Math.hypot(b[0] - cx, b[1] - cz) < 1.9)) continue;      // not in the bicycle shelter or before a back door
         if (!PL.some(pl => P.inObb(pl, cx - nx * 0.5, cz - nz * 0.5)) || doorsAll.some(dd => { const dp = dd.p ?? (dd.o ? [dd.o[0] + dd.r[0] * (dd.s0 + dd.s1) / 2, dd.o[1] + dd.r[1] * (dd.s0 + dd.s1) / 2] : null); return dp && Math.hypot(dp[0] - cx, dp[1] - cz) < 2.4; })) continue;
         if (n === 0) stacks.push({ x: cx, z: cz, y: P.terrainY(cx, cz), yaw: Math.atan2(nx, nz) }); else bins.push({ x: cx, z: cz, y: P.terrainY(cx, cz), yaw: Math.atan2(nx, nz) });
         n++; if (n >= 2) break; } } }
@@ -604,18 +605,23 @@ export function makeClutter(THREE, scene, P, T, M, mergeGeometries, WU = null) {
   // The town's lantern on a wrought-iron console 4 m up, 0.75 m out from a facade, every 15-19 m alternating sides, between
   // the first-floor windows; pushed into P.LAMPS (kind 'console') so they light at dusk with pools, halos and real light.
   const consoles = [];
-  for (const w of (P.WAYS ?? []).filter(w => ['street', 'lane', 'alley'].includes(w.kind) && w.name)) {
-    for (let si = 0; si + 1 < w.pts.length; si++) { const [ax, az] = w.pts[si], [bx, bz] = w.pts[si + 1], L = Math.hypot(bx - ax, bz - az), tx = (bx - ax) / L, tz = (bz - az) / L;
-      for (let at = 7, k = 0; at < L - 4; at += 15 + hs(at, ax) * 4, k++) { const sd = (k + si) % 2 ? 1 : -1, nx = -tz * sd, nz = tx * sd;
-        let done = false;
-        for (const shift of [0, 0.3, -0.3, 0.6, -0.6, 0.9, -0.9, 1.2, -1.2, 1.5, -1.5, 1.8, -1.8, 2.1, -2.1, 2.4, -2.4]) { if (done) break; const cx = ax + tx * (at + shift), cz = az + tz * (at + shift);
+  const hangLamp = (cx, cz, nx, nz, tx, tz, w) => {
           let f = null; for (let t = w.w / 2 - 0.6; t < w.w / 2 + 3; t += 0.1) { const x = cx + nx * t, z = cz + nz * t, pl = PL.find(q => P.inObb(q, x, z)); if (pl) { f = { x: cx + nx * (t - 0.05), z: cz + nz * (t - 0.05), pl }; break; } }
-          if (!f || (f.pl.eaves ?? 9) < 5.4 || f.pl.church || f.pl.landmark) continue;
+          if (!f || (f.pl.eaves ?? 9) < 5.4 || f.pl.church || f.pl.landmark) return false;
           const y0 = P.terrainY(f.x, f.z), clash = wins.some(wn => { const ys = wn.q.map(v => v[1]); if (Math.min(...ys) > y0 + 5.1 || Math.max(...ys) < y0 + 3.4) return false;
             const off = wn.q.map(v => (v[0] - f.x) * nx + (v[2] - f.z) * nz); if (Math.min(...off.map(Math.abs)) > 0.7) return false;   // a window on this facade at bracket height
             const ss = wn.q.map(v => (v[0] - f.x) * tx + (v[2] - f.z) * tz); return Math.min(...ss) < 0.4 && Math.max(...ss) > -0.4; });
-          if (clash || doorsAll.some(dd => { const dp = dd.p ?? dd.o; return dp && Math.hypot(dp[0] - f.x, dp[1] - f.z) < 1.4; }) || consoles.some(c => Math.hypot(c.f[0] - f.x, c.f[1] - f.z) < 9)) continue;
-          consoles.push({ f: [f.x, f.z], n: [-nx, -nz], y0, jet: f.pl.jetty ?? 0 }); done = true; } } } }
+          if (clash || doorsAll.some(dd => { const dp = dd.p ?? dd.o; return dp && Math.hypot(dp[0] - f.x, dp[1] - f.z) < 1.4; }) || consoles.some(c => Math.hypot(c.f[0] - f.x, c.f[1] - f.z) < 9)) return false;
+          if ((T.balc ?? []).some(b => { const X = f.x - b.o[0], Z = f.z - b.o[1], s = X * b.r[0] + Z * b.r[1]; return Math.abs(X * b.n[0] + Z * b.n[1]) < 0.6 && s > b.s0 - 0.35 && s < b.s1 + 0.35 && b.y > y0 + 3.3 && b.y < y0 + 5.6; })) return false;      // nor up against a balcony's slab and corbels
+          consoles.push({ f: [f.x, f.z], n: [-nx, -nz], y0, jet: f.pl.jetty ?? 0 }); return true; };
+  for (const w of (P.WAYS ?? []).filter(w => ['street', 'lane', 'alley'].includes(w.kind) && w.name)) {
+    for (let si = 0; si + 1 < w.pts.length; si++) { const [ax, az] = w.pts[si], [bx, bz] = w.pts[si + 1], L = Math.hypot(bx - ax, bz - az), tx = (bx - ax) / L, tz = (bz - az) / L;
+      for (let at = 7, k = 0; at < L - 4; at += 15 + hs(at, ax) * 4, k++) { const sd = (k + si) % 2 ? 1 : -1, nx = -tz * sd, nz = tx * sd;
+        for (const shift of [0, 0.3, -0.3, 0.6, -0.6, 0.9, -0.9, 1.2, -1.2, 1.5, -1.5, 1.8, -1.8, 2.1, -2.1, 2.4, -2.4]) if (hangLamp(ax + tx * (at + shift), az + tz * (at + shift), nx, nz, tx, tz, w)) break; } }
+    // no stretch of a street left in the dark: where the next light is over 11 m off, the nearest wall that will take a bracket
+    for (let si = 0; si + 1 < w.pts.length; si++) { const [ax, az] = w.pts[si], [bx, bz] = w.pts[si + 1], L = Math.hypot(bx - ax, bz - az), tx = (bx - ax) / L, tz = (bz - az) / L;
+      for (let at = 1; at < L; at += 0.5) { const x = ax + tx * at, z = az + tz * at; if ([...P.LAMPS.map(l => l.p), ...consoles.map(c => c.f)].some(q => Math.hypot(q[0] - x, q[1] - z) < 11)) continue;
+        hangLamp(x, z, -tz, tx, tx, tz, w) || hangLamp(x, z, tz, -tx, tx, tz, w); } } }
   for (const c of consoles) P.LAMPS.push({ p: [c.f[0] + c.n[0] * (0.75 + c.jet), c.f[1] + c.n[1] * (0.75 + c.jet)], kind: 'console', n: c.n });
   // brown tourist finger-signs (France: white lettering on brown for monuments) clamped to lamp standards, 2.0-2.5 m up,
   // each blade pointing straight at its place; text on both faces from one canvas atlas

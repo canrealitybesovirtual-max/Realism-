@@ -36,7 +36,7 @@ export function makeWebs(THREE, scene, P, T) {
   P.BIKE_STANDS.forEach((b, i) => {
     if (H(i, 11) > 0.5) return;
     const yaw = b.along === 'z' ? Math.PI / 2 : 0, sd = H(i, 12) < 0.5 ? -1 : 1, lx = sd * 0.19, s = 0.26;
-    q.setFromAxisAngle(up, yaw); const off = V(lx, 0.12 + 0.15, 0).applyQuaternion(q);
+    q.setFromAxisAngle(up, yaw); const off = V(lx, (b.y ?? 0.12) + 0.15, 0).applyQuaternion(q);
     add(V(b.p[0], 0, b.p[1]).add(off), q.clone(), s, s, 1);
   });
   // benches: between a front leg and the ground, under the seat
