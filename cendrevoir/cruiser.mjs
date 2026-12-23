@@ -55,9 +55,9 @@ export function makeCruiser(THREE, scene, P, BOATS, LOCK, ROW) {
   const lockBusy = () => ROW?.R?.on && ROW.boat && ROW.boat.x > LK.x0 - 22 && ROW.boat.x < LK.x1 + 10;   // you are using the lock
   let t = 0;
   let FAR = false;                                           // you are out by the canal: it comes from and goes well past the walls
-  function update(dt, minute, far = false) {
+  function update(dt, minute, far = false, cruising = true) {   // cruising: the hire season, April to October
     FAR = far;
-    t += dt; const day = minute >= 540 && minute <= 1110;
+    t += dt; const day = cruising && minute >= 540 && minute <= 1110; if (!cruising && ST.mode !== 'wait') { ST.mode = 'wait'; ST.t = 0; boat.x = ST.dir * -140; LOCK.S.came = 0; }
     // portcullises: lift when the boat is within 30 m of a gate and heading for it, drop once it is 4 m past
     for (const G of gates) {
       const d = boat.x - G.x, lockBetween = (boat.x < LK.x1 && G.x > LK.x1) || (boat.x > LK.x0 && G.x < LK.x0);

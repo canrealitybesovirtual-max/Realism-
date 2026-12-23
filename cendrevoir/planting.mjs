@@ -3,7 +3,7 @@
 // clump, its flowers, lavender, a fern) and the flowers' colours:
 // - pots, lamp-post baskets, bridge and window boxes: geraniums from mid-May (after the Ice Saints) to the end of October,
 //   winter heather until mid-March, then pansies and primroses;
-// - the Belvedere parterre: asters in autumn, violas over the winter, tulips from mid-April, summer bedding from late May;
+// - the Belvedere parterre: asters in autumn, violas over the winter (few flowers till March), tulips from mid-April, summer bedding from late May;
 // - lavender flowers from mid-June to August (and still on 2 October, as drawn), grey-green in the cold months.
 const h1 = (i, k = 0) => { const x = Math.sin(i * 127.1 + k * 311.7 + 3.7) * 43758.5453; return x - Math.floor(x); };
 const HEATHER = ['#c8789e', '#efe6ea', '#a65a92', '#d89ab8'], PANSY = ['#e6bc2e', '#6a4cb4', '#f0ece2', '#d06a24', '#3e4fa8', '#e8d070'], TULIP = ['#cf3226', '#e6b42e', '#e2688c', '#f2ece2', '#5e2650', '#e07a2a'], BED = ['#d8322a', '#ea86a4', '#f4efe8', '#e85a3a'], MUMS = ['#c84a6a', '#e8d8c8', '#d8902a', '#8a5ab8', '#b8282a'];
@@ -31,15 +31,18 @@ export function makePlanting(THREE, o) {
   }
   const matOf = k => mats[k] ??= sheet(k);
   // ---------------------------------------------------------------- phases
-  const boxPhase = x => x >= 138 && x < 303 ? 'base' : x >= 303 || x < 75 ? 'winter' : 'spring', bedPhase = x => x >= 245 && x < 320 ? 'base' : x >= 320 || x < 100 ? 'spring' : x < 131 ? 'tulip' : x < 143 ? 'bare' : 'bed';
+  const boxPhase = x => x >= 138 && x < 303 ? 'base' : x >= 303 || x < 75 ? 'winter' : 'spring', bedPhase = x => x >= 245 && x < 320 ? 'base' : x >= 320 || x < 62 ? 'viola' : x < 100 ? 'spring' : x < 131 ? 'tulip' : x < 143 ? 'bare' : 'bed';
+  // violas hold a flower here and there through the frosts: a third of the bed's flower cards
+  const FULL = new Map(), FEW = new Map(), few = g => { const o = g.clone(), n = Math.floor((g.index ? g.index.count : g.attributes.position.count) / 18) * 6; o.setDrawRange(0, n); return o; };
   const KEEP = new Map(), cc = new THREE.Color();
   function dress(e, phase, i0) {
-    const im = e.im; if (!im) return; im.material = matOf(phase === 'bed' || phase === 'bare' ? 'base' : phase);
+    const im = e.im; if (!im) return; im.material = matOf(phase === 'bed' || phase === 'bare' ? 'base' : phase === 'viola' ? 'spring' : phase);
+    if (e.role === 'bed') im.geometry = phase === 'viola' ? FEW.get(im) ?? FEW.set(im, few(im.geometry)).get(im) : FULL.get(im) ?? FULL.set(im, im.geometry).get(im);
     if (e.role === 'leaf') { im.visible = im.userData.show = phase !== 'bare'; return; }
     im.visible = im.userData.show = phase !== 'bare' && !(e.trail && phase !== 'base');
     if (phase === 'bare' || !im.instanceColor) return; if (!KEEP.has(im)) KEEP.set(im, im.instanceColor.array.slice());
     if (phase === 'base') im.instanceColor.array.set(KEEP.get(im));
-    else { const pal = { winter: HEATHER, spring: PANSY, tulip: TULIP, bed: BED }[phase], n = im.count; for (let i = 0; i < n; i++) { const k = e.role === 'bed' ? Math.floor(h1(Math.floor(i / 7), i0) * pal.length) : Math.floor(h1(i, i0) * pal.length); cc.set(pal[k]).multiplyScalar(0.88 + 0.2 * h1(i, 9)).toArray(im.instanceColor.array, i * 3); } }
+    else { const pal = { winter: HEATHER, spring: PANSY, viola: PANSY, tulip: TULIP, bed: BED }[phase], n = im.count; for (let i = 0; i < n; i++) { const k = e.role === 'bed' ? Math.floor(h1(Math.floor(i / 7), i0) * pal.length) : Math.floor(h1(i, i0) * pal.length); cc.set(pal[k]).multiplyScalar(0.88 + 0.2 * h1(i, 9)).toArray(im.instanceColor.array, i * 3); } }
     im.instanceColor.needsUpdate = true;
   }
   // the kit atlas's flower box (window boxes and balconies): the cell painted again

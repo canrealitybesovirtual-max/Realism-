@@ -356,16 +356,16 @@ export function makeClutter(THREE, scene, P, T, M, mergeGeometries) {
   // and squashes, cheese wheels, bread in baskets, honey jars, potted chrysanthemums; spare crates stacked behind.
   const MK = { stalls: 0 }, mk0 = scene.children.length;
   if (P.MARKET?.length) {
-    const GC = document.createElement('canvas'); GC.width = 32 * 9; GC.height = 32; const gq = GC.getContext('2d');
+    const GC = document.createElement('canvas'); GC.width = 32 * 12; GC.height = 32; const gq = GC.getContext('2d');
     const GOODS = [['#b8322a', '#d8a030', 3.4], ['#b8b048', '#8a9a30', 3.2], ['#4a2a5a', '#6a3a7a', 2.2], ['#a8865a', '#8a6a44', 3.6], ['#5a8a3a', '#a8c870', 5], ['#d86a1a', '#e88a2a', 1.6], ['#7a5232', '#b08a5a', 3.8], ['#3a2a4a', '#5a3a6a', 2.6]];   // apples, pears, grapes, potatoes, cabbages, carrots, ceps, plums
-    GOODS.push(GOODS[4]);                                                            // the ninth cell: the pumpkin stalls' own crates (cabbages now, asparagus or roots in their season: marketyear.mjs)
-    GOODS.forEach(([a, b, r], i0) => { const x0 = i0 * 32, i = i0 === 8 ? 4 : i0; gq.fillStyle = '#3a2a1c'; gq.fillRect(x0, 0, 32, 32);
+    for (let k = 0; k < 4; k++) GOODS.push(GOODS[4]);                                // the last four cells: the pumpkin stalls' own crates (all cabbages now; four kinds of roots, or asparagus, melons and salads in their season: marketyear.mjs)
+    GOODS.forEach(([a, b, r], i0) => { const x0 = i0 * 32, i = i0 >= 8 ? 4 : i0; gq.fillStyle = '#3a2a1c'; gq.fillRect(x0, 0, 32, 32);
       for (let k = 0; k < 120; k++) { const x = x0 + 2 + R(i, k) * 28, y = 2 + R(k, i + 3) * 28; gq.fillStyle = R(k, i) < 0.5 ? a : b; gq.beginPath();
         if (i === 5) gq.ellipse(x, y, 1.3, 4, R(i, k + 1) * 3, 0, 6.28); else gq.arc(x, y, r * (0.8 + R(k, 1) * 0.4), 0, 6.28); gq.fill();
         gq.strokeStyle = 'rgba(0,0,0,0.35)'; gq.lineWidth = 0.7; gq.stroke();                     // a dark rim: each piece reads on its own
         gq.fillStyle = 'rgba(255,255,255,0.35)'; gq.fillRect(x - r * 0.4, y - r * 0.5, 1, 1); } });
     const goodsTex = new THREE.CanvasTexture(GC); goodsTex.magFilter = THREE.NearestFilter; goodsTex.minFilter = THREE.NearestMipmapNearestFilter; goodsTex.colorSpace = THREE.SRGBColorSpace;
-    const KIND_GOODS = { veg: [3, 4, 5], fruit: [0, 1, 2, 7], mushroom: [6, 6, 3], pumpkin: [8], cheese: [], bread: [], flowers: [], honey: [] };
+    const KIND_GOODS = { veg: [3, 4, 5], fruit: [0, 1, 2, 7], mushroom: [6, 6, 3], pumpkin: [8, 9, 10, 11], cheese: [], bread: [], flowers: [], honey: [] };
     const wood = [], metal = [], cloth = [], canopy = [], goods = [], solid = [], gourds = [], pots2 = [];
     const col3 = (g, c) => { const n = g.attributes.position.count, a = new Float32Array(n * 3), cc2 = new THREE.Color(c); for (let i = 0; i < n; i++) a.set([cc2.r, cc2.g, cc2.b], i * 3); g.setAttribute('color', new THREE.BufferAttribute(a, 3)); return g; };
     const CLOTH = ['#e8e2d0', '#2f5a3e', '#8a2a2a', '#28406a', '#d8c8a0', '#5a4a6a'];
@@ -387,7 +387,7 @@ export function makeClutter(THREE, scene, P, T, M, mergeGeometries) {
         const gi = kinds[(c + r2 * 2 + si) % kinds.length], x = -0.98 + c * 0.65, z = r2 ? -0.2 : 0.22, y = 0.88 + (r2 ? 0.12 : 0), rx = 0.28;
         put(wood, new THREE.BoxGeometry(0.56, 0.2, 0.38).translate(0, 0.1, 0).rotateX(rx).translate(x, y, z));   // the crate and its heaped produce, tilted together
         const top = new THREE.PlaneGeometry(0.52, 0.34).rotateX(-Math.PI / 2).translate(0, 0.215, 0).rotateX(rx).translate(x, y, z), uv = top.attributes.uv;
-        for (let i = 0; i < uv.count; i++) uv.setX(i, (gi + uv.getX(i)) / 9); put(goods, top); }
+        for (let i = 0; i < uv.count; i++) uv.setX(i, (gi + uv.getX(i)) / 12); put(goods, top); }
       if (m.kind === 'pumpkin') for (let k = 0; k < 14; k++) { const x = -1.1 + (k % 7) * 0.36 + R(k, si) * 0.06, z = k < 7 ? 0.25 : -0.2, r3 = 0.13 + R(si, k) * 0.07;
         put(gourds, col3(new THREE.IcosahedronGeometry(r3, 1).scale(1, 0.72, 1).translate(x, 0.88 + r3 * 0.72, z), R(k, 7) < 0.7 ? '#d8701e' : (R(k, 8) < 0.5 ? '#b89a3a' : '#5a7a3a')));
         if (k < 5) put(gourds, col3(new THREE.IcosahedronGeometry(0.22, 1).scale(1, 0.7, 1).translate(-1.0 + k * 0.5, 0.15, 0.85), '#c8661c')); }   // big ones on the ground in front

@@ -9,7 +9,7 @@ import { dateOf, dayOf, holiday, marketUp, MO, WD, MAXDAY } from './season.mjs';
 import { moonPos } from './moon.mjs';
 import { solar } from './daytime.mjs';
 
-const W = 880, H = 1000, SEASONS = [['Spring', 4, 24], ['Summer', 7, 18], ['Autumn', 10, 28], ['Winter', 1, 16]];
+const W = 880, SEASONS = [['Spring', 4, 24], ['Summer', 7, 18], ['Autumn', 10, 28], ['Winter', 1, 16]];
 // the moon's age as a share of its lit side, waxing positive: -1..1 (from the sun's and the moon's places at local noon)
 export function moonPhase(day) {
   const d = Math.PI / 180, m = moonPos(day, 720), s = solar(dateOf(day).doy, 720), v = o => [Math.cos(o.el * d) * Math.sin(o.az * d), Math.sin(o.el * d), Math.cos(o.el * d) * Math.cos(o.az * d)], a = v(m), b = v(s), c = a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
@@ -22,6 +22,7 @@ function phaseMark(day) {
   if (PH.size > 400) PH.clear(); PH.set(day, r); return r;
 }
 export function makeCalendar(THREE, camera, a) {
+  const bh = a.touch ? 88 : 58, H = a.touch ? 1096 : 1000;                                   // on a phone the buttons are a thumb high
   const { DAY, arrived } = a, C = { on: false, xr: false, sel: 0, items: [], view: null };
   const cv = document.createElement('canvas'); cv.width = W; cv.height = H; const g = cv.getContext('2d');
   const F = (px, b = '') => `${b} ${px}px Georgia, 'Times New Roman', serif`, ink = '#2e2620', red = '#a02a1e', pale = '#9a8d78';
@@ -33,10 +34,10 @@ export function makeCalendar(THREE, camera, a) {
     push(40, 40, 90, 74, () => turn(-1), 'prev'); push(W - 130, 40, 90, 74, () => turn(1), 'next');
     C.cells = []; for (let d = 1; d <= n; d++) { const k = lead + d - 1, day = first + d - 1; C.cells.push({ d, day, x: 40 + (k % 7) * 114.5, y: 232 + Math.floor(k / 7) * 84 }); }
     for (const c of C.cells) if (c.day >= 0 && c.day <= MAXDAY) push(c.x, c.y, 110, 80, () => go(c.day), 'day' + c.day);
-    const row = (yy, list) => { const w = (W - 80 - (list.length - 1) * 12) / list.length; list.forEach(([t, f], i) => { push(40 + i * (w + 12), yy, w, 58, f, t); }); };
+    const row = (yy, list) => { const w = (W - 80 - (list.length - 1) * 12) / list.length; list.forEach(([t, f], i) => { push(40 + i * (w + 12), yy, w, bh, f, t); }); };
     row(748, [['− day', () => go(DAY.D.day - 1)], ['+ day', () => go(DAY.D.day + 1)], ['− month', () => month(-1)], ['+ month', () => month(1)]]);
-    row(818, SEASONS.map(([n, mm, dd]) => [n, () => season(mm, dd)]));
-    row(888, [['2 October 2026', () => go(0)], ['Close', () => C.close()]]);
+    row(760 + bh, SEASONS.map(([n, mm, dd]) => [n, () => season(mm, dd)]));
+    row(772 + 2 * bh, [['2 October 2026', () => go(0)], ['Close', () => C.close()]]);
     C.sel = Math.min(C.sel, C.items.length - 1);
   }
   function draw() {
@@ -61,7 +62,7 @@ export function makeCalendar(THREE, camera, a) {
     for (const b of C.items) { if (b.kind.startsWith('day')) continue; const ar = b.kind === 'prev' || b.kind === 'next'; g.fillStyle = b.kind === 'Close' ? '#c9b48a' : '#ddd0b2'; g.fillRect(b.x, b.y, b.w, b.h); g.strokeStyle = '#8a7a5e'; g.lineWidth = 1.5; g.strokeRect(b.x, b.y, b.w, b.h);
       g.fillStyle = ink; g.font = F(ar ? 40 : 23, 'bold'); g.fillText(ar ? (b.kind === 'prev' ? '‹' : '›') : b.kind, b.x + b.w / 2, b.y + b.h / 2 + 1); }
     if (it && C.keys) { g.strokeStyle = '#1d3a7a'; g.lineWidth = 5; g.strokeRect(it.x - 1, it.y - 1, it.w + 2, it.h + 2); }
-    g.font = F(15, 'italic'); g.fillStyle = pale; g.fillText(C.xr ? 'Right stick: move · trigger: choose · Y or grip: close' : a.touch ? 'Tap a day' : 'Click a day · arrows and Enter · C or Esc closes', W / 2, 962);
+    g.font = F(15, 'italic'); g.fillStyle = pale; g.fillText(C.xr ? 'Right stick: move · trigger: choose · Y or grip: close' : a.touch ? 'Tap a day' : 'Click a day · arrows and Enter · C or Esc closes', W / 2, H - 38);
     if (tex) tex.needsUpdate = true;
   }
   const at = () => { C.keep = C.items[C.sel]?.kind; };

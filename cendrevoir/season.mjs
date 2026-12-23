@@ -120,6 +120,7 @@ export const AMT = {
   parasol: curve([[84, 0], [92, 1], [300, 1], [306, 0]]), song: curve([[1, 0.35], [45, 0.6], [80, 1.5], [150, 1.6], [185, 1], [215, 0.6], [275, 1], [320, 0.5]]),
   weedflower: curve([[78, 0], [100, 1], [160, 0.9], [275, 0], [300, 0]]), weed: curve([[1, 0.45], [70, 0.5], [110, 1], [290, 1], [335, 0.55]]),
   crop: curve([[1, 0.15], [60, 0.35], [90, 1], [290, 1], [320, 0.4], [345, 0.15]]),
+  straw: curve([[100, 1], [118, 0], [285, 0], [322, 1]]),                                                                                 // the reeds: dead and pale from mid-November till the new shoots
   daffodil: curve([[70, 0], [80, 1], [102, 1], [112, 0]]), crocus: curve([[48, 0], [56, 1], [74, 1], [82, 0]]), dandelion: curve([[95, 0], [106, 1], [122, 1], [140, 0.25], [165, 0]]), daisy: curve([[80, 0], [110, 1], [180, 1], [250, 0.4], [272, 0]]),
 };
 // how the valley fogs (weather.mjs's October pattern x this) and how far it holds through the day

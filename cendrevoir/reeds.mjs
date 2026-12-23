@@ -25,6 +25,9 @@ export function makeReeds(THREE, scene, P, WIND) {
     reeds.push({ x: x + (H(x, sd + 3) - 0.5) * 0.3, z: sd * (W - 0.5 - H(x, sd + 5) * 0.45), s: 0.8 + H(x, sd + 7) * 0.35, r: H(x, sd + 9) * 6.28 });
   }
   for (const [xc, zc] of [[C.gates[0][1] + 0.6, -W + 0.4], [C.gates[0][1] + 0.6, W - 0.4]]) for (let k = 0; k < 5; k++) reeds.push({ x: xc + H(k, 31) * 0.8, z: zc + (H(k, 32) - 0.5) * 0.8, s: 1 + H(k, 33) * 0.2, r: H(k, 34) * 6.28 });   // the corners by the gate
+  const uStraw = { value: 0 };                                                                     // 1: the winter's dead reeds, every green bleached to straw
+  rmat.onBeforeCompile = sh => { sh.uniforms.uStraw = uStraw; sh.fragmentShader = 'uniform float uStraw;\n' + sh.fragmentShader.replace('#include <map_fragment>', '#include <map_fragment>\ndiffuseColor.rgb = mix(diffuseColor.rgb, vec3(1.75, 1.34, 0.78) * (0.035 + dot(diffuseColor.rgb, vec3(0.3, 0.6, 0.1))), uStraw);'); };
+  rmat.customProgramCacheKey = () => 'reedstraw';
   WIND?.add(rmat, 0.5, 1.6, 0.02, 0.22, 'reed');
   const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0);
   const rim = new THREE.InstancedMesh(rgeo, rmat, reeds.length);
@@ -65,8 +68,8 @@ export function makeReeds(THREE, scene, P, WIND) {
   fim.count = flowers.length; fim.computeBoundingSphere(); scene.add(fim);
   // the year (seasonlooks.mjs): green reeds shoot up from April among the cut-down straw and are straw again by October
   const season = (S, sift) => { const x = S.sd, s = x < 50 || x >= 163 ? 1 : x < 95 ? 1 - 0.7 * (x - 50) / 45 : Math.max(0.3, 0.3 + 0.7 * (x - 105) / 58),       // the dead stems break down in March, the new ones are up by June
-      g = S.amt.reedgreen, w = x < 100 || x > 320 ? 1 : 0;
-    rim.scale.y = s; rim.position.y = Y * (1 - s); rim.updateMatrixWorld(); rmat.color.setRGB(1 - 0.42 * g + 0.2 * w, 1 + 0.12 * g - 0.04 * w, 1 - 0.35 * g - 0.12 * w);
+      g = S.amt.reedgreen; uStraw.value = S.amt.straw;
+    rim.scale.y = s; rim.position.y = Y * (1 - s); rim.updateMatrixWorld(); rmat.color.setRGB(1 - 0.42 * g, 1 + 0.12 * g, 1 - 0.35 * g);
     sift(pim, (i, h) => h < S.amt.pad); lmat.color.setRGB(1, 1, 1).lerp(new THREE.Color(0.75, 0.72, 0.62), 1 - S.amt.pad);
     sift(fim, i => S.amt.lily <= 1 ? flowers[i].late && H(i, 77) < S.amt.lily : flowers[i].late || H(i, 78) < (S.amt.lily - 1) / 5); };
   return { update: dt => { uT.value += dt; }, reeds: reeds.length, pads: pads.length, flowers: flowers.length, padList: pads, Y, season };

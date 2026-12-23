@@ -8,6 +8,7 @@
 // catch book on the back of the permit. Boats, ducks and swans keep clear of the line. No sounds, no hands.
 import { FISH, KINDS, waitFor, draw, hooked, fight, mayKeep, closed, note, cleanBook, worth, cm, kgs } from './angling.mjs';
 import { specOf } from './goods.mjs';
+import { dateOf } from './season.mjs';
 import { ANGLER } from './fishkit.mjs';
 
 const ROD = 3.9, BLANK = ROD - 0.07, NR = 18, NS = 6, NL = 18, TAU = Math.PI * 2, clamp = (a, b, x) => Math.max(a, Math.min(b, x)), sm = (a, b, x) => { const t = clamp(0, 1, (x - a) / (b - a)); return t * t * (3 - 2 * t); };
@@ -65,9 +66,10 @@ export function makeFishing(THREE, o) {
     S.why = inHull(_o.x + ux * r, _o.z + uz * r, 0.6) ? 'A boat is in the way' : 'No room to cast there'; return null;
   }
   const lockQuiet = () => !LOCK.S.seq.length && !LOCK.S.busy && LOCK.S.gate.up === LOCK.S.want.up && LOCK.S.gate.low === LOCK.S.want.low;
+  const seller = () => { const m = dateOf(o.day()).m; return m > 10 || m < 4 ? 'Tabac-presse, Quai Nord' : 'Location de barques'; };   // the boat hire is laid up from November to March
   function barred() {                                         // why you may not fish now ('' : you may)
     const d = o.day(); if (rod() && specOf(rod()).hire && rod().d < d) return 'The hired rod was for yesterday';
-    if (!bag().some(it => specOf(it).permit && (it.d ?? d) === d)) return bag().some(it => specOf(it).permit) ? 'Your permit has run out: a new one at the Location de barques (12,00 €)' : 'You need the day\'s permit: Location de barques, 12,00 €';
+    if (!bag().some(it => specOf(it).permit && (it.d ?? d) === d)) return bag().some(it => specOf(it).permit) ? 'Your permit has run out: a new one at the ' + seller() + ' (12,00 €)' : 'You need the day\'s permit: ' + seller() + ', 12,00 €';
     if (o.el() < -5.3) return 'Too dark to fish: it opens again half an hour before sunrise'; if (o.storm() > 0.35) return 'Not with a rod under a thunderstorm'; return '';
   }
   // what the place is like (angling.mjs)

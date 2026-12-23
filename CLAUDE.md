@@ -4660,3 +4660,12 @@ Lab (6 guns): grip R/L fires, off-angle grips settle, barrel grab can't fire, re
 - Limits: brook bridges closed (ROUTE BARREE), wine road closed for the harvest, towpaths closed for works, terrace wall and castle gate, hedges; x +-300, z 291.
 - Tests: landtest.mjs (from test.mjs): 16k ground drops, a capsule along every lane, things standing on the ground, the edges at a run, 5.8 km of random walks; walk.mjs routes for gates, postern, towpaths, stile, outer track. window.__cdv.OUTSIDE / GATES / GRASSOUT.
 - Cost: outside 135-300 draws, 290-750k triangles; looking back at the town 400-500 draws; standing at an open gate 1300-1500 (the town through it). Belvedere 233 draws, 694k (was 186, 623k).
+
+## Cendrevoir: seasons, second pass (headset and real phone check needed)
+- The gourd stalls' crates have four atlas cells of their own (8 to 11 of 12 in clutter.mjs's goods canvas, painted by marketyear.mjs): the four things on that stall's list by season; on 2 October all four are the same cabbages.
+- Reeds: AMT.straw (1 from mid-November to April) bleaches the card in the shader (reeds.mjs uStraw, program key reedstraw); a colour multiplier alone could not turn the green texture to straw.
+- Parterre: phase 'viola' (sd 320 to 61) draws a third of the bed's flower cards, full pansies only from March.
+- The day's fishing permit (PECHE 1 JOUR) is sold by the Tabac-presse from November to March while the boat hire is laid up; fishing.mjs names the right seller; seasontest.mjs checks that one can be had every working day.
+- The hire cruiser only passes from April to October (cruiser.mjs update's fourth argument).
+- Calendar on a phone: buttons 88 canvas px high instead of 58, page 1096 high (makeCalendar's bh and H); use C.canvas.height to turn a tap into page coordinates.
+- Walked in the real game: C, arrows, Enter, PageDown, Esc, [ ] held, new year, clock change, save and reload in January, Christmas Day shut, the empty market on a Monday, the phone page upright and sideways.
