@@ -437,7 +437,7 @@ function brushMaterial(map, fadeEnd, ms, snowy) {
         varying vec3 vTone, vH; uniform vec3 uSun;   // vH: height in the bush, cover of the card, light its leaves let through
         uniform float uWet, uSnow;`)
       .replace('#include <map_fragment>', `vec4 tx = texture2D(map, vMapUv, -.6);
-        diffuseColor = vec4(tx.rgb * vTone * ${snowy ? '1.' : 'mix(.55, 1.2, smoothstep(.1, .8, vH.x))'} * (1. - uWet * ${snowy ? '0.' : '.16'}), tx.a * vH.y);   // dark inside and at the foot
+        diffuseColor = vec4(tx.rgb * vTone * ${snowy ? 'mix(vec3(.72, .80, .92), vec3(1.), smoothstep(.12, .4, tx.g))' : 'mix(.55, 1.2, smoothstep(.1, .8, vH.x))'} * (1. - uWet * ${snowy ? '0.' : '.16'}), tx.a * vH.y);   // dark inside and at the foot
         ${snowy ? '' : 'diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.80, .825, .86), uSnow * .7 * smoothstep(.03, .1, tx.g) * smoothstep(.2, .8, vH.x));'}`)
       .replace('#include <alphatest_fragment>', `#ifdef ALPHA_TO_COVERAGE
           float cut = mix(.34, .2, smoothstep(12., 45., vViewPosition.z)); diffuseColor.a = clamp((diffuseColor.a - cut) / .36, 0., 1.); if (diffuseColor.a < .03) discard;
@@ -451,7 +451,7 @@ function brushMaterial(map, fadeEnd, ms, snowy) {
           reflectedLight.directDiffuse *= 1. + vec3(.75, .95, .35) * b * .7 * vH.x * vH.z; reflectedLight.directSpecular *= .2; reflectedLight.indirectSpecular *= .2;
           reflectedLight.indirectDiffuse *= mix(.55, 1.05, vH.x); }`);   // the sky does not reach into the thicket
   };
-  m.customProgramCacheKey = () => 'brush3' + fadeEnd.toFixed(1) + snowy;
+  m.customProgramCacheKey = () => 'brush4' + fadeEnd.toFixed(1) + snowy;
   return m;
 }
 

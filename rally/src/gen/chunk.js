@@ -419,11 +419,11 @@ function veg(w, road, ox, oz, lod, TF, HG) {
     P *= sm(1.8, 7, rd) * (1 - 0.6 * sm(42, 78, rd)) * (1 - 0.45 * inner); if (u > P || steep(x, z) > 0.9) continue;
     const v = r.next(), g = fbm(w.seed + 199, x / 19, z / 19, 2) + (r.next() - 0.5) * 0.3, cap = Math.min(0.75 + 0.3 * Math.max(0, rd - 3), 2.6 - 1.7 * inner);
     const pick = (...a) => { let t = v; for (let n = 0; n < a.length; n += 2) if ((t -= a[n + 1]) < 0) return a[n]; return a[0]; }, tall = r.next() < 0.12 + 0.75 * core && cap > 1.1;
-    const c = snowy ? (v < 0.6 ? BR_TWIGS[Math.floor(v / 0.6 * 5)] : BR_SNOWFIR[Math.floor((v - 0.6) / 0.4 * 3)])
+    const c = snowy ? (v < 0.6 || cap < 1.2 ? BR_TWIGS[Math.floor(v * 15) % 5] : BR_SNOWFIR[Math.floor((v - 0.6) / 0.4 * 2.99)])
       : mtn ? (tall ? pick(BR.spruce, 0.4, BR.birch, 0.4, BR.heath, 0.2) : pick(BR.heath, 0.75, BR.bracken, 0.25))
       : tall ? (st > 2.6 ? pick(BR.spruce, 0.6, BR.rowan, 0.4) : g < -0.1 ? pick(BR.birch, 0.4, BR.hazel, 0.35, BR.rowan, 0.15, BR.spruce, 0.1) : pick(BR.spruce, 0.34, BR.birch, 0.32, BR.rowan, 0.22, BR.hazel, 0.12))
       : st > 2.6 ? pick(BR.bracken, 0.75, BR.raspberry, 0.25) : g > 0.08 ? pick(BR.raspberry, 0.45, BR.nettle, 0.42, BR.bracken, 0.13) : pick(BR.bracken, 0.6, BR.raspberry, 0.25, BR.nettle, 0.15);
-    const [h0, h1] = snowy ? [0.5, 1.2 + core] : BR_H[c], H = Math.min(cap, h0 + (h1 - h0) * r.next() * (0.35 + 0.65 * core)) * (0.9 + 0.2 * r.next());
+    const [h0, h1] = snowy ? (BR_SNOWFIR.includes(c) ? [1, 1.7 + core] : [0.5, 1.2 + core]) : BR_H[c], H = Math.min(cap, h0 + (h1 - h0) * r.next() * (0.35 + 0.65 * core)) * (0.9 + 0.2 * r.next());
     put(K.brush, x, z, r.next() * 6.283, H, r, (0.86 + 0.28 * r.next()) * (1 - 0.25 * deep) * (!snowy && (c === BR.spruce || c === BR.heath) ? 1.2 : 1), 0.12, c + 0.98 * r.next());
   }
   if (lod > 0) return pack(lists);
