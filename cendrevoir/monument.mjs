@@ -84,5 +84,5 @@ export function makeMonument(THREE, scene, P) {
     const bow = new THREE.Mesh(new THREE.TorusGeometry(0.05, 0.011, 3, 8, Math.PI), mat); bow.position.set((k - 1) * 0.02, -0.27, 0.05); bow.scale.set(1.2, 0.6, 1); WR.add(bow); });
   WR.position.set(-1.45, 0.46, 0.15); WR.rotation.set(0, -Math.PI / 2, 0); WR.rotateX(-0.28); G.add(WR);   // against the first step's riser, its foot on the platform
   G.traverse(o => { if (o.isMesh) o.receiveShadow = true; });
-  return { links: pts.length };
+  return { links: pts.length, chain: iron, top: 0.74 + P.terrainY(f.x, f.z) };
 }

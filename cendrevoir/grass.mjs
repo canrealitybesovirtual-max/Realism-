@@ -56,7 +56,8 @@ export function makeGrass(THREE, scene, P, T, uTime, opts = {}) {
   const mat = new THREE.MeshLambertMaterial({ map: tex, alphaTest: 0.5, side: THREE.DoubleSide });
   mat.onBeforeCompile = sh => {
     Object.assign(sh.uniforms, U);
-    sh.vertexShader = `uniform sampler2D uGrassMap; uniform vec4 uGB; uniform vec2 uGN; uniform vec3 uGP; uniform vec2 uGH; uniform float uTime; uniform vec4 snA; attribute vec2 aCell; varying float vTint;
+    if (opts.WIND) Object.assign(sh.uniforms, { uWind: opts.WIND.U.uWind, uWi: opts.WIND.U.uWi, uMe: opts.WIND.U.uMe });
+    sh.vertexShader = (opts.WIND ? opts.WIND.GLSL : '') + `uniform sampler2D uGrassMap; uniform vec4 uGB; uniform vec2 uGN; uniform vec3 uGP; uniform vec2 uGH; uniform float uTime; uniform vec4 snA; attribute vec2 aCell; varying float vTint;
       vec3 gAt(vec2 p) {                              // ground height and grass, bilinear by hand (the map is nearest-sampled 16-bit)
         vec2 f = (p - uGB.xy) * uGB.zw * uGN - 0.5, i = floor(f), w = f - i; vec3 r = vec3(0.0);
         for (int k = 0; k < 4; k++) { vec2 o = vec2(float(k - (k / 2) * 2), float(k / 2)); vec4 t = texture2D(uGrassMap, (i + o + 0.5) / uGN);
@@ -72,7 +73,7 @@ export function makeGrass(THREE, scene, P, T, uTime, opts = {}) {
       float an = h1 * 6.2832, ca = cos(an), sa = sin(an), sc = (0.55 + h2 * 0.75) * k${O ? ' * (0.45 + 2.6 * gd.z)' : ''};
       vec3 lp = position; lp.xz = mat2(ca, -sa, sa, ca) * lp.xz; lp.xz *= (0.8 + h3 * 0.5) * ${W0.toFixed(1)}; lp.y *= sc;
       lp.xz *= step(0.001, k);
-      float sway = uv.y * uv.y * k; lp.xz += vec2(0.03, 0.018) * sway * sin(uTime * 2.3 + wp.x * 0.8 + wp.y * 0.5) + vec2(0.012) * sway * sin(uTime * 5.1 + wp.x * 3.0);
+      float sway = uv.y * uv.y * k; ${opts.WIND ? 'float li = windLift(windAt(wp).x, 5.0); vec3 br = brushAt(vec3(wp.x, gd.x + 0.08, wp.y)); lp.xz += uWi.zw * (sway * (0.075 * li + 0.02 * li * sin(uTime * 2.9 + wp.x * 0.8 + wp.y * 0.5))) + vec2(0.012) * sway * (0.4 + li) * sin(uTime * 5.1 + wp.x * 3.0) + br.xz * (0.09 * sway); lp.y *= 1.0 - 0.4 * length(br.xz);' : 'lp.xz += vec2(0.03, 0.018) * sway * sin(uTime * 2.3 + wp.x * 0.8 + wp.y * 0.5);'}
       vec3 transformed = vec3(wp.x, gd.x + 0.005, wp.y) + lp; transformed.y -= snA.x * 0.85;   // the snow lies round the blades: only their tips stand out
       float pt = sin(wp.x * 0.21 + sin(wp.y * 0.13) * 2.0) * sin(wp.y * 0.17 - wp.x * 0.05);     // patches of yellowing grass
       vTint = smoothstep(0.25, 0.85, pt) * 0.6 + h2 * 0.15;${O ? '\n      { vec2 q = (floor((wp - uGB.xy) * uGB.zw * uGN) + 0.5) / uGN; vTint = mix(vTint * 0.9 + 0.12 * gd.z, 2.0, step(0.5, texture2D(uGrassMap, q).a)); }' : ''}`);

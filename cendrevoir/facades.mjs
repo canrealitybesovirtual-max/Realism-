@@ -10,7 +10,7 @@ import { buildRide, lean, rideMatrix } from './bikes.mjs';
 
 const CLOTHS = ['shirt', 'check', 'tee', 'breton', 'jeans', 'trousers', 'dress', 'skirt', 'towel', 'stripe', 'kelsch', 'pillow', 'sheet', 'duvet', 'socks', 'baby'];
 const PLANTS = ['gera', 'geraF', 'dead', 'basil', 'chives', 'thyme', 'parsley', 'heather', 'cycl', 'cyclF', 'ivy', 'succ', 'bay', 'olive', 'trail', 'heatherF'];
-export function makeFacades(THREE, scene, P, T, { steps, leaves, avoid = [], cats = [], uW = null } = {}) {
+export function makeFacades(THREE, scene, P, T, { steps, leaves, avoid = [], cats = [], WIND = null } = {}) {
   const L = T.facade, H = (...k) => hash(k.join('|')), V = (x, y, z) => new THREE.Vector3(x, y, z), lin = c => { const k = new THREE.Color(c); return [k.r, k.g, k.b]; };
   // ------------------------------------------------ the atlas, 512 px: plants, cloth, mats, basketwork
   const cv = document.createElement('canvas'); cv.width = cv.height = 512; const g = cv.getContext('2d', { willReadFrequently: true }), CELL = { white: [2, 498, 10, 10] };
@@ -185,19 +185,20 @@ export function makeFacades(THREE, scene, P, T, { steps, leaves, avoid = [], cat
     const m = new THREE.Mesh(G, mat); m.customDepthMaterial = dmat; m.castShadow = m.receiveShadow = true; m.matrixAutoUpdate = false; m.name = 'facades'; gate(m, B0.p.length / 3, (B0.p.length + B1.p.length) / 3, true); scene.add(m); meshes.push(m); }
 
   // ------------------------------------------------ the washing
-  const U = { uMin: { value: 720 }, uDay: { value: 0 }, uWetK: { value: 0 }, uT: { value: 0 }, uW: uW ?? { value: new THREE.Vector4(1, 0, 0.5, 0) } };
+  const U = { uMin: { value: 720 }, uDay: { value: 0 }, uWetK: { value: 0 }, uT: { value: 0 } };
   const wmat = new THREE.MeshLambertMaterial({ map: tex, vertexColors: true, alphaTest: 0.42, side: THREE.DoubleSide });
-  wmat.onBeforeCompile = sh => { for (const k of ['uMin', 'uDay', 'uWetK', 'uT']) sh.uniforms[k] = U[k]; sh.fragmentShader = sh.fragmentShader.replace(NF, NOFLIP);
-    sh.vertexShader = 'uniform float uMin, uDay, uWetK, uT; attribute vec4 aT, aK;\n' + sh.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>
+  wmat.onBeforeCompile = sh => { for (const k of ['uMin', 'uDay', 'uWetK', 'uT']) sh.uniforms[k] = U[k]; Object.assign(sh.uniforms, { uWind: WIND.U.uWind, uWi: WIND.U.uWi, uMe: WIND.U.uMe }); sh.fragmentShader = sh.fragmentShader.replace(NF, NOFLIP);
+    sh.vertexShader = 'uniform float uMin, uDay, uWetK, uT; attribute vec4 aT, aK;\n' + WIND.GLSL + sh.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>
       // aT: out, in (minutes of the day), the wetness at which it is fetched in, the household; aK: metres under its line, phase, 1 = shows while the washing is in, how far it swings
       float home = fract(sin(floor(uDay) * 12.71 + aT.w * 78.23) * 437.58) < 0.12 ? 0.0 : 1.0;                        // not everybody washes every day
       float k = smoothstep(aT.x, aT.x + 1.2, uMin) * (1.0 - smoothstep(aT.y, aT.y + 1.2, uMin)) * (1.0 - smoothstep(aT.z, aT.z + 0.03, uWetK)) * home;
       if (aK.z > 0.5) k = 1.0 - k; else {
-        float sw = sin(uT * 1.6 + aK.y) * 0.55 + sin(uT * 2.9 + aK.y * 1.7) * 0.25 + 0.45;
+        vec4 W = windAt(transformed.xz); float li = windLift(W.x * (1.0 - 0.6 * smoothstep(0.1, 0.5, uWetK)), 4.0), fc = 0.45 + 0.55 * abs(dot(normal.xz, uWi.zw));       // the gust reaches it, lifts it off the wall and lets it fall back, a wave running down to the hem
+        float sw = fc * (1.7 * li + (0.1 + 0.55 * li) * (sin(uWi.y * 4.3 - aK.x * 4.6 + aK.y) * 0.6 + sin(uWi.y * 7.1 + aK.y * 1.7 + dot(transformed.xz, vec2(2.3, 1.9))) * 0.4));
         transformed += normal * sw * aK.w * aK.x * aK.x; transformed.y += abs(sw) * 0.3 * aK.w * aK.x * aK.x + aK.x * (1.0 - k);     // gathered up over the line as it is taken in
       }
       if (k < 0.04 || (aK.z > 0.5 && k < 0.5)) transformed = vec3(0.0, -50.0, 0.0);`); };
-  wmat.customProgramCacheKey = () => 'washing1';
+  wmat.customProgramCacheKey = () => 'washing2';
   const wbins = new Map(); let wtris = 0, WB = null, cur = null, off = 0, inv = 0, nn3 = null;
   const wAdd = (geo, m, col, cell, hang = null, ph = 0, sway = 0) => { const G = geo.index ? geo.toNonIndexed() : geo, ps = G.attributes.position, ns = G.attributes.normal, us = G.attributes.uv, c = Array.isArray(col) ? col : lin(col), uv = cell ? uvIn(cell) : null; nm.getNormalMatrix(m);
     for (let i = 0; i < ps.count; i++) { v.fromBufferAttribute(ps, i); const hg = hang ? hang(v) : 0; v.applyMatrix4(m); WB.p.push(v.x, v.y, v.z); if (nn3) WB.n.push(...nn3); else { v.fromBufferAttribute(ns, i).applyMatrix3(nm).normalize(); WB.n.push(v.x, v.y, v.z); } if (uv) WB.u.push(...uv(us.getX(i), us.getY(i))); else WB.u.push(...WU); WB.c.push(c[0], c[1], c[2]); WB.t.push(cur.out + off, cur.in + off * 0.8, cur.wet + off * 0.004, cur.id); WB.k.push(hg, ph, inv, sway); } wtris += ps.count / 3; };

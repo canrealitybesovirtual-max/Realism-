@@ -80,6 +80,10 @@ import { WATER } from './watersim.mjs';
 import { makeLeaves } from './leaves.mjs';
 import { makeRolls } from './rolls.mjs';
 import { makeAfloat, refuses } from './afloat.mjs';
+import { makeBodies, PLAYER_GROUP, FENCE_GROUP } from './bodies.mjs';
+import { makePlaythings } from './playthings.mjs';
+import { makePetanque } from './petanque.mjs';
+import { makeThrow } from './throw.mjs';
 import { makeDunk } from './dunk.mjs';
 import { makeDroppings } from './droppings.mjs';
 import { makeWebs } from './webs.mjs';
@@ -124,6 +128,7 @@ import { makeAdvent } from './advent.mjs';
 import { makeWeather, sunShift } from './weather.mjs';
 import { makeRunoff } from './runoff.mjs';
 import { makeRainCover } from './raincover.mjs';
+import { makeSwing } from './swing.mjs';
 import { makeStormSky } from './stormsky.mjs';
 import { makeValley } from './valley.mjs';
 import { makeGraves } from './graves.mjs';
@@ -261,7 +266,7 @@ const WIND = makeWind(THREE);                                             // tre
 WIND.add(M.leafp, 3.0, 5.0, 0.035, 0.28, 'leaf'); WIND.add(M.needles, 2.5, 8, 0.02, 0.3, 'needle'); WIND.add(M.pine, 2.5, 8, 0, 0.3, 'pine'); WIND.add(M.valley, 1, 18, 0, 0.35, 'val');
 const SEAS = makeSeasons({ changed: () => { WEATHER.fall.R.dirty = true; sun.shadow.needsUpdate = true; renderer.shadowMap.needsUpdate = true; } });   // the calendar's day change, for everything that follows the year (seasonlooks.mjs)
 const GRAVES = makeGraves(THREE, scene, P, tex, mergeGeometries);
-const CLUT = makeClutter(THREE, scene, P, T, M, mergeGeometries);           // pots, drain grates, posters, washing lines
+const CLUT = makeClutter(THREE, scene, P, T, M, mergeGeometries, { uWind: WIND.U.uWind, uWi: WIND.U.uWi, uMe: WIND.U.uMe });           // pots, drain grates, posters, washing lines
 P.LAMPS.push(...GATE_LAMPS, ...VLAMPS);                                              // lanterns in and outside the two land gates
 const LITTER = makeLitter(THREE, scene, P, T, M, mergeGeometries, CLUT.grateList);   // cigarette ends, gum, paper, crown caps
 const PUD = makePuddles(THREE, scene, P, M.water.userData.u, CLUT.grateList, M.weatherU);   // standing water at choked drains
@@ -409,14 +414,15 @@ const BIRDH = makeBirdhouses(THREE, scene, P, T, TREE_CROWNS.list);   // nest bo
   const hoop = mergeGeometries([new THREE.TorusGeometry(0.33, 0.024, 4, 10, Math.PI).translate(0, 0.45, 0), new THREE.CylinderGeometry(0.024, 0.024, 0.45, 6).translate(-0.33, 0.225, 0), new THREE.CylinderGeometry(0.024, 0.024, 0.45, 6).translate(0.33, 0.225, 0)]);
   instanced(hoop, addDetail(THREE, new THREE.MeshLambertMaterial({ color: 0x8e9396 }), 1, 3, 0.5), P.BIKE_STANDS, (b, k, p, q, s) => { p.set(b.p[0], 0.12, b.p[1]); q.setFromAxisAngle(yUp, b.along === 'z' ? Math.PI / 2 : 0); s.set(1, 1, 1); });
 }
+let CHAIRS = null;
 {
   // PS1 props (props.mjs, placed by plan.mjs PROPS): every placement baked into one mesh on the shared atlas = one draw call
-  const src = {}, all = [];
+  const src = {}, all = []; let v0 = 0; CHAIRS = { list: [], mesh: null };
   for (const e of P.PROPS) {
     const g = (src[e.m] ||= propGeometry(THREE, e.m)).clone();
-    g.rotateY(e.yaw || 0); g.translate(e.p[0], (e.y ?? P.terrainY(e.p[0], e.p[1])) + (e.dy || 0), e.p[1]); all.push(g);
+    g.rotateY(e.yaw || 0); g.translate(e.p[0], (e.y ?? P.terrainY(e.p[0], e.p[1])) + (e.dy || 0), e.p[1]); all.push(g); const vn = g.attributes.position.count; if (e.m === 'painted_wooden_chair_01') CHAIRS.list.push({ e, v0, vn, col: null }); v0 += vn;
   }
-  const props = new THREE.Mesh(mergeGeometries(all), M.props); props.castShadow = props.receiveShadow = true; scene.add(props);
+  const props = new THREE.Mesh(mergeGeometries(all), M.props); props.castShadow = props.receiveShadow = true; scene.add(props); CHAIRS.mesh = props;
 }
 sun.shadow.needsUpdate = true; renderer.shadowMap.needsUpdate = true;
 const buildMs = performance.now() - t0;
@@ -433,6 +439,7 @@ for (const c of T.colliders) {
   else d = RAPIER.ColliderDesc.trimesh(c.v, c.i);
   if (c.thin || /^(tree|lamp|bin|bike stand|flagpole|railing|headstone|kiosk|painted_wooden_chair_\d+)$/.test(c.tag)) d.setCollisionGroups(0x0002ffff);   // posts, trunks, tree guards: you bump into them, groundAt looks past them (no leaves lying on their tops)
   const col = world.createCollider(d, ground); if (c.up) { if (!UPCOL.has(c.up)) UPCOL.set(c.up, []); UPCOL.get(c.up).push(col); }
+  if (c.tag === 'painted_wooden_chair_01') { const q = CHAIRS.list.find(k => Math.abs(k.e.p[0] - c.c[0]) + Math.abs(k.e.p[1] - c.c[2]) < 0.01); if (q) q.col = col; }      // (playthings.mjs: a light push moves it)
   if (c.tag === 'noel' || c.tag === 'chalet') { col.setEnabled(false); (c.tag === 'noel' ? NOELCOLS.fir : NOELCOLS.huts).push(col); }
   if (c.tag === 'market stall') STALLCOLS.push(col);       // taken away with the market (marketyear.mjs)
 }
@@ -517,7 +524,9 @@ function stepLeaves(dt) {
     if (D.want === 0 && dist < 0.75 && leafLevel(D) && wish.lengthSq() > 0.04 && (wish.x * -dx + wish.z * -dz) > 0) { if (SHOP.doorOK(D.L.door, DAY.week(), PL.pos)) toggleLeaf(D, true); else if (!D.nag || performance.now() - D.nag > 3000) { D.nag = performance.now(); say(SHOP.closedMsg(D.L.door, DAY.week())); } }
     // the closer: shut again once nobody is in its swing for a while
     if (D.want > 0 && !(D.mates?.length > 1)) { const hx = PL.pos.x - D.L.hinge[0], hz = PL.pos.z - D.L.hinge[2]; if (Math.hypot(hx, hz) > D.L.w + 0.6 || !leafLevel(D)) { if ((D.openT += dt) > 4) D.want = 0; } else D.openT = 0; }
-    const sp = D.want > D.ang ? 2.2 : 1.6; D.ang += Math.sign(D.want - D.ang) * Math.min(Math.abs(D.want - D.ang), sp * dt);
+    // the leaf has weight: a push gets it going and it eases to its stop; the closer brings it back slower, and slowly over the last hand's width
+    { const e = D.want - D.ang, op = e > 0, top = Math.min(op ? 2.5 : D.ang < 0.22 ? 0.42 : 1.15, Math.sqrt(2 * (op ? 3.4 : 1.6) * Math.abs(e)) + 0.05), k = (op ? 11 : 2.6) * dt; D.v = (D.v ?? 0) + Math.max(-k * 3, Math.min(k, Math.sign(e) * top - D.v) ); if (!op) D.v = Math.max(D.v, -top);
+      if (Math.abs(e) < 0.004 || (e > 0) !== (e - D.v * dt > 0)) { D.ang = D.want; D.v = 0; } else D.ang += D.v * dt; }
     // a swinging leaf never sweeps through you: while it moves with you inside its arc it lets you through (no jam in its collider)
     { const hd = Math.hypot(PL.pos.x - D.L.hinge[0], PL.pos.z - D.L.hinge[2]), sweep = Math.abs(D.want - D.ang) > 0.01 && hd < D.w + 0.35 && leafLevel(D); if (sweep !== !!D.ghost) { D.ghost = sweep; D.col.setEnabled(!sweep); } }
     const y = D.base + D.sgn * D.ang; D.g.rotation.y = y;
@@ -528,8 +537,8 @@ function insideOf(x, z, y = PL.pos.y) { return CAVE?.inside(x, z, y) || UP?.insi
 
 const PL = { pos: new THREE.Vector3(), vy: 0, yaw: 0, pitch: 0, eye: 1.65 };
 const body = world.createRigidBody(RAPIER.RigidBodyDesc.kinematicPositionBased());
-const pcol = world.createCollider(RAPIER.ColliderDesc.capsule(0.55, 0.28).setTranslation(0, 0.84, 0), body);
-const kcc = world.createCharacterController(0.02);
+const pcol = world.createCollider(RAPIER.ColliderDesc.capsule(0.55, 0.28).setTranslation(0, 0.84, 0).setCollisionGroups(PLAYER_GROUP), body);
+const kcc = world.createCharacterController(0.02), WALKS = (0xffffffff & ~(FENCE_GROUP >>> 16)) >>> 0;   // (loose things and the boules court's boards never stop you)
 kcc.setUp({ x: 0, y: 1, z: 0 }); kcc.enableAutostep(0.3, 0.15, true); kcc.enableSnapToGround(0.35);
 kcc.setMaxSlopeClimbAngle(47 * Math.PI / 180); kcc.setMinSlopeSlideAngle(50 * Math.PI / 180); kcc.setSlideEnabled(true);
 function teleport(x, z, yaw = PL.yaw, y = null) {
@@ -586,6 +595,7 @@ function facingDoor() { const D = renderer.xr.isPresenting ? null : nearLeaf(1.2
 function use() {
   if (FISHING.use()) return;                                               // the rod in hand at the water: cast, strike, keep
   if (!SHOP.S.open && ITEMS.use()) return;                                 // the bag, what you hold, a thing of yours you look at
+  if (!SHOP.S.open && !PL.sit && PETANQUE?.use()) return;                  // the boules in their rack, the next end
   if (ROW?.R.on) {
     const e = ROW.leave(); if (!e) { say('Row alongside a wharf to step out'); return; }
     PL.eye = 1.65; e[0] = freeSpot(e[0], e[1], P.CANAL.yWharf + 0.05); teleport(e[0], e[1], renderer.xr.isPresenting ? rig.rotation.y : PL.yaw, P.CANAL.yWharf + 0.05); say('Back on the wharf'); return;   // in VR the view keeps its heading
@@ -669,7 +679,7 @@ const SET = makeSettings({   // settings and the pause menu (Esc on a computer, 
   status: () => DAY.label() + ' · ' + whereIs(PL.pos.x, PL.pos.z, PL.pos.y) + ' · ' + SHOP.euro(SHOP.S.wallet) });   // the town plan you carry: N / MAP / the left trigger
 const BELLS = makeBells(THREE, scene, P, mergeGeometries);   // the belfry's slatted louvres; three bells that swing in the Angelus peal, the clock hammer
 const STEPS = makeSteps(THREE, scene, T, M, uvOf, TILE);   // worn, hollowed door-step tops
-const FACADE = makeFacades(THREE, scene, P, T, { steps: STEPS, leaves: LEAVES, avoid: [...CLUT.potAll, ...CLUT.pkAll, ...DOGS.dogs].map(t => [t.x, t.z]) });   // washing, sill pots, leaning bicycles, doormats, the morning's bread
+const FACADE = makeFacades(THREE, scene, P, T, { steps: STEPS, leaves: LEAVES, WIND, avoid: [...CLUT.potAll, ...CLUT.pkAll, ...DOGS.dogs].map(t => [t.x, t.z]) });   // washing, sill pots, leaning bicycles, doormats, the morning's bread
 const MOSS = makeMoss(THREE, scene, P, T);                                  // moss and grass in the damp cracks
 const VENTS = makeVents(THREE, scene, T, M, uvOf, TILE, groundAt);   // cellar vents in the plinths (not where the ground or a step comes up over the sill)
 const STAIRS = makeStairs(THREE, scene, M, uvOf, TILE);   // the church's stair turret, inside and out: up to the tower gallery
@@ -682,7 +692,7 @@ const VIBES = makeVibes(THREE, scene, P, T, sunDir, groundAt, M.weatherU);     /
 const BOATS = makeBoats(THREE, scene, P);                                // boats moored at the wharves
 const SHOP = makeShops(THREE, scene, camera, P, T, { bell, coin });
 const DSIGN = makeDoorSigns(THREE, P, LEAVES, SHOP);   // OUVERT / FERME boards and the hours on every shop door       // counters, hours, prices, wallet, bag (no people)
-const TOUCH = makeTouch({ canvas, use, time: () => say(DAY.cycleSpeed()), fog: () => say(WEATHER.cycle()), rain: () => say(WEATHER.toggleRain()), bag: () => FISHING.key('KeyB') || ITEMS.toggle(), map: () => MAP.toggle(false), shopOpen: () => SHOP.S.open ? 1 : ITEMS.busy() ? 2 : 0, buy: () => SHOP.S.open ? say(SHOP.buy()) : ITEMS.enter(), move: d => (SHOP.S.open ? SHOP : ITEMS).move(d), close: () => (SHOP.S.open ? SHOP : ITEMS).close(), side: d => ITEMS.side(d), extra: () => FISHING.touch() ?? ITEMS.touch() ?? TABLE.touch(), pad: () => ITEMS.pad(),
+const TOUCH = makeTouch({ canvas, use, time: () => say(DAY.cycleSpeed()), fog: () => say(WEATHER.cycle()), rain: () => say(WEATHER.toggleRain()), bag: () => FISHING.key('KeyB') || ITEMS.toggle(), map: () => MAP.toggle(false), shopOpen: () => SHOP.S.open ? 1 : ITEMS.busy() ? 2 : 0, buy: () => SHOP.S.open ? say(SHOP.buy()) : ITEMS.enter(), move: d => (SHOP.S.open ? SHOP : ITEMS).move(d), close: () => (SHOP.S.open ? SHOP : ITEMS).close(), side: d => ITEMS.side(d), extra: () => FISHING.touch() ?? ITEMS.touch() ?? PETANQUE?.touch() ?? TABLE.touch(), pad: () => ITEMS.pad(),
   look: (dx, dy) => { if (ITEMS.look(dx, dy)) return; const k = 0.006 * SET.S.sens; PL.yaw -= dx * k; PL.pitch = Math.max(-1.45, Math.min(1.45, PL.pitch - dy * k * (SET.S.invert ? -1 : 1))); }, menu: () => SET.open() });   // phone controls
 const FURN = makeFurniture(THREE, scene, P, T);                          // blade signs, street plaques, letter boxes, the Morris column, bicycles
 const RUST = (() => {                                                        // rust streaks under the town's iron fixings
@@ -704,7 +714,7 @@ const HIGH = makeHigh(THREE, scene, T, M, { RAPIER, world, body: ground, pos: PL
 UP = makeUpstairs(THREE, scene, P, T, M, tex, { RAPIER, world, body: ground, solid: UPCOL, small: TOUCHDEV });   // the houses' upper floors
 CAVE = makeCellars(THREE, scene, P, T, UP, { small: TOUCHDEV, rig, rooms: I => ICULL.get(I.chunk)?.m ?? [], back: () => { sun.shadow.needsUpdate = renderer.shadowMap.needsUpdate = true; } });   // and the cellars under some of them
 const NIGHT = makeNight(THREE, scene, P, T, M);                            // lit windows, lamp pools and halos
-const WEEDS = makeWeeds(THREE, scene, P, T, M.water.userData.u.uTime);   // weeds and grass at the foot of the walls
+const WEEDS = makeWeeds(THREE, scene, P, T, M.water.userData.u.uTime, WIND);   // weeds and grass at the foot of the walls
 const FLAGS = makeFlags(THREE, scene, P, WIND.U.uW);   // the museum's flags in the wind
 const MAIRIE = makeMairie(THREE, scene, T, WIND.U.uW);
 const VANE = makeWeathervane(THREE, scene, WIND.U.uW);
@@ -713,10 +723,10 @@ const SHUT = makeShutters(THREE, scene, T, M.kit.map);   // shutters that close 
 const LITE = TOUCHDEV || /OculusBrowser|Quest/.test(navigator.userAgent);
 const OUTSIDE = makeOutside(THREE, scene, P, M, tex, mergeGeometries, { lite: LITE, uTime: M.water.userData.u.uTime, TREEY });   // the land outside the walls
 const GATES = makeGates(THREE, scene, LEAF_MAT, { RAPIER, world, body: ground });   // the leaves of the two land gates
-const GRASSOUT = makeGrass(THREE, scene, P, T, M.water.userData.u.uTime, { lite: LITE, land: OUTSIDE.surf });   // verges, meadows and stubble round you out there
+const GRASSOUT = makeGrass(THREE, scene, P, T, M.water.userData.u.uTime, { lite: LITE, land: OUTSIDE.surf, WIND });   // verges, meadows and stubble round you out there
 const PLOTCROPS = (() => { const C = 0.5, x0 = -60, z0 = -176, NX = 240, NZ = 60, g = new Uint8Array(NX * NZ); for (const q of PLOTS) for (let j = 0; j < NZ; j++) for (let i = 0; i < NX; i++) { const x = x0 + (i + 0.5) * C, z = z0 + (j + 0.5) * C; if (x > q.x0 + 0.3 && x < q.x1 - 0.3 && (q.s < 0 ? z > q.z0 + 4.0 && z < q.z1 - 0.4 : z < q.z1 - 4.0 && z > q.z0 + 0.4)) g[j * NX + i] = 4; }
   return makeCrops(THREE, scene, P, { surf: { g, NX, NZ, C, x0, z0 }, kgardens: PLOTS.map(q => ({ f: [(q.x0 + q.x1) / 2, q.s < 0 ? q.z1 + 0.6 : q.z0 - 0.6], a: [1, 0], n: [0, q.s], half: 4.5, depth: 11.4 })) }, [], 3, LITE ? 30 : 42); })();   // the allotments' crops, growing like the town's
-const GRASS = makeGrass(THREE, scene, P, T, M.water.userData.u.uTime, { lite: LITE });   // blades on the lawns near you
+const GRASS = makeGrass(THREE, scene, P, T, M.water.userData.u.uTime, { lite: LITE, WIND });   // blades on the lawns near you
 const POST = makePost(THREE, renderer); POST.on = !QS.has('nopost');
 { const S = SET.S; pixel = S.pixel && !QS.has('nopixel'); setRes(); POST.on = S.film && !QS.has('nopost'); showHud = S.hud; hud.style.display = showHud ? '' : 'none'; camera.fov = S.fov; camera.updateProjectionMatrix(); }   // saved settings      // grade, vignette, 15-bit dither, grain (not in the headset)
 const CLOUDS = makeClouds(THREE, SKYG, camera); const CONTR = makeContrails(THREE, SKYG);   // airliners and contrails high overhead
@@ -731,6 +741,7 @@ const WEATHER = makeWeather(THREE, { scene, renderer, M, rig: SKYG, sun, hemi, c
   walker: () => ROW?.R.on || PL.sit || insideOf(PL.pos.x, PL.pos.z) ? null : PL.pos, grounded: () => PL.vy === 0, flashes: () => SET.S.flashes, halfH: () => renderer.xr.isPresenting ? 900 : renderer.getDrawingBufferSize(_dbs).y / 2 });   // mist, rain and storms (after daytime each frame)
 const RUN = makeRunoff(THREE, { scene, P, T, CLUT, WU: M.weatherU, groundAt, lite: LITE, roofs: T.roofs, PUD });   // puddles, gutter streams, gushing downpipes, your splashes
 const COVER = makeRainCover(THREE, { scene, P, T, CLUT, M, WU: M.weatherU, roofs: T.roofs, groundAt, lite: LITE, onFold: () => { WEATHER.fall.R.dirty = true; sun.shadow.needsUpdate = true; renderer.shadowMap.needsUpdate = true; } });   // awnings, washing, window glass, spray and steam
+const SWING = makeSwing(THREE, { WIND, CLUT, FURN, DSIGN, MONU });   // what hangs swings: signs, boards behind the shop doors, baskets, valances, ivy, chains
 COVER.rainGlass(M.glazingOut, 'rainglass1', false); COVER.rainGlass(LEAFGLASS, 'rainglass1l', true);
 CLUT.market.canopy.userData.cover = 1; CLUT.aw.canvas.userData.cover = () => COVER.S.open; for (const m of [STAIRS.outer, STAIRS.cone]) m.userData.cover = 1;   // what else keeps the rain off (rainfall.mjs)
 const STORM = makeStormSky(THREE, { rig: SKYG, WU: M.weatherU, wu: M.water.userData.u, hemi, scene, sunpatch: SUNP.shared, stained: STAIN.U, shoplit: SHOPLIT, clouds: CLOUDS.sky });
@@ -763,7 +774,7 @@ const YEAR = wireSeasons(THREE, SEAS, { FOLIAGE, P, T, M, tex, scene, TREEY, CLU
 const ADVENT = makeAdvent(THREE, { scene, P, T, M, tex, merge: mergeGeometries, leaves: LEAVES, MK: CLUT.market, cols: NOELCOLS, dirty: () => { WEATHER.fall.R.dirty = true; sun.shadow.needsUpdate = true; renderer.shadowMap.needsUpdate = true; } });   // garlands, the fir, wreaths, the market's chalets (late November to 6 January)
 SEAS.on((S, day) => ADVENT.set(day));
 const ITEMS = makeItems(THREE, { scene, camera, rig, renderer, P, T, M, SHOP, SHOPLIT, LEAVES, PL, XR, say, touch: TOUCHDEV, moving: new Set(LOCK.gates), skip: new Set([SKYG, ...BOATS.list.map(b => b.g), ...LEAVES.map(D => D.g)]),
-  inside: () => insideOf(PL.pos.x, PL.pos.z), roomOn: I => I.cellar ? CAVE.roomOn(I) : I.up ? I.up.S.inside && Math.abs(PL.pos.y - I.floor) < 4.5 : ICULL.get(I.chunk)?.on ?? true, upAt: (x, y, z) => CAVE.roomAt(x, y, z) ?? UP.roomAt(x, y, z), upMesh: () => [...UP.solids(), ...CAVE.solids()], map: () => MAP.toggle(renderer.xr.isPresenting), night: () => DAY.night(), day: () => DAY.D.day, now: () => DAY.D.day * 1440 + DAY.D.min, gone: (x, y, z) => !YEAR.MARKET.up && y > P.terrainY(x, z) + 0.3 && YEAR.MARKET.near(x, z), busy: () => MAP.on || SET.on || CAL.on, mine: w => TABLE.sip(w), rod: () => FISHING.use(), tip: it => FISHING.tip(it), tap: () => TABLE.tap(), word: w => TABLE.word(w), refuses, canal: (a, d, hit) => AFLOAT.aim(a, d, hit ? hit.t : 99), toss: (it, from, to) => AFLOAT.toss(it, from, to) });   // the bag, holding, eating, reading, putting things down
+  inside: () => insideOf(PL.pos.x, PL.pos.z), roomOn: I => I.cellar ? CAVE.roomOn(I) : I.up ? I.up.S.inside && Math.abs(PL.pos.y - I.floor) < 4.5 : ICULL.get(I.chunk)?.on ?? true, upAt: (x, y, z) => CAVE.roomAt(x, y, z) ?? UP.roomAt(x, y, z), upMesh: () => [...UP.solids(), ...CAVE.solids()], map: () => MAP.toggle(renderer.xr.isPresenting), night: () => DAY.night(), day: () => DAY.D.day, now: () => DAY.D.day * 1440 + DAY.D.min, gone: (x, y, z) => !YEAR.MARKET.up && y > P.terrainY(x, z) + 0.3 && YEAR.MARKET.near(x, z), busy: () => MAP.on || SET.on || CAL.on, get throwing() { return THROW; }, mine: w => TABLE.sip(w), rod: () => FISHING.use(), tip: it => FISHING.tip(it), tap: () => TABLE.tap(), word: w => TABLE.word(w), refuses, canal: (a, d, hit) => AFLOAT.aim(a, d, hit ? hit.t : 99), toss: (it, from, to) => AFLOAT.toss(it, from, to) });   // the bag, holding, eating, reading, putting things down
 const _dbs = new THREE.Vector2();
 // the ground's height under (x, z): a ray down through the colliders (leaf drifts lie on the pavement, not the street)
 var shT = 0, _gRay = null, _lRay = null;                                                       // one ray reused (pigeons ask every other frame); var: groundAt runs while the town is built
@@ -791,6 +802,10 @@ CRUISE.ST.hold = FISHING.holdBoat;
 const SURF = makeWaterSurface(THREE, { scene, P, M, LOCK, BOATS, ROW, CRUISE, ducks: LIFE.ducks, swans: SWANS.list, rain: () => WEATHER.W.I });   // the live surface of the canal near you
 const waterQ = v => SURF.build(v === 'auto' ? (LITE ? 'lite' : 'full') : v); waterQ(SET.S.water);
 const AFLOAT = makeAfloat(THREE, { scene, P, LOCK, BOATS, ITEMS, ducks: LIFE.ducks, say, spray: (x, y, z, k) => RUN.step(x, y, z, 0, 0, k) });                       // what you throw into the canal
+const BODIES = makeBodies(THREE, { RAPIER, world, scene, pcol, recast: () => { sun.shadow.needsUpdate = true; renderer.shadowMap.needsUpdate = true; }, P, LOCK, WIND, lite: LITE, spray: (x, y, z, k) => RUN.step(x, y, z, 0, 0, k), sheltered: t => !!insideOf(t.x, t.z, t.y) });      // small things with weight: kicked, thrown, knocked about
+const PLAY = makePlaythings(THREE, { RAPIER, world, scene, P, T, BODIES, FALL, LITTER, CLUT, WIND, groundAt, pcol, chairs: CHAIRS, day: () => DAY.D.day, market: () => YEAR.MARKET.up, shadows: () => { sun.shadow.needsUpdate = true; renderer.shadowMap.needsUpdate = true; } });
+const PETANQUE = makePetanque(THREE, { RAPIER, world, ground, scene, P, PL, BODIES, WEATHER, say, touch: TOUCHDEV, renderer, XR, camera, holding: () => !!ITEMS.S.held, throwing: () => THROW, saved: () => saveGame() });   // the boules court, played
+var THROW = makeThrow(THREE, { RAPIER, world, scene, camera, renderer, PL, XR, ITEMS, BODIES, AFLOAT, LOCK, P, say, touch: TOUCHDEV, pcol, another: () => PETANQUE?.tool, busy: () => SHOP.S.open || MAP.on || SET.on || CAL.on || HOTEL.S.asleep || !!ROW?.R.on });
 const DUNK = makeDunk(THREE, { hush: () => { msgT = 0; msgEl.style.opacity = 0; }, P, PL, LOCK, camera, POST, xr: () => renderer.xr.isPresenting, freeSpot, say, sky: M.water.userData.u.uSkyHor, spray: (x, y, z) => RUN.step(x, y, z, 0, 0, 2.4), place: (x, z, y) => teleport(x, z, renderer.xr.isPresenting ? rig.rotation.y : PL.yaw, y) });   // into the canal and out again
 const clock = new THREE.Clock(); let fpsT = 0, fpsN = 0, fps = 0;
 const wish = new THREE.Vector3(), head = new THREE.Vector3(), headQ = new THREE.Quaternion(), eul = new THREE.Euler(), desired = new THREE.Vector3();
@@ -799,7 +814,7 @@ let hudAt = ''; function placeName(ck) { const key = ck.length + '|' + innerWidt
   for (const e of [hud, clockEl]) { const q = e.getBoundingClientRect(); if (q.width && q.right + 8 > w.left && q.left - 8 < w.right && q.bottom > w.top) low = Math.max(low, q.bottom); } if (low) whereEl.style.top = Math.round(low + 6) + 'px'; }
 function frame() { step(Math.min(clock.getDelta(), 0.05)); }
 function step(dt) {
-  const xr = renderer.xr.isPresenting;
+  const xr = renderer.xr.isPresenting; BODIES.pre(dt, PL.pos);
   wish.set(0, 0, 0); let speed = 2.8, rowF = 0, rowR = 0;
   if (xr) {
     const xcam = renderer.xr.getCamera();
@@ -868,7 +883,7 @@ function step(dt) {
     if (xr) { headW(head); desired.x += head.x - PL.pos.x; desired.z += head.z - PL.pos.z; }
     PL.vy = Math.max(PL.vy - 9.81 * dt, -20); desired.y = PL.vy * dt;
     stepLeaves(dt);
-    kcc.computeColliderMovement(pcol, desired);
+    kcc.computeColliderMovement(pcol, desired, RAPIER.QueryFilterFlags.EXCLUDE_DYNAMIC, WALKS);
     const mv = kcc.computedMovement();
     grounded = kcc.computedGrounded(); if (grounded) PL.vy = 0;
     PL.pos.x += mv.x; PL.pos.y += mv.y; PL.pos.z += mv.z;
@@ -878,15 +893,15 @@ function step(dt) {
     if (xr) { headW(head); rig.position.x += PL.pos.x - head.x; rig.position.z += PL.pos.z - head.z; rig.position.y = PL.pos.y; }
     else { rig.position.copy(PL.pos); camera.position.set(0, PL.eye, 0); camera.rotation.set(PL.pitch, PL.yaw, 0, 'YXZ'); }
   }
-  TABLE.update(dt); SEATS.ease(dt); FISHING.update(dt); HOTEL.update(dt);                    // the view settles onto a seat and up from it
+  BODIES.update(dt); PLAY.update(dt, PL.pos, wish, PL.sit?.seat); PETANQUE?.update(dt); TABLE.update(dt); SEATS.ease(dt); FISHING.update(dt); HOTEL.update(dt);                    // the view settles onto a seat and up from it
   tex.water.offset.x = (tex.water.offset.x + dt * 0.012) % 1;
   if (MAP.on) { let my = PL.yaw; if (xr) { eul.setFromQuaternion(headQ.copy(rig.quaternion).multiply(renderer.xr.getCamera().quaternion), 'YXZ'); my = eul.y; } MAP.update(dt, PL.pos, my, xr); }
-  M.water.userData.u.uTime.value += dt; SURF.update(dt, PL.pos); AFLOAT.update(dt, PL.pos); DUNK.update(dt); WIND.update(dt, WEATHER.W.wind); FOLIAGE.update(dt, PL.pos, WEATHER.W.wet); ROLLS.update(dt, PL.pos); { const u = VIBES.litter.uNear.value; u.x = PL.pos.x; u.y = PL.pos.z; u.z = 27; } VANE.update(dt); REEDS.update(dt); BELLS.update(dt); SHUT?.update(DAY.D.min, sunShift(DAY.D.day).a * 60, sunShift(DAY.D.day).b * 60); BOATS.update(dt, M.water.userData.u.uTime.value);
+  M.water.userData.u.uTime.value += dt; SURF.update(dt, PL.pos); AFLOAT.update(dt, PL.pos); DUNK.update(dt); WIND.update(dt, WEATHER.W.wind, PL.pos); FOLIAGE.update(dt, PL.pos, WEATHER.W.wet); ROLLS.update(dt, PL.pos); { const u = VIBES.litter.uNear.value; u.x = PL.pos.x; u.y = PL.pos.z; u.z = 27; } VANE.update(dt); REEDS.update(dt); BELLS.update(dt); SHUT?.update(DAY.D.min, sunShift(DAY.D.day).a * 60, sunShift(DAY.D.day).b * 60); BOATS.update(dt, M.water.userData.u.uTime.value);
   { const WB = M.water.userData.u; BOATS.list.slice(0, 8).forEach((b, i) => { const c = Math.abs(Math.cos(b.g.rotation.y)), sn = Math.abs(Math.sin(b.g.rotation.y)), hl = b.len / 2, hb = b.beam / 2;   /* boats in the canal's mirror */
     WB.uBoat.value[i].set(b.g.position.x, b.g.position.z, c * hl + sn * hb, sn * hl + c * hb); WB.uBoatC.value[i].set(b.len > 10 ? 2.6 : b.B.kind === 'cruiser' ? 1.9 : 0.75, b.len > 10 ? 0.16 : 0.26, b.len > 10 ? 0.2 : 0.24, b.len > 10 ? 0.24 : 0.22); }); } BOATS.light(1 - 0.92 * DAY.night());
   camera.getWorldPosition(_icp); icull(_icp.x, _icp.y, _icp.z); CAVE.update(dt, _icp, PL.pos, { night: DAY.night(), rain: WEATHER.W.rk }); UP.update(dt, _icp, PL.pos, { night: DAY.night(), min: DAY.D.min, rain: WEATHER.W.rk, sunDir: DAY.D.sunDir, sunK: SUNP.shared.uPK.value, sunCol: sun.color });
   HIGH.update(DAY.night()); HIGH.step(dt);
-  FURN.update(dt, M.water.userData.u.uTime.value); SHOP.update(dt, PL.pos, DAY.week(), insideOf(PL.pos.x, PL.pos.z), say); ITEMS.update(dt); DSIGN.update(dt, DAY.week());
+  SWING.update(dt, _icp, WEATHER.W.wet); SHOP.update(dt, PL.pos, DAY.week(), insideOf(PL.pos.x, PL.pos.z), say); ITEMS.update(dt); THROW.update(dt); DSIGN.update(dt, DAY.week());
   { const wk = DAY.week(), nk = DAY.night(); for (const L of SHOPLIT) { const t = SHOP.litNow(L.id, wk) ? 1 : 0.62 - 0.54 * nk; L.k += (t - L.k) * Math.min(1, dt * 3); L.m.color.copy(L.base.color).multiplyScalar(L.k); } }   /* closed shops: daylight only, dark at night */
   LOCK.update(dt, PL.pos); CRUISE.update(dt, DAY.D.min, Math.abs(PL.pos.x) > 119 && Math.abs(PL.pos.z) < 60, SEAS.S.date.m > 3 && SEAS.S.date.m < 11); if (ROW?.R.on) LOCK.keeper(ROW.boat, say);
   { const G = LOCK.S, moving = G.gate.up !== G.want.up || G.gate.low !== G.want.low || (ROW?.R.on && Math.abs(ROW.R.v) + Math.abs(ROW.R.w) > 0.05);   // gates swinging, the boat rowed: their shadows follow (4 a second)
@@ -929,7 +944,7 @@ function saveGame() {
   try {
     const [x, y, z] = PL.sit?.from ?? [PL.pos.x, PL.pos.y, PL.pos.z];
     localStorage.setItem(SAVE_K, JSON.stringify({ v: 1, at: Date.now(), pos: [x, y, z], yaw: renderer.xr.isPresenting ? rig.rotation.y : PL.yaw, day: DAY.D.day, min: DAY.D.min, speed: DAY.D.speed,
-      mist: WEATHER.W.mode, rain: WEATHER.W.rain, weather: WEATHER.save(), wallet: SHOP.S.wallet, bag: SHOP.S.bag, hired: SHOP.S.hired, use: ITEMS.save(), fish: FISHING.save(), hotel: HOTEL.save(), hill: UPL.save(), where: whereIs(x, z, y), when: DAY.label() }));
+      mist: WEATHER.W.mode, rain: WEATHER.W.rain, weather: WEATHER.save(), wallet: SHOP.S.wallet, bag: SHOP.S.bag, hired: SHOP.S.hired, use: ITEMS.save(), fish: FISHING.save(), hotel: HOTEL.save(), hill: UPL.save(), loose: PLAY.save(), boules: PETANQUE?.save(), where: whereIs(x, z, y), when: DAY.label() }));
   } catch { }
 }
 function loadGame() { try { const s = JSON.parse(localStorage.getItem(SAVE_K)); return s && s.v === 1 && Array.isArray(s.pos) && s.pos.every(Number.isFinite) && Number.isFinite(s.min) ? s : null; } catch { return null; } }
@@ -942,13 +957,13 @@ if (SAVED) {
   const sl = document.getElementById('saveLine'); sl.textContent = 'Continue: ' + (s.when || '') + ' · ' + (s.where || ''); sl.style.display = '';
   document.getElementById('go').textContent = TOUCHDEV ? 'Continue (touch)' : 'Continue (computer)'; document.getElementById('newRow').style.display = '';
 }
-ITEMS.load(SAVED?.use); FISHING.load(SAVED?.fish);
+ITEMS.load(SAVED?.use); FISHING.load(SAVED?.fish); PLAY.load(SAVED?.loose); PETANQUE?.load(SAVED?.boules);
 document.getElementById('newday').onclick = () => { try { localStorage.removeItem(SAVE_K); } catch { } location.reload(); };
 setInterval(saveGame, 20000);
 addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') saveGame(); });
 addEventListener('pagehide', saveGame);
 renderer.setAnimationLoop(frame);
-window.__THREE = THREE; window.__cdv = { HIGH, SNOW, ADVENT, UPL, FOLIAGE, ROLLS, AFLOAT, HOTEL, SURF, WATER, DUNK, OUTSIDE, GATES, GRASSOUT, SEAS, YEAR, CAL, TREEY, renderer, ROW, UP, CAVE, FACADE, ITEMS, STREET, RUN, COVER, STORM, WIND, hemi, ICULL, RUST, MOSS, PUD, STAIRS, FOUNT, CORV, BUGS, FISH, SUNP, STAIN, STEPS, DSIGN, DIAL, GARG, VENTS, SET, saveGame, loadGame, MAP, SEATS, TABLE, FISHING, BELLS, GRAF, BIRDH, HFRONT, REEDS, SHROOMS, FALL, WEBS, DROPS, CRUISE, CIVIC, VANE, ROOFS, CROPS, GARD, SQUIR, DOGS, SWANS, LITTER, groundAt, FLAGS, SHUT, GRASS, DEW, VFOG, DRIPS, CONTR, MURM, POST, NLIFE, HERONS, STORKS, CATS, CLUT, MYSH, CLOUDS, WEATHER, SHOP, DAY, VIBES, LIFE, BOATS, ROW, LOCK, use, P, T, PL, LEAVES, toggleLeaf, M, sun, teleport, keys, renderer, scene, camera, world, frame, step, rig, XR, headW, setPose: (yaw, pitch) => { PL.yaw = yaw; PL.pitch = pitch; } };
+window.__THREE = THREE; window.__cdv = { BODIES, PLAY, PETANQUE, THROW, SWING, HIGH, SNOW, ADVENT, UPL, FOLIAGE, ROLLS, AFLOAT, HOTEL, SURF, WATER, DUNK, OUTSIDE, GATES, GRASSOUT, SEAS, YEAR, CAL, TREEY, renderer, ROW, UP, CAVE, FACADE, ITEMS, STREET, RUN, COVER, STORM, WIND, hemi, ICULL, RUST, MOSS, PUD, STAIRS, FOUNT, CORV, BUGS, FISH, SUNP, STAIN, STEPS, DSIGN, DIAL, GARG, VENTS, SET, saveGame, loadGame, MAP, SEATS, TABLE, FISHING, BELLS, GRAF, BIRDH, HFRONT, REEDS, SHROOMS, FALL, WEBS, DROPS, CRUISE, CIVIC, VANE, ROOFS, CROPS, GARD, SQUIR, DOGS, SWANS, LITTER, groundAt, FLAGS, SHUT, GRASS, DEW, VFOG, DRIPS, CONTR, MURM, POST, NLIFE, HERONS, STORKS, CATS, CLUT, MYSH, CLOUDS, WEATHER, SHOP, DAY, VIBES, LIFE, BOATS, ROW, LOCK, use, P, T, PL, LEAVES, toggleLeaf, M, sun, teleport, keys, renderer, scene, camera, world, frame, step, rig, XR, headW, setPose: (yaw, pitch) => { PL.yaw = yaw; PL.pitch = pitch; } };
 if (QS.has('nostart')) document.getElementById('start').style.display = 'none';
 </script>
 </body>

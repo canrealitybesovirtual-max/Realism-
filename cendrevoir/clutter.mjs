@@ -6,6 +6,7 @@
 //   torn at the corners, never across a window or a door.
 // Every repeated thing is instanced with its own size, turn and colour so no two read as clones.
 import { wets } from './wet.mjs';
+import { WINDGLSL } from './wind.mjs';
 import { standBy } from './facade-plan.mjs';
 // parasols open and close with the terrace: wound up over ~2.5 s, the furled one hidden once the canopy is out
 function terraceTick(TER, dt, isOpen, night) {
@@ -23,7 +24,7 @@ function terraceTick(TER, dt, isOpen, night) {
   if (dirty) { TER.canopy.instanceMatrix.needsUpdate = TER.ribs.instanceMatrix.needsUpdate = TER.furl.instanceMatrix.needsUpdate = true; }
   return done;                                                                     // a parasol has just gone up or come down: the rain asks again what is under cover
 }
-export function makeClutter(THREE, scene, P, T, M, mergeGeometries) {
+export function makeClutter(THREE, scene, P, T, M, mergeGeometries, WU = null) {
   const hs = (a, b) => { const h = Math.sin(a * 127.1 + b * 311.7) * 43758.5453; return h - Math.floor(h); };
   const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler(), sc = new THREE.Vector3(), ps = new THREE.Vector3(), cc = new THREE.Color();
   const inst = (geo, mat, list, place, col, shadow = true) => { if (!list.length) return null; const im = new THREE.InstancedMesh(geo, mat, list.length);
@@ -481,19 +482,21 @@ export function makeClutter(THREE, scene, P, T, M, mergeGeometries) {
       for (let r = 0; r < 3; r++) for (let c2 = 0; c2 < 2; c2++) { const a = base + r * 3 + c2; clothIdx.push(a, a + 3, a + 1, a + 1, a + 3, a + 4); }
       for (const pt of [t0 + 0.06 / L, t1 - 0.06 / L]) { const p = lineAt(l, pt); lineGeos.push(new THREE.BoxGeometry(0.012, 0.06, 0.02).translate(p[0], p[1] - 0.015, p[2]).toNonIndexed()); }   // pegs
       s += w + 0.12 + hs(s, L) * 0.5; } }
-  const clothU = { uT: { value: 0 }, uReel: { value: 0 }, uGustK: { value: 1 } };   // uReel 0 hung out .. 1 wound in along the pulley line and gone through the window
+  const HANG = {};
+  const clothU = { ...(WU ?? {}), uT: { value: 0 }, uReel: { value: 0 }, uGustK: { value: 1 } };   // uReel 0 hung out .. 1 wound in along the pulley line and gone through the window
   if (lines.length) {
     const lm = new THREE.Mesh(mergeGeometries(lineGeos), lam(0x5a5650)); lm.castShadow = true; lm.receiveShadow = true; scene.add(lm);
     const cg = new THREE.BufferGeometry(); cg.setAttribute('position', new THREE.Float32BufferAttribute(clothPos, 3)); cg.setAttribute('uv', new THREE.Float32BufferAttribute(clothUv, 2));
     cg.setAttribute('normal', new THREE.Float32BufferAttribute(clothNrm, 3)); cg.setAttribute('aHang', new THREE.Float32BufferAttribute(clothHang, 1)); cg.setAttribute('aPh', new THREE.Float32BufferAttribute(clothPh, 1)); cg.setAttribute('aRun', new THREE.Float32BufferAttribute(clothRun, 4)); cg.setAttribute('aT', new THREE.Float32BufferAttribute(clothT, 1)); cg.setIndex(clothIdx); cg.computeBoundingSphere();
     const cm = new THREE.MeshLambertMaterial({ map: clTex, side: THREE.DoubleSide, alphaTest: 0.5 });
     cm.onBeforeCompile = sh => { Object.assign(sh.uniforms, clothU);
-      sh.vertexShader = 'uniform float uT, uReel, uGustK; attribute float aHang; attribute float aPh; attribute vec4 aRun; attribute float aT;\n' + sh.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>
+      sh.vertexShader = WINDGLSL + 'uniform float uT, uReel, uGustK; attribute float aHang; attribute float aPh; attribute vec4 aRun; attribute float aT;\n' + sh.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>
         float nT = aT + uReel * 1.05; transformed.xz += aRun.xy * (uReel * 1.05 * aRun.z); transformed.y += 4.0 * aRun.w * aRun.z * (aT * (1.0 - aT) - nT * (1.0 - nT));   // wound along the sagging line
-        float sw = sin(uT * 1.7 + aPh) * 0.6 + sin(uT * 3.1 + aPh * 1.7) * 0.25 + 0.35;   // gusting, mostly one way
-        sw *= uGustK; transformed += normal * sw * 0.22 * aHang * aHang; transformed.y += abs(sw) * 0.08 * aHang * aHang;
+        vec4 W = windAt(transformed.xz); float fc = dot(normal.xz, uWi.zw), li = windLift(W.x, 4.5), sd = fc < 0.0 ? -1.0 : 1.0;      // it hangs across the wind, or along it and only flutters
+        float sw = 1.9 * li * (0.25 * sd + 0.75 * fc) + (0.12 + 0.5 * li) * (sin(uWi.y * 4.1 - aHang * 4.4 + aPh) * 0.6 + sin(uWi.y * 6.7 + aPh * 1.7 + dot(transformed.xz, vec2(1.9, 2.3))) * 0.4);
+        transformed += normal * sw * 0.22 * aHang * aHang; transformed.y += abs(sw) * 0.08 * aHang * aHang;
         if (nT > 0.985) transformed.y = -500.0;`); };
-    cm.customProgramCacheKey = () => 'cloth2';
+    cm.customProgramCacheKey = () => 'cloth3';
     const cmesh = new THREE.Mesh(cg, cm); cmesh.castShadow = true; cmesh.receiveShadow = true; cmesh.frustumCulled = false; scene.add(cmesh); clothU.mesh = cmesh; }
 
   // hanging baskets on the quay lamp standards: a scrolled iron bracket at 2.9 m, a moss-lined wire basket, geraniums with trailing stems
@@ -511,7 +514,7 @@ export function makeClutter(THREE, scene, P, T, M, mergeGeometries) {
     const tn = trail.attributes.normal, tp = trail.attributes.position; for (let i = 0; i < tn.count; i++) { const v = new THREE.Vector3(tp.getX(i), 0.3, tp.getZ(i)).normalize(); tn.setXYZ(i, v.x, v.y, v.z); }
     const bPlace = (t, pp, qq, ss) => { pp.set(t.x, t.y, t.z); qq.setFromAxisAngle(new THREE.Vector3(0, 1, 0), t.s > 0 ? 0 : Math.PI); ss.setScalar(1); };
     const atB = (t, pp, qq, ss) => { const ax = t.s > 0 ? bx : -bx; pp.set(t.x + ax, t.y + by - 0.42, t.z); qq.setFromAxisAngle(new THREE.Vector3(0, 1, 0), hs(t.x, 3) * 6.28); ss.setScalar(1.15); };
-    inst(brk, basketMat, baskets, bPlace, null);
+    inst(brk, basketMat, baskets, bPlace, null); HANG.basket = basketMat;
     plant('leaf', inst(plantGeo.gera, plantMat, baskets, atB, (t, c) => c.setRGB(0.9, 0.95, 0.85)));
     plant('flower', inst(flowerGeo, plantMat, baskets, atB, (t, c) => c.set(t.c), false));
     plant('flower', inst(flowerGeo, plantMat, baskets, (t, pp, qq, ss) => { atB(t, pp, qq, ss); pp.y -= 0.2; ss.set(1.5, 1.1, 1.5); qq.multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), 1.3)); }, (t, c) => c.set(t.c), false), { trail: true });
@@ -600,7 +603,7 @@ export function makeClutter(THREE, scene, P, T, M, mergeGeometries) {
       ivGeo.push(g.translate(xj, yj, zf + nz * o).toNonIndexed()); }
     if (ivGeo.length > n0) ivy.push([x, sd, +W.toFixed(1)]);
   }
-  if (ivGeo.length) { const im2 = new THREE.Mesh(mergeGeometries(ivGeo), new THREE.MeshLambertMaterial({ map: ivTex, alphaTest: 0.5, side: THREE.DoubleSide })); im2.receiveShadow = true; scene.add(im2); }
+  if (ivGeo.length) { const im2 = new THREE.Mesh(mergeGeometries(ivGeo), new THREE.MeshLambertMaterial({ map: ivTex, alphaTest: 0.5, side: THREE.DoubleSide })); im2.receiveShadow = true; scene.add(im2); HANG.ivy = im2.material; }
 
   // ------------------------------------------------ wall-bracket street lanterns along the streets and lanes that had none
   // The town's lantern on a wrought-iron console 4 m up, 0.75 m out from a facade, every 15-19 m alternating sides, between
@@ -650,5 +653,5 @@ export function makeClutter(THREE, scene, P, T, M, mergeGeometries) {
     const sm = new THREE.Mesh(g, new THREE.MeshLambertMaterial({ map: sTex, side: THREE.DoubleSide })); sm.castShadow = true; scene.add(sm);
     inst(new THREE.BoxGeometry(0.05, 0.12, 0.17), lam(0x1c1c1e), cPos, (t, pp, qq, ss) => { pp.set(t[0], t[1], t[2]); qq.setFromAxisAngle(new THREE.Vector3(0, 1, 0), -t[3]); ss.setScalar(1); }, null);   // the clamp on the post
   }
-  return { year: { posters: { base: PO, set: L => { poDraw(L); ptx.needsUpdate = true; } }, planted: PLANTED, plantMat, plantCanvas: PC, pumpkins: pkIm, terrace: TER }, pipeAt: pipes.map(t => [t.x, t.z]), manholeAt: holes.map(t => [t.x, t.z]), consoles: consoles.length, conList: consoles.slice(0, 10).map(c => [+c.f[0].toFixed(1), +c.f[1].toFixed(1)]), pumpkins: pumpkins.length, pkList: pumpkins.slice(0, 8).map(t => [+t.x.toFixed(1), +t.z.toFixed(1)]), ivy, signPosts, bboxes: bboxes.length, baskets: baskets.length, clock: clockTo, night: k => nightLanterns(k), lanterns: lanterns.length, lanList: lanterns.slice(0, 6).map(t => [+t.x.toFixed(1), +t.z.toFixed(1), +t.yaw.toFixed(2)]), update: dt => { clothU.uT.value += dt; }, terrace: (dt, isOpen, night) => terraceTick(TER, dt, isOpen, night), parterre, court: [stacks.map(t => [+t.x.toFixed(1), +t.z.toFixed(1)]), bins.map(t => [+t.x.toFixed(1), +t.z.toFixed(1)])], manholes: holes.length, mhList: holes.slice(0, 4).map(t => [+t.x.toFixed(1), +t.z.toFixed(1)]), numbers: NUMS.length, market: MK, pipes: pipes.length, pipeAll: pipes, awnings: AW.n, aw: AW, cloth: clothU, lines: lines.length, lineList: lines.map(l => [l.A, l.B, +l.y.toFixed(1)]), pots: pots.length, grates: grates.length, grateList: grates, lanAll: lanterns, conAll: consoles, potAll: pots, pkAll: pumpkins, posters: posters.length, potList: pots.slice(0, 40).map(t => [+t.x.toFixed(1), +t.z.toFixed(1), t.plant]), posterList: posters.map(t => [+t.x.toFixed(1), +t.z.toFixed(1), +t.yaw.toFixed(2)]) };
+  HANG.pot = potMat; return { hang: HANG, year: { posters: { base: PO, set: L => { poDraw(L); ptx.needsUpdate = true; } }, planted: PLANTED, plantMat, plantCanvas: PC, pumpkins: pkIm, terrace: TER }, pipeAt: pipes.map(t => [t.x, t.z]), manholeAt: holes.map(t => [t.x, t.z]), consoles: consoles.length, conList: consoles.slice(0, 10).map(c => [+c.f[0].toFixed(1), +c.f[1].toFixed(1)]), pumpkins: pumpkins.length, pkList: pumpkins.slice(0, 8).map(t => [+t.x.toFixed(1), +t.z.toFixed(1)]), ivy, signPosts, bboxes: bboxes.length, baskets: baskets.length, clock: clockTo, night: k => nightLanterns(k), lanterns: lanterns.length, lanList: lanterns.slice(0, 6).map(t => [+t.x.toFixed(1), +t.z.toFixed(1), +t.yaw.toFixed(2)]), update: dt => { clothU.uT.value += dt; }, terrace: (dt, isOpen, night) => terraceTick(TER, dt, isOpen, night), parterre, court: [stacks.map(t => [+t.x.toFixed(1), +t.z.toFixed(1)]), bins.map(t => [+t.x.toFixed(1), +t.z.toFixed(1)])], manholes: holes.length, mhList: holes.slice(0, 4).map(t => [+t.x.toFixed(1), +t.z.toFixed(1)]), numbers: NUMS.length, market: MK, pipes: pipes.length, pipeAll: pipes, awnings: AW.n, aw: AW, cloth: clothU, lines: lines.length, lineList: lines.map(l => [l.A, l.B, +l.y.toFixed(1)]), pots: pots.length, grates: grates.length, grateList: grates, lanAll: lanterns, conAll: consoles, potAll: pots, pkAll: pumpkins, posters: posters.length, potList: pots.slice(0, 40).map(t => [+t.x.toFixed(1), +t.z.toFixed(1), t.plant]), posterList: posters.map(t => [+t.x.toFixed(1), +t.z.toFixed(1), +t.yaw.toFixed(2)]) };
 }

@@ -99,6 +99,14 @@ const OWN = { '~board': { f: 'board', p: {}, g: 'the bread board of your flat', 
 OWN['~butt'] = { f: 'canne', p: { butt: 1 }, g: 'a rod in use', use: null };                // the handle and reel of the rod you fish with (fishing.mjs)
 for (const k of KINDS) OWN['~f.' + k] = { f: 'poisson', p: { k }, g: `a ${FISH[k].en} from the canal`, use: null, fish: k };
 for (const k in REST) OWN['~' + k] = { use: null, ...REST[k][1] };
+// what a dropped bottle or cup leaves (throw.mjs): clear, green, brown glass or white china, swept up in the night
+for (const [k, c, china] of [['', '#dfe8e4'], ['.g', '#5f7a4a'], ['.b', '#6b4a24'], ['.w', '#ece8dc', 1]]) OWN['~shards' + k] = { f: 'shards', p: { c, china }, g: china ? 'a broken piece of crockery' : 'broken glass', r: 1, use: null };
+const BREAKS = new Set(['bottle', 'glass', 'coupe', 'jar', 'cup', 'bowl', 'mug', 'teacup', 'carafe', 'pichet', 'plate', 'dish', 'vase']);
+// breaks(it): the shards it leaves, or null
+export function breaks(it) { const s = specOf(it); if (/^~shards/.test(it.k ?? '')) return null; if (!(BREAKS.has(s.f) || s.rec === 'glass' || s.crock)) return null; if (s.rec !== 'glass' && !['bottle', 'glass', 'coupe', 'jar'].includes(s.f)) return '~shards.w'; const h = /^#(..)(..)(..)/.exec(s.p?.c ?? '#dfe8e4'), [r, g, b] = h ? [1, 2, 3].map(i => parseInt(h[i], 16)) : [220, 230, 226]; return s.f !== 'bottle' || Math.min(r, g, b) > 170 ? '~shards' : g > r ? '~shards.g' : '~shards.b'; }
+// how it takes a fall: its density (kg/m3 of its outline), grip, bounce, what stops it rolling, air
+const SOFT = new Set(['boule', 'loaf', 'croissant', 'painchoc', 'bretzel', 'bundt', 'scones', 'galette', 'crepe', 'eclair', 'tart', 'pizza', 'wedge', 'macarons', 'cheese', 'roundcheese', 'sausage', 'ham', 'butter', 'teddy', 'beanie', 'folded', 'yarn', 'cone']), PAPERY = new Set(['papers', 'sheet', 'slip', 'crumple', 'carton', 'parcel', 'pouch', 'mapfold', 'ribbon', 'popcorn', 'bouquet', 'stem', 'bunch', 'wreath']), ROUND = new Set(['ball', 'apple', 'orange', 'lemon', 'pear', 'fruit', 'marbles', 'cabbage', 'squash']);
+export function fallOf(it) { const f = specOf(it).f, b = breaks(it); return b ? { rho: 620, fr: 0.4, re: 0.12, roll: 0.05 } : SOFT.has(f) ? { rho: 330, fr: 0.9, re: 0.04, roll: 0.25 } : PAPERY.has(f) ? { rho: 160, fr: 0.65, re: 0.08, roll: 0.25, air: 0.35 } : ROUND.has(f) ? { rho: 780, fr: 0.55, re: f === 'ball' ? 0.6 : 0.3, roll: 0.05 } : { rho: 560, fr: 0.55, re: 0.18, roll: 0.09 }; }
 export const restName = k => REST[k]?.[0] ?? k;
 
 const memo = new Map();

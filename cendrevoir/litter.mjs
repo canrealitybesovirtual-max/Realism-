@@ -98,11 +98,11 @@ export function makeLitter(THREE, scene, P, T, M, mergeGeometries, grates = []) 
       (t, c) => c.setRGB(1, 1, 1).multiplyScalar(0.82 + H(t.x, t.c) * 0.18)); }
   // crumpled paper ball: a jittered icosahedron, grey-white
   const ballG = new THREE.IcosahedronGeometry(0.032, 1); { const p = ballG.attributes.position; for (let i = 0; i < p.count; i++) { const k = 0.7 + H(i, 9) * 0.5; p.setXYZ(i, p.getX(i) * k, p.getY(i) * k * 0.85, p.getZ(i) * k); } ballG.computeVertexNormals(); }
-  mesh(ballG.translate(0, 0.026, 0), new THREE.MeshLambertMaterial({ color: 0xe6e2d8, flatShading: true }), balls, (t, p, q, s) => { p.set(t.x, t.y, t.z); q.setFromAxisAngle(Y, t.yaw); s.setScalar(t.s); });
+  const ballIm = mesh(ballG.translate(0, 0.026, 0), new THREE.MeshLambertMaterial({ color: 0xe6e2d8, flatShading: true }), balls, (t, p, q, s) => { p.set(t.x, t.y, t.z); q.setFromAxisAngle(Y, t.yaw); s.setScalar(t.s); });
   // crown caps: 26.6 mm with crimped skirt, some lying face down
   const capG = new THREE.CylinderGeometry(0.0135, 0.0145, 0.006, 21); { const p = capG.attributes.position; for (let i = 0; i < p.count; i++) { const a = Math.atan2(p.getZ(i), p.getX(i)), r = Math.hypot(p.getX(i), p.getZ(i)); if (r > 0.0138 && p.getY(i) < 0) { const k = 1 + 0.06 * Math.sign(Math.sin(a * 21)); p.setX(i, p.getX(i) * k); p.setZ(i, p.getZ(i) * k); } } capG.computeVertexNormals(); }
   const CAPC = ['#c8a03a', '#b02a2a', '#2a5a9a', '#c8c8c4', '#1e6a3a'];
   mesh(capG.translate(0, 0.003, 0), new THREE.MeshPhongMaterial({ color: 0xffffff, shininess: 60, specular: 0x666666 }), caps, (t, p, q, s, k) => { p.set(t.x, t.y, t.z); e.set(H(k, 4) < 0.3 ? Math.PI : (H(k, 5) - 0.5) * 0.3, t.yaw, 0); q.setFromEuler(e); s.setScalar(1); },
     (t, c, k) => c.set(CAPC[k % CAPC.length]));
-  return { butts: butts.length, gum: gum.length, paper: paper.length, caps: caps.length, balls: balls.length, list: { butts: butts.slice(0, 12).map(t => [+t.x.toFixed(2), +t.z.toFixed(2), +t.y.toFixed(2)]) } };
+  return { ballIm, butts: butts.length, gum: gum.length, paper: paper.length, caps: caps.length, balls: balls.length, list: { butts: butts.slice(0, 12).map(t => [+t.x.toFixed(2), +t.z.toFixed(2), +t.y.toFixed(2)]) } };
 }

@@ -1,7 +1,7 @@
 // weeds.mjs: weed and grass tufts where the street meets the walls (the strip no broom reaches):
 // along every building's foot, more on the shady north-facing walls, none at doors or against a
 // neighbour. One instanced draw of three crossed alpha cards, swaying in the wind on the GPU.
-export function makeWeeds(THREE, scene, P, T, uTime) {
+export function makeWeeds(THREE, scene, P, T, uTime, WIND) {
   // four kinds of weed on one 4-cell canvas (32 px each, seen from the side or from above): a grass tuft of fine
   // blades with a few seed stems, a dandelion rosette (toothed leaves, from above), dandelion stalks with a flower and
   // a clock, a plantain / clover patch (from above). Each kind its own card layout, so no two tufts read alike.
@@ -58,10 +58,12 @@ export function makeWeeds(THREE, scene, P, T, uTime) {
   }
   const mat = new THREE.MeshLambertMaterial({ map: tex, alphaTest: 0.5, side: THREE.DoubleSide });
   mat.onBeforeCompile = sh => {                                     // tips sway a little; the root stays put
-    sh.uniforms.uTime = uTime;
-    sh.vertexShader = 'uniform float uTime;\n' + sh.vertexShader.replace('#include <begin_vertex>',
+    sh.uniforms.uTime = uTime; Object.assign(sh.uniforms, { uWind: WIND.U.uWind, uWi: WIND.U.uWi, uMe: WIND.U.uMe });
+    sh.vertexShader = 'uniform float uTime;\n' + WIND.GLSL + sh.vertexShader.replace('#include <begin_vertex>',
       `#include <begin_vertex>\n float ph = instanceMatrix[3].x * 0.7 + instanceMatrix[3].z * 0.4;
-       transformed.xz += vec2(0.035, 0.02) * position.y * 3.0 * sin(uTime * 2.1 + ph) ;`);
+       vec3 ow = instanceMatrix[3].xyz; float li = windLift(windAt(ow.xz).x, 5.0), h2 = position.y * 3.0; vec3 br = brushAt(ow + vec3(0.0, 0.1, 0.0));                    // leaning before the gusts, trembling, trodden aside
+       vec2 mv = uWi.zw * (li * 0.075 * h2) + vec2(0.8, -0.6) * (0.014 * (0.4 + li) * h2 * sin(uTime * 5.3 + ph)) + br.xz * (0.16 * h2);
+       transformed.xz += (transpose(mat3(instanceMatrix)) * vec3(mv.x, 0.0, mv.y)).xz / max(dot(instanceMatrix[1].xyz, instanceMatrix[1].xyz), 1e-4) * length(instanceMatrix[1].xyz); transformed.y *= 1.0 - 0.35 * length(br.xz);`);
     sh.fragmentShader = sh.fragmentShader.replace('#include <normal_fragment_begin>', '#include <normal_fragment_begin>\n normal = normalize(vNormal); nonPerturbedNormal = normal;');   // both faces lit like the ground (DoubleSide would flip the back face's normal down)
   };
   const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), sc = new THREE.Vector3(), p = new THREE.Vector3(), up = new THREE.Vector3(0, 1, 0), col = new THREE.Color();

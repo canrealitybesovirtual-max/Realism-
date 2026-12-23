@@ -25,7 +25,7 @@ export function makeTouch(o) {
     el.map = btn('tcMap', 'MAP', '66vmin', '4vmin', () => { if (!o.shopOpen()) o.map?.(); });
     el.menu = btn('tcMenu', 'MENU', '66vmin', '24vmin', () => { if (!o.shopOpen()) o.menu?.(); });
     el.run = btn('tcRun', 'RUN', '26vmin', '24vmin', b => { if (o.shopOpen()) { o.move(1); return; } T.run = !T.run; b.style.background = T.run ? 'rgba(217,164,65,.55)' : ''; });
-    for (let k = 0; k < 3; k++) { const b = btn('tcX' + k, '', 6 + k * 20 + 'vmin', '44vmin', () => ex?.[k]?.[1]()); b.style.background = 'rgba(96,74,24,.6)'; b.style.display = 'none'; xb.push(b); }   // what you hold: bite, put, look (useitems.mjs)
+    for (let k = 0; k < 4; k++) { const b = btn('tcX' + k, '', 6 + k * 20 + 'vmin', '44vmin', () => ex?.[k]?.[1]()); b.style.background = 'rgba(96,74,24,.6)'; b.style.display = 'none'; for (const q of ['touchend', 'touchcancel']) b.addEventListener(q, () => ex?.[k]?.[2]?.()); xb.push(b); }   // what you hold: bite, put, look (useitems.mjs)
     // the stick
     let sid = null, cx = 0, cy = 0;
     el.stick.addEventListener('touchstart', e => { e.preventDefault(); const t = e.changedTouches[0], r = el.stick.getBoundingClientRect(); sid = t.identifier; cx = r.left + r.width / 2; cy = r.top + r.height / 2; moveStick(t); }, { passive: false });

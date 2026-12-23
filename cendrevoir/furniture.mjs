@@ -1,7 +1,7 @@
 // Cendrevoir: street furniture (step 7). The small things that make a French street:
 // - the shops' wrought-iron blade signs (enseignes) hung out over the pavement on a scrolled bracket, each with its
 //   painted emblem: the bakery's bretzel, the cafe's cup, the post horn, the teapot, the open book, the cheese and
-//   grapes, the flowers, the beer mug; they swing a little in the wind;
+//   grapes, the flowers, the beer mug; they swing in the wind (swing.mjs);
 // - blue enamel street-name plaques (white border and letters, as in every French town) on the corner houses at both
 //   ends of each street;
 // - a yellow La Poste letter box on the post office's wall and another on a post in Le Petrin Square;
@@ -59,7 +59,7 @@ export function makeFurniture(THREE, scene, P, T) {
     const pg = new THREE.PlaneGeometry(sz, sz).rotateY(Math.PI / 2), u = pg.getAttribute('uv'), cx = (k % 4) / 4, cy = 1 - Math.floor(k / 4) / 2;
     for (let i = 0; i < u.count; i++) u.setXY(i, cx + u.getX(i) * 0.25, cy - 0.5 + u.getY(i) * 0.5);
     const pm = new THREE.Mesh(pg, panelM); pm.position.set(0, -0.09 - sz / 2, 0); pm.castShadow = true; S.add(pm);
-    signs.push({ S, ph: bx * 0.7 + bz * 0.3 });
+    signs.push({ S, x: bx, z: bz, n });
   }
   if (brk.length) { const bm = new THREE.Mesh(mergeG(brk), iron); bm.castShadow = true; scene.add(bm); }
   // ------------------------------------------------ street-name plaques
@@ -145,6 +145,5 @@ export function makeFurniture(THREE, scene, P, T) {
     for (const m of [fm, dm]) { m.castShadow = true; m.receiveShadow = true; group.add(m); }
   }
   group.traverse(o => { if (o.isMesh) o.receiveShadow = true; });
-  function update(dt, t) { for (const s of signs) s.S.rotation.z = 0.06 * Math.sin(t * 0.9 + s.ph) + 0.03 * Math.sin(t * 2.3 + s.ph * 2); }
-  return { update, signs, morris };
+  return { signs, morris };
 }
