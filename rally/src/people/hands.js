@@ -223,6 +223,6 @@ export const GLOW_GLSL = /* glsl */`uniform float uGlowI;
 vec3 dashGlow(vec3 p, vec3 n) {
   if (uGlowI <= 0.) return vec3(0.);
   vec3 d = vec3(.3235, .8765, .515) - p; float q = dot(d, d);
-  vec3 L = vec3(.72, .88, 1.) * (.3 + .7 * max(dot(n, d) * inversesqrt(q + 1e-4), 0.)) * smoothstep(.62, .53, p.z) * .017 / (.013 + q);
-  return uGlowI * (L + vec3(1., .88, .7) * .035 * max(dot(n, vec3(0., .35, .94)), 0.));
+  vec3 L = vec3(.72, .88, 1.) * (.3 + .7 * max(dot(n, d) * inversesqrt(q + 1e-4), 0.)) * smoothstep(.62, .53, p.z) * .036 / (.024 + q);
+  return uGlowI * (L + vec3(1., .88, .7) * .055 * max(dot(n, vec3(0., .35, .94)), 0.));
 }`;
