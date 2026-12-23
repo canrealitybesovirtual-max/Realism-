@@ -14,7 +14,7 @@ import { GRAV } from '../car/vehicle.js';
 // tyre groove depth (m) and rim height factor per surface (soft ground pushes material out beside the tyre)
 const TRACK = { gravel: [0.024, 0.5], sand: [0.035, 1], mud: [0.045, 1], snow: [0.032, 0.9], ice: [0.004, 0], asphalt: [0, 0], grass: [0.02, 0.6] };
 // how strongly a rolling tyre marks each loose surface (sliding adds to it)
-const MARK = { gravel: 0.5, sand: 0.62, mud: 0.65, snow: 0.95, grass: 0.35 };
+const MARK = { gravel: 0.5, sand: 0.62, mud: 0.65, snow: 0.82, grass: 0.35 };
 const COL = { gravel: [0.42, 0.38, 0.33], sand: [0.72, 0.52, 0.36], mud: [0.25, 0.19, 0.13], snow: [0.92, 0.94, 0.98], ice: [0.85, 0.9, 0.95], asphalt: [0.5, 0.5, 0.5], grass: [0.3, 0.34, 0.2] };
 let seed = 1; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;   // effects only (not world gen)
 
@@ -92,8 +92,8 @@ export class Fx {
           // tread: staggered blocks along the tyre, printed only where the ground took it
           float row = floor(vU.y * 26.), tread = smoothstep(.16, .3, abs(fract(vU.y * 26.) - .5)) * smoothstep(.1, .2, abs(fract(x * 2.6 + .5 * mod(row, 2.)) - .5));
           float floorK = smoothstep(-.3, -.9, z), print = floorK * smoothstep(.35, .75, n2.b * .6 + n1.b * .4) * (1. - smoothstep(6., 18., vD));
-          if (soft > .8 && soft < .95) lit = mix(1., min(lit, 1.2), .8);   // snow scatters light into its own shade
-          vec3 g = vec3(lit) * (1. - (soft > .8 && soft < .95 ? .42 : .3) * floorK * min(depth / .03, 1.) - .34 * print * (1. - tread) * soft - .12 * floorK * step(soft, .7));   // gravel: the tyre bares darker, damp fines
+          bool snow = soft > .8 && soft < .95; if (snow) lit = mix(1., min(lit, 1.2), .8);   // snow scatters light into its own shade
+          vec3 g = vec3(lit) * (1. - (snow ? .36 : .3) * floorK * min(depth / .03, 1.) - (snow ? .22 : .34) * print * (1. - tread) * soft - .12 * floorK * step(soft, .7));   // gravel: the tyre bares darker, damp fines
           g *= mix(vec3(1.), vec3(.84, .9, 1.), floorK * soft * step(.05, depth));   // packed snow: a little blue-grey
           if (depth < .002) g = vec3(1. - .5 * (.5 + .5 * n1.g) * smoothstep(.75, .5, ax));   // tarmac: rubber only
           float k = vA * (1. - smoothstep(25., 70., vD)) * smoothstep(1., .72, ax + (n1.g - .5) * .3) * mix(.35 + .65 * smoothstep(.2, .6, n2.r * .6 + n1.a * .4), 1., smoothstep(.5, .9, soft));
@@ -408,7 +408,7 @@ class RoadBits {
         const x = wh.cp.x + wh.ef.x * al + wh.el.x * ac, z = wh.cp.z + wh.ef.z * al + wh.el.z * ac; fx.edge(e, x, z, 1, 0, wh, veh.s, 0.001);
         this.v.set(x, e[1] - 0.012 - rad * 0.1, z); this.e.set((a - 0.5) * (ridge ? 0.3 : 1), ridge ? Math.atan2(wh.ef.x, wh.ef.z) + (b - 0.5) * 0.5 : b * 6.283, (c - 0.5) * 0.6); this.qt.setFromEuler(this.e); this.s.set(rad * (ridge ? 0.85 : 1 + a), rad * (ridge ? 1.1 : 0.85), rad * (ridge ? 1.7 + 0.7 * t : 1 + b * 0.6));
         // darker than loose ground in the open: damp from below, and the tyre and the sill hide half the sky (most of it on the inner side)
-        const D = B.c === 1 ? SNOW : this.dirt.fine, l = (B.c === 1 ? 0.72 : B.c === 2 ? 0.3 : 0.5) * (0.85 + 0.3 * t) * (ac * (wh.left ? 1 : -1) < 0 ? 0.55 : 1); M.setMatrixAt(i, this.m.compose(this.v, this.qt, this.s)); M.setColorAt(i, this.c.setRGB(D[0] * l, D[1] * l, D[2] * l));
+        const D = B.c === 1 ? SNOW : this.dirt.fine, l = (B.c === 1 ? 0.62 : B.c === 2 ? 0.3 : 0.5) * (0.85 + 0.3 * t) * (ac * (wh.left ? 1 : -1) < 0 ? 0.55 : 1); M.setMatrixAt(i, this.m.compose(this.v, this.qt, this.s)); M.setColorAt(i, this.c.setRGB(D[0] * l, D[1] * l, D[2] * l));
       }
     }
     for (const [A, w] of [[M.instanceMatrix, 16], [M.instanceColor, 3]]) { A.addUpdateRange(this.ring * w, LIP * 4 * w); A.needsUpdate = true; }
