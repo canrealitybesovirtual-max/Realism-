@@ -4,7 +4,8 @@
 //   const d = await loadDriver({ role: 'driver', proportions: { arm: 1.22, leg: 1.2 } });   // or 'codriver' (holds an open pacenote book)
 //   seatGroup.add(d.root);                               // origin = seat cushion surface under the hips, faces +Z
 //   d.setHands(leftWorld, rightWorld, { center, normal });   // keep the hands on the wheel rim (null = clip pose)
-//   d.setHands(l, r, { free: { Right: { fingers, thumb, curl, pose } } }); // a hand not on the rim: palm centre + world grip axes, finger curl 0..1
+//   d.setHands(l, r, { free: { Right: { fingers, thumb, curl, pose, palm } } }); // a hand by world grip axes: palm centre, finger curl 0..1,
+//                                                        // palm { x, y }: that centre from the wrist, along the fingers / off the palm (m)
 //                                                        // pose: the glove fingers (src/people/hands.js pose spec: rim, lever, ctrl, track)
 //   d.setFeet({ ankle, toe, up }, { ankle, toe, up });   // legs reach the pedals / floor (null = clip pose); up = sole normal (world)
 //   d.setLean(eyeWorld);                                 // VR: the upper body follows the player's head
@@ -319,7 +320,7 @@ export async function loadDriver({ role = 'driver', lod = 0, url, proportions, g
           thumb = _tv.set(0, 1, 0).applyQuaternion(rq);
         }
         const hq = handQuat(side, fingers, thumb, _hq);
-        const off = _w.set(side * 0.095, -0.028, 0).applyQuaternion(hq);   // palm centre relative to the wrist
+        const palm = free[S]?.palm, off = _w.set(side * (palm ? palm.x : 0.095), palm ? -palm.y : -0.028, 0).applyQuaternion(hq);   // palm centre (a grip: the axis of what it holds) relative to the wrist
         const wrist = _wr.copy(tgt).sub(off);
         // elbow down and out, a little back (behind the hand, under the shoulder): the pole of the arm's hinge
         const pole = b.arm.getWorldPosition(_pl).add(_v.set(side * 0.3, -0.6, -0.15).applyQuaternion(rq));

@@ -6,7 +6,7 @@
 //   const hands = await loadHands();                    // { Left: HandRig, Right: HandRig }
 //   driverRoot.add(hands.Left.group);                   // matrixAutoUpdate off: place() writes its matrix
 //   hands.Left.place(wristPosLocal, F, B, scale);       // wrist joint, finger direction and back-of-hand normal (parent frame)
-//   hands.Left.pose({ mode: 'rim' }, dt);               // 'rim' | 'lever' | 'open' | 'book' | 'point' | 'ctrl' { trigger, squeeze, touch } | 'track' { joints }
+//   hands.Left.pose({ mode: 'rim' }, dt);               // 'rim' (at a spoke) | 'ring' (bare rim) | 'lever' | 'open' | 'book' | 'point' | 'ctrl' { trigger, squeeze, touch } | 'track' { joints }
 //
 // The joints follow the WebXR XRHand convention (each joint: -Z toward the fingertip, +Y the back of the hand),
 // so tracked hand joints (Quest hand tracking) drive the bones directly: 'track' takes each joint's rotation
@@ -24,22 +24,30 @@ export const JOINTS = ['wrist',
 // parent joint along each chain (the metacarpals hang off the wrist)
 const PARENT = JOINTS.map((n, i) => (i === 0 ? -1 : /metacarpal/.test(n) ? 0 : i - 1));
 const FINGER0 = { index: 5, middle: 10, ring: 15, pinky: 20 };   // metacarpal joint index per finger
-// Poses: per finger the flexion (rad) at the knuckle (proximal), middle (intermediate) and end (distal) joints;
+// Poses: per finger the flexion (rad) at the knuckle (proximal), middle (intermediate) and end (distal) joints, and its
+// sideways swing at the knuckle (left out: SPLAY);
 // thumb: [radial abduction of the metacarpal (+ out to the side, - across toward the fingers), its roll toward the
 // fingers (opposition), flexion at the proximal and distal joints, sideways swing of the proximal joint, extension of
 // the metacarpal]
 const POSE = {
   open: { f: [0.12, 0.18, 0.1], thumb: [0.1, 0, 0.05, 0.05] },
-  // round the rim at 9 / 3: each finger closed until its joints lie on the ~28 mm grip tube (solved against the wheel's
-  // geometry: 20-24 mm from the tube's centre line), the thumb over the near face and hooked round the inner side
-  rim: { f: [0.38, 1.9, 0.78], fi: { index: [0.26, 1.89, 0.6], ring: [0.13, 1.76, 0.78], pinky: [-0.13, 0.94, 1.14] }, thumb: [-0.1, 1.6, 0.26, 0.42, -0.28, -0.565] },
-  // a lever knob / handbrake grip: a fist round the handle, the thumb over the fingers
-  lever: { f: [1.15, 1.35, 0.85], thumb: [-0.3, 0.6, 0.7, 0.5] },
+  // round the rim: solved against the wheel's own mesh so that the skin of every phalanx touches the 29 mm tube and
+  // nothing goes more than 1 mm into it (hand frame and palm offset: RIM_GRIP). At 9 and 3 a spoke fills the inside of
+  // the rim: the fingers lie flat across its back ('rim'); elsewhere they close round the tube ('ring'). The thumb
+  // hooks over the near face, above the spoke
+  rim: { f: [1.19, 0.31, 0.1], fi: { index: [0.98, 0.72, 0.06, 0.06], ring: [1.16, 0.28, 0.05, -0.01], pinky: [1.01, 0.86, 0.47, 0.09] }, thumb: [-0.1, 0.58, 0.92, 0.91, 0.01, 0.39] },
+  ring: { f: [1.16, 1.39, 0.75], fi: { index: [0.95, 1.37, 0.73, 0.01], ring: [1.13, 1.34, 0.72, 0], pinky: [0.99, 1.19, 0.65, -0.01] }, thumb: [-0.1, 0.58, 0.92, 0.91, 0.01, 0.39] },
+  // a lever: a fist round the handle (solved the same way against a 27 mm stick), the thumb over the index finger
+  lever: { f: [1.22, 1.42, 0.8], fi: { index: [1.16, 1.43, 0.76, 0.01], ring: [1.11, 1.39, 0.75, 0], pinky: [0.76, 1.48, 0.56, -0.02] }, thumb: [0.37, 1.44, -0.14, -0.02, 0.37, -0.35] },
   // the co-driver's pacenote book: fingers flat under the cover, the thumb across the page on top
   book: { f: [0.35, 0.3, 0.15], thumb: [0.55, 0.35, 0.25, 0.2], splay: 0.35 },
   // a call: the index lifts off the book and points (the rest keep holding it)
   point: { f: [0.35, 0.3, 0.15], fi: { index: [-0.15, 0.02, 0.02] }, thumb: [0.55, 0.35, 0.25, 0.2], splay: 0.6 },
 };
+// The grip the poses above are solved for. palm: the axis of the gripped tube from the wrist (m: along the fingers, off
+// the palm). On the rim the fingers point away from the driver, turned `in` toward the hub and `up` along the rim
+// toward 12 o'clock (rad): the wrist is straight but for ~16 deg sideways, as a driver's is with his elbows down.
+export const GRIP = { palm: [0.072, 0.041], in: 0.15, up: 0.35 };
 const CTRL = {   // on a Touch controller: index on the trigger, three fingers round the grip, thumb on the face
   rest: [0.5, 0.7, 0.35], index: [0.95, 1.15, 0.6], grip: [1.2, 1.45, 0.85], idle: [0.4, 0.5, 0.28],
   thumbUp: [0.05, 0.2, 0.05, 0.05], thumbOn: [-0.15, 0.5, 0.35, 0.3],
@@ -119,10 +127,10 @@ class HandRig {
     for (let i = 1; i < this.cur.length; i++) this.cur[i].slerp(T[i], k);
     this.fk();
   }
-  fingerTargets(name, [a, b, c], splayK) {
+  fingerTargets(name, [a, b, c, spread], splayK) {
     const i0 = FINGER0[name], T = this.tgt, L = this.loc0;
     T[i0].copy(L[i0].q);
-    T[i0 + 1].copy(L[i0 + 1].q).multiply(_q.setFromEuler(_e.set(-a, this.side * SPLAY[name] * splayK, 0)));
+    T[i0 + 1].copy(L[i0 + 1].q).multiply(_q.setFromEuler(_e.set(-a, this.side * (spread ?? SPLAY[name] * splayK), 0)));
     T[i0 + 2].copy(L[i0 + 2].q).multiply(_q.setFromAxisAngle(_x.set(1, 0, 0), -b));
     T[i0 + 3].copy(L[i0 + 3].q).multiply(_q.setFromAxisAngle(_x.set(1, 0, 0), -c));
     T[i0 + 4].copy(L[i0 + 4].q);
