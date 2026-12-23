@@ -259,6 +259,7 @@ function loadProp(name, lod) {
       const geo = geos.length > 1 ? mergeGeometries(geos.map(gg => gg.index ? gg : gg), false) : geos[0];
       geo.translate(-(box.min.x + box.max.x) / 2, -box.min.y, -(box.min.z + box.max.z) / 2); geo.computeBoundingSphere();
       if (mat.transmission) { mat.transmission = 0; mat.transparent = true; mat.opacity = 0.35; }
+      if (mat.transparent) mat.forceSinglePass = true;   // three draws see-through double-sided glass twice and looks its program up anew each time (0.5 ms and 70 KB of garbage a frame here)
       if (mat.map) mat.map.anisotropy = 4;
       parts.push({ geo, mat });
     }

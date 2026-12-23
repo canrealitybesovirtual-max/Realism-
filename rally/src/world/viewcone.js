@@ -33,7 +33,7 @@ export const VIEW_GLSL = /* glsl */`
 `;
 export class ViewCone {
   constructor(q) {
-    this.q = q; this.b = new THREE.Vector2(0, -1); this.vr = false; this.ver = 0; this.ok = false; this.k = 0;   // k: speed factor (speed())
+    this.q = q; this.b = new THREE.Vector2(0, -1); this.vr = false; this.ver = 0; this.ok = false; this.k = this.v = 0;   // k: speed factor (speed()); v: m/s
     this.set(false);
     this.rs = new Float32Array(NB).fill(0); this.t = 0;
   }
@@ -53,6 +53,7 @@ export class ViewCone {
   // streaming set changes a few times per run, not every frame; true when it changed
   speed(v, vr = this.vr) {
     const t = Math.min(1, Math.max(0, (v - 44.7) / 22.3)), k = this.k;
+    this.v = v;
     const n = Math.abs(t - k) > 0.175 ? Math.round(t * 4) / 4 : k;   // half a step + 0.05 of hysteresis
     if (n === k) return false;
     this.k = n; this.set(vr); this.ver++; return true;
@@ -70,7 +71,7 @@ export class ViewCone {
     return true;
   }
   // cosine of the angle between b and the direction (dx, dz)
-  cos(dx, dz) { const l = Math.hypot(dx, dz); return l < 1e-3 ? 1 : (dx * this.b.x + dz * this.b.y) / l; }
+  cos(dx, dz) { const l = Math.sqrt(dx * dx + dz * dz); return l < 1e-3 ? 1 : (dx * this.b.x + dz * this.b.y) / l; }
   // wanted streaming radius toward (dx, dz)
   radius(dx, dz) { const c = this.cos(dx, dz), s = sideOf(c, this), r = rearOf(c), R = this.R; return (R.f + (R.s - R.f) * s) * (1 - r) + R.r * r; }
   // chunk LOD distance factor: < 1 ahead (finer LOD farther out: the road ribbon and LOD 1 ground reach farther), > 1 beside / behind
@@ -79,7 +80,9 @@ export class ViewCone {
   vegK(dx, dz) { const c = this.cos(dx, dz); return 1 + (0.6 + 0.9 * this.k) * sideOf(c, this) + 0.4 * rearOf(c); }
   // streamed radius per bin: march from the eye through the chunk grid; drawn(cx, cz) -> 0 missing, 1 drawn but no
   // longer wanted, 2 drawn and wanted. Shrinks at once to what is drawn (never a hole), eases to what is wanted
-  // (a chunk leaving is faded out before it is dropped, a chunk arriving fades in).
+  // (a chunk leaving is faded out before it is dropped, a chunk arriving fades in). A tree at the edge rises over 14 m of
+  // the radius (render/veg.js), so the radius grows no faster than it must to keep up with the car: at the 320 m/s it had,
+  // a row of forest stood up within 3 frames; at 100 to 150 m/s it takes a tree 7 to 10 and the row over a second.
   measure(eye, drawn, CHUNK, dt, maxR) {
     const step = CHUNK / 4, w = 2 * Math.PI / NB, U = VIEWU.uViewR.value;
     for (let k = 0; k < NB; k++) {
@@ -95,8 +98,8 @@ export class ViewCone {
         }
       }
       rw = Math.min(rw, rd);
-      const cur = this.rs[k] || rd, rate = dt * 320;
-      this.rs[k] = Math.min(rd, cur < rw ? Math.min(rw, cur + rate) : Math.max(rw, cur - rate));
+      const cur = this.rs[k] || rd, up = dt * Math.max(100, this.v * 1.5), down = dt * 160;   // down: gone before the chunk is dropped (4 s, chunks.js)
+      this.rs[k] = Math.min(rd, cur < rw ? Math.min(rw, cur + up) : Math.max(rw, cur - down));
       U[k] = this.rs[k];
     }
   }

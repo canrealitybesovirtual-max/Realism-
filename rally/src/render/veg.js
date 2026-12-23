@@ -317,6 +317,7 @@ async function attachImpostors(renderer, lib, q, only, winter) {
 let impQuad; const quad = () => impQuad || (impQuad = (() => { const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute([-1, -1, 0, 1, -1, 0, 1, 1, 0, -1, 1, 0], 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute([0, 0, 1, 0, 1, 1, 0, 1], 2)); g.setAttribute('normal', new THREE.Float32BufferAttribute([0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1], 3)); g.setIndex([0, 1, 2, 0, 2, 3]); g.boundingSphere = new THREE.Sphere(new THREE.Vector3(), 1e5); return g; })());
 
 // ---------- sward cover: patches of blade cards ----------
+const halton2 = i => { let r = 0, f = 0.5; for (; i > 0; i >>= 1, f /= 2) r += f * (i & 1); return r; };
 // Row (strip of sward_c.webp, tools/build_sward.py) and height come per instance in aInst.x = row + height fraction.
 // Per row: height (m), width and the tone it leans to (rgb, share): meadow = the ground's own tone, seed heads straw,
 // dwarf shrubs dark green, desert bunch grass pale straw, the flower strip has its own.
@@ -325,17 +326,21 @@ const COVER = { h: [0.20, 0.40, 0.48, 0.80, 0.26, 0.42, 0.42, 0.60],
   tone: [[0, 0, 0, 0], [0.105, 0.140, 0.032, 0.25], [0.250, 0.205, 0.085, 0.55], [0.235, 0.195, 0.080, 0.5], [0.056, 0.082, 0.024, 0.75], [0.075, 0.124, 0.028, 0.6], [0.330, 0.262, 0.145, 0.8], [0.200, 0.232, 0.150, 1]] };
 // n cards ~w m wide scattered over a 1.5 m patch, each leaning outward; aLean: m sideways per m of height, side of the card (-1 .. 1)
 // each card's blades lean (sh) and curl (cu) their own way in the picture
-function coverGeo(n, seg, w) {
-  const pos = [], nor = [], uv = [], lean = [], idx = []; let u = 7; const rnd = () => (u = (u * 16807) % 2147483647) / 2147483647;
+// A geometry holds the cards of the next, farther band in the same places (every prefix of the angles and radii is evenly
+// spread), and turns into it over the last third of its band (to: { n, seg, w }, ends at `end` m): the cards the next
+// one leaves out sink into the ground, the others grow to its width. aNext: sideways step (m), step in u, end (< 0: sinks)
+function coverGeo(n, seg, w, to = null, end = 1e6) {
+  const pos = [], nor = [], uv = [], lean = [], next = [], idx = [], gw = to ? to.w / w - 1 : 0; let u = 7; const rnd = () => (u = (u * 16807) % 2147483647) / 2147483647;
   for (let i = 0; i < n; i++) {
-    const a = (i / n + rnd() * 0.12) * Math.PI * (i % 2 ? 1 : -1), r = 0.56 * Math.sqrt((i + 0.5) / n), g = i * 2.4 + rnd(), cx = Math.cos(g) * r, cz = Math.sin(g) * r;
+    const a = ((i * 0.618034) % 1 + rnd() * 0.12) * Math.PI, r = 0.56 * Math.sqrt(halton2(i + 1)), g = i * 2.4 + rnd(), cx = Math.cos(g) * r, cz = Math.sin(g) * r;
     const tx = Math.cos(a), tz = Math.sin(a), hw = w * (0.42 + rnd() * 0.2), s = tx * cz - tz * cx < 0 ? -1 : 1, l = s * (0.12 + rnd() * 0.3), u0 = rnd(), h = 0.62 + rnd() * 0.56, sh = (rnd() - 0.5) * 0.2, cu = (rnd() - 0.5) * 0.12, b = pos.length / 3;
     for (let k = 0; k <= seg; k++) for (const e of [-1, 1]) {
-      const y = k / seg; pos.push(cx + tx * hw * e, y * h, cz + tz * hw * e); lean.push(-tz * l * y, tx * l * y, e); uv.push(u0 + e * hw / 2.4 + sh * y + cu * y * y, y); nor.push(-tz * s * 0.3, 1, tx * s * 0.3);
+      const y = k / seg, keep = !to || i < to.n; pos.push(cx + tx * hw * e, y * h, cz + tz * hw * e);
+      next.push(keep ? tx * hw * e * gw : 0, keep ? tz * hw * e * gw : 0, keep ? e * hw * gw / 2.4 + (to?.seg === 1 ? cu * (y - y * y) : 0) : 0, keep ? end : -end); lean.push(-tz * l * y, tx * l * y, e); uv.push(u0 + e * hw / 2.4 + sh * y + cu * y * y, y); nor.push(-tz * s * 0.3, 1, tx * s * 0.3);
     }
     for (let k = 0; k < seg; k++) { const q = b + k * 2; idx.push(q, q + 1, q + 2, q + 2, q + 1, q + 3); }
   }
-  const g = new THREE.BufferGeometry(); for (const [k, v, z] of [['position', pos, 3], ['normal', nor, 3], ['uv', uv, 2], ['aLean', lean, 3]]) g.setAttribute(k, new THREE.Float32BufferAttribute(v, z));
+  const g = new THREE.BufferGeometry(); for (const [k, v, z] of [['position', pos, 3], ['normal', nor, 3], ['uv', uv, 2], ['aLean', lean, 3], ['aNext', next, 4]]) g.setAttribute(k, new THREE.Float32BufferAttribute(v, z));
   g.setIndex(idx); g.computeBoundingSphere(); return g;
 }
 // fadeEnd: the cover sinks into the terrain's own grass over the last third of its range
@@ -346,12 +351,13 @@ function coverMaterial(map, fadeEnd, ms, B) {
   m.onBeforeCompile = s => {
     Object.assign(s.uniforms, U, VU, SWU, { uCvH: { value: COVER.h }, uCvU: { value: COVER.u }, uCvT: { value: tone } });
     s.vertexShader = s.vertexShader.replace('#include <common>', `#include <common>
-        attribute vec2 aInst; attribute vec3 aLean; uniform float uCvH[8], uCvU[8]; uniform vec4 uCvT[8]; uniform float uTime; uniform vec2 uWind; varying vec3 vTone, vCv;` + SWARD_GLSL)
-      .replace('#include <uv_vertex>', '#include <uv_vertex>\n float cR = swH(floor(instanceMatrix[3].xz * 8.)); vMapUv = vec2(uv.x * length(instanceMatrix[1].xyz) * uCvU[int(aInst.x)] * (cR > .5 ? 1. : -1.) + cR * 7.3, (floor(aInst.x) + 1. - uv.y) * .125);')
+        attribute vec2 aInst; attribute vec3 aLean; attribute vec4 aNext; uniform float uCvH[8], uCvU[8]; uniform vec4 uCvT[8]; uniform float uTime; uniform vec2 uWind; varying vec3 vTone, vCv;` + SWARD_GLSL)
+      .replace('#include <uv_vertex>', '#include <uv_vertex>\n float cR = swH(floor(instanceMatrix[3].xz * 8.)), toN = smoothstep(.65, 1., distance(instanceMatrix[3].xyz, cameraPosition) / abs(aNext.w)); vMapUv = vec2((uv.x + aNext.z * toN) * length(instanceMatrix[1].xyz) * uCvU[int(aInst.x)] * (cR > .5 ? 1. : -1.) + cR * 7.3, (floor(aInst.x) + 1. - uv.y) * .125);')
       .replace('#include <begin_vertex>', `
         int row = int(aInst.x); vec3 wp0 = instanceMatrix[3].xyz; float d0 = distance(wp0, cameraPosition);
         float H = uCvH[row] * (.6 + .8 * fract(aInst.x)) * smoothstep(${fadeEnd.toFixed(1)}, ${(fadeEnd * 0.66).toFixed(1)}, d0);
         H *= max(.3, 1. - ${B.dryness > 0.8 || snowy ? '.62' : '.18'} * dot(position.xz, position.xz));   // single tussocks are round, a sward only a little uneven
+        if (aNext.w < 0.) H *= 1. - toN;
         // the instance scale sc is the patch's footprint, heights are metres. The foot follows the slope and reaches into the
         // ground, the blades grow up, so a bank faces the eye with its grass. From above, cards would show as lines: near
         // ones lose their foot (fragment shader), far ones sink into the terrain's own grass; the few cards of the far
@@ -359,7 +365,7 @@ function coverMaterial(map, fadeEnd, ms, B) {
         vec3 toE = (cameraPosition - wp0) / d0; float sc = length(instanceMatrix[1].xyz);
         ${B.dryness > 0.8 || snowy ? '' : 'H *= min(1., .3 + 1.4 * sc);   // a small patch is a young or grazed plant, not a full-grown one squeezed together\n        '}H *= 1. - max(smoothstep(.24, .48, toE.y) * smoothstep(8., 18., d0), smoothstep(.12, .3, dot(toE, instanceMatrix[1].xyz) / sc) * smoothstep(${(fadeEnd * 0.28).toFixed(1)}, ${(fadeEnd * 0.5).toFixed(1)}, d0));
         vec3 up = mix(vec3(0., 1., 0.), vec3(instanceMatrix[0].y, instanceMatrix[1].y, instanceMatrix[2].y) / sc, .75) / sc;
-        vec3 transformed = vec3(position.x, position.y > 0. ? 0. : -.07, position.z) + up * (position.y * H); H /= sc; transformed.xz += aLean.xy * H;
+        vec3 transformed = vec3(position.x + aNext.x * toN, position.y > 0. ? 0. : -.07, position.z + aNext.y * toN) + up * (position.y * H); H /= sc; transformed.xz += aLean.xy * H;
         // gusts travel across the sward with the wind; tall thin stems move most
         float gu = sin(uTime * 1.6 - dot(wp0.xz, uWind) * .35) * .6 + sin(uTime * 3.7 + wp0.x * 1.3 + position.x * 4.) * .25 + .4;
         transformed.xz += uWind * gu * position.y * position.y * H * H * .32;
@@ -384,7 +390,7 @@ function coverMaterial(map, fadeEnd, ms, B) {
           reflectedLight.directDiffuse *= 1. + vec3(.75, .95, .35) * b * .9 * vCv.x; reflectedLight.indirectDiffuse *= 1. + vec3(.42, .5, .2) * vCv.x;   // thin blades also pass on the sky light that falls on their other side: shade stays green, not black
           reflectedLight.directSpecular *= .3; reflectedLight.indirectSpecular *= .3; }`);
   };
-  m.customProgramCacheKey = () => 'cover8' + fadeEnd.toFixed(1) + snowy;
+  m.customProgramCacheKey = () => 'cover9' + fadeEnd.toFixed(1) + snowy;
   return m;
 }
 
@@ -624,7 +630,8 @@ export async function buildVegLib(renderer, q, world) {
   function coverBands() {
     const mat = coverMaterial(vtex('sward_c', { srgb: true, q: tq }), BANDS.cover[2] * s * (q.groundScale ?? 1), ms, B);
     // cards per patch, segments up a card: bent blades near, flat cards further out, two wide ones at the end
-    return [coverGeo(lite ? 9 : 14, 2, 1.0), coverGeo(lite ? 5 : 7, 1, 1.25), coverGeo(2, 1, 1.9)].map(geo => [{ geo, mat, shadow: false }]);
+    const C = [{ n: lite ? 9 : 14, seg: 2, w: 1 }, { n: lite ? 5 : 7, seg: 1, w: 1.25 }, { n: 2, seg: 1, w: 1.9 }], end = band('cover', []);
+    return C.map((c, i) => coverGeo(c.n, c.seg, c.w, C[i + 1], C[i + 1] ? end[i].d : undefined)).map(geo => [{ geo, mat, shadow: false }]);
   }
   if (!desert) {
     const mat = brushMaterial(vtex(B.snow ? 'brush_snow_c' : 'brush_c', { srgb: true, q: tq }), BANDS.brush[1] * s, ms, B.snow > 0);

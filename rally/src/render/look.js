@@ -379,11 +379,12 @@ class CasterSets {
       wm.castShadow = true; wm.frustumCulled = false; wm.position.y = -1e4; wm.seen = 0; wm.onBeforeShadow = () => { wm.seen++; }; this.scene.add(wm);
     } else if (this.warmMesh && this.warmMesh.seen >= 2) { this.scene.remove(this.warmMesh); this.warmMesh = null; }   // material kept: disposing it would release the shared depth program
     for (const o of this.src) { let r = o; while (r.parent) r = r.parent; if (r !== this.scene || !o.castShadow) { this.src.delete(o); this.ver++; } }
-    const poolMeshes = this._pm || (this._pm = new Set()); poolMeshes.clear(); let pv = 0;
+    const poolMeshes = this._pm || (this._pm = new Set()); let pv = 0, mv = 0; for (const P of this.pools) mv += P.meshVer || 0;
+    const fresh = mv !== this._mv; if (fresh) { this._mv = mv; poolMeshes.clear(); }
     // rebuild on chunk arrival / removal (P.ver), not on every near-band reclassification (every 4 m): a proxy
     // keeps the LOD it was built with until its cascade moves, which shades the same; all cascades rebuilding
     // together on each reclassification was the main caster-update spike
-    for (const P of this.pools) { pv += P.ver || 0; for (const K of P.kinds || []) for (const b of K.bands) for (const m of b.meshes || []) poolMeshes.add(m); }
+    for (const P of this.pools) { pv += P.ver || 0; if (fresh) for (const K of P.kinds || []) for (const b of K.bands) for (const m of b.meshes || []) poolMeshes.add(m); }
     let rebuilt = false;
     for (let i = S.F; i < this.sets.length; i++) {   // the car's square draws the car alone (no proxies)
       const set = this.sets[i], L = S.lights[i], R = S.r[i], c = L.target.position;
@@ -424,8 +425,8 @@ class CasterSets {
           let parts = (K.bands[ub] || b).parts.filter(x => x.shadow); if (!parts.length && ub !== bi) parts = b.parts.filter(x => x.shadow);
           if (!parts.length) return;
           const prox = parts.map(x => this.proxyFor(set, x.geo, x.mat, x.depthMat));
-          if (b.near) { const cnd = b.cand || [];
-            for (let j = 0; j < cnd.length; j += 2) { const e = cnd[j], k = cnd[j + 1];
+          if (b.near) { const L = b.cand; if (!L) return;
+            for (let j = 0; j < L.n; j++) { const e = L.e[j], k = L.i[j]; if (L.c[j] > 0) continue;   // a copy fading out: its next band casts
               if (!inCol(e.P[k * 3], e.P[k * 3 + 1], e.P[k * 3 + 2], rad)) continue;
               for (const p of prox) this.push(p, e.M, k * 16, { a: e.G, o: k * 2, s: 2 }); } }
           else if (b.mat && b.fill) { const M = b.mat.array, Gi = b.inst?.array;

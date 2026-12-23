@@ -185,7 +185,8 @@ export class Fx {
       const drag = k === 2 ? 0.6 : k === 0 ? 1.6 : 0.2, grav = k === 1 ? GRAV : k === 0 ? 0.6 : -0.15;
       V[i * 3] *= 1 - drag * dt; V[i * 3 + 2] *= 1 - drag * dt; V[i * 3 + 1] = V[i * 3 + 1] * (1 - drag * dt) - grav * dt;
       P[i * 3] += V[i * 3] * dt; P[i * 3 + 1] += V[i * 3 + 1] * dt; P[i * 3 + 2] += V[i * 3 + 2] * dt;
-      if (k === 1 && V[i * 3 + 1] < 0 && (i & 7) === 0) { const gy = height(this.world, this.road, P[i * 3], P[i * 3 + 2]); if (P[i * 3 + 1] < gy) { P[i * 3 + 1] = gy; V[i * 3 + 1] *= -0.25; V[i * 3] *= 0.5; V[i * 3 + 2] *= 0.5; } }
+      if (k === 1 && V[i * 3 + 1] < 0 && (i & 7) === 0) { const gy = veh.gc.node(Math.round(P[i * 3] * veh.gc.inv), Math.round(P[i * 3 + 2] * veh.gc.inv));   // the car's 0.5 m height grid: a full terrain query per falling clump took 0.4 ms a frame
+        if (P[i * 3 + 1] < gy) { P[i * 3 + 1] = gy; V[i * 3 + 1] *= -0.25; V[i * 3] *= 0.5; V[i * 3 + 2] *= 0.5; } }
       sz[i] = this.size[i] * (k === 2 ? 1 + (1 - t) * 2.5 : k === 0 ? 1 + (1 - t) * 1.5 : 1);
       if (k !== 1) col[i * 4 + 3] = Math.min(col[i * 4 + 3], t * (k === 2 ? 0.3 : 0.5));
     }
