@@ -8,7 +8,7 @@ export function makePost(THREE, renderer) {
   const half = renderer.extensions.has('EXT_color_buffer_float') || renderer.extensions.has('EXT_color_buffer_half_float');
   const rt = new THREE.WebGLRenderTarget(4, 4, { type: half ? THREE.HalfFloatType : THREE.UnsignedByteType, depthBuffer: true, samples: 0 });
   rt.texture.colorSpace = THREE.LinearSRGBColorSpace;
-  // bloom: bright parts down to 1/8 size (4 taps), blurred once (9 taps), added back soft
+  // bloom: bright parts down to 1/8 size (4 taps), blurred once (25 taps close together: nine far apart drew a tartan round a shell or a fire), added back soft
   const bt = { type: rt.texture.type, depthBuffer: false };
   const rA = new THREE.WebGLRenderTarget(4, 4, bt), rB = new THREE.WebGLRenderTarget(4, 4, bt);
   const VS = 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }';
@@ -16,11 +16,11 @@ export function makePost(THREE, renderer) {
     fragmentShader: `uniform sampler2D t; uniform vec2 px; varying vec2 vUv;
       vec3 ok(vec3 v) { return vec3(v.r < 1e3 ? max(v.r, 0.0) : (v.r > 0.0 ? 1e3 : 0.0), v.g < 1e3 ? max(v.g, 0.0) : (v.g > 0.0 ? 1e3 : 0.0), v.b < 1e3 ? max(v.b, 0.0) : (v.b > 0.0 ? 1e3 : 0.0)); }   // NaN / Inf never reach the bloom (Apple GPUs)
       void main(){ vec3 c = (ok(texture2D(t, vUv + px * vec2(-1.,-1.)).rgb) + ok(texture2D(t, vUv + px * vec2(1.,-1.)).rgb) + ok(texture2D(t, vUv + px * vec2(-1.,1.)).rgb) + ok(texture2D(t, vUv + px).rgb)) * 0.25;
-        float L = dot(c, vec3(0.2126, 0.7152, 0.0722)); gl_FragColor = vec4(c * smoothstep(${half ? '0.85, 2.2' : '0.7, 1.0'}, L), L); }` });   // 8-bit targets clamp at 1: lower thresholds
+        float L = dot(c, vec3(0.2126, 0.7152, 0.0722)); c *= min(1.0, 7.0 / max(L, 0.001)); gl_FragColor = vec4(c * smoothstep(${half ? '0.85, 2.2' : '0.7, 1.0'}, L), L); }` });   // 8-bit targets clamp at 1: lower thresholds
   const blur = new THREE.ShaderMaterial({ uniforms: { t: { value: rA.texture }, px: { value: new THREE.Vector2() } }, vertexShader: VS, depthTest: false, depthWrite: false,
     fragmentShader: `uniform sampler2D t; uniform vec2 px; varying vec2 vUv;
       void main(){ vec4 c = vec4(0.0); float w = 0.0;
-        for (int i = -1; i <= 1; i++) for (int j = -1; j <= 1; j++) { float k = (i == 0 ? 2.0 : 1.0) * (j == 0 ? 2.0 : 1.0); c += texture2D(t, vUv + px * vec2(float(i), float(j)) * 1.6) * k; w += k; }
+        for (int i = -2; i <= 2; i++) for (int j = -2; j <= 2; j++) { float k = exp(-0.42 * float(i * i + j * j)); c += texture2D(t, vUv + px * vec2(float(i), float(j)) * 1.1) * k; w += k; }
         gl_FragColor = c / w; }` });
   const U = {
     tScene: { value: rt.texture }, uRes: { value: new THREE.Vector2(4, 4) }, uTime: { value: 0 },

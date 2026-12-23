@@ -5073,3 +5073,12 @@ Lab (6 guns): grip R/L fires, off-angle grips settle, barrel grab can't fire, re
 - Schieweschlawe: bonfire on the castle's hill at (-9.5, -398.5) (seen from the Belvedere), lit 19:00, discs struck off a bench 19:30-22:15, ash for the week after. upland.mjs leaves that shoulder by the lane's bend without vines. New Year's night is kept clear of fog (season.mjs).
 - posteryear.mjs: '@vin', '@carnaval', '@schiewe' are worked out for the year. The Morris column announces the wine feast from 2 October.
 - feasttest.mjs (in test.mjs): days over 13 years, clearances, cord heights, stall days, shells in the air, how low stars burn. FIRE costs under 0.05 ms a frame of JS.
+
+## Cendrevoir: the feasts, walked through (corrections)
+- post.mjs bloom: 25 taps close together and the source held to 7 (nine far apart drew a tartan of squares round every shell, the bonfire and the discs).
+- feastkit.mjs `card` material: leaves lit from above keep that light on both faces (half of every garland, bunch and pot was black). Only cards take snow by SN_UP; paper pennants and streamers keep their colour on a snowy Carnival. Lamplight in the glow channel is warmer and stronger (the wine stalls were mauve at night).
+- besideDoor keeps clear of the door step, scrapers, boots, bicycles, prams and the pots by their size (clogs stuck in steps, beets behind pots). feasttest.mjs checks it.
+- Le Petrin Square carries pennants on 14 July and at Carnival too (`square(B, colours)`), Carnival hangs in every street with real paper streamers on the lamps. Easter fountain: twice the eggs; `S.lamb` = lammele in the bakers' windows; the galettes are tipped toward the street.
+- The bonfire has a collider while it stands or burns (py.col), flames are tongues, the discs are 20 cm. The wine stalls' ends are closed.
+- FIRE costs 0.02 ms a frame of JS with 12 shells in the air (measured); 15 shells at most at once, so phones' 16 slots are enough.
+- For pictures of a burst wait 0.5-1 s after `FIRE.k` peaks: at the peak it is still a point.

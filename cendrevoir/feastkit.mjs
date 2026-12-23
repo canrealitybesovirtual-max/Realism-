@@ -63,11 +63,12 @@ export function makeMats(THREE, { WIND, defSnow }) {
   const U = { uFeG: { value: 0 } }, solid = new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide }), card = new THREE.MeshLambertMaterial({ vertexColors: true, map: tx, alphaTest: 0.42, side: THREE.DoubleSide });
   for (const [m, k] of [[solid, 's'], [card, 'c']]) {
     m.onBeforeCompile = sh => { Object.assign(sh.uniforms, U); sh.vertexShader = sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nvFeG = aFe.z;'); sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nuniform float uFeG; varying float vFeG;')
-      .replace('#include <lights_lambert_fragment>', '#include <lights_lambert_fragment>\ntotalEmissiveRadiance += diffuseColor.rgb * mix(vec3(1.25, 0.72, 0.36), vec3(1.0), smoothstep(0.6, 0.8, vFeG)) * vFeG * uFeG;'); };
-    m.customProgramCacheKey = () => 'feast2' + k;
+      .replace('#include <normal_fragment_begin>', '#include <normal_fragment_begin>\n if (inverseTransformDirection(normalize(vNormal), viewMatrix).y > 0.4) normal = normalize(vNormal);')      // (leaves lit from above on both faces: the back of a card is not in the dark)
+      .replace('#include <lights_lambert_fragment>', '#include <lights_lambert_fragment>\ntotalEmissiveRadiance += diffuseColor.rgb * mix(vec3(2.5, 1.3, 0.52), vec3(1.0), smoothstep(0.6, 0.8, vFeG)) * vFeG * uFeG;'); };
+    m.customProgramCacheKey = () => 'feast3' + k;
     WIND.hook(m, 'feast' + k, `vec4 fW = windAt(wp.xz); vec2 fd = uWi.zw; float fg = windLift(fW.x, 7.0) * aFe.x + windLift(fW.y, 16.0) * aFe.y, fl = sin(uWi.y * 8.3 + dot(wp, vec3(4.1, 0.0, 3.3))) * 0.22 * aFe.x * windLift(fW.x, 5.0);
       wo += vec3(fd.x, 0.0, fd.y) * (fg + fl) + vec3(-fd.y, 0.0, fd.x) * fl; wo.y += (aFe.x + aFe.y) * 0.32 * windLift(fW.x, 9.0) * step(0.001, aFe.x + aFe.y);`, {}, 'attribute vec3 aFe; varying float vFeG;');
-    defSnow?.(m, { SN_UP: '0.6' });
+    if (m === card) defSnow?.(m, { SN_UP: '0.6' });      // leaves catch the snow; paper pennants and streamers hang free of it
   }
   return { solid, card, U, tx };
 }
@@ -96,6 +97,11 @@ export function makeShapes(THREE) {
   // a sitting hare, about 1 high to the ear tips: bread dough, chocolate, straw or painted wood by its colour
   S.hare = (B, x, y, z, s, yaw, col, eye = '#2a1c14') => { const T = (px, py, pz, sx, sy, sz, rx = 0, rz = 0, c = col) => B.geo(ball(8, 6), at(x, y, z, yaw, s).multiply(at(px, py, pz, 0, [sx, sy, sz], rx, rz)), c);
     T(0, 0.23, -0.03, 0.17, 0.23, 0.22, -0.25); T(0, 0.3, 0.09, 0.12, 0.18, 0.12); for (const e of [-1, 1]) { T(e * 0.13, 0.13, -0.02, 0.07, 0.13, 0.16); T(e * 0.09, 0.03, 0.14, 0.045, 0.03, 0.1); T(e * 0.055, 0.16, 0.2, 0.03, 0.14, 0.03, 0.1); T(e * 0.05, 0.82, -0.03, 0.034, 0.19, 0.02, -0.16, -e * 0.13); T(e * 0.088, 0.6, 0.15, 0.014, 0.016, 0.012, 0, 0, eye); } T(0, 0.55, 0.1, 0.1, 0.115, 0.125, 0.15); T(0, 0.52, 0.2, 0.05, 0.045, 0.045); T(0, 0.16, -0.25, 0.055, 0.055, 0.05, 0, 0, '#d9cdb4'); };
+  // a lammele, the Easter lamb out of its earthenware mould: lying down, 1 long, sugar on its back, a paper flag in it
+  S.lamb = (B, D, x, y, z, s, yaw) => { const m0 = at(x, y, z, yaw, s), su = '#efe7da', cr = '#b87a3c', dk = '#9a602c', T = (px, py, pz, sx, sy, sz, rx = 0, rz = 0) => B.geo(ball(9, 7), m0.clone().multiply(at(px, py, pz, 0, [sx, sy, sz], rx, rz)), (a, b) => b > 0.42 ? su : b > -0.2 ? cr : dk, [0, 0, 0.12]);
+    T(0, 0.27, -0.06, 0.21, 0.26, 0.4); T(0, 0.45, 0.24, 0.13, 0.22, 0.15, 0.35); T(0, 0.64, 0.36, 0.1, 0.1, 0.16, 0.35); for (const e of [-1, 1]) { T(e * 0.12, 0.66, 0.27, 0.075, 0.03, 0.045, 0, -e * 0.5); T(e * 0.13, 0.07, 0.3, 0.05, 0.06, 0.16); T(e * 0.17, 0.1, -0.24, 0.08, 0.1, 0.17); } T(0, 0.24, -0.47, 0.06, 0.07, 0.06);
+    B.geo(box(0.02, 0.62, 0.02), m0.clone().multiply(at(0, 0.74, -0.12)), '#c9a878'); const q = (a, b, c) => { const v = new THREE.Vector3(a, b, c).applyMatrix4(m0); return [v.x, v.y, v.z]; }; B.tri(q(0, 1.04, -0.12), q(0, 0.8, -0.12), q(0, 0.92, -0.46), '#e4dcc8'); B.tri(q(0.004, 0.98, -0.12), q(0.004, 0.86, -0.12), q(0.004, 0.92, -0.29), '#a83a34'); B.tri(q(-0.004, 0.98, -0.12), q(-0.004, 0.86, -0.12), q(-0.004, 0.92, -0.29), '#a83a34');
+    B.geo(cyl(0.46, 0.46, 0.02, 14), m0.clone().multiply(at(0, 0.008, -0.04, 0, [0.72, 1, 1.18])), '#d9c48a'); };
   // a round straw nest with eggs
   S.nest = (B, D, x, y, z, r, n, sd) => { D.tuft('straw', x, y + r * 0.35, z, r * 2.5, '#ffffff', 3, [0, 0, 0], sd, r * 0.8); D.card('straw', [x - r, y + r * 0.42, z + r], [x + r, y + r * 0.42, z + r], [x + r, y + r * 0.42, z - r], [x - r, y + r * 0.42, z - r], '#ffffff'); for (let i = 0; i < n; i++) { const a = i / n * TAU + sd, q = n > 1 ? r * 0.45 : 0; S.egg(B, x + Math.cos(a) * q, y + r * 0.4, z + Math.sin(a) * q, r * 0.75, sd * 7 + i, [0, 0, 0], { rx: 0.5 * Math.sin(a), rz: 0.5 * Math.cos(a) }); } };
   // a barrel standing on end, staves and hoops

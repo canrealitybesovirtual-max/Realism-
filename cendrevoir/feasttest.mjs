@@ -4,6 +4,7 @@ import { FEAST, feastsOn, on, showOn, SHOW, vinDays, schieweDay, feastName, VIN,
 import { dateOf, dayOf } from './season.mjs';
 import { programme, KIND, reach, sink, riseTime } from './fireworks.mjs';
 import { shopList, hoursOn } from './seasonshop.mjs';
+import { groundPlan, besideDoor } from './feasts.mjs';
 
 export function testFeasts(P, T, fail) {
   // ---- the days
@@ -23,6 +24,8 @@ export function testFeasts(P, T, fail) {
   }
   const C = cords(P, T, ['rue-du-pont', 'avenue', 'rue-des-jardins', 'rue-du-moulin', 'rue-de-lecluse', 'cotswold-lane', 'rue-du-four', 'rue-des-tanneurs'], 9, 5.4); let low = 9; if (C.length < 20) fail('few cords over the streets', C.length);
   for (const c of C) { const y = (c.a[1] + c.b[1]) / 2 - c.sag - 0.3 - 0.55, g = P.terrainY((c.a[0] + c.b[0]) / 2, (c.a[2] + c.b[2]) / 2); low = Math.min(low, y - g); if (y - g < 2.9) fail('a cord hangs too low', c.way, y - g); }
+  // ---- clogs, beets and pots by the front doors: a place at most doors, never in the step or past the door's edge
+  { const gap = groundPlan(P, T), D = T.houseDoors.filter(d => d.y < 0.6 && d.y > -0.2); let n = 0; for (const [i, d] of D.entries()) { const q = besideDoor(P, T, gap, d, 0.15, [], i, 0.2); if (!q) continue; n++; if (q.s > d.s0 - 0.15 && q.s < d.s1 + 0.15) fail('a clog before the door', d.id); for (const k of T.steps) if (k.o[0] === d.o[0] && k.o[1] === d.o[1] && q.s > k.s0 - 0.12 && q.s < k.s1 + 0.12 && k.d1 > 0.06) fail('a clog in the step', d.id, q.s, k.s0, k.s1); } if (n < D.length * 0.6) fail('few doors have room for the clogs', n, D.length); console.log(`feasts: room beside ${n} of ${D.length} doors`); }
   // ---- sold only on the day
   for (const f of FSTALLS) { let n = 0; for (let d = 0; d < 366; d++) if (hoursOn(f.id, f, d).length) n++; if (n !== (f.feast === 'vin' ? 2 : 1) || stallOpen(f, 0)) fail('stall open on', n, 'days', f.id); if (!shopList(f.id, f.list, 9).length) fail('nothing to sell', f.id); }
   // ---- the shows: never more shells than slots, stars out before they reach the ground
