@@ -249,9 +249,9 @@ export function makeClutter(THREE, scene, P, T, M, mergeGeometries) {
 
   // ------------------------------------------------ wall lanterns beside a third of the front doors, lit from dusk
   const lanterns = [];
-  for (const d of T.houseDoors ?? []) { if (hs(d.o[0] * 2.3, d.o[1] * 0.7) > 0.36) continue;
-    const s = hs(d.s0, d.o[1]) < 0.5 ? d.s0 - 0.6 : d.s1 + 0.6, x = d.o[0] + d.r[0] * s + d.n[0] * 0.17, z = d.o[1] + d.r[1] * s + d.n[1] * 0.17;   // d.o is on the wall face (d.d is 0.3 m out)
-    const wx = x - d.n[0] * 0.35, wz = z - d.n[1] * 0.35; if (!PL.some(pl => P.inObb(pl, wx, wz))) continue;   // only where there is wall behind it
+  for (const d of T.houseDoors ?? []) { if (hs(d.o[0] * 2.3, d.o[1] * 0.7) > 0.36 || P.INTERIORS.some(q => q.plot === d.id && q.hotel)) continue;      // (the hotel has its own pair)
+    const at = s => [d.o[0] + d.r[0] * s + d.n[0] * 0.17, d.o[1] + d.r[1] * s + d.n[1] * 0.17], own = ([x, z]) => PL.some(pl => pl.id === d.id && P.inObb(pl, x - d.n[0] * 0.35, z - d.n[1] * 0.35));      // d.o is on the wall face (d.d is 0.3 m out)
+    const L2 = [at(d.s0 - 0.6), at(d.s1 + 0.6)]; if (hs(d.s0, d.o[1]) >= 0.5) L2.reverse(); if (!own(L2[0])) continue; const [x, z] = L2[0];   // only on the house's own wall, never on the neighbour's front
     lanterns.push({ x, z, y: d.y + 2.25, yaw: Math.atan2(d.n[0], d.n[1]) }); }
   const lanWall = new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false }), lanGlass = new THREE.MeshBasicMaterial({ color: 0x6a6458 }), LAN_ON = new THREE.Color(0xffd890), LAN_OFF = new THREE.Color(0x6a6458);
   if (lanterns.length) {

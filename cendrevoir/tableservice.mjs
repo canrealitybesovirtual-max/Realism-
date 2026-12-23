@@ -7,7 +7,7 @@
 import { specOf, finished, title, lies } from './goods.mjs';
 
 // who serves at the table; what is only sold over the counter there (boxes and bars to take away)
-export const SERVED = { cafe: null, brasserie: null, salon: null, winstub: null, velours: null, cercle: null, orangerie: null, creperie: null, chocolatier: /\d+ ?G$|TABLETTE|MENDIANTS|ORANGETTES/, glacier: null, patisserie: /\d+ ?G$|X6|KOUGLOF/, barport: null, pizzeria: null, grandval: null };
+export const SERVED = { cafe: null, brasserie: null, salon: null, winstub: null, velours: null, cercle: null, orangerie: null, creperie: null, chocolatier: /\d+ ?G$|TABLETTE|MENDIANTS|ORANGETTES/, glacier: null, patisserie: /\d+ ?G$|X6|KOUGLOF/, barport: null, petitdej: null, pizzeria: null, grandval: null };
 export const servedRow = (shop, from, r) => { const u = specOf({ n: r.n, from }).use; return (u === 'eat' || u === 'drink') && !SERVED[shop]?.test(r.n); };
 
 export function makeTableService(THREE, o) {

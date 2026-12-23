@@ -45,7 +45,7 @@ export function hotelPlots(AP) {
       { k: 'luggage', s: -3.42, d: 5.85, w: 0.9, dp: 0.6, h: 1.5, face: '+s' },
       { k: 'plant', s: 3.5, d: 3.3, w: 0.45, dp: 0.45, h: 1.5, face: '-d', kind: 'palm' },
       { k: 'frame', s: 0.3, d: 6.428, y: 1.5, w: 0.62, h: 0.48, face: '-d', pic: 'canal' }, { k: 'frame', s: 3.3, d: 6.428, y: 1.5, w: 0.62, h: 0.48, face: '-d', pic: 'vines' },
-      { k: 'frame', s: 3.882, d: 2.45, y: 1.45, w: 0.9, h: 0.62, face: '-s', pic: 'mountain' }, { k: 'frame', s: -2.6, d: 6.428, y: 1.5, w: 0.55, h: 0.72, face: '-d', pic: 'portrait' },
+      { k: 'frame', s: 3.882, d: 1.55, y: 1.5, w: 0.9, h: 0.62, face: '-s', pic: 'mountain' }, { k: 'frame', s: -2.6, d: 6.428, y: 1.5, w: 0.55, h: 0.72, face: '-d', pic: 'portrait' },
       { k: 'plate', s: 2.05, d: 6.43, w: 0.9, dp: 0.02, h: 0.2, y: 2.24, face: '-d', cell: 11 }, { k: 'plate', s: -1.55, d: 6.43, w: 0.5, dp: 0.02, h: 0.34, y: 1.62, face: '-d', cell: 12 },
     ] });
   swap(BANK, 'banque', 'Caisse du Val (bank)', {
@@ -96,7 +96,7 @@ export function dressHotel(H) {
   for (const FL of H.floors) for (const R of FL.rooms) {
     const west = R.s1 > 1 && R.s0 > -1;                                       // (s runs west: the front of the house looks south)
     if (FL.f === 1 && R.zone === 'F' && !west) {                              // ---- the breakfast room
-      Object.assign(R, { kind: 'breakfast', title: 'the breakfast room', wallCol: '#ead9b0', wallMat: 'i_wall', curtain: '#a86a5a', net: true, floor: 'i_boards', floorTint: [1, 0.95, 0.88], tile: null, dado: 0.95, lampKind: 'shade', seed: 5 });
+      Object.assign(R, { kind: 'breakfast', serve: 'petitdej', title: 'the breakfast room', wallCol: '#ead9b0', wallMat: 'i_wall', curtain: '#a86a5a', net: true, floor: 'i_boards', floorTint: [1, 0.95, 0.88], tile: null, dado: 0.95, dadoMat: 'i_plain', lampKind: 'shade', seed: 5 });
       const a = R.s0 + 0.62, b = R.s1 - 0.72; R.lamps = [[(a + b) / 2, 2.2], [(a + b) / 2, 4.8]];
       R.fit = [...rads(R), ...[[a, 1.45, 0], [a, 3.3, 1], [b, 1.45, 2], [b, 3.3, 3]].map(([s, d, v]) => f('bfast', s, d, 0.72, 1.6, 0.75, '-d', { v })), f('buffet', R.s0 + 0.27, 5.25, 1.9, 0.52, 0.9, '+s'), f('lowbooks', R.s1 - 0.18, 4.75, 0.9, 0.32, 0.85, '-s'),
         pic(R.s0 + 0.02, 2.4, '+s', 0.9, 0.6, 'vines'), pic(R.s1 - 0.02, 2.4, '-s', 0.7, 0.5, 'still'), pic(R.s1 - 0.02, 4.75, '-s', 0.6, 0.45, 'canal', 1.6)];
@@ -193,7 +193,7 @@ const HK = {
   // ---- a breakfast table for two: cloth, bowls, cups, a basket of croissants, jam, a small vase; it.v: how each is laid
   bfast(K, it, T, w2, z0, z1) {
     const h = it.h, v = it.v ?? 0, t = 0.36; K.cyl(T, P, 0, 0, 0.2, 0.05, 0, 0.05, 10, K.C('#2a2826'), ''); K.cyl(T, P, 0, 0, 0.035, 0.035, 0.05, h - 0.03, 8, K.C('#2a2826'), ''); const C1 = K.C(['#f2ecdf', '#eee4d6'][v % 2]), C2 = K.C(['#a83a32', '#3a5a7a'][v % 2]); K.box(T, P, -t, t, h - 0.02, h, -t, t, C1, 'tb'); for (let i = 0; i < 6; i++) { const a = -t + 0.03 + i * 0.135; K.box(T, P, a, a + 0.035, h, h + 0.0006, -t, t, C2, 't'); K.box(T, P, -t, t, h + 0.0006, h + 0.0012, a, a + 0.035, C2, 't'); } K.box(T, P, -t - 0.004, t + 0.004, h - 0.2, h, -t - 0.004, t + 0.004, K.mulc(C1, 0.93), 'zZxX');
-    for (const s of [-1, 1]) { K.chair(K.loc(T, 0, s * 0.6, s > 0 ? Math.PI : 0)); K.SEAT(T, 0, s * 0.6, 0.47, [0, -s], 'chair'); const z = s * 0.2; K.cyl(T, P, 0, z, 0.1, 0.105, h, h + 0.008, 12, K.C('#f6f3ea'), 't'); K.cyl(T, P, s * 0.17, z, 0.05, 0.065, h, h + 0.06, 10, K.C(v % 2 ? '#e8d8b8' : '#f6f3ea'), ''); K.cyl(T, P, s * 0.17, z, 0.06, 0.06, h + 0.045, h + 0.048, 10, K.C('#3a2014'), 't'); K.box(T, P, s * -0.14 - 0.008, s * -0.14 + 0.008, h + 0.001, h + 0.004, z - 0.09, z + 0.09, K.C('#c8ccce'), 't'); }
+    for (const s of [-1, 1]) { K.chair(K.loc(T, 0, s * 0.6, s > 0 ? Math.PI : 0)); const z = s * 0.2; K.cyl(T, P, 0, z, 0.1, 0.105, h, h + 0.008, 12, K.C('#f6f3ea'), 't'); K.cyl(T, P, s * 0.17, z, 0.062, 0.046, h, h + 0.06, 10, K.C(v % 2 ? '#e8d8b8' : '#f6f3ea'), ''); K.cyl(T, P, s * 0.17, z, 0.046, 0.046, h + 0.058, h + 0.06, 10, K.C('#e6dfd0'), 't'); K.cyl(T, P, s * 0.17, z, 0.024, 0.026, h + 0.06, h + 0.066, 8, K.C('#d8d0c0'), 't'); K.box(T, P, s * -0.14 - 0.008, s * -0.14 + 0.008, h + 0.001, h + 0.004, z - 0.09, z + 0.09, K.C('#c8ccce'), 't'); }
     if (v !== 1) { K.cyl(T, P, 0.16, 0, 0.07, 0.1, h, h + 0.05, 10, K.C('#a87a48'), 'b'); for (let i = 0; i < 3; i++) { const Q = K.loc(T, 0.13 + i * 0.035, (i - 1) * 0.03, i * 0.8); K.box(Q, P, -0.055, 0.055, h + 0.03, h + 0.075, -0.022, 0.022, K.C('#b8742e'), 'tzZxX'); } } K.cyl(T, P, -0.13, 0.03, 0.028, 0.028, h, h + 0.055, 8, K.C(['#8a1f2a', '#c87a1a', '#4a2038'][v % 3]), ''); K.cyl(T, P, -0.13, 0.03, 0.03, 0.03, h + 0.055, h + 0.068, 8, K.C('#e8e2d2'), 't'); K.cyl(T, P, -0.02, 0, 0.02, 0.026, h, h + 0.1, 8, K.C('#dfe8ea'), ''); K.bar(T, [-0.02, h + 0.04, 0], [-0.02 + 0.02 * (v - 1), h + 0.2, 0.01], 0.003, K.C('#4a6a3a')); K.cyl(T, P, -0.02 + 0.02 * (v - 1), 0.01, 0.025, 0.012, h + 0.19, h + 0.215, 7, K.C(['#c8506a', '#e8c04a', '#d8d8e8', '#a84a8a'][v]), 't');
     K.colT(T, -t, t, 0, h, -t, t, 'breakfast table');
   },

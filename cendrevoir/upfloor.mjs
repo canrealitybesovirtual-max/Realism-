@@ -291,7 +291,7 @@ export function* buildUpper(H, full = true) {
   // a ceiling lamp (its own light is drawn emissive, lit when the lamp is on)
   function lampAt(s, y, d, yc, kind) { if (!full) return; const sh = A.shade, I = { id: 'lamp', type: 'up', wall: 0, lamps: [[s, d]], lampDrop: yc - y, lampKind: kind, fit: [], doors: [] }; buildInterior(A, cols, { ...I, room: { s0: s - 1, s1: s + 1, d0: d - 1, d1: d + 1 }, shade: sh, seed: 1, kinds: KINDS }, { F, p: H.p, h: { s0: 0, s1: 1, y0: 0, y1: 1 }, floor: yc - 2.6, ceil: yc, spans: [], wins: [] }, { hexRGB, colBox }); A.shade = sh; }
   function colBox(list, x, z, ux, uz, a, b, y0, y1) { cols.push({ t: 'box', c: [x, (y0 + y1) / 2, z], h: [a, (y1 - y0) / 2, b], yaw: Math.atan2(-uz, ux), tag }); }
-  function put(items, R, y, yc, sh, seed) { const q = buildInterior(A, cols, { id: H.id + (R.id ?? ''), type: 'up', wall: 0, oak: H.oak, lamps: [], fit: items, doors: [], room: R, shade: sh, seed, kinds: KINDS }, { F, p: H.p, h: { s0: 0, s1: 1, y0: 0, y1: 1 }, floor: y, ceil: yc, spans: [], wins: [] }, { hexRGB, colBox }); seats.push(...q.seats); A.shade = sh; }
+  function put(items, R, y, yc, sh, seed) { const q = buildInterior(A, cols, { id: H.id + (R.id ?? ''), type: 'up', wall: 0, oak: H.oak, lamps: [], fit: items, doors: [], room: R, shade: sh, seed, kinds: KINDS }, { F, p: H.p, h: { s0: 0, s1: 1, y0: 0, y1: 1 }, floor: y, ceil: yc, spans: [], wins: [] }, { hexRGB, colBox }); if (R.serve) for (const s of q.seats) s.shop = R.serve; seats.push(...q.seats); A.shade = sh; }
   // what stands on the landings and in the hall: coats and boots below, a picture or two, a plant, a chest, where there is room
   function dressHall(k, FL, xe) {
     const y = FL.y, len = xe + sMax, items = [], sh = A.shade, end = -side * sMax, fc = side > 0 ? '+s' : '-s', u = q => ((Math.imul(H.H ^ (q * 7919 + k * 104729), 1597334677) >>> 8) % 1000) / 1000, yc = FL.attic ? roofAt(0) : FL.ceil, dl = k ? FL.rooms.map(R => ({ z: R.zone, x: side * R.doors[0].u })) : [{ z: 'F', x: side * gd.s }];
@@ -317,10 +317,11 @@ export function* buildUpper(H, full = true) {
       yield;
       for (const t of ['F', 'B', 'L', 'R']) { const atw = t === 'F' ? R.d0 : t === 'B' ? R.d1 : t === 'L' ? R.s0 : R.s1, [a, b] = t === 'F' || t === 'B' ? [R.s0, R.s1] : [R.d0, R.d1], holes = [...R.wins.filter(w => w.wall === t), ...(o.wall === t ? [D] : [])], tp = at ? (t === 'F' || t === 'B' ? topS : roofAt(R.s0)) : yc;
         if (R.tile) { wall('i_tile', t, atw, a, b, y, y + 1.25, holes, C(R.tile)); wall(R.wallMat, t, atw, a, b, y + 1.25, tp, holes.map(q => ({ ...q, y0: Math.max(q.y0, y + 1.25) })).filter(q => q.y1 > y + 1.25), WC); }
-        else if (R.dado) { wall('i_oak', t, atw, a, b, y, y + R.dado, holes, mul(TRIM, 0.95)); wall(R.wallMat, t, atw, a, b, y + R.dado, tp, holes.map(q => ({ ...q, y0: Math.max(q.y0, y + R.dado) })).filter(q => q.y1 > y + R.dado), WC); }
+        else if (R.dado) { wall(R.dadoMat ?? 'i_oak', t, atw, a, b, y, y + R.dado, holes, mul(TRIM, 0.95)); wall(R.wallMat, t, atw, a, b, y + R.dado, tp, holes.map(q => ({ ...q, y0: Math.max(q.y0, y + R.dado) })).filter(q => q.y1 > y + R.dado), WC); }
         else wall(R.wallMat, t, atw, a, b, y, tp, holes, WC);
         const cut = holes.filter(q => q.y0 < y + R.dado + 0.05 || q === D); skirt(t, atw, a, b, y, cut.map(q => ({ u0: q.u0 + (q === D ? 0 : 0.085), u1: q.u1 - (q === D ? 0 : 0.085) })), R.tile ? mul(C(R.tile), 0.8) : TRIM);
-        const railY = R.tile ? 1.25 : R.dado; if (railY) { let p = a; for (const q of holes.filter(q => q.y0 < y + railY && q.y1 > y + railY).sort((m, n) => m.u0 - n.u0)) { onb('i_plain', t, atw, p, q.u0 - (q === D ? 0.08 : 0), y + railY - 0.02, y + railY + 0.025, 0, 0.025, TRIM); p = q.u1 + (q === D ? 0.08 : 0); } onb('i_plain', t, atw, p, b, y + railY - 0.02, y + railY + 0.025, 0, 0.025, TRIM); } }
+        const railY = R.tile ? 1.25 : R.dado; if (railY) { let p = a; for (const q of holes.filter(q => q.y0 < y + railY && q.y1 > y + railY).sort((m, n) => m.u0 - n.u0)) { onb('i_plain', t, atw, p, q.u0 - (q === D ? 0.08 : 0), y + railY - 0.02, y + railY + 0.025, 0, 0.025, TRIM); p = q.u1 + (q === D ? 0.08 : 0); } onb('i_plain', t, atw, p, b, y + railY - 0.02, y + railY + 0.025, 0, 0.025, TRIM);
+          if (R.dadoMat) for (let n = Math.max(1, Math.round((b - a) / 0.5)), k = 1; k < n; k++) { const u = a + (b - a) * k / n; if (!holes.some(q => q.y0 < y + railY && u > q.u0 - 0.14 && u < q.u1 + 0.14)) onb('i_plain', t, atw, u - 0.035, u + 0.035, y + 0.1, y + railY - 0.02, 0, 0.012, TRIM); } } }      // a painted panelled dado: stiles every half metre
       for (const w of R.wins) windowIn(w, w.wall === 'F' ? R.d0 : w.wall === 'B' ? R.d1 : w.wall === 'L' ? R.s0 : R.s1, y, at ? topS((w.u0 + w.u1) / 2 + 0.4) : yc, R, WC);
       // the door: four panels, folded back into the room on its hinges (a hotel room's is a real leaf: hotelgame.mjs)
       if (!R.leaf) { const hs = o.u + o.hinge * (o.w / 2 - 0.02), sg = o.wall === 'B' ? -1 : 1, dw = o.wall === 'B' ? R.d1 : R.d0, a = dw + sg * 0.02, b = dw + sg * (o.w - 0.03), d0 = Math.min(a, b), d1 = Math.max(a, b), s0 = hs - 0.02, s1 = hs + 0.02, lc = mul(TRIM, 1.02);
@@ -329,7 +330,7 @@ export function* buildUpper(H, full = true) {
         colB(s0, s1, y, y + o.h, d0, d1); }
       if (at) atticExtras(R, y);
       yield;
-      const big = R.fit.filter(f => BIG.has(f.k)), small = R.fit.filter(f => !BIG.has(f.k)), B = { s0: R.s0, s1: R.s1, d0: R.d0, d1: R.d1, id: R.id };
+      const big = R.fit.filter(f => BIG.has(f.k)), small = R.fit.filter(f => !BIG.has(f.k)), B = { s0: R.s0, s1: R.s1, d0: R.d0, d1: R.d1, id: R.id, serve: R.serve };
       for (let i = 0; i < big.length; i += 3) { put(big.slice(i, i + 3), B, y, yc, sh, R.seed + i * 17); yield; }
       A.sec = sec[1]; for (let i = 0; i < small.length; i += 4) { put(small.slice(i, i + 4), B, y, yc, sh, R.seed + 300 + i * 17); yield; }
       for (const [s, d] of R.lamps) lampAt(s, lampYs, d, at ? roofAt(s) - 0.3 : yc, R.lampKind);

@@ -4724,3 +4724,10 @@ Lab (6 guns): grip R/L fires, off-angle grips settle, barrel grab can't fire, re
 - Bread brings up to 5 ducks from 18 m (life.mjs `d.feed`, `d.fa` = its side of the bread, `d.peck`, `feed.eat` 0..1): they let you come 2.5 times closer while they eat and keep 0.42 m from each other.
 - row.mjs: pushing off goes 1.9 m out, and a boat met end on slides off along the other's stem. Before, holding W from the hire wharf left you stuck behind the next boat.
 - Falling in: the warning is cleared as you go over, the place keys do nothing while you are in the water. Lens drops (post.mjs) are smaller, uneven, with a soft lens edge and a glint.
+
+## Cendrevoir: hotel, bank and kiosk, second pass (headset check needed)
+- Hotel breakfast is served: paid at the desk (`HOTEL.S.brk` = the day, saved; bought after 10:00 it is for the next morning), then sit at a table of the breakfast room 07:00-10:30 (shop 'petitdej' in SHOPS, tableservice.mjs SERVED): everything 'compris'; without it each thing at its price. A room upstairs whose tables serve something sets `R.serve = '<shop>'` (upfloor.mjs puts it on its seats); a shop with no counter needs a keeper object far away.
+- Cash machine: its menu is drawn on its own screen; the shop panel stays hidden while that screen is in view (`SH[id].own()` in shops.mjs openPanel), and comes back if you look elsewhere.
+- Desk: taking a room shuts the panel, so a second press never buys a second night; breakfast is the first row afterwards. You cannot sleep past the noon your key is due; a key left lying somewhere goes when it is handed in or runs out.
+- Doors say open or shut; the shut kiosk says when it opens. Upstairs rooms can take `dadoMat: 'i_plain'` = a painted, panelled dado.
+- clutter.mjs door lanterns hang only on the door's own house (they could land on the neighbour's shopfront) and not at the hotel.

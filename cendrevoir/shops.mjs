@@ -57,7 +57,7 @@ export function makeShops(THREE, scene, camera, P, T, sfx = {}) {
     cx.fillStyle = '#f2ecd8'; cx.font = 'bold 26px serif'; cx.fillText(titleOf(sh), 22, 44);
     cx.font = '16px sans-serif'; cx.fillStyle = '#b9b09a'; if (sh.sub) cx.fillText(sh.sub(), 22, 68, 468); else cx.fillText(sh.keeper + ' · today ' + hoursOn(sh, dayOf(S.min)).map(([a, b]) => hhmm(a) + '–' + hhmm(b)).join(', '), 22, 68);
     L.forEach((r, i) => { const y = 102 + i * 30; if (i + top === S.sel) { cx.fillStyle = '#4a5a3a'; cx.fillRect(16, y - 21, 480, 28); }
-      cx.fillStyle = '#f2ecd8'; cx.font = 'bold 18px sans-serif'; if (r.sell) cx.fillStyle = '#cfe0a8'; cx.fillText(r.n, 26, y, 350); cx.textAlign = 'right'; cx.fillText(r.act ? r.t ?? (r.p ? euro(r.p) : '') : (r.sell ? '+ ' : '') + euro(r.p), 486, y); cx.textAlign = 'left'; });
+      cx.fillStyle = '#f2ecd8'; cx.font = 'bold 18px sans-serif'; if (r.sell) cx.fillStyle = '#cfe0a8'; cx.fillText(r.n, 26, y, 350); cx.textAlign = 'right'; cx.fillText(r.act ? r.t ?? (r.p ? euro(r.p) : '') : (r.sell ? '+ ' : '') + (r.t ?? euro(r.p)), 486, y); cx.textAlign = 'left'; });
     if (all.length > V) { cx.fillStyle = 'rgba(201,162,74,0.25)'; cx.fillRect(499, 84, 3, V * 30 - 6); cx.fillStyle = '#c9a24a'; cx.fillRect(499, 84 + (V * 30 - 6) * top / all.length, 3, (V * 30 - 6) * V / all.length); }
     cx.fillStyle = '#e8c45a'; cx.font = 'bold 18px sans-serif'; cx.fillText('Wallet ' + euro(S.wallet), 22, 362); cx.fillStyle = '#b9b09a'; cx.font = '14px sans-serif'; cx.textAlign = 'right'; cx.fillText(note || (S.menu ? S.menu.foot : sh.foot ? sh.foot : all[S.sel]?.sell ? 'choose · sell · close' : 'choose · buy · close'), 490, 362); cx.textAlign = 'left';
     tex.needsUpdate = true;
@@ -74,7 +74,7 @@ export function makeShops(THREE, scene, camera, P, T, sfx = {}) {
   const atStall = (k, pos) => { const d = Math.hypot(pos.x - k.stall.x, pos.z - (k.stall.z + k.stall.face * 1.1)); return d < 2.3 && Math.abs(pos.x - k.stall.x) < 1.5 && Math.abs(pos.y - k.g.position.y) < 1.5 ? d : null; };
   // E at the counter: open the panel
   function nearKeeper(pos) { const h = keepers[S.inside]; if (h?.stall && h.g.visible && atStall(h, pos) !== null) return S.inside; let best = null, bd = 2.8; for (const [id, k] of Object.entries(keepers)) { if (!k.g.visible || k.stall || pos.y < k.g.position.y - 1.6) continue; const d = Math.hypot(pos.x - k.g.position.x, pos.z - k.g.position.z); if (d < bd && Math.abs(pos.y - k.g.position.y) < 1.5) { bd = d; best = id; } } return best; }   // the nearest counter
-  function openPanel(id) { S.open = id; S.sel = 0; panel.visible = true; panel.scale.setScalar(Math.min(1, Math.tan(camera.fov * Math.PI / 360) * camera.aspect * 0.85 / 0.33)); draw(); sfx.bell?.(); }
+  function openPanel(id) { S.open = id; S.sel = 0; panel.visible = !SH[id].own?.(); panel.scale.setScalar(Math.min(1, Math.tan(camera.fov * Math.PI / 360) * camera.aspect * 0.85 / 0.33)); draw(); sfx.bell?.(); }
   function close() { S.open = null; S.menu = null; panel.visible = false; }
   function move(d) { if (!S.open) return; const n = linesOf(S.open).length; S.sel = (S.sel + d + n) % n; draw(); }
   function buy() {
@@ -85,7 +85,7 @@ export function makeShops(THREE, scene, camera, P, T, sfx = {}) {
     if (S.menu && !S.menu.order(r)) { draw('Plus de place'); return 'No room left on the table'; }
     S.wallet = Math.round((S.wallet - r.p) * 100) / 100; if (!S.menu) S.bag.push({ n: r.n, from: titleOf(sh), p: r.p });
     if (S.open === 'barques' && /HEURE|JOURN/.test(r.n)) S.hired = true;
-    sfx.coin?.(); draw('Merci ! ' + r.n); return `${r.n} · ${euro(r.p)} · left ${euro(S.wallet)}`;
+    sfx.coin?.(); draw('Merci ! ' + r.n); return `${r.n} · ${r.t ?? euro(r.p)} · left ${euro(S.wallet)}`;
   }
   function bagText() { if (!S.bag.length) return 'Your bag is empty · ' + euro(S.wallet); const c = {}; for (const b of S.bag) c[b.n] = (c[b.n] || 0) + 1; return 'Bag: ' + Object.entries(c).map(([n, k]) => (k > 1 ? k + ' x ' : '') + n.toLowerCase()).join(', ') + ' · ' + euro(S.wallet); }
 
