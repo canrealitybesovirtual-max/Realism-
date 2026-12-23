@@ -43,7 +43,7 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
     const roadPt = ([side, h, ahead]) => { const r = G.road, DS = 2, n = Math.max(0, Math.min(r.N - 2, Math.round((G.veh.s + ahead) / DS))), a = r.heading[n], x = r.x[n] + Math.sin(a) * side, z = r.z[n] - Math.cos(a) * side; return new V(x, G.veh.gc.height(x, z) + h, z); };
     const carPt = ([x, y, z]) => { const f = G.veh.forward, l = new V(f.z, 0, -f.x), p = G.veh.p.clone().addScaledVector(l, x).addScaledVector(f, z); p.y = G.veh.p.y - 0.5 + y; return p; };
     window.__n = 0; window.__shot = null; window.__draw = false;
-    const draw = G.renderer.render.bind(G.renderer); G.renderer.render = (...a) => { if (window.__draw) draw(...a); };   // software rendering is slow: only the last frames of a shot are drawn
+    const draw = G.renderer.render.bind(G.renderer); G.renderer.render = (...a) => { if (window.__draw) draw(...a); if (window.__draw && a[1] === G.camera) window.__info = { ...G.renderer.info.render }; };   // software rendering is slow: only the last frames of a shot are drawn
     const mir = G.mirrors.update.bind(G.mirrors); G.mirrors.update = c => { if (window.__draw) mir(c); };   // (else it clears its image and draws nothing: black mirrors)
     G.view.update = (dt, veh, mode) => { window.__n++; const S = window.__shot; if (!S || S.cam === 'chase' || S.cam === 'cockpit') { upd(dt, veh, S?.cam === 'cockpit' ? 0 : 1);
         if (S?.yaw || S?.pitch) { G.camera.rotateY((S.yaw || 0) * Math.PI / 180); G.camera.rotateX((S.pitch || 0) * Math.PI / 180); }
@@ -59,7 +59,8 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
     for (let k = 0; k < 60 && await page.evaluate(() => __rally().chunks.stats.queued) > 0; k++) await frames(2);   // the view cone streams in for this camera
     await page.evaluate(() => { __rally().renderer.setSize(64, 36, false); window.__draw = true; }); await frames(3);   // tiny frames refresh every shadow cascade
     await page.evaluate(() => { window.__draw = false; __rally().renderer.setSize(innerWidth, innerHeight, false); }); await frames(1); await page.evaluate(() => { window.__draw = true; }); await frames(1); await page.evaluate(() => { window.__draw = false; });
-    const f = path.join(OUT, `${name}-${s.n}.jpg`); await page.screenshot({ path: f, type: 'jpeg', quality: 93, timeout: 300000 }); console.log(f, Math.round((Date.now() - t0) / 1000), 's');
+    const f = path.join(OUT, `${name}-${s.n}.jpg`); await page.screenshot({ path: f, type: 'jpeg', quality: 93, timeout: 300000 }); const I = await page.evaluate(() => window.__info);
+    console.log(f, Math.round((Date.now() - t0) / 1000), 's', I ? `${I.calls} draws, ${I.triangles} triangles (main pass)` : '');
   }
   console.log(`${Math.round((Date.now() - t0) / 1000)} s; errors: ${errs.length ? [...new Set(errs)].slice(0, 8).join('\n') : 'none'}`);
   await b.close();
