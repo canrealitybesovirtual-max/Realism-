@@ -682,7 +682,7 @@ const RUST = (() => {                                                        // 
   return makeRust(THREE, scene, P, at);
 })();
 UP = makeUpstairs(THREE, scene, P, T, M, tex, { RAPIER, world, body: ground, solid: UPCOL, small: TOUCHDEV });   // the houses' upper floors
-CAVE = makeCellars(THREE, scene, P, T, UP, { small: TOUCHDEV, rig, back: () => { sun.shadow.needsUpdate = renderer.shadowMap.needsUpdate = true; } });   // and the cellars under some of them
+CAVE = makeCellars(THREE, scene, P, T, UP, { small: TOUCHDEV, rig, rooms: I => ICULL.get(I.chunk)?.m ?? [], back: () => { sun.shadow.needsUpdate = renderer.shadowMap.needsUpdate = true; } });   // and the cellars under some of them
 const NIGHT = makeNight(THREE, scene, P, T, M);                            // lit windows, lamp pools and halos
 const WEEDS = makeWeeds(THREE, scene, P, T, M.water.userData.u.uTime);   // weeds and grass at the foot of the walls
 const FLAGS = makeFlags(THREE, scene, P, WIND.U.uW);   // the museum's flags in the wind
@@ -747,7 +747,7 @@ function freeSpot(x, z, y) {
 const atCounter = () => { const k = SHOP.nearKeeper(PL.pos); return !!k && SHOP.S.inside === k; };
 const _cRay = new RAPIER.Ray({ x: 0, y: 0, z: 0 }, { x: 1, y: 0, z: 0 });   // a wall between you and the seat? (a level ray over the chairs and tables)
 const SEATS = makeSeats(THREE, { P, T, PL, XR, camera, rig, renderer, say, body, pcol, headW, teleport, touch: TOUCHDEV,
-  up: () => UP.seats, words: s => TABLE.words(s), clear: (x, y, z, x2, z2) => { const l = Math.hypot(x2 - x, z2 - z); if (l < 0.05) return true; Object.assign(_cRay.origin, { x, y, z }); Object.assign(_cRay.dir, { x: (x2 - x) / l, y: 0, z: (z2 - z) / l }); return !world.castRay(_cRay, l, true, undefined, undefined, pcol); } });
+  up: () => PL.pos.y < -0.5 ? CAVE.seats : UP.seats, words: s => TABLE.words(s), clear: (x, y, z, x2, z2) => { const l = Math.hypot(x2 - x, z2 - z); if (l < 0.05) return true; Object.assign(_cRay.origin, { x, y, z }); Object.assign(_cRay.dir, { x: (x2 - x) / l, y: 0, z: (z2 - z) / l }); return !world.castRay(_cRay, l, true, undefined, undefined, pcol); } });
 const HOTEL = makeHotel(THREE, { ITEMS, scene, camera, P, T, merge: mergeGeometries, PL, SHOP, UP, DAY, SEATS, RAPIER, world, renderer, say, touch: TOUCHDEV, coin, saved: () => saveGame(), hush: () => { msgT = 0; msgEl.style.opacity = 0; },
   arrived: () => SEAS.set(DAY.D.day), home: () => { const I = insideOf(PL.pos.x, PL.pos.z); return !!I && (I.id === 'home' || I.id === 'home-up'); } });   // the hotel (rooms, keys, sleep), the bank and its cash machine, the newspaper kiosk
 function audioOn() { try { if (!actx) { actx = new (window.AudioContext || window.webkitAudioContext)(); actx.master = actx.createGain(); actx.master.gain.value = SET.S.vol; actx.master.connect(actx.destination); } if (actx.state === 'suspended') actx.resume(); VIBES.audio(actx); WEATHER.audio(actx); } catch { } }

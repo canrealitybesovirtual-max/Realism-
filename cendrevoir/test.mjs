@@ -1,5 +1,6 @@
 // Cendrevoir test suite: node test.mjs  (layout checker, then the geometry and collider build)
 import { execFile } from 'node:child_process';
+import { readFileSync } from 'node:fs';
 import * as THREE from '../cqc/vendor/three/build/three.module.js';
 import { buildTown } from './build.mjs';
 import * as P from './plan.mjs';
@@ -10,7 +11,12 @@ import { testWater } from './watertest.mjs';
 
 let bad = 0; const fail = (...m) => { console.log('FAIL', ...m); bad++; };
 // the layout checker and the walk routes run beside the build checks (three processes, the slowest sets the time)
-const run = (f, ...a) => new Promise(r => execFile(process.execPath, [f, ...a], { cwd: new URL('.', import.meta.url), maxBuffer: 1 << 26 }, (e, out, err) => r({ f: [f, ...a].join(' '), bad: !!e, out: out + (e ? err : '') })));
+// each check is a process of about 1.1 GB: start as many as the machine has memory for (one killed for want of it, by a
+// signal and not by a fault, is run again), so a busy machine only makes this slower
+const freeGB = () => { try { return +/MemAvailable:\s+(\d+)/.exec(readFileSync('/proc/meminfo', 'utf8'))[1] / 1048576; } catch { return 99; } };
+let busy = 0; const nap = ms => new Promise(r => setTimeout(r, ms)), once = (f, a) => new Promise(r => execFile(process.execPath, [f, ...a], { cwd: new URL('.', import.meta.url), maxBuffer: 1 << 26 }, (e, out, err) => r({ f: [f, ...a].join(' '), bad: !!e, killed: !!e?.signal, out: out + (e ? err : '') })));
+let gate = Promise.resolve(); const turn = () => gate = gate.then(async () => { while (busy > 0 && freeGB() < 1.8) await nap(400); busy++; if (freeGB() < 6) await nap(1500); });      // one after the other through the gate, a moment for the last one to fill its memory
+const run = async (f, ...a) => { for (let i = 0; ; i++) { await turn(); const r = await once(f, a); busy--; if (!r.killed || i > 3) return r; await nap(3000); } };
 const CHECK = run('check.mjs'), LAND = run('landtest.mjs'), CAVES = run('cellarcheck.mjs'), WALKS = [0, 1].map(k => run('walk.mjs', `${k}/2`)), UPPER = [run('upcheck.mjs', 'geo'), ...[0, 1].map(k => run('upcheck.mjs', `${k}/2`))];      // the upper floors: designed, built and every stair climbed
 
 const t0 = performance.now(), T = buildTown(THREE), ms = performance.now() - t0;

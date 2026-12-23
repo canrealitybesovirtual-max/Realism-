@@ -4731,3 +4731,10 @@ Lab (6 guns): grip R/L fires, off-angle grips settle, barrel grab can't fire, re
 - Desk: taking a room shuts the panel, so a second press never buys a second night; breakfast is the first row afterwards. You cannot sleep past the noon your key is due; a key left lying somewhere goes when it is handed in or runs out.
 - Doors say open or shut; the shut kiosk says when it opens. Upstairs rooms can take `dadoMat: 'i_plain'` = a painted, panelled dado.
 - clutter.mjs door lanterns hang only on the door's own house (they could land on the neighbour's shopfront) and not at the hotel.
+
+## Cendrevoir: cellars walked through (cellars.mjs, cellar-build.mjs)
+- cellars.mjs `under(level, K)`: 2 in the vault (only the cellar is drawn), 1 on the lower half of the stair with the eye under y 0.2 (the cellar, the house's upstairs mesh and its ground-floor room; 200-1300 draws became 1-2; compared pixel by pixel in all 18), 0 above. `CAVE.level` tells which; 10 cm of slack against flicker. Anything new that must show up the stair goes into `mine`.
+- Cellar stools and the tasting casks' stools are seats (buildCellar returns `seats`, `CAVE.seats`; index.html gives SEATS those while your feet are under y -0.5). upkinds.mjs `stool` is a seat upstairs too.
+- Vent shafts are lined with the cellar's own wall stone; the bulb hardly reaches up them, so they are dark holes at night (they were pale patches).
+- Upstairs and cellar doors stand open by design (part of the merged mesh).
+- test.mjs starts as many check processes (about 1.1 GB each) as memory allows and runs one again that was killed by a signal: the unexplained TESTS FAILED on a busy machine was the out-of-memory killer.
