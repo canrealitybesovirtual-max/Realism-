@@ -15,7 +15,7 @@ import { inHouse, inRace, leatD, leatX, FOOT } from './moulinplan.mjs';
 import { upGroundY } from './upland.mjs';
 import { STORM_AIR, SAIR } from './stormsky.mjs';
 
-const bareMill = (x, z) => inHouse(x, z, 0.9) || inRace(x, z, 0.9) || Math.abs(leatD(x, z) ?? 9) < 1.75 || Math.abs(z - FOOT.z) < 1 && Math.abs(x - leatX(z)) < 4 || Math.abs(z - 24.4) < 1.2 && x > -149.8 && x < -142;   // no grass through the mill's floors, planks and water
+const bareMill = (x, z) => inHouse(x, z, 0.9) || inRace(x, z, 0.9) || x > -145 && x < -143.3 && z > 9.4 && z < 17.6 || Math.abs(leatD(x, z) ?? 9) < 1.75 || Math.abs(z - FOOT.z) < 1 && Math.abs(x - leatX(z)) < 4 || Math.abs(z - 24.4) < 1.2 && x > -149.8 && x < -142;   // no grass through the mill's floors, planks and water; trodden short where people stand to watch the wheel
 const C = h => hexRGB(h), mul = (c, k) => c.map(v => v * k), glv = h => `vec3(${C(h).map(v => v.toFixed(4)).join(',')})`;
 const lerp = (a, b, t) => a + (b - a) * t;
 // triangles with flat normals and vertex colours, in a local frame (at / yaw) if one is set

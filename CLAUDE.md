@@ -4955,3 +4955,11 @@ Lab (6 guns): grip R/L fires, off-angle grips settle, barrel grab can't fire, re
 - Not drawn when there is nothing to see: the night's light meshes by day (31k triangles), the canal mist on clear days, the grass patch where no lawn is within reach (GRASS.near, 58k triangles), moss beyond 30 m, the church's inside with its candles and beams while you are outside and the portal is shut or you are not west of it (NAVE in index.html, `VIBES.nave`).
 - `userData.near` works for things spread over the town as well (a cell at a time). Petanque rack, boules sign, letter boxes and Morris column are melted; a door's OUVERT / FERME board is one mesh.
 - The bundler's two last duplicate keys are gone.
+
+## Cendrevoir: the water mill, second pass (flaw hunt)
+- mill.mjs water: `flow(v)` = { value how strongly it runs, ph how far it has run }. The shader moves by ph (summed each frame), never by time x strength: the old way made the leat and flume race for seconds whenever the sluice moved or it froze.
+- `ribbon` rows may end with [alpha left, alpha right, middle across]: the leat's head and the weir's water thin out into the brook (they were hard-edged panels lying on it). Needs waterM(..., vc = true).
+- The sheet off the flume stops at the buckets' sole boards (it went on through them into the open wheel). Drops are small, narrow and lit by the day only (they shone white at night).
+- sunpatch.mjs: on 'i_oak' (pale grain, colour in the vertices) the sun patch takes the piece's colour (define OAKC), in every shop: it used to turn sunlit oak white.
+- outside.mjs bareMill: short trodden grass along the race's east wall, so the wheel is seen from the bank.
+- Played with real keys: every floor, corner, stair, counter, sluice, the leat and forebay (you can always climb out), shut hours, frost (5 February 2027 is a frozen morning with seed 2026), save.
