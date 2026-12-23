@@ -64,6 +64,7 @@ import { makeUplands } from './uplands.mjs';
 import { makeFarTown } from './fartown.mjs';
 import { VLAMPS } from './hautval.mjs';
 import { MLAMP } from './moulin.mjs';
+import { FLAMP } from './fermeplan.mjs';
 import { makeMill } from './mill.mjs';
 import { makeFerme } from './ferme.mjs';
 import { makeHerons } from './herons.mjs';
@@ -288,7 +289,7 @@ const GRAVES = makeGraves(THREE, scene, P, tex, mergeGeometries);
 import { firGeo, makeSquares } from './squares.mjs';
 const SQUARES = makeSquares(THREE, scene, P, M, mergeGeometries);          // the viewing table, the telescope, the bandstand's lantern
 const CLUT = makeClutter(THREE, scene, P, T, M, mergeGeometries, { uWind: WIND.U.uWind, uWi: WIND.U.uWi, uMe: WIND.U.uMe });           // pots, drain grates, posters, washing lines
-P.LAMPS.push(...GATE_LAMPS, ...VLAMPS, MLAMP);                                              // lanterns in and outside the two land gates
+P.LAMPS.push(...GATE_LAMPS, ...VLAMPS, MLAMP, FLAMP);                                              // lanterns in and outside the two land gates
 const LITTER = makeLitter(THREE, scene, P, T, M, mergeGeometries, CLUT.grateList);   // cigarette ends, gum, paper, crown caps
 const MARELLE = makeMarelle(THREE, scene);                      // the hopscotch chalked in Cour Est
 const PUD = makePuddles(THREE, scene, P, M.water.userData.u, CLUT.grateList, M.weatherU);   // standing water at choked drains
@@ -583,7 +584,7 @@ teleport(P.START.at[0], P.START.at[1], P.START.at[2]);
 const DOORS = T.doors;
 function whereIs(x, z, y) {
   if (ROW?.R.on) return 'On the canal, rowboat No 2';
-  { const sky = HIGH.where(x, z, y); if (sky) return sky; } const I = insideOf(x, z); if (I) return I.name;
+  { const sky = HIGH.where(x, z, y); if (sky) return sky; } const I = insideOf(x, z); if (I && I.id !== 'grange') return I.name;
   const hi = wallWhere(x, z, y); if (hi) return hi;                          // up on the town wall
   const ow = outWhere(x, z, y); if (ow) return ow;                          // outside the walls, or in a gate
   if (y < -1.5) return 'Wharf, ' + (z < 0 ? 'north' : 'south') + ' side';

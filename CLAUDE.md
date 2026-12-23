@@ -5037,3 +5037,13 @@ Lab (6 guns): grip R/L fires, off-angle grips settle, barrel grab can't fire, re
 - Haut-Val: flags before the yard gates (grass grew in the doorways), five gate colours, plaster peels half as much as in town; the road beyond the barrier starts past the paving.
 - In a script, `h.at(-560, -393)` stands inside a house: what you see there is the inside of its walls.
 - The signpost for Haut-Val stands beside the lane (it stood in a wheel rut).
+
+## Cendrevoir: the Ferme du Breuil, player's pass (corrections to the section above)
+- An animal up on something (`s.on`, the goats' PERCH) is posed with its feet on that top (`flat` in fermebeasts.mjs pose()); before, the body stood at ground level inside the boulder.
+- The goats' boulders are drawn in ferme.mjs (with the gate posts, one draw), not in ferme-build.mjs, which only keeps their colliders.
+- Sheep: thicker lumpy fleece up to the ears, wool relief in the fragment shader (uPat.z 1, fades out by 22 m), key beast3.
+- Hay in the sheep's rack: E with hay in hand within 2.3 m -> `life.fillRack()`: 75 s, five sheep one side, four the other, each its own slot. They come if you stand still over 3 m away or step back.
+- Cows in their stalls take food held over the manger from the passage (E.pos north of MANGER.z0). After giving, `hush` keeps the answer up before the next prompt.
+- Water in the farm's troughs (`M.farmWater`) counts as wet for surfaces.mjs: nothing can be stood on it.
+- FLAMP (fermeplan.mjs): a lantern on the barn wall over the well, pushed into P.LAMPS; `lift` on a lamp raises its light pool onto paving that lies over the terrain.
+- Inside the barn the place name is the barn, the stable or the hay loft (interior id 'grange' defers to farmWhere).

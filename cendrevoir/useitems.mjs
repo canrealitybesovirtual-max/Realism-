@@ -80,7 +80,7 @@ export function makeItems(THREE, o) {
   const boxOf = w => { let b = boxes.get(w); if (!b) { b = made(w.it, modeOf(w)).box; boxes.set(w, b); } return b; };
 
   // ------------------------------------------------ where a thing may stand
-  const SURF = makeSurfaces(THREE, scene, { more: o.upMesh, block: [o.M.glazing].filter(Boolean), wet: [o.M.water].filter(Boolean), leaves: () => o.LEAVES, moving: o.moving, skip: q => q === camera || q === o.rig || q.userData.goods || o.skip.has(q) });
+  const SURF = makeSurfaces(THREE, scene, { more: o.upMesh, block: [o.M.glazing].filter(Boolean), wet: [o.M.water, o.M.farmWater].filter(Boolean), leaves: () => o.LEAVES, moving: o.moving, skip: q => q === camera || q === o.rig || q.userData.goods || o.skip.has(q) });
   const rect2 = (ax, az, ahx, ahz, ay, bx, bz, bhx, bhz, by) => { for (const [yaw, sx] of [[ay, 0], [by, 1]]) for (const k of [0, Math.PI / 2]) { const c = Math.cos(yaw + k), s = -Math.sin(yaw + k), pr = (hx, hz, y) => Math.abs(c * Math.cos(y) - s * Math.sin(y)) * hx + Math.abs(c * Math.sin(y) + s * Math.cos(y)) * hz, d = Math.abs((bx - ax) * c + (bz - az) * s); if (d > pr(ahx, ahz, ay) + pr(bhx, bhz, by)) return false; } return true; };
   const _cw = [0, 0];
   const centre = w => { const b = boxOf(w), cx = (b[0] + b[3]) / 2, cz = (b[2] + b[5]) / 2, c = Math.cos(w.yaw ?? 0), s = Math.sin(w.yaw ?? 0); _cw[0] = w.at[0] + cx * c + cz * s; _cw[1] = w.at[2] - cx * s + cz * c; return _cw; };

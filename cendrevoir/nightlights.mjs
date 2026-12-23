@@ -53,7 +53,7 @@ export function makeNight(THREE, scene, P, T, M = null) {
     if (Math.abs(gy) < 1e-6) for (const w of PAVE) { if (Math.hypot(w.c[0] - m[0], w.c[1] - m[1]) > w.R + r) continue; const next = []; for (const e of low) { const [i, o] = split(e, w.q); if (i) fan(i, () => 0.155, put); next.push(...o); } low = next; }
     for (const e of low) fan(e, () => gy + 0.035, put); };
   // ------------------------------------------------ the street lamps: pools on the ground, halos round the lanterns
-  const lamps = P.LAMPS.map(l => [l.p[0], P.terrainY(l.p[0], l.p[1]), l.p[1]]);
+  const lamps = P.LAMPS.map(l => Object.assign([l.p[0], P.terrainY(l.p[0], l.p[1]), l.p[1]], { lift: l.lift ?? 0 }));
   {
     const cv = document.createElement('canvas'); cv.width = cv.height = 64; const cx = cv.getContext('2d'), gr = cx.createRadialGradient(32, 32, 0, 32, 32, 32);
     gr.addColorStop(0, 'rgba(255,255,255,1)'); gr.addColorStop(0.35, 'rgba(255,255,255,0.55)'); gr.addColorStop(0.7, 'rgba(255,255,255,0.16)'); gr.addColorStop(1, 'rgba(255,255,255,0)'); cx.fillStyle = gr; cx.fillRect(0, 0, 64, 64);
@@ -66,7 +66,7 @@ export function makeNight(THREE, scene, P, T, M = null) {
       sh.fragmentShader = sh.fragmentShader.replace('#include <fog_fragment>', '#ifdef USE_FOG\n  gl_FragColor.rgb *= 1.0 - smoothstep(fogNear, fogFar, vFogDepth);\n#endif'); };   // added light fades into the fog (to black, not to grey)
     pm.customProgramCacheKey = () => 'pool6d';
     const pos = [], uv = []; let base = [0, 0, 0];             // the light lies on whatever is under it: the street, and the raised pavements 12 cm up
-    const lie = (a, b) => P.terrainY(a, b) + 0.035 + Math.min(0.16, Math.abs(P.terrainY(a, b + 0.3) - P.terrainY(a, b - 0.3)));
+    const lie = (a, b) => P.terrainY(a, b) + 0.035 + (base.lift ?? 0) + Math.min(0.16, Math.abs(P.terrainY(a, b + 0.3) - P.terrainY(a, b - 0.3)));
     const put = (x, y, z) => { pos.push(x, y, z); uv.push((x - base[0]) / 11 + 0.5, 0.5 - (z - base[2]) / 11); };
     for (base of lamps) { const [x, , z] = base, q = (x0, z0, w) => [[x0, z0], [x0, z0 + w], [x0 + w, z0 + w], [x0 + w, z0]], flat = [-5.5, 0, 5.5].every(a => [-5.5, 0, 5.5].every(b => Math.abs(P.terrainY(x + a, z + b)) < 1e-6));
       if (flat) drape(q(x - 5.5, z - 5.5, 11), 0, put); else for (let i = 0; i < 22; i++) for (let j = 0; j < 22; j++) fan(q(x - 5.5 + i / 2, z - 5.5 + j / 2, 0.5), lie, put); }   // on the Belvedere's bank: over the slope and its grass

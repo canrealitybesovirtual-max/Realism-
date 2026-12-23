@@ -1419,7 +1419,7 @@ INTERIORS.push({
   lamps: [[0, 1.8], [0, 4.0], [0, 6.6]],
   doors: [{ wall: 'back', s: 2.2, w: 0.8, h: 2.05, sign: 'LABO' }],
   fit: [
-    { k: 'counter', s: -0.8, d: 3.2, w: 2.0, dp: 0.6, h: 0.95, face: '-d', top: 'oak', col: '#2a2a2a', vitrine: true, vgoods: 'film', vgoods: 'pharma', on: [['till', 0.5]] },
+    { k: 'counter', s: -0.8, d: 3.2, w: 2.0, dp: 0.6, h: 0.95, face: '-d', top: 'oak', col: '#2a2a2a', vitrine: true, vgoods: 'pharma', on: [['till', 0.5]] },
     { k: 'backdrop', s: -0.6, d: 6.8, w: 3.4, dp: 1.6, h: 2.6, face: '-d' },
     { k: 'camera', s: -0.6, d: 4.4, w: 0.7, dp: 0.7, h: 1.44, face: '+d' },
     { k: 'frame', s: -2.79, d: 1.4, y: 1.3, w: 0.6, h: 0.8, face: '+s', pic: 'portrait' },
