@@ -181,11 +181,11 @@ const GRIME = {
   trim: 'dirtM = bodyGrime(vDirtP, normalize(vDirtN), uDirt); dirtC *= grimeTone;',
   // wheels, in the wheel's own frame (the dirt turns with it; x: outward). Rims take the road's colour first: a film over the
   // faces, thicker toward the lip; the spokes' flanks, their roots and the barrel (faces that do not look
-  // outward) hold it caked, snow packs them white
+  // outward) hold it caked, snow packs them white. Brake dust darkens the film: a face turned to the sun still looks dirty
   rim: `{ vec4 g = grimeAt(vTy, normalize(vTyN)); float r = length(vTy.yz), sn = smoothstep(1.2, 1.5, uDirtW), far = smoothstep(.8, 3., grimePx), corner = 1. - smoothstep(.45, .97, normalize(vTyN).x);
-    float a = (.3 + .7 * uDirt) * (.8 + .35 * smoothstep(.1, .22, r) + .7 * corner) * (.6 + .8 * g.z), film = 1. - exp(-3.8 * a * (1. - .55 * sn));
+    float a = (.3 + .7 * uDirt) * (.8 + .35 * smoothstep(.1, .22, r) + .7 * corner) * (.6 + .8 * g.z), film = 1. - exp(-4.8 * a * (1. - .55 * sn));
     film += .7 * film * (1. - film) * (g.x - .5) * (1. - far); float cake = smoothstep(.4, .75, corner * (.55 + .5 * g.z) + .4 * (g.y - .5)) * smoothstep(.02, .3, uDirt);
-    dirtM = min(1. - (1. - film) * (1. - cake), .96); dirtC *= mix(.94 + .16 * g.z, uDirtW * (.65 + .45 * g.y), cake) * mix(.78, 1., sn); diffuseColor.rgb *= .8; }`,
+    dirtM = min(1. - (1. - film) * (1. - cake), .96); dirtC *= mix(.75 + .5 * g.z, uDirtW * (.65 + .45 * g.y), cake) * mix(.55, 1., sn); diffuseColor.rgb *= .8; }`,
   // tyres: black rubber, dusted all over by the road; the grooves hold more of it in one place than in the next and lie in
   // their own shade; snow packs them white
   tyre: `{ vec4 g = grimeAt(vTy, normalize(vTyN)); float d = .25 + .75 * uDirt, sn = smoothstep(1.2, 1.5, uDirtW), fill = smoothstep(.25, .75, g.z);
@@ -230,7 +230,7 @@ function addDirt(mat, U, kind, M) {
     if (!wheel) sh.fragmentShader = sh.fragmentShader.replace('#include <aomap_fragment>', '#include <aomap_fragment>\n { float w = 1. - .22 * carW * (1. - dirtM); reflectedLight.indirectDiffuse *= w * (1. + .55 * carBead); reflectedLight.directDiffuse *= w * (1. + .3 * carBead); }');
     carEnv(sh);
   };
-  mat.customProgramCacheKey = () => 'cardirt9' + kind;
+  mat.customProgramCacheKey = () => 'cardirt10' + kind;
 }
 // ---- glass: what a real pane does. Light through it is tinted by the plastic (rally cars: polycarbonate, the rear ones
 // filmed darker), and both its faces mirror the surroundings by Fresnel: ~8 % looking straight in, everything at
