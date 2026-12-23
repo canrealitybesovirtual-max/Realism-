@@ -692,7 +692,7 @@ export function roadMaterial(biome, surface = BIOMES[biome].surface) {
             // broken stone, not wax: enlarged like this the scan is blurred, so the finer scan under it lends its grain and its bumps, and the slopes break into a few flat facets
             { vec2 k = nC.rg * 1.4; nl = mix(nl, (floor(nl * 3.2 + k) + .5 - k) / 3.2, .4 * (1. - smoothstep(6., 14., dist))) + na * .32; stoneC *= .66 + 1.35 * min(LA, .5); }
             #endif
-            float ring = smoothstep(thr - .4, thr - .06, hS) * (1. - sl) * (1. - asph) * (1. - smoothstep(10., 30., dist));   // the seat of a stone: dark, damp fines around it
+            float ring = smoothstep(thr - .4, thr - .06, hS) * (1. - sl) * (1. - asph) * (1. - smoothstep(10., 30., dist)) * (.3 + .7 * ${'KIND_DAMP'});   // the seat of a stone: dark, damp fines around it (on dry sand only a hint)
             alb = mix(alb * (1. - .4 * ring - .18 * ring * smoothstep(thr - .2, thr - .09, hS)), mix(stoneC, fine, KIND_COAT + .3 * smoothstep(.35, .7, nC.g)), sl); nT = mix(nT, nl * .85, sl); rough = mix(rough, .84, sl); hgtT = mix(hgtT, hS, sl); }
           // damp: darker, browner, a little smoother, where water stays (patches, the pressed lanes, under the edge)
           { float dm = smoothstep(.62, .95, nA.b * .55 + nB.a * .35 + nC.g * .1 + comp * .08 + smoothstep(-.6, 0., eg) * .12) * (1. - asph) * ${'KIND_DAMP'};
