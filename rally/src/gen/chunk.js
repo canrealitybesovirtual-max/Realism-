@@ -405,16 +405,17 @@ function veg(w, road, ox, oz, lod, TF, HG) {
   // ---- soft growth of the forest edge: 2 m cells, own stream ----
   // What closes a real forest to the eye: young birch, rowan, hazel and spruce, bracken, raspberry and nettles in thickets
   // along the tree line, round the trunks and in the gaps, thickest 8-40 m from the road, thinner deep in the stand where
-  // no light comes. A thicket is graded like a real one: tall in its heart, bracken, raspberry and nettles along its skirt. Cards without a collider (veg.js brush): everything here gives way to a car. Low beside the road and
-  // on the inside of corners, so the road ahead stays in sight.
-  if (!desert) for (let j = Math.floor(oz / 2); j < Math.floor((oz + CHUNK) / 2); j++) for (let i = Math.floor(ox / 2); i < Math.floor((ox + CHUNK) / 2); i++) {
+  // no light comes. A thicket is graded like a real one: tall in its heart, bracken, raspberry and nettles along its skirt. Cards
+  // without a collider (veg.js brush): everything here gives way to a car. Low beside the road and on the inside of corners,
+  // so the road ahead stays in sight.
+  if (!desert && nearest(road, ox + CHUNK / 2, oz + CHUNK / 2, {}, 64 + 0.71 * CHUNK).dist < 64 + 0.71 * CHUNK) for (let j = Math.floor(oz / 2); j < Math.floor((oz + CHUNK) / 2); j++) for (let i = Math.floor(ox / 2); i < Math.floor((ox + CHUNK) / 2); i++) {
     const r = rngAt(w.seed, STREAM.VEG, i, j, 13), x = (i + r.next()) * 2, z = (j + r.next()) * 2, u = r.next(), mtn = w.biome === 'mountain';
-    if (!inside(x, z)) continue;
-    const st = treeShade(TF, x, z, 1, SH)[2], deep = sm(2.6, 5.5, st), tn = fbm(w.seed + 197, x / 13, z / 13, 2), edge = Math.max(sm(0.08, 0.7, st), 0.45 * sm(0.35, 0.8, forestMask(w, x, z)));
+    const tn = fbm(w.seed + 197, x / 13, z / 13, 2), most = (0.2 + 0.8 * sm(-0.38, 0, tn)) * (mtn ? 0.6 : 1); if (u > most || !inside(x, z)) continue;
+    const st = treeShade(TF, x, z, 1, SH)[2], deep = sm(2.6, 5.5, st), edge = Math.max(sm(0.08, 0.7, st), 0.45 * sm(0.35, 0.8, forestMask(w, x, z)));
     const core = sm(-0.12, 0.24, tn) * sm(0.25, 0.8, edge);   // 0 skirt of the thicket .. 1 its heart
-    let P = edge * (1 - 0.55 * deep) * (0.2 + 0.8 * sm(-0.38, 0, tn)) * (mtn ? 0.6 : 1);
+    let P = most * edge * (1 - 0.55 * deep);
     if (u > P) continue;
-    const rd = roadD(x, z); if (rd < 2.6 || rd > 80) continue;
+    const rd = roadD(x, z); if (rd < 2.6 || rd > 80) continue;   // (the road is looked for within 64 m)
     const kv = info.dist < 1e8 ? road.curv[info.i] * info.d : 0, inner = kv > 0 && rd < 18 ? sm(0.004, 0.014, Math.abs(road.curv[info.i])) : 0;
     P *= sm(1.8, 7, rd) * (1 - 0.6 * sm(42, 78, rd)) * (1 - 0.45 * inner); if (u > P || steep(x, z) > 0.9) continue;
     const v = r.next(), g = fbm(w.seed + 199, x / 19, z / 19, 2) + (r.next() - 0.5) * 0.3, cap = Math.min(0.75 + 0.3 * Math.max(0, rd - 3), 2.6 - 1.7 * inner);
