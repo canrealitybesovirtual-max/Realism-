@@ -3,6 +3,7 @@
 // 1 m, beak 19 cm, legs red; a nest is about 1.5 m across. Now and then one throws its head back over its shoulders
 // beak to the sky (the clatter display), otherwise they turn their heads and preen. The nest chimneys are taken out
 // of T.chimneys, so the pigeons do not land in them.
+import { bakeParts } from './melt.mjs';
 export function makeStorks(THREE, scene, T) {
   const hs = (a, b) => { const s = Math.sin(a * 127.1 + b * 311.7) * 43758.5453; return s - Math.floor(s); };
   const all = T.chimneys ?? [], cand = all.map((c, i) => ({ c, i })).filter(o => o.i % 3).sort((a, b) => b.c[1] - a.c[1]), nests = [];
@@ -48,6 +49,7 @@ export function makeStorks(THREE, scene, T) {
       scene.add(b.S); birds.push({ ...b, t: hs(ni, k) * 20, mode: 0, mt: 6 + hs(k, ni) * 10, yaw: 0, want: 0 });
     }
   }
+  bakeParts(THREE, birds.map(b => b.S), { movers: birds.map(b => b.H) });
   const update = dt => {
     for (const b of birds) {
       b.t += dt; b.mt -= dt;

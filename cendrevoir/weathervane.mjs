@@ -1,6 +1,7 @@
 // Cendrevoir: the gilded cockerel on the church cross (the coq gaulois that tops French spires). It turns on its rod to
 // face into the wind (head upwind, the broad tail downwind), swinging on a damped spring with the gusts; under it a ball
 // and the cardinal arms N, E, S, O. Wind from the shared wind uniform (wind.mjs uW: direction x / z, gust).
+import { bakeParts } from './melt.mjs';
 import { churchDims, CHURCH } from './plan.mjs';
 
 export function makeWeathervane(THREE, scene, uW) {
@@ -33,6 +34,7 @@ export function makeWeathervane(THREE, scene, uW) {
   const body = new THREE.Mesh(cg, gilt); cock.add(body);
   const eye = new THREE.Mesh(new THREE.SphereGeometry(0.018, 6, 4), iron); eye.position.set(0.36, 0.73, 0); eye.scale.z = 1.6; cock.add(eye);
   G.traverse(o => { if (o.isMesh) o.castShadow = true; });
+  bakeParts(THREE, [G], { movers: [cock] });
   const rec = [0, 0, 0, 0, 0, 0]; let th = 0, w = 0, t = 0, init = false;
   function update(dt) {
     dt = Math.min(dt, 0.1); t += dt;

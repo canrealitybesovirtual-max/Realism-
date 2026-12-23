@@ -52,17 +52,17 @@ export function makeDoorSigns(THREE, P, LEAVES, SHOP) {
     const piv = new THREE.Group(); hook.add(piv);
     const plate = new THREE.Group(); plate.position.y = -0.17; plate.rotation.y = inS > 0 ? Math.PI : 0; piv.add(plate);   // the OUVERT face points along -z when unturned: toward the street
     plate.add(new THREE.Mesh(gOpen, bmat), new THREE.Mesh(gShut, bmat), new THREE.Mesh(edge, emat));
-    plate.children[0].position.z = 0.0025; plate.children[1].position.z = -0.0025;
+    plate.children[0].position.z = 0.0025; plate.children[1].position.z = -0.0025; plate.children[2].userData.near = 9;
     const cord = new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(-BW / 2 + 0.03, -0.17 + BH / 2 - 0.02, 0), new THREE.Vector3(0, 0, 0), new THREE.Vector3(BW / 2 - 0.03, -0.17 + BH / 2 - 0.02, 0)]);
-    piv.add(new THREE.Line(cord, cordM));
+    const cl = new THREE.Line(cord, cordM); cl.userData.near = 16; piv.add(cl);
     const cup = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.016, 0.01, 10).rotateX(Math.PI / 2), new THREE.MeshLambertMaterial({ color: 0xd8dcd8, transparent: true, opacity: 0.7 }));
-    cup.position.z = -inS * 0.008; hook.add(cup);                        // the suction hook on the glass
+    cup.position.z = -inS * 0.008; hook.add(cup); cup.userData.near = 9;                        // the suction hook on the glass
     // the hours on the glass, street side, at eye height on the latch half
     const u0 = (i % cols) / cols, v0 = 1 - (Math.floor(i / cols) + 1) / rows, sg = new THREE.PlaneGeometry(0.42, 0.42 * CH / CW), uv = sg.attributes.uv;
     for (let k = 0; k < uv.count; k++) uv.setXY(k, u0 + uv.getX(k) / cols, v0 + uv.getY(k) / rows);
     const st = new THREE.Mesh(sg, hmat); st.position.set(w / 2, Math.min(gy1 - 0.42, 1.42), -inS * 0.006); if (inS > 0) st.rotation.y = Math.PI;
     D.g.add(st);
-    signs.push({ D, piv, plate, inS, open: null, turn: 0, vel: 0, flipT: 1 });
+    signs.push({ D, hook, piv, plate, inS, open: null, turn: 0, vel: 0, flipT: 1 });
   });
   // ---------------------------------------------------------------- turned over when the shop opens or shuts: a half turn, a swing, settling
   let acc = 1;

@@ -2,6 +2,7 @@
 // Alsatian German, its century: Alsace signs its heritage bilingual), and a recycling point (point d'apport volontaire)
 // against the low garden wall at the south edge of Place du Marche: three bell banks, green for glass, yellow for
 // packaging, blue for paper, with their slots, labels and lifting knobs, a couple of bottles left beside the glass bank.
+import { bakeParts } from './melt.mjs';
 import { makeFront } from './mairie.mjs';
 // the school on Rue des Jardins (the big block south-west) and the gendarmerie on the south quay: public fronts like the
 // mairie's (plaque, the motto every French school must show, flags, a glazed notice board) plus their own details
@@ -110,5 +111,6 @@ export function makeCivic(THREE, scene, P, T, uW) {
     const b = new THREE.Mesh(bot, bm); b.position.set(x0 + dx, lay ? 0.036 : 0, z0 - 0.5 - dz); b.rotation.set(0, yaw, lay); G.add(b);
   });
   G.traverse(o => { if (o.isMesh) o.receiveShadow = true; });
+  bakeParts(THREE, [G]);
   return { fronts, group: G, banks: banks.map((_, i) => [x0 + i * 1.38, z0]) };
 }

@@ -133,6 +133,9 @@ import { makeSwing } from './swing.mjs';
 import { makeStormSky } from './stormsky.mjs';
 import { makeValley } from './valley.mjs';
 import { makeGraves } from './graves.mjs';
+import { lazyPhysics } from './lazyphys.mjs';
+import { shutDoors } from './melt.mjs';
+import { makeSight, makeFarRooms } from './sight.mjs';
 import { makeWind } from './wind.mjs';
 import { makeWeathervane } from './weathervane.mjs';
 import { makeCivic } from './civic.mjs';
@@ -233,12 +236,14 @@ const { M, tex } = makeMaterials(THREE, renderer, P);
 M.water.userData.u.uSun.value.copy(sunDir);
 M.glazingOut = M.glazing.clone();   // the street windows: rain beads on them (raincover.mjs)
 const NO_CAST = new Set(['far', 'hills', 'vines', 'water', 'bed']), SHOPLIT = [], ICULL = new Map();
+// the town's own pieces of one material lie side by side in one array: each 60 m square is a mesh of its own for whoever looks for
+// walls and floors (rays, rain, surfaces), but they are drawn, and throw their shadows, as one (sight.mjs)
+const TOWNS = new Map(), oneTown = b => /^\d\d$/.test(b.chunk) && !NO_CAST.has(b.mat);
+for (const b of T.parts.values()) if (oneTown(b)) { let w = TOWNS.get(b.mat); if (!w) TOWNS.set(b.mat, w = { mat: b.mat, n: 0, at: 0, m: [] }); w.n += b.p.length / 3; }
+for (const w of TOWNS.values()) w.A = { p: new Float32Array(w.n * 3), n: new Float32Array(w.n * 3), u: new Float32Array(w.n * 2), c: new Float32Array(w.n * 3) };
 for (const b of T.parts.values()) {
-  const g = new THREE.BufferGeometry();
-  g.setAttribute('position', new THREE.Float32BufferAttribute(b.p, 3));
-  g.setAttribute('normal', new THREE.Float32BufferAttribute(b.n, 3));
-  g.setAttribute('uv', new THREE.Float32BufferAttribute(b.u, 2));
-  g.setAttribute('color', new THREE.Float32BufferAttribute(b.c, 3));
+  const g = new THREE.BufferGeometry(), w = oneTown(b) ? TOWNS.get(b.mat) : null, n = b.p.length / 3, at = w?.at ?? 0; if (w) w.at += n;
+  for (const [k, name, s] of [['p', 'position', 3], ['n', 'normal', 3], ['u', 'uv', 2], ['c', 'color', 3]]) { let a; if (w) { a = w.A[k].subarray(at * s, (at + n) * s); a.set(b[k]); } else a = new Float32Array(b[k]); g.setAttribute(name, new THREE.BufferAttribute(a, s)); }
   g.computeBoundingSphere();
   const shopIn = String(b.chunk).startsWith('in:') && b.chunk !== 'in:eglise' && b.mat.startsWith('i_') && b.mat !== 'i_stain';
   const m = new THREE.Mesh(g, shopIn ? M[b.mat].clone() : b.mat === 'glazing' && !String(b.chunk).startsWith('in:') ? M.glazingOut : M[b.mat]); m.userData.town = 1; m.userData.chunk = b.chunk;   // (the rain asks these what is overhead: rainfall.mjs)
@@ -246,7 +251,7 @@ for (const b of T.parts.values()) {
   const inside = b.mat.startsWith('i_') || b.mat === 'glazing';
   m.castShadow = !NO_CAST.has(b.mat) && !inside; m.receiveShadow = b.mat !== 'hills' && b.mat !== 'vines' && !inside;
   m.matrixAutoUpdate = false; m.updateMatrix();
-  scene.add(m);
+  scene.add(m); if (w) { w.m.push([m, at, n]); w.material = m.material; }
   if (String(b.chunk).startsWith('in:') && b.chunk !== 'in:eglise') { let e = ICULL.get(b.chunk); if (!e) ICULL.set(b.chunk, e = { m: [], f: [], on: true }); e.m.push(m); }
 }
 for (const I of T.interiors) if (I.front && ICULL.has(I.chunk)) ICULL.get(I.chunk).f.push(I);
@@ -424,7 +429,7 @@ let CHAIRS = null;
     const g = (src[e.m] ||= propGeometry(THREE, e.m)).clone();
     g.rotateY(e.yaw || 0); g.translate(e.p[0], (e.y ?? P.terrainY(e.p[0], e.p[1])) + (e.dy || 0), e.p[1]); all.push(g); const vn = g.attributes.position.count; if (e.m === 'painted_wooden_chair_01') CHAIRS.list.push({ e, v0, vn, col: null }); v0 += vn;
   }
-  const props = new THREE.Mesh(mergeGeometries(all), M.props); props.castShadow = props.receiveShadow = true; scene.add(props); CHAIRS.mesh = props;
+  const props = new THREE.Mesh(mergeGeometries(all), M.props); props.castShadow = props.receiveShadow = true; scene.add(props); CHAIRS.mesh = props; props.userData.steady = true;
 }
 sun.shadow.needsUpdate = true; renderer.shadowMap.needsUpdate = true;
 const buildMs = performance.now() - t0;
@@ -542,6 +547,7 @@ function insideOf(x, z, y = PL.pos.y) { return CAVE?.inside(x, z, y) || UP?.insi
 const PL = { pos: new THREE.Vector3(), vy: 0, yaw: 0, pitch: 0, eye: 1.65 };
 const body = world.createRigidBody(RAPIER.RigidBodyDesc.kinematicPositionBased());
 const pcol = world.createCollider(RAPIER.ColliderDesc.capsule(0.55, 0.28).setTranslation(0, 0.84, 0).setCollisionGroups(PLAYER_GROUP), body);
+const PHYS = lazyPhysics(RAPIER, world, body);                             // a full step only when the solid world changed
 const kcc = world.createCharacterController(0.02), WALKS = (0xffffffff & ~(FENCE_GROUP >>> 16)) >>> 0;   // (loose things and the boules court's boards never stop you)
 kcc.setUp({ x: 0, y: 1, z: 0 }); kcc.enableAutostep(0.3, 0.15, true); kcc.enableSnapToGround(0.35);
 kcc.setMaxSlopeClimbAngle(47 * Math.PI / 180); kcc.setMinSlopeSlideAngle(50 * Math.PI / 180); kcc.setSlideEnabled(true);
@@ -700,6 +706,7 @@ const VIBES = makeVibes(THREE, scene, P, T, sunDir, groundAt, M.weatherU);     /
 const BOATS = makeBoats(THREE, scene, P);                                // boats moored at the wharves
 const SHOP = makeShops(THREE, scene, camera, P, T, { bell, coin });
 const DSIGN = makeDoorSigns(THREE, P, LEAVES, SHOP);   // OUVERT / FERME boards and the hours on every shop door       // counters, hours, prices, wallet, bag (no people)
+const SHUTD = shutDoors(THREE, scene, LEAVES, { skip: c => DSIGN.signs.some(q => q.hook === c) });   // every shut door is one mesh a material; a turning leaf draws itself
 const TOUCH = makeTouch({ canvas, use, time: () => say(DAY.cycleSpeed()), fog: () => say(WEATHER.cycle()), rain: () => say(WEATHER.toggleRain()), bag: () => FISHING.key('KeyB') || ITEMS.toggle(), map: () => MAP.toggle(false), notes: () => BOOK.open(false), shopOpen: () => SHOP.S.open ? 1 : ITEMS.busy() ? 2 : 0, buy: () => SHOP.S.open ? say(SHOP.buy()) : ITEMS.enter(), move: d => (SHOP.S.open ? SHOP : ITEMS).move(d), close: () => (SHOP.S.open ? SHOP : ITEMS).close(), side: d => ITEMS.side(d), extra: () => FISHING.touch() ?? ITEMS.touch() ?? PETANQUE?.touch() ?? TABLE.touch(), pad: () => ITEMS.pad(),
   look: (dx, dy) => { if (ITEMS.look(dx, dy)) return; const k = 0.006 * SET.S.sens; PL.yaw -= dx * k; PL.pitch = Math.max(-1.45, Math.min(1.45, PL.pitch - dy * k * (SET.S.invert ? -1 : 1))); }, menu: () => SET.open() });   // phone controls
 const FURN = makeFurniture(THREE, scene, P, T);                          // blade signs, street plaques, letter boxes, the Morris column, bicycles
@@ -782,7 +789,7 @@ const ROLLS = makeRolls(THREE, { FALL, ground: FOLIAGE.under, wall: FOLIAGE.wall
 const YEAR = wireSeasons(THREE, SEAS, { FOLIAGE, P, T, M, tex, scene, TREEY, CLUT, FACADE, VIBES, FALL, SHROOMS, GRAVES, REEDS, STORKS, SWANS, NLIFE, WEBS, BUGS, FISH, CROPS, WEEDS, GRASS, GRASSOUT, PLOTCROPS, OUTSIDE, VFOG, DEW, MURM, DRIPS, RUN, FURN, stallCols: STALLCOLS, dirty: () => { WEATHER.fall.R.dirty = true; sun.shadow.needsUpdate = true; renderer.shadowMap.needsUpdate = true; if (YEAR.MARKET.up && PL.pos.y < 2 && YEAR.MARKET.near(PL.pos.x, PL.pos.z)) teleport(PL.pos.x, -54.5, renderer.xr.isPresenting ? rig.rotation.y : PL.yaw); } });   // the calendar's year in the town and on the land
 const ADVENT = makeAdvent(THREE, { scene, P, T, M, tex, merge: mergeGeometries, leaves: LEAVES, MK: CLUT.market, cols: NOELCOLS, dirty: () => { WEATHER.fall.R.dirty = true; sun.shadow.needsUpdate = true; renderer.shadowMap.needsUpdate = true; } });   // garlands, the fir, wreaths, the market's chalets (late November to 6 January)
 SEAS.on((S, day) => ADVENT.set(day));
-const ITEMS = makeItems(THREE, { scene, camera, rig, renderer, P, T, M, SHOP, SHOPLIT, LEAVES, PL, XR, say, touch: TOUCHDEV, acts: it => BOOK?.acts(it) ?? [], moving: new Set(LOCK.gates), skip: new Set([SKYG, ...BOATS.list.map(b => b.g), ...LEAVES.map(D => D.g)]),
+const ITEMS = makeItems(THREE, { scene, camera, rig, renderer, P, T, M, SHOP, SHOPLIT, LEAVES, PL, XR, say, touch: TOUCHDEV, acts: it => BOOK?.acts(it) ?? [], moving: new Set(LOCK.gates), skip: new Set([SKYG, ...BOATS.list.map(b => b.g), ...LEAVES.map(D => D.g), ...SHUTD.meshes]),
   inside: () => insideOf(PL.pos.x, PL.pos.z), roomOn: I => I.cellar ? CAVE.roomOn(I) : I.up ? I.up.S.inside && Math.abs(PL.pos.y - I.floor) < 4.5 : ICULL.get(I.chunk)?.on ?? true, upAt: (x, y, z) => CAVE.roomAt(x, y, z) ?? UP.roomAt(x, y, z), upMesh: () => [...UP.solids(), ...CAVE.solids()], map: () => MAP.toggle(renderer.xr.isPresenting), night: () => DAY.night(), day: () => DAY.D.day, now: () => DAY.D.day * 1440 + DAY.D.min, gone: (x, y, z) => !YEAR.MARKET.up && y > P.terrainY(x, z) + 0.3 && YEAR.MARKET.near(x, z), busy: () => MAP.on || SET.on || CAL.on, get throwing() { return THROW; }, mine: w => TABLE.sip(w), rod: () => FISHING.use(), tip: it => FISHING.tip(it), tap: () => TABLE.tap(), word: w => TABLE.word(w), refuses, canal: (a, d, hit) => AFLOAT.aim(a, d, hit ? hit.t : 99), toss: (it, from, to) => AFLOAT.toss(it, from, to) });   // the bag, holding, eating, reading, putting things down
 const _dbs = new THREE.Vector2();
 // the ground's height under (x, z): a ray down through the colliders (leaf drifts lie on the pavement, not the street)
@@ -815,6 +822,7 @@ const waterQ = v => SURF.build(v === 'auto' ? (LITE ? 'lite' : 'full') : v); wat
 const AFLOAT = makeAfloat(THREE, { scene, P, LOCK, BOATS, ITEMS, ducks: LIFE.ducks, say, spray: (x, y, z, k) => RUN.step(x, y, z, 0, 0, k) });                       // what you throw into the canal
 scene.userData.shake = WIND.shake;                                                  // a bird leaving a crown, a squirrel in it, a ball on the trunk
 const BODIES = makeBodies(THREE, { snow: (x, z) => SNOW.depth(x, z), struck: (b, dv) => { for (const t of P.TREES) if (Math.abs(t.p[0] - b.x) < 0.75 && Math.abs(t.p[1] - b.z) < 0.75) { WIND.shake(t.p[0], t.p[1], Math.min(0.9, b.d.mass * dv * 0.18)); break; } }, RAPIER, world, scene, pcol, recast: () => { sun.shadow.needsUpdate = true; renderer.shadowMap.needsUpdate = true; }, P, LOCK, WIND, lite: LITE, spray: (x, y, z, k) => RUN.step(x, y, z, 0, 0, k), sheltered: t => !!insideOf(t.x, t.z, t.y) });      // small things with weight: kicked, thrown, knocked about
+PHYS.busy = () => { for (let i = 0; i < BODIES.live.length; i++) if (!BODIES.live[i].rb.isSleeping()) return true; return false; };
 const PLAY = makePlaythings(THREE, { RAPIER, world, scene, P, T, BODIES, FALL, LITTER, CLUT, WIND, groundAt, pcol, chairs: CHAIRS, day: () => DAY.D.day, market: () => YEAR.MARKET.up, shadows: () => { sun.shadow.needsUpdate = true; renderer.shadowMap.needsUpdate = true; } });
 const PETANQUE = makePetanque(THREE, { snow: (x, z) => SNOW.depth(x, z), RAPIER, world, ground, scene, P, PL, BODIES, WEATHER, say, touch: TOUCHDEV, renderer, XR, camera, holding: () => !!ITEMS.S.held, throwing: () => THROW, saved: () => saveGame() });   // the boules court, played
 var THROW = makeThrow(THREE, { RAPIER, world, scene, camera, renderer, PL, XR, ITEMS, BODIES, AFLOAT, LOCK, P, say, touch: TOUCHDEV, pcol, another: () => PETANQUE?.tool, busy: () => SHOP.S.open || MAP.on || SET.on || CAL.on || HOTEL.S.asleep || !!ROW?.R.on });
@@ -913,13 +921,13 @@ function step(dt) {
   { const WB = M.water.userData.u; BOATS.list.slice(0, 8).forEach((b, i) => { const c = Math.abs(Math.cos(b.g.rotation.y)), sn = Math.abs(Math.sin(b.g.rotation.y)), hl = b.len / 2, hb = b.beam / 2;   /* boats in the canal's mirror */
     WB.uBoat.value[i].set(b.g.position.x, b.g.position.z, c * hl + sn * hb, sn * hl + c * hb); WB.uBoatC.value[i].set(b.len > 10 ? 2.6 : b.B.kind === 'cruiser' ? 1.9 : 0.75, b.len > 10 ? 0.16 : 0.26, b.len > 10 ? 0.2 : 0.24, b.len > 10 ? 0.24 : 0.22); }); } BOATS.light(1 - 0.92 * DAY.night());
   camera.getWorldPosition(_icp); icull(_icp.x, _icp.y, _icp.z); CAVE.update(dt, _icp, PL.pos, { night: DAY.night(), rain: WEATHER.W.rk }); UP.update(dt, _icp, PL.pos, { night: DAY.night(), min: DAY.D.min, rain: WEATHER.W.rk, sunDir: DAY.D.sunDir, sunK: SUNP.shared.uPK.value, sunCol: sun.color });
-  HIGH.update(DAY.night()); HIGH.step(dt);
+  HIGH.update(DAY.night()); HIGH.step(dt); FARROOMS.update(DAY.night());
   SWING.update(dt, _icp, WEATHER.W.wet); SHOP.update(dt, PL.pos, DAY.week(), insideOf(PL.pos.x, PL.pos.z), say); ITEMS.update(dt); BOOK.update(dt); THROW.update(dt); DSIGN.update(dt, DAY.week());
   { const wk = DAY.week(), nk = DAY.night(); for (const L of SHOPLIT) { const t = SHOP.litNow(L.id, wk) ? 1 : 0.62 - 0.54 * nk; L.k += (t - L.k) * Math.min(1, dt * 3); L.m.color.copy(L.base.color).multiplyScalar(L.k); } }   /* closed shops: daylight only, dark at night */
   LOCK.update(dt, PL.pos); CRUISE.update(dt, DAY.D.min, Math.abs(PL.pos.x) > 119 && Math.abs(PL.pos.z) < 60, SEAS.S.date.m > 3 && SEAS.S.date.m < 11); if (ROW?.R.on) LOCK.keeper(ROW.boat, say);
   { const G = LOCK.S, moving = G.gate.up !== G.want.up || G.gate.low !== G.want.low || (ROW?.R.on && Math.abs(ROW.R.v) + Math.abs(ROW.R.w) > 0.05);   // gates swinging, the boat rowed: their shadows follow (4 a second)
     if (moving && (shT += dt) > 0.25 && DAY.D.el > -1) { shT = 0; sun.shadow.needsUpdate = true; renderer.shadowMap.needsUpdate = true; } }
-  nearDoor(dt); TOUCH.update();
+  nearDoor(dt); SHUTD.update(CAVE.level > 0); TOUCH.update();
   const _wet = Math.max(WEATHER.W.I, WEATHER.W.S * 0.7);                                      // snow sends the animals in as rain does, flurries do not
   LIFE.update(dt, PL.pos, speed > 4 && wish.lengthSq() > 0.1, _wet); SWANS.update(dt, PL.pos); FISH.update(dt, PL.pos, Math.min(1, 0.3 + sun.intensity / 1.5)); BUGS.update(dt, PL.pos, DAY.D.min, Math.min(1.4, sun.intensity / 1.6), WEATHER.W.rain); DOGS.update(dt, PL.pos, _wet); SQUIR.update(dt, PL.pos, speed > 4 && wish.lengthSq() > 0.1, _wet); CATS.update(dt, PL.pos, speed > 4 && wish.lengthSq() > 0.1, _wet); STORKS.update(dt); HERONS.update(dt, PL.pos); CORV.update(dt, PL.pos); FOUNT.update(dt, Math.min(1, 0.22 + sun.intensity / 1.5), renderer.xr.isPresenting ? 900 : renderer.getDrawingBufferSize(_dbs).y / 2, M.water.userData.u.uSkyHor.value); NLIFE.update(dt, DAY.night() * (1 - Math.min(1, WEATHER.W.I * 2.5)), renderer.xr.isPresenting ? 900 : renderer.getDrawingBufferSize(_dbs).y / 2); MURM.update(dt, DAY.D.min, DAY.sunset(), scene.fog.color, WEATHER.W.k, WEATHER.W.rk); PUD.update(WEATHER.W.wet, Math.min(1, 0.22 + sun.intensity / 1.5)); DRIPS.update(dt, camera, WEATHER.W.wet, WEATHER.W.I, M.water.userData.u.uSkyHor.value, COVER.open); WEBS.update(DAY.D.min, WEATHER.W.wet, Math.min(1, sun.intensity / 1.5)); DEW.update(DAY.D.min, DAY.D.el, WEATHER.W.rk, Math.min(1, sun.intensity / 1.5)); VFOG.update(dt, camera, DAY.D.min, WEATHER.W.mode, WEATHER.W.rk, scene.fog.color, sun.color, Math.max(0, Math.min(1, DAY.D.el / 8)));
   DIAL.update(); STAIN.update(); SUNP.update();
@@ -976,8 +984,10 @@ document.getElementById('newday').onclick = () => { try { localStorage.removeIte
 setInterval(saveGame, 20000);
 addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') saveGame(); });
 addEventListener('pagehide', saveGame);
+const SIGHT = makeSight(THREE, scene, camera, renderer, P, T, { skip: [rig, SKYG], towns: TOWNS, off: QS.get('sight') === 'off' });   // leaves out of each picture what the houses hide
+const FARROOMS = makeFarRooms(THREE, scene, SIGHT.RM);
 renderer.setAnimationLoop(frame);
-window.__THREE = THREE; window.__cdv = { BOOK, BODIES, PLAY, PETANQUE, THROW, SWING, HIGH, SNOW, ADVENT, UPL, FOLIAGE, ROLLS, AFLOAT, HOTEL, SURF, WATER, DUNK, OUTSIDE, GATES, GRASSOUT, SEAS, YEAR, CAL, TREEY, renderer, ROW, UP, CAVE, FACADE, ITEMS, STREET, RUN, COVER, STORM, WIND, hemi, ICULL, RUST, MOSS, PUD, STAIRS, FOUNT, CORV, BUGS, FISH, SUNP, STAIN, STEPS, DSIGN, DIAL, GARG, VENTS, SET, saveGame, loadGame, MAP, SEATS, TABLE, FISHING, BELLS, GRAF, BIRDH, HFRONT, REEDS, SHROOMS, FALL, WEBS, DROPS, CRUISE, CIVIC, VANE, ROOFS, CROPS, GARD, SQUIR, DOGS, SWANS, LITTER, groundAt, FLAGS, SHUT, GRASS, DEW, VFOG, DRIPS, CONTR, MURM, POST, NLIFE, HERONS, STORKS, CATS, CLUT, MYSH, CLOUDS, WEATHER, SHOP, DAY, VIBES, LIFE, BOATS, ROW, LOCK, use, P, T, PL, LEAVES, toggleLeaf, M, sun, teleport, keys, renderer, scene, camera, world, frame, step, rig, XR, headW, setPose: (yaw, pitch) => { PL.yaw = yaw; PL.pitch = pitch; } };
+window.__THREE = THREE; window.__cdv = { PHYS, SIGHT, SHUTD, BOOK, BODIES, PLAY, PETANQUE, THROW, SWING, HIGH, SNOW, ADVENT, UPL, FOLIAGE, ROLLS, AFLOAT, HOTEL, SURF, WATER, DUNK, OUTSIDE, GATES, GRASSOUT, SEAS, YEAR, CAL, TREEY, UP, CAVE, FACADE, ITEMS, STREET, RUN, COVER, STORM, WIND, hemi, ICULL, RUST, MOSS, PUD, STAIRS, FOUNT, CORV, BUGS, FISH, SUNP, STAIN, STEPS, DSIGN, DIAL, GARG, VENTS, SET, saveGame, loadGame, MAP, SEATS, TABLE, FISHING, BELLS, GRAF, BIRDH, HFRONT, REEDS, SHROOMS, FALL, WEBS, DROPS, CRUISE, CIVIC, VANE, ROOFS, CROPS, GARD, SQUIR, DOGS, SWANS, LITTER, groundAt, FLAGS, SHUT, GRASS, DEW, VFOG, DRIPS, CONTR, MURM, POST, NLIFE, HERONS, STORKS, CATS, CLUT, MYSH, CLOUDS, WEATHER, SHOP, DAY, VIBES, LIFE, BOATS, ROW, LOCK, use, P, T, PL, LEAVES, toggleLeaf, M, sun, teleport, keys, renderer, scene, camera, world, frame, step, rig, XR, headW, setPose: (yaw, pitch) => { PL.yaw = yaw; PL.pitch = pitch; } };
 if (QS.has('nostart')) document.getElementById('start').style.display = 'none';
 </script>
 </body>

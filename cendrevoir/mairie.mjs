@@ -5,6 +5,7 @@
 // notice board on the pier beside the door with the week's notices pinned in it.
 const MAIRIE = { id: 'marche-e.9', plaque: 'MAIRIE', plaqueW: 1.5, plaqueY: 3.62, bandY: 6.55, bandW: 8.1, flags: ['fr', 'eu'],
   board: { title: 'AFFICHAGE MUNICIPAL', col: '#1f3b7a', sheets: [[8, 30, 66, 80, 'ARRÊTÉ MUNICIPAL', 11], [84, 28, 68, 58, 'CONSEIL MUNICIPAL', 7], [84, 94, 68, 46, 'Collecte des', 5, '#e7f0e0'], [8, 120, 66, 66, 'ÉTAT CIVIL', 8], [84, 148, 68, 42, 'Marché du vendredi', 4, '#fbf1d4']] } };
+import { bakeParts } from './melt.mjs';
 import { WINDGLSL } from './wind.mjs';
 export const makeMairie = (THREE, scene, T, uW) => makeFront(THREE, scene, T, uW, MAIRIE);
 // a public building's front from a house door (T.houseDoors): C = { id, plaque, plaqueW, plaqueY, band (motto) at bandY, bandW,
@@ -79,5 +80,6 @@ export function makeFront(THREE, scene, T, uW, C) {
   const gl = new THREE.Mesh(new THREE.PlaneGeometry(nbW - 0.08, nbH - 0.08), new THREE.MeshPhongMaterial({ color: 0xcfe0e6, transparent: true, opacity: 0.18, shininess: 120, specular: 0xffffff, depthWrite: false }));
   gl.position.copy(at(ss, 1.62, 0.073)); gl.rotation.y = yaw; G.add(gl);
   C.extra?.(G, at, yaw, d, s, text);
+  bakeParts(THREE, [G]);
   return { at: [d.o[0], d.o[1]] };
 }

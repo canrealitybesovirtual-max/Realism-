@@ -5,6 +5,7 @@
 // - A black-and-tan yard dog lying in front of its kennel in a courtyard, chained to a ring on the kennel, a steel water
 //   bowl beside it: head on its paws; it raises the head and watches you while you are in the court, ears up.
 // Each dog is a few vertex-coloured parts (body, head on a neck pivot, tail) in one material.
+import { bakeParts } from './melt.mjs';
 export function makeDogs(THREE, scene, P, T, CLUT) {
   const R = (a, b) => { const h = Math.sin(a * 12.9898 + b * 78.233) * 43758.5453; return h - Math.floor(h); };
   const mat = new THREE.MeshLambertMaterial({ vertexColors: true });
@@ -99,6 +100,7 @@ export function makeDogs(THREE, scene, P, T, CLUT) {
       for (let i = 0; i < 40; i++) { const d = pts[i + 1].clone().sub(pts[i]).normalize(); q.setFromUnitVectors(X, d); if (i % 2) q.multiply(new THREE.Quaternion().setFromAxisAngle(X, Math.PI / 2)); L.setMatrixAt(i, m4.compose(pts[i].clone().lerp(pts[i + 1], 0.5), q, one)); }
       L.instanceMatrix.needsUpdate = true; L.computeBoundingSphere(); };
     K.add(L);
+    bakeParts(THREE, [K], { movers: [dg.G] });
     K.updateMatrixWorld(true); const w = new THREE.Vector3(); dg.G.getWorldPosition(w);
     const D = { ...dg, x: w.x, z: w.z, y: y0, look: 0, wag: 0, ph: 0.4, rest: -0.55, K };
     // in the rain he lies in his kennel with only his head out of the door

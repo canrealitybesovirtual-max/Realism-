@@ -65,7 +65,12 @@ export function makeCorvids(THREE, scene, P, T) {
   // the allotment gardens under the north wall (paths between the plots): ground found by a ray
   const gardenPts = []; for (let k = 0; k < 40; k++) gardenPts.push([-54 + rnd() * 108, -150 - rnd() * 24]);
   const gT = meshesNear(gardenPts, 2);
-  const ground = (x, z) => { ray.set(V(x, 30, z), DN); ray.far = 60; const h = ray.intersectObjects(gT, false)[0]; return h ? h.point.y : P.valleyY(x, z); };
+  // the ground they walk on: the triangles under the gardens, picked out once (a ray through the whole terrain mesh every half second cost more than all the birds)
+  const gb = gardenPts.reduce((b, p) => [Math.min(b[0], p[0] - 6), Math.min(b[1], p[1] - 6), Math.max(b[2], p[0] + 6), Math.max(b[3], p[1] + 6)], [1e9, 1e9, -1e9, -1e9]), GT = [];
+  for (const m of gT) { if (m.isInstancedMesh) continue; const q = m.geometry.attributes.position, ix = m.geometry.index, n = ix ? ix.count : q.count, a = [V(), V(), V()]; for (let i = 0; i < n; i += 3) { for (let j = 0; j < 3; j++) a[j].fromBufferAttribute(q, ix ? ix.getX(i + j) : i + j).applyMatrix4(m.matrixWorld);
+    if (Math.max(a[0].x, a[1].x, a[2].x) < gb[0] || Math.min(a[0].x, a[1].x, a[2].x) > gb[2] || Math.max(a[0].z, a[1].z, a[2].z) < gb[1] || Math.min(a[0].z, a[1].z, a[2].z) > gb[3]) continue;
+    const d = (a[1].x - a[0].x) * (a[2].z - a[0].z) - (a[2].x - a[0].x) * (a[1].z - a[0].z); if (d < -1e-9) GT.push([a[0].x, a[0].z, a[0].y, a[1].x - a[0].x, a[1].z - a[0].z, a[1].y - a[0].y, a[2].x - a[0].x, a[2].z - a[0].z, a[2].y - a[0].y, d]); } }   // (faces up)
+  const ground = (x, z) => { let y = -1e9; for (const t of GT) { const px = x - t[0], pz = z - t[1], u = (px * t[7] - pz * t[6]) / t[9], v = (pz * t[3] - px * t[4]) / t[9]; if (u < -1e-6 || v < -1e-6 || u + v > 1.000001) continue; const h = t[2] + u * t[5] + v * t[8]; if (h < 30 && h > y) y = h; } return y > -1e8 ? y : P.valleyY(x, z); };
   const fieldSpot = () => { const [x, z] = gardenPts[Math.floor(rnd() * gardenPts.length)], dx = (rnd() - 0.5) * 3, dz = (rnd() - 0.5) * 3;
     return { x: x + dx, y: ground(x + dx, z + dz), z: z + dz, yaw: rnd() * 6.28, roof: false }; };
   const crows = [];

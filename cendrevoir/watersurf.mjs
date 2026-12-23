@@ -14,7 +14,9 @@ export function makeWaterSurface(THREE, o) {
   U.uWvW.value = new THREE.Vector4(0, 1, C.yWater, 0); U.uWvC.value = new THREE.Vector4(0, 0, 1, 1); U.uWvTm = WU.uTime;
   const LV = (P.FEATURES ?? []).find(f => f.kind === 'lavoir'), S = { q: 'off', k: 0, want: 0, reg: '', on: false, ms: 0, flow: 0, surge: 0, drops: 0, shifts: 0 };
   let sim = null, tex = null, buf = null, mesh = null, mat = null, acc = 0, key = '', keyT = 0, x0w = 0, x1w = 0, fl0 = 0, calm = 0;
-  const half = THREE.DataUtils.toHalfFloat;
+  const hF = new Float32Array(1), hU = new Uint32Array(hF.buffer), hB = new Uint32Array(512), hS = new Uint32Array(512);     // (three's own toHalfFloat, without its range checks: 4 numbers a cell, every step)
+  for (let i = 0; i < 256; i++) { const e = i - 127, b = e < -27 ? 0 : e < -14 ? 0x0400 >> (-e - 14) : e <= 15 ? (e + 15) << 10 : 0x7c00, q = e < -27 ? 24 : e < -14 ? -e - 1 : e <= 15 ? 13 : e < 128 ? 24 : 13; hB[i] = b; hB[i | 256] = b | 0x8000; hS[i] = hS[i | 256] = q; }
+  const half = v => { hF[0] = v; const f = hU[0], e = f >>> 23; return hB[e] + ((f & 0x7fffff) >> hS[e]); };
 
   // ------------------------------------------------ the patch: the canal's material, lifted by the waves
   function material() {

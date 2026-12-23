@@ -3,6 +3,7 @@
 // 1914-1918, many from the same families; back: 1939-1945 and the civilian victims), a bronze croix de guerre with crossed
 // swords and a palm on the obelisk, iron chains hanging between the corner posts, and a laurel wreath with a tricolour
 // ribbon leaning on the front step.
+import { bakeParts } from './melt.mjs';
 export function makeMonument(THREE, scene, P) {
   const f = (P.FEATURES ?? []).find(q => q.kind === 'monument'); if (!f) return null;
   const R = (a, b) => { const h = Math.sin(a * 78.233 + b * 12.9898) * 43758.5453; return h - Math.floor(h); };
@@ -84,5 +85,6 @@ export function makeMonument(THREE, scene, P) {
     const bow = new THREE.Mesh(new THREE.TorusGeometry(0.05, 0.011, 3, 8, Math.PI), mat); bow.position.set((k - 1) * 0.02, -0.27, 0.05); bow.scale.set(1.2, 0.6, 1); WR.add(bow); });
   WR.position.set(-1.45, 0.46, 0.15); WR.rotation.set(0, -Math.PI / 2, 0); WR.rotateX(-0.28); G.add(WR);   // against the first step's riser, its foot on the platform
   G.traverse(o => { if (o.isMesh) o.receiveShadow = true; });
+  bakeParts(THREE, [G]);
   return { group: G, links: pts.length, chain: iron, top: 0.74 + P.terrainY(f.x, f.z) };
 }

@@ -2,6 +2,7 @@
 // dagger of a yellow beak). They stand still for minutes, stalk a few slow steps along the edge, now and then strike
 // at the water. Come within 10 m on the wharf (7 m from the street above) and one takes off with slow deep beats,
 // neck drawn in and legs trailing, low along the canal to another quiet stretch of wharf, and lands there.
+import { bakeParts } from './melt.mjs';
 import { WATER } from './watersim.mjs';
 export function makeHerons(THREE, scene, P) {
   const C = P.CANAL, yW = C.yWharf, yWater = C.yWater, edge = C.water + 0.18, [wx0, wx1] = C.wharfX;
@@ -35,6 +36,7 @@ export function makeHerons(THREE, scene, P) {
     Object.assign(h, { x: sp.x, s: sp.s, yaw: 0, st: 'stand', t: 2 + Math.random() * 8, k: 0, fx: 0, tx: 0, ty: 0, ts: 0, ph: Math.random() * 6 });
     herons.push(h);
   }
+  bakeParts(THREE, herons.map(h => h.G), { movers: herons.flatMap(h => [h.B, h.N, h.Lg, ...h.W]) });
   const place = h => { const z = h.s * edge; if (h.st !== 'fly') h.G.position.set(h.x, yW, z); h.G.rotation.y = h.yaw; };
   for (const h of herons) { h.yaw = h.s > 0 ? Math.PI : 0; place(h); }                                         // facing the water
   const update = (dt, pos) => {

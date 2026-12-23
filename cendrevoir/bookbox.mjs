@@ -2,6 +2,7 @@
 // French towns did once the phones went: grey anodised aluminium frame, glazed on three sides and the door, a white roof
 // cap with the old blue TELEPHONE band painted over by a hand-lettered sign, the handset gone (its bracket left), oak
 // shelves screwed in with books of every size and colour, a note taped on the glass. Plan FEATURES kind 'bookbox'.
+import { bakeParts } from './melt.mjs';
 export function makeBookBox(THREE, scene, P, mergeGeometries) {
   const f = (P.FEATURES ?? []).find(q => q.kind === 'bookbox'); if (!f) return null;
   const R = (a, b) => { const h = Math.sin(a * 63.71 + b * 17.37) * 43758.5453; return h - Math.floor(h); };
@@ -58,5 +59,6 @@ export function makeBookBox(THREE, scene, P, mergeGeometries) {
   n.fillStyle = 'rgba(230,225,190,0.8)'; n.fillRect(20, 0, 24, 5);
   const nT = new THREE.CanvasTexture(NC); nT.colorSpace = THREE.SRGBColorSpace;
   add(new THREE.PlaneGeometry(0.15, 0.19), new THREE.MeshLambertMaterial({ map: nT }), -0.18, 1.5, D / 2 - 0.03);
+  bakeParts(THREE, [G]);                                                                    // 55 little boxes, 9 draws
   return { group: G, books: books.length };
 }
