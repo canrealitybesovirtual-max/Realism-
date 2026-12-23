@@ -417,17 +417,17 @@ function bushMaterial(map, ms) {
         #endif
         #include <shadowmap_vertex>`);
     s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying float vBH; uniform vec3 uSun; uniform float uWet;')
-      .replace('#include <map_fragment>', '#include <map_fragment>\n diffuseColor.rgb *= mix(.5, 1.12, smoothstep(0., .75, vBH)) * (1. - uWet * .2);')   // little light reaches the stems inside
+      .replace('#include <map_fragment>', '#include <map_fragment>\n diffuseColor.rgb *= mix(.34, 1.14, smoothstep(.12, .85, vBH)) * (1. - uWet * .2);')   // little light reaches the inside of the bush
       .replace('#include <alphatest_fragment>', `#ifdef ALPHA_TO_COVERAGE
-          diffuseColor.a = clamp((diffuseColor.a - mix(.18, .36, smoothstep(.25, .5, vBH))) / .34, 0., 1.); if (diffuseColor.a < .03) discard;   // sky between the leaves; the thin stems stay whole
+          diffuseColor.a = clamp((diffuseColor.a - mix(.3, .45, smoothstep(.15, .4, vBH))) / max(fwidth(diffuseColor.a), .02) + .5, 0., 1.); if (diffuseColor.a < .03) discard;   // leaves with a one-pixel edge and sky between them, no haze; the thin stems stay whole
         #else
           if (diffuseColor.a < alphaTest) discard;
         #endif`)
-      .replace('#include <normal_fragment_begin>', '#include <normal_fragment_begin>\n normal = normalize(normal * faceDirection + normalize((viewMatrix * vec4(uSun + vec3(0., .6, 0.), 0.)).xyz) * .7);')   // both faces of a card take the light of the crown's outside, bent toward sun and sky: an open crown lets light through, no side of it goes black
+      .replace('#include <normal_fragment_begin>', '#include <normal_fragment_begin>\n normal = normalize(normal * faceDirection + normalize((viewMatrix * vec4(uSun + vec3(0., .6, 0.), 0.)).xyz) * .4);')   // both faces of a card take the light of the crown's outside, bent toward sun and sky: an open crown lets light through, no side of it goes black
       .replace('#include <lights_fragment_end>', `#include <lights_fragment_end>
         { vec3 V = normalize(vViewPosition), L = normalize((viewMatrix * vec4(uSun, 0.)).xyz); reflectedLight.directDiffuse *= 1. + vec3(.75, .85, .3) * pow(max(-dot(V, L), 0.), 4.) * .45 * vBH; reflectedLight.directSpecular *= .3; reflectedLight.indirectSpecular *= .3; }`);
   };
-  m.customProgramCacheKey = () => 'bush4';
+  m.customProgramCacheKey = () => 'bush5';
   return m;
 }
 
@@ -489,10 +489,10 @@ function brushMaterial(map, fadeEnd, ms, snowy) {
       .replace('#include <map_fragment>', `vec4 tx = texture2D(map, vMapUv, -.5);${snowy ? '' : ' tx.rgb *= clamp(pow(tx.g / .075, .3), .6, 1.35);   // near by the leaves stand out from the dark between them; from afar the mean stays'}
         diffuseColor = vec4(tx.rgb * vTone * mix(.78, 1.1, smoothstep(0., .7, vH.x)) * (1. - uWet * ${snowy ? '0.' : '.16'}), tx.a);   // the shade inside and at the foot is in the picture (tools/plantkit.py shade)
         ${snowy ? '' : 'diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.80, .825, .86), uSnow * .7 * smoothstep(.03, .1, tx.g) * smoothstep(.2, .8, vH.x));'}`)
-      // the picture's alpha is its true cover, and a cut at one half keeps that cover at every mip level (the tool prints it):
+      // the picture's alpha is its true cover, and a cut at one half (bare winter twigs: a little lower) keeps that cover at every mip level (the tool prints it):
       // leaves stay solid with a one-pixel edge at any distance, no half-transparent smear
       .replace('#include <alphatest_fragment>', `#ifdef ALPHA_TO_COVERAGE
-          diffuseColor.a = clamp((diffuseColor.a - .5) / max(fwidth(diffuseColor.a), .02) + .5, 0., 1.); if (diffuseColor.a < .03) discard;
+          diffuseColor.a = clamp((diffuseColor.a - ${snowy ? '.43' : '.5'}) / max(fwidth(diffuseColor.a), .02) + .5, 0., 1.); if (diffuseColor.a < .03) discard;
         #else
           if (diffuseColor.a < alphaTest) discard;
         #endif`)
@@ -503,7 +503,7 @@ function brushMaterial(map, fadeEnd, ms, snowy) {
           reflectedLight.directDiffuse *= 1. + vec3(.75, .95, .35) * b * .7 * vH.x * vH.y; reflectedLight.directSpecular *= .2; reflectedLight.indirectSpecular *= .2;
           reflectedLight.indirectDiffuse *= mix(.75, 1.05, vH.x); }`);   // the sky does not reach into the thicket
   };
-  m.customProgramCacheKey = () => 'brush6' + fadeEnd.toFixed(1) + snowy;
+  m.customProgramCacheKey = () => 'brush7' + fadeEnd.toFixed(1) + snowy;
   return m;
 }
 
