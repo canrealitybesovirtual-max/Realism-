@@ -128,7 +128,9 @@ export function* buildUpper(H, full = true) {
 
   // ------------------------------------------------ the outer walls and slabs you stand on
   const yU = G[1].y, yT = attic ? H.roof.e + 2.6 : G[nF].y + G[nF].h;
-  colB(-hw, -sMax, yU - 0.24, yT, 0, depth); colB(sMax, hw, yU - 0.24, yT, 0, depth); colB(-hw, hw, yU - 0.05, yT, -H.jet, (H.I.front ?? 0.32) - H.jet); colB(-hw, hw, H.L[0].y - 0.2, yT, dBk, depth);
+  const TR = H.terr, dT = TR ? TR.dc : depth; colB(-hw, -sMax, yU - 0.24, yT, 0, dT); colB(sMax, hw, yU - 0.24, yT, 0, dT); if (TR) { colB(-hw, -sMax, yU - 0.24, TR.top, dT, depth); colB(sMax, hw, yU - 0.24, TR.top, dT, depth); }      // (behind a roof terrace's parapets: terraces.mjs)
+  { const fr = (H.I.front ?? 0.32) - H.jet; let a = -hw; for (const w of H.wins.filter(w => w.bal).sort((p, q) => p.u0 - q.u0)) { colB(a, w.u0, yU - 0.05, yT, -H.jet, fr); colB(w.u0, w.u1, w.y1, yT, -H.jet, fr); a = w.u1; } colB(a, hw, yU - 0.05, yT, -H.jet, fr); }   // (open where a French door leads onto a balcony: perches.mjs)
+  colB(-hw, hw, H.L[0].y - 0.2, TR ? TR.top : yT, dBk, depth);
   // the ground floor behind the room: its back wall with the open doorway, the hall, the wall to what lies behind
   const gd = H.I.doors.find(o => o.open), GD = { u0: gd.s - gd.w / 2, u1: gd.s + gd.w / 2, h: gd.h };
   partCols(h0 - PART, h0, H.L[0].y, H.L[1].y, [GD]); if (H.back) colB(-hw, hw, H.L[0].y, H.L[1].y, h1, h1 + 0.2);
@@ -138,7 +140,7 @@ export function* buildUpper(H, full = true) {
     if (ST.type === 'straight') { colX(-hw, sMax, y - SLAB, y, h0, ST.d0); colX(-hw, FL.hole.x0, y - SLAB, y, ST.d0, h1); colX(FL.hole.x1, hw, y - SLAB, y, h0, h1); }
     else { colX(-hw, FL.hole.hA, y - SLAB, y, h0, dm); colX(-hw, FL.hole.hB, y - SLAB, y, dm, h1); } }
   if (!attic) colB(-hw, hw, yT - SLAB, yT, 0, depth);
-  else { const x = hw - 1.5 / H.roof.tan, y = H.roof.e; for (const [a, b] of [[0, h0], ...(H.back ? [[h1, depth]] : [])]) for (const g of [-1, 1]) colB(g * x, g * hw, y, y + 2, a, b); colX(-hw, -x, y, y + 2, h0, h1); }
+  else { const x = hw - 1.5 / H.roof.tan, y = H.roof.e; for (const [a, b] of [[0, h0], ...(H.back && !TR ? [[h1, depth]] : [])]) for (const g of [-1, 1]) colB(g * x, g * hw, y, y + 2, a, b); colX(-hw, -x, y, y + 2, h0, h1); }
 
   // ================================================ the stair hall, all the way up
   const LV = G.map((FL, k) => ({ y: FL.y, c: FL.attic ? Math.min(roofAt(0.9), FL.y + 2.9) : FL.ceil })), xEnd = k => { const FL = G[k], nx = G[k + 1], st = ST.st[k]; return ST.type === 'straight' ? (st ? st.eA : FL.hole.x0) : Math.min(FL.hole ? FL.hole.hA : 99, FL.hole ? FL.hole.hB : 99, st ? st.eA : 99); };
@@ -176,10 +178,10 @@ export function* buildUpper(H, full = true) {
     for (const w of FL.hallWins) windowIn(w, w.wall === 'B' ? h1 : w.wall === 'L' ? -sMax : sMax, y, cl, null, HALL);
     // skirtings on the landing, linings of the doors
     const sk = mul(TRIM, 0.95), xe = Math.min(xEnd(k), sMax), s0 = Math.min(side * XL, side * xe), s1 = Math.max(side * XL, side * xe);
-    skirt('F', h0, s0, s1, y, H1(dF), sk); skirt('B', h1, s0, s1, y, H1(dB), sk); side > 0 ? skirt('L', at ? XL : -sMax, h0, h1, y, [], sk) : skirt('R', at ? -XL : sMax, h0, h1, y, [], sk);
+    skirt('F', h0, s0, s1, y, H1(dF), sk); skirt('B', h1, s0, s1, y, [...H1(dB), ...hB.filter(w => w.bal)], sk); side > 0 ? skirt('L', at ? XL : -sMax, h0, h1, y, [], sk) : skirt('R', at ? -XL : sMax, h0, h1, y, [], sk);
     for (const o of H1(dF)) lining({ ...o, h: o.h }, h0 - PART, h0, y, TRIM); for (const o of H1(dB)) lining(o, h1, h1 + PART, y, TRIM);
     // partitions' colliders
-    if (k) { const top = at ? y + 2.6 : y + FL.h; partCols(h0 - PART, h0, y, top, H1(dF)); if (H.back) partCols(h1, h1 + PART, y, top, H1(dB)); }
+    if (k) { const top = at ? y + 2.6 : y + FL.h; partCols(h0 - PART, h0, y, top, H1(dF)); if (H.back) partCols(h1, at && TR ? TR.dc : h1 + PART, y, top, [...H1(dB), ...hB.filter(w => w.bal).map(w => ({ u0: w.u0, u1: w.u1, h: w.y1 - y }))]); }
     yield;
     if (st) { ST.type === 'straight' ? straight(k, st) : turned(k, st); yield; }
     if (k === nF) guard(k);
@@ -266,24 +268,29 @@ export function* buildUpper(H, full = true) {
   // ------------------------------------------------ the roof's inside: boarded slopes, rafters, ridge, collars
   function slopes(d0, d1, sa, sb, gapR) { if (!full) return; const tn = H.roof.tan;
     for (const g of [-1, 1]) { const a = g < 0 ? Math.max(-hw, sa) : 0, b = g < 0 ? 0 : Math.min(hw, sb), n = Math.max(1, Math.ceil((b - a) / 0.5)), m = Math.max(1, Math.ceil((d1 - d0) / 0.7)), N = dir(-g * tn, -1, 0); if (b - a < 0.02) continue;
-      for (let i = 0; i < n; i++) for (let j = 0; j < m; j++) { const p = a + (b - a) * i / n, q = a + (b - a) * (i + 1) / n, e = d0 + (d1 - d0) * j / m, f = d0 + (d1 - d0) * (j + 1) / m; quad('i_wall', [p, roofAt(p), e], [q, roofAt(q), e], [q, roofAt(q), f], [p, roofAt(p), f], C('#e9e2d2'), N); }
+      for (let i = 0; i < n; i++) for (let j = 0; j < m; j++) { const p = a + (b - a) * i / n, q = a + (b - a) * (i + 1) / n, e = d0 + (d1 - d0) * j / m, f = d0 + (d1 - d0) * (j + 1) / m; const K = H.sky, h = K && K.g === g && d0 < K.dm && d1 > K.dm ? [Math.min(g * K.a0, g * K.a1), Math.max(g * K.a0, g * K.a1), K.d0, K.d1] : null;
+        for (const [a1, b1, c1, e1] of !h || q <= h[0] || p >= h[1] || f <= h[2] || e >= h[3] ? [[p, q, e, f]] : [[p, q, e, h[2]], [p, q, h[3], f], [p, h[0], Math.max(e, h[2]), Math.min(f, h[3])], [h[1], q, Math.max(e, h[2]), Math.min(f, h[3])]]) if (b1 - a1 > 0.003 && e1 - c1 > 0.003) quad('i_wall', [a1, roofAt(a1), c1], [b1, roofAt(b1), c1], [b1, roofAt(b1), e1], [a1, roofAt(a1), e1], C('#e9e2d2'), N); }      // (round the skylight you can stand up through)
       const nr = Math.max(1, Math.round((d1 - d0) / gapR)); for (let i = 0; i <= nr; i++) { const d = Math.max(d0 + 0.04, Math.min(d1 - 0.04, d0 + (d1 - d0) * i / nr)), P0 = [[a, roofAt(a)], [b, roofAt(b)], [b, roofAt(b) - 0.13], [a, roofAt(a) - 0.13]].map(v => [side * v[0], v[1]]); prism('i_oak', P0, d - 0.04, d + 0.04, DARK, 'fke'); } }
     if (sa < 0 && sb > 0) box('i_oak', -0.07, 0.07, roofAt(0) - 0.3, roofAt(0) - 0.05, d0, d1, DARK, 'blr'); }
+
+  // the step stool under the skylight: two treads on splayed sides
+  function stool(K) { const g = K.g, s = g * K.sc, y = K.y, c = mul(OAK, 0.9), a = Math.min(s + 0.26, s - 0.26), b = a + 0.52; for (const d of [K.dm - 0.25, K.dm + 0.225]) { box('i_oak', a, b, y, y + 0.525, d, d + 0.025, c); box('i_oak', g < 0 ? b : a - 0.24, g < 0 ? b + 0.24 : a, y, y + 0.255, d, d + 0.025, c); }
+    box('i_oak', a - 0.01, b + 0.01, y + 0.525, y + 0.55, K.dm - 0.27, K.dm + 0.27, mul(OAK, 1.05)); const t0 = g < 0 ? b : a - 0.27, t1 = g < 0 ? b + 0.27 : a; box('i_oak', t0, t1, y + 0.255, y + 0.28, K.dm - 0.27, K.dm + 0.27, mul(OAK, 1.05)); box('i_oak', g < 0 ? b - 0.02 : a, g < 0 ? b : a + 0.02, y + 0.28, y + 0.525, K.dm - 0.225, K.dm + 0.225, mul(OAK, 0.8)); colB(a, b, y, y + 0.55, K.dm - 0.27, K.dm + 0.27); colB(t0, t1, y, y + 0.28, K.dm - 0.27, K.dm + 0.27); }
 
   // ------------------------------------------------ a window from inside: the reveal, the board, the kit's own frame, the drapes
   function windowIn(w, at, yF, yC, R, wc) {
     const t = w.wall, g = Math.abs(at - glass(w)), P4 = (u, y, o) => on(t, at, u, y, -o), Q = (a, b, c, d, col, n) => quad('i_wall', a, b, c, d, col, n), al = t === 'F' || t === 'B', N = s => al ? dir(s, 0, 0) : dir(0, 0, s);
-    if (full) { Q(P4(w.u0, w.y0, 0), P4(w.u0, w.y1, 0), P4(w.u0, w.y1, g), P4(w.u0, w.y0, g), wc, N(1)); Q(P4(w.u1, w.y0, 0), P4(w.u1, w.y1, 0), P4(w.u1, w.y1, g), P4(w.u1, w.y0, g), wc, N(-1)); Q(P4(w.u0, w.y1, 0), P4(w.u1, w.y1, 0), P4(w.u1, w.y1, g), P4(w.u0, w.y1, g), wc, [0, -1, 0]);
-      const [cx, cy, cw, ch] = w.cell, a = W(...P4(w.u0, w.y0, g - 0.004)), b = W(...P4(w.u0, w.y1, g - 0.004)), c = W(...P4(w.u1, w.y1, g - 0.004)), d = W(...P4(w.u1, w.y0, g - 0.004)), v0 = 1 - cy - ch, v1 = 1 - cy; A.triUV('kit', a, b, c, [cx, v0], [cx, v1], [cx + cw, v1], TRIM, NRM[t]); A.triUV('kit', a, c, d, [cx, v0], [cx + cw, v1], [cx + cw, v0], TRIM, NRM[t]); }
+    if (full) { Q(P4(w.u0, w.y0, 0), P4(w.u0, w.y1, 0), P4(w.u0, w.y1, g), P4(w.u0, w.y0, g), wc, N(1)); Q(P4(w.u1, w.y0, 0), P4(w.u1, w.y1, 0), P4(w.u1, w.y1, g), P4(w.u1, w.y0, g), wc, N(-1)); Q(P4(w.u0, w.y1, 0), P4(w.u1, w.y1, 0), P4(w.u1, w.y1, g), P4(w.u0, w.y1, g), wc, [0, -1, 0]); if (!w.bal) {
+      const [cx, cy, cw, ch] = w.cell, a = W(...P4(w.u0, w.y0, g - 0.004)), b = W(...P4(w.u0, w.y1, g - 0.004)), c = W(...P4(w.u1, w.y1, g - 0.004)), d = W(...P4(w.u1, w.y0, g - 0.004)), v0 = 1 - cy - ch, v1 = 1 - cy; A.triUV('kit', a, b, c, [cx, v0], [cx, v1], [cx + cw, v1], TRIM, NRM[t]); A.triUV('kit', a, c, d, [cx, v0], [cx + cw, v1], [cx + cw, v0], TRIM, NRM[t]); } }
     if (w.y0 - yF > 0.15) onb('i_oak', t, at, w.u0 - 0.05, w.u1 + 0.05, w.y0 - 0.03, w.y0, -g + 0.01, 0.05, OAK, al ? 'tbfklr' : 'tblrfk'); else if (full) quad('i_oak', P4(w.u0, w.y0, 0), P4(w.u1, w.y0, 0), P4(w.u1, w.y0, g), P4(w.u0, w.y0, g), OAK, [0, 1, 0]);
     if (!R?.curtain || !full) return;
     const lim = al ? [R.s0, R.s1] : [R.d0, R.d1], CU = C(R.curtain), yr = Math.min(yC - 0.08, w.y1 + 0.16), zc = 0.07, o0 = Math.max(lim[0] + 0.03, w.u0 - 0.4), o1 = Math.min(lim[1] - 0.03, w.u1 + 0.4);
-    if (R.kind === 'bath' || R.net) { const y1 = R.kind === 'bath' ? w.y0 + (w.y1 - w.y0) * 0.62 : w.y1 - 0.02, nf = 14; onb('i_plain', t, at, w.u0, w.u1, y1 - 0.008, y1 + 0.008, -0.03, -0.014, BRASS);   // a net curtain on a wire inside the reveal
+    if (R.kind === 'bath' || R.net && !w.bal) { const y1 = R.kind === 'bath' ? w.y0 + (w.y1 - w.y0) * 0.62 : w.y1 - 0.02, nf = 14; onb('i_plain', t, at, w.u0, w.u1, y1 - 0.008, y1 + 0.008, -0.03, -0.014, BRASS);   // a net curtain on a wire inside the reveal
       for (let k = 0; k < nf; k++) { if (R.kind !== 'bath' && k >= 5 && k < 9) continue; const a = w.u0 + (w.u1 - w.u0) * k / nf, b = w.u0 + (w.u1 - w.u0) * (k + 1) / nf, za = 0.02 + (k % 2 ? 0.02 : 0), zb = 0.02 + (k % 2 ? 0 : 0.02), c = mul([1, 0.98, 0.94], k % 2 ? 0.86 : 1); for (const n of [NRM[t], NRM[t].map(v => -v)]) quad('i_plain', P4(a, w.y0 + 0.02, za), P4(a, y1, za), P4(b, y1, zb), P4(b, w.y0 + 0.02, zb), c, n); }
       if (R.kind === 'bath') return; }
     onb('i_plain', t, at, o0, o1, yr - 0.011, yr + 0.011, zc - 0.011, zc + 0.011, BRASS); for (const x of [o0 - 0.012, o1 - 0.012]) onb('i_plain', t, at, x, x + 0.024, yr - 0.024, yr + 0.024, zc - 0.024, zc + 0.024, BRASS);
     const yb = w.y0 - yF > 0.6 && R.kind !== 'parents' ? w.y0 - 0.12 : yF + 0.02, blocked = R.fit.some(f => f.k === 'radiator') && yb < w.y0 - 0.2 ? w.y0 - 0.12 : yb;
-    for (const sg of [-1, 1]) { const xa = sg < 0 ? o0 + 0.03 : w.u1 - 0.14, xb = sg < 0 ? w.u0 + 0.14 : o1 - 0.03, nf = 6, tie = yF + 1.0;
+    for (const sg of [-1, 1]) { const lap = w.bal ? -0.03 : 0.14, xa = sg < 0 ? o0 + 0.03 : w.u1 - lap, xb = sg < 0 ? w.u0 + lap : o1 - 0.03, nf = 6, tie = yF + 1.0;
       for (let k = 0; k < nf; k++) { const u0 = xa + (xb - xa) * k / nf, u1 = xa + (xb - xa) * (k + 1) / nf, z0 = zc + (k % 2 ? 0.035 : -0.005), z1 = zc + (k % 2 ? -0.005 : 0.035), sh = k % 2 ? 0.86 : 1, p = (u, y, z) => on(t, at, u, y, z);
         quad('i_plain', p(u0, blocked, z0), p(u0, yr - 0.015, z0), p(u1, yr - 0.015, z1), p(u1, blocked, z1), mul(CU, sh), NRM[t]); quad('i_plain', p(u0, blocked, z0), p(u0, yr - 0.015, z0), p(u1, yr - 0.015, z1), p(u1, blocked, z1), mul(CU, sh * 0.75), NRM[t].map(v => -v)); }
       onb('i_plain', t, at, xa + 0.01, xb - 0.01, blocked, blocked + 0.035, zc - 0.008, zc + 0.045, mul(CU, 0.8), 'tbfklr'); }
@@ -313,7 +320,7 @@ export function* buildUpper(H, full = true) {
       rooms.push({ idx, get sched() { return R.sched; }, id: R.id, kind: R.kind, title: R.title, wins: R.wins, f: R.f, s: [R.s0, R.s1], d: [R.d0, R.d1], y, attic: at }); R.idx = idx; A.sec = sec[0]; A.room = idx;
       const lampYs = at ? Math.min(roofAt(R.lamps[0][0]) - 0.55, y + 2.35) : yc - Math.min(0.55, Math.max(0.24, yc - y - 2.12)), topS = s => at ? roofAt(s) : yc;
       const sh = A.shade = lightFn(patchesOf(R.wins), R.lamps.map(([s, d]) => [s, lampYs, d]), (s, yy, d, q) => { q[0] = yy - y; q[1] = (at ? roofAt(s) : yc) - yy; q[2] = s - R.s0; q[3] = R.s1 - s; q[4] = d - R.d0; q[5] = R.d1 - d; });
-      flat(R.floor, R.s0, R.s1, R.d0, R.d1, y, R.floorTint, true, 0.6); if (at) { slopes(R.d0, R.d1, R.s0, R.s1, 0.8); const yCo = y + 2.32, sc = hw - (yCo - H.roof.e + 0.2) / H.roof.tan, nr = Math.max(1, Math.round((R.d1 - R.d0) / 0.8)); if (sc > 0.35) for (let i = 1; i < nr; i += 2) { const d = R.d0 + (R.d1 - R.d0) * i / nr; if (R.chim && d > R.chim[2] - 0.1 && d < R.chim[3] + 0.1) continue; box('i_oak', -sc, sc, yCo, yCo + 0.13, d - 0.04, d + 0.04, DARK, 'tbfk'); } } else flat('i_wall', R.s0, R.s1, R.d0, R.d1, yc, CEILC, false, 0.6);
+      flat(R.floor, R.s0, R.s1, R.d0, R.d1, y, R.floorTint, true, 0.6); if (at) { slopes(R.d0, R.d1, R.s0, R.s1, 0.8); const yCo = y + 2.32, sc = hw - (yCo - H.roof.e + 0.2) / H.roof.tan, nr = Math.max(1, Math.round((R.d1 - R.d0) / 0.8)); if (sc > 0.35) for (let i = 1; i < nr; i += 2) { const d = R.d0 + (R.d1 - R.d0) * i / nr; if (R.chim && d > R.chim[2] - 0.1 && d < R.chim[3] + 0.1) continue; box('i_oak', -sc, sc, yCo, yCo + 0.13, d - 0.04, d + 0.04, DARK, 'tbfk'); } } else flat('i_wall', R.s0, R.s1, R.d0, R.d1, yc, CEILC, false, 0.6); if (H.sky?.R === R) stool(H.sky);
       yield;
       for (const t of ['F', 'B', 'L', 'R']) { const atw = t === 'F' ? R.d0 : t === 'B' ? R.d1 : t === 'L' ? R.s0 : R.s1, [a, b] = t === 'F' || t === 'B' ? [R.s0, R.s1] : [R.d0, R.d1], holes = [...R.wins.filter(w => w.wall === t), ...(o.wall === t ? [D] : [])], tp = at ? (t === 'F' || t === 'B' ? topS : roofAt(R.s0)) : yc;
         if (R.tile) { wall('i_tile', t, atw, a, b, y, y + 1.25, holes, C(R.tile)); wall(R.wallMat, t, atw, a, b, y + 1.25, tp, holes.map(q => ({ ...q, y0: Math.max(q.y0, y + 1.25) })).filter(q => q.y1 > y + 1.25), WC); }

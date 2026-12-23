@@ -45,7 +45,7 @@ if (arg.startsWith('geo')) {
       step(dx, dz, dt = 1 / 60, speed = 1.4) { const l = Math.hypot(dx, dz) || 1; vy = Math.max(vy - 9.81 * dt, -20); kcc.computeColliderMovement(pcol, { x: dx / l * speed * dt, y: vy * dt, z: dz / l * speed * dt }); const mv = kcc.computedMovement(); if (kcc.computedGrounded()) vy = 0; pos.x += mv.x; pos.y += mv.y; pos.z += mv.z; put(); },
       blockers() { const out = new Set(); for (let i = 0; i < kcc.numComputedCollisions(); i++) out.add(kcc.computedCollision(i).collider?.userData); return [...out]; } };
     return W; };
-  const [k0, n0] = (/^(\d+)\/(\d+)$/.exec(arg) || [0, 0, 1]).slice(1).map(Number), only = /^\d+\/\d+$/.test(arg) ? '' : arg.toLowerCase(), verbose = !!only; let sat = 0, lost = 0; const kinds = {}; let bad = 0, houses = 0, rooms = 0, flights = 0, metres = 0;
+  const [k0, n0] = (/^(\d+)\/(\d+)$/.exec(arg) || [0, 0, 1]).slice(1).map(Number), only = /^\d+\/\d+$/.test(arg) ? '' : arg.toLowerCase(), verbose = !!only; let sat = 0, lost = 0; const kinds = {}; let bad = 0, houses = 0, rooms = 0, flights = 0, metres = 0, perches = 0;
   const CELL = 0.12, T0 = performance.now();
   for (const [i, H] of [...T.uppers.values()].entries()) {
     if (only ? !(H.id + ' ' + H.name).toLowerCase().includes(only) : i % n0 !== k0) continue; houses++;
@@ -83,10 +83,16 @@ if (arg.startsWith('geo')) {
     for (let f = seen.length - 1; f >= 0 && !why; f--) { const way = seen[f], g = maps[f + 1], q = fr(pos.x, pos.z), b = near(g, ...q), h = near(g, way[way.length - 1][0], way[way.length - 1][1], 6); if (b < 0 || h < 0) { err('lost on landing ' + (f + 1)); break; } if (!follow(flood(g, b), h, `to the head of flight ${f + 1}`)) break;
       for (const w of [...way].reverse()) if (!go(w[0], w[1], 0.16, 7)) { const p2 = fr(pos.x, pos.z); err(`flight ${f + 1} down: stuck at s ${p2[0].toFixed(2)} d ${p2[1].toFixed(2)} y ${pos.y.toFixed(2)} (${W.blockers().join(', ')})`); break; } if (!why && Math.abs(pos.y - G[f].y) > 0.12) err(`floor ${f} at y ${pos.y.toFixed(2)} coming down`); }
     if (!why) { const g = maps[0], q = fr(pos.x, pos.z), b = near(g, ...q), h = near(g, s0, 0.75, 6); if (b < 0 || h < 0 || !follow(flood(g, b), h, 'to the street door') || !go(s0, -1.0, 0.2, 6)) err('the street door from inside'); }
+    // out through every French door onto its balcony or terrace, hard against the rails on all sides, along it and back in; up on the stool under the skylight
+    for (const D of T.high.perch.doors) { if (D.id !== H.id || why) continue; const w = D.w, B = w.wall === 'B', m = (w.u0 + w.u1) / 2, y = D.y, [din, dout] = B ? [w.out - 1.0, w.out + 0.6] : [1.05, -0.36], nm = `${D.name} (s ${m.toFixed(1)})`; perches++; W.at(...wx(m, din), y + 0.05);
+      if (!go(m, dout, 0.12, 6)) { err(`${nm}: stuck at ${fr(pos.x, pos.z).map(v => v.toFixed(2))} (${W.blockers().join(', ')})`); break; } let far = 0;
+      for (let k = 0; k < 8; k++) { const a = k * Math.PI / 4, [x0, z0] = wx(0, 0), [x1, z1] = wx(Math.cos(a), Math.sin(a)); if (B ? Math.sin(a) < -0.1 : Math.sin(a) > 0.1) continue; for (let i = 0; i < 260; i++) W.step(x1 - x0, z1 - z0); const [s, d] = fr(pos.x, pos.z); far = Math.max(far, Math.abs(s - m)); if (Math.abs(pos.y - y) > 0.12) err(`${nm}: fell to y ${pos.y.toFixed(2)} at s ${s.toFixed(2)} d ${d.toFixed(2)}`); if (why) break; if (!go(m, dout, 0.2, 8)) { W.at(...wx(m, dout), y + 0.05); } }
+      if (!why && far < (B ? 2 : 0.5)) err(`${nm}: no room to stand (${far.toFixed(2)} m)`); if (!why && !go(m, din, 0.15, 6)) err(`${nm}: no way back in`); }
+    if (H.sky && !why) { const K = H.sky, s = K.g * K.sc; perches++; W.at(...wx(s + 1.0, K.dm), K.y + 0.05); if (!go(s, K.dm, 0.08, 6) || Math.abs(pos.y - K.y - 0.55) > 0.08) err(`the skylight's stool: at ${fr(pos.x, pos.z).map(v => v.toFixed(2))} y ${pos.y.toFixed(2)} (${W.blockers().join(', ')})`); for (let i = 0; i < 200 && !why; i++) W.step(...wx(-1, 0).map((v, j) => v - wx(0, 0)[j])); if (pos.y < K.y - 0.1) err('fell from the skylight'); }
     if (why) bad++; if (why || verbose) console.log(`${why ? 'FAIL' : 'ok  '} ${H.id.padEnd(24)} ${H.stair.type}${H.back ? '' : ' (hall to the back wall)'} ${H.floors.map(q => q.name + ': ' + q.rooms.map(R => R.kind + (R.free ? ' ' + R.free.toFixed(1) + ' m2' : '')).join(', ')).join(' | ')}${why ? '\n       ' + why : ''}`);
     world.free();
   }
   if (sat < 5 * houses || lost > sat * 0.02) { bad++; console.log('FAIL seats upstairs:', sat, 'of them out of reach', lost); }
   console.log(`upstairs seats: ${sat} (${Object.entries(kinds).map(([k, n]) => `${k} ${n}`).join(', ')}), ${lost} out of reach`);
-  console.log(`upstairs walked: ${houses} houses, ${flights} flights up and down, ${rooms} rooms in and out, ${(metres / 1000).toFixed(2)} km`); console.log(bad ? `UPSTAIRS WALK FAIL (${bad})` : 'UPSTAIRS WALK OK'); process.exitCode = bad ? 1 : 0;
+  console.log(`upstairs walked: ${houses} houses, ${flights} flights up and down, ${rooms} rooms in and out, ${perches} balconies, terraces and skylights, ${(metres / 1000).toFixed(2)} km`); console.log(bad ? `UPSTAIRS WALK FAIL (${bad})` : 'UPSTAIRS WALK OK'); process.exitCode = bad ? 1 : 0;
 }

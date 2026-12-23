@@ -15,8 +15,11 @@ import { buildInterior } from './interior.mjs';
 import { EDGE, GATE, POSTERN, TOWGATE, RING, rimR, towY, buildLand, groundY } from './outland.mjs';
 import { landColliders, layoutLand } from './outlay.mjs';
 import { boxHole, dressDoor } from './gatehouse.mjs';
+import { buildWallWalk, clearOfStairs, crowned, taken } from './wallwalk.mjs';
 import { pickCellars, dugAt } from './cellars-plan.mjs';
 import { cellarColliders } from './cellar-build.mjs';
+import { openRoofs } from './terraces.mjs';
+import { openBalconies, bistroSeats } from './perches.mjs';
 import { pickUppers, designUppers, windowTable } from './uppers.mjs';
 
 const { CANAL, BRIDGES, BRIDGE, STAIRS, STAIR, TOWN, PARK, PARK_STAIR, FEATURES } = P;
@@ -204,6 +207,7 @@ function gardens(g, NX, NZ, C, plots) {
 function buildGardenWalls(A, cols, walls) {
   const col = hexRGB('#a49a88'), cap = hexRGB('#8f877a');
   for (const w of walls) {
+    clearOfStairs(w);                                                                // (wallwalk.mjs: not across the stairs up the town wall)
     const dx = w.b[0] - w.a[0], dz = w.b[1] - w.a[1], L = Math.hypot(dx, dz), ux = dx / L, uz = dz / L, cx = (w.a[0] + w.b[0]) / 2, cz = (w.a[1] + w.b[1]) / 2;
     obox(A, 'stone', cx, cz, ux, uz, L / 2, 0.15, -0.1, w.h, col, 'nse');
     obox(A, 'stone', cx, cz, ux, uz, L / 2 + 0.02, 0.2, w.h, w.h + 0.12, cap, 'tnse');   // coping
@@ -541,12 +545,12 @@ function buildWalls(A, cols, plots) {
   const st = hexRGB('#d8d0c0'), dk = hexRGB('#b9b09f');
   const free = (x, z) => !plots.some(p => P.inObb(p, x, z));
   const runs = [   // [u0, u1, the inner face as (u) => [x, z], inward normal, outward normal, top(u)]
-    [-xi - t, xi + t, u => [u, -zn], [0, 1], topAt],
-    [-xi - t, xi + t, u => [u, zs], [0, -1], () => H],
-    [-zn, zs, u => [-xi, u], [1, 0], () => H],
-    [-zn, zs, u => [xi, u], [-1, 0], () => H],
+    [-xi - t, xi + t, u => [u, -zn], [0, 1], topAt, 'N'],
+    [-xi - t, xi + t, u => [u, zs], [0, -1], () => H, 'S'],
+    [-zn, zs, u => [-xi, u], [1, 0], () => H, 'W'],
+    [-zn, zs, u => [xi, u], [-1, 0], () => H, 'E'],
   ];
-  for (const [u0, u1, Fp, n, top] of runs) {
+  for (const [u0, u1, Fp, n, top, side] of runs) {
     const along = Math.abs(n[0]) > 0.5 ? [0, 1] : [1, 0];
     const at = (u, d, y) => { const [x, z] = Fp(u); return [x + n[0] * d, y, z + n[1] * d]; };
     const box = (ua, ub, d0, d1, y0, y1, col, faces, collide) => {   // a box in (u along, d inward) coordinates
@@ -555,7 +559,7 @@ function buildWalls(A, cols, plots) {
     };
     const gateAt = u => { const [x, z] = Fp(u); return (Math.abs(z) < 21 && Math.abs(x) > 111) || plots.some(p => p.lm?.gate && P.inObb(p, x + n[0] * 0.5, z + n[1] * 0.5)) || (Math.abs(x) > 111 && Math.abs(z) < CANAL.water + 0.5); };
     for (let u = u0; u < u1 - 0.5; u += 2) {                     // merlons: 1.2 m solid, 0.8 m crenel, on the outer 0.5 m
-      const um = Math.min(u + 1.2, u1); if (gateAt(u + 0.6)) continue;
+      const um = Math.min(u + 1.2, u1); if (gateAt(u + 0.6) || crowned(side, u + 0.6)) continue;      // (tall ones with slits along the wall-walk: wallwalk.mjs)
       const y = top(u + 0.6); box(u, um, -t, -t + 0.5, y, y + 1.05, dk, 'tnsew', false);
     }
     const post = u => n[1] > 0 && Math.abs(u - POSTERN.x) < 1.6;
@@ -572,7 +576,7 @@ function buildWalls(A, cols, plots) {
     }
     flush(uE);
     for (let u = u0 + 8; u < u1 - 6; u += 12) {                // buttresses with a weathered (stepped) cap
-      const [x, z] = Fp(u); if (!free(x + n[0] * 0.8, z + n[1] * 0.8) || gateAt(u) || post(u) || top(u) - P.terrainY(x + n[0] * 0.8, z + n[1] * 0.8) < 4 || !free(x + n[0] * 0.8 + along[0] * 0.6, z + n[1] * 0.8 + along[1] * 0.6) || !free(x + n[0] * 0.8 - along[0] * 0.6, z + n[1] * 0.8 - along[1] * 0.6)) continue;
+      const [x, z] = Fp(u); if (taken(side, u) || !free(x + n[0] * 0.8, z + n[1] * 0.8) || gateAt(u) || post(u) || top(u) - P.terrainY(x + n[0] * 0.8, z + n[1] * 0.8) < 4 || !free(x + n[0] * 0.8 + along[0] * 0.6, z + n[1] * 0.8 + along[1] * 0.6) || !free(x + n[0] * 0.8 - along[0] * 0.6, z + n[1] * 0.8 - along[1] * 0.6)) continue;
       const y = top(u);
       box(u - 0.5, u + 0.5, 0, 0.75, -0.3, y - 1.3, st, 'tnsew', true);
       box(u - 0.5, u + 0.5, 0, 0.45, y - 1.3, y - 0.75, st, 'tnsew', false);
@@ -883,6 +887,8 @@ export function buildTown(THREE) {
   const up = windowTable(uppers);                               // their windows flagged
   const shops = new Map(), chimneys = [], windows = [], houseDoors = [], shopFronts = [], awnings = [], shutters = [], roofs = [], vents = [], steps = [], sills = [], balc = [], placed = buildHouses(A, cols, plots, doors, { hexRGB, colBox, obox, abox, cyl, cone, shops, chimneys, windows, houseDoors, shopFronts, awnings, shutters, roofs, vents, steps, sills, balc, up });
   designUppers(uppers, { roofs });
+  const perch = openBalconies(A, cols, uppers, { balc, sills, hexRGB });   // French doors onto the iron balconies (perches.mjs, high.mjs)
+  const up2 = openRoofs(A, cols, uppers, { roofs, windows, sills, hexRGB }); perch.doors.push(...up2.doors);   // roof terraces and a skylight (terraces.mjs)
   for (const K of CELLARS) {                                    // a cellar: the room's frame as the house kit would give it, a plank door
     const n = K.door.n, r = [-n[1], n[0]], o = K.door.p, yW = CANAL.yWharf, [dw, dh] = K.c.door;
     const F = { o, r, n, hw: K.hw, W: (s, y, d) => [o[0] + r[0] * s + n[0] * d, y, o[1] + r[1] * s + n[1] * d], out: [n[0], 0, n[1]], inn: [-n[0], 0, -n[1]], R: [r[0], 0, r[1]], L: [-r[0], 0, -r[1]] };
@@ -897,6 +903,7 @@ export function buildTown(THREE) {
   buildPavements(A, cols, plots);
   buildWalls(A, cols, plots);
   buildFeatures(A, cols, doors.filter(d => !placed.has(d.id)), plots);
+  const HA = new Acc(), high = { parts: HA.parts, perch, ...buildWallWalk(HA, cols, P, { abox, hexRGB }) }; high.lamps.push(...up2.lamps); high.places = up2.places;   // the walk along the town wall (its own meshes: high.mjs)
   const VT = { windows: [], steps: [], shutters: [], vchim: [] }, castle = buildCastleNear(A), village = buildVillageNear(A, cols, buildHouses, { Acc, hexRGB, colBox, obox, abox, cyl, cone }, VT); interiors.push(...village.interiors);   // the ruin (castle.mjs) and Haut-Val (hautval.mjs)
   cols.push({ t: 'mesh', v: castle.solid, i: Uint32Array.from({ length: castle.solid.length / 3 }, (_, k) => k), tag: 'castle' }); { const U = buildUp(); cols.push({ t: 'mesh', v: U.pos, i: U.idx, tag: 'land' }); }
   buildFar(A);
@@ -933,6 +940,6 @@ export function buildTown(THREE) {
   for (const f of P.FLAGS ?? []) { const gy = P.terrainY(f.p[0], f.p[1]); colBox(cols, f.p[0], f.p[1], 1, 0, 0.06, 0.06, gy, gy + f.h, 'flagpole'); }   // flag poles
   cols.push(...cellarColliders(CAVES));                          // the cellars under the houses: stairs, walls, what stands in them
   const street = layoutStreet(P, { plots, windows, houseDoors, shopFronts, interiors }); cols.push(...street.colliders);   // signs, bollards, hydrants, corner stones, tree guards (street-plan.mjs)
-  const facade = layoutFacades(P, { plots, windows, houseDoors, shopFronts, interiors, doors, sills, balc, cols }); cols.push(...facade.colliders);   // washing, sill pots, leaning bicycles, mats (facade-plan.mjs)
-  return { castle, village: { ...village, vchim: VT.vchim }, street, facade, sills, balc, parts: A.parts, tris: A.tris, colliders: cols, plots, doors: [...doors, ...village.doors], interiors, chimneys, windows: [...windows, ...VT.windows], houseDoors, shopFronts, awnings, shutters: [...shutters, ...VT.shutters], surf: SURF_OUT, kgardens: KGARD, roofs, vents, steps: [...steps, ...VT.steps], uppers, caves: CAVES, upWindows: up.n() };
+  const facade = layoutFacades(P, { plots, windows, houseDoors, shopFronts, interiors, doors, sills, balc, cols, terraces: up2.places }); cols.push(...facade.colliders); high.seats.push(...bistroSeats(facade, balc));   // washing, sill pots, leaning bicycles, mats (facade-plan.mjs)
+  return { high, castle, village: { ...village, vchim: VT.vchim }, street, facade, sills, balc, parts: A.parts, tris: A.tris, colliders: cols, plots, doors: [...doors, ...village.doors], interiors, chimneys, windows: [...windows, ...VT.windows], houseDoors, shopFronts, awnings, shutters: [...shutters, ...VT.shutters], surf: SURF_OUT, kgardens: KGARD, roofs, vents, steps: [...steps, ...VT.steps], uppers, caves: CAVES, upWindows: up.n() };
 }

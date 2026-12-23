@@ -11,7 +11,7 @@ import { gateBody } from './gatehouse.mjs';
 
 const UP = [0, 1, 0], DOWN = [0, -1, 0], WHITE = [1, 1, 1];
 const shutHash = str => { let x = 2166136261; for (let i = 0; i < str.length; i++) { x ^= str.charCodeAt(i); x = Math.imul(x, 16777619); } return ((x >>> 0) % 100000) / 100000; };   // own hash: the house's random draws stay as they were
-const AT = 256, CELL = { pane: [0, 0, 64, 96], door: [64, 0, 64, 96], paint: [128, 0, 32, 96], shutter: [160, 0, 32, 96],
+export const AT = 256, CELL = { pane: [0, 0, 64, 96], door: [64, 0, 64, 96], paint: [128, 0, 32, 96], shutter: [160, 0, 32, 96],
   grille: [192, 0, 64, 48], flower: [192, 48, 64, 32], pot: [192, 80, 64, 16],
   // whole windows and doors (frame, glazing bars, panels drawn in), stretched over the opening
   winFr3: [0, 96, 36, 64], winFr4: [36, 96, 38, 74], winSash: [74, 96, 34, 66], winMul: [108, 96, 40, 34], winAtt: [148, 96, 26, 37], doorPan: [174, 96, 36, 88], doorPlank: [210, 96, 32, 68],

@@ -5,6 +5,7 @@
 //   the wharves out to the towpath (west) and the lockside out to the ramp down to it (east).
 import { hexRGB } from './build.mjs';
 import { GATE, POSTERN, TOWGATE, EDGE, towY } from './outland.mjs';
+import { GROOM, WY } from './wallwalk.mjs';
 
 const mul = (c, k) => c.map(v => v * k);
 // a box with a doorway through it: axis 'x' = you walk along x, the opening spans z a..b; 'z' the other way; y0h..y1h its height
@@ -22,7 +23,8 @@ export function boxHole(H, A, cols, mat, x0, z0, x1, z1, y0, y1, col, faces, axi
 export function gateBody(H, A, cols, p, wall, col, yb, e) {
   const [x0, z0, x1, z1] = p.lm.box, gx = (x0 + x1) / 2, h = GATE.half, T = GATE.top, zO = GATE.zOut, W = GATE.w, ys = GATE.ys, N = 14;
   const st = hexRGB('#cfc6b4'), oak = [1.25, 1.0, 0.78], B = (mat, xa, za, xb, zb, ya, yb2, c, f, solid = true) => { H.abox(A, mat, xa, za, xb, zb, ya, yb2, c, f); if (solid) cols.push({ t: 'box', c: [(xa + xb) / 2, (ya + yb2) / 2, (za + zb) / 2], h: [(xb - xa) / 2, (yb2 - ya) / 2, (zb - za) / 2], yaw: 0, tag: 'gatehouse' }); };
-  B(wall, x0, z0, gx - h, z1, yb, e, col, 'we'); B(wall, gx + h, z0, x1, z1, yb, e, col, 'we'); B(wall, gx - h, z0, gx + h, z1, T, e, col, '');
+  // (the wall-walk goes through the gatehouse over the carriage way: a guard room is left out of it, wallwalk.mjs draws its inside)
+  const gz0 = z1 - GROOM.d1, gz1 = z1 - GROOM.d0; for (const [xa, xb, y0, f] of [[x0, gx - h, yb, 'we'], [gx + h, x1, yb, 'we'], [gx - h, gx + h, T, '']]) { if (y0 < WY) B(wall, xa, z0, xb, z1, y0, WY, col, f); B(wall, xa, z0, xb, z1, GROOM.y1, e, col, f); B(wall, xa, z0, xb, gz0, WY, GROOM.y1, col, f); B(wall, xa, gz1, xb, z1, WY, GROOM.y1, col, f); }
   // each end's wall: the arch cut out of it (a fan of quads from the arch to the rectangle round it), then plain wall
   const end = (zf, n, xa, xb, top, c) => {
     const V = (x, y) => [x, y, zf], f = [0, 0, n];

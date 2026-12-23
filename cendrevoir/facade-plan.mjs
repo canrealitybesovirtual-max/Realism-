@@ -7,6 +7,7 @@
 // - bicycles and scooters leaning on walls near a door, on the quay parapet, one chained to the lock railing;
 // - on the doorsteps: mats, cast-iron boot scrapers, wellingtons, a folded pushchair, the morning's bread bag or milk.
 // Local frame of a facade: s along the wall (r), y up, d out of it (n), from the frame's origin o.
+import { terraceThings } from './terraces.mjs';
 import { onPave } from './street-plan.mjs';
 
 export const hash = str => { let x = 2166136261; for (let i = 0; i < str.length; i++) { x ^= str.charCodeAt(i); x = Math.imul(x, 16777619); } x ^= x >>> 15; x = Math.imul(x, 2246822519); x ^= x >>> 13; return ((x >>> 0) % 100000) / 100000; };
@@ -111,18 +112,26 @@ export function layoutFacades(P, T) {
     for (const [q, a, b] of [['l', B.s0 + 0.08, -0.12], ['r', 0.12, B.s1 - 0.08]]) {
       const key = B.id + B.f + q + B.n, g = m => H(key, m), busy = [], free = (s, w, d0 = 0) => s - w / 2 > a && s + w / 2 < b && busy.every(([x, u, e]) => (d0 > 0.6) !== (e > 0.6) || Math.abs(x - s) > (w + u) / 2 + 0.06);
       const find = (w, m, d0 = 0, wall = false) => { for (let i = 0; i < 14; i++) { const s = a + w / 2 + H(key, m, i) * Math.max(0, b - a - w); if (free(s, w, d0) && !(wall && wins.some(([x0, x1]) => s + w / 2 > x0 - 0.05 && s - w / 2 < x1 + 0.05))) { busy.push([s, w, d0]); return s; } } return null; };   // wall: against the masonry between two French windows
+      for (const [x0, x1] of B.open ?? []) busy.push([(x0 + x1) / 2, x1 - x0 + 0.2, 0]);          // room to step out of a door that opens
       const put = (kind, s, o = {}) => { if (s != null) L.balcony.push({ F, y: B.y, s, kind, key: key + kind + L.balcony.length, ...o }); return s != null; };
-      if (g('wash') < 0.5) { const w = 1.05 + 0.35 * g('rw'), s = find(w, 'rack'); if (s != null) { const R = wash({ kind: 'rack', F, s, w, y: B.y, d: 0.37, key }); L.racks.push(R); const f = find(0.56, 'fold', 0, true); if (f != null) R.fold = f; } }
+      if (!B.open && g('wash') < 0.5) { const w = 1.05 + 0.35 * g('rw'), s = find(w, 'rack'); if (s != null) { const R = wash({ kind: 'rack', F, s, w, y: B.y, d: 0.37, key }); L.racks.push(R); const f = find(0.56, 'fold', 0, true); if (f != null) R.fold = f; } }
       else if (g('wash') < 0.74) { const k = pick(['towel', 'stripe', 'duvet', 'towel', 'sheet'], key, 'dr'), it = item(k, key, 'dr'), s = find(it.w + 0.1, 'drape', 0.7); if (s != null) L.racks.push(wash1({ kind: 'rail', F, s, w: it.w, y: B.y + 1.025, d: 0.725, key }, it)); }
       const wilted = wiltHash(B.id + 'wilt') < 0.14 || g('wilt') < 0.08;
       if (g('box') < 0.5) { const n = 1 + Math.floor(g('bn') * 3), out = g('bo') < 0.6, k = wilted ? 'dead' : pick(['gera', 'gera', 'gera', 'heather', 'ivy', 'cycl'], key, 'bk'), c = pick(FLOWER, key, 'bc'), box = pick(['#5b4a36', '#7a7f7c', '#4e5a3c', '#a65a3a', '#3c3f42'], key, 'bx');
         for (let i = 0; i < n; i++) { const w = 0.62 + 0.2 * g('bw'), s = find(w, 'box' + i, 0.8); if (s != null) L.boxes.push({ F, s, w, y: B.y + 0.98, d: out ? 0.76 : 0.52, k, c, box, key: key + i }); } }
       if (g('cane') < 0.13) { const w = 1.5 + g('cw') * 0.9, s = find(w, 'cane', 0.9); put('cane', s, { w }); }
-      if (g('sit') < 0.34) { const s = find(0.95, 'sit'); put('bistro', s, { c: pick(['#3f5a48', '#8a3a34', '#5a6a78', '#cfc6b0', '#2e2e30'], key, 'sc'), flip: g('fl') < 0.5 }); }
-      if (g('shrub') < 0.5) { const n = 1 + Math.floor(g('sn') * 2.4); let got = 0; for (let i = 0; i < n; i++) got += put('pot', find(0.34, 'shrub' + i, 0, i === 0), { k: wilted && H(key, i, 'w') < 0.6 ? 'dead' : pick(['bay', 'olive', 'gera', 'thyme', 'heather', 'bay'], key, i, 'k'), r: 0.13 + 0.05 * H(key, i, 'r'), d: 0.2 + 0.08 * H(key, i, 'd'), c: H(key, i, 'gl') < 0.35 ? pick(GLAZE, key, i) : pick(POT, key, i), fc: pick(FLOWER, key, i, 'f'), yaw: H(key, i, 'y') * 6.28 });
+      if (g('sit') < (B.open && !B.small ? 1 : 0.34)) { const s = find(0.95, 'sit'); put('bistro', s, { c: pick(['#3f5a48', '#8a3a34', '#5a6a78', '#cfc6b0', '#2e2e30'], key, 'sc'), flip: g('fl') < 0.5 }); }
+      if (g('shrub') < (B.open ? 1 : 0.5)) { const n = 1 + Math.floor(g('sn') * 2.4); let got = 0; for (let i = 0; i < n; i++) got += put('pot', find(0.34, 'shrub' + i, 0, i === 0), { k: wilted && H(key, i, 'w') < 0.6 ? 'dead' : pick(['bay', 'olive', 'gera', 'thyme', 'heather', 'bay'], key, i, 'k'), r: 0.13 + 0.05 * H(key, i, 'r'), d: 0.2 + 0.08 * H(key, i, 'd'), c: H(key, i, 'gl') < 0.35 ? pick(GLAZE, key, i) : pick(POT, key, i), fc: pick(FLOWER, key, i, 'f'), yaw: H(key, i, 'y') * 6.28 });
         if (got && g('can') < 0.5) put('can', find(0.36, 'can'), { c: pick(['#7d8a86', '#46694e', '#8a8f92', '#a8583e'], key, 'cc'), yaw: g('cy') * 6.28 }); }
     }
   }
+  // the roof terraces: pots along the parapets, bistro sets, the week's washing on a rack (terraces.mjs says where, in the house's frame: d inward)
+  for (const p of T.terraces ?? []) if (!p.sky) terraceThings(p).forEach(([kind, s, d, o = {}], i) => { const key = p.id + 'terr' + i, F0 = { o: p.F.o, r: p.F.r, n: p.F.n }, q = d + 0.35, F = kind === 'pot' ? F0 : { o: [F0.o[0] - F0.n[0] * q, F0.o[1] - F0.n[1] * q], r: F0.r, n: F0.n }, box = (w, h, dp, y0 = 0) => { const [x, z] = at(F0, s, -d); L.colliders.push({ t: 'box', c: [x, p.y + y0 + h, z], h: [w, h, dp], yaw: Math.atan2(-F0.r[1], F0.r[0]), tag: 'terrace things', thin: true }); };
+    if (kind === 'pot') { L.balcony.push({ F, y: p.y, s, kind, key, d: -d, yaw: H(key, 'y') * 6.28, c: H(key, 'gl') < 0.35 ? pick(GLAZE, key) : pick(POT, key), fc: pick(FLOWER, key, 'f'), ...o }); box(o.r * 0.9, 0.4, o.r * 0.9); }
+    else if (kind === 'rack') { L.racks.push(wash({ kind: 'rack', F, s, w: o.w, y: p.y, d: 0.37, key, terr: true })); box(o.w / 2, 0.45, 0.25); }
+    else { L.balcony.push({ F, y: p.y, s, kind, key, terr: true, c: pick(['#3f5a48', '#8a3a34', '#5a6a78', '#cfc6b0', '#2e2e30'], p.id, 'sc'), yaw: H(key, 'y') * 6.28, ...o }); if (kind === 'bistro') box(0.42, 0.36, 0.2); } });
+  // what stands on a balcony you can walk onto is solid
+  for (const b of L.balcony) { const B = T.balc.find(q => q.open && q.o[0] === b.F.o[0] && q.o[1] === b.F.o[1] && q.y === b.y); if (!B || !['pot', 'bistro'].includes(b.kind)) continue; const pot = b.kind === 'pot', [x, z] = at(b.F, b.s, pot ? b.d : 0.35), h = pot ? 0.45 : 0.36; L.colliders.push({ t: 'box', c: [x, b.y + h, z], h: pot ? [b.r, h, b.r] : [0.42, h, 0.2], yaw: Math.atan2(-b.F.r[1], b.F.r[0]), tag: 'balcony things', thin: true }); }
   function wash1(R, it) { R.out = 500 + H(R.key, 'out') * 145; R.in = 1010 + H(R.key, 'in') * 105; R.wet = 0.12 + H(R.key, 'wet') * 0.6; R.items = [{ ...it, drape: true, s: 0, b: 0 }]; return R; }
 
   // ------------------------------------------------ doorsteps
@@ -196,7 +205,7 @@ export function facadeIssues(P, T) {
     if (p.s - p.r < S.s0 || p.s + p.r > S.s1 || p.d - p.r < S.d - S.rd - 1e-6 || p.d + p.r > S.d + S.out + 0.004) bad.push(['pot off its sill', q.key, p.s.toFixed(2), p.d.toFixed(3), p.r.toFixed(3)]); }
   for (const q of L.sills) for (let i = 1; i < q.pots.length; i++) if (q.pots[i].s - q.pots[i - 1].s < q.pots[i].r + q.pots[i - 1].r) bad.push(['pots into each other', q.key]);
   for (const R of L.racks) { if (R.out < 480 || R.in > 1125) bad.push(['washing out at night', R.key]); for (const it of R.items) if (Math.abs(it.s) + it.w / 2 > R.w / 2 + 0.02 && R.kind !== 'rail') bad.push(['cloth off its line', R.key]); if (!R.items.length) bad.push(['an empty rack', R.key]);
-    if (R.kind === 'rack') { const B = T.balc.find(b => b.o[0] === R.F.o[0] && b.o[1] === R.F.o[1] && b.y === R.y); if (!B || R.s - R.w / 2 < B.s0 || R.s + R.w / 2 > B.s1) bad.push(['rack off its balcony', R.key]); } }
+    if (R.kind === 'rack' && !R.terr) { const B = T.balc.find(b => b.o[0] === R.F.o[0] && b.o[1] === R.F.o[1] && b.y === R.y); if (!B || R.s - R.w / 2 < B.s0 || R.s + R.w / 2 > B.s1) bad.push(['rack off its balcony', R.key]); } }
   for (const b of L.bikes) { if (T.plots.some(p => P.inObb(p, b.c[0], b.c[1], b.dep / 2 - 0.05))) bad.push(['bicycle in a wall', b.id]);
     for (const d of [...T.houseDoors.map(d => ({ id: d.id, m: at(d, (d.s0 + d.s1) / 2, 0), n: d.n })), ...T.doors.filter(d => d.n && d.p && d.level !== 'wharf').map(d => ({ id: d.id, m: d.p, n: d.n }))]) for (const e of [-1, 0, 1]) { const x = b.c[0] + b.F.r[0] * b.hl * e - d.m[0], z = b.c[1] + b.F.r[1] * b.hl * e - d.m[1], o = x * d.n[0] + z * d.n[1]; if (o > -0.1 && o < 3 && Math.abs(z * d.n[0] - x * d.n[1]) < 0.85) bad.push(['bicycle before a door', b.id, d.id]); } }
   for (const [n, l, r] of [['scraper', L.scrapers, 0.1], ['boots', L.boots, 0.12]]) for (const q of l) { const [x, z] = at(q.F, q.s, q.d); if (footing(P, T, x, z, r) === null) bad.push([n + ' half off the pavement', q.id]); }

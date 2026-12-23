@@ -144,6 +144,8 @@ import { makeDogs } from './dogs.mjs';
 import { makeSquirrels } from './squirrels.mjs';
 import { makeMairie } from './mairie.mjs';
 import { makeUpstairs } from './upstairs.mjs';
+import { makeHigh } from './high.mjs';
+import { wallWhere } from './wallwalk.mjs';
 import { makeCellars } from './cellars.mjs';
 import { makeOutside } from './outside.mjs';
 import { makeGates, GATE_LAMPS } from './gates.mjs';
@@ -541,7 +543,8 @@ teleport(P.START.at[0], P.START.at[1], P.START.at[2]);
 const DOORS = T.doors;
 function whereIs(x, z, y) {
   if (ROW?.R.on) return 'On the canal, rowboat No 2';
-  const I = insideOf(x, z); if (I) return I.name;
+  { const sky = HIGH.where(x, z, y); if (sky) return sky; } const I = insideOf(x, z); if (I) return I.name;
+  const hi = wallWhere(x, z, y); if (hi) return hi;                          // up on the town wall
   const ow = outWhere(x, z, y); if (ow) return ow;                          // outside the walls, or in a gate
   if (y < -1.5) return 'Wharf, ' + (z < 0 ? 'north' : 'south') + ' side';
   for (const s of P.SPACES) if (s.kind !== 'garden' && P.inRect(s.rect, x, z)) return s.name;
@@ -558,6 +561,7 @@ function nearDoor(dt = 0) {
   const cb = !!ROW?.canBoard(PL.pos); if (cb !== lastBoat) { lastBoat = cb; if (cb) { say('Hire rowboat No 2' + (renderer.xr.isPresenting ? ' (trigger: step in and row)' : ' (E: step in and row)')); lastDoor = null; } }
   if (cb) return;
   if (PL.sit) return;
+  if (HIGH.prompt(PL.yaw)) { lastDoor = null; return; }
   if (HOTEL.prompt() || UPL.prompt()) { lastDoor = null; return; }
   if (SEATS.prompt(dt, !!nearLeaf(1.4) || atCounter())) { lastDoor = null; return; }
   let best = null, bd = 3.2;
@@ -581,6 +585,7 @@ function use() {
   if (PL.sit && !SHOP.S.open) { if (!TABLE.use()) SEATS.stand(); return; }      // at a cafe table: a sip, or the menu
   const lp = LOCK.nearPost(PL.pos); if (lp) { say(LOCK.press(lp)); return; }
   if (SHOP.S.open) { say(SHOP.buy()); return; }
+  if (HIGH.use(PL.yaw)) return;                                            // French doors onto a balcony
   if (HOTEL.use() || UPL.use()) return;                                                 // a room's door, a bed that is yours, the cash machine
   if (SEATS.strong()) return;                                              // the chair you look at, before the counter behind it
   const kp = facingDoor() ? null : SHOP.nearKeeper(PL.pos); if (kp && SHOP.S.inside === kp) { SHOP.openPanel(kp); msgT = 0; msgEl.style.opacity = 0; return; }
@@ -686,6 +691,7 @@ const RUST = (() => {                                                        // 
     for (const x of [t.xs - P.STAIR.w + 0.05, t.xs]) at.push({ x, y: 0, z: zf, n, w: 0.16, l: 0.5 + h(x, 3) * 0.3 }); }
   return makeRust(THREE, scene, P, at);
 })();
+const HIGH = makeHigh(THREE, scene, T, M, { RAPIER, world, body: ground, pos: PL.pos, say, wish: () => wish });                                   // the wall-walk, the balconies, the roof terraces
 UP = makeUpstairs(THREE, scene, P, T, M, tex, { RAPIER, world, body: ground, solid: UPCOL, small: TOUCHDEV });   // the houses' upper floors
 CAVE = makeCellars(THREE, scene, P, T, UP, { small: TOUCHDEV, rig, rooms: I => ICULL.get(I.chunk)?.m ?? [], back: () => { sun.shadow.needsUpdate = renderer.shadowMap.needsUpdate = true; } });   // and the cellars under some of them
 const NIGHT = makeNight(THREE, scene, P, T, M);                            // lit windows, lamp pools and halos
@@ -862,6 +868,7 @@ function step(dt) {
   { const WB = M.water.userData.u; BOATS.list.slice(0, 8).forEach((b, i) => { const c = Math.abs(Math.cos(b.g.rotation.y)), sn = Math.abs(Math.sin(b.g.rotation.y)), hl = b.len / 2, hb = b.beam / 2;   /* boats in the canal's mirror */
     WB.uBoat.value[i].set(b.g.position.x, b.g.position.z, c * hl + sn * hb, sn * hl + c * hb); WB.uBoatC.value[i].set(b.len > 10 ? 2.6 : b.B.kind === 'cruiser' ? 1.9 : 0.75, b.len > 10 ? 0.16 : 0.26, b.len > 10 ? 0.2 : 0.24, b.len > 10 ? 0.24 : 0.22); }); } BOATS.light(1 - 0.92 * DAY.night());
   camera.getWorldPosition(_icp); icull(_icp.x, _icp.y, _icp.z); CAVE.update(dt, _icp, PL.pos, { night: DAY.night(), rain: WEATHER.W.rk }); UP.update(dt, _icp, PL.pos, { night: DAY.night(), min: DAY.D.min, rain: WEATHER.W.rk, sunDir: DAY.D.sunDir, sunK: SUNP.shared.uPK.value, sunCol: sun.color });
+  HIGH.update(DAY.night()); HIGH.step(dt);
   FURN.update(dt, M.water.userData.u.uTime.value); SHOP.update(dt, PL.pos, DAY.week(), insideOf(PL.pos.x, PL.pos.z), say); ITEMS.update(dt); DSIGN.update(dt, DAY.week());
   { const wk = DAY.week(), nk = DAY.night(); for (const L of SHOPLIT) { const t = SHOP.litNow(L.id, wk) ? 1 : 0.62 - 0.54 * nk; L.k += (t - L.k) * Math.min(1, dt * 3); L.m.color.copy(L.base.color).multiplyScalar(L.k); } }   /* closed shops: daylight only, dark at night */
   LOCK.update(dt, PL.pos); CRUISE.update(dt, DAY.D.min, Math.abs(PL.pos.x) > 119 && Math.abs(PL.pos.z) < 60, SEAS.S.date.m > 3 && SEAS.S.date.m < 11); if (ROW?.R.on) LOCK.keeper(ROW.boat, say);
@@ -923,7 +930,7 @@ setInterval(saveGame, 20000);
 addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') saveGame(); });
 addEventListener('pagehide', saveGame);
 renderer.setAnimationLoop(frame);
-window.__THREE = THREE; window.__cdv = { UPL, FOLIAGE, ROLLS, AFLOAT, HOTEL, SURF, WATER, DUNK, OUTSIDE, GATES, GRASSOUT, SEAS, YEAR, CAL, TREEY, renderer, ROW, UP, CAVE, FACADE, ITEMS, STREET, RUN, COVER, STORM, WIND, hemi, ICULL, RUST, MOSS, PUD, STAIRS, FOUNT, CORV, BUGS, FISH, SUNP, STAIN, STEPS, DSIGN, DIAL, GARG, VENTS, SET, saveGame, loadGame, MAP, SEATS, TABLE, FISHING, BELLS, GRAF, BIRDH, HFRONT, REEDS, SHROOMS, FALL, WEBS, DROPS, CRUISE, CIVIC, VANE, ROOFS, CROPS, GARD, SQUIR, DOGS, SWANS, LITTER, groundAt, FLAGS, SHUT, GRASS, DEW, VFOG, DRIPS, CONTR, MURM, POST, NLIFE, HERONS, STORKS, CATS, CLUT, MYSH, CLOUDS, WEATHER, SHOP, DAY, VIBES, LIFE, BOATS, ROW, LOCK, use, P, T, PL, LEAVES, toggleLeaf, M, sun, teleport, keys, renderer, scene, camera, world, frame, step, rig, XR, headW, setPose: (yaw, pitch) => { PL.yaw = yaw; PL.pitch = pitch; } };
+window.__THREE = THREE; window.__cdv = { HIGH, UPL, FOLIAGE, ROLLS, AFLOAT, HOTEL, SURF, WATER, DUNK, OUTSIDE, GATES, GRASSOUT, SEAS, YEAR, CAL, TREEY, renderer, ROW, UP, CAVE, FACADE, ITEMS, STREET, RUN, COVER, STORM, WIND, hemi, ICULL, RUST, MOSS, PUD, STAIRS, FOUNT, CORV, BUGS, FISH, SUNP, STAIN, STEPS, DSIGN, DIAL, GARG, VENTS, SET, saveGame, loadGame, MAP, SEATS, TABLE, FISHING, BELLS, GRAF, BIRDH, HFRONT, REEDS, SHROOMS, FALL, WEBS, DROPS, CRUISE, CIVIC, VANE, ROOFS, CROPS, GARD, SQUIR, DOGS, SWANS, LITTER, groundAt, FLAGS, SHUT, GRASS, DEW, VFOG, DRIPS, CONTR, MURM, POST, NLIFE, HERONS, STORKS, CATS, CLUT, MYSH, CLOUDS, WEATHER, SHOP, DAY, VIBES, LIFE, BOATS, ROW, LOCK, use, P, T, PL, LEAVES, toggleLeaf, M, sun, teleport, keys, renderer, scene, camera, world, frame, step, rig, XR, headW, setPose: (yaw, pitch) => { PL.yaw = yaw; PL.pitch = pitch; } };
 if (QS.has('nostart')) document.getElementById('start').style.display = 'none';
 </script>
 </body>

@@ -134,7 +134,7 @@ export function makeFacades(THREE, scene, P, T, { steps, leaves, avoid = [], cat
   // ---- on the balcony floors
   for (const b of L.balcony) {
     const m = on(b.F, b.s, b.y, 0);
-    if (b.kind === 'pot') pot(b.F, b.s, b.y, b.d, b.r, b.r * 1.75, { ...b, seed: b.key, back: 0.02, sc: ['bay', 'olive'].includes(b.k) ? 0.9 + 0.3 * H(b.key, 'sz') : b.r / 0.082 * 0.72, saucer: true });
+    if (b.kind === 'pot') pot(b.F, b.s, b.y, b.d, b.r, b.r * 1.75, { ...b, seed: b.key, back: b.d < 0 ? undefined : 0.02, sc: ['bay', 'olive'].includes(b.k) ? 0.9 + 0.3 * H(b.key, 'sz') : b.r / 0.082 * 0.72, saucer: true });
     else if (b.kind === 'can') wateringCan(m.multiply(T3(0, 0, 0.3)).multiply(new THREE.Matrix4().makeRotationY(b.yaw)), b.c);
     else if (b.kind === 'cane') { const h = 0.97, n = Math.max(1, Math.round(b.w / 0.9)); for (let i = 0; i < n; i++) add(new THREE.PlaneGeometry(b.w / n, h).translate(-b.w / 2 + (i + 0.5) * b.w / n, h / 2 + 0.02, 0.7), m, [0.95, 0.93, 0.88], 'cane'); }
     else {                                                            // a folding bistro chair and its little round table

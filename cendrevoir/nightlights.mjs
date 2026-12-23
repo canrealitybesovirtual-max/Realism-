@@ -153,12 +153,13 @@ export function makeNight(THREE, scene, P, T, M = null) {
   }
   // the three nearest lamps light their surroundings for real (the count never changes, so nothing recompiles)
   const real = [0, 1, 2].map(() => { const l = new THREE.PointLight(0xffc68a, 0, 16, 1.6); scene.add(l); return l; });
-  let near = [];
+  // up on the wall-walk the lanterns under its roofs are among them (the wet streets mirror only the street lamps)
+  const hi = (T?.high?.lamps ?? []).map(l => [l.p[0], l.p[1] - 0.45 - 3.9, l.p[2], l.k ?? 6]), all = [...lamps, ...hi]; let near = [];
   function update(dt, pos, night, min, halfH) {
     U.uNight.value = night; U.uMin.value = min; U.uTime.value += dt; U.uHalfH.value = halfH;
     U.pools.opacity = night * 0.55;
-    if ((U.t = (U.t || 0) + dt) > 0.5 || !near.length) { U.t = 0; near = lamps.map((l, i) => [Math.hypot(l[0] - pos.x, l[2] - pos.z), i]).sort((a, b) => a[0] - b[0]).slice(0, 3); }
-    near.forEach(([d, i], k) => { const [x, y, z] = lamps[i]; real[k].position.set(x, y + 3.9, z); real[k].intensity = night * 14; });
+    if ((U.t = (U.t || 0) + dt) > 0.5 || !near.length) { U.t = 0; near = all.map((l, i) => [Math.hypot(l[0] - pos.x, (l[1] + 2.5 - pos.y) * (l[3] ? 1.5 : 0.5), l[2] - pos.z), i]).sort((a, b) => a[0] - b[0]).slice(0, 3); }
+    near.forEach(([d, i], k) => { const [x, y, z, f] = all[i]; real[k].position.set(x, y + 3.9, z); real[k].intensity = night * (f ?? 14); });
     if (WU) {
       if (U.t === 0) { const n8 = lamps.map((l, i) => [Math.hypot(l[0] - pos.x, l[2] - pos.z), i]).sort((a, b) => a[0] - b[0]).slice(0, 8); n8.forEach(([, i], k) => WU.uLmp.value[k].set(lamps[i][0], lamps[i][1] + 4.03, lamps[i][2])); }
       WU.uLmpK.value = night;                                       // lamps mirrored in wet ground

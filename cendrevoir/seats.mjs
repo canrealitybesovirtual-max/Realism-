@@ -34,6 +34,7 @@ export function listSeats(P, T) {
   const near = (x, z) => { let b = null, bd = 14; for (const d of P.DOORS) if (d.id === 'cafe' || d.id === 'brasserie') { const q = Math.hypot(d.p[0] - x, d.p[1] - z); if (q < bd) { bd = q; b = d.id; } } return b; };
   for (const q of P.PROPS) if (q.m === 'painted_wooden_chair_01') L.push({ p: [q.p[0] + Math.sin(q.yaw) * 0.02, q.p[1] + Math.cos(q.yaw) * 0.02], y: q.y ?? 0, h: 0.46, face: [Math.sin(q.yaw), Math.cos(q.yaw)], half: 0, kind: 'terrace chair', id: null, shop: near(...q.p) });
   for (const b of P.BENCHES) L.push({ p: [b.p[0] + b.face[0] * 0.05, b.p[1] + b.face[1] * 0.05], y: b.y ?? 0, h: 0.46, face: b.face, half: 0.55, kind: 'bench', id: null, open: true });
+  for (const s of T.high?.seats ?? []) L.push(s);                     // the oak benches on the wall-walk
   // a stove bench with a bookcase standing over it is no place to sit
   return L.filter(s => s.kind === 'bed' ? usable(s, hit) : s.kind !== 'stove bench' || !hit(s.p[0], s.p[1], 0.11, s.y + s.h + 0.64, s.y + s.h + 0.86));
 }
