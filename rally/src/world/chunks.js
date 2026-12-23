@@ -114,7 +114,7 @@ export class Chunks {
             for (int j = -1; j < 2; j++) for (int i = -1; i < 2; i++) {
               vec2 c = c0 + vec2(i, j); float h = swH(c * vec2(1.37, 2.11) + vec2(11., 5.)), g = fract(h * 57.3), a = fract(h * 911.7); vec2 dv = (c + .5 + (vec2(h, g) - .5) * .8) * 6.2 - q;
               float t = -dot(dv, hv), s = dot(dv, pr), y = t * k / (8. * (.6 + .55 * a)), yc = clamp(y, 0., 1.), w = 3.84 * (1. - yc * sqrt(yc)) * (.8 + .4 * g);   // y: height in the crown
-              float m = smoothstep(w + e, w - e, abs(s)) * step(-.35, y) * step(y, 1.) * step(far, t);
+              float m = (1. - smoothstep(w - e, w + e, abs(s))) * step(-.35, y) * step(y, 1.) * step(far, t);
               lum = mix(lum, (.40 + .72 * yc) * (.74 + .52 * a), m); crN = mix(crN, vec3(-pr.x, 0., -pr.y) * s / w, m); far = m > .5 ? t : far; }
             return lum * 1.445; }
           // brightness of the forest at this place (mean 1); px: metres per pixel across the view; up: metres above the canopy sheet
@@ -134,11 +134,11 @@ export class Chunks {
             float d = length(vFarW - cameraPosition); if (vTop > mix(top, .5, smoothstep(1300., 1700., d)) || vCan < .02) discard;
             float m1 = swN(vFarW.xz / 380.), m2 = swN(vFarW.xz / 95. + 17.); cvF = 1.;
             diffuseColor.rgb = ${canopy} * (.85 + .3 * m2) * mix(forest(px, hv, (mix(.35, 1.2, vTop) - .84) * vCan * 16.), 1.25, .5 * smoothstep(.45, .8, vTop) * (1. - smoothstep(1.5, 4., px))); }` : `#include <color_fragment>
-          { float m1 = swN(vFarW.xz / 380.), m2 = swN(vFarW.xz / 95. + 17.), m3 = swN(vFarW.xz / 24. + 5.);
+          { float m1 = swN(vFarW.xz / 380.), m2 = swN(vFarW.xz / 95. + 17.), m3 = swN(vFarW.xz / 24. + 5.), gw = sqrt(length(dFdx(vFarW.xz)) * length(dFdy(vFarW.xz)));
             // the edge of a wood is ragged: the cover, which runs evenly from one grid point to the next, is cut by noise
             cvF = vCan > .002 ? smoothstep(.36, .5, clamp(vCan * 2.6, 0., 1.) + (m3 - .5) * .55 + (m2 - .5) * .45) : 0.; float sl = 1. - normalize(vFarN).y;
             if (cvF < .995) {
-              diffuseColor.rgb = ${snowy ? 'vec3(.78, .805, .84)' : 'swardTone(vFarW.xz, 1. - sl * .8) * .82'} * (.80 + .26 * m1 + .14 * m2)${snowy ? '' : ' * mix(1., .72 + .5 * swGrain(vFarW.xz, sqrt(length(dFdx(vFarW.xz)) * length(dFdy(vFarW.xz)))), 1. - .8 * smoothstep(500., 2200., length(vFarW - cameraPosition)))'};   // macro tone and grain: no flat sheet; the grain is a few pixels wide at any distance, so it dies away where the air would have blurred it
+              diffuseColor.rgb = ${snowy ? 'vec3(.78, .805, .84)' : 'swardTone(vFarW.xz, 1. - sl * .8) * .82'} * (.80 + .26 * m1 + .14 * m2)${snowy ? '' : ' * mix(1., .72 + .5 * swGrain(vFarW.xz, gw), 1. - .8 * smoothstep(500., 2200., length(vFarW - cameraPosition)))'};   // macro tone and grain: no flat sheet; the grain is a few pixels wide at any distance, so it dies away where the air would have blurred it
               // rock where the ground is steep, broken by noise, banded by strata; never where the canopy stands
               float rk = smoothstep(.3, .55, max(sl, vRock * .5) + (m2 - .5) * .3 + (m3 - .5) * .16) * (1. - cvF);
               vec3 rock = ${biome === 'desert' ? 'vec3(.185, .108, .068)' : 'vec3(.15, .143, .13)'} * (.75 + .4 * m3) * (.85 + .3 * smoothstep(.3, .7, fract(vFarW.y / 7. + m2 * .8)));
