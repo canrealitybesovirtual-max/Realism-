@@ -120,7 +120,7 @@ async function bake(name, { parts, r, h, sp }, winter) {
           const cl = clump(p.leaf, X, Y, Zz); C = depthGrade(leafGrade(p.leaf, C), at(p.shade, 1, 0), p.leaf).map((w, z) => w * cl[z]);
           const K = [at(p.crown, 3, 0), at(p.crown, 3, 1), at(p.crown, 3, 2)], kl = Math.hypot(...K) || 1; N = N.map((w, z) => w * 0.5 + K[z] / kl * 0.5);
           if (p.load) { const s = padAt(p, i0, i1, i2, a, b, c, D, u, v, T.d[q + 3] / 255); C = padGrade(C, s); N = N.map((w, z) => w * (1 - 0.6 * s) + (z === 1 ? 0.6 * s : 0)); }
-        } else C = barkGrade(p.bark, p.old ? footGrade(C, old(p, at(p.uv2, 2, 0), at(p.uv2, 2, 1)), at(p.uv2, 2, 0), at(p.uv2, 2, 1)) : C, Y).map(w => w * (1 - IN[p.bark] * Math.min(1, Math.max(0, (Y / h - 0.1) * 8))));
+        } else C = barkGrade(p.bark, p.old ? footGrade(C, old(p, at(p.uv2, 2, 0), at(p.uv2, 2, 1)), at(p.uv2, 2, 0), at(p.uv2, 2, 1)) : C, Y).map(w => w * (1 - IN[p.bark] * Math.min(1, Math.max(0, (Y / h - 0.1) * 8))) * Math.min(1, 0.4 + Math.max(0, Y)));   // little light at the ground: the foot stands on it instead of ending in a pale edge
         if (winter && !p.leaf) { const up = Math.min(1, Math.max(0, (N[1] - 0.25) / 0.5)); C = C.map((w, z) => w + ([0.86, 0.88, 0.91][z] - w) * up * up * (3 - 2 * up) * 0.83); }   // snow on boughs of wood
         r_ += C[0]; g += C[1]; bl += C[2]; nx += N[0]; ny += N[1]; nz += N[2]; d += Z[o]; m++;
       }
