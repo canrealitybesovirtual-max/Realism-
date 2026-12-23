@@ -28,8 +28,8 @@ export const VIEW_GLSL = /* glsl */`
   float viewR(vec2 d) { float a = atan(d.y, d.x) * ${(NB / (2 * Math.PI)).toFixed(6)}; float a0 = floor(a); int i0 = int(mod(a0, ${NB}.)), i1 = int(mod(a0 + 1., ${NB}.));
     return mix(uViewR[i0], uViewR[i1], a - a0); }
   float viewSide(vec2 d) { float c = dot(normalize(d), uViewB.xy); return 1. - smoothstep(uViewB.w, uViewB.z, c); }
-  // far-band handover band [x, y] for a streamed radius R: 150 .. 70 m inside it, closer in proportion for a short radius
-  vec2 viewBand(float R) { return vec2(max(R - 150., R * .7), max(R - 70., R * .86)); }
+  // far-band handover band [x, y] for a streamed radius R: 240 .. 60 m inside it, closer in proportion for a short radius
+  vec2 viewBand(float R) { return vec2(max(R - 240., R * .6), max(R - 60., R * .88)); }
 `;
 export class ViewCone {
   constructor(q) {
