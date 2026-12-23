@@ -40,7 +40,8 @@ def tube(path, rad, ribs, per, base):
             P.append(path[i] + (x * np.cos(a) + z * np.sin(a)) * r); UV.append([j / m * ribs / 2, L[i] / RIB_L])
             cork = np.clip((1.15 - P[-1][1] + .35 * np.sin(a * 3 + 1) + .2 * np.sin(a * 7 + i)) / .9, 0, 1) * base; g = 1 + .10 * np.sin(L[i] * 2.1 + a) + .22 * max(0, i / n - .8)
             C.append((1 - cork) * np.array([1.02, 1., .95]) * g + cork * np.array([1.55, 1.02, 1.15]))
-    I = [(q, q + m + 1, q + 1, q + 1, q + m + 1, q + m + 2) for i in range(n - 1) for q in range(i * (m + 1), i * (m + 1) + m)]
+    # wound to face outward: the normals and the lit side follow from it
+    I = [(q, q + 1, q + m + 1, q + 1, q + m + 2, q + m + 1) for i in range(n - 1) for q in range(i * (m + 1), i * (m + 1) + m)]
     return np.array(P), np.array(UV), np.array(C), np.array(I).reshape(-1, 3)
 def dome(r, n, top=.35):   # radius along a stem that closes in a rounded tip over the last `top` metres
     return lambda s, L: r * np.sqrt(np.clip(1 - np.clip((s - (L - top)) / top, 0, 1) ** 2, .0004, 1))

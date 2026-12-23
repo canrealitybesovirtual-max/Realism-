@@ -582,15 +582,15 @@ export async function buildVegLib(renderer, q, world) {
   if (desert && lib.snag) {
     const [CJ, CB] = await bin('cactus');
     const m = snowify(new THREE.MeshStandardMaterial({ map: vtex('cactus_c', { srgb: true, q: tq }), vertexColors: true, color: new THREE.Color(1.45, 1.42, 1.38), roughness: 0.78, metalness: 0 }), 'wood'), wood = m.onBeforeCompile;
-    // A far stem never gets thinner than ~1.4 pixels (it would break up into dashes), and well before the ground under it
+    // A far stem never gets thinner than about a pixel (it would break up into dashes), and well before the ground under it
     // stops being drawn each cactus goes into the ground at a distance of its own, foot first in place: it is never cut off
     // by the end of the view, never thins out into flecks and never stands on nothing
     m.onBeforeCompile = st => { wood(st); Object.assign(st.uniforms, VIEWU);
       st.vertexShader = st.vertexShader.replace('#include <common>', '#include <common>\n' + VIEW_GLSL).replace('#include <begin_vertex>', `#include <begin_vertex>
         { vec2 cd = instanceMatrix[3].xz - cameraPosition.xz; float cD = length(cd), cE = min(viewR(cd), ${q.view.toFixed(1)}) * mix(.5, .86, fract(sin(dot(floor(instanceMatrix[3].xz * 4.), vec2(12.9898, 78.233))) * 43758.5453));
-          transformed += normalize(vec3(normal.x, 0., normal.z) + 1e-4) * clamp(cD * .0011 - .19, 0., .8);
+          transformed += normalize(vec3(normal.x, 0., normal.z) + 1e-4) * clamp(cD * .0007 - .13, 0., .5);
           transformed.y -= 9. * smoothstep(cE * .8, cE, cD); }`); };
-    m.customProgramCacheKey = () => 'cactus2';
+    m.customProgramCacheKey = () => 'cactus3';
     CJ.trees.forEach((t, i) => {   // sparse and light: real geometry out to the end of the view, no impostors
       const parts = t.lods.map(l => [{ geo: geom(CB, l, { color: [l.col, 3] }), mat: m, shadow: true }]);
       lib[`cactus${i}`] = { bands: [60 * s, 170 * s, q.view].map((d, b) => ({ d, parts: parts[b] })), obst: lib.snag.obst, size: new THREE.Vector3(t.radius * 2, t.height, t.radius * 2), height: t.height };
