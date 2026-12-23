@@ -163,7 +163,7 @@ vec4 dropsAt(vec2 q, float amount, float vertical) {
 `;
 // what the dirt does per kind of part: the GLSL that sets dirtM (0..1) and dirtC (its colour)
 const GRIME = {
-  // clear-coated livery / black plastic and lamps. Paint white is ~0.58, not paper: the texture's 0.93 leaves no room for form.
+  // clear-coated livery / black plastic and lamps. Paint white is ~0.54, not paper: the texture's 0.93 leaves no room for form.
   // The livery texture has 4 mm to the pixel; vinyl is cut with a knife: where it is magnified each pixel is pushed to the
   // nearer of the two colours around it, which turns the blurred border into a clean edge (five taps, close up only)
   paint: `
@@ -174,8 +174,8 @@ const GRIME = {
         vec3 k = smoothstep(.5 - w, .5 + w, clamp((c - lo) / max(r, vec3(1e-3)), 0., 1.));
         diffuseColor.rgb = mix(c, lo + r * k, (1. - smoothstep(.45, .8, tp)) * smoothstep(.06, .2, big)); } }
     #endif
-    diffuseColor.rgb *= .62 * (1. - .9 * vGap.x); dirtM = bodyGrime(vDirtP, normalize(vDirtN), uDirt); dirtC *= mix(1., uDirtW, grimeClod);`,
-  decal: 'diffuseColor.rgb *= .66; dirtM = bodyGrime(vDirtP, normalize(vDirtN), uDirt) * .9; dirtC *= mix(1., uDirtW, grimeClod);',
+    diffuseColor.rgb *= .58 * (1. - .9 * vGap.x); dirtM = bodyGrime(vDirtP, normalize(vDirtN), uDirt); dirtC *= mix(1., uDirtW, grimeClod);`,
+  decal: 'diffuseColor.rgb *= .62; dirtM = bodyGrime(vDirtP, normalize(vDirtN), uDirt) * .9; dirtC *= mix(1., uDirtW, grimeClod);',
   trim: 'dirtM = bodyGrime(vDirtP, normalize(vDirtN), uDirt); dirtC *= mix(1., uDirtW, grimeClod);',
   // wheels, in the wheel's own frame (the dirt turns with it): rims film over from the lip inward, thicker in the corners;
   // snow packs inside the lip and round the spokes' roots
@@ -387,7 +387,7 @@ function cabinLook(m, U) {
           cabRoof = smoothstep(.55, .8, -cabN.y) * smoothstep(1.325, 1.345, vCabP.y) * cabMatt;
           vec2 rq = vCabP.xz / vec2(.31, .235); vec2 rd = abs(fract(rq + vec2(.5, .3)) - .5) * vec2(.31, .235); float rl = min(rd.x, rd.y), rw = fwidth(rl) + .0012;
           float seam = 1. - smoothstep(.0008, .0008 + rw, rl), st = step(.4, fract((rd.x < rd.y ? vCabP.z : vCabP.x) * 240.)) * (1. - smoothstep(.0025, .005, rw));
-          diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.105, .107, .112) * (1. + grain * .5) * (.55 + .45 * smoothstep(0., .05, rl)) * (1. - .5 * seam * (1. - .5 * st)), cabRoof); }`)
+          diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.112, .103, .114) * (1. + grain * .5) * (.55 + .45 * smoothstep(0., .05, rl)) * (1. - .5 * seam * (1. - .5 * st)), cabRoof); }`)
       .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\n roughnessFactor = mix(roughnessFactor * .85, .95, cabMatt);')
       .replace('#include <metalnessmap_fragment>', '#include <metalnessmap_fragment>\n metalnessFactor *= 1. - cabMatt;')
       .replace('#include <aomap_fragment>', `#include <aomap_fragment>

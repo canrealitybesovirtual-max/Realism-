@@ -35,7 +35,7 @@ function kitGeometry() {
   // ---- foam sleeves: a to b round the tube, a soft uneven skin, a cable tie every ~13 cm
   const sleeve = (a, b, r) => {
     const A = V(...a), B = V(...b), l = A.distanceTo(B), N = Math.max(3, Math.round(l / .036)), g = new THREE.CylinderGeometry(r, r, l, 16, N, true), p = g.attributes.position;
-    for (let i = 0; i < p.count; i++) { const y = p.getY(i) / l + .5, th = Math.atan2(p.getZ(i), p.getX(i)), end = Math.min(1, Math.min(y, 1 - y) * l / .012 + .86), t = Math.round(l / .13), pinch = Math.cos(y * t * Math.PI * 2 + Math.PI) > .93 ? .93 : 1, k = end * pinch * (1 + .02 * Math.sin(th * 3 + y * 9) + .012 * Math.sin(y * 31)); p.setX(i, p.getX(i) * k); p.setZ(i, p.getZ(i) * k); }
+    for (let i = 0; i < p.count; i++) { const y = p.getY(i) / l + .5, th = Math.atan2(p.getZ(i), p.getX(i)), end = Math.min(1, Math.min(y, 1 - y) * l / .012 + .93), t = Math.round(l / .13), pinch = Math.cos(y * t * Math.PI * 2 + Math.PI) > .93 ? .93 : 1, k = end * pinch * (1 + .02 * Math.sin(th * 3 + y * 9) + .012 * Math.sin(y * 31)); p.setX(i, p.getX(i) * k); p.setZ(i, p.getZ(i) * k); }
     g.computeVertexNormals();
     const M = new THREE.Matrix4().compose(A.clone().add(B).multiplyScalar(.5), new THREE.Quaternion().setFromUnitVectors(UP, B.clone().sub(A).normalize()), V(1, 1, 1)); add(paint(g, C.foam), M);
     const t = Math.round(l / .13); for (let i = 0; i < t; i++) { const y = (i + .5) / t * l - l / 2, T = ring(r * .955, .0017, C.tie, 12, 3); T.rotateX(Math.PI / 2); T.translate(0, y, 0); add(T, M); const h = box(.007, .005, .006, C.tie, .001); h.translate(r * .97, y, 0); add(h, M); }
@@ -43,7 +43,8 @@ function kitGeometry() {
   for (const s of [1, -1]) {
     const o = s < 0 ? -.003 : 0;   // the cage sits a little off centre
     sleeve([.5125 * s, 1.287, .205], [.494 * s, 1.342, -.27], .031);          // side rail, over the door
-    sleeve([.4785 * s + o, 1.2955, .1985], [.264 * s + o, 1.3755, -.157], .0245);   // roof diagonal
+    sleeve([.4785 * s + o, 1.2955, .1985], [.2815 * s + o, 1.3689, -.128], .0245);   // roof diagonal, two pieces: the tube bends
+    sleeve([.289 * s + o, 1.3588, -.114], [.2135 * s + o, 1.3648, -.24], .0262);
     sleeve([.528 * s + o, 1.222, .324], [.568 * s + o, .93, .489], .0245);            // the tube down to the dash, beside the screen
   }
   // ---- roof scoop outlets: a turned bezel, louvres behind it
