@@ -11,7 +11,7 @@
 import { dayErrands, homesOf, atTarget, wants, CARDS, LEAVES, PLACES, PIECES, STAMPS, LETTER, BOOKBACK, replyDay, replyOf, MAILMIN } from './errandplan.mjs';
 import { makeNotebook, paintNote, paintSlate, paintCard, dayName } from './notebook.mjs';
 import { LEAF, dateOf } from './season.mjs';
-import { finished, title } from './goods.mjs';
+import { title } from './goods.mjs';
 import { buildPieces } from './flatpieces.mjs';
 
 const SPEC = { chene: 'oak', platane: 'plane', tilleul: 'lime', marronnier: 'chestnut' };
@@ -23,8 +23,10 @@ export function makeErrands(THREE, o) {
   const stamp = id => { if (S.stamps[id] !== undefined) return ''; S.stamps[id] = DAY.D.day; return ` · a new stamp in your notebook: ${STAMPS.find(s => s.id === id).mid.replace('|', ' ').toLowerCase()}`; };
 
   // ------------------------------------------------ what the notebook asks for
-  const IMG = []; const whereTo = e => { const f = e.kind === 'book' ? 'it is on the step; ' : e.kind === 'letter' ? 'it is on the step; ' : `from ${SHOP.SH[e.shop]?.title ?? ''}, `; return f + (e.to.post ? 'to a yellow letter box' : 'to ' + e.to.name); };
-  const G = { S, whereTo, img: i => IMG[i], changed, open: () => S.taken.filter(e => e.st !== 'paid'), reply: m => replyOf(m), blank: () => ITEMS.bag().find(it => !it.k && it.n === 'CARTE POSTALE'),
+  const IMG = []; const TITLE = { fleuriste: 'the florist', pharmacie: 'the pharmacy' }, whereTo = e => {
+    const to = e.to.post ? 'to a yellow letter box' : 'to ' + e.to.name; if (ITEMS.bag().some(it => wants(e, it) && !it.b)) return 'in your bag, ' + to; if (!e.shop) return 'it is on the step, ' + to;
+    const shut = SHOP.litNow(e.shop, DAY.week()) ? '' : ` (${SHOP.closedMsg(e.shop, DAY.week()).split(' · ').pop()})`; return `from ${TITLE[e.shop] ?? SHOP.SH[e.shop]?.title ?? ''}${shut}, ${to}`; };
+  const G = { S, whereTo, img: i => IMG[i], changed, open: () => S.taken.filter(e => e.st !== 'paid'), reply: m => replyOf(m), back: e => giveBack(e), blank: () => ITEMS.bag().find(it => !it.k && it.n === 'CARTE POSTALE'),
     hints() { const L = []; for (const e of today) if (stOf(e) === 'new') { const t = e.kind === 'slate' ? 'Something is chalked on the slate in your flat.' : e.kind === 'board' ? 'The mairie has pinned up a slip by its notice board.' : `There is a note on a door in ${e.h.way}.`; if (!L.includes(t)) L.push(t); } if (mailIn().length) L.push('The post has come: something lies behind your flat’s door.'); return L; },
     write(to, l) { const it = this.blank(); if (!it) return 'No blank postcard in your bag'; it.k = '~card'; it.w = { to, l }; it.t = 'Postcard to ' + { mamie: 'Mamie Odette', paul: 'Paul', lise: 'Tante Lise', clara: 'Clara' }[to]; ITEMS.hold(it, true); o.saved?.(); return `${it.t}: written · ${stampOf() ? 'now a yellow letter box' : 'it needs a stamp (tabac, kiosk, La Poste)'}`; } };
   const NB = makeNotebook(THREE, camera, { G, DAY, euro: SHOP.euro, touch: o.touch, xrOn, say, closed: o.closed });
@@ -54,7 +56,7 @@ export function makeErrands(THREE, o) {
   function newDay() {
     day = DAY.D.day; const busy = new Set(S.taken.map(e => e.h?.door ?? e.kind)); S.shut = S.shut.filter(id => Math.abs(+id.split(':')[0] - day) < 3);
     today = dayErrands(day, P, homes).filter(e => !S.shut.includes(e.id) && !S.taken.some(t => t.id === e.id) && !busy.has(e.h?.door ?? e.kind));
-    for (const s of sites) s.g.removeFromParent(); sites.length = 0; let i = 0; for (const e of [...S.taken, ...today]) { if (i >= 8) break; const s = hang(e, i); if (s) { sites.push(s); i++; } }
+    for (const s of sites) s.g.removeFromParent(); sites.length = 0; let i = 0; for (const e of [...S.taken.filter(e => e.st === 'done'), ...S.taken.filter(e => e.st !== 'done'), ...today]) { if (i >= 8) break; const s = hang(e, i); if (s) { sites.push(s); i++; } }
     ng.clearRect(0, 0, nc.width, nc.height); for (const s of sites) if (!s.slate) paintNote(ng, s.e, (s.cell % 4) * CW, Math.floor(s.cell / 4) * CH, CW, CH); ntex.needsUpdate = true; chalk(); show();
     // things of notes nobody took go in again; today's wait on their steps
     const live = new Set([...S.taken, ...today].map(key)); for (const w of [...ITEMS.S.put]) { const it = w.it; if (it.er && !live.has(it.er) || it.tk !== undefined && gone(w)) ITEMS.lift(w); }
@@ -62,6 +64,8 @@ export function makeErrands(THREE, o) {
       const h = e.h, sd = e.look % 2 ? 1 : -1, x = h.at[0] + h.n[0] * 0.2 + h.r[0] * sd * 0.27, z = h.at[1] + h.n[1] * 0.2 + h.r[1] * sd * 0.27, y = groundAt(x, z); const w = { it: { ...(e.kind === 'book' ? BOOKBACK : { ...LETTER, t: 'Letter to post, from ' + e.who, from: e.addr }), er: e.id, i: uidOf(), d: day }, at: [+x.toFixed(3), +(y + 0.002).toFixed(3), +z.toFixed(3)], yaw: +(Math.atan2(h.n[0], h.n[1]) + (e.look % 9 - 4) * 0.09).toFixed(3), t: DAY.D.day * 1440 + DAY.D.min }; ITEMS.S.put.push(w); ITEMS.stood(w); }
     NB.draw();
   }
+  // a promise handed back: the note hangs again if it is today's, what came with it goes in
+  function giveBack(e) { S.taken = S.taken.filter(t => t.id !== e.id); const B = ITEMS.bag(); for (const it of B.filter(q => q.er === e.id)) spend(it); for (const w of [...ITEMS.S.put]) if (w.it.er === e.id) ITEMS.lift(w); newDay(); changed(); }
   const gone = w => w.it.tk !== day && (w.it.fl2 ? day - w.it.tk > 3 || day < w.it.tk : true);
   function show() { for (const s of sites) { const st = stOf(s.e); s.note.visible = s.pin.visible = !s.slate && (st === 'new' || st === 'taken'); s.env.visible = st !== 'paid'; if (s.slate) s.env.visible = st === 'done'; else if (st === 'done') s.env.position.y = 0.02; } chalk(); }
 
@@ -79,7 +83,7 @@ export function makeErrands(THREE, o) {
   const STAMPED = ['TIMBRE', 'LETTRE VERTE', 'LETTRE', 'INTERNATIONAL', 'CARNET X12'], stampOf = () => ITEMS.bag().find(it => !it.k && STAMPED.includes(it.n)), written = () => ITEMS.S.held?.k === '~card' ? ITEMS.S.held : ITEMS.bag().find(it => it.k === '~card'), lettered = () => ITEMS.bag().find(it => it.k === '~letter' && it.er);
   const spend = it => { const B = ITEMS.bag(), i = B.indexOf(it); if (ITEMS.S.held === it) ITEMS.hold(null, true); if (i >= 0) B.splice(i, 1); };
   function post() {
-    const l = lettered(); if (l) { spend(l); const e = S.taken.find(q => q.id === l.er) ?? take(today.find(q => q.id === l.er)); if (e) finish(e); return; }
+    const l = lettered(); if (l) { spend(l); const e = S.taken.find(q => q.id === l.er) ?? take(today.find(q => q.id === l.er)); if (e) finish(e); else say('Posted'); return; }
     const c = written(); if (c) { const s = stampOf(); if (!s) { say('It needs a stamp: the tabac, the kiosk or La Poste'); return; } if (s.n === 'CARNET X12' && (s.u = (s.u ?? 12) - 1) > 0) void 0; else spend(s); spend(c); S.sent++; S.posted.push({ to: c.w.to, l: c.w.l, d: day, on: replyDay(day) }); say('Posted · the answer comes to your flat, ' + dayName(replyDay(day))); changed(); return; }
     if (G.blank()) { NB.write(xrOn()); return; } say('La Poste, collection at 15:30 · nothing of yours to post');
   }
@@ -101,14 +105,14 @@ export function makeErrands(THREE, o) {
   // how far the ray passes from a point, and how far along it: only what is in front, within reach
   const miss = (p, reach) => { _v.copy(p).sub(_o); const t = _v.dot(_d); if (t < 0.05 || t > reach) return 9; return _v.addScaledVector(_d, -t).length(); };
   const open = () => SHOP.S.open || ITEMS.S.mode || ITEMS.S.placing || NB.on || o.busy?.();
-  function look() {
+  function look() {                                                   // (never through a door or a wall: a note is read from its own side, a card must be in sight)
     if (open()) return null; aim();
-    for (const s of sites) { const st = stOf(s.e); if (st !== 'new' && st !== 'done') continue; if (s.slate) s.at.copy(SL.g.position); else s.g.getWorldPosition(s.at); if (Math.abs(s.at.x - PL.pos.x) > 2.4 || Math.abs(s.at.z - PL.pos.z) > 2.4) continue; if (miss(s.at, 2.0) < (s.slate ? 0.24 : 0.17)) return { note: s, st }; }
-    for (let i = 0; i < 12; i++) { const m = CARD[i]; if (m.visible && Math.abs(m.position.x - PL.pos.x) < 2.6 && Math.abs(m.position.z - PL.pos.z) < 2.6 && miss(m.position, 2.8) < 0.18) return { card: i }; }
-    if (mailB.visible && miss(mailB.position, 3) < 0.26) return { mail: 1 }; return null;
+    for (const s of sites) { const st = stOf(s.e); if (st !== 'new' && st !== 'done') continue; if (s.slate) { s.at.copy(SL.g.position); s.n.set(0, 0, -1); } else { s.g.getWorldPosition(s.at); s.n.set(0, 0, 1).applyQuaternion(s.g.getWorldQuaternion(_q)); } if (Math.abs(s.at.x - PL.pos.x) > 2.4 || Math.abs(s.at.z - PL.pos.z) > 2.4) continue; if (_v.copy(PL.pos).sub(s.at).dot(s.n) > 0.02 && miss(s.at, 2.0) < (s.slate ? 0.24 : 0.17)) return { note: s, st }; }
+    for (let i = 0; i < 12; i++) { const m = CARD[i]; if (m.visible && Math.abs(m.position.x - PL.pos.x) < 2.6 && Math.abs(m.position.z - PL.pos.z) < 2.6 && miss(m.position, 2.8) < 0.18 && (o.sight?.(_o, m.position) ?? true)) return { card: i }; }
+    if (mailB.visible && PL.pos.z < HOME.front[1] - 0.3 && miss(mailB.position, 3) < 0.26) return { mail: 1 }; return null;
   }
   const act = h => h.note ? h.st === 'done' ? `${h.note.e.who}: an envelope for you (E: take it)` : h.note.slate ? 'The slate: a message from Mme Kieffer (E: read it)' : h.note.e.kind === 'board' ? 'A slip from the mairie (E: read it)' : `A note pinned to the door (E: read it)` : h.card !== undefined ? 'An old postcard (E: pick it up)' : 'The post has come (E: pick it up)';
-  let last = '', hush = 0; const tell = t => { say(t); hush = 3.2; last = t; };      // what we just said stands for a moment before the next prompt
+  let last = '', told = '', hush = 0; const tell = t => { say(t); hush = 3.2; last = told = t; };      // what we just said stands for a moment before the next prompt
   const onStep = () => { for (const w of ITEMS.S.put) if (w.it.er && Math.abs(w.at[0] - PL.pos.x) < 2.2 && Math.abs(w.at[2] - PL.pos.z) < 2.2 && miss(_w.fromArray(w.at), 2.6) < 0.2) return w; return null; }, _w = new THREE.Vector3();
   function prompt() { if (hush > 0 && !look()) return true; const h = look(); let t = '', w; if (h) t = act(h); else if (!open() && (w = onStep())) t = title(w.it) + ' (E: pick it up)'; else if (!open() && !PL.sit) { if (nearBox() && (lettered() || written() || G.blank())) t = lettered() || written() ? 'Letter box (E: post it)' : 'Letter box (E: write a postcard)'; else { leafAt = nearLeaf(); if (leafAt && !ITEMS.S.held) t = `${LEAVES.find(l => l[0] === leafAt[0])[1]} (E: a leaf for the herbarium)`; } } if (t !== last) { last = t; if (t) say(t); } return !!t; }
   function take(e) { if (!e) return null; const t = { ...e, st: 'taken' }; S.taken.push(t); const s = sites.find(q => q.e.id === e.id); if (s) s.e = t; return t; }
@@ -135,10 +139,11 @@ export function makeErrands(THREE, o) {
   let t1 = 0, t2 = 0; const SETTLE = new WeakSet();   // (a thing put down is looked at twice: its own word first, then ours)
   const near = () => { for (let i = 0; i < 12; i++) CARD[i].visible = !S.cards.includes(i) && Math.hypot(CARDS[i].p[0] - PL.pos.x, CARDS[i].p[2] - PL.pos.z) < 22; };
   function update(dt) {
-    if (!shelved) { shelved = true; shelf(SHOP.S.extra); } hush -= dt; if (DAY.D.day !== day) { newDay(); near(); } if ((t1 -= dt) > 0) return; t1 = 0.35;
+    if (!shelved) { shelved = true; shelf(SHOP.S.extra); } if ((hush -= dt) > 0 && !open()) say(told); if (DAY.D.day !== day) { newDay(); near(); } if ((t1 -= dt) > 0) return; t1 = 0.35;
     for (const s of sites) s.g.visible = Math.hypot(PL.pos.x - (s.D ? s.D.mid[0] : s.slate ? SL.g.position.x : s.g.position.x), PL.pos.z - (s.D ? s.D.mid[1] : s.slate ? SL.g.position.z : s.g.position.z)) < 34; near();
     const inHome = Math.hypot(PL.pos.x - SL.g.position.x, PL.pos.z - SL.g.position.z) < 26; SL.g.visible = inHome; mailB.visible = inHome && mailIn().length > 0; if (inHome) { SL.m.color.copy(roomM.color); SL.w.color.set(0x5f4528).multiply(roomM.color); mailB.material.color.copy(roomM.color); } FLAT.update(inHome);
-    for (const w of ITEMS.S.put) { const it = w.it; if (it.tk !== undefined) continue; const e = S.taken.find(q => q.st === 'taken' && wants(q, it) && !finished(it) && atTarget(q, w.at[0], w.at[1], w.at[2], q.to.room ? roomAt(...w.at) : null)); if (e && !(SETTLE.has(w) || !SETTLE.add(w))) continue; if (e) { it.tk = day; if (e.any) it.fl2 = 1; if (it.er) delete it.er; finish(e); break; } }
+    for (const w of ITEMS.S.put) { const it = w.it; if (it.tk !== undefined) continue; const e = S.taken.find(q => q.st === 'taken' && wants(q, it) && !it.b && atTarget(q, w.at[0], w.at[1], w.at[2], q.to.room ? roomAt(...w.at) : null)); if (e && !(SETTLE.has(w) || !SETTLE.add(w))) continue; if (e) { it.tk = day; if (e.any) it.fl2 = 1; if (it.er) delete it.er; finish(e); break; } }
+    for (const e of today) if ((e.kind === 'book' || e.kind === 'letter') && stOf(e) === 'new' && ITEMS.bag().some(it => it.er === e.id)) { take(e); say(`For ${e.who} · ${e.kind === 'book' ? 'back to the library' : 'to a yellow letter box'}: it is in your notebook`); show(); changed(); break; }   // picked off the step without reading the note
     if ((t2 -= t1) > 0) return; t2 = 1.4;
     for (const w of [...ITEMS.S.put]) if (w.it.tk !== undefined && !w.it.fl2 && roomAt(...w.at) !== 'home' && Math.hypot(w.at[0] - PL.pos.x, w.at[2] - PL.pos.z) > 16) ITEMS.lift(w);   // taken in once you have gone
     for (const p of PLACES) { if (S.places.includes(p[0])) continue; const q = p[2]; if (q.room ? roomAt(PL.pos.x, PL.pos.y, PL.pos.z) === q.room : Math.hypot(PL.pos.x - q.at[0], PL.pos.z - q.at[1]) < q.r && (q.y === null || Math.abs(PL.pos.y - q.y) < 1.6)) { S.places.push(p[0]); const n = S.places.length, t = n === PLACES.length ? stamp('arpenteur') : n === 12 ? stamp('flaneur') : ''; if (t) say(p[1] + t); changed(); } }

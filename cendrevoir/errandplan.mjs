@@ -34,7 +34,7 @@ export function homesOf(P, T) {
 }
 
 // ---------------------------------------------------------------- what is asked for: [thing, shop, French, English]
-const DOOR = [
+const DOOR = [                                                          // (and from month to month, where the words only fit part of the year)
   ['BAGUETTE', 'boulangerie', 'Pain pour demain : une baguette, pas trop cuite. Je rentre tard.', 'Bread for tomorrow: one baguette, not too dark. I am home late.'],
   ['PAIN COMPLET', 'boulangerie', 'Un pain complet, s’il vous plaît. Mon genou ne veut plus de l’escalier.', 'A wholemeal loaf, please. My knee has given up on the stairs.'],
   ['CROISSANT', 'boulangerie', 'Un croissant pour la petite, c’est son anniversaire. Chut !', 'A croissant for the little one, it is her birthday. Not a word!'],
@@ -48,13 +48,13 @@ const DOOR = [
   ['POMMES 1KG', 'primeur', 'Un kilo de pommes pour la tarte de dimanche.', 'A kilo of apples for the Sunday tart.'],
   ['CAMOMILLE', 'herboriste', 'De la camomille. Les cloches me réveillent à chaque heure.', 'Camomile. The bells wake me every hour.'],
   ['SAVON', 'herboriste', 'Un savon de chez Ritter, celui qui sent la lavande.', 'A bar of soap from Ritter, the lavender one.'],
-  ['PASTILLES', 'pharmacie', 'Des pastilles pour la toux. Je ne sors pas avec ce brouillard.', 'Cough pastilles. I am not going out in this fog.'],
+  ['PASTILLES', 'pharmacie', 'Des pastilles pour la toux. Je ne sors pas avec ce brouillard.', 'Cough pastilles. I am not going out in this fog.', [10, 2]],
   ['CREME MAINS', 'pharmacie', 'Une crème pour les mains, le jardin me les abîme.', 'Hand cream, the garden is ruining mine.'],
   ['JOURNAL', 'tabac', 'Le journal du jour, pour les mots croisés.', 'Today’s newspaper, for the crossword.'],
   ['LAINE', 'mercerie', 'Une pelote de laine. Il me manque la deuxième manche.', 'A ball of wool. I am one sleeve short.'],
   ['FIL', 'mercerie', 'Une bobine de fil : le rideau du salon a lâché.', 'A reel of thread: the drawing-room curtain has come down.'],
   ['AMPOULE', 'quincaillerie', 'Une ampoule. Je lis à la bougie depuis lundi.', 'A light bulb. I have been reading by candle since Monday.'],
-  ['FICELLE', 'quincaillerie', 'De la ficelle pour les tomates, ou ce qu’il en reste.', 'String for the tomatoes, or what is left of them.'],
+  ['FICELLE', 'quincaillerie', 'De la ficelle pour les tomates, ou ce qu’il en reste.', 'String for the tomatoes, or what is left of them.', [6, 10]],
   ['LACETS', 'cordonnier', 'Une paire de lacets. Je suis bloqué en pantoufles.', 'A pair of laces. I am stuck in slippers.'],
   ['ECLAIR', 'patisserie', 'Un éclair. C’est pour le chat. (Non.)', 'An éclair. It is for the cat. (It is not.)'],
   ['LESSIVE', 'laverie', 'Une dose de lessive de chez Mme Zimmer, la corde est vide.', 'A measure of washing powder from Mme Zimmer, the line is empty.'],
@@ -100,7 +100,7 @@ export function dayErrands(day, P, homes) {
   const out = [], r = k => H(day + 11, k), used = new Set(), home = k => { let i = Math.floor(r(k) * homes.length); while (used.has(i)) i = (i + 1) % homes.length; used.add(i); return homes[i]; };
   const pick = (L, k, ok) => { for (let i = 0, j = Math.floor(r(k) * L.length); i < L.length; i++) { const e = L[(j + i) % L.length], c = ok(e); if (c) return [e, c]; } return null; };
   const who = (h, k) => (r(k) < 0.52 ? 'Mme ' : r(k) < 0.86 ? 'M. ' : 'Famille ') + h.fam, taken = new Set();
-  const door = k => { const q = pick(DOOR, k, e => !taken.has(e[0]) && can(P, e[1], [e[0]], day)); if (!q) return; const [e, c] = q, h = home(k + 1), gift = r(k + 3) < 0.3 ? GIFTS[Math.floor(r(k + 4) * GIFTS.length)] : null; taken.add(e[0]);
+  const door = k => { const mo = dateOf(day).m, q = pick(DOOR, k, e => !taken.has(e[0]) && (!e[4] || (e[4][0] <= e[4][1] ? mo >= e[4][0] && mo <= e[4][1] : mo >= e[4][0] || mo <= e[4][1])) && can(P, e[1], [e[0]], day)); if (!q) return; const [e, c] = q, h = home(k + 1), gift = r(k + 3) < 0.3 ? GIFTS[Math.floor(r(k + 4) * GIFTS.length)] : null; taken.add(e[0]);
     out.push({ kind: 'door', who: who(h, k + 2), h, n: c.n, shop: e[1], fr: e[2], en: e[3], pay: Math.ceil(c.p) + (gift ? 0 : 1 + Math.floor(r(k + 5) * 3)), gift, to: { step: h.at, n: h.n, y: h.y, name: 'their doorstep' } }); };
   door(10); const slate = r(1) < 0.62, board = r(2) < 0.42, carry = r(3) < 0.5; if (r(4) < 0.35 || !slate && !board && !carry) door(20);
   if (slate) { const q = pick(SLATE, 30, e => !taken.has(e[0]) && can(P, e[1], [e[0]], day)); if (q) { const [e, c] = q; taken.add(e[0]); out.push({ kind: 'slate', who: 'Mme Kieffer', n: c.n, shop: e[1], fr: e[2], en: e[3], pay: Math.ceil(c.p) + 1, gift: null, to: { room: 'home', name: 'your own table or worktop' } }); } }

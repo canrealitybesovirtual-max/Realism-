@@ -4896,3 +4896,14 @@ Lab (6 guns): grip R/L fires, off-angle grips settle, barrel grab can't fire, re
 - Reeds: olive going to straw, buff drooping plumes. Ivy and basket foliage less neon. Mooring bollards are visible iron, not black.
 - plan.mjs `copingAt(x, z, h)`: the one rule for things lying on the canal parapets (their colliders stand 0.3 m over the stone). groundAt and leaves.mjs use it; 300 leaves used to hang 0.3 m over the coping. Tested in test.mjs with hull triangle counts and NaN.
 - Left: no light under the bridges at night, the launch's outboard is boxy, the parapets have no overhanging coping (bicycles and flower boxes are fitted to them).
+
+## Cendrevoir: the notebook, walked through again
+- A note, slate, letter on the mat or old postcard is only offered from its own side and in sight: `look()` in errands.mjs tests the note's normal, and `sight(a, b)` (index.html, one Rapier ray) for the cards. Before, E worked through walls and doors.
+- In À faire a note opens large when chosen; there "Give the note back" drops the promise (`giveBack`: today's note hangs again, a borrowed book or letter goes in). Needed because a jump in the almanac can put a seasonal thing months away.
+- The red line of a note says where the thing is now: "in your bag", or the shop and, while it is shut, when it opens (`whereTo`, SHOP.closedMsg).
+- A book or letter taken off a step without reading its note is entered in the notebook by itself. A thing already bitten into does not count. Envelopes waiting for you always get a place on their door first (8 note places).
+- Door notes may carry months ([from, to], DOOR's fifth field): fog lozenges October to February, tomato string June to October.
+- useitems.mjs findPlace: a long thing that does not fit the way it is held is tried a quarter turn round (a baguette on a narrow door step).
+- `tell` messages ("take the envelope") are repeated each step for 3.2 s so the bag's own prompts do not wipe them.
+- notebook.mjs `wrap` keeps " !" and " ?" with their word; the postcard page fits phones held upright.
+- Checked in the game after the merge: all 5 errand kinds, each room the mairie can send you to, all 60 doorsteps (the pavement right in front counts), all 12 cards, 10 leaves, a card written, posted and answered on a phone, save and load.
