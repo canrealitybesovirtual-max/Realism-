@@ -20,7 +20,7 @@ export function makePlaythings(THREE, o) {
   function lay(name, geo, mat, list, phys, near, r, col, mass, off) {
     const im = new THREE.InstancedMesh(geo, mat, list.length), m = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler(), v = new THREE.Vector3(), s = new THREE.Vector3(1, 1, 1);
     list.forEach((t, i) => { q.setFromEuler(e.set(t.rx ?? 0, t.yaw ?? 0, t.rz ?? 0, 'YXZ')); v.set(0, -r, 0).applyQuaternion(q); const y = (t.y ?? groundAt(t.x, t.z)) + (t.h ?? r); im.setMatrixAt(i, m.compose(v.add(new THREE.Vector3(t.x, y, t.z)), q, s)); if (t.c) im.setColorAt(i, new THREE.Color(t.c)); });
-    im.receiveShadow = true; im.frustumCulled = false; im.name = 'loose ' + name; scene.add(im); meshes.push(im); im.userData.home = im.instanceMatrix.array.slice(); return BODIES.source({ name, im, phys, near, r: () => r, col, mass: () => mass, off, soft: r, lie: name === 'can' ? 0.033 : r }); }
+    im.receiveShadow = true; im.frustumCulled = false; im.name = 'loose ' + name; scene.add(im); meshes.push(im); return BODIES.source({ name, im, phys, near, r: () => r, col, mass: () => mass, off, soft: r, lie: name === 'can' ? 0.033 : r }); }
   // a football: 22 cm, stitched panels, the white gone grey and scuffed
   const ballTex = (f) => { const c = document.createElement('canvas'); c.width = 128; c.height = 64; f(c.getContext('2d')); const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.magFilter = THREE.NearestFilter; return t; };
   const fb = ballTex(g => { g.fillStyle = '#c9c4b6'; g.fillRect(0, 0, 128, 64); for (let i = 0; i < 700; i++) { g.fillStyle = `rgba(${H(i, 1) < 0.5 ? '90,84,70' : '225,222,210'},0.22)`; g.fillRect(H(i, 2) * 128, H(i, 3) * 64, 2 + H(i, 4) * 3, 1); }
@@ -67,7 +67,7 @@ export function makePlaythings(THREE, o) {
   let dayN = -1, up = null, loadT = 0.6, saved = null;
   function update(dt, me, wish, seat) {
     if (saved && (loadT -= dt) <= 0) { BODIES.load(saved, day()); saved = null; }
-    if (dayN !== day()) { const first = dayN < 0; dayN = day(); if (!first) for (const im of meshes) { im.instanceMatrix.array.set(im.userData.home); im.instanceMatrix.needsUpdate = true; } }      // tidied in the night
+    if (dayN !== day()) { const first = dayN < 0; dayN = day(); if (!first) BODIES.tidy(); }      // tidied in the night
     if (fruitS && up !== market()) { up = market(); fruitS.im.visible = up; }
     let nearest = 1e9; sitting = null; for (const c of CH) { const d = Math.hypot(c.e.p[0] - me.x, c.e.p[1] - me.z); nearest = Math.min(nearest, d); if (seat && Math.abs(seat.p[0] - c.e.p[0]) + Math.abs(seat.p[1] - c.e.p[1]) < 0.1) sitting = c; } awayT = nearest > 9 ? awayT + dt : 0;
     if (nearest < 3 || awayT > 6 && awayT < 7 || sitting) for (const c of CH) chairStep(c, dt, me, wish);

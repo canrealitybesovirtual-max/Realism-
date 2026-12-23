@@ -33,10 +33,10 @@ export function makeWeathervane(THREE, scene, uW) {
   const body = new THREE.Mesh(cg, gilt); cock.add(body);
   const eye = new THREE.Mesh(new THREE.SphereGeometry(0.018, 6, 4), iron); eye.position.set(0.36, 0.73, 0); eye.scale.z = 1.6; cock.add(eye);
   G.traverse(o => { if (o.isMesh) o.castShadow = true; });
-  let th = 0, w = 0, t = 0, init = false;
+  const rec = [0, 0, 0, 0, 0, 0]; let th = 0, w = 0, t = 0, init = false;
   function update(dt) {
     dt = Math.min(dt, 0.1); t += dt;
-    const v = uW.value, gust = v.w, tx = -v.y, tz = -v.z;                      // head upwind
+    const v = uW.value, gust = Math.min(1.4, uW.at(G.position.x, G.position.z, rec)[4]), tx = -v.y, tz = -v.z;                      // head upwind
     const tgt = Math.atan2(-tz, tx) + (0.12 + 0.3 * gust) * Math.sin(t * 0.83) * Math.sin(t * 0.31 + 1.7) + 0.05 * Math.sin(t * 3.1) * gust;
     if (!init) { th = tgt; init = true; }
     let d = tgt - th; d -= Math.round(d / (2 * Math.PI)) * 2 * Math.PI;

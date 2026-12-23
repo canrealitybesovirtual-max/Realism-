@@ -204,7 +204,7 @@ export function makeCorvids(THREE, scene, P, T) {
       };
       function startFly(to) {
         const w = W2, a = G.position.clone(), k = rnd() * 12, b = spot(to, 0, k).add(V(0, 0.06, 0));
-        w.st = 'fly'; w.fly = { a, b, to, k, t: 0, dur: Math.max(1.5, a.distanceTo(b) / 7) };
+        { const o = trunk[w.tree]?.o; if (o) scene.userData.shake?.(o[0], o[1], 0.35); } w.st = 'fly'; w.fly = { a, b, to, k, t: 0, dur: Math.max(1.5, a.distanceTo(b) / 7) };
       }
       WP.update(0, null);
     }

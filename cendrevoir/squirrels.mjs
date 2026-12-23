@@ -47,7 +47,7 @@ export function makeSquirrels(THREE, scene, P, groundAt) {
         s.y = groundAt(s.x, s.z);
       } else if (s.st === 'climb') {                                  // up the trunk in a slight spiral; into the crown, or clinging to watch
         s.h = Math.min(s.top, s.h + dt * (s.top > 4 ? 1.6 : 2.4)); s.ang += dt * (s.top > 4 ? 0.5 : 0.15);
-        if (s.h >= s.top) { if (s.top > 4) { s.st = 'crown'; s.wait = 20 + R(s.t, 12) * 40; } else { s.st = 'cling'; s.wait = 6 + R(s.t, 13) * 8; } }
+        if (s.h >= s.top) { if (s.top > 4) { s.st = 'crown'; scene.userData.shake?.(s.tree.p[0], s.tree.p[1], 0.4); s.wait = 20 + R(s.t, 12) * 40; } else { s.st = 'cling'; s.wait = 6 + R(s.t, 13) * 8; } }
       } else if (s.st === 'cling') {                                  // peering round the trunk; keeps on the far side while you move
         const away = Math.atan2(-(pos.z - s.tree.p[1]), -(pos.x - s.tree.p[0])); let da = ((away - s.ang + Math.PI) % 6.283 + 6.283) % 6.283 - Math.PI; s.ang += Math.max(-1.5 * dt, Math.min(1.5 * dt, da));
         if (s.wait <= 0 && !near) { s.st = 'down'; } else if (s.wait <= 0) s.wait = 3;

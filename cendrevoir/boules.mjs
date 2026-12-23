@@ -23,6 +23,7 @@ export function makeBoules(THREE, scene, P) {
   const bed = new THREE.Mesh(new THREE.PlaneGeometry(f.w - 0.1, f.d - 0.1).rotateX(-Math.PI / 2), wets(new THREE.MeshLambertMaterial({ map: tex, polygonOffset: true, polygonOffsetFactor: 0, polygonOffsetUnits: -2 }), 0.4, true));
   bed.position.set(f.x, y + 0.006, f.z); bed.receiveShadow = true; scene.add(bed);
   // edging: treated pine boards on edge (15 x 5 cm), stakes at the corners and every 2 m, greyed and checked by the weather
+  bed.material.defines = { SN_GND: '0.5' };                                   // snow lies on it as on the setts round it
   const wood = wets(new THREE.MeshLambertMaterial({ color: 0x6b5a44 }), 0.35), parts = [], post = [];
   const board = (ax, az, bx, bz) => parts.push([ax, az, bx, bz]);
   board(x0, z0, x1, z0); board(x0, z1, x1, z1); board(x0, z0, x0, z1); board(x1, z0, x1, z1);

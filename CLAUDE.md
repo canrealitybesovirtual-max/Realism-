@@ -4831,3 +4831,12 @@ Lab (6 guns): grip R/L fires, off-angle grips settle, barrel grab can't fire, re
 - Pigeons, cats, dogs, squirrels shelter from snow as from rain (index.html _wet). Lying leaves hide under more than 2 cm of snow (leaves.mjs buried). What is in your hand or turns on a panel takes no snow. Fallen slabs lie about 7 minutes and sink away.
 - Your own shadow has its head and rounded shoulders (its caps were culled), drawn out by a low sun.
 - Measured: first snowfall by hand, worst frame 140 ms in software rendering, no new programs while it snows; a snowy street view 370-930 draws, about 1.0-1.6M triangles (October 310-550, 0.85-1.1M in the squares).
+
+## Cendrevoir: things that behave like things, second pass (corrections)
+- bodies.mjs: a push on anything over 2 kg is limited to a leg's strength (62 N), so pumpkins no longer climb steps; `firm: true` bodies (boules and jack in play) are stepped over, never kicked. A body taken away while in the air (over 45 m off, too many live) is put down on what is under it; nothing still moving is stopped by the 16 s limit (60 s at most). `b.blow` sums a blow over a few steps (glass now breaks however it lands). Rolling is braked by snow (`snowAt`, from SNOW.depth). `BODIES.tidy()` at midnight puts every loose thing back (apples and pumpkins too).
+- `WIND.shake(x, z, k)` (also `scene.userData.shake`): the crown of the tree whose foot is at x, z shivers for about two seconds: a ball on the trunk, the woodpecker leaving, a squirrel arriving in the crown.
+- The weather's rise or fall scales the wind record at once (a storm's wind no longer comes 25-45 s after its rain); only the gusts travel.
+- Museum, mairie, school and gendarmerie flags read the record at their own pole, the weathervane at the church (`uW.rec`, `uW.at`).
+- rolls.mjs: conkers and acorns run down slopes and sink in the canal.
+- throw.mjs: in the headset only the hand's own motion counts (walking or a snap turn is no throw), and a second squeeze throws too. `THROW.inAir(bag)`: a save made while something flies keeps it in the bag.
+- Petanque: the jack is painted red-orange (seen at 8 m); no play with over 2 cm of snow on the court. The court takes snow like the paving (SN_GND).

@@ -248,7 +248,7 @@ export function makeItems(THREE, o) {
   // the headset's right controller: A bites, sips or reads; the grip shows where to put it; also straight to the mouth
   const vr = { a: false, g: false, st: 0, mouth: 0 };
   function vrButtons(gp, ay, ax) {
-    const a = !!gp.buttons[4]?.pressed, g = !!gp.buttons[1]?.pressed; if (S.mode) { const v = Math.abs(ay) > 0.6 ? Math.sign(ay) : Math.abs(ax) > 0.6 ? Math.sign(ax) * 2 : 0; if (v && v !== vr.st) { if (Math.abs(v) === 1) move(v); else side(v / 2); } vr.st = v; if (g && !vr.g) close(); } else if (!SHOP.S.open) { if (a && !vr.a) S.held ? bite() : o.tap?.(); if (g && !vr.g && S.held) togglePlacing(); if (!g && vr.g && S.placing && o.throwing?.flick()) { } } vr.a = a; vr.g = g;
+    const a = !!gp.buttons[4]?.pressed, g = !!gp.buttons[1]?.pressed; if (S.mode) { const v = Math.abs(ay) > 0.6 ? Math.sign(ay) : Math.abs(ax) > 0.6 ? Math.sign(ax) * 2 : 0; if (v && v !== vr.st) { if (Math.abs(v) === 1) move(v); else side(v / 2); } vr.st = v; if (g && !vr.g) close(); } else if (!SHOP.S.open) { if (a && !vr.a) S.held ? bite() : o.tap?.(); if (g && !vr.g && S.held) togglePlacing(); if (!g && vr.g && S.held) o.throwing?.flick(); } vr.a = a; vr.g = g;
   }
 
   // ------------------------------------------------ every frame

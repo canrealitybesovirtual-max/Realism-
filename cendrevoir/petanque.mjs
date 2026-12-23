@@ -1,5 +1,5 @@
 // Cendrevoir: petanque on the court of Place du Petrin. Six steel boules (75 mm, 720 g: three bright, three burnished dark) and a
-// boxwood jack (30 mm, 15 g) stand in a rack at the throwing end. E takes them: step into the scratched circle and throw the jack
+// red-painted boxwood jack (30 mm, 15 g) stand in a rack at the throwing end. E takes them: step into the scratched circle and throw the jack
 // (6 to 10 m), then the boules, bright against dark: whoever is not nearest plays, as the rules have it. They fly, bite into the
 // grit, roll with real weight and click each other aside. When all six lie, a tape is laid from the jack to the best one and
 // the end is counted; first to 13. Alone, both colours are yours; your best boule is kept. No sound, nobody but you.
@@ -16,7 +16,7 @@ export function makePetanque(THREE, o) {
     wall(f.x, z0, f.w / 2, 0.03); wall(f.x, z1, f.w / 2, 0.03); wall(x0, f.z, 0.03, f.d / 2); wall(x1, f.z, 0.03, f.d / 2); world.createCollider(RAPIER.ColliderDesc.cuboid(f.w / 2, 0.1, f.d / 2).setTranslation(f.x, gy - 0.1, f.z).setFriction(0.85).setRestitution(0.16).setCollisionGroups(FENCE_GROUP), ground); }
   // ------------------------------------------------ the balls: a groove pattern on each pair, scuffed steel
   const tex = (base, line, sc) => { const c = document.createElement('canvas'); c.width = 64; c.height = 32; const g = c.getContext('2d'); g.fillStyle = base; g.fillRect(0, 0, 64, 32); for (let i = 0; i < 240; i++) { const h = Math.sin(i * 91.7) * 4375.5, k = Math.sin(i * 37.3) * 7351.1; g.fillStyle = `rgba(${sc},${0.12 + 0.2 * (h - Math.floor(h))})`; g.fillRect((h - Math.floor(h)) * 64, (k - Math.floor(k)) * 32, 1 + (i % 3), 1); } g.fillStyle = line; for (const y of [9, 12, 19, 22]) g.fillRect(0, y, 64, 1); const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.magFilter = THREE.NearestFilter; return t; };
-  const mats = [new THREE.MeshPhongMaterial({ map: tex('#a3a5a4', '#5c5f61', '60,60,60'), shininess: 55, emissive: 0x0d0d0e, specular: 0x8a8c8e }), new THREE.MeshPhongMaterial({ map: tex('#3b3a3c', '#8a8a8c', '150,140,130'), shininess: 40, emissive: 0x0a0a0b, specular: 0x5a5a5e })], jackM = new THREE.MeshLambertMaterial({ color: 0xc9a25a }), geo = new THREE.SphereGeometry(RB, 16, 12), jgeo = new THREE.SphereGeometry(RJ, 10, 8);
+  const mats = [new THREE.MeshPhongMaterial({ map: tex('#a3a5a4', '#5c5f61', '60,60,60'), shininess: 55, emissive: 0x0d0d0e, specular: 0x8a8c8e }), new THREE.MeshPhongMaterial({ map: tex('#3b3a3c', '#8a8a8c', '150,140,130'), shininess: 40, emissive: 0x0a0a0b, specular: 0x5a5a5e })], jackM = new THREE.MeshLambertMaterial({ color: 0xa9532f }), geo = new THREE.SphereGeometry(RB, 16, 12), jgeo = new THREE.SphereGeometry(RJ, 10, 8);
   // the rack: a wooden tray on two legs by the circle, a round hole for each, a cup for the jack; the tally on a small slate over it
   const RX = x0 - 0.42, RZ = CZ - 1.15, RY = gy + 0.62, rack = new THREE.Group(); rack.position.set(RX, gy, RZ); scene.add(rack); const wood = new THREE.MeshLambertMaterial({ color: 0x75583a }), dark = new THREE.MeshLambertMaterial({ color: 0x2c241b }), box = (w, h, d, x, y, z, m = wood) => { const q = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), m); q.position.set(x, y, z); q.castShadow = q.receiveShadow = true; rack.add(q); return q; };
   box(0.2, 0.025, 0.84, 0, 0.6, 0); box(0.022, 0.05, 0.84, 0.1, 0.62, 0); box(0.022, 0.05, 0.84, -0.1, 0.62, 0); for (const z of [-0.41, 0.41]) { box(0.2, 0.05, 0.022, 0, 0.62, z); box(0.05, 0.6, 0.05, 0, 0.3, z * 0.86); box(0.26, 0.03, 0.06, 0, 0.015, z * 0.86); } box(0.02, 0.025, 0.7, 0, 0.2, 0);
@@ -30,7 +30,7 @@ export function makePetanque(THREE, o) {
   const held = new THREE.Mesh(geo, mats[0]); held.visible = false; held.userData.goods = 1; scene.add(held);
   const tapeM = new THREE.MeshBasicMaterial({ color: 0xd8b83a, fog: false }), tape = new THREE.Mesh(new THREE.BoxGeometry(1, 0.0008, 0.013), tapeM); tape.visible = false; scene.add(tape);
   const roll = (x, z) => x > x0 && x < x1 && z > z0 && z < z1 ? 0.095 + 0.05 * (WEATHER?.W.wet ?? 0) : 0.028;                                           // grit holds a boule; the setts do not
-  const physB = { fr: 0.55, re: 0.8, reMul: true, mass: 0.72, r: RB, float: 3.3, rollAt: roll, keep: true }, physJ = { fr: 0.5, re: 0.75, reMul: true, mass: 0.015, r: RJ, float: 0.9, rollAt: (x, z) => roll(x, z) * 1.7, keep: true };
+  const physB = { fr: 0.55, re: 0.8, reMul: true, mass: 0.72, r: RB, float: 3.3, rollAt: roll, keep: true, firm: true }, physJ = { fr: 0.5, re: 0.75, reMul: true, mass: 0.015, r: RJ, float: 0.9, rollAt: (x, z) => roll(x, z) * 1.7, keep: true, firm: true };
   const inCircle = () => Math.hypot(PL.pos.x - CX, PL.pos.z - CZ) < 0.75 && Math.abs(PL.pos.y - gy) < 0.4, near = () => Math.hypot(PL.pos.x - RX - 0.3, PL.pos.z - RZ) < 1.15 && Math.abs(PL.pos.y - gy) < 0.5, V = new THREE.Vector3(), Q = new THREE.Quaternion(), D = new THREE.Vector3();
   const nextBall = () => balls.find(b => b.team === S.turn && !b.b && !b.p), dist = b => Math.hypot(b.m.position.x - jack.m.position.x, b.m.position.z - jack.m.position.z), out = q => { const p = q.m.position; return p.x < x0 || p.x > x1 || p.z < z0 || p.z > z1 || p.y > gy + 0.3; };
   function rackAll() { for (const q of [...balls, jack]) { if (q.b) BODIES.kill(q.b); q.b = q.p = null; } balls.forEach(b => { b.m.position.copy(spot(b.i)); b.dead = false; }); jack.m.position.copy(spot(6)).setY(RY + RJ - 0.006); tape.visible = false; S.left = [3, 3]; }
@@ -40,7 +40,7 @@ export function makePetanque(THREE, o) {
   // E: at the rack takes the boules or puts them back; at the end of an end: the next one
   function use() {
     if (S.on && S.state === 'done' && (near() || inCircle() || onCourt())) { if (Math.max(...S.score) >= 13) S.score = [0, 0]; tally(); start(); return true; }
-    if (!near()) return false; if (S.on) stop(); else start(); return true; }
+    if (!near()) return false; if (S.on) stop(); else if (o.snow?.(f.x, f.z) > 0.02) say('Snow on the court: no boules until it has melted'); else start(); return true; }
   const onCourt = () => PL.pos.x > x0 - 1 && PL.pos.x < x1 + 1 && PL.pos.z > z0 - 1 && PL.pos.z < z1 + 1;
   const tool = { ramp: 1.9, max: 8.4, lift: 0.5, ready() { tool.max = S.state === 'jack' ? 8.4 : 9.2; return S.on && (S.state === 'jack' || S.state === 'play') && inCircle() ? tool : null; }, from(v) { held.getWorldPosition(v); return v; }, tap() { say(how(S.state)); },
     release(from, v) {

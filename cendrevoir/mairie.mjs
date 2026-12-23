@@ -5,6 +5,7 @@
 // notice board on the pier beside the door with the week's notices pinned in it.
 const MAIRIE = { id: 'marche-e.9', plaque: 'MAIRIE', plaqueW: 1.5, plaqueY: 3.62, bandY: 6.55, bandW: 8.1, flags: ['fr', 'eu'],
   board: { title: 'AFFICHAGE MUNICIPAL', col: '#1f3b7a', sheets: [[8, 30, 66, 80, 'ARRÊTÉ MUNICIPAL', 11], [84, 28, 68, 58, 'CONSEIL MUNICIPAL', 7], [84, 94, 68, 46, 'Collecte des', 5, '#e7f0e0'], [8, 120, 66, 66, 'ÉTAT CIVIL', 8], [84, 148, 68, 42, 'Marché du vendredi', 4, '#fbf1d4']] } };
+import { WINDGLSL } from './wind.mjs';
 export const makeMairie = (THREE, scene, T, uW) => makeFront(THREE, scene, T, uW, MAIRIE);
 // a public building's front from a house door (T.houseDoors): C = { id, plaque, plaqueW, plaqueY, band (motto) at bandY, bandW,
 // flags ['fr', 'eu'] or ['fr'], board { title, col, sheets }, plaqueCol / plaqueInk for a painted panel, extra(G, at, yaw, d) }
@@ -53,9 +54,9 @@ export function makeFront(THREE, scene, T, uW, C) {
   const mat = new THREE.MeshLambertMaterial({ map: cv, side: THREE.DoubleSide });
   // hoist: 0.8 m along the staff (v); fly: 1.2 m hanging straight down from the staff (u = 0 at the staff), with folds that
   // deepen toward the free edge, swinging out with the wind and the gusts (a flag on a slanted staff mostly hangs)
-  mat.onBeforeCompile = sh => { sh.uniforms.uW = uW; sh.uniforms.uWF = uW.fold;
-    sh.vertexShader = `uniform vec4 uW; uniform float uWF; attribute vec4 aF; attribute vec3 aD;\n` + sh.vertexShader
-      .replace('#include <beginnormal_vertex>', `float t = uW.x, gst = clamp(uW.w, 0.0, 1.35), u = aF.x, v = aF.y;
+  mat.onBeforeCompile = sh => { sh.uniforms.uW = uW; sh.uniforms.uWind = uW.rec.uWind; sh.uniforms.uWi = uW.rec.uWi; sh.uniforms.uWF = uW.fold;
+    sh.vertexShader = WINDGLSL + `uniform vec4 uW; uniform float uWF; attribute vec4 aF; attribute vec3 aD;\n` + sh.vertexShader
+      .replace('#include <beginnormal_vertex>', `float t = uW.x, wq = max(windAt((modelMatrix * vec4(position, 1.0)).xz).y, 0.0), gst = 1.4 * wq / (wq + 3.2), u = aF.x, v = aF.y;
         vec3 down = vec3(0.0, -1.0, 0.0), hor = normalize(cross(aD, down)), wind = vec3(uW.y, 0.0, uW.z);
         float swing = (0.15 + 0.5 * gst) * (0.6 + 0.4 * sin(t * 0.9 + aF.z)) * sign(dot(hor, wind));
         float fold = 0.06 * u * sin(v * 11.0 + u * 3.0 - uWF + aF.z) * (0.4 + gst);
@@ -63,7 +64,7 @@ export function makeFront(THREE, scene, T, uW, C) {
         vec3 fO = aD * (0.8 * (1.0 - v)) + hang * (1.2 * u) + hor * fold;   // 2:3, the hoist (0.8 m) on the staff
         vec3 objectNormal = normalize(hor + down * 0.0 + aD * 0.0 - hang * fold * 3.0);`)
       .replace('#include <begin_vertex>', 'vec3 transformed = position + fO;'); };
-  mat.customProgramCacheKey = () => 'mairieflags2';
+  mat.customProgramCacheKey = () => 'mairieflags3';
   const cloth = new THREE.Mesh(geo, mat); cloth.frustumCulled = false; cloth.receiveShadow = true; cloth.castShadow = true; G.add(cloth);
   // the notice board on the pier beside the door: oak frame, glass door with a lock, cork, notices
   const nb = text(160, 200, g => { g.fillStyle = '#a57b4c'; g.fillRect(0, 0, 160, 200); for (let i = 0; i < 900; i++) { g.fillStyle = `rgba(70,45,20,${Math.random() * 0.3})`; g.fillRect(Math.random() * 160, Math.random() * 200, 1, 1); }

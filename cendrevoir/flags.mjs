@@ -1,7 +1,8 @@
 // flags.mjs: three flags on white poles in the Villa Jaune's garden by the parvis (the town museum): the tricolour,
 // the European flag and Alsace's red and white (Rot un Wiss). Each flag hangs from its pole's top and streams
 // downwind, drooping when the wind drops and flying out in the gusts, with waves running down it to a fluttering
-// fly end. Shared wind (wind.mjs uW: time, direction, gust); cloth bent in the vertex shader, one draw for the cloth.
+// fly end. Shared wind (wind.mjs: the record at the pole's own place); cloth bent in the vertex shader, one draw for the cloth.
+import { WINDGLSL } from './wind.mjs';
 export function makeFlags(THREE, scene, P, uW) {
   const list = P.FLAGS ?? []; if (!list.length) return null;
   const KIND = { fr: 0, eu: 1, als: 2 };
@@ -28,9 +29,9 @@ export function makeFlags(THREE, scene, P, uW) {
   geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); geo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); geo.setAttribute('aF', new THREE.Float32BufferAttribute(aF, 4));
   geo.setAttribute('normal', new THREE.Float32BufferAttribute(new Float32Array(pos.length), 3)); geo.setIndex(idx);
   const mat = new THREE.MeshLambertMaterial({ map: tex, side: THREE.DoubleSide });
-  const flagGLSL = `uniform vec4 uW; uniform float uWP; attribute vec4 aF;
+  const flagGLSL = WINDGLSL + `uniform vec4 uW; uniform float uWP; attribute vec4 aF;
     vec3 flagAt(float u, float v, float ph, out vec3 nrm) {
-      float t = uW.x, g = clamp(uW.w, 0.0, 1.35);
+      float t = uW.x, q = max(windAt(position.xz).y, 0.0), g = 1.4 * q / (q + 3.2);                          // the gust that has reached this pole; a storm holds it straight out
       vec2 dir = normalize(vec2(uW.y, uW.z) + vec2(sin(t * 0.21 + ph), cos(t * 0.17 + ph * 1.3)) * 0.18);   // swings a little round the wind
       float droop = mix(1.2, 0.1, smoothstep(0.1, 1.0, g)) + 0.08 * sin(t * 0.9 + ph);                      // hangs in a lull, flies in a gust
       float L = ${FL.toFixed(2)} * u, w = (0.6 + 1.8 * g), k = 5.2;
@@ -41,12 +42,12 @@ export function makeFlags(THREE, scene, P, uW) {
       nrm = normalize(side - fly * slope);
       return fly * L * (1.0 - 0.05 * u * (1.0 - g)) + side * wave + vec3(0.0, -${FH.toFixed(2)} * v * cos(droop * 0.25) + lift, 0.0); }`;
   mat.onBeforeCompile = sh => {
-    sh.uniforms.uW = uW; sh.uniforms.uWP = uW.phase;
+    sh.uniforms.uW = uW; sh.uniforms.uWind = uW.rec.uWind; sh.uniforms.uWi = uW.rec.uWi; sh.uniforms.uWP = uW.phase;
     sh.vertexShader = flagGLSL + '\n' + sh.vertexShader
       .replace('#include <beginnormal_vertex>', 'vec3 fN; vec3 fO = flagAt(aF.x, aF.y, aF.z, fN); vec3 objectNormal = fN;')
       .replace('#include <begin_vertex>', 'vec3 transformed = position + fO;');
   };
-  mat.customProgramCacheKey = () => 'flags2';
+  mat.customProgramCacheKey = () => 'flags3';
   const cloth = new THREE.Mesh(geo, mat); cloth.frustumCulled = false; cloth.receiveShadow = true; cloth.name = 'flags'; scene.add(cloth);
 
   // the poles: white aluminium, a base plate, a gilt ball on top, a halyard cleat
