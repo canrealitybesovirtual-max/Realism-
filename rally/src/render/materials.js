@@ -860,7 +860,7 @@ export function roadMaterial(biome, surface = BIOMES[biome].surface) {
               const vec2 hb = vec2(.86, 1.9); vec2 a = (hb - o.xz) / .2, b = (hb + o.xz) / .2, g = .5 * (a / sqrt(1. + a * a) + b / sqrt(1. + b * b));
               float d = max(length(max(abs(o.xz) - hb + .15, 0.)) - .15, 0.), open = (1. - g.x * g.y) * (1. - .48 * (1. - d / sqrt(d * d + .16)) * smoothstep(.75, .1, d));
               vec2 w = (abs(o.xz) - vec2(.79, 1.24)) / vec2(.15, .17); open *= 1. - .92 * exp(-dot(w, w) * dot(w, w));
-              vec3 nO = mat3(uCarW) * gNW; open *= 1. + 2.2 * smoothstep(0., .5, abs(o.x)) * sign(o.x) * nO.x;   // what light there is comes in low from the sides: the lumps under the car still show
+              vec3 nO = mat3(uCarW) * gNW; open *= 1. + 2.2 * (1. - open) * smoothstep(0., .5, abs(o.x)) * sign(o.x) * nO.x;   // what light there is comes in low from the sides: the lumps under the car still show (only as far as the car hides the sky: a bank beside it keeps its light)
               gCar = .9 * (1. - clamp(open, 0., 1.)) * uCarAO * (1. - smoothstep(.15, .5, o.y)); } }
           diffuseColor.rgb = gAlb;
           // the outer edge: past eg = 0 only the stones that stand highest are left, fewer and fewer; the verge (terrain
@@ -906,7 +906,7 @@ export function roadMaterial(biome, surface = BIOMES[biome].surface) {
           vSunSh = 1. - occ * .85 * kD;
         } }`);
   };
-  m.customProgramCacheKey = () => 'road16' + k + (lo ? 'q' : 'p') + (LOOK.night ? 'n' : '');
+  m.customProgramCacheKey = () => 'road17' + k + (lo ? 'q' : 'p') + (LOOK.night ? 'n' : '');
   return m;
 }
 
