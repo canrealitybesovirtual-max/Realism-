@@ -561,7 +561,10 @@ vec3 roadIBL(const in vec3 viewDir, const in vec3 normal, const in float roughne
       float dens = .22 + .45 * smoothstep(.2, .8, str) + .4 * mix(grp, .5, smoothstep(.2, 1., wd * .12));
       if (solo > 0.) crown = mix(crown, max(crownRow(vh * .27, sd), crownRow(vh * .41 + 7.7, sd * 2.) * .8), solo);
       float top = uCorr.w * 1.25 * max(.3 + .35 * grp, crown);
-      float tw = .35 + roughness * 22. + s * .01 + fwidth(Rg.y * s) + fw * .4 * uCorr.w * solo, tree = (1. - smoothstep(-tw, tw, y - top)) * smoothstep(-.02, .02, Rm.y);
+      float tw = .35 + roughness * 22. + s * .01 + fwidth(Rg.y * s) + fw * .4 * uCorr.w * solo, tree = 1. - smoothstep(-tw, tw, y - top);
+      #if KIND != 3   // mud: a ray that leaves downward, off a rut wall falling away, ends in the dark far bank; seeing the sky there, it drew a ruler-straight white line behind every crest
+      tree *= smoothstep(-.02, .02, Rm.y);
+      #endif
       L = mix(L, uCorr.rgb * mix(.7, 1.3, clamp(y / top, 0., 1.)), tree * cw * mix(min(dens, .92), .92, solo));
     }
     // the car above the road: rays that meet its body (two boxes: lower body, cabin) see the car instead of the sky: a dark
@@ -854,7 +857,7 @@ export function roadMaterial(biome, surface = BIOMES[biome].surface) {
           float lowA = wd * asph * (1. - shz) * (1. - snowK) * smoothstep(.34, .07, dot(Ve, Nw0)) * (.45 + .25 * r1 + .3 * smoothstep(.35, .65, nF.a * .6 + nS.b * .4));
           gRough = mix(gRough, min(gRough, .3), lowA); gSpec = mix(gSpec, max(gSpec, .8), lowA);
           // the far side of a crest, seen edge-on, would mirror the sky in full (Fresnel) as a white line along the rut: its own clods hide it
-          gSpec *= mix(1., .35 + .65 * smoothstep(-.1, .55, dot(Ve, Nw) / max(dot(Ve, Nw0), .03)), 1. - asph); }
+          gSpec *= mix(1., .25 + .75 * smoothstep(0., .55, dot(Ve, Nw) / max(dot(Ve, Nw0), .03)), 1. - asph); }
           // the car keeps the sky off the road under its floor pan, darkest where the tyres stand. Here, not as a plane
           // under the car, so it lies on the ruts and windrows instead of being cut by them
           gCar = 0.;
