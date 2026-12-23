@@ -115,7 +115,7 @@ rally photos before it is called done.
 | Lamp glare: one additive quad per lamp (one draw per car), Stiles-Holladay veiling glare 0.003 E / theta^2 from the lamp's own pattern toward the eye, sized to where it drops under what the exposure shows (a lamp facing away costs nothing), depth-tested (shows in the mirrors, hidden by trees and crests; the quad's lower edge counts as nearer, so the road in front does not cut it off) | src/car/lamps.js | yes | yes |
 | Beam in the air (fog, rain, snow): a frustum volume in front of the lamps, single scattering along each view ray in angle space (8 samples per lamp, HG phase), cut at the road plane | src/car/lamps.js | yes | no |
 | Rain / snow / dust lit by the lamps (rain and snow per vertex, dust per pixel) | fx/weather.js, fx/dust.js | yes | yes |
-| Night sky: moonlit single-scattering sky, airglow, ~1500 stars / sr with a steep brightness distribution (hashed cube-face cells, hidden by cloud), a gibbous moon 0.6 deg across with terminator and maria | sky.js | yes | yes |
+| Night sky: moonlit single-scattering sky, airglow, ~900 stars / sr with a steep brightness distribution (cube-face cells picked by an integer hash, hidden by cloud), a gibbous moon 0.6 deg across with terminator and maria, drawn just under white in the lamp exposure | sky.js | yes | yes |
 | Night vision: mesopic / scotopic shift in the tone mapper (below ~3 cd/m2 colour fades to a blue-grey rod response); exposure adapts to the own lamps (0.5 s) and back to the moonlight (4 s) | look.js | yes | yes |
 | XR render target: fixed foveation, framebuffer scale (three r170 has no multiview; vr.js raises foveation when frames run late) | quality.js, vr.js | 0, 1.2 | 1, 0.9 |
 

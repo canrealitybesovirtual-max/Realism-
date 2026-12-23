@@ -181,26 +181,30 @@ function moonlit(tab) {
   }
   tab.sunE = tab.sunE.map((x, k) => x * MOON * MOON_COL[k]);
 }
-// stars on the dome: a hashed cell grid on the cube faces (~0.08 deg cells, ~1500 stars per sr of which the lamp-adapted
-// eye sees the brighter half), brightness from a steep distribution, hidden by cloud and dimmed by the air toward the
-// horizon. The moon: 0.6 deg across, lit from its upper left (the phase its light belongs to), with grey maria
+// stars on the dome: a grid on the cube faces (0.12 deg cells, four in 1024 hold a star: ~900 per sr), brightness from a
+// steep distribution, so a few dozen stand out beside the own lamps and the rest fade in when they go off; hidden by cloud,
+// dimmed by the air toward the horizon. The cells are drawn by an integer hash: the bits of a sine hash are too coarse
+// to pick one cell in hundreds. The moon: 0.6 deg across, lit from its upper left (the phase its light belongs to), with
+// grey maria; the eye adapts to it on its own, so it is drawn just under white beside the lamp-lit road, not at its true
+// level (x 300), where disk, phase and maria would burn out to one white dot
 const STARS_GLSL = /* glsl */`
 float starField(vec3 d) {
-  vec3 a = abs(d); vec2 uv; float f;
-  if (a.x > a.y && a.x > a.z) { uv = d.yz / a.x; f = sign(d.x); } else if (a.y > a.z) { uv = d.xz / a.y; f = 2. + sign(d.y); } else { uv = d.xy / a.z; f = 4. + sign(d.z); }
-  vec2 g = uv * 720., c = floor(g); float h = sh(c + f * 37.1);
-  if (h < .9985) return 0.;
-  vec2 o = vec2(sh(c + 1.7 + f), sh(c + 9.3 + f)) * .5 + .25; float r = length(fract(g) - o);
-  return pow(fract(h * 713.7), 6.) * smoothstep(.45, .05, r);
+  vec3 a = abs(d); vec2 uv; uint f;
+  if (a.x > a.y && a.x > a.z) { uv = d.yz / a.x; f = d.x > 0. ? 0u : 1u; } else if (a.y > a.z) { uv = d.xz / a.y; f = d.y > 0. ? 2u : 3u; } else { uv = d.xy / a.z; f = d.z > 0. ? 4u : 5u; }
+  vec2 g = uv * 480. + 512., c = floor(g); uint n = uint(c.x) + (uint(c.y) << 10u) + (f << 20u);
+  n = n * 747796405u + 2891336453u; n = ((n >> ((n >> 28u) + 4u)) ^ n) * 277803737u; n = (n >> 22u) ^ n;   // PCG
+  if ((n & 1023u) > 3u) return 0.;
+  vec2 o = vec2(float((n >> 10u) & 63u), float((n >> 16u) & 63u)) / 63. * .2 + .4; float r = length(g - c - o);
+  return pow(float(n >> 22u) / 1023., 6.) * smoothstep(.4, .1, r);
 }
 float moonDisk(vec3 d) {
   vec3 X = normalize(cross(uSunDir, vec3(0., 1., 0.))); vec2 p = vec2(dot(d, X), dot(d, cross(X, uSunDir))) / .0052; float r2 = dot(p, p);
   if (r2 > 1.1 || dot(d, uSunDir) < 0.) return 0.;
   float lit = smoothstep(-.02, .5, dot(vec3(p, sqrt(max(1. - r2, 0.))), vec3(-.80, .38, .46)));
-  return smoothstep(1.05, .92, r2) * (.004 + lit * (.62 + .38 * smoothstep(.25, .75, sn(p * 1.7 + 4.) * .7 + sn(p * 5. + 9.) * .3)));
+  return smoothstep(1.05, .92, r2) * lit * (.45 + .55 * smoothstep(.25, .75, sn(p * 1.7 + 4.) * .7 + sn(p * 5. + 9.) * .3));
 }
 `;
-const STARS_ADD = /* glsl */`L += vec3(.92, .96, 1.) * 1.6e-4 * starField(d) * (1. - skyCov) * smoothstep(.0, .25, d.y);`;
+const STARS_ADD = /* glsl */`L += vec3(.92, .96, 1.) * 3e-5 * starField(d) * (1. - skyCov) * smoothstep(.0, .25, d.y);`;
 export function makeSky(scene, renderer, B, weather, q, biome = 'forest') {
   const sunDir = LOOK.sunDir, A = AIR[biome] || AIR.forest, cover = COVER[weather] ?? 0.2;
   const turb = A.turb + (weather === 'fog' ? 1.5 : weather === 'clear' ? 0 : 0.6);
@@ -274,7 +278,7 @@ export function makeSky(scene, renderer, B, weather, q, biome = 'forest') {
         // which lies over them too, is look.js sunGlare. A closed deck, fog and snowfall hide the disk: the glow in the
         // deck is all that shows where the sun stands
         ${ovW > 0 ? '' : `float x = max(1. - sd, 0.);
-        L += uSunE * (1. - skyCov) * (${night ? '9000. * moonDisk(d)' : '24. * smoothstep(4.5e-5, 3.2e-5, x) * step(0., d.y)'} + uGlare / (1. + 1.4e4 * x));`}
+        L += uSunE * (1. - skyCov) * (${night ? '30. * moonDisk(d)' : '24. * smoothstep(4.5e-5, 3.2e-5, x) * step(0., d.y)'} + uGlare / (1. + 1.4e4 * x));`}
         ${night && ovW < 1 ? STARS_ADD : ''}
         L = atmoSky(L, d);
         gl_FragColor = vec4(L, 1.);
