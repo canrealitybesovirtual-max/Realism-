@@ -182,7 +182,7 @@ function gloveMaterial(mesh, W0i, side, rel0, uGrip) {
       // wrist's frame), bent toward the hub like the rim
       .replace('#include <skinning_vertex>', `#include <skinning_vertex>
         { vec2 d = transformed.yz - vec2(-.0387 - transformed.x * transformed.x * 3.3, -.0755); vFold.y = 1. - uGrip * .72 * (1. - smoothstep(.013, .031, length(d))) * smoothstep(.075, .045, abs(transformed.x)); }`);
-    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>\nvarying vec4 vGlove; varying vec2 vFold; uniform mat4 uGlowInv; float glH, glAO;\n${GLOW_GLSL}
+    sh.fragmentShader = matteIBL(sh.fragmentShader).replace('#include <common>', `#include <common>\nvarying vec4 vGlove; varying vec2 vFold; uniform mat4 uGlowInv; float glH, glAO;\n${GLOW_GLSL}
       float glHash(vec3 p) { p = fract(p * .3183 + .1); p *= 17.; return fract(p.x * p.y * p.z * (p.x + p.y + p.z)); }`)
       .replace('#include <color_fragment>', `#include <color_fragment>
         { vec3 p = vGlove.xyz * 1000.; float px = length(fwidth(p)), near = 1. - smoothstep(.25, .9, px), e = fwidth(vGlove.w) * .7 + .004;   // mm; mm per pixel
@@ -229,6 +229,10 @@ function gloveMaterial(mesh, W0i, side, rel0, uGrip) {
   m.customProgramCacheKey = () => 'racing-glove5';
   return m;
 }
+
+// Cloth, suede and leather (roughness ~.9): the sky they mirror is as blurred as the sky that lights them, so the env map
+// is read once, for both: two fewer blurred lookups a pixel. Pays for the seams and folds on everything near the eye.
+export const matteIBL = frag => frag.replace('#include <lights_fragment_maps>', THREE.ShaderChunk.lights_fragment_maps.replace('getIBLRadiance( geometryViewDir, geometryNormal, material.roughness )', 'iblIrradiance * RECIPROCAL_PI'));
 
 // The light of the car's screens at night (and what the lamps' road sends back in through the windscreen), on whatever
 // is near them: gloves, steering wheel, dash. p, n in the car's model frame. uGlowI: 0 by day; set by src/car/carModel.js

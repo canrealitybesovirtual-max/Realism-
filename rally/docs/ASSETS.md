@@ -553,7 +553,12 @@ clips play on it directly (src/people/driver.js adaptClip scales the Hips transl
   both 4 s loops with a slow breath. Pose space: origin on the seat cushion under the hips, +Z forward;
   wheel / book reference points are in asset.extras.poseRef (wheelCenter [0, 0.455, 0.306], bookCenter [0, 0.396, 0.237]).
 - Gloves (Dec 5): the mittens are replaced in the game by rigged five-finger hands (below); loadDriver({ gloves: true })
-  scales the mitten's hand bone to nothing (its skin folds into the cuff) and puts a glove hand on each wrist.
+  drops the mittens and the sleeves below the upper arm, puts a glove hand on each wrist and a new sleeve round it
+  (src/people/suit.js). With gloves the model's texture shows on helmet, neck and shoes only.
+
+### Cloth of the overalls -> assets/characters/suit_cloth.webp (512 x 1024, 58 KB, own work)
+Made by tools/build_suit.py (numpy, no source pictures): bands for sleeve, trouser leg and body, each wrapping round
+its limb. R, G = slope of the cloth round / along the limb (+-0.9), B = light in the folds, seams and knit. Used linear.
 - Runtime: src/people/driver.js (loadDriver, setPose, playClip, setHands(left, right, {center, normal}) two-bone IK
   onto the rim with a grip frame, rimPoint / wheelFrame helpers, lookAt with clamped eased head / neck), src/people/ik.js.
 - Checked: library clips (Sitting Idle, Wave, Walk, Cheering, Clapping, Squat, Talking On Phone, Pointing) and the

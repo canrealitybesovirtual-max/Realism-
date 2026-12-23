@@ -13,6 +13,7 @@
 // - the sleeves from the upper arm down are new: a tube that follows the model's arm, gathers above a knitted cuff and
 //   closes round the glove. The model's sleeve ended in a blunt wide opening, its mitten hidden by a zero scale.
 import * as THREE from 'three';
+import { matteIBL } from './hands.js';
 
 const url = new URL('../../assets/characters/suit_cloth.webp', import.meta.url).href;
 let sheet = null;
@@ -22,7 +23,7 @@ const BAND = { arm: [0, 0.5], leg: [0.5, 0.3125], body: [0.8125, 0.1875] }, INSE
 const vOf = (band, t) => BAND[band][0] + INSET + THREE.MathUtils.clamp(t, 0, 1) * (BAND[band][1] - 2 * INSET);
 const STRIPE = { arm: 0.017, leg: 0.026, body: 0.05 };   // m: half width of the navy panel down the arm / leg / side
 const STRIPE_AT = 0.6;       // rad from the back of the arm toward the thumb: where the sleeve's stripe runs
-const HEM = 0.075, COLLAR = 1.44, ARMPIT = 1.16;   // m: trouser end above the ankle joint; heights in the bind pose (the side panels stop at the armpit)
+const HEM = 0.075, COLLAR = 1.465, ARMPIT = 1.16;   // m: trouser end above the ankle joint; heights in the bind pose (the side panels stop at the armpit)
 // the sleeve, m from the wrist joint back toward the elbow: end of the knitted cuff (over the glove's own cuff), start of it
 const CUFF = { end: 0.0185, start: 0.066, across: 0.0318, thick: 0.0240, knit: 0.915 };   // across the palm / its thickness: half widths over the glove; knit: the sheet's cuff line
 const SLEEVE_FROM = 0.36;    // of the upper arm: above it the model's own sleeve stays
@@ -36,7 +37,7 @@ export function tailor(mesh, B) {
   // ---- the parts of the body and the cloth's coordinates on each
   const parts = [{ kind: 'head' }, { kind: 'body', c: at(B.spine) }], partOf = bones.map(() => 1);
   const take = (b, i) => b?.traverse(o => { const k = bones.indexOf(o); if (k >= 0) partOf[k] = i; });
-  take(B.neck, 0);
+  take(B.head, 0);
   for (const [S, side] of [['Left', 1], ['Right', -1]]) {
     const a = at(B[S].arm), e = at(B[S].fore), w = at(B[S].hand), h = at(B[S].up), k = at(B[S].leg), f = at(B[S].foot);
     take(B[S].arm, parts.push({ kind: 'arm', S, side, a, e, w, upper: side * (e.x - a.x), len: side * (w.x - a.x) }) - 1);
@@ -47,7 +48,7 @@ export function tailor(mesh, B) {
   const place = (P, q) => {   // -> out
     if (P.kind === 'arm') {
       const s = P.side * (q.x - P.a.x), c = P.axis ? P.axis(s) : { y: q.y, z: q.z, r: 1 }, ang = arcFrom(Math.atan2(q.z - c.z, q.y - c.y) - STRIPE_AT);
-      out.u = ang / TAU + 0.5; out.v = vOf('arm', CUFF.knit * s / (P.len - CUFF.start)); out.panel = STRIPE.arm - Math.abs(ang) * c.r; out.end = 1;
+      out.u = ang / TAU + 0.5; out.v = vOf('arm', CUFF.knit * s / (P.len - CUFF.start)); out.panel = Math.min(STRIPE.arm - Math.abs(ang) * c.r, s - 0.05); out.end = 1;
     } else if (P.kind === 'leg') {
       const s = P.h.y - q.y, t = P.h.y - P.k.y, c = s < t ? _c.lerpVectors(P.h, P.k, s / t) : _c.lerpVectors(P.k, P.f, Math.min(1, (s - t) / (P.len - t)));
       const dx = P.side * (q.x - c.x), dz = q.z - c.z, ang = Math.atan2(dz, dx);
@@ -151,12 +152,12 @@ function sleeve(P, b, bones, D) {
 export function wearSuit(sh, cloth) {
   sh.uniforms.uCloth = { value: cloth };
   sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute vec4 aSuit; varying vec4 vSuit;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvSuit = aSuit;');
-  sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nuniform sampler2D uCloth; varying vec4 vSuit; vec2 suitSlope = vec2(0.);')
+  sh.fragmentShader = matteIBL(sh.fragmentShader).replace('#include <common>', '#include <common>\nuniform sampler2D uCloth; varying vec4 vSuit; vec2 suitSlope = vec2(0.);')
     .replace('#include <map_fragment>', `if (vSuit.w > 0.) {
-        vec3 t = texture2D(uCloth, vSuit.xy).xyz; suitSlope = (t.xy - .5) * 2.2;
-        float px = fwidth(vSuit.z), pipe = 1. - smoothstep(.0016, .0016 + px, abs(vSuit.z));
-        vec3 c = mix(vec3(.026, .098, .30), vec3(.012, .017, .038), smoothstep(-px, px, vSuit.z));   // blue, navy panels, white piping
-        diffuseColor.rgb = mix(c, vec3(.50, .51, .53), pipe) * t.z * 1.25 * (1. - .7 * (1. - smoothstep(.001, .004, vSuit.w)));   // the hem's fold is dark
+        vec3 t = texture2D(uCloth, vSuit.xy).xyz; suitSlope = (t.xy - .5) * 3.;   // (1.8 is the sheet's own scale: the cabin's light is soft, the folds need the help)
+        float px = fwidth(vSuit.z) + 1e-5, pipe = 1. - smoothstep(.0016, .0016 + px, abs(vSuit.z));
+        vec3 c = mix(vec3(.012, .052, .19), vec3(.0085, .012, .027), smoothstep(-px, px, vSuit.z));   // blue, navy panels, white piping
+        diffuseColor.rgb = mix(c, vec3(.50, .51, .53), pipe) * t.z * (.55 + .875 * t.z) * (1. - .7 * (1. - smoothstep(.001, .004, vSuit.w)));   // the hem's fold is dark
       } else {
         #include <map_fragment>
       }`)

@@ -27,7 +27,7 @@ import { markPanelGaps } from './gaps.js';   // the dark shut lines between the 
 import { carDecals } from './decals.js';   // start numbers, plates, names
 import { cabinKit, instruments } from './cabinKit.js';   // what the cabin lacks (padding, vents, firewall, loom), the lit screens
 import { LOOK } from '../render/look.js';
-import { GLOW, GLOW_GLSL, GRIP } from '../people/hands.js';   // the screens' light on hands, wheel, dash
+import { GLOW, GLOW_GLSL, GRIP, matteIBL } from '../people/hands.js';   // the screens' light on hands, wheel, dash
 import { grimeTexture, GRIME_GLSL, BODY_GRIME_GLSL } from './grime.js';   // dirt: where it lands, what it looks like
 import { tyreGeometry, tyreLook } from './tyre.js';   // the player's tyres: real tread blocks, moulded lettering
 
@@ -423,15 +423,15 @@ function wheelLook(m, U, toWheel) {
     Object.assign(sh.uniforms, GLOW, { uCarInv: U.uCarInv, uToWheel: { value: toWheel } });
     sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nuniform mat4 uCarInv, uToWheel; varying vec3 vCabP, vCabN, vRim;')
       .replace('#include <worldpos_vertex>', '#include <worldpos_vertex>\nvCabP = (uCarInv * modelMatrix * vec4(transformed, 1.0)).xyz; vCabN = mat3(uCarInv) * inverseTransformDirection(transformedNormal, viewMatrix); vRim = (uToWheel * vec4(position, 1.)).xyz;');
-    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>\nvarying vec3 vCabP, vCabN, vRim;\n${GLOW_GLSL}`)
+    sh.fragmentShader = matteIBL(sh.fragmentShader).replace('#include <common>', `#include <common>\nvarying vec3 vCabP, vCabN, vRim;\n${GLOW_GLSL}`)
       .replace('#include <color_fragment>', `#include <color_fragment>
-        { float r = length(vRim.xy);
+        { float r = length(vRim.xy); diffuseColor.rgb = max(diffuseColor.rgb, vec3(.013));   // no pigment is blacker
           if (r > .1455) {
             vec3 q = vRim * 1000.; float px = length(fwidth(q)), near = 1. - smoothstep(.3, 1.1, px);   // mm; mm per pixel
             float nap = fract(sin(dot(floor(q * 1.6), vec3(12.99, 78.23, 37.72))) * 43758.5), worn = .5 + .5 * sin(q.x * .06 + sin(q.y * .09) * 2.) * sin(q.y * .05 + q.z * .15);
             float s = atan(vRim.y, vRim.x) * 161. + q.z * .8, d = q.z + 6., in_ = step(r, .158);
             float groove = in_ * (1. - smoothstep(.3, .5 + px, abs(d))), stitch = in_ * (1. - smoothstep(1.9, 1.9 + px, abs(d))) * smoothstep(.62 - .2 * px, .62 + .2 * px, abs(fract(s * .25) - .5) * 2.) * near;
-            vec3 suede = vec3(.034, .033, .034) * (.75 + .5 * worn) * (1. + near * (nap - .5) * .7) * (1. - .6 * groove);
+            vec3 suede = vec3(.027, .0265, .027) * (.85 + .3 * worn) * (1. + near * (nap - .5) * .7) * (1. - .6 * groove);
             diffuseColor.rgb = max(diffuseColor.rgb, mix(suede, vec3(.20, .21, .23), stitch * .8));
           } }`)
       .replace('#include <aomap_fragment>', '#include <aomap_fragment>\n reflectedLight.directDiffuse += max(diffuseColor.rgb, vec3(.03)) * dashGlow(vCabP, normalize(vCabN));');
