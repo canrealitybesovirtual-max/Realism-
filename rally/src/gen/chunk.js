@@ -31,7 +31,7 @@ const CACTUS = ['cactus0', 'cactus0', 'cactus1', 'cactus2', 'cactus2'];   // mos
 // field 8 of a cover patch = strip + height fraction
 const CV = { turf: 0, meadow: 1, dry: 2, seed: 3, dwarf: 4, weeds: 5, bunch: 6, flowers: 7 };
 // cells of the brush card atlas (tools/build_brush.py), field 8 of a brush = cell + variation: summer / winter
-const BR = { birch: 0, rowan: 1, spruce: 2, bracken: 3, raspberry: 4, nettle: 5, heath: 6, hazel: 7 }, BR_TWIGS = [0, 1, 3, 4, 6], BR_SNOWFIR = [2, 5, 7];
+const BR = { birch: 0, rowan: 1, spruce: 2, bracken: 3, raspberry: 4, nettle: 5, heath: 6, hazel: 7 }, BR_TWIGS = [0, 1, 3, 4, 6], BR_SNOWFIR = [2, 7], BR_SNOWLOW = 5;   // SNOWLOW: a little fir half buried
 const BR_H = [[1.2, 2.5], [1.1, 2.3], [0.8, 2.5], [0.7, 1.25], [0.7, 1.35], [0.7, 1.25], [0.45, 1.15], [1.1, 2.3]];   // heights (m)
 export const IREC = 9;                              // floats per instance: x y z rotY scale tiltX tiltZ tint forestMask
 
@@ -421,12 +421,13 @@ function veg(w, road, ox, oz, lod, TF, HG) {
     P *= sm(1.8, 7, rd) * (1 - 0.6 * sm(42, 78, rd)) * (1 - 0.45 * inner); if (u > P || steep(x, z) > 0.9) continue;
     const v = r.next(), g = fbm(w.seed + 199, x / 19, z / 19, 2) + (r.next() - 0.5) * 0.3, cap = Math.min(0.75 + 0.3 * Math.max(0, rd - 3), 2.6 - 1.7 * inner);
     const pick = (...a) => { let t = v; for (let n = 0; n < a.length; n += 2) if ((t -= a[n + 1]) < 0) return a[n]; return a[0]; }, tall = r.next() < 0.12 + 0.75 * core && cap > 1.1;
-    const c = snowy ? (v < 0.6 || cap < 1.2 ? BR_TWIGS[Math.floor(v * 15) % 5] : BR_SNOWFIR[Math.floor((v - 0.6) / 0.4 * 2.99)])
+    // winter: young firs stand among the others in the heart of a thicket, not one by one as dark dots on the open snow
+    const c = snowy ? (v < 0.5 || core < 0.3 ? BR_TWIGS[Math.floor(v * 40) % 5] : v < 0.66 || cap < 1.3 ? BR_SNOWLOW : BR_SNOWFIR[v < 0.83 ? 0 : 1])
       : mtn ? (tall ? pick(BR.spruce, 0.4, BR.birch, 0.4, BR.heath, 0.2) : pick(BR.heath, 0.75, BR.bracken, 0.25))
       : tall ? (st > 2.6 ? pick(BR.spruce, 0.6, BR.rowan, 0.4) : g < -0.1 ? pick(BR.birch, 0.4, BR.hazel, 0.35, BR.rowan, 0.15, BR.spruce, 0.1) : pick(BR.spruce, 0.34, BR.birch, 0.32, BR.rowan, 0.22, BR.hazel, 0.12))
       : st > 2.6 ? pick(BR.bracken, 0.75, BR.raspberry, 0.25) : g > 0.08 ? pick(BR.raspberry, 0.45, BR.nettle, 0.42, BR.bracken, 0.13) : pick(BR.bracken, 0.6, BR.raspberry, 0.25, BR.nettle, 0.15);
-    const [h0, h1] = snowy ? (BR_SNOWFIR.includes(c) ? [1, 1.7 + core] : [0.5, 1.2 + core]) : BR_H[c], H = Math.min(cap, h0 + (h1 - h0) * r.next() * (0.35 + 0.65 * core)) * (0.9 + 0.2 * r.next());
-    put(K.brush, x, z, r.next() * 6.283, H, r, (0.86 + 0.28 * r.next()) * (1 - 0.25 * deep) * (!snowy && (c === BR.spruce || c === BR.heath) ? 1.2 : 1), 0.12, c + 0.98 * r.next());
+    const [h0, h1] = snowy ? (c === BR_SNOWLOW ? [0.6, 1.2] : BR_SNOWFIR.includes(c) ? [1.2, 1.9 + core] : [0.5, 1.2 + 0.6 * core]) : BR_H[c], H = Math.min(cap, h0 + (h1 - h0) * r.next() * (0.35 + 0.65 * core)) * (0.9 + 0.2 * r.next());
+    put(K.brush, x, z, r.next() * 6.283, H, r, (0.86 + 0.28 * r.next()) * (1 - 0.25 * deep) * (!snowy && (c === BR.spruce || c === BR.heath) ? 1.12 : 1), 0.12, c + 0.98 * r.next());
   }
   // ---- desert bushes (soft): the plants of the shared grid, src/gen/scrub.js; the same limits as in the ground shader ----
   if (desert) {

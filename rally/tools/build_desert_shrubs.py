@@ -1,9 +1,11 @@
 # Desert plant cards (src/render/veg.js scrubGeo / scrubMaterial): four sprays side by side, each the fan of stems one
-# card of a bush shows, drawn here from scratch (own work, no source pictures): 0 creosote (open, thin dark stems, small
-# olive leaves toward the tips), 1 bur-sage (low, dense, grey-green), 2 dead shrub (bare grey twigs), 3 prickly pear (pads).
+# card of a bush shows, drawn here from scratch (own work, no source pictures): 0 creosote (open, many thin curved stems, small
+# olive leaves all over), 1 bur-sage (low, dense, grey-green): both built in 3D by tools/plantkit.py, 2 dead shrub (bare grey twigs), 3 prickly pear (pads).
 # python3 tools/build_desert_shrubs.py
-import os, numpy as np
+import os, sys, numpy as np
 from PIL import Image, ImageDraw
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from plantkit import Plant, flat_leaf, arc, at, ats, unit, enc as enc3
 R = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'assets', 'veg', 'tex')
 S, K = 512, 4                      # cell size of the 'hi' atlas, supersampling
 rng = np.random.default_rng(41); N = S * K
@@ -33,24 +35,24 @@ def grow(C, p, ang, l, w, lev, leafy, bark, curl=.25):
             grow(C, q, ang + rng.choice([-1, 1]) * U(.3, .85), l * U(.32, .5), w * .55, lev + 1, leafy, bark, curl)
         p = q
 
-def creosote():
-    C = Cell()
-    def leafy(C, p, a, lev):
-        if p[1] < .34 + U(-.08, .1) or rng.random() < .12: return
-        j = U(.32, 1.5)   # each sprig hangs in its own light or shade
-        for _ in range(2 + 2 * lev):
-            k = j * U(.7, 1.35); C.leaf((p[0] + U(-.024, .024), p[1] + U(-.024, .024)), a + U(-1.3, 1.3), U(.008, .015), U(.0035, .006), np.array([.104, .106, .040]) * k + np.array([.05, .04, .0]) * (rng.random() < .2))
-    for a in np.linspace(-1, 1, 9): grow(C, (a * .035 + U(-.01, .01), -.01), np.pi / 2 - a * .62 + U(-.08, .08), U(.72, .98), .0085, 0, leafy, [.105, .086, .07])
-    return C.im
-def sage():
-    C = Cell()
-    def leafy(C, p, a, lev):
-        if rng.random() < .12: return
-        j = U(.4, 1.35)
-        for _ in range(3 + 2 * lev):
-            k = j * U(.75, 1.3) * (.6 + .5 * min(1, p[1] / .5)); C.leaf((p[0] + U(-.022, .022), p[1] + U(-.022, .022)), a + U(-1.4, 1.4), U(.010, .019), U(.0045, .008), np.array([.205, .212, .142]) * k)
-    for a in np.linspace(-1, 1, 13): grow(C, (a * .05 + U(-.01, .01), -.01), np.pi / 2 - a * .95 + U(-.1, .1), U(.36, .56) * (1.2 - .3 * abs(a)), .007, 0, leafy, [.19, .165, .13])
-    return C.im
+def slab(seed, stems, spread, length, r0, bark, gap, size, wide, tone):
+    """a slab of the real bush at true size (1.24 m wide): thin stems that rise in a curve and fork from low down, small leaves over all their twigs"""
+    p = Plant(seed); u, W, px = p.u, 1.24, 1.24 / 1024; lines, twigs = [], []
+    def fork(base, az, el, l, r, lev):
+        k = arc(p.r, base, az, el, l, -u(.15, .65) if lev < 2 else u(-.4, .5), 12, .19 if lev else .15); lines.append((k, r, r * .45)); twigs.append((k, lev))
+        for t in np.arange((.13, .12, .2)[min(lev, 2)], .97, (.095, .15, .3)[lev]) if lev < 3 else ():
+            q, _ = at(k, t); fork(q, az + u(-.5, .5) + (np.pi if u(0, 1) < .36 else 0), u(.45, 1.35), l * u(.30, .5) * (1.12 - .5 * t), r * .6, lev + 1)
+    for x in np.linspace(-1, 1, stems) + p.r.uniform(-.12, .12, stems): fork(np.array([x * .03, 0, 0]), u(-.4, .4) + (0 if x > 0 else np.pi), np.pi / 2 - abs(x) * u(.8, 1.05) * spread - u(.05, .2), length * u(.88, 1.06), r0, 0)
+    p.stems(lines, px, bark); A, B, C = [], [], []
+    for k, lev in twigs:
+        n = int(np.linalg.norm(np.diff(k, axis=0), axis=1).sum() / gap) * (lev > 0)
+        if n: q, d = ats(k, p.r.uniform(.08, 1, n)); o = unit(p.r.normal(0, 1, (n, 3))); A.append(q + o * size * .5); B.append(unit(d * .6 + o)); C.append(unit(p.r.normal(0, .6, (n, 3)) + [0, .8, .5]))
+    A, B, C = map(np.concatenate, (A, B, C)); ok = A[:, 1] > .07 + .09 * p.r.random(len(A)); A, B, C = A[ok], B[ok], C[ok]; sprig = np.repeat(p.r.uniform(.72, 1.28, len(A) // 25 + 1), 25)[:len(A)]   # each sprig hangs in its own light or shade
+    p.leaves(A, B, C, size * p.r.uniform(.7, 1.3, len(A)), size * wide, flat_leaf(tone, 12, 6), px, sprig * p.r.uniform(.75, 1.25, len(A)) * np.where(p.r.random(len(A)) < .08, 1.3, 1), .2)
+    p.shade(.8, .05, .45); im = p.draw(N // 2, -W / 2, W / 2, 1.08); im[:, :8] = im[:, -8:] = im[:8] = 0; print('mean', np.round(im[im[..., 3] > 0][:, :3].mean(0), 3), 'cover', round(im[..., 3].mean(), 2))
+    return Image.fromarray((np.dstack([np.clip(enc3(im[..., :3]), 0, 1), im[..., 3]]) * 255 + .5).astype('u1'), 'RGBA').resize((N, N), Image.NEAREST)
+def creosote(): return slab(41, 5, .80, .84, .0042, (.125, .105, .085), .0042, .0135, .5, (.195, .205, .072))
+def sage(): return slab(43, 7, 1.12, .62, .0036, (.19, .165, .13), .0042, .0165, .5, (.33, .335, .225))
 def dead():
     C = Cell()
     for a in np.linspace(-1, 1, 10): grow(C, (a * .04, -.01), np.pi / 2 - a * .75 + U(-.1, .1), U(.55, .85), .0085, 0, None, [.215, .175, .135], .4)
