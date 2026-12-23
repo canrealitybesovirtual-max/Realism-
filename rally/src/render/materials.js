@@ -70,7 +70,7 @@ vec3 nsample(sampler2D t, vec2 uv, float far){ return mix(texture2D(t, uv).xyz, 
 `;
 // the trees' shade on the ground where the shadow maps end (sunOpen, look.js): one tap, and only there
 const FAR_SHADE = /* glsl */`uniform sampler2D uShT; uniform float uShS;
-float farShade(vec2 xz, float open) { vec2 dx = dFdx(xz) * uShS, dy = dFdy(xz) * uShS; return open * uShS > 0. ? mix(1., textureGrad(uShT, xz * uShS, dx, dy).r, open) : 1.; }
+float farShade(vec2 xz, float open) { vec2 dx = dFdx(xz) * uShS * .6, dy = dFdy(xz) * uShS * .6; return open * uShS > 0. ? mix(1., textureGrad(uShT, xz * uShS, dx, dy).r, open) : 1.; }
 `;
 const GLINT = /* glsl */`
 // snow / ice sparkle: a few ice crystals per cell (~1.6 cm) are tilted facets; one that reflects the sun
@@ -232,7 +232,7 @@ export function terrainMaterial(biome) {
           vec2 inv = 1. / max(abs(r.xz), vec2(1e-4)), tm = (.5 + sg * (.5 - fract(q))) * inv; float top = r.y * G.x * float(CLN - 1) * .8;
           for (int k = 0; k < CLN; k++) {
             vec4 b = groundBush(i, dens);
-            if (b.z > 0.) { vec2 d = p - (i + b.xy) * G.x; float rr = (stone ? b.z * b.z : b.z) * G.y, hh = rr * G.z * (.75 + .5 * b.w); hh = min(hh, max(top, .3 * hh));
+            if (b.z > 0.) { vec2 d = p - (i + b.xy) * G.x; float rr = stone ? min(b.z * b.z * G.y, .25 * G.x) : b.z * G.y, hh = rr * G.z * (.75 + .5 * b.w); hh = min(hh, max(top, .3 * hh));
               vec2 e = d + L * hh * .55; o.z = min(o.z, 1. - G.w * smoothstep(1.25, .45, length(e) / rr));
               vec3 dn = vec3(d / rr, 0.).xzy, rn = vec3(r.xz / rr, r.y / hh).xzy, bn = vec3(0.); float tb = 1e3, ta = -1e3;
               // a broken stone is a tilted block with its corners rounded off: the ray leaves the nearer of block and ellipsoid
@@ -346,7 +346,7 @@ ${desert ? '' : `          // forest floor: where trees stand over the ground (t
           float rank = smoothstep(.47, .62, nB.r * .4 + nA.b * .6 + fr * .7);
           if (gs > .02) {   // sward: tufts with shaded gaps; on slopes the thin treads grazing animals leave along the contour
             float tu = .5 + ((nC.r - .5) * .5 + (nB.b - .5) * .3) * mix(.55, 1., rank) + (nD.r - .5) * mix(.6, .85, rank);
-            alb *= mix(vec3(1.), mix(mix(vec3(.80, .90, .86), vec3(1.13, 1.06, .94), smoothstep(.25, .75, nA.a * .6 + nB.a * .4)), vec3(1.16, .97, .70), rank * .75), gs);
+            alb *= mix(vec3(1.), mix(mix(vec3(.80, .90, .86), vec3(1.13, 1.06, .94), smoothstep(.25, .75, nA.a * .6 + nB.a * .4)), vec3(1.06, .98, .84), rank * .75), gs);
             float ty = vW.y / .7 + nA.r * 1.5 + nB.r * .5, tw = clamp(length(vec2(dWx.y, dWy.y)) / .62, .04, 1.), tr = 1. - smoothstep(.10, .16 + tw, abs(fract(ty) - .5)), tk = smoothstep(.05, .1, st) * smoothstep(.45, .7, nA.a) * smoothstep(.3, .6, nB.g) * (1. - smoothstep(.25, .6, tw)) * gs;
             alb = mix(alb, uSwSoil * (.35 + .9 * hgt), gs * .5 * flt * smoothstep(.62, .8, nD.b * .6 + nC.b * .4)); alb *= mix(1., mix(.62, 1.36, .5 + (tu - .5) * flt) * mix(.94, 1.06, graz), gs); alb = mix(alb, mix(alb * .85, uSwSoil * 1.1, .5 * tr), tk * .5); nW.y += tr * tk * .3;
             // between the drawn plants: thatch, the scan's own blades dead and in the shade of the living ones, not a lawn
@@ -375,16 +375,16 @@ ${desert ? `            float fo = 1. - smoothstep(.35, 1.1, pw / CLM.y), dn = s
                 if (cv > .004) { alb = mix(alb, c.rgb / c.a, cv); nT *= 1. - cv; nW = mix(nW, (normalize(hn) - Ng) * .7, cv); hgt = mix(hgt, .6, cv); gLeaf = mix(gLeaf, .5, cv); gSun = mix(gSun, 1., cv); cAO = mix(cAO, 1., cv); } } }`
 : `            // tussocks on the sward (on a slope only while the eye looks into it: along it they merge into strokes)
             float dn = (.05 + rank) * gs * smoothstep(2., 6., vAux.x) * (1. - smoothstep(.2, .34, st)), cf = smoothstep(CLM.w, CLM.w * 1.7, dist) * (1. - smoothstep(.35, 1.1, pw / CLM.y)) * mix(1., smoothstep(.1, .35, rv.y), smoothstep(.04, .12, st));`}
-            // stones that stand out of bare slopes, 5-40 cm, lying on the slope's own plane, thick where it is stony and at its foot
-            float dS = stp ? soilB * (.10 + .70 * smoothstep(.40, .66, nB.a * .55 + nA.b * .45) + .5 * foot + .25 * scree) * (1. - smoothstep(.35, 1.1, pw / .16)) : 0.;
+            // stones and clods that stand out of bare slopes, 5-40 cm, lying on the slope's own plane: stones in clusters and at its foot
+            float sP = clamp(smoothstep(.46, .60, nB.a * .55 + nA.b * .45) + .6 * foot + .3 * scree, 0., 1.), dS = stp ? soilB * (.42 + .4 * sP) * (1. - smoothstep(.35, 1.1, pw / .16)) : 0.;
             vec2 hp; vec4 G = vec4(CLM.xyz, .3);
             vec2 q = vW.xz + sin(vW.zx * vec2(.093, .071)) * 2.;   // bent rows: no grid to be seen from above
             bool sto = dS > .02; vec3 aU = vec3(su.x, 0., su.y), aN = vec3(sd.x, 1., sd.y) * .70711, aV = vec3(-sd.x, 1., -sd.y) * .70711;
-            if (sto) { q = pr; dn = dS; cf = 1.; G = vec4(.62, .115, .62, .6); float nn = max(dot(aN, Ng), .5); vec2 vh = vec2(dot(V, aU), dot(V, aV)); rv = vec3(vh.x, max(dot(V, Ng), .02) / nn, vh.y) / max(length(vh), .05);
+            if (sto) { q = pr + sin(pr.yx * vec2(.83, .61)) * .5; dn = dS; cf = 1.; G = vec4(.62, .115, .62, .6); float nn = max(dot(aN, Ng), .5); vec2 vh = vec2(dot(V, aU), dot(V, aV)); rv = vec3(vh.x, max(dot(V, Ng), .02) / nn, vh.y) / max(length(vh), .05);
               Ls = vec2(dot(uSunW, aU), dot(uSunW, aV)) * nn / max(dot(uSunW, Ng), .2); Ls *= min(1., 1.8 / max(length(Ls), .01)); }
             if (${desert ? 'sto' : 'cf > .01 && dn > .02'}) { vec4 c = clutter(q, rv, Ls, dn, pw, G, sto, hn, hp);
               vec2 tw2 = textureLod(tNz, hp * 1.1, log2(max(pw * 256. * .6, 1.))).gb; float tw3 = tw2.x * .4 + tw2.y * .6, cv;
-              if (sto) { cv = clamp(c.x, 0., 1.); vec3 cc = mix(vec3(${STO[0]}), vec3(${STO[1]}), fract(c.w * 5.3)) * mix(vec3(1.), vec3(1.14, 1., .8), fract(c.w * 17.1)) * (.6 + .8 * tw3); cc = mix(alb * .7, mix(cc, alb, .3), smoothstep(-.1, .3, c.y));
+              if (sto) { cv = clamp(c.x, 0., 1.); vec3 cc = mix(vec3(${STO[0]}), vec3(${STO[1]}), fract(c.w * 5.3)) * mix(vec3(1.), vec3(1.14, 1., .8), fract(c.w * 17.1)) * (.6 + .8 * tw3); cc = mix(alb * .7, mix(cc, alb * (.85 + .5 * tw3), fract(c.w * 29.3) < .1 + .8 * sP ? .3 : 1.), smoothstep(-.1, .3, c.y));   // (a clod has the soil's own colour)
                 alb = mix(alb, cc, cv); cAO *= mix(1., c.z, 1. - cv); gSun *= mix(1., c.z, 1. - cv); nT *= 1. - cv; nW = mix(nW, aU * hn.x + aN * hn.y + aV * hn.z - Ng, cv); hgt = mix(hgt, .6, cv); }
 ${desert ? '' : `              else { cv = smoothstep(0., .5, c.x - tw3 * mix(.3, .9, c.y)) * cf;   // the outline is blades, open toward the top
                 vec3 cc = tone * mix(vec3(.85), vec3(1.12, 1.06, 1.), c.w) * mix(.62, 1.1, smoothstep(0., .8, c.y)) * (.65 + .7 * tw3);

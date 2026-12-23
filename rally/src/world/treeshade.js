@@ -22,6 +22,6 @@ export class TreeShade {
       for (let i = 0; i < NS; i++) { const v = d[j * NS + i]; if (!v) continue; const k = row + (((x0 + i) % N) + N) % N; P[k] = LUT[Math.min(4095, S[k] += sign * v)]; } }
     this.dirty = true;
   }
-  // once per frame at most: one upload however many chunks came and went
-  flush() { if (this.dirty) { this.dirty = false; this.tex.needsUpdate = true; } }
+  // every frame: at most four uploads a second however many chunks come and go (under 1 MB on Quest, with its mips)
+  flush() { const t = performance.now(); if (this.dirty && t - (this.t ?? -1e9) > 250) { this.dirty = false; this.t = t; this.tex.needsUpdate = true; } }
 }

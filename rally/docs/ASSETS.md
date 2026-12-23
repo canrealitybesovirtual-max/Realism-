@@ -69,11 +69,11 @@ Metadata (tile metres, authors, mean colour) in assets/tex/ground.json.
 | mud_forest | wet ditch bottom | eye-candy.xyz | 2.35 m |
 | brown_mud_rocks_01 | shoulder: loose stones in soil, scree | Rob Tuytel | 1.3 m |
 | mossy_rock | rock with lichen on cuts (forest, tarmac, mud) | Rob Tuytel | 3 m |
-| rock_boulder_dry | rock (snow, mountain) | Dimitrios Savva, Rico Cilliers | 1.8 m |
+| rock_boulder_dry | rock (snow, mountain) until rock_face took its place there (its relief is itself blurred); file kept | Dimitrios Savva, Rico Cilliers | 1.8 m |
 | snow_02, snow_03 | snow cover, dirty ploughed verge snow | Rob Tuytel | 2 m |
 | grass_ground, forest_ground_04 | lawn (no longer used: no blades in it, replaced by turf), dry soil | Charlotte Baglioni; Rob Tuytel, Rico Cilliers | 2.51 m, 3.15 m |
 | leafy_grass, brown_mud_02 | countryside grass, soil | Charlotte Baglioni; Rob Tuytel | 2 m, 1.3 m |
-| red_sand, sandy_gravel_02, dry_ground_rocks, rock_face, rocky_gravel | desert | Rohit Seervi; Dario Barresi; Rob Tuytel; Greg Zaal, Dario Barresi; Dario Barresi, Dimitrios Savva | 3 / 2.53 / 4 / 2.38 / 1.81 m |
+| red_sand, sandy_gravel_02, dry_ground_rocks, rock_face, rocky_gravel | desert (rock_face: snow and mountain too) | Rohit Seervi; Dario Barresi; Rob Tuytel; Greg Zaal, Dario Barresi; Dario Barresi, Dimitrios Savva | 3 / 2.53 / 4 / 2.38 / 1.81 m |
 | lichen_rock | fetched, not used (reads as bark at a distance) | Rico Cilliers | 2 m |
 
 Road sets used with rotated anti-tiling copies have their normal maps re-centred (`build_textures.py --road`).

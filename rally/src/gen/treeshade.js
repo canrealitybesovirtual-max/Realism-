@@ -9,8 +9,8 @@ export const TEXEL = 2, NC = CHUNK / TEXEL, REACH = 32, NEAR = 4;   // m per tex
 export const NS = NC + REACH + NEAR, UNIT = 40;                      // side of a chunk's patch; steps per unit of optical depth
 export const patchOrigin = (c, dir) => c * NC - (dir < 0 ? REACH : NEAR);   // world texel of the patch's first column / row (dir: that part of the shadow's direction)
 
-// per kind: height (m) at instance scale 1, where the crown begins and its radius (shares of the height), radius at the tip, optical depth
-const CROWN = KIND.map(k => k === 'pine0' ? [20.3, 0.5, 0.13, 0.7, 1.2] : k === 'pine1' ? [14.8, 0.45, 0.15, 0.7, 1.2] : k === 'pine2' ? [17.5, 0.5, 0.14, 0.7, 1.2]
+// per kind (sizes from assets/veg/trees.json and LP_H): height (m) at instance scale 1, where the crown begins and its radius (shares of the height), radius at the tip, optical depth
+const CROWN = KIND.map(k => k === 'pine0' ? [20.3, 0.45, 0.19, 0.7, 1.7] : k === 'pine1' ? [14.8, 0.4, 0.21, 0.7, 1.7] : k === 'pine2' ? [17.5, 0.45, 0.2, 0.7, 1.7]
   : k === 'snag' ? [14.1, 0.3, 0.07, 0.5, 0.5] : /^lpFir/.test(k) ? [LP_H[k], 0.06, 0.17, 0.2, 1.9] : /^lpBirch/.test(k) ? [LP_H[k], 0.25, 0.2, 0.7, 1.2] : null);
 
 // trees: treeField's records; sun: unit vector toward it. Returns NS x NS steps of optical depth, or null without a shade

@@ -53,7 +53,7 @@ export class Chunks {
     this.felled = new Map(); this.falling = []; this.fallT = 0;   // stems the car has flattened: position key -> { dx, dz, a }
     this.blocks = new Map(); this.blockOf = new Map(); this.blockPool = []; this.stageQ = [];   // far blocks, staged near chunks
     this.cone = new ViewCone(q); this.liveN = new Map(); this.frameN = 0;   // view-direction budget (src/world/viewcone.js)
-    this.shade = sun ? new TreeShade((this.cone.R.f + this.cone.R.r) * 1.12, LOOK.sunDir, q.aniso, U) : null;   // tree shade past the shadow maps
+    this.shade = sun ? new TreeShade(this.cone.R.f * 2 * 1.12, LOOK.sunDir, q.aniso, U) : null;   // tree shade past the shadow maps (twice the forward radius: after a turn of the head the ground behind lives on for some seconds)
     this.veg = new VegPool(scene, lib, q, o => this.onAdd?.(o), this.cone);   // vegetation: global instancing, per-instance LOD bands
     // far forest handover: impostors sink away over a band 240 .. 60 m inside the radius actually streamed in that
     // direction (viewcone.js VIEWU.uViewR, viewBand) while the horizon canopy rises over the same band, so trees of
