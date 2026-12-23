@@ -227,7 +227,7 @@ function prof(P, u, v, hw) {   // = materials.js PROFILE prof()
   const au = Math.abs(u), wide = smooth(2.6, 3.3, hw), r1 = lanes(u, v, hw), nv = fbm(v * 0.17, u * 1.3), edgeN = (fbm(v * 0.35, u * 0.2) - 0.5) * 0.7;
   const wc = (1 - smooth(0.15, 0.7, Math.abs(Math.abs(u - lineOff(v)) - hw * 0.5 * wide))) * (1 - r1);
   const xb = au + edgeN * 0.6 - (hw - 0.35), wb = Math.exp(-xb * xb / 0.18);
-  const xk = au + edgeN * 0.8 + (fbm(v * 0.23, Math.sign(u) * 11) - 0.5) * 0.55 - (hw + 0.28), bank = Math.exp(-xk * xk / 0.1) * (1 - smooth(hw + 0.6, hw + 0.88, au));
+  const xk = au + edgeN * 0.8 + (fbm(v * 0.23, Math.sign(u) * 11) - 0.3) * 0.5 - (hw + 0.28), bank = Math.exp(-xk * xk / 0.1) * (1 - smooth(hw + 0.6, hw + 0.88, au));
   const off = 1 - smooth(0.2, 0.65, r1);
   return { h: (P[0] * wc * (0.6 + 0.8 * nv) + P[1] * wb * (0.55 + 0.9 * nv) + P[2] * off * (0.75 + 0.5 * nv)) * (1 - smooth(hw + 0.1, hw + 0.6, au)) + P[3] * bank * (0.3 + 0.7 * fbm(v * 0.06, Math.sign(u) * 3) + 0.75 * fbm(v * 0.31, Math.sign(u) * 7)), r1, wc, wb, bank };
 }

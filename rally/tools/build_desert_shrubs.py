@@ -37,7 +37,7 @@ def creosote():
     C = Cell()
     def leafy(C, p, a, lev):
         if p[1] < .34 + U(-.08, .1) or rng.random() < .12: return
-        j = U(.5, 1.25)   # each sprig hangs in its own light or shade
+        j = U(.32, 1.5)   # each sprig hangs in its own light or shade
         for _ in range(2 + 2 * lev):
             k = j * U(.7, 1.35); C.leaf((p[0] + U(-.024, .024), p[1] + U(-.024, .024)), a + U(-1.3, 1.3), U(.008, .015), U(.0035, .006), np.array([.104, .106, .040]) * k + np.array([.05, .04, .0]) * (rng.random() < .2))
     for a in np.linspace(-1, 1, 9): grow(C, (a * .035 + U(-.01, .01), -.01), np.pi / 2 - a * .62 + U(-.08, .08), U(.72, .98), .0085, 0, leafy, [.105, .086, .07])
@@ -46,9 +46,9 @@ def sage():
     C = Cell()
     def leafy(C, p, a, lev):
         if rng.random() < .12: return
-        j = U(.5, 1.2)
-        for _ in range(4 + 2 * lev):
-            k = j * U(.8, 1.25) * (.6 + .5 * min(1, p[1] / .5)); C.leaf((p[0] + U(-.016, .016), p[1] + U(-.016, .016)), a + U(-1.4, 1.4), U(.013, .025), U(.006, .011), np.array([.205, .212, .142]) * k)
+        j = U(.4, 1.35)
+        for _ in range(3 + 2 * lev):
+            k = j * U(.75, 1.3) * (.6 + .5 * min(1, p[1] / .5)); C.leaf((p[0] + U(-.022, .022), p[1] + U(-.022, .022)), a + U(-1.4, 1.4), U(.010, .019), U(.0045, .008), np.array([.205, .212, .142]) * k)
     for a in np.linspace(-1, 1, 13): grow(C, (a * .05 + U(-.01, .01), -.01), np.pi / 2 - a * .95 + U(-.1, .1), U(.36, .56) * (1.2 - .3 * abs(a)), .007, 0, leafy, [.19, .165, .13])
     return C.im
 def dead():

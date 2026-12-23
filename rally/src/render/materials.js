@@ -295,8 +295,8 @@ ${desert ? '' : '            alb = mix(alb, tone * .8, max(top * .8 * smoothstep
             if (${desert ? '' : 'cf > .01 && '}dn > .02) { vec3 V = normalize(cameraPosition - vW), hn; vec2 hp; float hl2 = max(length(V.xz), .05);
               vec4 c = clutter(vW.xz, vec3(V.x, max(dot(V, Ng), .02) / Ng.y, V.z) / hl2, uSunW.xz / max(uSunW.y, .25), dn, pw, hn, hp);
               vec2 tw2 = textureLod(tNz, hp * ${desert ? '.33' : '1.1'}, log2(max(pw * 256. * ${desert ? '.2' : '.6'}, 1.))).${desert ? 'gb' : 'gg'}; float bl2 = tw2.y, cv = smoothstep(0., ${desert ? '.22' : '.6'}, c.x - ${desert ? '(tw2.x * .65 + bl2 * .5)' : 'bl2'} * mix(.25, ${desert ? '.95' : '.5'}, c.y)) * cf${desert ? ' * .86' : ''};   // the outline is blades and twigs, open toward the top
-              vec3 cc = ${desert ? `scrubLook(c.w).rgb` : `tone * mix(vec3(.85), vec3(1.2, 1.12, 1.05), c.w)`} * mix(${desert ? '.6, 1.25' : '.62, 1.12'}, smoothstep(0., .8, c.y)) * (${desert ? '.5 + 1.' : '.7 + .6'} * bl2);
-              alb = mix(alb * (1. - .1 * dn * (1. - cf)), cc, cv); cAO = mix(1., c.z, ${desert ? '1. - cv' : 'cf * (1. - cv)'}); nT *= 1. - cv; nW = mix(nW, (hn - Ng) * ${desert ? '.8' : '.35'}, cv); hgt = mix(hgt, .6, cv); gLeaf = mix(gLeaf, .8, cv); } }
+              vec3 cc = ${desert ? `scrubLook(c.w).rgb` : `tone * mix(vec3(.85), vec3(1.2, 1.12, 1.05), c.w)`} * mix(${desert ? '.7, 1.25' : '.62, 1.12'}, smoothstep(0., .8, c.y)) * (${desert ? '.5 + 1.' : '.7 + .6'} * bl2);
+              alb = mix(alb * (1. - .1 * dn * (1. - cf)), cc, cv); cAO = mix(1., c.z, ${desert ? '1. - cv' : 'cf * (1. - cv)'}); nT *= 1. - cv; nW = mix(nW, (hn - Ng) * ${desert ? '.55' : '.35'}, cv); hgt = mix(hgt, .6, cv); gLeaf = mix(gLeaf, .8, cv); } }
           // far: the road deck (no ribbon at LOD 2+) takes the road's gravel colour
           float onRoad = 1. - smoothstep(-.4, .2, vAux.x);
           if (onRoad > 0.) alb = mix(alb, textureGrad(uRoadT, p * .37, pdx * .37, pdy * .37).rgb * vec3(${dirtOf(biome).far}), onRoad * smoothstep(60., 120., dist));
@@ -412,7 +412,7 @@ float prof(float u, float v, float hw) {
   float nv = fbm2(vec2(v * .17, u * 1.3)), edgeN = (fbm2(vec2(v * .35, u * .2)) - .5) * .7;
   float wc = (1. - smoothstep(.15, .7, abs(abs(u - lineAt(v).x) - mix(0., hw * .5, wide)))) * (1. - r1);     // centre windrow (between the lanes, moves with the line)
   float xb = au + edgeN * .6 - (hw - .35), wb = exp(-xb * xb / .18);                        // edge berm
-  float xk = au + edgeN * .8 + (fbm2(vec2(v * .23, sign(u) * 11.)) - .5) * .55 - (hw + .28), bank = exp(-xk * xk / .1) * (1. - smoothstep(hw + .6, hw + .88, au));   // snow bank
+  float xk = au + edgeN * .8 + (fbm2(vec2(v * .23, sign(u) * 11.)) - .3) * .5 - (hw + .28), bank = exp(-xk * xk / .1) * (1. - smoothstep(hw + .6, hw + .88, au));   // snow bank: its crest wanders toward the road only (further out the ribbon ends)
   float off = 1. - smoothstep(.2, .65, r1);                                                  // beside the lanes
   float h = (uPrf.x * wc * (.6 + .8 * nv) + uPrf.y * wb * (.55 + .9 * nv) + uPrf.z * off * (.75 + .5 * nv)) * (1. - smoothstep(hw + .1, hw + .6, au))
           + uPrf.w * bank * (.3 + .7 * fbm2(vec2(v * .06, sign(u) * 3.)) + .75 * fbm2(vec2(v * .31, sign(u) * 7.)));   // thrown up by the plough: heaps and slumps, no even kerb

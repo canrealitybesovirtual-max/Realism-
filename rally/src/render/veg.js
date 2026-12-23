@@ -417,7 +417,7 @@ function bushMaterial(map, ms) {
     s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying float vBH; uniform vec3 uSun; uniform float uWet;')
       .replace('#include <map_fragment>', '#include <map_fragment>\n diffuseColor.rgb *= mix(.5, 1.12, smoothstep(0., .75, vBH)) * (1. - uWet * .2);')   // little light reaches the stems inside
       .replace('#include <alphatest_fragment>', `#ifdef ALPHA_TO_COVERAGE
-          diffuseColor.a = clamp((diffuseColor.a - .2) / .36, 0., 1.); if (diffuseColor.a < .03) discard;
+          diffuseColor.a = clamp((diffuseColor.a - mix(.18, .36, smoothstep(.25, .5, vBH))) / .34, 0., 1.); if (diffuseColor.a < .03) discard;   // sky between the leaves; the thin stems stay whole
         #else
           if (diffuseColor.a < alphaTest) discard;
         #endif`)
@@ -425,7 +425,7 @@ function bushMaterial(map, ms) {
       .replace('#include <lights_fragment_end>', `#include <lights_fragment_end>
         { vec3 V = normalize(vViewPosition), L = normalize((viewMatrix * vec4(uSun, 0.)).xyz); reflectedLight.directDiffuse *= 1. + vec3(.75, .85, .3) * pow(max(-dot(V, L), 0.), 4.) * .45 * vBH; reflectedLight.directSpecular *= .3; reflectedLight.indirectSpecular *= .3; }`);
   };
-  m.customProgramCacheKey = () => 'bush2';
+  m.customProgramCacheKey = () => 'bush3';
   return m;
 }
 
