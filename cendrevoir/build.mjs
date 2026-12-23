@@ -2,6 +2,7 @@
 // buildTown(THREE) runs in the browser and in Node (tests). Geometry is non-indexed triangle soup with
 // world-space UVs, so every surface gets the same texel density (pixel rule: 32 texels per metre).
 // Every face is written with the direction it must face; Acc.tri flips the winding when needed.
+import { buildLanes } from './lanes.mjs';
 import { buildUp, upCell } from './upland.mjs';
 import { buildCastleNear } from './castle.mjs';
 import { buildVillageNear } from './hautval.mjs';
@@ -45,7 +46,7 @@ P.OUT.y = (x, z) => groundY(x, z);                                              
 
 // ---------------------------------------------------------------- triangle accumulator
 export class Acc {
-  constructor() { this.parts = new Map(); this.tris = 0; }
+  constructor() { this.parts = new Map(); this.tris = 0; this.rub = 1; }                      // rub: smaller stones on 'stone' while a cottage or a garden wall is built (coursed rubble, not ashlar)
   bucket(mat, key) { const k = mat + '|' + key; let b = this.parts.get(k); if (!b) this.parts.set(k, b = { mat, chunk: key, p: [], n: [], u: [], c: [] }); return b; }
   // one flat triangle; `face` = the direction it must face (winding flipped to match)
   tri(mat, a, b, c, col = WHITE, face = null, chunk = null) {
@@ -53,7 +54,7 @@ export class Acc {
     let nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx; const l = Math.hypot(nx, ny, nz); if (l < 1e-9) return;
     nx /= l; ny /= l; nz /= l;
     if (face && nx * face[0] + ny * face[1] + nz * face[2] < 0) { const t = b; b = c; c = t; nx = -nx; ny = -ny; nz = -nz; }
-    const B = this.bucket(mat, chunk ?? chunkOf((a[0] + b[0] + c[0]) / 3, (a[2] + b[2] + c[2]) / 3)), T = TILE[mat] || 2, up = mat === 'timber' && Math.max(a[1], b[1], c[1]) - Math.min(a[1], b[1], c[1]) > 1.5 * Math.max(Math.abs(ux), Math.abs(vx), Math.abs(uz), Math.abs(vz));   // the grain of a post runs up it
+    const B = this.bucket(mat, chunk ?? chunkOf((a[0] + b[0] + c[0]) / 3, (a[2] + b[2] + c[2]) / 3)), T = (TILE[mat] || 2) / (mat === 'stone' ? this.rub : 1), up = mat === 'timber' && Math.max(a[1], b[1], c[1]) - Math.min(a[1], b[1], c[1]) > 1.5 * Math.max(Math.abs(ux), Math.abs(vx), Math.abs(uz), Math.abs(vz));   // the grain of a post runs up it
     for (const v of [a, b, c]) { B.p.push(v[0], v[1], v[2]); B.n.push(nx, ny, nz); const [s, t] = uvOf(v, nx, ny, nz); if (up) B.u.push(t / T, s / T); else B.u.push(s / T, t / T); this.col(B, col, v, nx, ny, nz); }
     this.tris++;
   }
@@ -167,15 +168,25 @@ function buildGround(A, plots) {
     if (z0 < q && z1 > q) z0 = q; if (z0 < -q && z1 > -q) z1 = -q;
     A.quad(SURF_NAME[s], [x0, 0, z0], [x0, 0, z1], [x1, 0, z1], [x1, 0, z0], WHITE, UP);
   }
+  // the squares above meet along their sides without sharing corners, and single pixels of sky showed through the seams: a coarse layer of setts lies 6 cm under them
+  const u2 = new Uint8Array(NX * NZ), solid = k => g[k] !== 0;
+  for (let j = 0; j < NZ; j++) for (let i = 0; i < NX; i++) {
+    if (!solid(j * NX + i) || u2[j * NX + i] || Math.abs(TOWN.z0 + (j + 0.5) * C) < CANAL.wharf + 0.6) continue;
+    let i1 = i; while (i1 + 1 < NX && i1 - i < 63 && solid(j * NX + i1 + 1) && !u2[j * NX + i1 + 1]) i1++;
+    let j1 = j; down: while (j1 + 1 < NZ && j1 - j < 63 && Math.abs(TOWN.z0 + (j1 + 1.5) * C) >= CANAL.wharf + 0.6) { for (let a = i; a <= i1; a++) if (!solid((j1 + 1) * NX + a) || u2[(j1 + 1) * NX + a]) break down; j1++; }
+    for (let b = j; b <= j1; b++) for (let a = i; a <= i1; a++) u2[b * NX + a] = 1;
+    const X0 = TOWN.x0 + i * C, X1 = TOWN.x0 + (i1 + 1) * C, Z0 = TOWN.z0 + j * C, Z1 = TOWN.z0 + (j1 + 1) * C;
+    A.quad('setts', [X0, -0.06, Z0], [X0, -0.06, Z1], [X1, -0.06, Z1], [X1, -0.06, Z0], [0.5, 0.5, 0.5], UP);
+  }
   const lo = (v, o) => o + Math.floor((v - o) / C + 1e-6) * C, hi = (v, o) => o + Math.ceil((v - o) / C - 1e-6) * C, digs = [...CAVES.values()].map(K => K.dig);
   for (const d of digs) for (const [a, b, c, e] of subRects([lo(d[0], TOWN.x0), lo(d[1], TOWN.z0), hi(d[2], TOWN.x0), hi(d[3], TOWN.z0)], digs)) A.quad('setts', [a, 0, b], [a, 0, e], [c, 0, e], [c, 0, b], WHITE, UP);      // the strip round each cellar's hole
   return walls;
 }
 // back gardens: each house's party walls run on back into the yard as 1.4 m rubble walls (burgage plots) until they
 // meet a street, a building or another wall; a quarter of the gardens are dug as kitchen gardens. Deterministic.
-let KGARD = [];
+let KGARD = [], YARDS = [];
 function gardens(g, NX, NZ, C, plots) {
-  KGARD = [];
+  KGARD = []; YARDS = [];
   const at = (x, z) => { const i = Math.floor((x - TOWN.x0) / C), j = Math.floor((z - TOWN.z0) / C); return i < 0 || j < 0 || i >= NX || j >= NZ ? 0 : g[j * NX + i]; };
   const walls = [], seen = [], H = 1.4;
   let seed = 7; const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
@@ -199,6 +210,7 @@ function gardens(g, NX, NZ, C, plots) {
       if (depth > 16.4) walls.push({ a: [fx + nx * 16 - ax * half, fz + nz * 16 - az * half], b: [fx + nx * 16 + ax * half, fz + nz * 16 + az * half], h: H, back: true });   // a deeper yard is closed by a back wall at 16 m; the ground beyond stays rough grass
       depth = Math.min(depth, 16);
       const kitchen = rnd() < 0.27; if (kitchen) KGARD.push({ f: [fx, fz], n: [nx, nz], a: [ax, az], half, depth, id: p.id });   // its tools: garden.mjs
+      else YARDS.push({ f: [fx, fz], n: [nx, nz], a: [ax, az], half, depth, id: p.id });                              // a yard: lanes.mjs
       if (kitchen) for (let d = 1.0; d < depth - 0.8; d += C) for (let t = -half + 0.8; t < half - 0.8; t += C) {   // a kitchen garden
         const x = fx + nx * d + ax * t, z = fz + nz * d + az * t, i = Math.floor((x - TOWN.x0) / C), j = Math.floor((z - TOWN.z0) / C);
         if (i >= 0 && j >= 0 && i < NX && j < NZ && g[j * NX + i] === SURF.yard) g[j * NX + i] = SURF.garden;
@@ -208,6 +220,7 @@ function gardens(g, NX, NZ, C, plots) {
   return walls;
 }
 function buildGardenWalls(A, cols, walls) {
+  A.rub = 1.6;
   const col = hexRGB('#a49a88'), cap = hexRGB('#8f877a');
   for (const w of walls) {
     clearOfStairs(w);                                                                // (wallwalk.mjs: not across the stairs up the town wall)
@@ -216,6 +229,7 @@ function buildGardenWalls(A, cols, walls) {
     obox(A, 'stone', cx, cz, ux, uz, L / 2 + 0.02, 0.2, w.h, w.h + 0.12, cap, 'tnse');   // coping
     colBox(cols, cx, cz, ux, uz, L / 2, 0.15, -0.1, w.h + 0.12, 'garden wall');
   }
+  A.rub = 1;
 }
 
 // ---------------------------------------------------------------- the Belvedere hill and its stair
@@ -285,7 +299,7 @@ function subRects([x0, z0, x1, z1], holes) {
   if (!holes.length) return [[x0, z0, x1, z1]];
   const zs = [...new Set([z0, z1, ...holes.flatMap(h => [h[1], h[3]])])].filter(z => z >= z0 && z <= z1).sort((a, b) => a - b), out = [];
   for (let i = 0; i + 1 < zs.length; i++) {
-    const za = zs[i], zb = zs[i + 1], cut = holes.filter(h => h[1] <= za + 1e-6 && h[3] >= zb - 1e-6).sort((a, b) => a[0] - b[0]);
+    const za = zs[i], zb = zs[i + 1], cut = holes.filter(h => h[1] <= za + 1e-6 && h[3] >= zb - 1e-6 && h[2] > x0 && h[0] < x1).sort((a, b) => a[0] - b[0]);
     let x = x0; for (const h of cut) { if (h[0] > x) out.push([x, za, h[0], zb]); x = Math.max(x, h[2]); } if (x < x1) out.push([x, za, x1, zb]);
   }
   return out;
@@ -593,6 +607,7 @@ function squareLamp(A, V, yE, ap, rE, IRON, CEIL, cx, cz, y0) {
 function buildFeatures(A, cols, doors, plots) {
   for (const f of FEATURES) {
     if (f.kind === 'well') {
+      const WHITE = [0.74, 0.7, 0.62];                                            // weathered limestone
       cyl(A, 'stone', f.x, f.z, f.r, -0.1, f.h, 10, WHITE);
       const ri = f.r - 0.22;
       for (let k = 0; k < 10; k++) {
@@ -605,19 +620,20 @@ function buildFeatures(A, cols, doors, plots) {
     } else if (f.kind === 'fountain') {
       // a wall fountain as in any Alsace court: a stone trough (hollow, holding water), a stele with a cornice against the
       // wall, a sandstone plaque, an iron spout and the stream falling into the trough
+      const WHITE = [0.8, 0.66, 0.55];                                            // the grey-pink Vosges sandstone every fountain here is cut from
       const x0 = f.x - f.d / 2, x1 = f.x + f.d / 2, z0 = f.z - f.w / 2, z1 = f.z + f.w / 2, t = 0.16, sx = x0 + 0.3, yw = f.h - 0.12;
-      abox(A, 'stone', x0, z0 - 0.04, x1 + 0.04, z1 + 0.04, 0, 0.12, WHITE, 'tnse');                         // plinth
-      abox(A, 'stone', x1 - t, z0, x1, z1, 0.12, f.h, WHITE, 'tnsew'); abox(A, 'stone', sx, z0, x1 - t, z0 + t, 0.12, f.h, WHITE, 'tnsew');
-      abox(A, 'stone', sx, z1 - t, x1 - t, z1, 0.12, f.h, WHITE, 'tnsew'); abox(A, 'stone', sx, z0 + t, x1 - t, z1 - t, 0.12, 0.3, WHITE, 't');
-      abox(A, 'stone', x1 - t - 0.02, z0 - 0.02, x1 + 0.03, z1 + 0.02, f.h, f.h + 0.06, WHITE, 'tnsew');             // coping on the front rim
+      abox(A, 'dressed', x0, z0 - 0.04, x1 + 0.04, z1 + 0.04, 0, 0.12, WHITE, 'tnse');                         // plinth
+      abox(A, 'dressed', x1 - t, z0, x1, z1, 0.12, f.h, WHITE, 'tnsew'); abox(A, 'dressed', sx, z0, x1 - t, z0 + t, 0.12, f.h, WHITE, 'tnsew');
+      abox(A, 'dressed', sx, z1 - t, x1 - t, z1, 0.12, f.h, WHITE, 'tnsew'); abox(A, 'dressed', sx, z0 + t, x1 - t, z1 - t, 0.12, 0.3, WHITE, 't');
+      abox(A, 'dressed', x1 - t - 0.02, z0 - 0.02, x1 + 0.03, z1 + 0.02, f.h, f.h + 0.06, WHITE, 'tnsew');             // coping on the front rim
       A.quad('water', [sx, yw, z0 + t], [sx, yw, z1 - t], [x1 - t, yw, z1 - t], [x1 - t, yw, z0 + t], WHITE, UP);
-      abox(A, 'stone', x0, z0, sx, z1, 0.12, f.h, WHITE, 'tnse');                                                   // the trough's back against the wall
-      abox(A, 'stone', x0, f.z - 0.5, sx, f.z + 0.5, f.h, 2.2, WHITE, 'tnse');                                      // stele
-      abox(A, 'stone', x0, f.z - 0.58, sx + 0.08, f.z + 0.58, 2.2, 2.32, WHITE, 'tnse');                            // cornice
-      abox(A, 'stone', x0, f.z - 0.42, sx + 0.03, f.z + 0.42, 2.32, 2.5, WHITE, 'tnse');                            // cap
+      abox(A, 'dressed', x0, z0, sx, z1, 0.12, f.h, WHITE, 'tnse');                                                   // the trough's back against the wall
+      abox(A, 'dressed', x0, f.z - 0.5, sx, f.z + 0.5, f.h, 2.2, WHITE, 'tnse');                                      // stele
+      abox(A, 'dressed', x0, f.z - 0.58, sx + 0.08, f.z + 0.58, 2.2, 2.32, WHITE, 'tnse');                            // cornice
+      abox(A, 'dressed', x0, f.z - 0.42, sx + 0.03, f.z + 0.42, 2.32, 2.5, WHITE, 'tnse');                            // cap
       abox(A, 'sandstone', sx, f.z - 0.3, sx + 0.025, f.z + 0.3, 1.35, 1.9, WHITE, 'tnse');                         // the plaque
-      abox(A, 'metal', sx, f.z - 0.11, sx + 0.04, f.z + 0.11, 1.0, 1.22, WHITE, 'tnse');                            // spout rose
-      abox(A, 'metal', sx, f.z - 0.025, sx + 0.26, f.z + 0.025, 1.08, 1.13, WHITE, 'tnse');                         // the pipe
+      abox(A, 'steel', sx, f.z - 0.11, sx + 0.04, f.z + 0.11, 1.0, 1.22, [0.2, 0.2, 0.19], 'tnse');                            // spout rose
+      abox(A, 'steel', sx, f.z - 0.025, sx + 0.26, f.z + 0.025, 1.08, 1.13, [0.2, 0.2, 0.19], 'tnse');                         // the pipe
       abox(A, 'water', sx + 0.24, f.z - 0.012, sx + 0.27, f.z + 0.012, yw, 1.09, WHITE, 'nsew');                    // the stream
       colABox(cols, f.x - f.d / 2, f.z - f.w / 2, f.x + f.d / 2, f.z + f.w / 2, 0, f.h, 'fountain');
     } else if (f.kind === 'lavoir') {
@@ -885,6 +901,7 @@ export function buildTown(THREE) {
   buildWaterGates(A, cols, plots);
   const up = windowTable(uppers);                               // their windows flagged
   const shops = new Map(), chimneys = [], windows = [], houseDoors = [], shopFronts = [], awnings = [], shutters = [], roofs = [], vents = [], steps = [], sills = [], balc = [], placed = buildHouses(A, cols, plots, doors, { hexRGB, colBox, obox, abox, cyl, cone, shops, chimneys, windows, houseDoors, shopFronts, awnings, shutters, roofs, vents, steps, sills, balc, up });
+  A.rub = 1;
   designUppers(uppers, { roofs });
   const perch = openBalconies(A, cols, uppers, { balc, sills, hexRGB });   // French doors onto the iron balconies (perches.mjs, high.mjs)
   const up2 = openRoofs(A, cols, uppers, { roofs, windows, sills, hexRGB }); perch.doors.push(...up2.doors);   // roof terraces and a skylight (terraces.mjs)
@@ -905,6 +922,7 @@ export function buildTown(THREE) {
   buildWalls(A, cols, plots);
   buildFeatures(A, cols, doors.filter(d => !placed.has(d.id)), plots);
   const HA = new Acc(), high = { parts: HA.parts, perch, ...buildWallWalk(HA, cols, P, { abox, hexRGB, gate: plots.find(p => p.lm?.waterArch) }) }; high.lamps.push(...up2.lamps); high.places = up2.places;   // the walk along the town wall (its own meshes: high.mjs)
+  const lanes = [];                                                                  // passages, the well, yards, the orchard: after all colliders (below)
   const VT = { windows: [], steps: [], shutters: [], vchim: [] }, castle = buildCastleNear(A), village = buildVillageNear(A, cols, buildHouses, { Acc, hexRGB, colBox, obox, abox, cyl, cone }, VT); interiors.push(...village.interiors); const mill = buildMill(A, cols, { hexRGB, colBox }); interiors.push(mill.interior);   // the ruin (castle.mjs) and Haut-Val (hautval.mjs)
   cols.push({ t: 'mesh', v: castle.solid, i: Uint32Array.from({ length: castle.solid.length / 3 }, (_, k) => k), tag: 'castle' }); { const U = buildUp(); cols.push({ t: 'mesh', v: U.pos, i: U.idx, tag: 'land' }); }
   buildFar(A);
@@ -923,6 +941,7 @@ export function buildTown(THREE) {
     for (const [x0, z0, x1, z1] of [[b[0], b[1], b[2], b[1] + H.w], [b[0], b[3] - H.w, b[2], b[3]], [b[0], b[1], b[0] + H.w, b[3]], [b[2] - H.w, b[1], b[2], b[3]]])
       cols.push({ t: 'box', c: [(x0 + x1) / 2, y, (z0 + z1) / 2], h: [(x1 - x0) / 2, H.h / 2, (z1 - z0) / 2], yaw: 0, tag: 'hedge' }); }
   if (P.PARTERRE?.viewing) for (const q of [P.PARTERRE.viewing, P.PARTERRE.telescope]) cols.push({ t: 'box', c: [q[0], 9.6, q[1]], h: [0.32, 0.6, 0.32], yaw: 0, tag: 'belvedere fixture' });
+  lanes.push(buildLanes(HA, cols, P, null, { obox, abox, cyl, cone, colBox, surf: SURF_OUT, yards: YARDS, lamps: high.lamps }));
   for (const m of P.MARKET ?? []) cols.push({ t: 'box', c: [m.x, 0.45, m.z], h: [1.35, 0.45, 0.52], yaw: 0, tag: 'market stall' });   // the market tables
   for (const m of P.MARKET ?? []) cols.push({ t: 'box', c: [m.x, 1.2, m.z - m.face * 0.13], h: [1.49, 1.2, 0.78], yaw: 0, tag: 'chalet' });   // Advent's chalets over them and the fir on the square (advent.mjs): switched on for their weeks
   cols.push({ t: 'box', c: [FIR.x, 1.5, FIR.z], h: [FIR.r, 1.5, FIR.r], yaw: Math.PI / 8, tag: 'noel' });
@@ -944,5 +963,5 @@ export function buildTown(THREE) {
   cols.push(...cellarColliders(CAVES));                          // the cellars under the houses: stairs, walls, what stands in them
   const street = layoutStreet(P, { plots, windows, houseDoors, shopFronts, interiors }); cols.push(...street.colliders);   // signs, bollards, hydrants, corner stones, tree guards (street-plan.mjs)
   const facade = layoutFacades(P, { plots, windows, houseDoors, shopFronts, interiors, doors, sills, balc, cols, terraces: up2.places }); cols.push(...facade.colliders); high.seats.push(...bistroSeats(facade, balc));   // washing, sill pots, leaning bicycles, mats (facade-plan.mjs)
-  return { high, castle, village: { ...village, vchim: VT.vchim }, street, facade, sills, balc, parts: A.parts, tris: A.tris, colliders: cols, plots, doors: [...doors, ...village.doors, mill.door], interiors, chimneys, windows: [...windows, ...VT.windows], houseDoors, shopFronts, awnings, shutters: [...shutters, ...VT.shutters], surf: SURF_OUT, kgardens: KGARD, roofs, vents, steps: [...steps, ...VT.steps], uppers, caves: CAVES, upWindows: up.n() };
+  return { lanes: lanes[0], high, castle, village: { ...village, vchim: VT.vchim }, street, facade, sills, balc, parts: A.parts, tris: A.tris, colliders: cols, plots, doors: [...doors, ...village.doors, mill.door], interiors, chimneys, windows: [...windows, ...VT.windows], houseDoors, shopFronts, awnings, shutters: [...shutters, ...VT.shutters], surf: SURF_OUT, kgardens: KGARD, roofs, vents, steps: [...steps, ...VT.steps], uppers, caves: CAVES, upWindows: up.n() };
 }

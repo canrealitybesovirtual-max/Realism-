@@ -25,7 +25,7 @@ export function makeBirdhouses(THREE, scene, P, T, crowns = []) {
   });
   // feeders in the apple trees: hung 0.6-0.9 m out from the trunk on the south side, under the crown
   for (const c of crowns) {
-    if (c.kind !== 'apple') continue;
+    if (c.kind !== 'apple' || c.t.yard) continue;
     const t = c.t, g0 = P.terrainY(t.p[0], t.p[1]);
     for (let k = 0; k < 2; k++) {
       const a = 2.6 + k * 1.3 + H(t.p[0], k) * 0.5, d = 0.6 + H(k, t.p[1]) * 0.3, x = t.p[0] + Math.cos(a) * d, z = t.p[1] + Math.sin(a) * d, top = g0 + c.cy - c.ry * 0.55;

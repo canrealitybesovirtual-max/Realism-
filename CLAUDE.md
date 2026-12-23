@@ -4963,3 +4963,17 @@ Lab (6 guns): grip R/L fires, off-angle grips settle, barrel grab can't fire, re
 - sunpatch.mjs: on 'i_oak' (pale grain, colour in the vertices) the sun patch takes the piece's colour (define OAKC), in every shop: it used to turn sunlit oak white.
 - outside.mjs bareMill: short trodden grass along the race's east wall, so the wheel is seen from the bank.
 - Played with real keys: every floor, corner, stair, counter, sluice, the leat and forebay (you can always climb out), shut hours, frost (5 February 2027 is a frozen morning with seed 2026), save.
+
+## Cendrevoir: the streets and lanes, flaw hunt (headset and real phone check needed)
+- Setts used to flicker over the courts' and squares' flags in wedges: build.mjs `subRects` let strips run past the rectangle asked for (toward every other cellar). Fixed; test.mjs fails on any two kinds of paving at the same height, and on a lamp in front of a house door.
+- White single pixels on the paving were sky through T-joints between the ground quads: a coarse layer of setts lies 6 cm under all of them.
+- lanes.mjs (new, pure; drawn by high.mjs with the wall-walk's meshes, so its roofs keep rain off): `buildLanes` adds stone arches, oak joists and a lantern to the three vaulted passages; posts, windlass and tiled roof to the old well; the town's arms over both land gates; 27 or so apple trees, bee hives and compost in the empty north-west corner (the communal orchard); sheds, apple trees, beer tables, clothes posts, swings, compost, stepping stones and shrubs in 39 yards behind the houses that have no kitchen garden (`YARDS` in build.mjs). `T.lanes` = { trees, items, yards, sheds }; its trees join P.TREES in index.html (`yard: true`: no bird feeders).
+- plan.mjs: a tree, benches and a second lamp in Cour Ouest and Cour Est, benches at the well and the wall fountain, two lamps at the Villa Jaune's door.
+- Roofs: flat red-brown tiles on houses, gates and many stone and canal houses, lighter slate on the tall blocks, buff stone slates on the cottages (`STYLE.roofs`, same list lengths so no house changed its draw). The 'roof' texture has rounded tails.
+- Colours are multiplied in linear light: a tint reads much darker and redder than its hex. Brick tints are now nearly grey-buff (`BRICKS`), brick reds on render become pale rose (`LIMED`), bare stone never takes a lime wash tint, Villa Jaune is ochre with stone trim (`trim` on a landmark).
+- Timber frames use material 'timber', never 'wood' (brown x brown came out black). Shopfront and door palettes lighter and greyer.
+- 'stone' texture: grey, buff and rosy blocks, mortar only a little darker than the stone, no bevel. `Acc.rub` > 1 = smaller stones (cottages 1.7, garden walls 1.6, houses 1.25).
+- Shutters peel along the grain, mostly at the foot, over darker wood (they read as camouflage). Puddles at choked drains reflect at 1.1 instead of 3 (they were white shards by day).
+- clutter.mjs: split billets in the log stacks, wheelie bins with ribs, lids and wheels.
+- Left: courts could take more life (bicycle shed, planters), yards have no back doors to go out by, the long blocks on the avenue share one window pattern.
+- Cost: about 25-30 more draws and 2-10 % more triangles a street view.

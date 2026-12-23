@@ -71,8 +71,11 @@ const GEN = {
   brick(p, r) { bond(p, r, '#cbc6bb', ['#aea39b', '#bcada3', '#a0968e', '#c3b5aa', '#ada49d'], '#7c706a', 0.06, 0.92, 0.14); },   // nearly grey: each house's own colour is multiplied in (red on red gave crimson fronts)
   quay(p, r) { bond(p, r, '#6b645b', ['#754c3f', '#7f5546', '#6c463b', '#695046'], '#54382f', 0.07, 0.88, 0.18); },   // quay brick: darker, damp (the green comes as slime and moss in the weathering pass, not whole green bricks)
   stone(p, r) {           // ashlar, neutral (tinted per building)
-    p.fill(hex('#a9a49a'));
-    for (let y = 0; y < p.h; y += 10) { let x = Math.floor(r() * 10); while (x < p.w + 18) { const w = 10 + Math.floor(r() * 9); const g = 205 + Math.floor(r() * 35); p.block(x, y, w - 1, 9, [g, g - 3, g - 8], r, 0.05); x += w; } }
+    // lime mortar joints a little darker than the stone, never black; every block its own grey, buff or rosy tone; worn, not bevelled
+    p.fill(hex('#b9b2a4'));
+    for (let y = 0; y < p.h; y += 10) { let x = Math.floor(r() * 10); while (x < p.w + 18) { const w = 10 + Math.floor(r() * 9), g = 196 + Math.floor(r() * 44), t = r(), C = t < 0.2 ? [g + 5, g - 4, g - 14] : t < 0.3 ? [g + 4, g - 7, g - 10] : t < 0.42 ? [g - 8, g - 6, g - 4] : [g, g - 3, g - 9];
+      for (let yy = 0; yy < 9; yy++) for (let xx = 0; xx < w - 1; xx++) { const e = (xx === 0 || xx === w - 2) && (yy === 0 || yy === 8); if (e && r() < 0.6) continue;
+        p.set(x + xx, y + yy, mul(C, (yy === 0 ? 1.05 : yy === 8 ? 0.86 : xx === w - 2 ? 0.92 : 1) * (0.965 + r() * 0.07) * (r() < 0.04 ? 0.88 : 1))); } x += w; } }
   },
   plaster(p, r) {         // lime render: soft blotches and speckle
     const base = 222;
@@ -85,7 +88,7 @@ const GEN = {
     p.fill(hex('#5a5a5a'));
     for (let y = 0, row = 0; y < p.h; y += 6, row++) for (let x = row % 2 ? 4 : 0; x < p.w + 9; x += 8 + (r() < 0.3 ? 1 : 0)) {
       const g = 175 + Math.floor(r() * 50);
-      for (let yy = 0; yy < 6; yy++) for (let xx = 0; xx < 8; xx++) { const k = yy === 5 ? 0.55 : yy === 0 ? 1.12 : xx === 7 ? 0.8 : 1; p.set(x + xx, y + yy, mul([g, g, g + 4], k * (0.97 + r() * 0.06))); }
+      for (let yy = 0; yy < 6; yy++) for (let xx = 0; xx < 8; xx++) { const k = yy === 5 ? (xx < 1 || xx > 6 ? 0.42 : 0.66) : yy === 4 && (xx < 1 || xx > 6) ? 0.72 : yy === 0 ? 0.86 : xx === 7 ? 0.84 : 1; p.set(x + xx, y + yy, mul([g, g, g + 4], k * (0.97 + r() * 0.06))); }
     }
   },
   door(p, r) {            // painted timber planks, deep green-blue
@@ -244,7 +247,7 @@ const GEN = {
     {
       const vn = (x, y, s) => { const xi = Math.floor(x / s), yi = Math.floor(y / s), fx = x / s - xi, fy = y / s - yi, hh = (a, b) => { const t = Math.sin(a * 127.1 + b * 311.7) * 43758.5453; return t - Math.floor(t); };
         const u = fx * fx * (3 - 2 * fx), v = fy * fy * (3 - 2 * fy); return (hh(xi, yi) * (1 - u) + hh(xi + 1, yi) * u) * (1 - v) + (hh(xi, yi + 1) * (1 - u) + hh(xi + 1, yi + 1) * u) * v; };
-      const PAINT = hex('#dedad0'), WOOD = hex('#b3ab9c');
+      const PAINT = hex('#dedad0'), WOOD = hex('#8b8374');
       const wood = (x, y, k) => mul(WOOD, (0.9 + 0.16 * vn(x * 3, y * 0.25, 1) + (x % 4 === 0 ? -0.12 : 0)) * k);   // silvered grain
       const leaf = (i, kind, peel) => cell(i * 32, 184, 32, 72, (x, y) => {
         // the paint: louvres (3 px slats) or boards (8 px, joints) or half-panel (louvres above, a fielded panel below)
@@ -254,14 +257,14 @@ const GEN = {
         else if (kind === 'plank') { k = x % 8 === 0 ? 0.6 : 0.92 + 0.06 * Math.sin(y * 0.6 + x); }
         else { k = (x < 5 || x > 26 || y < 41 || y > 65) ? 0.96 : 1.02; if (x === 5 || y === 41) k = 0.75; }           // the fielded panel's edges
         // where it peels: noise against a threshold that rises toward the bottom rail and the edges (rain, sun, hands)
-        const lowEdge = Math.max(0, (y - 50) / 22) * 0.35 + (x < 3 || x > 28 ? 0.15 : 0) + (lou && y % 3 === 2 ? 0.08 : 0);
-        const nz = vn(x, y, 5) * 0.6 + vn(x, y, 2.2) * 0.4, bare = peel > 0 && nz + lowEdge > 1.05 - peel;
+        const lowEdge = Math.max(0, (y - 44) / 28) * 0.4 + (x < 3 || x > 28 ? 0.15 : 0) + (lou && y % 3 === 2 ? 0.08 : 0);
+        const nz = vn(x * 1.6, y * 0.3, 3) * 0.55 + vn(x * 2, y * 0.6, 2) * 0.45, bare = peel > 0 && nz + lowEdge > 1.05 - peel;
         const rim = peel > 0 && !bare && nz + lowEdge > 1.0 - peel;                                                     // the lifted edge of the paint
         if (bare) return [wood(x, y, lou ? (y % 3 === 2 ? 0.7 : 1) : (x % 8 === 0 && kind === 'plank' ? 0.65 : 1)), 200];
         const dirt = 1 - 0.1 * Math.max(0, (y - 56) / 16) - 0.05 * vn(x, y, 7);
         return [mul(PAINT, k * (rim ? 0.72 : 1) * dirt * (0.97 + r() * 0.04)), 222];
       });
-      leaf(0, 'lou', 0); leaf(1, 'lou', 0.18); leaf(2, 'lou', 0.42); leaf(3, 'plank', 0); leaf(4, 'plank', 0.22); leaf(5, 'half', 0); leaf(6, 'half', 0.25); leaf(7, 'plank', 0.55);
+      leaf(0, 'lou', 0); leaf(1, 'lou', 0.1); leaf(2, 'lou', 0.24); leaf(3, 'plank', 0); leaf(4, 'plank', 0.12); leaf(5, 'half', 0); leaf(6, 'half', 0.18); leaf(7, 'plank', 0.3);
     }
   },
   needles(p, r) { boughArt(p, r, hex, mul); },                                 // a fir bough seen from above, alpha cut (squares.mjs)

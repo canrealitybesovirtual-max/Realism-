@@ -137,13 +137,16 @@ export const SPACES = [
 
 // ---------------------------------------------------------------- building styles
 // Storey heights per style; eaves = plinth + ground floor + upper floors.
+// Roofs: Alsace is a country of flat red-brown beaver-tail tiles; slate on the tall blocks and some stone and canal houses, stone slates on the cottages.
 export const STYLE = {
-  canal: { gf: 3.8, up: 3.1, roof: 'gableFront', pitch: 52, walls: ['brick', 'plaster', 'brick'], cols: ['#a06d5d', '#8d6152', '#b08468', '#d9cfb8', '#c9b48f', '#a89a86', '#cfc6b2'], roofs: ['#4a5560', '#56606b', '#6b4a3c'] },
-  stone: { gf: 3.6, up: 3.0, roof: 'gable', pitch: 40, walls: ['stone'], cols: ['#cfc6b2', '#bdb4a0', '#d6ccb4', '#a89f8d'], roofs: ['#4a5560', '#565f69'] },
-  cottage: { gf: 2.6, up: 2.5, roof: 'gable', pitch: 50, walls: ['stone'], cols: ['#cdb98f', '#c2ad80', '#d4c29a', '#b9a47a'], roofs: ['#5a5f62', '#646058'] },
-  block: { gf: 4.2, up: 3.0, roof: 'hip', pitch: 38, walls: ['plaster', 'stone'], cols: ['#d9cfb8', '#cfc6b2', '#c9b48f', '#bfb39b'], roofs: ['#4a5560', '#525c66'] },
-  house: { gf: 3.2, up: 2.9, roof: 'gable', pitch: 48, walls: ['plaster', 'plaster', 'stone', 'brick'], cols: ['#d9cfb8', '#c9b48f', '#a89a86', '#a06d5d', '#cfc6b2', '#c9ad86', '#b9958a', '#a3ad9d', '#a6adb6', '#cdbb8e'], roofs: ['#4a5560', '#6b4a3c', '#5a5f62', '#7a5040'] },
+  canal: { gf: 3.8, up: 3.1, roof: 'gableFront', pitch: 52, walls: ['brick', 'plaster', 'brick'], cols: ['#a06d5d', '#8d6152', '#b08468', '#d9cfb8', '#c9b48f', '#a89a86', '#cfc6b2'], roofs: ['#6c737c', '#8b6050', '#7d5f50'] },
+  stone: { gf: 3.6, up: 3.0, roof: 'gable', pitch: 40, walls: ['stone'], cols: ['#cfc6b2', '#bdb4a0', '#d6ccb4', '#a89f8d'], roofs: ['#6c737a', '#8b6352'] },
+  cottage: { gf: 2.6, up: 2.5, roof: 'gable', pitch: 50, walls: ['stone'], cols: ['#cdb98f', '#c2ad80', '#d4c29a', '#b9a47a'], roofs: ['#837a6c', '#77716a'] },
+  block: { gf: 4.2, up: 3.0, roof: 'hip', pitch: 38, walls: ['plaster', 'stone'], cols: ['#d9cfb8', '#cfc6b2', '#c9b48f', '#bfb39b'], roofs: ['#697079', '#747a80'] },
+  house: { gf: 3.2, up: 2.9, roof: 'gable', pitch: 48, walls: ['plaster', 'plaster', 'stone', 'brick'], cols: ['#d9cfb8', '#c9b48f', '#a89a86', '#a06d5d', '#cfc6b2', '#c9ad86', '#b9958a', '#a3ad9d', '#a6adb6', '#cdbb8e'], roofs: ['#8f6351', '#7d5b4c', '#74665a', '#9a6e58'] },
 };
+const BRICKS = ['#b8998a', '#a68d80', '#bfa68e', '#b09488'];
+const LIMED = { '#a06d5d': '#b8917d', '#8d6152': '#b39c89', '#b08468': '#cbae91', '#b9958a': '#bf9f92' };      // brick reds as a lime wash are a pale rose, not crimson
 export const PLINTH = 0.3;
 // ---------------------------------------------------------------- the house kit (step 3): real sizes per style
 // Openings are [width, height] in metres; sill = sill height over the floor; lintel = least wall over a window
@@ -232,13 +235,13 @@ export const LANDMARKS = [
   { id: 'passage-fontaine', name: 'Passage de la Fontaine', box: [-30, -50, -16, -46], style: 'stone', storeys: 3, roof: 'gable', col: '#cfc6b2', under: 3.5 },
   { id: 'porche-ouest', name: 'Porche Ouest', box: [-21, 50, -7, 54], style: 'block', storeys: 5, roof: 'hip', col: '#d9cfb8', under: 4.2 },
   { id: 'porche-est', name: 'Porche Est', box: [7, 50, 21, 54], style: 'block', storeys: 5, roof: 'hip', col: '#d9cfb8', under: 4.2 },
-  { id: 'villa-jaune', name: 'Villa Jaune', box: [-10, 91, 10, 97.6], style: 'block', eaves: 11, roof: 'hip', col: '#d8b34a', landmark: true,
+  { id: 'villa-jaune', name: 'Villa Jaune', box: [-10, 91, 10, 97.6], style: 'block', eaves: 11, roof: 'hip', col: '#dcbd7c', trim: '#cfc3a8', landmark: true,
     turret: { x: 0, z: 91, r: 2.8, h: 17, cone: 5, sides: 12 } },   // round tower on the main line, main door in it
   { id: 'maison-eclusier', name: "Maison de l'Eclusier", box: [100, -31, 112, -21], style: 'house', storeys: 2, roof: 'hip', col: '#c9b48f', landmark: true },
   { id: 'porte-eau-ouest', name: "Porte d'Eau Ouest", box: [-118.2, -21, -112, 21], style: 'stone', eaves: 11, roof: 'flat', col: '#a89f8d', landmark: true, waterArch: true, towers: 16 },
   { id: 'porte-eau-est', name: "Porte d'Eau Est", box: [112, -21, 118.2, 21], style: 'stone', eaves: 11, roof: 'flat', col: '#a89f8d', landmark: true, waterArch: true, towers: 16 },
-  { id: 'porte-moulin', name: 'Porte du Moulin', box: [-86, 90, -70, 98.2], style: 'stone', eaves: 12, roof: 'hip', col: '#a89f8d', landmark: true, gate: 'n' },
-  { id: 'porte-ecluse', name: "Porte de l'Ecluse", box: [70, 90, 86, 98.2], style: 'stone', eaves: 12, roof: 'hip', col: '#a89f8d', landmark: true, gate: 'n' },
+  { id: 'porte-moulin', name: 'Porte du Moulin', box: [-86, 90, -70, 98.2], style: 'stone', eaves: 12, roof: 'hip', col: '#a89f8d', landmark: true, roofCol: '#8c6050', gate: 'n' },
+  { id: 'porte-ecluse', name: "Porte de l'Ecluse", box: [70, 90, 86, 98.2], style: 'stone', eaves: 12, roof: 'hip', col: '#a89f8d', landmark: true, roofCol: '#8c6050', gate: 'n' },
 ];
 
 // ---------------------------------------------------------------- the church of Saint-Val (step 2)
@@ -1612,12 +1615,15 @@ export const TREES = [
   ...[[50, -114.25], [64, -114.25], [78, -114.25], [92, -114.25]].map((p, i) => ({ p, kind: i === 1 || i === 2 ? 'chestnut' : 'plane' })),   // two of them horse chestnuts (conkers on the walk)
   ...[[-28, -98], [-34, -104]].map(p => ({ p, kind: 'oak' })),                                // two oaks on the Belvedere bank   // limes in the churchyard, in the path between two rows of graves (beds run 1.9 m south of the headstones)
   ...[45, 53.5, 62, 70.5].map(x => ({ p: [x, -41], kind: 'plane' })),                               // a row of shade along the sunny side of Place du Marche, clear of the stalls
+  { p: [-31.5, 46], kind: 'plane' }, { p: [31.5, 46], kind: 'lime' },                               // a tree for each of the big courts on the avenue
   ...[15, 21, 27].map(x => ({ p: [x, -43.4], kind: 'plane' })),                                  // shade over the boules court
 ];
 // benches on the quays, by the parapet facing the water, between the trees and the lamps (1.8 m, seat 0.45 m)
 export const BENCHES = [-1, 1].flatMap(sd => quayRow(sd * 9.75, 16, -106, 94).map(p => ({ p, face: [0, -sd] })))
   // four on the Belvedere terrace's front edge, facing the view over the town (y: the terrace top)
   .concat([-8.2, -5, 5, 8.2].map(x => ({ p: [x, -106.8], face: [0, 1], y: 9, park: true })))
+  // two under the tree of each court on the avenue, one by the well, one by the fountain
+  .concat([-31.5, 31.5].flatMap(x => [-1, 1].map(s => ({ p: [x + s * 2.0, 46], face: [s, 0], park: true }))), [{ p: [-94.2, -61.6], face: [-0.62, 0.78], park: true }, { p: [-38.6, -45], face: [-1, 0], park: true }])
   // four round the market fountain, facing it (no bins: park)
   .concat([[0, 4.6], [0, -4.6], [4.6, 0], [-4.6, 0]].map(([dx, dz]) => ({ p: [92 + dx, -55 + dz], face: [-Math.sign(dx), -Math.sign(dz)], park: true })))
   // four on the west side of the bandstand, facing it (park: no bins)
@@ -1696,11 +1702,11 @@ export const LAMPS = [
   ...quayRow(-9.4, 8, -104, 96).map(p => ({ p, kind: 'quay' })),
   ...quayRow(9.4, 8, -104, 96).map(p => ({ p, kind: 'quay' })),
   ...[-4.4, 4.4].flatMap(x => [31, 39, 47, 55, 63].map(z => ({ p: [x, z], kind: 'arched' }))),
-  ...[[-14.5, -36.5], [31.5, -36.5], [-14.5, -82], [102.5, -36.5], [102.5, -103], [37.5, -107], [-42.5, -36.5], [-91.5, -52.5], [-11, -107.5], [11, -107.5]].map(p => ({ p, kind: 'wall' })),
+  ...[[-14.5, -36.5], [31.5, -36.5], [-14.5, -82], [102.5, -36.5], [102.5, -103], [37.5, -107], [-42.5, -36.5], [-91.1, -63.6], [-11, -107.5], [11, -107.5]].map(p => ({ p, kind: 'wall' })),
 ];
 // lamps in the squares, courts and forecourts (step 7): the same cast-iron standard, set clear of trees, benches and plots
 LAMPS.push(...[[5, -41], [21, -57.5], [-5, -93], [35.4, -57.5], [43, -47.5], [-3.2, -58], [3.2, -70], [-3.2, -82], [13, -68.6], [28.5, -68.8], [51.4, -41], [68.3, -41], [59.4, -46.6], [73.8, -46.6], [80.4, -52], [60, -70.5], [65, -63], [85, -43], [97, -67], [40.5, -102.5], [74.5, -76.5], [90.5, -82.5],
-  [-35, -44], [-101, -54], [-37, 38], [36, 38], [-9, 75], [9, 75]].map(p => ({ p, kind: 'square' })));
+  [-35, -44], [-101, -54], [-37, 38], [36, 38], [-9, 75], [9, 75], [-27, 54.6], [27, 54.6], [-3.6, 87.2], [3.6, 87.2]].map(p => ({ p, kind: 'square' })));
 // street furniture (step 7): a Morris column with the week's posters, a La Poste box on a post, bicycles at the stands
 export const FURNITURE = { morris: [49, -61], postbox: [13, -49], bikes: [0, 2, 4, 5, 7] };
 
@@ -1813,6 +1819,10 @@ function plotsOfRun(run) {
       wall: St.walls[Math.floor(r() * St.walls.length)], col: St.cols[ci], roofCol: St.roofs[Math.floor(r() * St.roofs.length)],
       pave: run.pave, front: [fx, fz],
     });
+    // bare stone and brick have their own colours: lime wash tints (green, blue, plum) are for render only
+    const q = out[out.length - 1]; if (q.wall === 'plaster') q.col = LIMED[q.col] ?? q.col;
+    const own = q.wall === 'stone' ? STYLE.stone.cols : q.wall === 'brick' ? BRICKS : null;
+    if (own && !(q.wall === 'stone' && run.style !== 'house')) q.col = own[ci % own.length];
     s += w;
   });
   return out;
@@ -1825,7 +1835,7 @@ export function landmarkPlots() {
     if (l.church) return l;
     const st = STYLE[l.style], eaves = l.eaves ?? eavesOf(l.style, l.storeys);
     return { ...boxObb(l.box), id: l.id, name: l.name, style: l.style, storeys: l.storeys || Math.max(1, Math.round((eaves - PLINTH - st.gf) / st.up) + 1), eaves, roof: l.roof, pitch: l.pitch || st.pitch,
-      wall: st.walls[0], col: l.col, roofCol: st.roofs[0], landmark: true, lm: l, under: l.under || 0, pave: 0 };
+      wall: st.walls[0], col: l.col, roofCol: l.roofCol ?? st.roofs[0], landmark: true, lm: l, under: l.under || 0, pave: 0 };
   });
 }
 

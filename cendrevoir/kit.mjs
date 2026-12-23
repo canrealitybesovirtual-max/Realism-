@@ -17,9 +17,9 @@ export const AT = 256, CELL = { pane: [0, 0, 64, 96], door: [64, 0, 64, 96], pai
   winFr3: [0, 96, 36, 64], winFr4: [36, 96, 38, 74], winSash: [74, 96, 34, 66], winMul: [108, 96, 40, 34], winAtt: [148, 96, 26, 37], doorPan: [174, 96, 36, 88], doorPlank: [210, 96, 32, 68],
   sh0: [0, 184, 32, 72], sh1: [32, 184, 32, 72], sh2: [64, 184, 32, 72], sh3: [96, 184, 32, 72], sh4: [128, 184, 32, 72], sh5: [160, 184, 32, 72], sh6: [192, 184, 32, 72], sh7: [224, 184, 32, 72] };   // shutter leaves: louvred / plank / half-panel, fresh to peeled
 const SHUTTER = ['#566b4c', '#4b6375', '#7a3f35', '#6e6046', '#5b5f63', '#8b6f45', '#5f7c74', '#8aa3b5', '#a3b48e', '#c49a4a', '#3e5c6e', '#9b5a3c', '#c8c2b2', '#6f8f6a'];   // Alsace: sage, blue-grey, oxblood, ochre, pale blue, off-white
-const DOORCOL = ['#3f5a4e', '#4a3f35', '#5a2f2a', '#2f4458', '#3b3b3b', '#6b4e2e', '#55463a'];
-const FASCIA = ['#2f4a3e', '#5a2a2a', '#26364a', '#2b2b2b', '#6a5433', '#45523a'];
-const TIMBER = ['#3b2a1e', '#4a2a22', '#3c3f44', '#432f22'];
+const DOORCOL = ['#5c7065', '#6b5d50', '#744f49', '#4f6072', '#5d5c5a', '#84694c', '#706259'];
+const FASCIA = ['#4d675c', '#704843', '#4b5c70', '#55514c', '#85704e', '#606c54'];
+const TIMBER = ['#624838', '#664a40', '#5d5a55', '#6e5744'];      // oiled oak, ox-blood, weathered grey, brown (on 'timber', a neutral grain: on 'wood' they came out black)
 const BOXCOL = ['#5b4a36', '#4e5a3c', '#6a5a46'];
 function hrng(str) { let h = 2166136261; for (const ch of str) h = Math.imul(h ^ ch.charCodeAt(0), 16777619);
   return () => { h = (h + 0x6D2B79F5) | 0; let t = Math.imul(h ^ (h >>> 15), 1 | h); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; }
@@ -154,7 +154,7 @@ export function buildHouses(A, cols, plots, doors, H) {
   const allDoors = doors.filter(d => !d.level && !d.turret);
   for (const p of plots) {
     if (p.church || p.lm?.waterArch) continue;
-    H.upP = p.id;
+    H.upP = p.id; A.rub = p.style === 'cottage' ? 1.7 : p.style === 'house' ? 1.25 : 1;
     const K = P.KIT[p.style], r = hrng(p.id), lm = p.lm, col = C(p.col), rc = C(p.roofCol), wall = p.wall;
     const st = P.STYLE[p.style], nx = -p.uz, nz = p.ux;
     const fsg = p.out ? (Math.sign(p.out[0] * nx + p.out[1] * nz) || 1) : 1;
@@ -187,7 +187,7 @@ export function buildHouses(A, cols, plots, doors, H) {
     const parapet = gableFront && gtype !== 'plain';
     const shutterCol = C(pick(r, SHUTTER)), frameCol = C(r() < 0.8 ? K.frame : pick(r, SHUTTER)), doorCol = C(pick(r, DOORCOL));
     const timberCol = C(pick(r, TIMBER)), dressMat = p.style === 'house' ? 'sandstone' : 'stone';
-    const dressCol = p.style === 'house' ? [1, 1, 1] : p.style === 'canal' ? C('#d8d4ca') : mulc(col, 1.1);
+    const dressCol = p.style === 'house' ? [1, 1, 1] : p.style === 'canal' ? C('#d8d4ca') : p.lm?.trim ? C(p.lm.trim) : mulc(col, 1.1);
     const hasShutters = r() < K.shutters, boxP = K.boxes;
     const drawn = new Set();
 
@@ -305,8 +305,8 @@ export function buildHouses(A, cols, plots, doors, H) {
         wallPanel(wall, F, col, y0, [[-hw, yJ], [hw, yJ]], lower, 0);
         wallPanel(wall, F, col, yJ + 0.3, prof, upper, jetty);
         // jetty beam over the ground floor, joist ends under it, the overhang's ends
-        fbox('wood', F, -hw, hw, yJ, yJ + 0.3, 0, jetty + 0.03, timberCol, ends('otb'));
-        for (let s = -hw + 0.3; s < hw - 0.1; s += 0.6) fbox('wood', F, s - 0.06, s + 0.06, yJ - 0.12, yJ, 0, jetty, timberCol, 'olrb');
+        fbox('timber', F, -hw, hw, yJ, yJ + 0.3, 0, jetty + 0.03, timberCol, ends('otb'));
+        for (let s = -hw + 0.3; s < hw - 0.1; s += 0.6) fbox('timber', F, s - 0.06, s + 0.06, yJ - 0.12, yJ, 0, jetty, timberCol, 'olrb');
         for (const sg of [-1, 1]) {
           const s = sg * hw, ytop = profTop(prof, s);
           q4(wall, F, [s, yJ + 0.3, 0], [s, ytop, 0], [s, ytop, jetty], [s, yJ + 0.3, jetty], col, sg > 0 ? F.R : F.L);
@@ -428,7 +428,7 @@ export function buildHouses(A, cols, plots, doors, H) {
             fbox(dressMat, F, h.s1, h.s1 + cw, Math.max(y0, street), h.y1, d, d + 0.03, dressCol, 'olrt');
             fbox(dressMat, F, h.s0 - cw, h.s1 + cw, h.y1, h.y1 + 0.24, d, d + 0.04, dressCol, 'olrt');
             fbox(dressMat, F, (h.s0 + h.s1) / 2 - 0.1, (h.s0 + h.s1) / 2 + 0.1, h.y1 - 0.05, h.y1 + 0.3, d, d + 0.06, dressCol, 'olrtb');
-          } else if (full && timber) fbox('wood', F, h.s0 - 0.15, h.s1 + 0.15, h.y1, h.y1 + 0.2, d, d + 0.03, timberCol, 'olrt');
+          } else if (full && timber) fbox('timber', F, h.s0 - 0.15, h.s1 + 0.15, h.y1, h.y1 + 0.2, d, d + 0.03, timberCol, 'olrt');
           else if (full) fbox('stone', F, h.s0 - 0.1, h.s1 + 0.1, h.y1, h.y1 + 0.24, d, d + 0.02, dressCol, 'olrt');
           if (h.kind === 'carriage') { if (h.y0 > street + 0.01) fbox('stone', F, h.s0, h.s1, street, h.y0, d - rd, d, mulc(col, 0.9), 'olrt'); }
           else {
@@ -513,10 +513,10 @@ export function buildHouses(A, cols, plots, doors, H) {
       }
       // ---- Alsace timber framing on the jettied upper floors (and the gable)
       if (timber && fc.front) {
-        const tb = (s0, s1, y1a, y1b) => fbox('wood', F, s0, s1, y1a, y1b, jetty, jetty + 0.03, timberCol, 'olrtb');
+        const tb = (s0, s1, y1a, y1b) => fbox('timber', F, s0, s1, y1a, y1b, jetty, jetty + 0.03, timberCol, 'olrtb');
         const diag = (sa, ya, sb, yb2, wv = 0.075) => {   // a brace with vertical ends
           const k = wv * Math.hypot(sb - sa, yb2 - ya) / Math.abs(sb - sa), z = jetty + 0.028;
-          q4('wood', F, [sa, ya - k, z], [sa, ya + k, z], [sb, yb2 + k, z], [sb, yb2 - k, z], timberCol, F.out);
+          q4('timber', F, [sa, ya - k, z], [sa, ya + k, z], [sb, yb2 + k, z], [sb, yb2 - k, z], timberCol, F.out);
         };
         const ups = levels.filter(L => L.f > 0);
         for (const L of ups) {

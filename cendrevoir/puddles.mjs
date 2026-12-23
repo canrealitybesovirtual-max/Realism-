@@ -66,7 +66,7 @@ export function makePuddles(THREE, scene, P, WU, grates, LU) {
         vec3 sky = mix(uSkyHor, uSkyTop, smoothstep(0.3, 0.9, R.y));
         vec3 env = uRoofOn > 0.5 && pd < 40.0 ? townMirror(vW, R, sky, uLmpK) : mix(vec3(0.075, 0.07, 0.065) * uLight, sky, smoothstep(0.12, 0.38, R.y));   // low rays meet the facades across the way, steep ones the sky
         float glint = pow(max(dot(R, normalize(uSun)), 0.0), 600.0) * step(0.0, uSun.y) * 6.0;
-        vec3 col = env * fr * 3.0 + uSunCol * glint + sky * (clamp((-sl.x * 0.8 + sl.y * 0.6) * 0.4, 0.0, 0.3) + bounce(vW.xz, uRT, uRainI, pd) * 0.4);
+        vec3 col = env * fr * 1.1 + uSunCol * glint + sky * (clamp((-sl.x * 0.8 + sl.y * 0.6) * 0.4, 0.0, 0.3) + bounce(vW.xz, uRT, uRainI, pd) * 0.4);
         if (uLmpK > 0.01) { float S = 0.0;                                  // the street lamps mirrored: a still puddle gives a sharp image
           for (int i = 0; i < 8; i++) { vec3 l = normalize(uLmp[i] - vW); float dd = distance(uLmp[i], vW); S += pow(max(dot(R, l), 0.0), 400.0) / (1.0 + dd * dd * 0.004); }
           col += vec3(1.0, 0.72, 0.42) * S * 5.0 * uLmpK * (0.3 + 0.7 * fr); }                          // the sky is several times brighter than the stone                         // what the surface sends back

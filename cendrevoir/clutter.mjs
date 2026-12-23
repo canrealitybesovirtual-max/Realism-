@@ -404,10 +404,13 @@ export function makeClutter(THREE, scene, P, T, M, mergeGeometries, WU = null) {
   }
 
   // ------------------------------------------------ courtyards: firewood stacked against a wall under a lean-to, wheelie bins
-  const LOGC = document.createElement('canvas'); LOGC.width = LOGC.height = 32; const lg = LOGC.getContext('2d');   // log ends in a stack
-  lg.fillStyle = '#2a1e14'; lg.fillRect(0, 0, 32, 32);
-  for (let k = 0; k < 40; k++) { const x = 2 + R(k, 121) * 28, y = 2 + R(k, 122) * 28, r = 2.2 + R(k, 123) * 1.6; lg.fillStyle = R(k, 124) < 0.5 ? '#b08a5a' : '#c09a68'; lg.beginPath(); lg.arc(x, y, r, 0, 6.3); lg.fill();
-    lg.strokeStyle = '#7a5a38'; lg.beginPath(); lg.arc(x, y, r * 0.5, 0, 6.3); lg.stroke(); lg.fillStyle = '#5a3e24'; lg.fillRect(x - 0.5, y - 0.5, 1, 1); }
+  const LOGC = document.createElement('canvas'); LOGC.width = LOGC.height = 64; const lg = LOGC.getContext('2d');   // log ends in a stack
+  // 77 cm of stacked beech and oak seen from the end: billets 12-18 cm across, most split in halves and quarters, greyed by a summer outside
+  lg.fillStyle = '#3a3028'; lg.fillRect(0, 0, 64, 64);
+  for (let j = 0; j < 6; j++) for (let i = 0; i < 6; i++) for (const wx of [0, -64]) { const k = i * 7 + j * 13, x = ((i + (j % 2) * 0.5) * 10.67 + R(k, 121) * 2) % 64 + wx + 0, y = j * 10.67 + 5 + (R(k, 122) - 0.5) * 2, r = 5.4 + R(k, 123) * 1.1, sp = R(k, 125), a0 = R(k, 126) * 6.28, a1 = sp < 0.35 ? 6.3 : sp < 0.7 ? 3.3 : 2.0;
+    const tone = ['#9c8a70', '#a8957a', '#8e8070', '#b09a78'][Math.floor(R(k, 124) * 4)], P2 = rr => { lg.beginPath(); if (a1 < 6) lg.moveTo(x, y); lg.arc(x, y, rr, a0, a0 + a1); lg.closePath(); };
+    lg.fillStyle = '#574838'; P2(r + 0.8); lg.fill(); lg.fillStyle = tone; P2(r - 0.3); lg.fill(); lg.strokeStyle = 'rgba(90,72,52,.35)'; lg.lineWidth = 0.7; for (const f of [0.35, 0.68]) { lg.beginPath(); lg.arc(x, y, r * f, a0, a0 + a1); lg.stroke(); }
+    if (a1 < 6) { lg.fillStyle = tone; lg.beginPath(); lg.arc(x - Math.cos(a0 + a1 / 2) * r * 0.75, y - Math.sin(a0 + a1 / 2) * r * 0.75, r * 0.5, 0, 6.3); lg.fill(); } }
   const logTex = new THREE.CanvasTexture(LOGC); logTex.magFilter = THREE.NearestFilter; logTex.colorSpace = THREE.SRGBColorSpace; logTex.wrapS = logTex.wrapT = THREE.RepeatWrapping;
   const stacks = [], bins = [], Ycy = [];
   for (const sp of P.SPACES.filter(q => q.kind === 'court')) { const [x0, z0, x1, z1] = sp.rect;
@@ -423,9 +426,14 @@ export function makeClutter(THREE, scene, P, T, M, mergeGeometries, WU = null) {
     inst(lgG, new THREE.MeshLambertMaterial({ map: logTex }), stacks, sp2);
     inst(mergeGeometries([new THREE.BoxGeometry(1.95, 0.03, 0.7).rotateX(0.32).translate(0, 1.38, 0.08).toNonIndexed(), ...[-0.9, 0.9].map(x => new THREE.BoxGeometry(0.06, 1.45, 0.06).translate(x, 0.72, 0.36).toNonIndexed())]),   // tin lean-to and two posts
       lam(0x5a5650), stacks, sp2).userData.cover = 1; }
-  if (bins.length) { const binG = mergeGeometries([new THREE.BoxGeometry(0.58, 0.95, 0.72).translate(0, 0.475, 0).toNonIndexed(), new THREE.BoxGeometry(0.62, 0.05, 0.78).translate(0, 0.97, 0.02).toNonIndexed(), new THREE.CylinderGeometry(0.1, 0.1, 0.06, 8).rotateZ(Math.PI / 2).translate(0, 0.1, -0.38).toNonIndexed()]);
+  // 240 l wheelie bins: a tapered body with ribs, a rim, a hinged lid with its lip, the push bar, two wheels on an axle; grey-green, yellow lid for the recycling
+  if (bins.length) { const taper = (g, k) => { const p = g.attributes.position; for (let i = 0; i < p.count; i++) { const f = 1 - k * (1 - Math.min(1, Math.max(0, p.getY(i) / 0.94))); p.setX(i, p.getX(i) * f); p.setZ(i, p.getZ(i) * f + (1 - f) * 0.08); } g.computeVertexNormals(); return g; };
+    const bx = (w, h, d, x, y, z) => new THREE.BoxGeometry(w, h, d).translate(x, y, z).toNonIndexed();
+    const binG = mergeGeometries([...[bx(0.54, 0.9, 0.66, 0, 0.49, 0), ...[-0.16, 0.16].map(x => bx(0.05, 0.62, 0.69, x, 0.5, 0))].map(g => taper(g, 0.2)), bx(0.58, 0.05, 0.71, 0, 0.945, 0)]);
+    const lidG = mergeGeometries([bx(0.59, 0.035, 0.74, 0, 0.99, 0.01), bx(0.5, 0.03, 0.6, 0, 1.02, 0.01), bx(0.2, 0.03, 0.06, 0, 0.985, 0.4)]), whG = mergeGeometries([...[-1, 1].map(s2 => new THREE.CylinderGeometry(0.1, 0.1, 0.05, 10).rotateZ(Math.PI / 2).translate(s2 * 0.25, 0.1, -0.33).toNonIndexed()), new THREE.CylinderGeometry(0.014, 0.014, 0.5, 5).rotateZ(Math.PI / 2).translate(0, 1.0, -0.42).toNonIndexed(), ...[-0.2, 0.2].map(x => bx(0.03, 0.03, 0.09, x, 0.99, -0.385))]);
     const pairs = bins.flatMap(t => [0, 1].map(k => ({ ...t, x: t.x + Math.cos(t.yaw) * (k ? 0.36 : -0.36), z: t.z - Math.sin(t.yaw) * (k ? 0.36 : -0.36), k })));   // household waste and recycling
-    inst(binG, lam(0xffffff), pairs, (t, pp, qq, ss) => { pp.set(t.x, t.y, t.z); qq.setFromAxisAngle(new THREE.Vector3(0, 1, 0), t.yaw + Math.PI + (hs(t.x, t.k) - 0.5) * 0.3); ss.set(1, 1, 1); }, (t, c) => c.set(t.k ? '#c8a828' : '#2e5a3a')); }
+    const binAt = (t, pp, qq, ss) => { pp.set(t.x, t.y, t.z); qq.setFromAxisAngle(new THREE.Vector3(0, 1, 0), t.yaw + (hs(t.x, t.k) - 0.5) * 0.3); ss.set(1, 1, 1); };        // the handle to the wall
+    inst(binG, lam(0x46504a), pairs, binAt); inst(whG, lam(0x1f1f1f), pairs, binAt); inst(lidG, lam(0xffffff), pairs, binAt, (t, c) => c.set(t.k ? '#b59a3a' : '#3b4a40')); }
   // ------------------------------------------------ washing lines across the courtyards
   // Lines from wall to wall (a pulley on a bracket each end) at first- or second-floor height, sagging 2-3 %; the
   // clothes pegged along them hang on the line's curve and swing in the wind (vertex shader, more toward the hem).
@@ -455,7 +463,7 @@ export function makeClutter(THREE, scene, P, T, M, mergeGeometries, WU = null) {
       const y = P.terrainY((A[0] + B[0]) / 2, (A[1] + B[1]) / 2) + 3.4 + hs(A[0] + ci, B[1]) * 2.4;
       if (!wallAt(A[0] + oa[0], A[1] + oa[1], y) || !wallAt(B[0] + ob[0], B[1] + ob[1], y)) continue;
       const sd = (px, pz) => { const dx = B[0] - A[0], dz = B[1] - A[1], t = Math.max(0, Math.min(1, ((px - A[0]) * dx + (pz - A[1]) * dz) / (dx * dx + dz * dz))); return Math.hypot(A[0] + dx * t - px, A[1] + dz * t - pz); };
-      if (P.LAMPS.some(lp => sd(lp.p[0], lp.p[1]) < 1.2)) continue;   // never through a lantern
+      if (P.LAMPS.some(lp => sd(lp.p[0], lp.p[1]) < 1.2) || P.TREES.some(t => sd(t.p[0], t.p[1]) < 3.4)) continue;   // never through a lantern or a crown
       if (lines.some(l => Math.abs(l.y - y) < 0.6 && Math.hypot((l.A[0] + l.B[0]) / 2 - (A[0] + B[0]) / 2, (l.A[1] + l.B[1]) / 2 - (A[1] + B[1]) / 2) < 2)) continue;
       lines.push({ A, B, y, sag: 0.02 + hs(y, A[0]) * 0.012 }); n++; } }
   const lineGeos = [], clothPos = [], clothUv = [], clothNrm = [], clothHang = [], clothPh = [], clothIdx = [], clothRun = [], clothT = [];

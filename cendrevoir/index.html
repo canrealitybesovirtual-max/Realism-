@@ -235,7 +235,7 @@ const T = buildTown(THREE);
 const APPLES = (T.kgardens ?? []).filter((k, i) => { const h = Math.sin(k.f[0] * 9.1 + k.f[1] * 57.3 + i) * 43758.5453; return h - Math.floor(h) < 0.7; }) .filter(k => k.depth > 5.5 && k.half > 1.8).map((k, i) => {
   const t = (i % 2 ? 1 : -1) * (k.half - 1.5), d = k.depth - 3.0; const x = Math.max(-115.4, Math.min(115.4, k.f[0] + k.a[0] * t + k.n[0] * d)), z = Math.max(-119.4, Math.min(95.4, k.f[1] + k.a[1] * t + k.n[1] * d));   // the crown clear of the town wall
   return { p: [x, z], kind: 'apple' }; });
-P.TREES.push(...APPLES);
+P.TREES.push(...APPLES, ...T.lanes.trees);
 const { M, tex } = makeMaterials(THREE, renderer, P);
 M.water.userData.u.uSun.value.copy(sunDir);
 M.glazingOut = M.glazing.clone();   // the street windows: rain beads on them (raincover.mjs)
