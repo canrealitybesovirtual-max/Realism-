@@ -255,7 +255,8 @@ export function terrainMaterial(biome) {
           float offR = smoothstep(1.2, 3.5, vAux.x), c0 = st * ${CR[0]} + (nA.r - .5) * .85 + (nB.r - .5) * .22 - ${CR[1]};
           float crag = smoothstep(0., .06, c0) * offR, scree = smoothstep(-.17, -.02, c0) * (1. - crag) * smoothstep(.07, .13, st) * offR;
           float raw = smoothstep(.13, .25, st + .07 * smoothstep(17., 5., vAux.x) + (nB.g - .5) * .14 + (nA.g - .5) * .20) * offR * (1. - .8 * smoothstep(.60, .70, nB.b * .55 + nA.a * .45));   // islands of turf hold on
-${desert ? `          vec3 gnd = scrubGround(vW.xz); gnd.x = smoothstep(1., .35, (gnd.x + (nB.g - .5) * .03) / .026) * smoothstep(.38, .6, nA.r) * (1. - smoothstep(.012, .04, st));   // the bed of a wash, its banks, room for plants; frayed, only where the ground is near level, and broken off along its way: whole contour lines of the noise close into loops
+${desert ? `          vec3 gnd = scrubGround(vW.xz); float away = smoothstep(5.8, 10., vAux.x);   // pans and washes ask for near level ground and end before the verge ribbon (chunk.js VERGE_R): its normals differ from the grid's by a few degrees, and a pan broke off along that line
+          gnd.x = away * smoothstep(1., .35, (gnd.x + (nB.g - .5) * .03) / .026) * smoothstep(.38, .6, nA.r) * (1. - smoothstep(.012, .04, st));   // the bed of a wash, its banks, room for plants; frayed, only where the ground is near level, and broken off along its way: whole contour lines of the noise close into loops
           float lag = smoothstep(.42, .66, nA.a * .7 + nB.r * .3) * (1. - gnd.x);   // desert pavement: what the wind left of the soil, stones
 ` : ''}          { float veg = (1. - raw * .92) * (1. - scree * .7) * (1. - crag); W[0] *= veg; W[1] *= veg; W[2] *= veg; W[3] = (W[3] + raw * (1. - scree * .6)) * (1. - crag); W[5] = (W[5] + scree * (.5 + nB.b)) * (1. - crag); W[4] *= 1. - crag; W[6] = max(W[6], crag);
             ${desert ? 'W[5] += .5 * lag * (1. - gnd.x); W[0] += 1.2 * gnd.x; W[2] *= 1. - .8 * gnd.x;\n            ' : ''}W[4] *= .3 + 1.4 * (nB.r * .5 + nC.b * .5); W[5] *= .3 + 1.4 * (nB.a * .5 + nC.r * .5);   // ditch silt and stones lie in patches: the baked weights alone meet along a straight line
@@ -324,7 +325,7 @@ ${desert ? '' : '            alb = mix(alb, tone * .6, max(top * .5 * smoothstep
           { // ochre / red field (170, 37, 8 m), gravel lag, clay pans, washes
             float L = dot(alb, vec3(.3, .59, .11)) / max(dot(mix(uGM[id[0]], mW, farT), vec3(.3, .59, .11)), .01);
             vec3 fl = tone * clamp(L, .45, 1.8); fl = mix(fl, fl * mix(vec3(.88, .88, .90), vec3(.60, .57, .59), smoothstep(.44, .70, nD.b * .6 + nC.g * .4)), lag * .7);   // pavement: dark varnished gravel, closer in some spots than in others
-            float pan = smoothstep(.60, .80, nA.b + (nC.g - .5) * .16) * smoothstep(.98, .997, Ng.y) * (1. - lag); fl = mix(fl, vec3(.36, .245, .16) * clamp(L, .45, 1.5), pan * .8);   // pale clay pans
+            float pan = smoothstep(.60, .80, nA.b + (nC.g - .5) * .16) * smoothstep(.98, .997, Ng.y) * away * (1. - lag); fl = mix(fl, vec3(.36, .245, .16) * clamp(L, .45, 1.5), pan * .8);   // pale clay pans
             fl = mix(fl, vec3(.37, .265, .175) * clamp(L, .7, 1.4) * (.86 + .28 * nC.r), gnd.x * .7); fl *= 1. - .12 * gnd.y * smoothstep(.4, .6, nB.g);   // washed sand, coarser banks
             // stones of 4-9 cm on it, at most one in 45 cm, the way low domes show from the side: one behind the other, not flat streaks
             float se = pw / .45, son = 1. - smoothstep(.05, .13, se);
@@ -408,7 +409,7 @@ ${desert ? `            float fo = 1. - smoothstep(.35, 1.1, pw / CLM.y), dn = g
       },
     });
   };
-  m.customProgramCacheKey = () => 'terrain29' + (lo ? 'q' : 'p') + (desert ? 'd' : '');
+  m.customProgramCacheKey = () => 'terrain30' + (lo ? 'q' : 'p') + (desert ? 'd' : '');
   return m;
 }
 
