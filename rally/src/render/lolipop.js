@@ -152,7 +152,7 @@ function mergedMaterials(m, birch, ms, cutoff, winter) {
   const [bC, bN] = birch ? [tex(m.bark.c, tq, { srgb: true }), tex(m.bark.n, tq)] : [VEG.vtex('fir_bark_diff', { srgb: true, q: tq }), VEG.vtex('fir_bark_nor', { q: tq })];
   const mat = new THREE.MeshStandardMaterial({ map: lC, normalMap: lN, alphaTest: cutoff, side: THREE.DoubleSide, roughness: 1, metalness: 0, alphaToCoverage: ms });
   mat.normalScale.set(1, -1);   // glTF UVs (flipY false) with derivative tangents: green flipped, as GLTFLoader does
-  snowify(windMat(mat, 0.0011, birch ? 0.03 : 0.012, 'lpboth4-' + sp, s => {
+  snowify(windMat(mat, 0.0011, birch ? 0.03 : 0.012, 'lpboth5-' + sp, s => {
     s.uniforms.tBarkC = { value: bC }; s.uniforms.tBarkN = { value: bN };
     // the lowest ring of the trunk reaches 0.6 m into the ground: no gap on the downhill side of a slope
     s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute vec3 crown; attribute float shade; attribute float aBark; varying vec3 vCrownV; varying float vShade; varying float vBark; varying float vTrH;' + SHAPE_GLSL)
@@ -172,7 +172,7 @@ function mergedMaterials(m, birch, ms, cutoff, winter) {
         } else { diffuseColor *= texture2D(map, vMapUv, -.6); ${depthGLSL('vShade', birch ? 'birch' : 'fir')} }`)
       .replace('#include <alphatest_fragment>', leafAlpha(sp))
       .replace('#include <roughnessmap_fragment>', `float roughnessFactor = mix(${m.leaf.rough.toFixed(3)}, ${m.bark.rough.toFixed(3)}, tlBark);`)
-      .replace('#include <normal_fragment_maps>', THREE.ShaderChunk.normal_fragment_maps.replace('texture2D( normalMap, vNormalMapUv )', `(vBark > .5${birch ? ' && (vBark < 1.5 || vLoad > .22)' : ''} ? texture2D( tBarkN, vNormalMapUv ) : texture2D( normalMap, ${birch ? 'vBark > 1.5 ? vec2(vShade, vLoad) : ' : ''}vNormalMapUv ))`)
+      .replace('#include <normal_fragment_maps>', THREE.ShaderChunk.normal_fragment_maps.replaceAll('texture2D( normalMap, vNormalMapUv )', `(vBark > .5${birch ? ' && (vBark < 1.5 || vLoad > .22)' : ''} ? texture2D( tBarkN, vNormalMapUv ) : texture2D( normalMap, ${birch ? 'vBark > 1.5 ? vec2(vShade, vLoad) : ' : ''}vNormalMapUv ))`)
         + '\n vec3 nGeo = normal; normal = normalize(mix(normal, vCrownV, .5 * (1. - tlBark)));');
     leafLook(s, sp, sp === 'bare' ? '1.' : 'aBark', birch ? 0 : 64);
     // Wood has no use for the two snow values, so there they carry its light. vSnowN: how much of the sky a side of the stem
