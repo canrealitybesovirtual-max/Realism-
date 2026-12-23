@@ -23,6 +23,8 @@ const CHECK = run('check.mjs'), LAND = run('landtest.mjs'), HILL = run('uptest.m
 
 const t0 = performance.now(), T = buildTown(THREE), ms = performance.now() - t0;
 const byMat = new Map(); let draws = 0;
+// the square's lamps stand clear of the benches, and no lamp, bench or tree on another
+{ const B = P.BENCHES.filter(b => b.park), near = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]); for (const l of P.LAMPS.filter(q => q.kind === 'square')) { for (const b of B) if (near(l.p, b.p) < 1.4 || (Math.abs((l.p[0] - b.p[0]) * b.face[1] - (l.p[1] - b.p[1]) * b.face[0]) < 0.6 && ((l.p[0] - b.p[0]) * b.face[0] + (l.p[1] - b.p[1]) * b.face[1]) > 0 && near(l.p, b.p) < 2.5)) fail('lamp in front of a bench', l.p, b.p); for (const t of P.TREES) if (near(l.p, t.p) < 1.3) fail('lamp against a tree', l.p, t.p); } }
 for (const b of T.parts.values()) {
   draws++;
   if (b.p.some(v => !Number.isFinite(v)) || b.u.some(v => !Number.isFinite(v)) || b.n.some(v => !Number.isFinite(v))) fail('NaN in', b.mat, b.chunk);

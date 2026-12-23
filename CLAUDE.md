@@ -4854,3 +4854,16 @@ Lab (6 guns): grip R/L fires, off-angle grips settle, barrel grab can't fire, re
 - Save: field `book` in cdv.save.v1; older saves load without it. Messages of the notebook hold the prompt line for a moment (`tell` / hush) so door prompts do not wipe them.
 - Settling rule for tests: scripts must put the thing down with G + E, never by writing ITEMS.S.put.
 - Checked in the real game: every errand kind read, bought, delivered, paid; one walked end to end with the keys (flat, baker, flat); all 12 cards, all 10 leaves, a card written, posted and answered; phone upright and sideways. Walk route along Rue du Moulin's doorsteps.
+
+## Cendrevoir: the squares, the church outside and the Belvedere, flaw hunt (headset and real phone check needed)
+- squares.mjs (new): viewing table (enamel plate, true bearings), coin telescope, the market fountain's turned column and pine cone (the stacked-block vintner is gone from build.mjs), iron bars in the churchyard and villa railings (one instanced draw), the bandstand's lantern (`SQUARES.update(night, min)`, dark after 23:30), fir boughs, stall parts (folded cloths, slatted crates, price slates, cheeses). `grainTex` / `pebbleTex`: cut stone without ashlar joints; use them for anything carved from one block (graves do now: the crosses were "built" of bricks).
+- Paving plan (tex.mjs `squarePave`, define SETTS, no draws): setts between 40 cm bands of granite every 9 m, flagged walks along the real ways (Rue du Pont to the Belvedere stair, to the church, down the market, from Rue du Four and Rue des Tanneurs). A new space on the squares needs nothing; a new walk is one line there.
+- plan.mjs: four plane trees and three benches along Place du Marche (z -41), eleven more square lamps (both squares were black at night). test.mjs: no lamp in front of a bench or against a tree.
+- Market: `MK.wares` (goods, crates, cloths, slates) are out 6:00-18:25 on Friday, 6:00-13:20 on Saturday; overnight the canopies stand over bare boards (marketyear.mjs `Z.open`).
+- Out of doors use `steel` / `timber`, never `metal` / `wood`, on anything painted or seen from below: the bandstand was a black hole.
+- Church: glaze texture redrawn (144 px, 24 x 24 tiles, lozenge bands that step half a tile a course so they never break up); GLZ define cuts lichen and moss on glazed tiles to a quarter (they read as white noise). M.glass by day is dull grey leaded glass; its night glow is the inside texture (`i_stain`).
+- Floodlights: beams fade to their edge (`mix(w, 1, 0.72)` in nightLight), aimed lower, a twelfth projector on the west portal; the portal's oak leaves have their own clone of LEAF_MAT, lit with the flood.
+- West portal: the paving stopped at the church's wall line, you saw sky under the doors: a threshold quad in build.mjs. Plank leaves have a dark core board (daylight showed between the boards).
+- Town wall `RAMP`, worn steps `STONE1` (build.mjs) instead of pure white; merlons in the same limestone.
+- The "thin white line" on the setts near (18, -42) at 11:10: no shadow map leak found. Seen from above (10:30-14:30) it is the pointed tip of real sunlight falling over the lower house between two taller ones; it narrows to a sliver by the bench at about 11:14.
+- Cost: +3 to +12 draws and 3-6 % triangles a view.

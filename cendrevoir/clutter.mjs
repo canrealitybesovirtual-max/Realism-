@@ -25,6 +25,7 @@ function terraceTick(TER, dt, isOpen, night) {
   if (dirty) { TER.canopy.instanceMatrix.needsUpdate = TER.ribs.instanceMatrix.needsUpdate = TER.furl.instanceMatrix.needsUpdate = true; }
   return done;                                                                     // a parasol has just gone up or come down: the rain asks again what is under cover
 }
+import { cheeses, crate, slate, slateMat, stallCloth } from './squares.mjs';
 export function makeClutter(THREE, scene, P, T, M, mergeGeometries, WU = null) {
   const hs = (a, b) => { const h = Math.sin(a * 127.1 + b * 311.7) * 43758.5453; return h - Math.floor(h); };
   const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler(), sc = new THREE.Vector3(), ps = new THREE.Vector3(), cc = new THREE.Color();
@@ -225,23 +226,7 @@ export function makeClutter(THREE, scene, P, T, M, mergeGeometries, WU = null) {
     const coneG = radial(mergeGeometries([...Array(46)].map((_, k) => { const t = R(k, 71), a = k * 2.4, r = 0.17 * (1 - t) + 0.02, g = cell(new THREE.PlaneGeometry(0.17, 0.17), 0);   // a clipped yew cone, cards on its surface
       g.rotateX((R(k, 72) - 0.5) * 1.6); g.rotateY(R(k, 73) * 6.28); return g.translate(Math.cos(a) * r, 0.3 + t * 0.5, Math.sin(a) * r).toNonIndexed(); }).concat([coreUV(new THREE.ConeGeometry(0.16, 0.52, 8)).translate(0, 0.52, 0).toNonIndexed()])), 0.55);
 
-    // a viewing table (table d'orientation): a stone drum with an enamel plate of the view, and a coin telescope on a post
-    { const [vx, vz] = PT.viewing, OC = document.createElement('canvas'); OC.width = OC.height = 128; const oc = OC.getContext('2d');
-      oc.fillStyle = '#e8e0cc'; oc.beginPath(); oc.arc(64, 64, 63, 0, 6.3); oc.fill(); oc.strokeStyle = '#2a3a5a'; oc.lineWidth = 2; for (const r of [62, 48, 20]) { oc.beginPath(); oc.arc(64, 64, r, 0, 6.3); oc.stroke(); }
-      oc.fillStyle = '#2a3a5a'; oc.font = 'bold 9px serif'; oc.textAlign = 'center'; oc.textBaseline = 'middle';
-      [['N', 0], ['E', 90], ['S', 180], ['O', 270]].forEach(([t, a]) => { const r2 = a * Math.PI / 180 - Math.PI / 2; oc.fillText(t, 64 + Math.cos(r2) * 13, 64 + Math.sin(r2) * 13); });
-      [['Château du Haut-Val 650 m', -2], ['Haut-Val', 30], ['Le Val', 140], ['Sainte-Odile', 175], ['Lac du Val', 260], ['Saint-Val', 120]].forEach(([t, a]) => { const r2 = a * Math.PI / 180 - Math.PI / 2;
-        oc.save(); oc.translate(64 + Math.cos(r2) * 36, 64 + Math.sin(r2) * 36); oc.rotate(r2 + Math.PI / 2); oc.font = '6px serif'; oc.fillText(t, 0, 0); oc.restore();
-        oc.beginPath(); oc.moveTo(64 + Math.cos(r2) * 21, 64 + Math.sin(r2) * 21); oc.lineTo(64 + Math.cos(r2) * 30, 64 + Math.sin(r2) * 30); oc.stroke(); });
-      const oTex = new THREE.CanvasTexture(OC); oTex.colorSpace = THREE.SRGBColorSpace; oTex.anisotropy = 4;
-      const drum = new THREE.Mesh(mergeGeometries([new THREE.CylinderGeometry(0.34, 0.4, 1.0, 10).translate(0, 0.5, 0), new THREE.CylinderGeometry(0.46, 0.46, 0.08, 12).translate(0, 1.04, 0)].map(g => g.toNonIndexed())), lam(0xb3a68e));
-      drum.position.set(vx, Y, vz); drum.castShadow = drum.receiveShadow = true; scene.add(drum);
-      const plate = new THREE.Mesh(new THREE.CircleGeometry(0.4, 24).rotateX(-Math.PI / 2 + 0.22), new THREE.MeshLambertMaterial({ map: oTex })); plate.position.set(vx, Y + 1.09, vz); scene.add(plate);
-      const [tx2, tz2] = PT.telescope, tele = new THREE.Group();
-      tele.add(new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.08, 1.15, 8).translate(0, 0.575, 0), lam(0x2c4a3a)));                                         // post
-      const head = new THREE.Mesh(mergeGeometries([new THREE.BoxGeometry(0.24, 0.26, 0.3).toNonIndexed(), new THREE.CylinderGeometry(0.06, 0.09, 0.55, 8).rotateX(Math.PI / 2).translate(0, 0.02, 0.32).toNonIndexed(),
-        new THREE.CylinderGeometry(0.05, 0.05, 0.12, 8).rotateX(Math.PI / 2).translate(0, 0.04, -0.2).toNonIndexed()]), lam(0x2c4a3a));
-      head.position.set(0, 1.32, 0); head.rotation.x = 0.12; tele.add(head); tele.position.set(tx2, Y, tz2); tele.rotation.y = Math.PI; scene.add(tele); }
+    // (the viewing table and the coin telescope: squares.mjs)
     inst(coneG, plantMat, cones, (t, pp, qq, ss) => { pp.set(t.x, t.y - 0.27 * 2.2, t.z); qq.setFromAxisAngle(new THREE.Vector3(0, 1, 0), t.yaw); ss.set(2.2, 2.6, 2.2); }, (t, c) => c.setRGB(0.55, 0.62, 0.5));
   }
 
@@ -361,9 +346,9 @@ export function makeClutter(THREE, scene, P, T, M, mergeGeometries, WU = null) {
         gq.fillStyle = 'rgba(255,255,255,0.35)'; gq.fillRect(x - r * 0.4, y - r * 0.5, 1, 1); } });
     const goodsTex = new THREE.CanvasTexture(GC); goodsTex.magFilter = THREE.NearestFilter; goodsTex.minFilter = THREE.NearestMipmapNearestFilter; goodsTex.colorSpace = THREE.SRGBColorSpace;
     const KIND_GOODS = { veg: [3, 4, 5], fruit: [0, 1, 2, 7], mushroom: [6, 6, 3], pumpkin: [8, 9, 10, 11], cheese: [], bread: [], flowers: [], honey: [] };
-    const wood = [], metal = [], cloth = [], canopy = [], goods = [], solid = [], gourds = [], pots2 = [];
+    const wood = [], metal = [], cloth = [], canopy = [], goods = [], solid = [], gourds = [], pots2 = [], crates = [], spare = [], solidS = [], slates = [], crateF = crate(THREE, mergeGeometries, true), crateE = crate(THREE, mergeGeometries, false);
     const col3 = (g, c) => { const n = g.attributes.position.count, a = new Float32Array(n * 3), cc2 = new THREE.Color(c); for (let i = 0; i < n; i++) a.set([cc2.r, cc2.g, cc2.b], i * 3); g.setAttribute('color', new THREE.BufferAttribute(a, 3)); return g; };
-    const CLOTH = ['#e8e2d0', '#2f5a3e', '#8a2a2a', '#28406a', '#d8c8a0', '#5a4a6a'];
+    const CLOTH = ['#d6cfbc', '#3f5c48', '#7c3a34', '#3a4a64', '#c9b98f', '#565060'];                  // washed-out cotton
     P.MARKET.forEach((m, si) => {
       const M4 = new THREE.Matrix4().makeRotationY(m.face > 0 ? 0 : Math.PI).setPosition(m.x, P.terrainY(m.x, m.z), m.z);   // local: front looks +z, x along the table
       const put = (arr, g) => arr.push((g.index ? g.toNonIndexed() : g).applyMatrix4(M4));
@@ -371,7 +356,7 @@ export function makeClutter(THREE, scene, P, T, M, mergeGeometries, WU = null) {
       put(wood, B(2.7, 0.04, 1.0, 0, 0.86, 0));                                                         // the board
       for (const x of [-1.05, 1.05]) for (const sz of [-1, 1]) put(wood, B(0.05, 0.9, 0.05, x, 0.43, sz * 0.38, sz * 0.12));   // trestle legs splayed
       const cc0 = CLOTH[Math.floor(R(si, 91) * CLOTH.length)];
-      put(cloth, col3(B(2.74, 0.8, 0.01, 0, 0.45, 0.51), cc0)); put(cloth, col3(B(2.74, 0.012, 1.04, 0, 0.885, 0), cc0));   // the cloth, over the board and down the front
+      put(cloth, stallCloth(THREE, mergeGeometries, si, cc0, R(si, 95) < 0.4 ? (cc0 === '#e8e2d0' || cc0 === '#d8c8a0' ? '#8a9a86' : '#d8d2c2') : null));   // the cloth, over the board and down the front in folds; two in five striped
       for (const [x, z, h] of [[-1.4, 0.55, 2.35], [1.4, 0.55, 2.35], [-1.4, -0.75, 2.1], [1.4, -0.75, 2.1]]) put(metal, B(0.035, h, 0.035, x, h / 2, z));   // poles
       const pal = Math.floor(R(si, 92) * AWP.length), pq = (A, Bq, Cq, D, ci) => { const P4 = [A, Bq, Cq, D], uv = [[0, 1], [1, 1], [1, 0], [0, 0]].map(([u, v]) => [(ci + u) / (AWP.length * 2), v]);
         const pos = [], uvs = []; for (const i of [0, 1, 2, 0, 2, 3]) { pos.push(...P4[i]); uvs.push(...uv[i]); } const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2)); g.computeVertexNormals(); return g; };
@@ -380,28 +365,31 @@ export function makeClutter(THREE, scene, P, T, M, mergeGeometries, WU = null) {
       const kinds = KIND_GOODS[m.kind] ?? [];
       if (kinds.length) for (let c = 0; c < 4; c++) for (let r2 = 0; r2 < 2; r2++) {   // crates on the table, the front row tilted to the aisle
         const gi = kinds[(c + r2 * 2 + si) % kinds.length], x = -0.98 + c * 0.65, z = r2 ? -0.2 : 0.22, y = 0.88 + (r2 ? 0.12 : 0), rx = 0.28;
-        put(wood, new THREE.BoxGeometry(0.56, 0.2, 0.38).translate(0, 0.1, 0).rotateX(rx).translate(x, y, z));   // the crate and its heaped produce, tilted together
+        put(crates, crateF.clone().rotateX(rx).translate(x, y, z)); if (r2 === 0) put(slates, slate(THREE, [0, 1, 0, 3][(c + si) % 4], x + (R(c, si) - 0.5) * 0.2, y + 0.24, z + 0.2));   // the crate and its heaped produce, tilted together; its price stuck in it
         const top = new THREE.PlaneGeometry(0.52, 0.34).rotateX(-Math.PI / 2).translate(0, 0.215, 0).rotateX(rx).translate(x, y, z), uv = top.attributes.uv;
         for (let i = 0; i < uv.count; i++) uv.setX(i, (gi + uv.getX(i)) / 12); put(goods, top); }
       if (m.kind === 'pumpkin') for (let k = 0; k < 14; k++) { const x = -1.1 + (k % 7) * 0.36 + R(k, si) * 0.06, z = k < 7 ? 0.25 : -0.2, r3 = 0.13 + R(si, k) * 0.07;
         put(gourds, col3(new THREE.IcosahedronGeometry(r3, 1).scale(1, 0.72, 1).translate(x, 0.88 + r3 * 0.72, z), R(k, 7) < 0.7 ? '#d8701e' : (R(k, 8) < 0.5 ? '#b89a3a' : '#5a7a3a')));
         if (k < 5) put(gourds, col3(new THREE.IcosahedronGeometry(0.22, 1).scale(1, 0.7, 1).translate(-1.0 + k * 0.5, 0.15, 0.85), '#c8661c')); }   // big ones on the ground in front
-      if (m.kind === 'cheese') for (let k = 0; k < 9; k++) { const x = -1.0 + (k % 5) * 0.48, z = k < 5 ? 0.2 : -0.22, r3 = 0.15 + R(k, si) * 0.06, h = k % 3 ? 0.08 : 0.16;
-        put(solid, col3(new THREE.CylinderGeometry(r3, r3, h, 10).translate(x, 0.88 + h / 2, z), k % 4 === 0 ? '#c88a3a' : '#e0c070')); }
-      if (m.kind === 'bread') for (let k = 0; k < 4; k++) { const x = -0.95 + k * 0.63; put(wood, B(0.5, 0.12, 0.36, x, 0.95, 0.05));
+      if (m.kind === 'cheese') { const g = cheeses(THREE, mergeGeometries, si); put(solidS, g); for (const [i, x, z] of [[4, -0.95, 0.12], [4, 0.1, 0.42], [2, -0.72, 0.45], [2, 0.88, 0.45]]) put(slates, slate(THREE, i, x, 0.96, z)); }
+      if (m.kind === 'bread') for (let k = 0; k < 4; k++) { const x = -0.95 + k * 0.63; put(crates, crateE.clone().scale(0.92, 0.6, 0.95).translate(x, 0.89, 0.05)); if (k % 2) put(slates, slate(THREE, k === 1 ? 2 : 7, x, 0.97, 0.3));
         for (let j = 0; j < 4; j++) put(solid, col3(new THREE.IcosahedronGeometry(0.06, 1).scale(k % 2 ? 1 : 3.6, 0.8, 1).translate(x + (k % 2 ? (j - 1.5) * 0.11 : 0), 1.05, -0.08 + j * 0.07), j % 2 ? '#b8782e' : '#a8682a')); }
       if (m.kind === 'honey') for (let k = 0; k < 24; k++) put(solid, col3(new THREE.CylinderGeometry(0.04, 0.04, 0.11, 6).translate(-1.1 + (k % 12) * 0.2, 0.94, k < 12 ? 0.25 : 0.0), k % 5 ? '#c88a20' : '#a8681a'));
+      if (m.kind === 'honey') { for (let k = 0; k < 24; k++) { put(solid, col3(new THREE.CylinderGeometry(0.042, 0.042, 0.018, 6).translate(-1.1 + (k % 12) * 0.2, 1.003, k < 12 ? 0.25 : 0.0), k % 3 ? '#c9b26a' : '#e4ddc8')); put(solid, col3(new THREE.PlaneGeometry(0.045, 0.05).translate(-1.1 + (k % 12) * 0.2, 0.94, (k < 12 ? 0.25 : 0.0) + 0.0412), '#ece4cc')); }
+        for (const x of [-0.7, 0.5]) put(slates, slate(THREE, 5, x, 0.94, 0.42)); }      // lids, labels, two prices
+      if (m.kind === 'flowers') for (const x of [-0.78, 0.26, 1.3]) put(slates, slate(THREE, 6, x, 0.95, 0.46));
       if (m.kind === 'flowers') for (let k = 0; k < 10; k++) { const lx = -1.05 + (k % 5) * 0.52, lz = k < 5 ? 0.22 : -0.22, wv = new THREE.Vector3(lx, 0.88, lz).applyMatrix4(M4);
         pots2.push({ x: wv.x, y: wv.y, z: wv.z, size: 0.95, yaw: R(k, si) * 6.28, c: ['#c84a6a', '#e8d8c8', '#d8902a', '#8a5ab8', '#b8282a'][(k + si) % 5] }); }
-      for (let k = 0; k < 3; k++) put(wood, B(0.56, 0.3, 0.38, -0.9 + k * 0.6, 0.15 + (k === 1 ? 0.3 : 0), -0.62));   // spare crates behind
+      for (let k = 0; k < 3; k++) put(spare, crateE.clone().rotateY((R(k, si + 3) - 0.5) * 0.3).translate(-0.9 + (k > 1 ? 0.7 : 0) + R(si, k) * 0.06, k === 1 ? 0.2 : 0, -0.62));   // empty crates behind, two stacked
       MK.stalls++; });
     const add = (gs, mat, cast = true) => { if (!gs.length) return; const me = new THREE.Mesh(mergeGeometries(gs), mat); me.castShadow = cast; me.receiveShadow = true; scene.add(me); return me; };
-    add(wood, lam(0x8a6a48)); add(metal, lam(0x3a3c3e)); add(cloth, new THREE.MeshLambertMaterial({ vertexColors: true })); const solidM = new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true }); add(solid, solidM); MK.gourds = add(gourds, solidM);
+    const boardM = new THREE.MeshLambertMaterial({ map: M.timber?.map, color: 0x9c7d5a }), crateM = new THREE.MeshLambertMaterial({ map: M.timber?.map, vertexColors: true }); add(wood, boardM); add(metal, lam(0x4a4d50)); add(spare, crateM); const mk1 = scene.children.length;        // (what follows is packed away for the night: marketyear.mjs)
+    add(crates, crateM); add(slates, slateMat(THREE), false); add(cloth, new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide })); add(solidS, new THREE.MeshLambertMaterial({ vertexColors: true })); const solidM = new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true }); add(solid, solidM); MK.gourds = add(gourds, solidM);
     MK.canopy = add(canopy, new THREE.MeshLambertMaterial({ map: awTex, alphaTest: 0.5, side: THREE.DoubleSide })); add(goods, new THREE.MeshLambertMaterial({ map: goodsTex }), false);
     inst(potGeo, potMat, pots2, (t, pp, qq, ss) => { pp.set(t.x, t.y, t.z); qq.setFromAxisAngle(new THREE.Vector3(0, 1, 0), t.yaw); ss.setScalar(0.7); }, (t, c) => c.set('#b4643e'));
     plant('leaf', inst(plantGeo.gera, plantMat, pots2, (t, pp, qq, ss) => { pp.set(t.x, t.y, t.z); qq.setFromAxisAngle(new THREE.Vector3(0, 1, 0), t.yaw); ss.setScalar(0.7); }, (t, c) => c.setRGB(0.85, 0.9, 0.85)), { group: 'market' });
     plant('flower', inst(flowerGeo, plantMat, pots2, (t, pp, qq, ss) => { pp.set(t.x, t.y - 0.02, t.z); qq.setFromAxisAngle(new THREE.Vector3(0, 1, 0), t.yaw); ss.setScalar(0.85); }, (t, c) => c.set(t.c), false), { group: 'market' });
-    MK.meshes = scene.children.slice(mk0); MK.goods = { ctx: gq, tex: goodsTex };
+    MK.meshes = scene.children.slice(mk0); MK.wares = new Set(scene.children.slice(mk1).filter(m => m !== MK.canopy)); MK.goods = { ctx: gq, tex: goodsTex };
   }
 
   // ------------------------------------------------ courtyards: firewood stacked against a wall under a lean-to, wheelie bins

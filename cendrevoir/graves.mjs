@@ -2,6 +2,7 @@
 // stone slab), sandstone tablets with rounded heads, stone and cast-iron crosses, tall family steles, flowers on some.
 // Real sizes: beds 0.9 x 1.9 m, kerbs 15 cm, tablets 60 cm wide, 85-115 cm high. Colliders are built in build.mjs.
 import { wets } from './wet.mjs';
+import { grainTex, pebbleTex } from './squares.mjs';
 export function makeGraves(THREE, scene, P, tex, mergeGeometries) {
   const G = P.GRAVES; if (!G?.length) return;
   const T = 2;                                                          // texture tile (m): UVs in metres like the town's
@@ -21,9 +22,10 @@ export function makeGraves(THREE, scene, P, tex, mergeGeometries) {
     2: mergeGeometries([box(0.05, 1.05, 0.05), box(0.46, 0.04, 0.04, 0, 0.78, 0), box(0.16, 0.04, 0.04, 0, 0.36, 0), box(0.2, 0.05, 0.12, 0, 0, 0)]),
     4: mergeGeometries([box(0.62, 0.35, 0.36), box(0.5, 1.05, 0.26, 0, 0.35, 0), box(0.6, 0.08, 0.34, 0, 1.4, 0), box(0.42, 0.22, 0.2, 0, 1.48, 0)]),
   };
-  const stone = wets(new THREE.MeshLambertMaterial({ map: tex.stone, color: 0xc9c3b6 })), sand = wets(new THREE.MeshLambertMaterial({ map: tex.sandstone, color: 0xe2d2bc }));
-  const iron = new THREE.MeshLambertMaterial({ color: 0x1e2022 }), ivy = new THREE.MeshLambertMaterial({ map: tex.grass, color: 0xd8f0c0 }), gravel = wets(new THREE.MeshLambertMaterial({ map: tex.setts, color: 0xffffff }));
-  const grey = wets(new THREE.MeshLambertMaterial({ map: tex.stone, color: 0xd9d1c3 }));                  // weathered tablets: a warm grey, lichen in the tone
+  const grain = grainTex(THREE);                                          // cut stone in one piece: no ashlar joints across a cross
+  const stone = wets(new THREE.MeshLambertMaterial({ map: grain, color: 0xaea89b })), sand = wets(new THREE.MeshLambertMaterial({ map: grain, color: 0xa8705a }));
+  const iron = new THREE.MeshLambertMaterial({ color: 0x1e2022 }), ivy = new THREE.MeshLambertMaterial({ map: tex.grass, color: 0xd8f0c0 }), gravel = wets(new THREE.MeshLambertMaterial({ map: pebbleTex(THREE), color: 0xd8d4ca }));
+  const grey = wets(new THREE.MeshLambertMaterial({ map: grain, color: 0xa19d92 }));                  // weathered tablets: a warm grey, lichen in the tone
   const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler(), s = new THREE.Vector3(1, 1, 1), p = new THREE.Vector3(), c = new THREE.Color();
   const add = (g, mat, list, place, col) => {
     if (!list.length) return;

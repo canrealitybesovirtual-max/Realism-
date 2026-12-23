@@ -3,6 +3,7 @@
 // light top-left edge and a dark bottom-right edge, a few speckles, and its own tone. Wall and roof
 // textures are near-neutral so the per-building colour (vertex colour) tints them.
 // Palette from the chat: desaturated slate blues and greys, warm ambers, brick reds.
+import { boughArt } from './squares.mjs';
 import { WET } from './wet.mjs';
 import { TILE } from './build.mjs';
 import { LEAF, BARK } from './photo.mjs';
@@ -146,30 +147,24 @@ const GEN = {
         x += w; } y += hgt; }
     for (let k = 0; k < 46; k++) { const cx = r() * p.w, cy = r() * p.h, R = 1 + r() * 4, c = pick(r, lich); for (let i = 0; i < R * R * 2.2; i++) { const a = r() * 6.28, q = R * Math.sqrt(r()); p.set(Math.floor(cx + q * Math.cos(a) + p.w) % p.w, Math.floor(cy + q * Math.sin(a) + p.h) % p.h, mul(c, 0.8 + r() * 0.3)); } }
   },
-  glaze(p, r) {          // glazed beaver-tail tiles (6 x 5 px each), Thann pattern: a green lozenge lattice on a red-brown field
-    const field = ['#7d4a36', '#8a5038', '#74432f', '#93583d'].map(hex), green = ['#5f8648', '#4f7240', '#6f9554'].map(hex), dark = hex('#34420f'), light = hex('#a6c282');
-    const tw = 6, th = 5, nx = p.w / tw, ny = p.h / th;            // 20 tiles x 24 courses = one 3.75 m tile, two lozenges each way
-    for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) {
-      const u = (i + (j % 2) * 0.5) / (nx / 2), v = j / (ny / 2);
-      const du = Math.abs((u % 1) - 0.5), dv = Math.abs((v % 1) - 0.5), d = du + dv;
-      let c = pick(r, field);
-      if (Math.abs(d - 0.5) < 0.075) c = pick(r, green); else if (Math.abs(d - 0.5) < 0.13) c = dark; else if (d < 0.07) c = light;
-      const x0 = i * tw + (j % 2) * 3;
-      for (let yy = 0; yy < th; yy++) for (let xx = 0; xx < tw; xx++) {
-        const round = yy === th - 1 && (xx === 0 || xx === tw - 1);            // rounded tail
-        const k = round ? 0.45 : yy === th - 1 ? 0.62 : xx === tw - 1 ? 0.78 : yy === 0 ? 1.14 : 1;
-        p.set(x0 + xx, j * th + yy, mul(c, k * (0.88 + r() * 0.2)));
+  glaze(p, r) {          // glazed beaver-tail tiles (6 x 6 px, 15.6 cm), the Thann pattern: green lozenge bands two tiles wide on a russet field, an ochre lozenge in the middle of each
+    const field = ['#7a4836', '#844d38', '#6f4231'].map(hex), green = ['#56764a', '#4c6a42'].map(hex), ochre = ['#a88a4e', '#9c7f46'].map(hex), N = 24;
+    for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) {
+      const h = i * 2 + (j % 2), a = (h - j + 48) % 24, b = (h + j) % 24, m = Math.max(Math.abs(a - 13), Math.abs(b - 13));      // the bands step half a tile a course, so they run clean
+      const c = a < 3 || b < 3 ? pick(r, green) : m <= 3 ? pick(r, m <= 1 ? green : ochre) : pick(r, field), kt = 0.93 + r() * 0.14, x0 = i * 6 + (j % 2) * 3;
+      for (let yy = 0; yy < 6; yy++) for (let xx = 0; xx < 6; xx++) {
+        const k = yy === 5 && (xx === 0 || xx === 5) ? 0.5 : yy === 5 ? 0.68 : xx === 5 ? 0.82 : yy === 0 ? 1.08 : 1;            // rounded tail, the shadow under it, the joint
+        p.set((x0 + xx) % p.w, j * 6 + yy, mul(c, k * kt));
       }
     }
   },
-  glass(p, r) {          // leaded stained glass seen from outside by day: dark, coloured quarries and borders
-    const tones = ['#7a1f2a', '#1f3f7a', '#8a6a20', '#2f5a35', '#4a2f6a', '#7d827a', '#24508a', '#93302a'].map(hex);   // ruby, cobalt, gold, green, violet, grisaille
-    for (let y = 0; y < p.h; y++) for (let x = 0; x < p.w; x++) {
-      const qx = (x + y) % 8, qy = (x - y + 64) % 8, lead = qx === 0 || qy === 0;
-      const cell = Math.floor((x + y) / 8) * 7 + Math.floor((x - y + 64) / 8) * 3;
-      p.set(x, y, lead ? hex('#1a1c1f') : mul(tones[cell % tones.length], 0.8 + r() * 0.3));
+  glass(p, r) {          // the church glass from outside by day: grey-black, the lead lattice, a dull breath of colour (the light is behind you)
+    const pale = ['#4c514c', '#454a47', '#51544c', '#40464a'].map(hex), col = ['#4a262a', '#28344e', '#544626', '#2c4236', '#3c2f48'].map(hex), lead = hex('#1b1d1f');
+    for (let y = 0; y < p.h; y++) for (let x = 0; x < p.w; x++) {                        // the same quarries as from inside (stain)
+      const u = (x + y) / 8, v = (x - y + p.h) / 8, iu = Math.floor(u), iv = Math.floor(v), cell = (iu * 7 + iv * 13) % 11, band = y % 32 < 3 || y % 32 > 29;
+      let c = cell === 0 || cell === 5 ? col[(iu * 3 + iv * 5) % col.length] : pale[(iu * 5 + iv * 3) % pale.length]; if (band) c = (x >> 2) % 2 ? col[0] : col[1];
+      p.set(x, y, ((u - iu < 0.13 || v - iv < 0.13) && !band) || y % 32 === 3 || y % 32 === 29 ? lead : mul(c, 0.86 + ((iu * 31 + iv * 17) % 7) * 0.05 + r() * 0.08));
     }
-    for (let y = 0; y < p.h; y += 16) for (let x = 0; x < p.w; x++) p.set(x, y, hex('#1a1c1f'));   // saddle bars
   },
   openwork(p, r) {       // the pierced stone spire (Thann, Freiburg): stone ribs round quatrefoil holes in 0.5 m cells
     const st = ['#cdb08a', '#c4a57e', '#bd9f78'].map(hex), n = 16;
@@ -270,18 +265,7 @@ const GEN = {
       leaf(0, 'lou', 0); leaf(1, 'lou', 0.18); leaf(2, 'lou', 0.42); leaf(3, 'plank', 0); leaf(4, 'plank', 0.22); leaf(5, 'half', 0); leaf(6, 'half', 0.25); leaf(7, 'plank', 0.55);
     }
   },
-  needles(p, r) {          // a fir bough card (64 px = 2 m): a drooping triangle of needle sprays, alpha cut
-    const t = ['#23382a', '#2b4232', '#33493a', '#1d2f24', '#3a5240'].map(hex);
-    for (let y = 0; y < p.h; y++) for (let x = 0; x < p.w; x++) p.set(x, y, [0, 0, 0], 0);
-    for (let k = 0; k < 9; k++) {                       // branches from the centre line, sloping down, needles either side
-      const y0 = 4 + k * 6.5, L = 6 + k * 3.1;
-      for (const sd of [-1, 1]) for (let i = 0; i < L; i++) {
-        const x = 32 + sd * i, y = Math.round(y0 + i * 0.35);
-        for (let n = -2; n <= 2; n++) if (r() < 0.85 - Math.abs(n) * 0.18) p.set(x + (r() < 0.5 ? 0 : sd), y + n, mul(pick(r, t), 0.85 + r() * 0.35));
-      }
-    }
-    for (let y = 0; y < 64; y++) { p.set(31, y, hex('#3b2f25')); p.set(32, y, hex('#4b3c2e')); }
-  },
+  needles(p, r) { boughArt(p, r, hex, mul); },                                 // a fir bough seen from above, alpha cut (squares.mjs)
   // ---- interiors (step 9)
   ctile(p, r) {           // carreaux de ciment, 25 cm (8 px): four tiles make a rosette (grey ring, terracotta heart, cream field)
     const cream = hex('#cfc4ab'), grey = hex('#7d858a'), terra = hex('#9a6450'), ink = hex('#4a4844');   // worn, muted
@@ -378,7 +362,7 @@ const GEN = {
   },
   pine(p, r) { const t = ['#2f4a36', '#355240', '#28402f'].map(hex); for (let y = 0; y < p.h; y++) for (let x = 0; x < p.w; x++) p.set(x, y, mul(pick(r, t), 0.85 + r() * 0.3)); },
 };
-const SIZE = { far: 64, hills: 64, bark: 32, leaf: 32, pine: 32, kit: 256, needles: 64, ctile: 32, panel: 32, zinc: 64, menu: 256, terra: 32, tile: 32, boards: 32, damier: 32, mosaic: 32, stain: 64 };
+const SIZE = { far: 64, hills: 64, bark: 32, leaf: 32, pine: 32, kit: 256, needles: 64, ctile: 32, panel: 32, zinc: 64, menu: 256, terra: 32, tile: 32, boards: 32, damier: 32, mosaic: 32, stain: 64, glaze: 144 };
 
 export function makeMaterials(THREE, renderer, P = null) {
   const aniso = Math.min(8, renderer.capabilities.getMaxAnisotropy());
@@ -731,6 +715,29 @@ function weathering(THREE, M, P) {
     float wn(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(wh(i), wh(i + vec2(1.0, 0.0)), f.x), mix(wh(i + vec2(0.0, 1.0)), wh(i + vec2(1.0, 1.0)), f.x), f.y); }
     ${RAIN_DECL}${RINGS}
     float gOpen = 1.0, gPud = 0.0;             // this spot: open to the sky (rain reaches it), under standing water
+    #ifdef SETTS
+    // the two squares' paving plan: fields of setts between bands of pale granite 9 m apart, and broad flagged walks along
+    // the ways people really take (quay to the Belvedere stair, to the church door, down the market, on from the side streets)
+    float slabJ(float d, float w) { return smoothstep(0.004, 0.004 + w, d); }
+    vec3 squarePave(vec3 c) {
+      vec2 q = vWW.xz; if (vWW.y > 0.4 || vWW.y < -0.3 || q.x < -16.0 || q.x > 104.0 || q.y > -35.0 || q.y < -103.9 || (q.x > 36.0 && q.y < -73.9)) return c;
+      float along = 0.0, across = 9.0, hw = 0.0;                                      // the slab run this spot is in: metres along it, off its middle, its half width
+      if (abs(q.x) < 1.5 && q.y > -85.2) { along = q.y; across = q.x; hw = 1.5; }
+      else if (abs(q.y + 72.5) < 1.5 && q.x > 0.0 && q.x < 36.0) { along = q.x; across = q.y + 72.5; hw = 1.5; }
+      else if (abs(q.y + 54.5) < 1.5 && q.x > 0.0 && q.x < 85.0) { along = q.x; across = q.y + 54.5; hw = 1.5; }
+      else if (abs(q.x - 33.0) < 1.2 && q.y > -71.0) { along = q.y; across = q.x - 33.0; hw = 1.2; }
+      else if (abs(q.x - 78.0) < 1.2 && q.y > -44.7) { along = q.y; across = q.x - 78.0; hw = 1.2; }
+      else { float gx = mod(q.x + 4.5, 9.0) - 4.5, gz = q.y > -54.0 ? q.y + 44.5 : q.y > -72.75 ? q.y + 63.5 : q.y + 82.0;
+        if (abs(gz) < 0.2) { along = q.x; across = gz; hw = 0.2; } else if (abs(gx) < 0.2) { along = q.y; across = gx; hw = 0.2; } }
+      if (hw == 0.0) return c;
+      float n = hw > 0.5 ? floor(hw * 2.0 / 0.6) : 1.0, cw = hw * 2.0 / n, row = floor((across + hw) / cw), L = hw > 0.5 ? 0.9 : 0.8;
+      float a = along / L + wh(vec2(row, 5.0)) * (n > 1.0 ? 1.0 : 0.0) + row * 0.43, id = floor(a), px = length(fwidth(vWW.xz));
+      float dj = min(min(fract(a), 1.0 - fract(a)) * L, min(fract((across + hw) / cw), 1.0 - fract((across + hw) / cw)) * cw);
+      vec2 g = floor(vWW.xz * 32.0); float v = wh(vec2(id, row + floor(q.x / 50.0))), gr = mix(wh(g), 0.5, clamp(px * 12.0, 0.0, 1.0));
+      vec3 s = mix(vec3(0.225, 0.215, 0.2), vec3(0.3, 0.288, 0.268), v) * (0.86 + 0.28 * gr); if (v > 0.93) s *= vec3(1.04, 0.95, 0.88);       // Vosges granite, each slab its own grey, the odd pinkish one
+      return mix(c * 0.55, s, max(slabJ(dj - 0.008, 0.012), clamp(px * 22.0 - 0.6, 0.0, 0.85)));
+    }
+    #endif
     vec3 weather(vec3 c) {
       vec3 p = floor(vWW * 16.0) / 16.0, n = normalize(vWN);
     #if WK != 1
@@ -780,14 +787,17 @@ function weathering(THREE, M, P) {
     #elif WK == 1
       float north = smoothstep(0.1, 0.5, -n.z) * smoothstep(0.2, 0.5, n.y);
       float moss = north * smoothstep(0.45, 0.8, wn(p.xz * 0.9 + 3.0));
-      c = mix(c, vec3(0.16, 0.22, 0.1), moss * 0.55);
+      c = mix(c, vec3(0.16, 0.22, 0.1), moss * 0.55 * GLZ);
       float lich = (1.0 - north) * smoothstep(0.82, 0.95, wh(floor(p.xz * 5.0))) * smoothstep(0.3, 0.6, wn(p.xz * 0.5));
-      c = mix(c, vec3(0.62, 0.6, 0.42), lich * 0.5);
+      c = mix(c, vec3(0.62, 0.6, 0.42), lich * GLZ * 0.5);
       k *= 0.86 + 0.18 * wn(p.xz * 0.45 + 11.0);                                                           // soot and old patches
       vec2 tl = floor(vec2(t, p.y) * vec2(3.4, 4.2)); float tv = wh(tl + 7.7);                               // each tile a little different
       k *= 0.9 + 0.2 * tv; if (tv > 0.985) c *= vec3(0.75, 0.78, 0.8);                                       // the odd slipped, dark tile
       vec2 pc = floor(vec2(t, p.y) / vec2(1.8, 1.3)); if (wh(pc + 21.7) > 0.93) c = mix(c, c * vec3(1.25, 1.08, 0.95), 0.8);   // a patch of newer tiles
     #else
+    #ifdef SETTS
+      c = squarePave(c);
+    #endif
       k *= 0.84 + 0.22 * wn(p.xz * 0.38 + 5.0);                                                            // trodden, damp and dirty patches
       if (vWW.y > -1.0 && vWW.z > -300.0) k *= 1.0 - 0.45 * smoothstep(0.05, 0.85, texture2D(uOcc, (vWW.xz - uTerB.xy) * uTerB.zw).r);   // contact shading along the walls
       if (vWW.y > -1.0 && vWW.z > -300.0) { vec2 wy = texture2D(uWay, (vWW.xz - uTerB.xy) * uTerB.zw).rg;
@@ -812,10 +822,10 @@ function weathering(THREE, M, P) {
         vec3 n = normalize(vWN), E = vec3(0.0);
         for (int i = 0; i < 12; i++) {
           vec3 Lv = uFL[i].xyz - vWW; float d = length(Lv); vec3 l = Lv / d;
-          float spot = smoothstep(uFD[i].w, uFD[i].w + 0.06, dot(-l, uFD[i].xyz));
+          float spot = smoothstep(uFD[i].w, mix(uFD[i].w, 1.0, 0.72), dot(-l, uFD[i].xyz));      // a projector's beam fades out to its edge
           E += uFL[i].w * max(dot(n, l), 0.0) * spot / (1.0 + d * d / 196.0);
         }
-        col += alb * E * vec3(1.0, 0.78, 0.52) * uFlood;                 // 3000 K projectors
+        col += alb * E * vec3(1.0, 0.84, 0.64) * uFlood;                 // 3000 K projectors
       }
       if (uFlood > 0.001 && vWW.z < -540.0 && vWW.x > -60.0 && vWW.x < 170.0) {     // the castle, lit from its feet until the church goes dark: low amber floods in the grass, no beam worth tracing one by one
         vec3 n = normalize(vWN); float up = max(vWW.y - 173.0, 0.0), side = 1.0 - abs(n.y);
@@ -869,13 +879,13 @@ function weathering(THREE, M, P) {
   for (const [k, wk] of Object.entries(kinds)) {
     const m = M[k]; if (!m) continue;
     m.onBeforeCompile = (sh) => {
-      Object.assign(sh.uniforms, U); sh.defines = { ...(sh.defines || {}), WK: wk, ...(k === 'plaster' ? { PLASTER: 1 } : {}) };
+      Object.assign(sh.uniforms, U); sh.defines = { ...(sh.defines || {}), WK: wk, GLZ: k === 'glaze' ? '0.25' : '1.0', ...(k === 'plaster' ? { PLASTER: 1 } : {}), ...(k === 'setts' ? { SETTS: 1 } : {}) };
       sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vWW, vWN;')
         .replace('#include <project_vertex>', '#include <project_vertex>\nvWW = (modelMatrix * vec4(transformed, 1.0)).xyz; vWN = mat3(modelMatrix) * objectNormal;');
       sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\n' + GL)
         .replace(k === 'plaster' ? '#include <color_fragment>' : '#include <map_fragment>', k === 'plaster' ? '#include <color_fragment>\ndiffuseColor.rgb = weather(diffuseColor.rgb);' : '#include <map_fragment>\ndiffuseColor.rgb = weather(diffuseColor.rgb);')
         .replace('#include <fog_fragment>', 'gl_FragColor.rgb = mix(wetSheen(gl_FragColor.rgb), gl_FragColor.rgb, snK);\ngl_FragColor.rgb = nightLight(gl_FragColor.rgb, diffuseColor.rgb);\n#include <fog_fragment>');
     };
-    m.customProgramCacheKey = () => 'weather9snb' + wk + (k === 'plaster' ? 'p' : '');
+    m.customProgramCacheKey = () => 'weather9snc' + wk + ({ plaster: 'p', setts: 's', glaze: 'g' }[k] ?? '');
   }
 }

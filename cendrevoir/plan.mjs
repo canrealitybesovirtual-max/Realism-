@@ -300,7 +300,7 @@ export function churchParts(c = CHURCH) {
 export const FEATURES = [
   { id: 'puits', name: 'The old well', kind: 'well', x: -97, z: -58, r: 0.95, h: 0.95 },
   { id: 'fontaine', name: 'Wall fountain', kind: 'fountain', x: -43.4, z: -45, w: 2.2, d: 1.2, h: 0.7 },
-  // the market fountain (Place du Marche): an octagonal sandstone basin on a step, a column with four spouts and a vintner on top
+  // the market fountain (Place du Marche): an octagonal sandstone basin on a step, a column with four spouts and a carved pine cone on top
   { id: 'fontaine-marche', name: 'Fontaine du Marche', kind: 'basin', x: 92, z: -55, r: 2.2, h: 0.72 },
   // the war memorial (monument aux morts) south of the church axis, front to the west: granite steps, a red sandstone pedestal and
   // obelisk, black granite name tablets (Alsace monuments say "A nos morts", not "pour la France"), corner posts with chains
@@ -1598,6 +1598,7 @@ export const TREES = [
   ...[[-10, -118.5], [-4, -120], [4, -120], [10, -118.5], [-24, -115], [-38, -117], [-52, -114]].map(p => ({ p, kind: 'pine' })),
   ...[[50, -114.25], [64, -114.25], [78, -114.25], [92, -114.25]].map((p, i) => ({ p, kind: i === 1 || i === 2 ? 'chestnut' : 'plane' })),   // two of them horse chestnuts (conkers on the walk)
   ...[[-28, -98], [-34, -104]].map(p => ({ p, kind: 'oak' })),                                // two oaks on the Belvedere bank   // limes in the churchyard, in the path between two rows of graves (beds run 1.9 m south of the headstones)
+  ...[45, 53.5, 62, 70.5].map(x => ({ p: [x, -41], kind: 'plane' })),                               // a row of shade along the sunny side of Place du Marche, clear of the stalls
   ...[15, 21, 27].map(x => ({ p: [x, -43.4], kind: 'plane' })),                                  // shade over the boules court
 ];
 // benches on the quays, by the parapet facing the water, between the trees and the lamps (1.8 m, seat 0.45 m)
@@ -1609,7 +1610,9 @@ export const BENCHES = [-1, 1].flatMap(sd => quayRow(sd * 9.75, 16, -106, 94).ma
   // four on the west side of the bandstand, facing it (park: no bins)
   .concat([112, 158, 202, 248].map(d => { const a = d * Math.PI / 180; return { p: [-8 + Math.cos(a) * 6.8, -74 + Math.sin(a) * 6.8], face: [-Math.cos(a), -Math.sin(a)], park: true }; }))
   // two for watching the boules, between the plane trees on the court's north side
-  .concat([18, 24].map(x => ({ p: [x, -42.9], face: [0, 1], park: true })));
+  .concat([18, 24].map(x => ({ p: [x, -42.9], face: [0, 1], park: true })))
+  // three between the plane trees of Place du Marche, looking at the church
+  .concat([49.2, 57.7, 66.2].map(x => ({ p: [x, -41], face: [0, -1], park: true })));
 // cast-iron mooring bollards along both wharf edges every 12 m (0.32 m head, 0.45 m high)
 const LAV = FEATURES.find(f => f.kind === 'lavoir');   // no bollards in front of the lavoir's washing step
 export const BOLLARDS = [-1, 1].flatMap(sd => quayRow(sd * (CANAL.water + 0.45), 12, -106, 92, x => LAV && sd === LAV.side && Math.abs(x - LAV.x) < LAV.w / 2 + 0.8).map(p => ({ p, y: -3.2 })));
@@ -1683,7 +1686,7 @@ export const LAMPS = [
   ...[[-14.5, -36.5], [31.5, -36.5], [-14.5, -82], [102.5, -36.5], [102.5, -103], [37.5, -107], [-42.5, -36.5], [-91.5, -52.5], [-11, -107.5], [11, -107.5]].map(p => ({ p, kind: 'wall' })),
 ];
 // lamps in the squares, courts and forecourts (step 7): the same cast-iron standard, set clear of trees, benches and plots
-LAMPS.push(...[[5, -41], [21, -57], [-5, -93], [33, -55], [43, -49], [65, -63], [85, -43], [97, -67], [40.5, -102.5], [74.5, -76.5], [90.5, -82.5],
+LAMPS.push(...[[5, -41], [21, -57.5], [-5, -93], [35.4, -57.5], [43, -47.5], [-3.2, -58], [3.2, -70], [-3.2, -82], [13, -68.6], [28.5, -68.8], [51.4, -41], [68.3, -41], [80.4, -52], [60, -70.5], [65, -63], [85, -43], [97, -67], [40.5, -102.5], [74.5, -76.5], [90.5, -82.5],
   [-35, -44], [-101, -54], [-37, 38], [36, 38], [-9, 75], [9, 75]].map(p => ({ p, kind: 'square' })));
 // street furniture (step 7): a Morris column with the week's posters, a La Poste box on a post, bicycles at the stands
 export const FURNITURE = { morris: [49, -61], postbox: [13, -49], bikes: [0, 2, 4, 5, 7] };

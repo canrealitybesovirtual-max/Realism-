@@ -2,7 +2,7 @@
 // o'clock, not on a public holiday (season.mjs marketUp); the rest of the week the square is empty: no tables to walk
 // round, no canopies to shelter under or drip. The crates hold what the harvest gives (the painted tops are repainted
 // cell by cell as seasonshop.mjs's price lists change); the pumpkins are there from late August to the end of November.
-import { marketUp } from './season.mjs';
+import { dateOf, marketUp } from './season.mjs';
 const h1 = (a, b) => { const x = Math.sin((a * 1.31 + 0.7) * 127.1 + (b * 0.77 + 3.1) * 311.7) * 43758.5453; return x - Math.floor(x); };
 // a cell: [colour, colour, size, shape: 0 round, 1 stick, 2 long]; [from day of the year, cell | null = as drawn]
 const APPLE = null, C = {
@@ -22,7 +22,7 @@ const APPLE = null, C = {
 };
 const at = (t, x) => { let v = t[t.length - 1][1]; for (const [a, c] of t) if (x >= a) v = c; return v; };
 export function makeMarketYear(THREE, o) {
-  const { MK, cols, changed } = o, Z = { up: true, onChange: null }, g = MK.goods?.ctx, base = g?.getImageData(0, 0, g.canvas.width, 32); let was = '';
+  const { MK, cols, changed } = o, Z = { up: true, open: true, onChange: null }, g = MK.goods?.ctx, base = g?.getImageData(0, 0, g.canvas.width, 32); let was = '';
   function paint(x) {
     const key = Object.keys(C).map(k => C[k].indexOf(C[k].findLast(c => x >= c[0]) ?? C[k][C[k].length - 1])).join(); if (key === was || !g) return; was = key; g.putImageData(base, 0, 0);
     for (const k of Object.keys(C)) { const c = at(C[k], x); if (!c) continue; const x0 = k * 32, [a, b, r, shape = 0] = c; g.save(); g.beginPath(); g.rect(x0, 0, 32, 32); g.clip(); g.fillStyle = '#3a2a1c'; g.fillRect(x0, 0, 32, 32);
@@ -31,9 +31,11 @@ export function makeMarketYear(THREE, o) {
       g.restore(); }
     MK.goods.tex.needsUpdate = true;
   }
-  let gourds = true; const stand = () => { for (const m of MK.meshes ?? []) m.visible = Z.up && m.userData.show !== false; if (MK.gourds) MK.gourds.visible = Z.up && gourds; };       // (planting.mjs dresses the flower stalls' pots)
+  let gourds = true; const stand = () => { for (const m of MK.meshes ?? []) m.visible = Z.up && m.userData.show !== false && (Z.open || !MK.wares?.has(m)); if (MK.gourds) MK.gourds.visible = Z.up && gourds && Z.open; };       // (planting.mjs dresses the flower stalls' pots)
   Z.set = S => { paint(S.sd); gourds = S.sd >= 246 && S.sd < 335; stand(); };
-  Z.update = (day, min) => { const u = marketUp(day, min); if (u === Z.up) return; Z.up = u; stand(); for (const c of cols) c.setEnabled(u); changed?.(u); };
+  // the wares come out an hour before the first customer and go back into the vans when the bell has rung six (one on
+  // Saturday): overnight the canopies stand over bare boards
+  Z.update = (day, min) => { const u = marketUp(day, min), op = u && (dateOf(day).wd === 6 ? min >= 360 && min < 800 : min >= 360 && min < 1105); if (op !== Z.open) { Z.open = op; if (u === Z.up) { stand(); o.dirty?.(); } } if (u === Z.up) return; Z.up = u; stand(); for (const c of cols) c.setEnabled(u); changed?.(u); };
   Z.near = (x, z) => o.stalls.some(m => Math.abs(m.x - x) < 1.75 && Math.abs(m.z - z) < 1.2);          // a point of the stalls' (drips, wasps, butterflies ask)
   MK.canopy && (MK.canopy.userData.cover = () => Z.up);
   return Z;

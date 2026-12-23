@@ -55,6 +55,7 @@ export const ROUTES = (() => {
     ['Belvedere grassy ramp from Cotswold Lane', [-44, -83], [[-44, -100], [-40, -113], [-5, -114]], [P.PARK.top - 0.3, P.PARK.top + 0.2]],
     ['Cotswold Lane to the church square', [-78, -24], P.WAYS.find(w => w.id === 'cotswold-lane').pts.slice(1).map(([x, z]) => [x, z]), [-0.05, 0.6]],
     ['through the rain puddles from the cafe to the market', [-9, -52], [[0, -51.5], [20, -50], [40, -50], [58, -46]], [-0.05, 0.6]],
+    ['down the flagged walk, behind the benches of Place du Marche and up the bandstand', [78, -37], [[78, -44], [73, -43], [58, -43], [47, -43.2], [36, -54.5], [2, -54.5], [1, -73.9], [-3, -74], [-8, -74]], [0.95, 1.1]],
     ['past the lit fir and between the chalets', [2, -64], [[7, -68], [12, -66.5], [14, -60], [30, -51], [52, -54.5], [66, -54.5], [82, -54.5]], [-0.05, 0.6]],
     ['across the parvis into the west portal', [0, -40], [[20, -70], [34.6, -88], [36.5, -88]], [-0.05, 0.6]],
     // the portal's leaves are moving bodies in the game (open here): through the tower hall, up the nave, up the choir steps

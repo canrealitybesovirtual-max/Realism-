@@ -438,6 +438,6 @@ export function buildNave(A, cols, THREE, D, H) {
   const hinge = Z => [c.x0 + xd, 0, c.zc + Z];
   return { id: 'eglise', name: 'Eglise Saint-Val', floor: 0, church: true, seats: SEATS, windows: WINS, candles: CANDLES, sanct: SANCT, flames: LAMPS.map(([x, y, z, k]) => [c.x0 + x, y, c.zc + z, k]),
     rect: [c.x0 + wt, c.zc - za, c.x0 + XCe + 5.4, c.zc + za],
-    leaf: { door: 'eglise', hinge: hinge(-pw), w: ow, h, along: [0, 1], inward: [1, 0], col: col('#4a3524'), glass: null, bell: false, plank: true,
+    leaf: { door: 'eglise', hinge: hinge(-pw), w: ow, h, along: [0, 1], inward: [1, 0], col: col('#8a6440'), glass: null, bell: false, plank: true,
       pair: [{ hinge: hinge(-pw), along: [0, 1], w: ow / 2 }, { hinge: hinge(-tr), along: [0, -1], w: ow / 2 }, { hinge: hinge(tr), along: [0, 1], w: ow / 2 }, { hinge: hinge(pw), along: [0, -1], w: ow / 2 }] } };
 }

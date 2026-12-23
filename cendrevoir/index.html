@@ -268,6 +268,8 @@ const WIND = makeWind(THREE);                                             // tre
 WIND.add(M.leafp, 3.0, 5.0, 0.035, 0.28, 'leaf'); WIND.add(M.needles, 2.5, 8, 0.02, 0.3, 'needle'); WIND.add(M.pine, 2.5, 8, 0, 0.3, 'pine'); WIND.add(M.valley, 1, 18, 0, 0.35, 'val');
 const SEAS = makeSeasons({ changed: () => { WEATHER.fall.R.dirty = true; sun.shadow.needsUpdate = true; renderer.shadowMap.needsUpdate = true; } });   // the calendar's day change, for everything that follows the year (seasonlooks.mjs)
 const GRAVES = makeGraves(THREE, scene, P, tex, mergeGeometries);
+import { firGeo, makeSquares } from './squares.mjs';
+const SQUARES = makeSquares(THREE, scene, P, M, mergeGeometries);          // the viewing table, the telescope, the bandstand's lantern
 const CLUT = makeClutter(THREE, scene, P, T, M, mergeGeometries, { uWind: WIND.U.uWind, uWi: WIND.U.uWi, uMe: WIND.U.uMe });           // pots, drain grates, posters, washing lines
 P.LAMPS.push(...GATE_LAMPS, ...VLAMPS);                                              // lanterns in and outside the two land gates
 const LITTER = makeLitter(THREE, scene, P, T, M, mergeGeometries, CLUT.grateList);   // cigarette ends, gum, paper, crown caps
@@ -370,12 +372,9 @@ const TREE_CROWNS = { list: [] };   // crowns of the chestnuts, oaks and apple t
   // firs: a dark core cone and tiers of crossed bough cards, in variants (tier count, widths, spacing, the top's lean)
   for (let v = 0; v < VAR.pine; v++) {
     const list = P.TREES.filter(t => t.kind === 'pine' && tv(t) === v); if (!list.length) continue;
-    const seed = 300 + v * 13, nt = 6 + Math.floor(R(seed, 1) * 3), w0 = 4.2 + R(seed, 2) * 0.9, sp = 1.0 + R(seed, 3) * 0.3, b0 = 2.8 + R(seed, 4) * 0.8, tiers = [];
-    for (let k = 0; k < nt; k++) { const w = w0 * (1 - k / (nt + 0.6)) * (0.9 + 0.2 * R(seed, 10 + k)), h = 2.2; for (let j = 0; j < 3; j++) { const c = new THREE.PlaneGeometry(w, h).translate(0, b0 + k * sp + h / 2 - 0.4, 0); c.rotateY(j * Math.PI / 3 + k * 0.5 + R(seed, 20 + k)); tiers.push(c); } }
-    const top = b0 + nt * sp + 1.4, core = mergeGeometries([0, 1, 2].map(k => new THREE.ConeGeometry((1.5 - k * 0.4) * w0 / 4.6, 3.4, 6).translate(0, b0 + 1.1 + k * (top - b0 - 1.7) / 3, 0).toNonIndexed()));
-    inst(mergeGeometries(tiers), M.needles, list, place);
-    inst(core, M.pine, list, place);
-    inst(new THREE.CylinderGeometry(0.14, 0.24, b0 + 0.6, 6).translate(0, (b0 + 0.6) / 2, 0), M.bark, list, place);
+    const seed = 300 + v * 13, b0 = 1.5 + R(seed, 4) * 0.8, H = 9.4 + R(seed, 1) * 3, F = firGeo(THREE, mergeGeometries, seed, b0, H, 2.1 + R(seed, 2) * 0.5);
+    inst(F.boughs, M.needles, list, place); inst(F.core, M.pine, list, place);
+    inst(new THREE.CylinderGeometry(0.05, 0.22, H, 7).translate(0, H / 2, 0), M.bark, list, place);
   }
 }
 
@@ -491,6 +490,7 @@ for (const I of T.interiors) {
     for (const z of [-0.06, 0.06]) add(new THREE.BoxGeometry(0.6, 0.035, 0.035), brass, w / 2, 1.0, z);
   } else if (L.plank) {                                                   // a cellar door: ledged boards, iron strap hinges, a ring handle
     const iron = new THREE.MeshLambertMaterial({ color: 0x2a2724 }), nb = Math.round(w / 0.16);
+    add(new THREE.BoxGeometry(w - 0.01, h - 0.01, 0.012), new THREE.MeshLambertMaterial({ color: col.clone().multiplyScalar(0.35) }), w / 2, h / 2, 0);     // tongued boards: dark joints, no daylight between them
     for (let k = 0; k < nb; k++) { const bw = w / nb; add(new THREE.BoxGeometry(bw - 0.006, h, t), new THREE.MeshLambertMaterial({ color: col.clone().multiplyScalar(0.85 + 0.15 * ((k * 7) % 3) / 2) }), bw * (k + 0.5), h / 2, 0); }
     for (const y of [0.25, h / 2, h - 0.25]) { add(new THREE.BoxGeometry(w - 0.1, 0.14, 0.03), paint, w / 2, y, 0.035); add(new THREE.BoxGeometry(w * 0.7, 0.05, 0.012), iron, w * 0.35, y, -t / 2 - 0.006); }
     const ring = new THREE.Mesh(new THREE.TorusGeometry(0.06, 0.008, 6, 12), iron); ring.position.set(w - 0.15, 1.0, -t / 2 - 0.015); g.add(ring);
@@ -516,6 +516,7 @@ for (const I of T.interiors) {
   }
   for (const D of made) D.mates = made;                                    // a pair of carriage leaves (or the church portal's four) opens and shuts together
 }
+SQUARES.doors(LEAVES, M);
 const _lq = new THREE.Quaternion();
 function toggleLeaf(D, open = D.want === 0) { if (open && D.want === 0 && D.L.bell !== false) bell(); for (const M of D.mates ?? [D]) { M.want = open ? 1.75 : 0; M.openT = 0; } }
 const leafLevel = D => Math.abs(PL.pos.y - D.y) < 1.6;               // a cellar door 3.2 m under the street is not at hand from the street
@@ -938,7 +939,7 @@ function step(dt) {
     const sx = out ? Math.round(PL.pos.x / 60) * 60 : 0, sz = out ? Math.round(PL.pos.z / 60) * 60 : 0, sy = out && PL.pos.z < -297 ? Math.round(PL.pos.y / 30) * 30 : 0, st = sun.target.position; let again = OUTSIDE.st.moved && out && (OUTSIDE.shT = (OUTSIDE.shT ?? 0) + 1) % 3 === 0;
     if (st.x !== sx || st.z !== sz || st.y !== sy) { st.set(sx, sy, sz); sun.target.updateMatrixWorld(); again = true; } if (sx || sz) sun.position.copy(DAY.D.lightDir ?? DAY.D.sunDir).multiplyScalar(320).add(st);
     if (GATES.update(dt, DAY.D.min, PL.pos)) again = true; if (again) { sun.shadow.needsUpdate = true; renderer.shadowMap.needsUpdate = true; } }
-  CLT += dt; CONTR.update(dt, { sunEl: DAY.D.el, sunCol: sun.color, night: DAY.night(), mist: WEATHER.W.k, rain: WEATHER.W.rk }); CLUT.update(dt); FACADE.update(dt, DAY.D.day, DAY.D.min, WEATHER.W.rain, WEATHER.W.wet); if (CLUT.terrace(dt, id => SHOP.litNow(id, DAY.week()) && COVER.S.want === 0 && SEAS.S.amt.parasol > 0.5, DAY.night())) WEATHER.fall.R.dirty = true; PLOTCROPS?.update(DAY.D.day, DAY.D.min, _icp); CROPS?.update(DAY.D.day, DAY.D.min, camera.getWorldPosition(_cropEye)); CLUT.night(DAY.night()); CLUT.clock(DAY.week()); CLOUDS.update(dt, { sunDir: DAY.D.sunDir, sunEl: DAY.D.el, fog: scene.fog.color, sunCol: sun.color, day: 1 - DAY.night(), moon: DAY.moon, rain: WEATHER.W.rk, mist: WEATHER.W.k, t: CLT });
+  CLT += dt; CONTR.update(dt, { sunEl: DAY.D.el, sunCol: sun.color, night: DAY.night(), mist: WEATHER.W.k, rain: WEATHER.W.rk }); CLUT.update(dt); FACADE.update(dt, DAY.D.day, DAY.D.min, WEATHER.W.rain, WEATHER.W.wet); if (CLUT.terrace(dt, id => SHOP.litNow(id, DAY.week()) && COVER.S.want === 0 && SEAS.S.amt.parasol > 0.5, DAY.night())) WEATHER.fall.R.dirty = true; PLOTCROPS?.update(DAY.D.day, DAY.D.min, _icp); CROPS?.update(DAY.D.day, DAY.D.min, camera.getWorldPosition(_cropEye)); SQUARES.update?.(DAY.night(), DAY.D.min); CLUT.night(DAY.night()); CLUT.clock(DAY.week()); CLOUDS.update(dt, { sunDir: DAY.D.sunDir, sunEl: DAY.D.el, fog: scene.fog.color, sunCol: sun.color, day: 1 - DAY.night(), moon: DAY.moon, rain: WEATHER.W.rk, mist: WEATHER.W.k, t: CLT });
   const nk = DAY.night(); POST.U.uNight.value += (nk * (insideOf(PL.pos.x, PL.pos.z) ? 0.35 : 1) - POST.U.uNight.value) * Math.min(1, dt * 2);   // (in a lamp-lit room the eye keeps its colours)
   if (!window.__noRender) { POST.U.uWarm.value = Math.max(0, 1 - Math.abs(DAY.D.el - 6) / 10) * (1 - nk); POST.sun(DAY.D.sunDir, Math.max(0, Math.min(1, (DAY.D.el + 1) / 4)), sun.color); POST.rays(Math.max(0, Math.min(1, (DAY.D.el + 1) / 4)) * (1 - 0.7 * Math.max(0, Math.min(1, (DAY.D.el - 8) / 22))) * (1 - WEATHER.W.rk) * (insideOf(PL.pos.x, PL.pos.z) ? 0 : 1)); POST.render(scene, camera, dt); }           // (tests step the world without drawing)
   fpsN++; fpsT += dt; if (fpsT > 0.5) { fps = fpsN / fpsT; fpsN = 0; fpsT = 0; }

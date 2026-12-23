@@ -89,17 +89,18 @@ export function makeNight(THREE, scene, P, T, M = null) {
   if (WU && D) {
     const g = (x, z) => P.terrainY(x, z) + 0.3, X = x0 + D.T / 2, xe = x0 + D.XA;
     const F = [   // [x, z, aim x, aim y, aim z, half angle (rad), strength]
-      [x0 - 9, zc - 3.5, x0, 16, zc - 1, 0.5, 2.6], [x0 - 9, zc + 3.5, x0, 16, zc + 1, 0.5, 2.6], [x0 - 14, zc, X, 62, zc, 0.16, 26],
-      [X, zc + D.T / 2 + 10, X, 28, zc + D.T / 2, 0.42, 3.2], [X, zc - D.T / 2 - 10, X, 28, zc - D.T / 2, 0.42, 3.2],
-      [x0 + 18, zc + D.Za + 7, x0 + 18, 13, zc + D.Za, 0.62, 2.0], [x0 + 32, zc + D.Za + 7, x0 + 32, 13, zc + D.Za, 0.62, 2.0], [x0 + 46, zc + D.cw2 + 8, x0 + 46, 14, zc + D.cw2, 0.62, 2.0],
-      [x0 + 18, zc - D.Za - 7, x0 + 18, 13, zc - D.Za, 0.62, 1.6], [x0 + 32, zc - D.Za - 7, x0 + 32, 13, zc - D.Za, 0.62, 1.6], [xe + 10, zc, xe, 14, zc, 0.6, 2.2],
+      [x0 - 9, zc - 3.5, x0, 12, zc - 1, 0.72, 1.9], [x0 - 9, zc + 3.5, x0, 12, zc + 1, 0.72, 1.9], [x0 - 14, zc, X, 62, zc, 0.16, 26],
+      [X, zc + D.T / 2 + 10, X, 28, zc + D.T / 2, 0.56, 3.2], [X, zc - D.T / 2 - 10, X, 28, zc - D.T / 2, 0.56, 3.2],
+      [x0 + 18, zc + D.Za + 7, x0 + 18, 9, zc + D.Za, 0.95, 2.0], [x0 + 32, zc + D.Za + 7, x0 + 32, 9, zc + D.Za, 0.95, 2.0], [x0 + 46, zc + D.cw2 + 8, x0 + 46, 10, zc + D.cw2, 0.95, 2.0],
+      [x0 + 18, zc - D.Za - 7, x0 + 18, 9, zc - D.Za, 0.95, 1.6], [x0 + 32, zc - D.Za - 7, x0 + 32, 9, zc - D.Za, 0.95, 1.6], [xe + 10, zc, xe, 11, zc, 0.85, 2.4], [x0 - 7, zc, x0, 2.6, zc, 1.0, 0.35],                    // the choir's end; the west portal and its doors
     ];
     F.forEach(([x, z, ax, ay, az, ha, k], i) => { const y = g(x, z), d = new THREE.Vector3(ax - x, ay - y, az - z).normalize();
       WU.uFL.value[i].set(x, y, z, k); WU.uFD.value[i].set(d.x, d.y, d.z, Math.cos(ha)); });
     WU.uFBox.value.set(x0 - 12, zc - D.Za - 12, xe + 12, zc + D.Za + 12);
   }
   // the church's windows glow from the candles inside at night (the outside glass is only the church's)
-  if (M?.glass) { M.glass.emissiveMap = M.glass.map; M.glass.emissive = new THREE.Color(0, 0, 0); M.glass.needsUpdate = true; }
+  if (M?.glass) { M.glass.emissiveMap = M.i_stain?.map ?? M.glass.map;   // (by night you see the glass as from inside)
+    M.glass.emissive = new THREE.Color(0, 0, 0); M.glass.needsUpdate = true; }
   // ------------------------------------------------ light from windows and shop windows on the ground below them
   {
     const pos = [], at = [], uvs = []; let sd = 41; const r = () => (sd = (sd * 16807) % 2147483647) / 2147483647;
@@ -166,7 +167,7 @@ export function makeNight(THREE, scene, P, T, M = null) {
       WU.uLmpK.value = night;                                       // lamps mirrored in wet ground
       WU.uFlood.value = night * (min >= 60 && min < 300 ? 0 : 1) * (1 - smoothstep01(50, 60, min) * (min < 300 ? 1 : 0));   // off at one in the morning
     }
-    if (M?.glass) { const k = night * (min > 1290 || min < 300 ? 0.35 : 1); M.glass.emissive.setRGB(1.5 * k, 1.05 * k, 0.65 * k); }   // candles and lamps inside: the windows glow (fewer after vespers)
+    if (M?.glass) { const k = night * (min > 1290 || min < 300 ? 0.35 : 1); M.glass.emissive.setRGB(0.8 * k, 0.56 * k, 0.34 * k); }   // candles and lamps inside: the windows glow (fewer after vespers)
   }
   function smoothstep01(a, b, x) { const t = Math.max(0, Math.min(1, (x - a) / (b - a))); return t * t * (3 - 2 * t); }
   function setFog(k, far) { U.uFog.value = k; U.uFogFar.value = far; }
