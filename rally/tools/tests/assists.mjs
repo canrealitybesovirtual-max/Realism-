@@ -2,7 +2,7 @@
 // deterministic (fixed 72 Hz frames into the 240 Hz vehicle). Run from rally/:
 //   node tools/tests/assists.mjs            all
 //   node tools/tests/assists.mjs abs tc     only these
-// Suites: abs tc brake esc clutch alloc setup money
+// Suites: abs tc brake flatout esc clutch alloc setup money
 import * as THREE from 'three';
 import { makeWorld } from '../../src/gen/world.js';
 import { buildRoad, DS } from '../../src/gen/road.js';
@@ -86,6 +86,15 @@ const SUITES = {
         { seed, biome, radius_m: Math.round(1 / kMax), at_m: nH * DS, off_maxOff_m: +off.maxOff.toFixed(1), high_maxOff_m: +high.maxOff.toFixed(1), low_maxOff_m: +low.maxOff.toFixed(1), autopilot_maxOff_m: +ap.maxOff.toFixed(1), high_minKmh: Math.round(high.minV * KMH) });
     }
   },
+  // a dead straight stage flat out: nothing to brake for, so no aid touches the pedals whatever the speed (the
+  // speed profile's own cap used to hold the car at 177 km/h)
+  flatout() {
+    const w = makeWorld({ seed: 1977, biome: 'forest', stageKm: 8, mods: { twist: -1 } }), r = buildRoad(w);
+    const one = brake => { const v = new Vehicle(w, r, null, 'awd'); v.assist.set({ brake, abs: 2 }); let top = 0;
+      run(v, 60, () => { v.in.steer = autopilot(v, r).steer; v.in.throttle = 1; top = Math.max(top, v.speed); if (v.s > r.L - 400) return false; }); return top * KMH; };
+    const off = one(0), low = one(1), high = one(2);
+    check('flatout', off > 250 && low > off * 0.98 && high > off * 0.98, { off_kmh: Math.round(off), low_kmh: Math.round(low), high_kmh: Math.round(high) });
+  },
   // lift-off oversteer bait: RWD on gravel, flick into a hard turn at 90 km/h; stability holds the body slip down
   esc() {
     for (const [surf, drive] of [['gravel', 'rwd'], ['asphalt', 'rwd'], ['snow', 'awd']]) {
@@ -141,6 +150,10 @@ const SUITES = {
     const t100 = owned => { const v = synth('asphalt'); SETUP.applySetup(v, SETUP.defaultSetup(), owned); v.place(0, 0, 0); run(v, 1, () => { v.in.handbrake = 1; }); let t = 0; run(v, 30, tt => { t = tt; v.in.handbrake = 0; v.in.throttle = 1; v.in.steer = holdLine(v); if (v.speed * KMH >= 100) return false; }); return t; };
     const tS = t100(none), tM = t100(all);
     check('setup', tM < tS * 0.93, { t0_100_stock: +tS.toFixed(2), t0_100_maxed: +tM.toFixed(2) });
+    // everything fitted and a tall 5th: the box still finds 5th from the raised limiter, and it does 300 mph
+    { const v = synth('asphalt'); SETUP.applySetup(v, { ...SETUP.defaultSetup(), gear5: 0.8 }, all); v.place(0, 0, 0);
+      run(v, 170, () => { v.in.throttle = 1; const k = Math.min(1, 900 / (v.speed * v.speed + 1)); v.in.steer = (0.1 * v.p.z + 1.2 * wrap(heading(v))) * k; });
+      check('setup', v.gear === 6 && v.speed * 2.237 > 300, { maxed_tall5th_mph: Math.round(v.speed * 2.237), gear: v.gear - 1, rpm: Math.round(v.rpm) }); }
     // studs on ice: more cornering grip than the gravel tyre (skidpad-like: steady circle speed reached)
     const iceGrip = tyre => { const v = synth('ice'); SETUP.applySetup(v, { ...SETUP.defaultSetup(), tyre }, none); return v.tyreMu('ice', v.wheels[0]); };
     check('setup', iceGrip('snowStuds') > iceGrip('gravelSoft') * 1.8, { iceMu_studs: +iceGrip('snowStuds').toFixed(3), iceMu_gravel: +iceGrip('gravelSoft').toFixed(3) });

@@ -26,6 +26,10 @@ function slew(cur, tgt, dt, rate, ret) {
 }
 const pedal = (v, curve) => v <= 0 ? 0 : Math.pow(Math.min(1, v), curve);
 
+// Stick / keys: the share of the lock left at a speed (m/s). The setting k comes in over the first 144 km/h; faster
+// still the lock goes on falling as 1 / speed (a real wheel moves a few degrees at 300 km/h; the whole lock a stick
+// kept from 144 up put 5 % of its travel past the tyres' limit there).
+const lockAt = (speed, k) => { const v = Math.abs(speed) / 40; return v < 1 ? 1 - k * v : (1 - k) / v; };
 export class Input {
   constructor() {
     this.k = new Set(); this.ev = []; this.steerK = 0; this.steerP = 0; this.steerX = 0; this.vrWheel = null; this.xrStick = 0; this.clutchK = 0;
@@ -37,7 +41,7 @@ export class Input {
   // speed: the car's forward speed (m/s), for speed-sensitive steering
   read(dt, xr, speed = 0) {
     const S = settings, k = this.k, o = { throttle: 0, brake: 0, steer: 0, handbrake: 0, clutch: 1, direct: false, steerAt: 1 };
-    const atSpeed = 1 - S.steerSpeed * Math.min(1, Math.abs(speed) / 40);   // full reduction from 144 km/h
+    const atSpeed = lockAt(speed, S.steerSpeed);
     // keyboard: a hand on a wheel (rate-limited), self-centring at the return rate
     const L = k.has('KeyA') || k.has('ArrowLeft'), R = k.has('KeyD') || k.has('ArrowRight');
     this.steerK = slew(this.steerK, ((L ? 1 : 0) - (R ? 1 : 0)) * Math.min(1, S.steerSens), dt, S.steerRate, S.steerReturn);
@@ -90,7 +94,7 @@ export class Input {
     if (this.vrWheel != null) { o.steer = this.vrWheel; o.steerAt = 1; this.steerX = this.vrWheel; }   // hands on the wheel: direct
     else if (stickTgt != null) {
       this.steerX = slew(this.steerX, stickTgt, dt, S.vrSteerRate, S.vrSteerReturn);
-      if (Math.abs(this.steerX) > 0.005 || stickTgt !== 0) { o.steer = this.steerX; o.steerAt = 1 - S.vrSteerSpeed * Math.min(1, Math.abs(speed) / 40); }
+      if (Math.abs(this.steerX) > 0.005 || stickTgt !== 0) { o.steer = this.steerX; o.steerAt = lockAt(speed, S.vrSteerSpeed); }
     }
     return o;
   }

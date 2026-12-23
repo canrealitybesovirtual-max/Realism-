@@ -40,8 +40,9 @@ export const TYRE = {
   grass:   { mu: 0.52, mx: 1.05, bite: 1.18, Bx: 6.5, Cx: 1.4, Ex: -0.6, By: 5.2, Cy: 1.32, Ey: -0.4, roll: 0.035, plough: 0.1, sx: 0.26, sy: 0.52 },
 };
 const SURFNAME = ['gravel', 'asphalt', 'mud', 'snow', 'ice', 'sand'];
-// Restricted 1.6 turbo (R5 class): about 420 Nm plateau to 4750 rpm, about 205 kW to 6500 rpm, falling after.
-const TORQUE = [[0, 140], [1000, 210], [2000, 330], [2500, 395], [3000, 420], [4750, 420], [5500, 356], [6000, 326], [6500, 301], [7000, 265], [7500, 225], [8000, 150]];
+// Restricted 1.6 turbo (R5 class): about 420 Nm plateau to 4750 rpm, about 205 kW to 6500 rpm, falling after (the tail past 8000 is for
+// the raised limiters of the engine and ECU upgrades).
+const TORQUE = [[0, 140], [1000, 210], [2000, 330], [2500, 395], [3000, 420], [4750, 420], [5500, 356], [6000, 326], [6500, 301], [7000, 265], [7500, 225], [8000, 150], [8500, 95], [9200, 0]];
 const torqueAt = rpm => { for (let i = 1; i < TORQUE.length; i++) if (rpm <= TORQUE[i][0]) { const a = TORQUE[i - 1], b = TORQUE[i]; return a[1] + (b[1] - a[1]) * (rpm - a[0]) / (b[0] - a[0]); } return 0; };
 const RPM = 60 / (2 * Math.PI);
 
@@ -561,7 +562,7 @@ export class Vehicle {
       // else wheelspin shifts up and the regained grip shifts straight back down (hunting)
       const roadNext = this.gear < C.gears.length - 1 ? Math.abs(sp) / R * C.gears[this.gear + 1] * C.final * RPM : 0;
       const roadPrev = Math.abs(sp) / R * C.gears[this.gear - 1] * C.final * RPM;
-      if (this.gear < C.gears.length - 1 && contacts > 0 && (up && thr > 0.3 && roadNext > U.downRpm + 200 || this.rpm > U.revCut - 150 && roadNext > U.downRpm - 600)) { this.gear++; this.shiftT = C.shiftT; this.locked = false; }
+      if (this.gear < C.gears.length - 1 && contacts > 0 && (up && thr > 0.3 && roadNext > U.downRpm + 200 || this.rpm > U.revCut - 150 && roadNext > U.downRpm - 1400)) { this.gear++; this.shiftT = C.shiftT; this.locked = false; }
       // down when the engine is low, unless the road speed would over-rev the lower gear: with the clutch
       // open after a shift the engine sat below downRpm, so hard braking cascaded 5th -> 1st in 0.25 s
       // and the engine braking then locked the wheels at 100 km/h

@@ -100,7 +100,7 @@ let seed = 12345; const rnd = () => ((seed = (seed * 1664525 + 1013904223) >>> 0
   // a reset right after the finish (car pulled back 10 m behind the line) is not a short crossing
   const resetAfter = legit().map(x => x.t > cross + 400 ? { ...x, s: 1935, rs: 1 } : x);
   v = checkFinish(resetAfter, { at: cross, pen: 0, rx: cross + 60 }, race); ok(v.ok && v.pen === 0, `reset after the finish ignored (${v.reason || 'ok'})`);
-  ok(VMAX * 3.6 > 250, 'VMAX allows > 250 km/h');
+  ok(VMAX * 3.6 > 500, 'VMAX allows a fully upgraded car flat out (over 300 mph)');
 }
 
 // ---- stage handshake profile

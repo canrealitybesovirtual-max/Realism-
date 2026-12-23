@@ -8,7 +8,7 @@ import { DS } from '../gen/road.js';
 import { TYRE, CAR } from './vehicle.js';
 
 const SURFNAME = ['gravel', 'asphalt', 'mud', 'snow', 'ice', 'sand'];
-const G = 11.5, VCAP = 57, cache = new WeakMap();
+const G = 11.5, VCAP = 57 /* m/s: the club driver's top speed (autopilot, par times) */, cache = new WeakMap();
 const wrap = a => Math.atan2(Math.sin(a), Math.cos(a));
 // grip: the weather's grip factor per surface (veh.gripNow, src/car/grip.js gripFactors), or a number = an
 // old-style wetness 0..1 (tarmac -32 %, gravel -10 % when soaked)
@@ -17,21 +17,24 @@ const gripOf = veh => veh.gripNow || veh.weather?.wet || 0;
 // v^2 allowed at each sample when using all the grip (k = 1); v^2 scales linearly with k. Cached per road
 // and grip table (veh.gripNow is replaced, not changed, when the conditions move).
 export { gripOf };
-export function speedProfile(road, grip = 0) {
-  const c = cache.get(road); if (c && c.wet === grip) return c.v2;
+// cap: the speed the driver never passes; the driver aids pass the car's own top speed.
+export const VFREE = 150;   // m/s: above any car here, no cap on a straight
+export function speedProfile(road, grip = 0, cap = VCAP) {
+  let m = cache.get(road); if (!m) cache.set(road, m = {});
+  const c = m[cap]; if (c && c.wet === grip) return c.v2;
   const wet = grip;
   const N = road.N, v2 = new Float32Array(N), mu = new Float32Array(N);
   for (let n = 0; n < N; n++) {
-    const m = wetMu(SURFNAME[road.surf[n]] || 'gravel', wet); mu[n] = m;
+    const f = wetMu(SURFNAME[road.surf[n]] || 'gravel', wet); mu[n] = f;
     let kh = 0; for (let j = Math.max(0, n - 2); j <= Math.min(N - 1, n + 2); j++) kh = Math.max(kh, Math.abs(road.curv[j]));
     const a = Math.max(0, n - 3), b = Math.min(N - 1, n + 3), kv = (road.y[b] - 2 * road.y[n] + road.y[a]) / ((b - n) * (n - a) * DS * DS || 1);
     // m v^2 kh <= mu m (g + v^2 kv): crests (kv < 0) unload the tyres, dips load them. On a straight
     // crest nothing limits it: the car flies (rally drivers keep it flat over straight jumps).
-    const den = kh > 0.002 ? kh - m * kv : kh;
-    v2[n] = den > 1e-6 ? Math.min(VCAP * VCAP, m * G / den) : VCAP * VCAP;
+    const den = kh > 0.002 ? kh - f * kv : kh;
+    v2[n] = den > 1e-6 ? Math.min(cap * cap, f * G / den) : cap * cap;
   }
   for (let n = N - 2; n >= 0; n--) v2[n] = Math.min(v2[n], v2[n + 1] + 2 * 0.75 * mu[n] * G * DS);   // brake in time
-  cache.set(road, { wet, v2 });
+  m[cap] = { wet, v2 };
   return v2;
 }
 const OUT = { steer: 0, throttle: 0, brake: 0, handbrake: 0, vt: 0, steerAt: 1, direct: false };

@@ -3,7 +3,7 @@
 // received track makes impossible: starting down the road, jumping along the stage faster than
 // a rally car can drive, finishing far from the last known position, a finish stamped earlier
 // than the host could have seen it, missing reset penalties. Pure module, unit-tested in Node.
-export const VMAX = 75;             // m/s (270 km/h): generous top speed for any surface
+export const VMAX = 160;            // m/s (576 km/h): above a fully upgraded car's drag-limited top speed (about 480-500 km/h); stock does 105 m/s
 export const RESET_PEN = 5;         // s per reset to the road
 const SLACK = 25;                   // m of tolerance on position checks
 
