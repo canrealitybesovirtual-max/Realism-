@@ -626,7 +626,7 @@ export async function buildVegLib(renderer, q, world) {
     snowify(m, 'card');
     lib.litter = { bands: band('litter', [[{ geo: g, mat: m, shadow: false }]]), obst: null, size: new THREE.Vector3(1, 0.05, 1) };
   }
-  lib.cover = { bands: band('cover', coverBands()).map((b, i) => ({ ...b, thin: i === 2 ? 450 : 0 }))   /* per mille left out (vegpool.js classify) */, obst: null, size: new THREE.Vector3(1.6, 0.7, 1.6) };
+  lib.cover = { bands: band('cover', coverBands()).map((b, i) => ({ ...b, thin: i === 2 ? 450 : 0 }))   /* per mille left out (vegpool.js gather) */, obst: null, size: new THREE.Vector3(1.6, 0.7, 1.6) };
   function coverBands() {
     const mat = coverMaterial(vtex('sward_c', { srgb: true, q: tq }), BANDS.cover[2] * s * (q.groundScale ?? 1), ms, B);
     // cards per patch, segments up a card: bent blades near, flat cards further out, two wide ones at the end
