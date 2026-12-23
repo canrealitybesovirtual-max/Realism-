@@ -188,7 +188,7 @@ export function wallWhere(x, z, y) {
   if (y < WY - 1.6 || y > WY + 1.5) return null;
   for (const t of TURRETS) if ((x - t.c[0]) * t.a < TUR && (z - t.c[1]) * t.b < TUR && (x - t.c[0]) * t.a > -1.3 && (z - t.c[1]) * t.b > -1.3) return ['', 'Tour des Tanneurs', 'Tour du Moulin', "Tour de l'Ecluse"][t.seed] + ', the wall-walk';
   const wr = waterWhere(x, z); if (wr) return wr;
-  const d = Math.min(122.2 + z, 98.2 - z, 118.2 + x, 118.2 - x); if (d > 2.1) return null;
+  const d = Math.min(122.2 + z, 98.2 - z, 118.2 + x, 118.2 - x); if (d > 2.1 || d < -2) return null;   // (nor out on the land, where the hill comes up to the walk's height)
   for (const g of GX) if (Math.abs(x - g) < HX && z > 90) return (g < 0 ? 'Porte du Moulin' : "Porte de l'Ecluse") + ', the guard room';
   return 'Chemin de ronde, ' + (d === 122.2 + z ? 'north wall' : d === 98.2 - z ? 'south wall' : d === 118.2 + x ? 'west wall' : 'east wall');
 }

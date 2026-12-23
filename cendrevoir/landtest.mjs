@@ -6,6 +6,7 @@ import { LANES, LIMIT, EDGE, NLIM, groundY, inTownBox, laneAt, hsh, buildLand } 
 import { noLand } from './moulinplan.mjs';
 import { regionAt } from './upplan.mjs';
 import { layoutLand } from './outlay.mjs';
+import { wallWhere } from './wallwalk.mjs';
 import { makeGates } from './gates.mjs';
 import * as THREE from '../cqc/vendor/three/build/three.module.js';
 
@@ -18,6 +19,9 @@ for (let x = -297; x < 298; x += 4.3) for (let z = -300; z < 290; z += 4.3) {
   ray.origin.x = x; ray.origin.y = y + 0.3; ray.origin.z = z; const h = W.world.castRay(ray, 6, false); if (!h) { hole++; fail('no ground under', x.toFixed(1), z.toFixed(1)); } else if (h.timeOfImpact > 0.36) off++;
 }
 if (hole) fail(hole, 'holes in the land'); if (off) fail(off, 'spots where the ground collider lies under the drawn ground');
+// the wine road lies level across the slope (a little less where the hill's lanes leave it); the names of the wall-walk stay on the wall
+for (let x = -296; x <= 296; x += 8) { const z = NLIM(x) + 7.6, t = (groundY(x, z + 2) - groundY(x, z - 2)) / 4; if (Math.abs(t) > (x < -280 || Math.abs(x - 120) < 9 ? 0.24 : 0.09)) fail('the wine road tips over at', x, t.toFixed(2)); }
+for (const L of LANES) for (const [x, z] of L.pts) if (!inTownBox(x, z, 2)) for (const y of [4.9, 6, 7.3]) if (wallWhere(x, z, y)) fail('a lane named as the wall-walk', L.id, x.toFixed(0), z.toFixed(0));
 // the lanes: a walker's capsule fits all along them (the stile is climbed, the barriers end them)
 const cap = new RAPIER.Capsule(0.5, 0.26), rot = { x: 0, y: 0, z: 0, w: 1 }; let ln = 0;
 for (const L of LANES) for (let q = 0; q + 1 < L.pts.length; q++) { const [ax, az] = L.pts[q], [bx, bz] = L.pts[q + 1], l = Math.hypot(bx - ax, bz - az);

@@ -42,6 +42,8 @@ export function layoutLand() {
 
   // ---- trees: [kind, x, z, size]
   const tree = (kind, x, z, s, own = false) => { if (laneAt(x, z)?.e < 0.6 || (!own && nearMill(x, z, 1.2))) return; const y = G(x, z); O.trees.push({ kind, x, z, y, s, yaw: hsh(x, z) * 6.283, c: hsh(z * 1.7, x), v: hsh(x * 0.7, z * 1.3) < 0.5 ? 0 : 1 }); const r = kind === 'poplar' ? 0.32 : kind === 'apple' ? 0.13 : 0.26; box(x, y + 1.4, z, r * s, 1.6, r * s, 0, 'tree', true); };
+  // lone field trees just past the edge of the walk (these stood there as the far valley's plain lumps, 40 m from the road)
+  for (const [k, x, z, s] of [['ash', -215.8, -304.5, 1.0], ['oak', -108.6, -302.4, 1.15], ['oak', -87, -462.3, 1.05], ['ash', -73.3, -492.2, 1.2], ['oak', 212.4, -428, 1.0], ['ash', 222, -313.5, 1.05], ['ash', -422.8, 57.6, 0.95], ['oak', -355, 170.9, 1.1], ['oak', -383.6, 303.5, 1.1], ['ash', -127.2, 397.4, 1.0], ['oak', 52.9, 416, 1.05], ['oak', 239.1, 317.6, 1.05], ['ash', 357.3, 283.2, 0.95]]) tree(k, x, z, s);
   O.barn = { x: -206, z: 197, yaw: 0, w: 9.6, d: 5.4 }; O.hiveAt = { x: -286, z: 158 };
   const Or = FIELDS.find(f => f[4] === KIND.orchard);
   for (let x = Or[0] + 7; x < Or[2] - 4; x += 9) for (let z = Or[1] + 6; z < Or[3] - 4; z += 9) {
@@ -119,7 +121,8 @@ export function layoutLand() {
   // ---- the hill beyond it (upland.mjs): post and wire along the edge of the walk, the vines, the wood, signs, benches
   for (const [x0, z0, x1, z1] of upEdges()) {
     const L = Math.hypot(x1 - x0, z1 - z0), n = Math.max(1, Math.round(L / 2.8)), yaw = Math.atan2(-(z1 - z0), x1 - x0); let p = null;
-    for (let k = 0; k <= n; k++) { const x = lerp(x0, x1, k / n), z = lerp(z0, z1, k / n), y = G(x, z), h = 1.14 + 0.12 * hsh(x, z), q = [x, y, z, h, (hsh(x, z + 1) - 0.5) * 0.12, (hsh(z, x + 1) - 0.5) * 0.12]; O.posts.push(q); if (p) O.wires.push([p, q]); p = q; }
+    for (let k = 0; k <= n; k++) { const x = lerp(x0, x1, k / n), z = lerp(z0, z1, k / n); if (x < STREET.x0 + 6 && Math.abs(z - STREET.z) < STREET.hw + 1.9) { p = null; continue; }   // (the village street goes out between the posts: the barrier closes it)
+      const y = G(x, z), h = 1.14 + 0.12 * hsh(x, z), q = [x, y, z, h, (hsh(x, z + 1) - 0.5) * 0.12, (hsh(z, x + 1) - 0.5) * 0.12]; O.posts.push(q); if (p) O.wires.push([p, q]); p = q; }
     const m = Math.max(1, Math.ceil(L / 5)); for (let k = 0; k < m; k++) { const x = lerp(x0, x1, (k + 0.5) / m), z = lerp(z0, z1, (k + 0.5) / m); box(x, G(x, z) + 1, z, L / m / 2 + 0.1, 4.2, 0.05, yaw, 'edge of the walk', true); }
   }
   // log steps where the forest path goes over a lane's bank (40 degrees and more): earth treads held by oak logs

@@ -28,11 +28,11 @@ export function makeCrops(THREE, scene, P, T, avoid = [], group = 0, FAR = 70) {
   const lin = h => { const v = parseInt(h.slice(1), 16); return [(v >> 16 & 255) / 255, (v >> 8 & 255) / 255, (v & 255) / 255].map(c => c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4); };
   const GEO = {
     leek: build(() => {                                   // white shaft, blue-green straps fanning in one plane, the outer ones flopping
-      const sh = lin('#d9dcc4'), gB = lin('#4f6e5a'), gL = lin('#6d8a6a');
+      const sh = lin('#c3c9a8'), gB = lin('#4f6e5a'), gL = lin('#6d8a6a');
       for (let i = 0; i < 6; i++) { const a0 = i / 6 * 6.283, a1 = (i + 1) / 6 * 6.283, r = 0.016;   // the shaft: a six-sided column, white at the soil, greening up
-        const b0 = [Math.cos(a0) * r, 0, Math.sin(a0) * r], b1 = [Math.cos(a1) * r, 0, Math.sin(a1) * r], t0 = [b0[0] * 0.8, 0.19, b0[2] * 0.8], t1 = [b1[0] * 0.8, 0.19, b1[2] * 0.8];
+        const b0 = [Math.cos(a0) * r, 0, Math.sin(a0) * r], b1 = [Math.cos(a1) * r, 0, Math.sin(a1) * r], t0 = [b0[0] * 0.8, 0.12, b0[2] * 0.8], t1 = [b1[0] * 0.8, 0.12, b1[2] * 0.8];
         tri(b0, t1, b1, sh); tri(b0, t0, t1, gL); }
-      for (let i = 0; i < 6; i++) { const s = i % 2 ? 1 : -1, tilt = 0.18 + i * 0.07; leaf([0, 0.17 + i * 0.012, 0], [s * Math.sin(tilt), 0, Math.cos(tilt) * 0.12], 1, 0.42 - i * 0.02, 0.025, 0.35 + i * 0.14, gB, gL); }
+      for (let i = 0; i < 6; i++) { const s = i % 2 ? 1 : -1, tilt = 0.18 + i * 0.07; leaf([0, 0.1 + i * 0.012, 0], [s * Math.sin(tilt), 0, Math.cos(tilt) * 0.12], 1, 0.42 - i * 0.02, 0.025, 0.35 + i * 0.14, gB, gL); }
     }),
     cabbage: build(() => {                               // a pale tight head in a ring of broad dark wrapper leaves cupping up and out
       const hd = lin('#b9cf8a'), hd2 = lin('#9fbc74'), wr = lin('#3f5f45'), wr2 = lin('#5b7d55');

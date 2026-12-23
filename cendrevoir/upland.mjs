@@ -135,6 +135,7 @@ export const BAND = 24;                                                        /
 export const upBand = (x, z) => z < -297 && z > -720 && ((x > -45 && x < 215 && upDist(x, z, 1) < BAND) ? 1 : (x > -690 && x < -262 && upDist(x, z, 2) < BAND) ? 2 : 0);
 // round the castle's back the real wood reaches further out: from the keep you look down into it
 export const upWood = (x, z) => z < -430 && upDist(x, z, 1) < 66;
+export const ONWARD = [[STREET.x0, STREET.z], [-690, -402], [-730, -392], [-790, -352], [-840, -318], [-868, -301]];   // on from Haut-Val, down to the valley road
 export function plantUp(G, NLIM, VROW) {
   const vines = { 1: [], 2: [] }, trees = { 1: [], 2: [] }, cols = [];
   const kindOut = (x, z, R) => (R === 1 ? (Math.hypot(x - CX(8), z - CZ(4)) < 47 ? 0 : z < -486 + 9 * Math.sin(x * 0.07) - 26 * ss((x - 120) / 50) ? 11 : 6) : x < -497 && z < -374 && z > -440 ? 0 : 6);
@@ -144,11 +145,16 @@ export function plantUp(G, NLIM, VROW) {
     const ya = G(x, z - 2.5), yb = G(x, z + 2.5); if (Math.abs(yb - ya) > 4.4) continue;
     vines[R].push({ x, z, y: (ya + yb) / 2, sl: (yb - ya) / 5, v: hsh(x * 3.1, z), row: r, last: false }); if (regionAt(x, z)) cols.push({ t: 'box', c: [x, (ya + yb) / 2 + 0.95, z], h: [0.13, 1.7, 2.5], yaw: 0, tag: 'vine row', thin: true });
   }
+  // past the village's west barrier the road goes on down between vineyards: the slope you look along from the end of the street
+  for (let r = Math.ceil(-786 / VROW), x; (x = r * VROW) < -668; r++) for (let z = -328; z > -474; z -= 5) {
+    if (upBand(x, z) || hsh(Math.floor(x / 38), Math.floor(z / 45)) < 0.2 || Math.abs((z + 1000) % 45) < 5 || hsh(x * 1.7, z) < 0.012 || ONWARD.some((a, i) => i && segD(x, z, ONWARD[i - 1], a) < 5.4)) continue;
+    const ya = G(x, z - 2.5), yb = G(x, z + 2.5); if (Math.abs(yb - ya) < 3.6) vines[2].push({ x, z, y: (ya + yb) / 2, sl: (yb - ya) / 5, v: hsh(x * 3.1, z), row: r, last: false });
+  }
   const tree = (R, kind, x, z, s) => { const y = G(x, z);
     if (R === 1 && z > -592 && x > 2 && x < 104 && Math.hypot(x - CX(8), z - CZ(4)) > 40 && Math.atan2(y + s * 14.5 - 10.6, -119 - z) > 0.329) return;   // the commune keeps the brow cut back, so the walls show from the Belvedere
     trees[R].push({ kind, x, z, y, s, yaw: hsh(x, z) * 6.283, c: hsh(z * 1.7, x), v: hsh(x * 0.7, z * 1.3) < 0.5 ? 0 : 1 }); if (regionAt(x, z)) cols.push({ t: 'box', c: [x, y + 1.4, z], h: [0.24, 1.6, 0.24], yaw: 0, tag: 'tree', thin: true }); };
   for (let i = -16; i < 44; i++) for (let j = -120; j < -73; j++) { const x = (i + 0.5 + (hsh(i, j) - 0.5) * 0.75) * 6.4, z = (j + 0.5 + (hsh(j, i) - 0.5) * 0.75) * 6.4; const inB = upBand(x, z) === 1; if (!inB && (!upWood(x, z) || hsh(i * 5, j * 3) < 0.3)) continue; if (kindOut(x, z, 1) !== 11 || kindOut(x, z + 4, 1) === 6 && hsh(i, 3) < 0.5) continue; const q = laneAt(x, z, L => L.up); if (q && q.e < 1.5) continue; if (x > CX(-36) && x < CX(56) && z > CZ(-28) && z < CZ(62) && Math.abs(x - 90) < 40) continue; tree(1, hsh(i * 3, j) < 0.6 ? 'oak' : 'ash', x, z, 0.75 + 0.6 * hsh(j, i + 7)); }
   tree(1, 'oak', CX(-21), CZ(-5), 0.8); tree(1, 'ash', CX(20), CZ(36.5), 0.72); tree(1, 'ash', CX(19), CZ(-8.6), 0.7);                        // trees that have grown up inside the ruin
-  for (const [k, x, z, s] of [['oak', -600, -384.5, 1.0], ['ash', -648, -382, 0.95], ['ash', -503, -412, 0.9], ['oak', -640, -428, 1.1], ['ash', -533, -428, 0.95], ['ash', -590, -428, 0.85], ['oak', -556, -424, 0.85]]) if (!HOUSES.some(h => Math.abs(x - h.x) < h.w / 2 + 2.5 && Math.abs(z - h.cz) < h.d / 2 + 2.5)) tree(2, k, x, z, s);
+  for (const [k, x, z, s] of [['oak', -600, -384.5, 1.0], ['ash', -648, -382, 0.95], ['ash', -503, -412, 0.9], ['oak', -640, -428, 1.1], ['ash', -533, -428, 0.95], ['ash', -590, -428, 0.85], ['oak', -556, -424, 0.85], ['ash', -676, -409, 0.8], ['oak', -702, -392.5, 0.75], ['ash', -727, -401, 0.9], ['ash', -752, -371, 0.7], ['oak', -775, -371, 0.95]]) if (!HOUSES.some(h => Math.abs(x - h.x) < h.w / 2 + 2.5 && Math.abs(z - h.cz) < h.d / 2 + 2.5)) tree(2, k, x, z, s);
   return { vines, trees, cols };
 }

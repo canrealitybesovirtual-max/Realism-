@@ -1,6 +1,6 @@
 // Cendrevoir: fog lying in the valley. On October nights cold air pools on the valley floor and by dawn the fields,
 // the lake and the canal outside the walls lie under banks of mist, the vineyards and the castle hill standing out of
-// it; the sun burns it off by late morning. Three thin layers 2, 6 and 11 m up (the valley floor is 0-11 m), patchy
+// it; the sun burns it off by mid-morning. Three thin layers 2, 6 and 11 m up (the valley floor is 0-11 m), patchy
 // by slow drifting noise, lit by the low sun from above, faded near you so you never see a sheet's edge, never inside
 // the walls (the town's own mist is weather.mjs). The hills above the layers hide them (depth), so the fog follows
 // the lie of the land.
@@ -16,7 +16,7 @@ export function makeValleyFog(THREE, scene) {
         vec2 q = vW.xz / 260.0 + vec2(uT * 0.004, uT * 0.0016) + vW.y * 0.37;
         float m = 0.55 * n(q) + 0.3 * n(q * 2.3 + 4.1) + 0.15 * n(q * 5.1 + 8.3);
         float d = distance(vW.xz, uCam.xz);
-        float a = uK * smoothstep(0.38, 0.72, m) * smoothstep(25.0, 140.0, d) * (1.0 - smoothstep(1700.0, 2300.0, d)) * smoothstep(0.0, 70.0, ob);
+        float a = uK * smoothstep(0.38, 0.72, m) * smoothstep(25.0, 140.0, d) * (1.0 - smoothstep(1700.0, 2300.0, d)) * smoothstep(0.0, 70.0, ob) * (1.0 - 0.45 * smoothstep(15.0, 90.0, uCam.y - vW.y));   // (from the hills you look down through it: fields and trees show, it is no snow)
         if (a < 0.004) discard;
         gl_FragColor = vec4(mix(uCol, uLit, 0.5 + 0.5 * m), a * 0.42);
       }` });
@@ -27,7 +27,7 @@ export function makeValleyFog(THREE, scene) {
   // min: local minutes; mode: the mist setting (1 = Clear: none); rain 0..1; fog, sun: colours; sunUp 0..1
   F.update = (dt, cam, min, mode, rain, fog, sunCol, sunUp) => {
     const t = (min + 1440 - 120 - F.late * 60) % 1440;                      // from 02:00
-    const k = F.force ?? (sm(0, 180, t) * (1 - sm(510, 645, t)) * (mode === 1 ? 0 : 1) * (1 - 0.6 * rain) * F.k);   // forms after 02:00, thickest at dawn, gone by 12:45
+    const k = F.force ?? (sm(0, 180, t) * (1 - sm(390, 525, t)) * (mode === 1 ? 0 : 1) * (1 - 0.6 * rain) * F.k);   // forms after 02:00, thickest at dawn, gone by 10:45
     U.uK.value = k; const on = k > 0.01; for (const l of layers) l.visible = on; if (!on) return;
     U.uT.value += dt; cam.getWorldPosition(U.uCam.value);
     U.uCol.value.copy(fog).multiplyScalar(0.9);

@@ -36,11 +36,13 @@ export function facetY(x, z) {                                                  
   const pt = (jj, kk) => { const b = 2 * Math.PI * kk / FAR_NA; return Y(radii[jj] * Math.cos(b), radii[jj] * Math.sin(b)); };
   return mix(mix(pt(j, k), pt(j, k + 1), t), mix(pt(j + 1, k), pt(j + 1, k + 1), t), s);
 }
+let _lev = false;
 export function outH(x, z) {
   const dx = Math.max(Math.abs(x) - EDGE.x, 0), dz = Math.max(EDGE.zn - z, z - EDGE.zs, 0), d = Math.hypot(dx, dz), r = Math.hypot(x, z), R1 = rimR(), az = Math.abs(z);
   let y = P0.valleyY(x, z) * ss((d - 8) / 140);
   if (r > R1 - 26) y = mix(y, facetY(x, z), ss((r - R1 + 26) / 20));
-  if (z < -286) return carveUp(x, z, y);                                       // the castle lane and the road up to Haut-Val, cut into the slope
+  if (z < -270 && !_lev) { const zr = NLIM(x) + 7.6, d = Math.abs(z - zr); if (d < 11 && Math.abs(x) < 344) { const k = (1 - ss((d - 3.6) / 7)) * (1 - ss((r - R1 + 8) / 8)); if (k > 0) { _lev = true; const ym = outH(x, zr); _lev = false; y = mix(y, ym, k); } } }   // the wine road is cut level into the hillside: it does not tip toward the valley
+  if (z < -286 && !_lev) return carveUp(x, z, y);                                       // the castle lane and the road up to Haut-Val, cut into the slope
   if (z > 230 && r < R1 - 6) {                                                 // the brook's little valley and its bed
     const b = Math.abs(z - brookZ(x)), k = 1 - ss((r - R1 + 40) / 30), lev = brookY(x) + 1.15;
     y = mix(y, mix(lev, y, ss((b - 7) / 48)), k); y -= 1.75 * (1 - ss((b - 1.2) / 3.4)) * k;

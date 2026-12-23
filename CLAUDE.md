@@ -4977,3 +4977,16 @@ Lab (6 guns): grip R/L fires, off-angle grips settle, barrel grab can't fire, re
 - clutter.mjs: split billets in the log stacks, wheelie bins with ribs, lids and wheels.
 - Left: courts could take more life (bicycle shed, planters), yards have no back doors to go out by, the long blocks on the avenue share one window pattern.
 - Cost: about 25-30 more draws and 2-10 % more triangles a street view.
+
+## Cendrevoir: outside the walls, flaw hunt (headset and real phone check needed)
+- The town went missing seen from the castle's hill (a white hole in the fields) once you had been up there, down and up again: fartown.mjs took layer 0 from sight.mjs's own stand-ins (`userData.proxy`), and cutTown listed the 'far town' meshes as town things. Anything that walks the scene and touches layers must leave out `userData.proxy` meshes.
+- Place names: wallwalk.mjs wallWhere answered for land outside the walls whose ground is as high as the wall-walk (the wine road said "Chemin de ronde, east wall"). landtest.mjs checks every lane.
+- The Route des Vins is cut level across the slope (outland.mjs outH, within 11 m of its middle; it tipped 40 % at both ends). landtest.mjs checks it.
+- Haut-Val's west end: the fence no longer crosses the street behind the barrier; beyond it the road goes on as two worn tracks (valley.mjs buildRoads, `near`) between vine rows and trees (upland.mjs ONWARD, plantUp: beyond the walk, no colliders).
+- Far fields: hedges are grown-out bodies (valley.mjs hedgeShape: 38 triangles within 700 m, 10 beyond) instead of black boxes, autumn colours muted, farms and villages have window panes, chimneys and cart doors. The lone field trees within 500 m are real trees (outlay.mjs list) instead of brown lumps. Valley budget 90k triangles.
+- tex.mjs M.hills: grit and tufts within 220 m (a hash per 8 cm and 60 cm, no texture), so a slope behind a barrier is no flat sheet.
+- Trees (outside.mjs treeGeo): poplars are unbroken columns, far ones too, with steep limbs in winter; the round crowns have a heart (no sky through the middle).
+- Meadow grass (grass.mjs with opts.land): a 128 px strip, left half plain blades, right half with seed stems; one tuft in ten to four takes the right half (more in the yellowing patches). Before, every tuft had two straw stems.
+- The castle's sandstone ('gres') has lime mortar joints and worn edges instead of black outlines.
+- Valley fog is gone by 10:45 (was 12:45) and thinner seen from the hills: at 11:00 it looked like snow over the fields.
+- The forest path's steps: earth treads without wood grain, two logs a riser. Leeks are earthed up (less white shaft).

@@ -14,7 +14,7 @@ import { hexRGB, farRadii, FAR_NA, inCastleHill, farSkip, farKind, farCol, farHa
 import { rimR, outH, LIMIT } from './outland.mjs';
 import { HOUSES, SQUARE, STREET, UPLANES } from './upplan.mjs';
 import { layoutLand } from './outlay.mjs';
-import { upCell, upGroundY, upBand, upWood, upDist } from './upland.mjs';
+import { upCell, upGroundY, upBand, upWood, upDist, ONWARD } from './upland.mjs';
 
 const UP = [0, 1, 0];
 let seed = 7; const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
@@ -236,7 +236,7 @@ function buildCastle(P, A) {
 const ROADS = [
   { w: 5, pts: [[-1250, -320], [-900, -300], [-560, -305], [-200, -290], [120, -292], [450, -305], [900, -280], [1500, -235]] },   // the valley road, north of the canal
   ...UPLANES.filter(l => !l.flat).map(l => ({ w: l.hw * 2, pts: l.pts, up: true })),   // the ways up to the castle and to Haut-Val: drawn by the ground itself (uplands.mjs), kept clear here
-  { w: 4, pts: [[STREET.x0, STREET.z], [-690, -402], [-730, -392], [-790, -352], [-840, -318], [-868, -301]] },   // on from Haut-Val, down to the valley road
+  { w: 4, pts: ONWARD },   // on from Haut-Val, down to the valley road
   { w: 5, pts: [[-78, 102], [-80, 220], [-120, 420], [-210, 700], [-260, 1000], [-330, 1450]] },   // out of the Porte du Moulin
   { w: 3, pts: [[-136, -22], [-136, -140], [136, -140], [136, -22]] },        // the cart track round the walls (north half)
   { w: 3, pts: [[-136, 22], [-136, 116], [136, 116], [136, 22]] },            // and the south half (the canal between)
@@ -258,7 +258,8 @@ function buildRoads(gy, A) {
       const L = Math.hypot(bx - ax, bz - az), nx = -(bz - az) / L * hw, nz = (bx - ax) / L * hw;
       const lift = d => d < 300 ? 0.06 : 0.35 + (d - 300) / 400;
       const v = (x, z) => { const k = Math.min(1, upDist(x, z) / 160), l = lift(Math.hypot(x, z)); return [x, gy(x, z) + 0.22 + (l - 0.22) * (Math.hypot(x, z) < 300 ? 1 : k), z]; };   // laid on the ground where you can walk up to it, held clear of it far off
-      A.quad(v(ax - nx, az - nz), v(ax + nx, az + nz), v(bx + nx, bz + nz), v(bx - nx, bz - nz), farHazed(hexRGB(i % 7 ? '#968a70' : '#8c8067'), Math.max(300, Math.hypot(ax, az))), UP);
+      const near = R.w <= 5 && (Math.hypot(ax, az) < 700 || upDist(ax, az) < 260);   // where you look along it from a barrier: two worn tracks, the grass left between them
+      for (const [e, f] of near ? [[-0.9, -0.24], [0.24, 0.9]] : [[-1, 1]]) A.quad(v(ax + nx * e, az + nz * e), v(ax + nx * f, az + nz * f), v(bx + nx * f, bz + nz * f), v(bx + nx * e, bz + nz * e), farHazed(hexRGB(near ? '#877c66' : i % 7 ? '#968a70' : '#8c8067'), Math.max(300, Math.hypot(ax, az))), UP);
     }
   }
 }
@@ -273,6 +274,7 @@ function nearRoad(x, z, m) {
 
 // ---------------------------------------------------------------- villages and farms (Alsace: pastel walls, steep tile roofs)
 const VCOL = ['#d9c08a', '#cda58a', '#d8cdb4', '#a9b89a', '#d1b077', '#b9c3c4', '#d6a48e', '#c9b48f', '#c4a08e', '#dccfae', '#b7a7b0', '#c4ab74', '#d3bfa0'];   // (hautval.mjs's limewash)
+const WINC = hexRGB('#4b5054');
 const WALLS = ['#e8dcc4', '#e9c9a0', '#d9a78f', '#c9d3b8', '#ece4d4', '#d6b67a', '#e2c2b6'], ROOFS = ['#8a4a35', '#7a4232', '#93573c', '#6e3b2e'];
 function house(A, gy, x, z, yaw, w, d, e, wallC, roofC, pitch = 1.15, wins = null) {
   const ux = Math.cos(yaw), uz = Math.sin(yaw), nx = -uz, nz = ux;
@@ -283,12 +285,14 @@ function house(A, gy, x, z, yaw, w, d, e, wallC, roofC, pitch = 1.15, wins = nul
   const r0 = P2(-w - oh, 0), r1 = P2(w + oh, 0);
   for (const s of [-1, 1]) { const e0 = P2(-w - oh, s * (d + oh)), e1 = P2(w + oh, s * (d + oh)); A.quad(V(e0, top - oh * pitch), V(r0, ridge), V(r1, ridge), V(e1, top - oh * pitch), s > 0 ? roofC : roofC.map(v => v * 0.8), [nx * s, 1, nz * s]); }
   for (const s of [-1, 1]) A.tri(V(P2(s * w, -d), top), V(P2(s * w, 0), ridge), V(P2(s * w, d), top), wallC.map(v => v * 0.92), [ux * s, 0, uz * s]);
+  if (wins) { const c = P2(w * 0.45, d * 0.12); A.box(c[0] - 0.4, c[1] - 0.4, c[0] + 0.4, c[1] + 0.4, ridge - 1.2, ridge + 0.9, hexRGB('#8d6a58'), 'tnsew'); }   // a chimney
   if (!wins) return;                                                    // windows on both long walls: a bay every ~3.2 m, a floor every 2.8 m
   const nb = Math.max(1, Math.floor(2 * w / 3.2)), fl = Math.max(1, Math.min(3, Math.floor((top - f - 1.2) / 2.8)));
   for (const s of [-1, 1]) for (let b = 0; b < nb; b++) for (let k = 0; k < fl; k++) {
     const a = -w + 2 * w * (b + 0.5) / nb, [px, pz] = P2(a, s * (d + 0.18)), g = gy(...P2(a, s * d));
     if (g + 1.5 + k * 2.8 > top - 0.6) continue;
     wins.push(px, g + 1.5 + k * 2.8, pz, nx * s, nz * s, rnd());
+    { const [qx, qz] = P2(a, s * (d + 0.06)), y0 = g + 0.95 + k * 2.8, h = [ux * 0.48, uz * 0.48]; if (y0 + 1.45 < top - 0.2) A.quad([qx - h[0], y0, qz - h[1]], [qx + h[0], y0, qz + h[1]], [qx + h[0], y0 + 1.4, qz + h[1]], [qx - h[0], y0 + 1.4, qz - h[1]], WINC, [nx * s, 0, nz * s]); }   // the panes by day
   }
 }
 function buildVillage(A, gy, cx, cz, n, churchAt, list, wins) {
@@ -332,6 +336,7 @@ export function buildValley(P) {
     const yaw = rnd() * Math.PI, ux = Math.cos(yaw), uz = Math.sin(yaw);
     house(out.mesh, gy, x, z, yaw, 6, 4.5, 6.5, hexRGB(WALLS[Math.floor(rnd() * WALLS.length)]), hexRGB(ROOFS[Math.floor(rnd() * ROOFS.length)]), 1.15, out.wins);
     house(out.mesh, gy, x - uz * 16, z + ux * 16, yaw, 10, 6, 5, hexRGB('#b8a688'), hexRGB('#7a4232'), 0.9);
+    { const bx = x - uz * 16, bz = z + ux * 16, y = gy(bx, bz); for (const s of [-1, 1]) { const X = bx - uz * 6.07 * s, Z = bz + ux * 6.07 * s, g = Math.min(y, gy(X, Z)) - 0.3; out.mesh.quad([X - ux * 1.9, g, Z - uz * 1.9], [X + ux * 1.9, g, Z + uz * 1.9], [X + ux * 1.9, y + 3.7, Z + uz * 1.9], [X - ux * 1.9, y + 3.7, Z - uz * 1.9], hexRGB('#5a4636'), [-uz * s, 0, ux * s]); } }   // the barn's cart doors
     keep.push([x, z, 26]); i++;
   }
   keep.push([ch.x + 8, ch.z + 10, 50]);
@@ -340,7 +345,7 @@ export function buildValley(P) {
   const inTown = (x, z) => Math.abs(x) < LIMIT.x1 + 8 && z > -312 && z < 318;                 // the walkable land: outside.mjs plants it
   const hz = farHazed, C = hexRGB;
   // woods: a jittered grid; trees grow in size (clumps) with distance so the count stays small
-  const FIR = ['#2f4a36', '#35503a', '#2a4232', '#3a5338'], BROAD = ['#6f7a34', '#8f7d2c', '#a8682a', '#86502a', '#5f6e32', '#9a8a3a', '#7c3f24'];
+  const FIR = ['#2f4a36', '#35503a', '#2a4232', '#3a5338'], UPB = ['#6d7836', '#7c7a38', '#87803c', '#5f6e32', '#8f7d3e'], BROAD = ['#6f7a34', '#88793a', '#96713a', '#7b6238', '#5f6e32', '#928440', '#75583a'];
   for (const [r0, r1, step] of [[300, 750, 17], [750, 1400, 28], [1400, 2350, 46]]) {
     for (let x = -r1; x <= r1; x += step) for (let z = -r1; z <= r1; z += step) {
       const px = x + (rnd() - 0.5) * step * 0.9, pz = z + (rnd() - 0.5) * step * 0.9, r = Math.hypot(px, pz);
@@ -354,7 +359,7 @@ export function buildValley(P) {
   }
   // the trees of the walkable hill and round the village stand apart: near you their real ones take over (uplands.mjs)
   const upOf = e => upBand(e[0], e[2]) || (upWood(e[0], e[2]) ? 1 : 0);
-  out.upInst = { fir: [], broad: [1, 2].flatMap(r => layoutLand().up.trees[r].filter((t, i) => r === 2 || i % 2 === 0).map(t => [t.x, t.y - 0.4, t.z, 4.6 * t.s, 10.5 * t.s, t.yaw, ...C(BROAD[Math.floor(t.c * 6.99)]).map(v => v * (0.85 + 0.3 * t.v))])) }; for (const k of ['fir', 'broad']) out.inst[k] = out.inst[k].filter(e => !upOf(e));
+  out.upInst = { fir: [], broad: [1, 2].flatMap(r => layoutLand().up.trees[r].filter((t, i) => r === 2 || i % 2 === 0).map(t => [t.x, t.y - 0.4, t.z, 4.6 * t.s, 10.5 * t.s, t.yaw, ...C(UPB[Math.floor(t.c * 4.99)]).map(v => v * (0.85 + 0.3 * t.v))])) }; for (const k of ['fir', 'broad']) out.inst[k] = out.inst[k].filter(e => !upOf(e));
   // hedges on the valley floor, round fields of 70-110 x 45-70 m, with a field tree now and then
   const yawF = 0.21, cu = Math.cos(yawF), su = Math.sin(yawF);
   for (let i = -30; i <= 30; i++) for (let j = -14; j <= 14; j++) {
@@ -367,7 +372,7 @@ export function buildValley(P) {
         const t = (m + 0.5) / n - 0.5, x = ex + ux * len * t, z = ez + uz * len * t, r = Math.hypot(x, z);
         if (r < 140 || r > 1700 || (z < 0 && r < 460) || inTown(x, z) || Math.abs(z) < 26 || !free(x, z)) continue;
         const y = gy(x, z); if (y > 22 || farKind(x, z, y, 0) !== 'field') continue;
-        out.inst.hedge.push([x, y - 0.3, z, len / n * 0.95, 2.2 + rnd() * 1.2, ang, ...C('#3f5230').map(v => v * (0.8 + rnd() * 0.35))]);
+        out.inst.hedge.push([x, y - 0.3, z, len / n * 1.03, 2.2 + rnd() * 1.2, ang, ...C('#5b6b3e').map(v => v * (0.8 + rnd() * 0.35))]);
         if (rnd() < 0.12) out.inst.broad.push([x + uz * 1.5, y - 0.5, z - ux * 1.5, 4.5, 11 + rnd() * 5, rnd() * 6, ...C(BROAD[Math.floor(rnd() * BROAD.length)])]);
       }
     }
@@ -379,10 +384,10 @@ export function buildValley(P) {
   }
   { const L = V.lake; for (let a = 0; a < Math.PI * 2; a += 0.05) { if (rnd() < 0.35) continue; const x = L.x + Math.cos(a) * (L.rx + 14), z = L.z + Math.sin(a) * (L.rz + 14);
     out.inst[rnd() < 0.5 ? 'poplar' : 'broad'].push([x, gy(x, z), z, 3, 16 + rnd() * 8, rnd() * 6, ...C('#8a8a3a')]); } }
-  // the field and orchard trees near the town (seen from the walls and the gardens) get a trunk under a rounded crown
-  out.inst.tree = out.inst.broad.filter(e => Math.hypot(e[0], e[2]) < 500); out.inst.broad = out.inst.broad.filter(e => Math.hypot(e[0], e[2]) >= 500);
+  // (field trees within 500 m of the town are real ones: outlay.mjs)
+  out.inst.broad = out.inst.broad.filter(e => Math.hypot(e[0], e[2]) >= 500);
   const n = o => o.p.length / 9;
-  out.tris = n(out.hills) + n(out.vines) + n(out.mesh) + n(out.castle) + n(out.hv) + (out.upInst.fir.length + out.upInst.broad.length) * 15 + out.inst.fir.reduce((t, e) => t + (nearC(e) ? 50 : 5), 0) + out.inst.broad.reduce((t, e) => t + (Math.hypot(e[0], e[2]) < 600 || nearC(e) ? 106 : Math.hypot(e[0], e[2]) < 760 ? 66 : 15), 0) + out.inst.tree.length * 106 + out.inst.poplar.length * 15 + out.inst.hedge.length * 6;
+  out.tris = n(out.hills) + n(out.vines) + n(out.mesh) + n(out.castle) + n(out.hv) + (out.upInst.fir.length + out.upInst.broad.length) * 15 + out.inst.fir.reduce((t, e) => t + (nearC(e) ? 50 : 5), 0) + out.inst.broad.reduce((t, e) => t + (Math.hypot(e[0], e[2]) < 600 || nearC(e) ? 106 : Math.hypot(e[0], e[2]) < 760 ? 66 : 15), 0) + out.inst.tree.length * 106 + out.inst.poplar.length * 15 + out.inst.hedge.reduce((t, e) => t + (Math.hypot(e[0], e[2]) < 700 ? 38 : 10), 0);
   return out;
 }
 
@@ -416,6 +421,14 @@ export function makeValley(THREE, scene, P, M) {
     g.setAttribute('position', new THREE.Float32BufferAttribute(o.p, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(o.n, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(o.c, 3));
     return g;
   };
+  // a hedge: a grown-out body, broad at the foot, uneven along its top, its ends run down into the next piece (ns lengths; 10 triangles for the far ones)
+  const hedgeShape = (v, ns) => {
+    const o = new G(), R = k => { const h = Math.sin(k * 91.7 + v * 47.3) * 43758.5453; return h - Math.floor(h); }, PR = ns > 1 ? [[-0.5, 0, 0.62], [-0.46, 0.52, 0.86], [-0.2, 0.95, 1.12], [0.2, 0.97, 1.16], [0.46, 0.5, 0.9], [0.5, 0, 0.62]] : [[-0.5, 0, 0.66], [-0.36, 0.86, 1.06], [0.36, 0.86, 1.1], [0.5, 0, 0.66]];
+    const at = (i, k) => { const e = i === 0 || i === ns, h = (e ? 0.74 : 0.86) + 0.26 * R(i * 7 + 1), w = (e ? 0.78 : 0.9) + 0.24 * R(i * 5 + k); return [-0.52 + 1.04 * i / ns + (e ? 0 : (R(i + 30) - 0.5) * 0.12), PR[k][1] * h * (ns > 1 ? 0.93 + 0.14 * R(i * 11 + k * 3) : 1), PR[k][0] * w]; };
+    const T = (a, b, c, col, f) => { const n = o.c.length; o.tri(a, b, c, [1, 1, 1], f); const q = o.p.slice(-9); for (let t = 0; t < 3 && o.c.length > n; t++) { const y = q[t * 3 + 1], s = 0.58 + 0.6 * Math.min(1, y); for (let d = 0; d < 3; d++) o.c[n + t * 3 + d] = s * col; } };
+    for (let i = 0; i < ns; i++) for (let k = 0; k + 1 < PR.length; k++) { const f = [0, 0.55 + (PR[k][1] + PR[k + 1][1]) * 0.8 - 0.6, PR[k][0] + PR[k + 1][0]], c = 0.88 + 0.24 * R(i * 13 + k); T(at(i, k), at(i + 1, k), at(i + 1, k + 1), c, f); T(at(i, k), at(i + 1, k + 1), at(i, k + 1), c, f); }
+    for (const i of [0, ns]) for (let k = 1; k + 2 < PR.length + 0; k++) T(at(i, 0), at(i, k), at(i, k + 1), 0.8, [i ? 1 : -1, 0.2, 0]); for (const i of [0, ns]) T(at(i, 0), at(i, PR.length - 2), at(i, PR.length - 1), 0.8, [i ? 1 : -1, 0.2, 0]);
+    const g = new THREE.BufferGeometry(); for (const [k, a] of [['position', o.p], ['normal', o.n], ['color', o.c]]) g.setAttribute(k, new THREE.Float32BufferAttribute(a, 3)); return g; };
   const geo = {
     fir3: shape([[0.05, 1, 0.45], [0.45, 0.32, 0.9], [0.44, 0.78, 0.5], [0.74, 0.2, 1.0], [0.73, 0.5, 0.6], [1, 0, 1.15]], 6),   // 50: tiers, for the ones you look down on from the castle
     fir: shape([[0, 1, 0.55], [1, 0, 1.15]]),                                        // 5 triangles
@@ -423,7 +436,7 @@ export function makeValley(THREE, scene, P, M) {
     tree: (() => { const a = shape([[0, 0.05, 0.3], [0.36, 0.04, 0.3]], 3), b = shape([[0.3, 0.55, 0.5], [0.62, 1, 0.9], [1, 0, 1.2]]), g = new THREE.BufferGeometry();   // 21: a trunk under a crown
       for (const k of ['position', 'normal', 'color']) { const x = a.attributes[k].array, y = b.attributes[k].array, z = new Float32Array(x.length + y.length); z.set(x); z.set(y, x.length); g.setAttribute(k, new THREE.BufferAttribute(z, 3)); } return g; })(),
     poplar: shape([[0, 0.3, 0.5], [0.3, 1, 0.9], [1, 0, 1.15]]),                    // 15
-    hedge: (() => { const o = new G(); o.box(-0.5, -0.5, 0.5, 0.5, 0, 1, [0.9, 0.9, 0.9], 'tns'); const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(o.p, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(o.n, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(o.c, 3)); return g; })(),
+    hedge: hedgeShape(0, 1),
   };
   const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), s = new THREE.Vector3(), p = new THREE.Vector3(), c = new THREE.Color(), Yax = new THREE.Vector3(0, 1, 0);
   // the hillside trees you see from the wine road and the towpaths: a trunk under five uneven leaf masses instead of one cut stone
@@ -432,7 +445,7 @@ export function makeValley(THREE, scene, P, M) {
     for (let b = 0; b < nb; b++) { const t = b * 2.4 + v, rr = b === nb - 1 ? 0.12 : 0.34 + 0.16 * R(b), cx = rr * Math.cos(t), cz = rr * Math.sin(t), cy = b === nb - 1 ? 0.72 : 0.44 + 0.2 * R(b + 9), sx = (nb < 5 ? 0.56 : 0.46) + 0.16 * R(b + 20), sy = 0.2 + 0.07 * R(b + 30);
       for (let i = 0; i < 60; i += 3) { const T = [0, 1, 2].map(j => { const x = I.getX(i + j), y = I.getY(i + j), z = I.getZ(i + j), m = 0.78 + 0.4 * R(key(x, y, z) + b * 17); return [cx + x * sx * m, cy + y * sy * m, cz + z * sx * m]; }), n = [0, 1, 2].map(d => (T[0][d] + T[1][d] + T[2][d]) / 3 - [cx, cy, cz][d]); n[1] *= 4; const l = Math.hypot(...n); const sh = 0.42 + 0.95 * Math.min(1, Math.max(0, ((T[0][1] + T[1][1] + T[2][1]) / 3 - 0.24) / 0.7)); o.tri(T[0], T[1], T[2], [sh, sh, sh], n.map(c => c / l)); } }
     const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(o.p, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(o.n, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(o.c, 3)); g.userData.trunk = 18; return g; };
-  const rr = e => Math.hypot(e[0], e[2]), nearW = e => rr(e) < 760 || nearC(e), sets = Object.entries(V.inst).flatMap(([k, l]) => k === 'broad' || (k === 'tree') ? [[k, l.filter(e => !nearW(e)), geo[k]], ...[0, 1, 2, 3, 4].map(v => [k, l.filter(e => (v < 3 ? rr(e) < 600 || nearC(e) : nearW(e) && rr(e) >= 600 && !nearC(e)) && Math.floor(Math.abs(e[0] * 7.3 + e[2] * 3.1)) % (v < 3 ? 3 : 2) === v % 3), lumpy(v, v < 3 ? 5 : 3)])] : k === 'fir' ? [[k, l.filter(e => !nearC(e)), geo.fir], [k, l.filter(nearC), geo.fir3]] : [[k, l, geo[k]]]);
+  const rr = e => Math.hypot(e[0], e[2]), nearW = e => rr(e) < 760 || nearC(e), sets = Object.entries(V.inst).flatMap(([k, l]) => k === 'broad' || (k === 'tree') ? [[k, l.filter(e => !nearW(e)), geo[k]], ...[0, 1, 2, 3, 4].map(v => [k, l.filter(e => (v < 3 ? rr(e) < 600 || nearC(e) : nearW(e) && rr(e) >= 600 && !nearC(e)) && Math.floor(Math.abs(e[0] * 7.3 + e[2] * 3.1)) % (v < 3 ? 3 : 2) === v % 3), lumpy(v, v < 3 ? 5 : 3)])] : k === 'fir' ? [[k, l.filter(e => !nearC(e)), geo.fir], [k, l.filter(nearC), geo.fir3]] : k === 'hedge' ? [[k, l.filter(e => rr(e) >= 700), geo.hedge], ...[1, 2].map(v => [k, l.filter(e => rr(e) < 700 && Math.floor(Math.abs(e[0] * 3.7 + e[2])) % 2 === v - 1), hedgeShape(v, 3)])] : [[k, l, geo[k]]]);
   for (const k of ['fir', 'broad']) for (const r of [1, 2]) sets.push([k, V.upInst[k].filter(e => (upBand(e[0], e[2]) || 1) === r), geo[k], r]);
   for (const [kind, list, shp, up] of sets) {
     if (!list.length) continue;
@@ -440,7 +453,7 @@ export function makeValley(THREE, scene, P, M) {
     list.forEach((e, i) => {
       const [x, y, z, w, h, yaw, r, g, b] = e;
       const wood = kind === 'broad' && nearC(e), l = 0.3 * r + 0.59 * g + 0.11 * b, t = wood ? 0.45 : 0;                           // the wood behind the castle, looked at from its walls: taller than wide, and the colours of the real trees before it
-      p.set(x, y, z); q.setFromAxisAngle(Yax, kind === 'hedge' ? -yaw : yaw); s.set(wood ? w * 0.8 : w, wood ? h * 1.25 : h, kind === 'hedge' ? 1.6 : wood ? w * 0.8 : w);
+      p.set(x, y, z); q.setFromAxisAngle(Yax, kind === 'hedge' ? -yaw : yaw); s.set(wood ? w * 0.8 : w, wood ? h * 1.25 : h, kind === 'hedge' ? 2.1 : wood ? w * 0.8 : w);
       im.setMatrixAt(i, m4.compose(p, q, s)); im.setColorAt(i, c.setRGB((r + (l * 1.05 - r) * t) * (wood ? 0.72 : 1), (g + (l * 1.08 - g) * t) * (wood ? 0.8 : 1), (b + (l * 0.5 - b) * t) * (wood ? 0.8 : 1)));
     });
     im.instanceMatrix.needsUpdate = true; im.instanceColor.needsUpdate = true; im.computeBoundingSphere(); im.matrixAutoUpdate = false;

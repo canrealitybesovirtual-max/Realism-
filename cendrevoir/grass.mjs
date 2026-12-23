@@ -41,7 +41,7 @@ export function makeGrass(THREE, scene, P, T, uTime, opts = {}) {
   const map = new THREE.DataTexture(data, NX, NZ); map.magFilter = map.minFilter = THREE.NearestFilter; map.needsUpdate = true;
 
   // the blades: a 64 x 32 canvas of fine lawn blades, a few yellowing, rare seed stems
-  const cv = document.createElement('canvas'); cv.width = 64; cv.height = 32; const c2 = cv.getContext('2d');
+  const cv = document.createElement('canvas'); cv.width = O ? 128 : 64; cv.height = 32; const c2 = cv.getContext('2d');
   let rs = 23; const rn = () => ((rs = (rs * 16807) % 2147483647) / 2147483647);
   for (let k = 0; k < 70; k++) {
     const x = 3 + rn() * 58, h = 9 + rn() * 21, lean = (rn() - 0.5) * 10, y = rn();
@@ -49,6 +49,10 @@ export function makeGrass(THREE, scene, P, T, uTime, opts = {}) {
     c2.lineWidth = 1; c2.beginPath(); c2.moveTo(x, 32); c2.quadraticCurveTo(x + lean * 0.2, 32 - h * 0.6, x + lean, 32 - h); c2.stroke();
   }
   for (let k = 0; k < 2; k++) { const x = 15 + rn() * 34, xt = x + (rn() - 0.5) * 6; c2.strokeStyle = '#a69e6c'; c2.beginPath(); c2.moveTo(x, 32); c2.lineTo(xt, 1); c2.stroke(); c2.fillStyle = '#b6aa78'; c2.fillRect(Math.round(xt) - 1, 1, 2, 4); }
+  if (O) {                                                                      // out in the fields: most tufts without a seed stem (left half), one in seven with two (right half)
+    c2.drawImage(cv, 0, 0, 64, 32, 64, 0, 64, 32); c2.clearRect(0, 0, 64, 32); rs = 57;
+    for (let k = 0; k < 74; k++) { const x = 3 + rn() * 58, h = 9 + rn() * 20, lean = (rn() - 0.5) * 12, y = rn(); c2.strokeStyle = y < 0.1 ? `rgb(${132 + rn() * 26 | 0},${126 + rn() * 22 | 0},${68 + rn() * 18 | 0})` : `rgb(${62 + rn() * 40 | 0},${94 + rn() * 44 | 0},${36 + rn() * 22 | 0})`; c2.lineWidth = 1; c2.beginPath(); c2.moveTo(x, 32); c2.quadraticCurveTo(x + lean * 0.2, 32 - h * 0.6, x + lean, 32 - h); c2.stroke(); }
+  }
   const tex = new THREE.CanvasTexture(cv); tex.colorSpace = THREE.SRGBColorSpace; tex.magFilter = THREE.NearestFilter; tex.minFilter = THREE.NearestMipmapNearestFilter;
 
   // the patch: N x N tufts, each two crossed cards 0.34 m wide, 0.2 m tall (scaled per tuft in the shader)
@@ -91,12 +95,12 @@ export function makeGrass(THREE, scene, P, T, uTime, opts = {}) {
       float sway = uv.y * uv.y * k; ${opts.WIND ? 'float li = windLift(windAt(wp).x, 5.0); vec3 br = brushAt(vec3(wp.x, gd.x + 0.08, wp.y)); lp.xz += uWi.zw * (sway * (0.075 * li + 0.02 * li * sin(uTime * 2.9 + wp.x * 0.8 + wp.y * 0.5))) + vec2(0.012) * sway * (0.4 + li) * sin(uTime * 5.1 + wp.x * 3.0) + br.xz * (0.09 * sway); lp.y *= 1.0 - 0.4 * length(br.xz);' : 'lp.xz += vec2(0.03, 0.018) * sway * sin(uTime * 2.3 + wp.x * 0.8 + wp.y * 0.5);'}
       vec3 transformed = vec3(wp.x, gd.x + 0.005, wp.y) + lp; transformed.y -= snA.x * 0.85;   // the snow lies round the blades: only their tips stand out
       float pt = sin(wp.x * 0.21 + sin(wp.y * 0.13) * 2.0) * sin(wp.y * 0.17 - wp.x * 0.05);     // patches of yellowing grass
-      vTint = smoothstep(0.25, 0.85, pt) * 0.6 + h2 * 0.15;${O ? '\n      { vec2 q = (floor((wp - uGB.xy) * uGB.zw * uGN) + 0.5) / uGN; vTint = mix(vTint * 0.9 + 0.12 * gd.z, 2.0, step(0.5, texture2D(uGrassMap, q).a)); }' : ''}`);
+      vTint = smoothstep(0.25, 0.85, pt) * 0.6 + h2 * 0.15;${O ? '\n      { vec2 q = (floor((wp - uGB.xy) * uGB.zw * uGN) + 0.5) / uGN; vTint = mix(vTint * 0.9 + 0.12 * gd.z, 2.0, step(0.5, texture2D(uGrassMap, q).a)); }\n vMapUv = vec2((clamp(uv.x, 0.02, 0.98) + step(0.9 - 0.16 * smoothstep(0.1, 0.7, pt), gh(wc + 77.7))) * 0.5, uv.y);' : ''}`);
     sh.fragmentShader = 'varying float vTint;\n' + sh.fragmentShader
       .replace('#include <map_fragment>', '#include <map_fragment>\n diffuseColor.rgb *= mix(vec3(1.0), vec3(1.25, 1.1, 0.62), min(vTint, 1.0)) * 0.7; ' + (O ? ' diffuseColor.rgb = mix(vec3(dot(diffuseColor.rgb, vec3(0.3, 0.6, 0.1))), diffuseColor.rgb, 0.72) * vec3(1.08, 0.98, 0.95); /*sward*/ if (vTint > 1.5) { diffuseColor.rgb = vec3(0.33, 0.265, 0.13) * clamp(0.62 + 5.0 * diffuseColor.g, 0.6, 1.25); /*straw*/ }' : '/*sward*/'))
       .replace('#include <normal_fragment_begin>', '#include <normal_fragment_begin>\n normal = normalize(vNormal); nonPerturbedNormal = normal;');
   };
-  mat.customProgramCacheKey = () => 'grass2' + (lite ? 'l' : '') + (O ? 'o' : '');
+  mat.customProgramCacheKey = () => 'grass3' + (lite ? 'l' : '') + (O ? 'o' : '');
   // is there any lawn within reach of the patch? (squares of 4 m that hold some; down on the quays and in most streets there is none)
   const Q = 4, QX = Math.ceil(NX * C / Q), QZ = Math.ceil(NZ * C / Q), lawn = new Uint8Array(QX * QZ);
   for (let j = 0; j < NZ; j++) for (let i = 0; i < NX; i++) if (data[(j * NX + i) * 4 + 2] > 0) lawn[Math.floor(j * C / Q) * QX + Math.floor(i * C / Q)] = 1;

@@ -141,10 +141,10 @@ const GEN = {
     for (let k = 0; k < p.w * p.h / 60; k++) { const x = Math.floor(r() * p.w), y = Math.floor(r() * p.h); p.set(x, y, mul(hex('#a08a6c'), 0.8 + r() * 0.3)); }
   },
   gres(p, r) {           // the castle's ashlar: pink-grey Vosges sandstone, bossed blocks with a dressed margin, lichen and soot; ten courses in 3.4 m
-    p.fill(hex('#6f5a50')); const tones = ['#a98476', '#a27c6f', '#b08c7d', '#9a776c', '#a58073', '#ab887a', '#96756b', '#a88a7e'].map(hex), lich = ['#b9b19c', '#8f8b74', '#a8a28c'].map(hex);
+    p.fill(hex('#978174')); const tones = ['#a98476', '#a27c6f', '#b08c7d', '#9a776c', '#a58073', '#ab887a', '#96756b', '#a88a7e'].map(hex), lich = ['#b9b19c', '#8f8b74', '#a8a28c'].map(hex);
     for (let y = 0, row = 0; y < p.h; row++) { const hgt = [13, 12, 14, 13, 11, 13, 14, 12, 13, 13][row % 10]; let x = Math.floor(r() * 24); const x0 = x;
-      while (x < x0 + p.w) { let w = 16 + Math.floor(r() * 15); if (x0 + p.w - x - w < 12) w = x0 + p.w - x; const c = mul(pick(r, tones), 0.92 + r() * 0.14); p.block(x, y, w - 1, hgt - 1, c, r, 0.05);
-        for (let v = 2; v < hgt - 3; v++) for (let u = 2; u < w - 3; u++) p.set((x + u) % p.w, y + v, mul(c, (v < 4 ? 1.1 : v > hgt - 6 ? 0.88 : 1.02) * (0.93 + r() * 0.13)));   // the rough boss catches the light above, shades below
+      while (x < x0 + p.w) { let w = 16 + Math.floor(r() * 15); if (x0 + p.w - x - w < 12) w = x0 + p.w - x; const c = mul(pick(r, tones), 0.92 + r() * 0.14); for (let v = 0; v < hgt - 1; v++) for (let u = 0; u < w - 1; u++) { if ((u < 1 || u > w - 3) && (v < 1 || v > hgt - 3) && r() < 0.6) continue; p.set((x + u) % p.w, y + v, mul(c, (v === 0 ? 1.05 : v === hgt - 2 ? 0.87 : 0.97) * (0.95 + r() * 0.09))); }   // worn arrises, lime mortar in the joints: no black outline
+        for (let v = 2; v < hgt - 3; v++) for (let u = 2; u < w - 3; u++) p.set((x + u) % p.w, y + v, mul(c, (v < 4 ? 1.07 : v > hgt - 6 ? 0.93 : 1.02) * (0.92 + r() * 0.15)));   // the rough boss catches the light above, shades below
         if (r() < 0.16) { const px = x + 5 + Math.floor(r() * 8), py = y + (hgt >> 1); p.set(px % p.w, py, hex('#5a463e')); p.set((px + 1) % p.w, py, hex('#5a463e')); }   // the lewis hole of the lifting tongs
         x += w; } y += hgt; }
     for (let k = 0; k < 46; k++) { const cx = r() * p.w, cy = r() * p.h, R = 1 + r() * 4, c = pick(r, lich); for (let i = 0; i < R * R * 2.2; i++) { const a = r() * 6.28, q = R * Math.sqrt(r()); p.set(Math.floor(cx + q * Math.cos(a) + p.w) % p.w, Math.floor(cy + q * Math.sin(a) + p.h) % p.h, mul(c, 0.8 + r() * 0.3)); } }
@@ -422,8 +422,10 @@ export function makeMaterials(THREE, renderer, P = null) {
     m.onBeforeCompile = sh => { prev?.(sh); sh.uniforms.uHz = hz;
       sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nuniform vec3 uHz;').replace('#include <alphatest_fragment>', `#include <alphatest_fragment>
         { float d = length(vViewPosition), k = d < 300.0 ? clamp((d - 70.0) / 830.0, 0.0, 1.0) : min(0.86, 0.3 + 0.56 * (1.0 - exp(-(d - 300.0) / 1400.0)));
+          if (d < 220.0) { vec2 w = (vec4(-vViewPosition, 0.0) * viewMatrix).xz + cameraPosition.xz, a = floor(w * 12.0), b = floor(w * 1.7); float g = fract(sin(dot(a, vec2(127.1, 311.7))) * 43758.5453), h = fract(sin(dot(b, vec2(12.99, 78.23))) * 43758.5453);
+            diffuseColor.rgb *= 1.0 + ((g - 0.5) * 0.42 * (1.0 - smoothstep(12.0, 70.0, d)) + (h - 0.5) * 0.16) * (1.0 - smoothstep(110.0, 220.0, d)); }   // near a barrier you look at it from a few metres: grit and tufts, not a flat sheet
           diffuseColor.rgb = mix(diffuseColor.rgb, uHz, k); }`); };
-    m.customProgramCacheKey = () => key; }
+    m.customProgramCacheKey = () => key + 'n'; }
   { const hz = new THREE.Color(P?.VALLEY?.fog || '#a9b5be');
     M.valley.onBeforeCompile = sh => {
       sh.uniforms.uHz = { value: hz };
