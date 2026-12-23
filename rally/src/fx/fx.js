@@ -5,14 +5,16 @@ import * as THREE from 'three';
 import { BIOMES, surfaceOf } from '../gen/world.js';
 import { height, deckY } from '../gen/terrain.js';
 import { DS } from '../gen/road.js';
-import { U, PRF, profScale, setRoadLine, LINE, noiseTex, dirtOf } from '../render/materials.js';
-
+import { U, PRF, WOB, profScale, setRoadLine, LINE, noiseTex, dirtOf } from '../render/materials.js';
+import { LAMPS, LAMP_GLSL } from '../render/lamps.js';
 import { LOOK } from '../render/look.js';
 import { Dust } from './dust.js';
 import { conditions } from '../car/grip.js';
 import { GRAV } from '../car/vehicle.js';
 // tyre groove depth (m) and rim height factor per surface (soft ground pushes material out beside the tyre)
 const TRACK = { gravel: [0.024, 0.5], sand: [0.035, 1], mud: [0.045, 1], snow: [0.032, 0.9], ice: [0.004, 0], asphalt: [0, 0], grass: [0.02, 0.6] };
+// how strongly a rolling tyre marks each loose surface (sliding adds to it)
+const MARK = { gravel: 0.5, sand: 0.62, mud: 0.85, snow: 0.72, grass: 0.35 };
 const COL = { gravel: [0.42, 0.38, 0.33], sand: [0.72, 0.52, 0.36], mud: [0.25, 0.19, 0.13], snow: [0.92, 0.94, 0.98], ice: [0.85, 0.9, 0.95], asphalt: [0.5, 0.5, 0.5], grass: [0.3, 0.34, 0.2] };
 let seed = 1; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;   // effects only (not world gen)
 
@@ -27,21 +29,35 @@ export class Fx {
     this.aSz = new THREE.BufferAttribute(new Float32Array(N), 1).setUsage(THREE.DynamicDrawUsage);
     g.setAttribute('position', this.aPos); g.setAttribute('aCol', this.aCol); g.setAttribute('aSize', this.aSz);
     g.boundingSphere = new THREE.Sphere(new THREE.Vector3(), 1e5);
+    // aCol is an albedo: lit once per particle by the sky, half the sun (much of a stage is in the trees' shade) and the car
+    // lamps, then through the same camera curve as the scene (on Quest and in VR the material does that itself). Each one is
+    // a clod of its own shape (seeded by its size), lighter on top, with a hard edge.
+    const A = LOOK.atmo, E = A ? (A.skyE + 0.5 * Math.max(...A.sunE) * Math.max(0, A.sunDir.y)) / Math.PI : 0.3, lamps = LAMPS.installed;
     const m = new THREE.ShaderMaterial({
       transparent: true, depthWrite: false, fog: true,
-      uniforms: THREE.UniformsUtils.merge([THREE.UniformsLib.fog, { uScale: { value: innerHeight } }]),
-      vertexShader: `attribute vec4 aCol; attribute float aSize; uniform float uScale; varying vec4 vC;
+      uniforms: { ...THREE.UniformsUtils.clone(THREE.UniformsLib.fog), uScale: { value: innerHeight / 2 }, uE: { value: E }, ...(lamps ? { hlU: LAMPS.uniform } : {}) },
+      vertexShader: `attribute vec4 aCol; attribute float aSize; uniform float uScale, uE; varying vec4 vC; varying vec4 vR;
+        ${lamps ? `#define HL_SETS ${LAMPS.sets}\nuniform vec4 hlU[${LAMPS.sets * 6}];\n${LAMP_GLSL}` : ''}
         #include <fog_pars_vertex>
-        void main(){ vC = aCol; vec4 mvPosition = modelViewMatrix * vec4(position, 1.); gl_Position = projectionMatrix * mvPosition; gl_PointSize = aSize * uScale / -mvPosition.z; 
+        void main(){ vec4 mvPosition = modelViewMatrix * vec4(position, 1.); gl_Position = projectionMatrix * mvPosition;
+          float px = aSize * uScale * projectionMatrix[1][1] / max(-mvPosition.z, .05), h = fract(aSize * 7919.) * 6.2832;
+          gl_PointSize = max(px, 1.); vR = vec4(cos(h), sin(h), .55 + .45 * fract(aSize * 3571.), 1.5 / max(px, 1.5));
+          vC = vec4(aCol.rgb * (uE ${lamps ? '+ hlIrr(position) * .3' : ''}), aSize > 0. ? aCol.a * min(px * px, 1.) : 0.);   // below a pixel: fainter, not bigger
         #include <fog_vertex>
         }`,
-      fragmentShader: `varying vec4 vC;
+      fragmentShader: `varying vec4 vC; varying vec4 vR;
         #include <fog_pars_fragment>
-        void main(){ vec2 d = gl_PointCoord - .5; float r = dot(d, d) * 4.; if (r > 1.) discard; gl_FragColor = vec4(vC.rgb, vC.a * (1. - r)); 
+        void main(){ vec2 d = gl_PointCoord * 2. - 1., q = vec2(dot(d, vR.xy), dot(d, vec2(-vR.y, vR.x)) / vR.z);
+          float r = max(max(abs(q.x * .8 + q.y * .55), abs(q.x * .75 - q.y * .7)), length(q) * .92) * 1.12, a = vC.a * smoothstep(1., 1. - 2. * vR.w, r); if (a < .02) discard;
+          gl_FragColor = vec4(vC.rgb * (.92 - .42 * d.y), a);
+        #include <tonemapping_fragment>
+        #include <colorspace_fragment>
         #include <fog_fragment>
         }`,
     });
-    this.points = new THREE.Points(g, m); this.points.frustumCulled = false; scene.add(this.points); this.cur = 0;
+    this.points = new THREE.Points(g, m); this.points.frustumCulled = false; scene.add(this.points);
+    // pixels per unit of clip space in the target being drawn (screen, headset eye, mirror)
+    this.points.onBeforeRender = rd => { m.uniforms.uScale.value = (rd.getRenderTarget()?.height || rd.domElement.height) / 2; }; this.cur = 0;
     // tracks: each segment is a groove the tyre pressed in, with the displaced material as low rims beside
     // it. Drawn as a multiplier on what is already there (blend: dst * (src.rgb + src.a)), so the road's
     // own texture, wetness and light show through: the wall facing the sun lights up, the far wall and the
@@ -72,10 +88,10 @@ export class Fx {
           float lit = clamp(dot(n, uSun) / max(uSun.y, .15), .6, 1.3);      // relative to flat ground
           // tread: staggered blocks along the tyre, printed only where the ground took it
           float row = floor(vU.y * 26.), tread = smoothstep(.16, .3, abs(fract(vU.y * 26.) - .5)) * smoothstep(.1, .2, abs(fract(x * 2.6 + .5 * mod(row, 2.)) - .5));
-          float floorK = smoothstep(-.3, -.9, z), print = floorK * smoothstep(.35, .75, n2.b * .6 + n1.b * .4) * (1. - smoothstep(4., 14., vD));
+          float floorK = smoothstep(-.3, -.9, z), print = floorK * smoothstep(.35, .75, n2.b * .6 + n1.b * .4) * (1. - smoothstep(6., 18., vD));
           if (soft > .8 && soft < .95) lit = mix(1., min(lit, 1.12), .7);   // snow scatters light into its own shade
-          vec3 g = vec3(lit) * (1. - .2 * floorK * min(depth / .03, 1.) - .2 * print * (1. - tread) * soft - .12 * floorK * step(soft, .7));   // gravel: the tyre bares darker, damp fines
-          g *= mix(vec3(1.), vec3(.88, .92, 1.), floorK * soft * step(.05, depth));   // packed snow: a little blue-grey
+          vec3 g = vec3(lit) * (1. - .3 * floorK * min(depth / .03, 1.) - .34 * print * (1. - tread) * soft - .12 * floorK * step(soft, .7));   // gravel: the tyre bares darker, damp fines
+          g *= mix(vec3(1.), vec3(.84, .9, 1.), floorK * soft * step(.05, depth));   // packed snow: a little blue-grey
           if (depth < .002) g = vec3(1. - .5 * (.5 + .5 * n1.g) * smoothstep(.75, .5, ax));   // tarmac: rubber only
           float k = vA * (1. - smoothstep(25., 70., vD)) * smoothstep(1., .72, ax + (n1.g - .5) * .3) * mix(.35 + .65 * smoothstep(.2, .6, n2.r * .6 + n1.a * .4), 1., smoothstep(.5, .9, soft));
           g = mix(vec3(1.), g, k);
@@ -88,7 +104,7 @@ export class Fx {
     // dust plumes / snow powder / impact clouds: lit, shadowed soft puffs (src/fx/dust.js)
     this.dust = new Dust(scene, Math.max(48, Math.round(q.particles * (this.quest ? 0.24 : 0.21))), this.quest); this.dAcc = [0, 0, 0, 0];
     this.tracks = new THREE.Mesh(tg, tm); this.tracks.frustumCulled = false; scene.add(this.tracks); this.tcur = 0;
-    this.trk = [0, 1, 2, 3].map(() => ({ on: false, x: 0, z: 0, len: 0, seg: -1, e: new Float32Array(6) }));   // per wheel: where its last segment ended (point, edge, metres laid)
+    this.trk = [0, 1, 2, 3].map(() => ({ on: false, x: 0, z: 0, len: 0, seg: -1, live: -1, e: new Float32Array(6), e2: new Float32Array(6) }));   // per wheel: where its last segment ended (point, edge, metres laid), the segment still under the tyre
   }
   emit(x, y, z, vx, vy, vz, life, size, r, g, b, a, kind = 0) {
     const i = this.cur; this.cur = (this.cur + 1) % this.N;
@@ -103,7 +119,7 @@ export class Fx {
     for (let i = 0; i < 3 + 4 * Math.min(1, h.k); i++) this.dust.puff(p.x + (rnd() - 0.5), p.y + 0.2, p.z + (rnd() - 0.5), veh.v.x * 0.3 + (rnd() - 0.5) * 3, 0.5 + rnd() * 1.5, veh.v.z * 0.3 + (rnd() - 0.5) * 3, 0.9 + rnd() * 0.6, 4 + rnd() * 3, snow ? 0.9 : c[0] * 1.25, snow ? 0.92 : c[1] * 1.25, snow ? 0.96 : c[2] * 1.25, veh.cst?.water > 0.3 && !snow ? 0.2 : 0.5, 2.5);
   }
   update(dt, veh, cam) {
-    this.bits.update(veh);
+    this.bits.update(veh); if (this.road) this.bits.lip(veh, this);
     const sp = Math.abs(veh.speed), wet = veh.cst && !veh.cond.snowfall ? veh.cst.water : 0;   // the film the tyres feel now (src/car/grip.js), not a fixed one per weather
     let ao = 0; for (const wh of veh.wheels) if (wh.contact && wh.onRoad) ao += 0.25; U.uCarAO.value = ao;   // main.js: the contact plane covers the wheels off the road
     for (const wh of veh.wheels) {
@@ -118,8 +134,8 @@ export class Fx {
         const vx = veh.v.x * 0.4 + (rnd() - 0.5) * 2, vz = veh.v.z * 0.4 + (rnd() - 0.5) * 2, up = 0.8 + rnd() * 2.2 + slip * 0.2;
         if (wet > 0.1 && !loose) { this.emit(cp.x, cp.y + 0.05, cp.z, vx * 1.2, up * 0.8, vz * 1.2, 0.4 + rnd() * 0.3, 0.02, 0.55, 0.58, 0.6, 0.8, 1); continue; }   // droplets (the mist is a dust puff below)
         const stone = rnd() < 0.35 && s !== 'snow';
-        if (stone) this.emit(cp.x, cp.y + 0.05, cp.z, vx * 1.3 - veh.v.x * 0.6, up, vz * 1.3 - veh.v.z * 0.6, 0.7 + rnd() * 0.5, 0.03 + rnd() * 0.04, c[0] * 0.8, c[1] * 0.8, c[2] * 0.8, 1, 1);
-        else this.emit(cp.x, cp.y + 0.08, cp.z, vx * 1.1 - veh.v.x * 0.3, up * 0.9, vz * 1.1 - veh.v.z * 0.3, 0.6 + rnd() * 0.5, (s === 'mud' ? 0.05 : 0.035) + rnd() * 0.06, c[0] * 0.9, c[1] * 0.9, c[2] * 0.9, 1, 1);   // roost: clods / snow lumps / grit (the cloud is src/fx/dust.js)
+        if (stone) this.emit(cp.x, cp.y + 0.05, cp.z, vx * 1.3 - veh.v.x * 0.6, up, vz * 1.3 - veh.v.z * 0.6, 0.7 + rnd() * 0.5, 0.012 + 0.045 * rnd() ** 2, c[0] * 0.8, c[1] * 0.8, c[2] * 0.8, 1, 1);
+        else this.emit(cp.x, cp.y + 0.08, cp.z, vx * 1.1 - veh.v.x * 0.3, up * 0.9, vz * 1.1 - veh.v.z * 0.3, 0.6 + rnd() * 0.5, 0.012 + (s === 'mud' ? 0.11 : s === 'snow' ? 0.09 : 0.05) * rnd() ** 3, c[0] * 0.9, c[1] * 0.9, c[2] * 0.9, 1, 1);   // roost: clods / snow lumps / grit (the cloud is src/fx/dust.js)
       }
       // dust plume: dry loose ground behind a moving car, rear wheels most (the classic rally cloud that hangs
       // over the road); snow: a lighter, short-lived powder cloud. Puffs per second by speed and slip.
@@ -134,10 +150,12 @@ export class Fx {
             sz, life, cr, cg, cb, (powder ? 0.55 : 0.32 + this.dry * 0.26) * Math.min(1, sp / 15 + slip * 0.1), powder ? 2 : 3.2);
         }
         this.dAcc[wh.i] = acc;
-      } else if (wet > 0.1 && !loose && sp > 6) {   // wet tarmac: spray mist off the tyres, hangs briefly behind the car
-        let acc = this.dAcc[wh.i] + sp * 0.3 * wet * (wh.front ? 0.4 : 1) * (this.quest ? 0.55 : 1) * dt;
+      } else if ((wet > 0.1 || s === 'mud') && sp > 5) {   // wet road or mud: spray torn off the tyres, water-white on tarmac, the ground's colour where it carries earth
+        const W = Math.max(wet, s === 'mud' ? 0.6 : 0), g = loose ? 1.15 : 0;
+        let acc = this.dAcc[wh.i] + (sp * 0.6 + slip) * W * (wh.front ? 0.4 : 1) * (this.quest ? 0.55 : 1) * dt;
         while (acc >= 1) { acc -= 1;
-          this.dust.puff(cp.x, cp.y + 0.2 + rnd() * 0.2, cp.z, veh.v.x * 0.45 + (rnd() - 0.5) * 1.5, 0.5 + rnd() * 0.8, veh.v.z * 0.45 + (rnd() - 0.5) * 1.5, 0.45 + rnd() * 0.3, 1.2 + rnd() * 0.8, 0.82, 0.85, 0.88, 0.3 * Math.min(1, sp / 25), 2.2); }
+          this.dust.puff(cp.x, cp.y + 0.15 + rnd() * 0.25, cp.z, veh.v.x * 0.5 + (rnd() - 0.5) * 2, 0.7 + rnd() * 1.1, veh.v.z * 0.5 + (rnd() - 0.5) * 2, 0.35 + rnd() * 0.35, (loose ? 0.7 : 1.3) + rnd() * 0.8,
+            g ? c[0] * g : 0.82, g ? c[1] * g : 0.85, g ? c[2] * g : 0.88, (loose ? 0.42 : 0.34) * Math.min(1, sp / 22), loose ? 1.8 : 2.6); }
         this.dAcc[wh.i] = acc;
       }
       // standing water (grip.js puddles, the same spots the road shader draws): a sheet thrown out to the wheel's side
@@ -147,11 +165,11 @@ export class Fx {
         if (rnd() < k * dt * 22) this.dust.puff(cp.x + ox * 0.4, cp.y + 0.3, cp.z + oz * 0.4, veh.v.x * 0.45 + ox * out * 0.6, 1 + sp * 0.05, veh.v.z * 0.45 + oz * out * 0.6, 0.5 + rnd() * 0.4, 0.9 + rnd() * 0.5, 0.84, 0.86, 0.88, 0.4 * k, 2.4);
       }
       // tracks: soft surfaces always, hard ones when sliding
-      const mark = loose ? (s === 'gravel' ? 0.42 : 0.28) + Math.min(0.5, slip * 0.08) : slip > 3 ? Math.min(0.7, slip * 0.06) : 0;
-      const K = this.trk[wh.i];
+      const mark = loose ? Math.min(1, (MARK[s] ?? 0.5) + slip * 0.06) : slip > 3 ? Math.min(0.7, slip * 0.06) : 0;
+      const K = this.trk[wh.i], d2 = (cp.x - K.x) ** 2 + (cp.z - K.z) ** 2;
       if (mark <= 0.02) this.endTrack(wh.i);
-      else if (!K.on || (cp.x - K.x) ** 2 + (cp.z - K.z) ** 2 > 4) { K.on = true; K.x = cp.x; K.z = cp.z; K.seg = -1; }   // a new track (or the car was put back)
-      else if ((cp.x - K.x) ** 2 + (cp.z - K.z) ** 2 > 0.16) this.seg(K, cp, wh, mark, veh.s);
+      else if (!K.on || d2 > 4) { const put = d2 > 100; K.on = true; K.x = cp.x; K.z = cp.z; K.seg = K.live = -1; if (put && loose && wh.onRoad) this.arrive(K, cp, wh, mark, veh.s); }   // a new track; put on the road (start, reset): the tracks it came on
+      else if (d2 > 0.003) this.seg(K, cp, wh, mark, veh.s, d2 > 0.16);   // the last piece grows with the tyre, so the print runs right up to it
     }
     // integrate particles
     const P = this.P, V = this.V, col = this.aCol.array, sz = this.aSz.array;
@@ -166,21 +184,29 @@ export class Fx {
       if (k !== 1) col[i * 4 + 3] = Math.min(col[i * 4 + 3], t * (k === 2 ? 0.3 : 0.5));
     }
     this.aPos.needsUpdate = true; this.aCol.needsUpdate = true; this.aSz.needsUpdate = true;
-    this.points.material.uniforms.uScale.value = innerHeight * 0.5;
     this.dust.update(dt, cam);
     // fade old tracks slowly
   }
   // the end of a track fades out over its last segment (no cut edge where the tyre lifts or grips again)
   endTrack(i) {
-    const K = this.trk[i]; K.on = false; if (K.seg < 0) return;
-    this.ta[K.seg * 4 + 2] = this.ta[K.seg * 4 + 3] = 0; this.taA.addUpdateRange(K.seg * 4, 4); this.taA.needsUpdate = true; K.seg = -1;
+    const K = this.trk[i], q = K.live >= 0 ? K.live : K.seg; K.on = false; K.live = K.seg = -1; if (q < 0) return;
+    this.ta[q * 4 + 2] = this.ta[q * 4 + 3] = 0; this.taA.addUpdateRange(q * 4, 4); this.taA.needsUpdate = true;
   }
-  // one edge of a track at (x, z), across (ux, uz): on the road it lies on the drawn relief (deck + profile), off it on the ground
-  edge(e, x, z, ux, uz, wh, s) {
+  // a car put on the road drove there: 24 m of track behind the wheel, along the road at its offset, drifting a little
+  arrive(K, cp, wh, mark, s) {
+    const r = this.road, p = { x: 0, z: 0 }, at = (d, out) => { const f = Math.min(r.N - 1.001, Math.max(0, d / DS)), i = Math.floor(f), t = f - i, h = r.heading[i]; out.x = r.x[i] + (r.x[i + 1] - r.x[i]) * t; out.z = r.z[i] + (r.z[i + 1] - r.z[i]) * t; out.c = Math.cos(h); out.s = Math.sin(h); return out; };
+    if (!r?.N) return;
+    const q = {}; at(s, q); let s0 = s + (cp.x - q.x) * q.c + (cp.z - q.z) * q.s; at(s0, q); const u = (cp.z - q.z) * q.c - (cp.x - q.x) * q.s;   // the wheel's own place along and across the road
+    for (let k = 60; k >= 0; k--) { if (s0 - k * 0.4 < 0) continue;
+      at(s0 - k * 0.4, q); const o = u + 0.1 * (Math.sin(k * 0.13 + 1) - Math.sin(1)); p.x = q.x - q.s * o; p.z = q.z + q.c * o;
+      if (K.seg < 0 && k > 0 && K.x === cp.x && K.z === cp.z) { K.x = p.x; K.z = p.z; } else this.seg(K, p, wh, mark, s0 - k * 0.4, true); }
+  }
+  // one edge of a track at (x, z), across (ux, uz), half the track's width w to either side: on the road it lies on the drawn relief (deck + profile), off it on the ground
+  edge(e, x, z, ux, uz, wh, s, wd = 0.2) {
     const r = this.road, N = r?.N || 0; let n = -1;
     if (wh.onRoad && N) { let best = 1e9; for (let i = Math.max(0, Math.round(s / DS) - 3), i1 = Math.min(N - 2, i + 6); i <= i1; i++) { const d = (x - r.x[i]) ** 2 + (z - r.z[i]) ** 2; if (d < best) { best = d; n = i; } } }
     for (let k = 0; k < 2; k++) {
-      const w = k ? -0.2 : 0.2, px = x + ux * w, pz = z + uz * w; let y;
+      const w = k ? -wd : wd, px = x + ux * w, pz = z + uz * w; let y;
       if (n >= 0) {
         const h = r.heading[n], dx = px - r.x[n], dz = pz - r.z[n], al = dx * Math.cos(h) + dz * Math.sin(h), u = dz * Math.cos(h) - dx * Math.sin(h), hw = r.width[n] * 0.5, q = this._q || (this._q = {});
         q.i = al < 0 && n > 0 ? n - 1 : n; q.t = al < 0 && n > 0 ? 1 + al / DS : Math.min(1, al / DS);
@@ -189,16 +215,16 @@ export class Fx {
       e[k * 3] = px; e[k * 3 + 1] = y + 0.012; e[k * 3 + 2] = pz;
     }
   }
-  seg(K, b, wh, alpha, s) {
-    const i = this.tcur; this.tcur = (this.tcur + 1) % this.T;
-    const dx = b.x - K.x, dz = b.z - K.z, l = Math.hypot(dx, dz) || 1, ux = -dz / l, uz = dx / l, P = this.tp, o = i * 12, first = K.seg < 0;
-    if (first) this.edge(K.e, K.x, K.z, ux, uz, wh, s);
-    P.set(K.e, o); this.edge(K.e, b.x, b.z, ux, uz, wh, s); P.set(K.e, o + 6);   // starts on the edge the last one ended on
+  seg(K, b, wh, alpha, s, done) {
+    const dx = b.x - K.x, dz = b.z - K.z, l = Math.hypot(dx, dz) || 1, ux = -dz / l, uz = dx / l, P = this.tp, first = K.seg < 0;
+    if (K.live < 0) { K.live = this.tcur; this.tcur = (this.tcur + 1) % this.T; if (first) this.edge(K.e, K.x, K.z, ux, uz, wh, s); }
+    const i = K.live, o = i * 12;
+    P.set(K.e, o); this.edge(K.e2, b.x, b.z, ux, uz, wh, s); P.set(K.e2, o + 6);   // starts on the edge the last one ended on
     // groove depth (m) and rim softness per surface; the across vector points to the quad's u = 0 side
     const D = TRACK[wh.surf] || TRACK.gravel, X = this.tx, V = this.tv;
     for (let k = 0; k < 4; k++) { const v = (i * 4 + k) * 4; X[v] = -ux; X[v + 1] = -uz; X[v + 2] = D[0]; X[v + 3] = D[1]; V[i * 8 + k * 2 + 1] = K.len + (k > 1 ? l : 0); }   // uv: x grows toward -n, y = metres along
     this.ta[i * 4] = this.ta[i * 4 + 1] = first ? 0 : K.a; this.ta[i * 4 + 2] = this.ta[i * 4 + 3] = alpha;
-    K.a = alpha; K.len = (K.len + l) % 512; K.x = b.x; K.z = b.z; K.seg = i;
+    if (done) { K.a = alpha; K.len = (K.len + l) % 512; K.x = b.x; K.z = b.z; K.seg = i; K.live = -1; K.e.set(K.e2); }
     // upload only this quad (a whole-buffer upload per new segment was ~200 KB a frame on loose ground)
     for (const [A, sz] of [[this.tpA, 12], [this.taA, 4], [this.txA, 16], [this.tvA, 8]]) { A.addUpdateRange(i * sz, sz); A.needsUpdate = true; }
   }
@@ -217,9 +243,10 @@ const vn = (x, y) => { const ix = Math.floor(x), iy = Math.floor(y); let fx = x 
 const fbm = (x, y) => vn(x, y) * 0.5 + vn(x * 2.03 + 7.1, y * 2.03 + 7.1) * 0.3 + vn(x * 4.1 - 3.3, y * 4.1 - 3.3) * 0.2;
 const smooth = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
 const lineOff = v => { const o = LINE.off; if (!o) return 0; const f = Math.min(o.length - 1.001, Math.max(0, v / LINE.DS)), i = Math.floor(f); return o[i] + (o[i + 1] - o[i]) * (f - i); };   // = materials.js lineAt().x
+let wobK = 0;   // materials.js uWob of the stage's surface
 function lanes(u, v, hw) {
   u -= lineOff(v);
-  const au = Math.abs(u), wide = smooth(2.6, 3.3, hw), c1 = 0.8 + (hw * 0.5 - 0.78 - 0.8) * wide, c2 = hw * 0.5 + 0.78, wob = (fbm(v * 0.05, 1.7) - 0.5) * 0.5, x = au + wob * Math.sign(u);
+  const au = Math.abs(u), wide = smooth(2.6, 3.3, hw), c1 = 0.8 + (hw * 0.5 - 0.78 - 0.8) * wide, c2 = hw * 0.5 + 0.78, wob = ((fbm(v * 0.05, 1.7) - 0.5) * 0.5 + wobK * (vn(v * 0.19, 5.3 + Math.sign(u) * 2) - 0.5)) * smooth(0, 0.5, au), x = au + wob * Math.sign(u);
   const r1 = Math.max(Math.exp(-(((x - c1) / 0.36) ** 2)), Math.exp(-(((x - c2) / 0.36) ** 2)) * wide);
   return Math.min(1, Math.max(0, r1 * (0.85 + 0.3 * fbm(v * 0.3, u))));
 }
@@ -241,11 +268,12 @@ function relief(P, r, n, t, u) {
 }
 // per surface code (gen/road.js SURF): stones per 2 m sample, radius range (m), roughness, height / width, softness
 // (0 broken rock, 1 rounded crumb); colour: 0 rock of the biome, 1 snow, 2 the biome's wet earth
-const BITS = { 0: { n: 34, s: [0.009, 0.04], r: 0.88, f: 0.75, soft: 0.25, c: 0 }, 1: { n: 6, s: [0.005, 0.016], r: 0.88, f: 0.75, soft: 0.25, c: 0 },
-  2: { n: 22, s: [0.01, 0.042], r: 0.6, f: 0.6, soft: 0.55, c: 2 }, 3: { n: 34, s: [0.008, 0.036], r: 0.9, f: 0.8, soft: 0.75, c: 1 },
+const BITS = { 0: { n: 34, s: [0.009, 0.04], r: 0.92, f: 0.72, soft: 0.1, c: 0 }, 1: { n: 6, s: [0.005, 0.016], r: 0.88, f: 0.75, soft: 0.25, c: 0 },
+  2: { n: 22, s: [0.01, 0.042], r: 0.6, f: 0.6, soft: 0.35, c: 2 }, 3: { n: 34, s: [0.006, 0.032], r: 0.95, f: 0.62, soft: 0.2, c: 1 },
   4: { n: 10, s: [0.006, 0.025], r: 0.7, f: 0.7, soft: 0.5, c: 1 }, 5: { n: 18, s: [0.008, 0.032], r: 0.9, f: 0.7, soft: 0.25, c: 0 } };
-const SNOW = [0.84, 0.86, 0.9], NONE = new THREE.Matrix4().makeScale(0, 0, 0);
-const BACK = 10, AHEAD = 44, WIN = Math.ceil((BACK + AHEAD) / DS) + 2, BURY = 0.4, TURF = 14;
+const SNOW = [0.88, 0.89, 0.91], NONE = new THREE.Matrix4().makeScale(0, 0, 0);
+const LIP = 14;   // lumps around each tyre
+const BACK = 10, AHEAD = 44, WIN = Math.ceil((BACK + AHEAD) / DS) + 2, BURY = 0.5, TURF = 14;
 // random numbers of one road sample (any order of visits gives the same stones)
 const sampleRnd = n => { let z = Math.imul(n + 1, 2654435761) >>> 0; return () => { z = (z + 0x6d2b79f5) >>> 0; let t = Math.imul(z ^ (z >>> 15), z | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; };
 // a unit sphere mesh with shared corners (three's polyhedra repeat them per face)
@@ -268,7 +296,9 @@ function tuft() {
 }
 class RoadBits {
   constructor(scene, world, road, quest) {
-    this.road = road; this.surface = surfaceOf(world); this.P = PRF[this.surface] || PRF.gravel; this.q = {}; this.have = new Int32Array(WIN).fill(-1);
+    this.road = road; this.surface = surfaceOf(world); this.P = PRF[this.surface] || PRF.gravel; wobK = WOB[this.surface] ?? 0; this.q = {};
+    // each biome its own stones: not the same one at the same spot in every stage
+    this.salt = [...world.biome].reduce((a, c) => a * 31 + c.charCodeAt(0) | 0, 7) & 0xffff; this.have = new Int32Array(WIN).fill(-1);
     const codes = road ? [...new Set(road.surf)] : [0], dirt = this.dirt = dirtOf(world.biome), B = BITS[codes[0]] || BITS[0];
     this.per = Math.max(...codes.map(c => (BITS[c] || BITS[0]).n)); this.turf = dirt.turf[3] > 0 ? TURF : 0;
     const stone = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 1, metalness: 0 });
@@ -278,7 +308,7 @@ class RoadBits {
       s.vertexShader = s.vertexShader.replace('#include <common>', `#include <common>
         varying vec3 vO; varying float vSd; uniform float uSoft; vec3 h31(float n) { return fract(sin(vec3(n, n + 11.7, n + 27.1) * 12.9898) * 43758.5453); }`)
         .replace('#include <begin_vertex>', `vec3 transformed = position; vSd = fract(dot(instanceMatrix[3].xz, vec2(7.13, 5.37)));
-          for (int i = 0; i < 5; i++) { vec3 r = h31(vSd * 91. + float(i) * 3.1), n = normalize(r - .5 + vec3(0., .12, 0.)); transformed -= n * max(dot(transformed, n) - mix(.52, .82, r.x) - uSoft * .1, 0.) * mix(1., .75, uSoft); }
+          for (int i = 0; i < 5; i++) { vec3 r = h31(vSd * 91. + float(i) * 3.1), n = normalize(r - .5 + vec3(0., .12, 0.)); transformed -= n * max(dot(transformed, n) - mix(.44, .8, r.x) - uSoft * .1, 0.) * mix(1., .75, uSoft); }
           vO = transformed;`);
       s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vO; varying float vSd; uniform sampler2D tNz; uniform float uWet, uSoft, uRg, uDust, uSoak; uniform vec3 uFine; float gGr;')
         .replace('#include <map_fragment>', `{ vec4 g1 = texture2D(tNz, vO.xy * .11 + vSd * 7.), g2 = texture2D(tNz, vO.zy * .23 + vSd * 3.); gGr = g1.r * .5 + g2.g * .5;
@@ -286,10 +316,11 @@ class RoadBits {
           float up = vO.y + (g2.b - .5) * .5; diffuseColor.rgb = mix(diffuseColor.rgb, uFine, uDust * max(1. - smoothstep(-.1, .35, up), .3 * smoothstep(.35, .7, up)) * .75);   // the foot sits in the road's fines, dust lies on top
           diffuseColor.rgb *= mix(mix(.88, .7, uSoak), 1., smoothstep(-.35, .3, vO.y)) * (1. - .45 * smoothstep(0., .5, uWet) * uSoak); }`)
         .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = mix(uRg, .4, smoothstep(0., .6, uWet) * uSoak);')
-        .replace('#include <normal_fragment_maps>', '{ vec3 fn = normalize(cross(dFdx(vViewPosition), dFdy(vViewPosition))); normal = normalize(mix(fn, normal, uSoft) + (viewMatrix * vec4(0., mix(.4, 2.8, 1. - uSoak), 0., 0.)).xyz + (vec3(gGr, texture2D(tNz, vO.xz * .3 + vSd).ba) - .5) * mix(1.1, .4, uSoak)); }');
+        .replace('#include <normal_fragment_maps>', '{ vec3 fn = normalize(cross(dFdx(vViewPosition), dFdy(vViewPosition))); normal = normalize(mix(fn, normal, uSoft) + (viewMatrix * vec4(0., mix(.4, 1.5, 1. - uSoak), 0., 0.)).xyz + (vec3(gGr, texture2D(tNz, vO.xz * .3 + vSd).ba) - .5) * mix(1.1, .4, uSoak)); }');
     };
-    stone.customProgramCacheKey = () => 'road-stone';
-    const M = WIN * this.per, mesh = this.mesh = new THREE.InstancedMesh(ball(quest ? new THREE.OctahedronGeometry(1, 1) : new THREE.IcosahedronGeometry(1, 1)), stone, M);
+    stone.customProgramCacheKey = () => 'road-stone2';
+    this.ring = WIN * this.per; this.lipOn = 0; this.lipAt = new THREE.Vector3(0, -1e9, 0);
+    const M = this.ring + LIP * 4, mesh = this.mesh = new THREE.InstancedMesh(ball(quest ? new THREE.OctahedronGeometry(1, 1) : new THREE.IcosahedronGeometry(1, 1)), stone, M);
     // shade: a soft dark footprint under each stone, drawn out away from the sun (a multiplier on the road)
     const A = LOOK.atmo, sunH = A ? Math.max(...A.sunE) * Math.max(0, LOOK.sunDir.y) : 1, sk = sunH / Math.max(1e-3, sunH + (A?.skyE || 0));
     const shade = this.shade = new THREE.InstancedMesh(new THREE.PlaneGeometry(2, 2).rotateX(-Math.PI / 2), new THREE.ShaderMaterial({ depthWrite: false, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -2, fog: false,
@@ -330,7 +361,7 @@ class RoadBits {
     this.e.set(a, b, c); this.qt.setFromEuler(this.e); this.s.set(sx, sy, sz); M.setMatrixAt(k, this.m.compose(this.v, this.qt, this.s)); M.setColorAt(k, this.c.setRGB(col[0] * l[0], col[1] * l[1], col[2] * l[2]));
   }
   fill(n) {
-    const r = this.road, B = BITS[r.surf[n]] || BITS[0], hw = r.width[n] * 0.5, M = this.mesh, D = this.dirt, LUM = [0, 0, 0], R = sampleRnd(n); let k = (n % WIN) * this.per; const end = k + this.per;
+    const r = this.road, B = BITS[r.surf[n]] || BITS[0], hw = r.width[n] * 0.5, M = this.mesh, D = this.dirt, LUM = [0, 0, 0], R = sampleRnd(n + this.salt); let k = (n % WIN) * this.per; const end = k + this.per;
     for (let j = 0; j < B.n; j++) {
       const a = R(), b = R(), c = R(), e = R(), g = R(), t = R(), w = R() - 0.5;
       // where: edge berms / foot of the bank, centre windrow, anywhere off the lanes
@@ -339,8 +370,9 @@ class RoadBits {
       const pr = prof(this.P, u, n * DS + e * DS, hw); if (pr.r1 > 0.5 && a >= 0.5 && c > 0.25) continue;   // the lanes are swept by the tyres, a few small ones lie there
       const rad = B.s[0] + (B.s[1] - B.s[0]) * g * g * (pr.r1 > 0.5 ? 0.4 : 1), sy = rad * B.f * (0.8 + 0.4 * c), y = this.y(n, u, e, hw) - sy * BURY;
       // rock: greys from dark to pale, some tan, some bluish; snow; wet earth
-      const L = B.c === 1 ? 0.9 + 0.1 * t : B.c === 2 ? 0.5 + 0.3 * t : 0.3 + 0.4 * t * t;
-      LUM[0] = L * (B.c ? 1 : 1 + 0.14 * w); LUM[1] = L; LUM[2] = L * (B.c ? 1 : 1 - 0.26 * w);
+      const L = B.c === 1 ? 0.92 + 0.08 * t : B.c === 2 ? 0.5 + 0.3 * t : 0.27 + 0.2 * t * (0.4 + 0.6 * c);
+      if (B.c) LUM[0] = LUM[1] = LUM[2] = L;
+      else for (let i = 0; i < 3; i++) LUM[i] = 0.55 * L * (1 + (i - 1) * -0.09 * w) + 0.45 * D.fine[i] / D.stone[i] * (0.75 + 0.7 * t);   // rock dulled by the road's own dust: a lone near-black or blue pebble catches the eye
       this.put(M, k++, n, u, e, y, rad * (0.9 + 0.5 * e), sy, rad * (0.8 + 0.4 * a), (a - 0.5) * 0.7, b * 6.283, (c - 0.5) * 0.7, B.c === 1 ? SNOW : B.c === 2 ? D.fine : D.stone, LUM);
     }
     for (; k < end; k++) M.setMatrixAt(k, NONE);
@@ -355,6 +387,24 @@ class RoadBits {
       this.put(G, k++, n, u, t, this.y(n, u, t, hw) - 0.006, H * 1.1, H, H * 1.1, 0, a * 6.283, 0, D.turf, LUM);
     }
     for (; k < e1; k++) G.setMatrixAt(k, NONE);
+  }
+  // The ground a standing or slow tyre has pushed out: small lumps leaning against both sides of its foot and piled behind it,
+  // half buried. They sink away as the car gathers speed (the tyre throws them instead).
+  lip(veh, fx) {
+    const k = 1 - Math.min(1, Math.abs(veh.speed) / 2), M = this.mesh, L = this.lipAt;
+    if (k === this.lipOn && (k === 0 || L.distanceToSquared(veh.p) < 1e-4)) return;
+    this.lipOn = k; L.copy(veh.p); let i = this.ring; const e = this._e || (this._e = new Float32Array(6));
+    for (const wh of veh.wheels) {
+      const n = Math.min(this.road.N - 1, Math.max(0, Math.round(veh.s / DS))), B = BITS[this.road.surf[n]] || BITS[0], h = (TRACK[wh.surf] || TRACK.gravel)[0] / 0.045, on = k > 0 && wh.contact && h > 0.2, R = sampleRnd(wh.i + 1);
+      for (let j = 0; j < LIP; j++, i++) {
+        const a = R(), b = R(), c = R(), t = R(); if (!on) { M.setMatrixAt(i, NONE); continue; }
+        const back = j >= 10, sd = j & 1 ? 1 : -1, al = back ? -0.17 - 0.1 * a : (a - 0.55) * 0.42, ac = back ? (b - 0.5) * 0.24 : sd * (0.125 + 0.05 * b * b), rad = (0.012 + 0.02 * c * c) * (0.5 + 0.5 * h) * k;
+        const x = wh.cp.x + wh.ef.x * al + wh.el.x * ac, z = wh.cp.z + wh.ef.z * al + wh.el.z * ac; fx.edge(e, x, z, 1, 0, wh, veh.s, 0.001);
+        this.v.set(x, e[1] - 0.012 - rad * 0.1, z); this.e.set(a - 0.5, b * 6.283, c - 0.5); this.qt.setFromEuler(this.e); this.s.set(rad * (1 + a), rad * 0.8, rad * (1 + b * 0.6));
+        const D = B.c === 1 ? SNOW : this.dirt.fine, l = B.c === 1 ? 0.92 + 0.08 * t : 0.85 + 0.35 * t; M.setMatrixAt(i, this.m.compose(this.v, this.qt, this.s)); M.setColorAt(i, this.c.setRGB(D[0] * l, D[1] * l, D[2] * l));
+      }
+    }
+    for (const [A, w] of [[M.instanceMatrix, 16], [M.instanceColor, 3]]) { A.addUpdateRange(this.ring * w, LIP * 4 * w); A.needsUpdate = true; }
   }
   update(veh) {
     const r = this.road; if (!r) return;
