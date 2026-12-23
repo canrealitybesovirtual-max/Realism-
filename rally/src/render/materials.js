@@ -248,7 +248,7 @@ export function terrainMaterial(biome) {
           for (int k = 0; k < GK; k++) { if (bb[k] <= 0.) continue;
             float g = uGG[id[k]]; vec3 mu = max(uGM[id[k]], vec3(.004)), r = cl[k] / mu;
             r = mix(r, vec3(dot(r, vec3(.3, .59, .11))), g * .5);
-            alb += bb[k] * mix(vec3(1.), clamp(r, .2, 2.4), 1. - .15 * g) * mix(mix(uGM[id[k]], tone, g), mW, farT); }
+            alb += bb[k] * mix(vec3(1.), clamp(r, .34, 2.2), 1. - .15 * g) * mix(mix(uGM[id[k]], tone, g), mW, farT); }
           vec2 nT = nl[0] * bb.x + nl[1] * bb.y + nl[2] * bb.z; float hgt = hl[0] * bb.x + hl[1] * bb.y + hl[2] * bb.z;
           float rough = uGR[id[0]] * bb.x + uGR[id[1]] * bb.y + uGR[id[2]] * bb.z, spec = uGP[id[0]] * bb.x + uGP[id[1]] * bb.y + uGP[id[2]] * bb.z;
           float rockW = (id[0] == 6 ? bb.x : 0.) + (id[1] == 6 ? bb.y : 0.) + (id[2] == 6 ? bb.z : 0.);
@@ -313,7 +313,7 @@ ${desert ? '' : '            alb = mix(alb, tone * .8, max(top * .8 * smoothstep
           float rim = uWet * smoothstep(-.22, 0., wl) * flatG * (1. - water); alb = mix(alb, uGM[4] * (.35 + .4 * hgt), rim * .85); rough = mix(rough, .3, rim * .8); gLeaf *= 1. - rim;   // dark, soaked mud around them
           // snow cover on ground facing up (thinner on rock). Clean snow is nearly white and smooth: the scan only gives
           // it a faint grain (its dark specks read as scratches), the shape is wind drifts, in the shading normal
-          float snow = max(uSnow, uSnowB); if (snow > .01) snow = clamp(snow * smoothstep(.55, .85, Ng.y + (nB.g - .5) * .3 + (hgt - .5) * .25) * (1. - rockW * .6), 0., 1.); gSnow = snow;
+          float snow = max(uSnow, uSnowB); if (snow > .01) snow = clamp(snow * smoothstep(.55, .85, Ng.y + (nB.g - .5) * .3 + (hgt - .5) * .25 + uSnowB * .16) * (1. - rockW * .6), 0., 1.); gSnow = snow;
           if (snow > .01) { vec3 sc; vec2 sn; float sh; antiTile(7., p * uGS[7], pdx * uGS[7], pdy * uGS[7], sc, sn, sh);
             float lr = dot(sc, vec3(.3, .59, .11)) / max(dot(uGM[7], vec3(.3, .59, .11)), .01), e = max(.06, px), fine = 1. - smoothstep(.03, .12, px);
             float h0 = drift(p, fine); vec2 dg = vec2(drift(p + vec2(e, 0.), fine), drift(p + vec2(0., e), fine)) - h0;
@@ -412,7 +412,7 @@ float prof(float u, float v, float hw) {
   float nv = fbm2(vec2(v * .17, u * 1.3)), edgeN = (fbm2(vec2(v * .35, u * .2)) - .5) * .7;
   float wc = (1. - smoothstep(.15, .7, abs(abs(u - lineAt(v).x) - mix(0., hw * .5, wide)))) * (1. - r1);     // centre windrow (between the lanes, moves with the line)
   float xb = au + edgeN * .6 - (hw - .35), wb = exp(-xb * xb / .18);                        // edge berm
-  float xk = au + edgeN * .8 - (hw + .28), bank = exp(-xk * xk / .1) * (1. - smoothstep(hw + .6, hw + .88, au));   // snow bank
+  float xk = au + edgeN * .8 + (fbm2(vec2(v * .23, sign(u) * 11.)) - .5) * .55 - (hw + .28), bank = exp(-xk * xk / .1) * (1. - smoothstep(hw + .6, hw + .88, au));   // snow bank
   float off = 1. - smoothstep(.2, .65, r1);                                                  // beside the lanes
   float h = (uPrf.x * wc * (.6 + .8 * nv) + uPrf.y * wb * (.55 + .9 * nv) + uPrf.z * off * (.75 + .5 * nv)) * (1. - smoothstep(hw + .1, hw + .6, au))
           + uPrf.w * bank * (.3 + .7 * fbm2(vec2(v * .06, sign(u) * 3.)) + .75 * fbm2(vec2(v * .31, sign(u) * 7.)));   // thrown up by the plough: heaps and slumps, no even kerb
@@ -673,7 +673,7 @@ export function roadMaterial(biome, surface = BIOMES[biome].surface) {
             vec3 gr = mix(uFine, stoneC, smoothstep(.35, .7, hS)); alb = mix(alb, mix(gr, alb, .25 + .45 * nC.a), worn * .8); rough = mix(rough, .5, worn); nT = mix(nT, nl * .7, worn * .7);
             nT.x += (nS.g - .5) * .3 * comp;                                        // studs scratch the ice along the travel
             float crumb = clamp(max(wrE * .9, loose) * 1.1 - comp * .5, 0., 1.); nT = mix(nT, nl * 1.1 + na * .3, crumb * .75); alb *= mix(1., .8 + .32 * smoothstep(.1, .6, hS), crumb);   // loose crumbs: the scan's stones as snow
-            { float bk = smoothstep(hw - .35, hw + .05, au + edgeN), cd = smoothstep(.52, .78, nB.r * .6 + nC.g * .4); nT = mix(nT, nl * (.15 + .9 * cd) + na * .25 + (nB.ga - .5) * 1.5 + (nC.ga - .5) * .8, bk); }   // the bank: thrown snow with slumps and a few clods, not one even crust
+            { float bk = smoothstep(hw - .35, hw + .05, au + edgeN), cd = smoothstep(.52, .78, nB.r * .6 + nC.g * .4); nT = mix(nT, nl * (.2 + 1.1 * cd) + na * .3 + (nB.ga - .5) * 1.05 + (nC.ga - .5) * 1.1 + (nS.ga - .5) * .5, bk); }   // the bank: thrown snow with slumps and a few clods, not one even crust
             alb = mix(alb, vec3(.8, .81, .84) * (.86 + .2 * smoothstep(.1, .6, hS)), wrE * .85); rough = mix(rough, .7, crumb);
             alb *= mix(.95, 1.04, nA.g); }
           #else

@@ -227,7 +227,7 @@ function prof(P, u, v, hw) {   // = materials.js PROFILE prof()
   const au = Math.abs(u), wide = smooth(2.6, 3.3, hw), r1 = lanes(u, v, hw), nv = fbm(v * 0.17, u * 1.3), edgeN = (fbm(v * 0.35, u * 0.2) - 0.5) * 0.7;
   const wc = (1 - smooth(0.15, 0.7, Math.abs(Math.abs(u - lineOff(v)) - hw * 0.5 * wide))) * (1 - r1);
   const xb = au + edgeN * 0.6 - (hw - 0.35), wb = Math.exp(-xb * xb / 0.18);
-  const xk = au + edgeN * 0.8 - (hw + 0.28), bank = Math.exp(-xk * xk / 0.1) * (1 - smooth(hw + 0.6, hw + 0.88, au));
+  const xk = au + edgeN * 0.8 + (fbm(v * 0.23, Math.sign(u) * 11) - 0.5) * 0.55 - (hw + 0.28), bank = Math.exp(-xk * xk / 0.1) * (1 - smooth(hw + 0.6, hw + 0.88, au));
   const off = 1 - smooth(0.2, 0.65, r1);
   return { h: (P[0] * wc * (0.6 + 0.8 * nv) + P[1] * wb * (0.55 + 0.9 * nv) + P[2] * off * (0.75 + 0.5 * nv)) * (1 - smooth(hw + 0.1, hw + 0.6, au)) + P[3] * bank * (0.3 + 0.7 * fbm(v * 0.06, Math.sign(u) * 3) + 0.75 * fbm(v * 0.31, Math.sign(u) * 7)), r1, wc, wb, bank };
 }
@@ -339,7 +339,7 @@ class RoadBits {
       let u = a < 0.5 ? Math.sign(b - 0.5) * (hw - 0.75 + c * 1.05) : a < 0.7 ? (b - 0.5) * 1.1 + lineOff(n * DS) : (b * 2 - 1) * (hw + 0.2);
       if (r.surf[n] === 1) u = Math.sign(b - 0.5) * (hw - 0.2 + c * 0.45);   // tarmac: chippings at the edge only
       const pr = prof(this.P, u, n * DS + e * DS, hw); if (pr.r1 > 0.5 && a >= 0.5 && c > 0.25) continue;   // the lanes are swept by the tyres, a few small ones lie there
-      const rad = (B.s[0] + (B.s[1] - B.s[0]) * g * g * (pr.r1 > 0.5 ? 0.4 : 1)) * (B.c === 1 && Math.abs(u) > hw - 0.25 ? 1 + 2.2 * e * e : 1),   // clods on the ploughed bank
+      const rad = (B.s[0] + (B.s[1] - B.s[0]) * g * g * (pr.r1 > 0.5 ? 0.4 : 1)) * (B.c === 1 && Math.abs(u) > hw - 0.25 ? 1 + 1.3 * e * e : 1),   // clods on the ploughed bank
         sy = rad * B.f * (0.8 + 0.4 * c), y = this.y(n, u, e, hw) - sy * BURY;
       // rock: greys from dark to pale, some tan, some bluish; snow; wet earth
       const L = B.c === 1 ? 0.9 + 0.1 * t : B.c === 2 ? 0.5 + 0.3 * t : 0.3 + 0.4 * t * t;
