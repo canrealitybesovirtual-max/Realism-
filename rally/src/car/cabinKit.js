@@ -16,6 +16,7 @@ const paint = (g, c) => { const n = g.attributes.position.count, a = new Float32
 const frame = (p, n, up = UP) => { const z = n.clone().normalize(), x = V().crossVectors(up, z).normalize(); return new THREE.Matrix4().makeBasis(x, V().crossVectors(z, x), z).setPosition(p); };
 // a box with chamfered edges: the edges catch the light, as moulded and milled parts do
 function box(w, h, d, c, r = .0025) {
+  if (r <= .001) return paint(new THREE.BoxGeometry(w, h, d), c);   // a chamfer nobody can see: 12 triangles in place of 44
   const P = [], S = [w / 2, h / 2, d / 2], pt = (s, a) => s.map((k, i) => k * (S[i] - (i === a ? 0 : r)));   // corner s, on the face across axis a
   const tri = (a, b, e) => { const n = V().crossVectors(V(...b).sub(V(...a)), V(...e).sub(V(...a))); if (n.dot(V(...a).add(V(...b)).add(V(...e))) < 0) P.push(...a, ...e, ...b); else P.push(...a, ...b, ...e); };
   const quad = (a, b, e, f) => { tri(a, b, e); tri(a, e, f); };
