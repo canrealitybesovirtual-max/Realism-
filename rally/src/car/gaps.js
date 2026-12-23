@@ -1,8 +1,9 @@
 // Panel gaps. The car's shut lines are modelled (each panel's edge is turned in by a strip a few millimetres wide), but
 // no light model here knows that hardly any sky reaches into a 5 mm slot: the strips caught the sun and the gaps drew as
 // bright lines. This finds them once at load: narrow triangles that have another panel's edge right in front of their
-// face. The paint shader darkens them (attribute aGap, 0 or 1; carModel.js), so a shut line reads as the dark line it
-// is, while creases and open edges keep their highlights.
+// face. The paint shader darkens them (attribute aGap.x, 0 or 1; carModel.js), so a shut line reads as the dark line it
+// is. The other narrow strips are creases and open edges (aGap.y): they keep their highlights up close, and lose the
+// mirror-sharp part once they are thinner than a pixel (it drew as broken, crawling bright dashes).
 import * as THREE from 'three';
 
 const WIDTH = 0.009, REACH = 0.007, FRONT = 0.0012;   // m: widest edge strip, how close the other edge is, how far in front of the face
@@ -24,7 +25,7 @@ export function markPanelGaps(mesh) {
       const l = grid.get(c); if (l) l.push(x, y, z); else grid.set(c, [x, y, z]);
     }
   }
-  const gap = new Uint8Array(n);
+  const gap = new Uint8Array(n * 2);
   for (const t of strips) {
     const v = [at(t, 0), at(t, 1), at(t, 2)];
     A.fromArray(P, v[0] * 3); B.fromArray(P, v[1] * 3); C.fromArray(P, v[2] * 3); N.subVectors(B, A).cross(M.subVectors(C, A)).normalize();
@@ -37,7 +38,7 @@ export function markPanelGaps(mesh) {
       return 0;
     };
     const mid = (a, b) => covered((a.x + b.x) / 2, (a.y + b.y) / 2, (a.z + b.z) / 2);
-    if (covered((A.x + B.x + C.x) / 3, (A.y + B.y + C.y) / 3, (A.z + B.z + C.z) / 3) + mid(A, B) + mid(B, C) + mid(C, A) >= 2) for (const i of v) gap[i] = 255;
+    if (covered((A.x + B.x + C.x) / 3, (A.y + B.y + C.y) / 3, (A.z + B.z + C.z) / 3) + mid(A, B) + mid(B, C) + mid(C, A) >= 2) for (const i of v) gap[i * 2] = 255; else for (const i of v) gap[i * 2 + 1] = 255;
   }
-  g.setAttribute('aGap', new THREE.BufferAttribute(gap, 1, true));
+  g.setAttribute('aGap', new THREE.BufferAttribute(gap, 2, true));
 }
