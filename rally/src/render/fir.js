@@ -114,4 +114,5 @@ export function firModel(id, t, L) {
 }
 const arrays = g => Object.fromEntries(Object.entries(g).map(([k, a]) => [k, k === 'idx' ? Uint32Array.from(a) : Float32Array.from(a)]));
 // Snow has thickness: it lifts the ridge of a loaded bough, the needles of its sides hang from under it (load: treelook.js skyLoad)
-export function snowRidge(leaf, load) { for (let i = 0; i < load.length; i++) leaf.pos[i * 3 + 1] += 0.05 * leaf.ridge[i] * Math.min(1, Math.max(0, load[i] * 1.6 - 0.5)); }
+// 2 to 9 cm, by place: at one height the top of every bough was cut with a ruler
+export function snowRidge(leaf, load) { const P = leaf.pos; for (let i = 0; i < load.length; i++) { const j = i * 3; P[j + 1] += (0.055 + 0.035 * Math.sin(P[j] * 11 + P[j + 1] * 5) * Math.sin(P[j + 2] * 12 - P[j + 1] * 3 + 1)) * leaf.ridge[i] * Math.min(1, Math.max(0, load[i] * 1.6 - 0.5)); } }

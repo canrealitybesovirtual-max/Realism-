@@ -288,7 +288,9 @@ ${desert ? `          vec3 gnd = scrubGround(vW.xz); float away = smoothstep(5.8
 ${desert ? '' : `          // forest floor: where trees stand over the ground (the shade baked by chunk.js groundAttr, without the ditch's own)
           // the living tone is no lawn but needle duff and moss in patches, with a ragged border; beyond the range of the
           // brush and bilberry (veg.js) it takes their dark green too, so the wood keeps its depth to the horizon mesh
-          float m3 = vnoise(p / 6.3), m0 = vnoise(p * .55), fl0 = smoothstep(.87, .71, vAux.y + .2 * vAux.z) * smoothstep(2., 7., vAux.x), duff = smoothstep(.15, .85, fl0 + (m3 - .5) * .4 + ((m0 - .5) * 1.6 + (nB.a - .5) * 2.4 + fr * 9.) * fl0 * (1. - fl0));   // the finer noise frays the border only: a lone pine in a meadow drew a clean disc
+          float m3 = vnoise(p / 6.3), m0 = vnoise(p * .55), fl0 = smoothstep(.87, .71, vAux.y + .2 * vAux.z) * smoothstep(2., 7., vAux.x), wood = smoothstep(.2, .55, (W[0] + W[1]) / max(W[0] + W[1] + W[2], .01));
+          // in a wood the finer noise frays the border only; a few trees in a meadow (wood: the forest mask in the baked weights) let grass through all over their floor, or they stand on clean brown ovals
+          float duff = smoothstep(.15, .85, fl0 * mix(.58, 1., wood) + (m3 - .5) * .4 * mix(fl0, 1., wood) + ((m0 - .5) * 1.6 + (nB.a - .5) * 2.4 + fr * 9.) * fl0 * (1. - fl0 * mix(.3, 1., wood)));
           tone = mix(tone, mix(mix(vec3(.088, .066, .040), vec3(.056, .074, .024), smoothstep(.42, .58, m0 * .45 + m3 * .3 + nC.b * .25)), vec3(.046, .058, .024), .45 * smoothstep(45., 110., dist)), duff);
           { float f = duff * smoothstep(-.05, .2, duff - .5 + (nC.g - .5) * 1.6 + (nD.b - .5) * 1.4); W[1] += W[2] * f; W[2] *= 1. - f; }   // no lawn there: the scan with twigs, cones and moss; the last turf stands in tufts
 `}          int id[3]; float bw[3]; id[0] = 0; id[1] = 0; id[2] = 0; bw[0] = -1.; bw[1] = -1.; bw[2] = -1.;
@@ -460,7 +462,7 @@ ${desert ? '' : `              else { cv = smoothstep(0., .5, c.x - tw3 * mix(.3
       },
     });
   };
-  m.customProgramCacheKey = () => 'terrain31' + (lo ? 'q' : 'p') + (desert ? 'd' : '');
+  m.customProgramCacheKey = () => 'terrain32' + (lo ? 'q' : 'p') + (desert ? 'd' : '');
   return m;
 }
 

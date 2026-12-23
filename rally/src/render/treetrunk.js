@@ -76,7 +76,8 @@ export function birchCrown({ pos: P, nor, uv, idx, all = idx, crown, shade }, ba
     const e = (r(4) - 0.5) * 1.3 - Math.atan2(mv, mu), ce = Math.cos(e), se = Math.sin(e), roll = p => { const t = dot(p, T), u = dot(p, U), v = dot(p, V), a = u * ce - v * se, b = u * se + v * ce; return [0, 1, 2].map(k => t * T[k] + a * U[k] + b * V[k]); };
     let near = 9, w0 = 0; for (const i of wood) { const d = Math.hypot(W[i] - A[0], (W[i + 1] - A[1]) * (W[i + 1] > A[1] ? 3 : 1), W[i + 2] - A[2]); if (d < near) { near = d; w0 = i; } }   // from below rather than from above
     const reach = Math.hypot(W[w0] - A[0], W[w0 + 1] - A[1], W[w0 + 2] - A[2]), G = A.map((a, q) => W[w0 + q] + (a - W[w0 + q]) * Math.min(1, 1.25 / reach));   // where it is held now: no spray further out than a thin twig reaches, or it hangs in the air
-    if (near > 0.08) { const j = tw.pos.length / 3, d = [A[0] - W[w0], A[2] - W[w0 + 2]], l = Math.hypot(...d) || 1, x = 0.025 * d[1] / l, z = -0.025 * d[0] / l;
+    if (near > 0.08) { const j = tw.pos.length / 3, d = [A[0] - W[w0], A[2] - W[w0 + 2]], l = Math.hypot(...d) || 1, w = 0.004 + 0.008 * Math.min(near, 1.25), x = w * d[1] / l, z = -w * d[0] / l;   // 1 to 3 cm at its foot: at 5 cm it was a plank against the sky
+     
       tw.pos.push(W[w0] + x, W[w0 + 1], W[w0 + 2] + z, W[w0] - x, W[w0 + 1], W[w0 + 2] - z, ...G); tw.nor.push(...Array(3).fill([-d[1] / l * 0.6, 0.6, d[0] / l * 0.6]).flat()); tw.uv.push(0, 0, 0.05, 0, 0, Math.min(near, 1.25) * 0.4); tw.uv2.push(0, 1, 0, 1, 0, 1); tw.idx.push(j, j + 1, j + 2); }
     for (const i of I) {
       const j = i * 3, q = roll(turn(P[j] - A[0], P[j + 1] - A[1], P[j + 2] - A[2])), f = Math.min(1.2, Math.hypot(...q) / L), m = roll(turn(nor[j], nor[j + 1], nor[j + 2]));
