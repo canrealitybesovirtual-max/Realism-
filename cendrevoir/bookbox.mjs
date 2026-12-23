@@ -58,5 +58,5 @@ export function makeBookBox(THREE, scene, P, mergeGeometries) {
   n.fillStyle = 'rgba(230,225,190,0.8)'; n.fillRect(20, 0, 24, 5);
   const nT = new THREE.CanvasTexture(NC); nT.colorSpace = THREE.SRGBColorSpace;
   add(new THREE.PlaneGeometry(0.15, 0.19), new THREE.MeshLambertMaterial({ map: nT }), -0.18, 1.5, D / 2 - 0.03);
-  return { books: books.length };
+  return { group: G, books: books.length };
 }

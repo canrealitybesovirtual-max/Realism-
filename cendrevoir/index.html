@@ -147,6 +147,7 @@ import { makeCrops } from './crops.mjs';
 import { makeRooftop } from './rooftop.mjs';
 import { makeMonument } from './monument.mjs';
 import { makeBookBox } from './bookbox.mjs';
+import { bakeProp } from './bake.mjs';
 import { makeBoules } from './boules.mjs';
 import { makeSwans } from './swans.mjs';
 import { makeDogs } from './dogs.mjs';
@@ -278,8 +279,8 @@ const GARD = makeGarden(THREE, scene, P, T, mergeGeometries);                   
 const ROOFS = makeRooftop(THREE, scene, P, T);                                       // gutters, aerials, dishes, cowls, roof windows
 const _cropEye = new THREE.Vector3();
 const CROPS = makeCrops(THREE, scene, P, T, [...(GARD?.tepees ?? []), ...APPLES.map(a => [a.p[0], a.p[1], 1.6])]);                   // crops that grow a little each day
-const MONU = makeMonument(THREE, scene, P);                                    // the war memorial's tablets, bronze, chains, wreath
-const BOOKS = makeBookBox(THREE, scene, P, mergeGeometries);                   // the old phone box, now a book exchange
+const MONU = makeMonument(THREE, scene, P); if (MONU) bakeProp(THREE, MONU.group, mergeGeometries);                                    // the war memorial's tablets, bronze, chains, wreath
+const BOOKS = makeBookBox(THREE, scene, P, mergeGeometries); if (BOOKS) bakeProp(THREE, BOOKS.group, mergeGeometries);                   // the old phone box, now a book exchange
 const BOULES = makeBoules(THREE, scene, P);                                    // the boules court on Place du Petrin
 const DOGS = noSnow(scene, M, () => makeDogs(THREE, scene, P, T, CLUT));                               // a spaniel asleep on a doorstep, a yard dog by its kennel
 const SQUIR = noSnow(scene, M, () => makeSquirrels(THREE, scene, P, groundAt));                         // red squirrels in the churchyard and boules-court plane trees

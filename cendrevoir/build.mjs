@@ -16,7 +16,7 @@ import { buildInterior } from './interior.mjs';
 import { EDGE, GATE, POSTERN, TOWGATE, RING, rimR, towY, buildLand, groundY } from './outland.mjs';
 import { landColliders, layoutLand } from './outlay.mjs';
 import { boxHole, dressDoor } from './gatehouse.mjs';
-import { buildWallWalk, clearOfStairs, crowned, taken } from './wallwalk.mjs';
+import { WY, buildWallWalk, clearOfStairs, crowned, taken } from './wallwalk.mjs';
 import { pickCellars, dugAt } from './cellars-plan.mjs';
 import { cellarColliders } from './cellar-build.mjs';
 import { openRoofs } from './terraces.mjs';
@@ -479,13 +479,13 @@ function buildWaterGates(A, cols, plots) {
     for (const s of [-1, 1]) {                      // solid down to the bed beside the canal, a span over the water
       const za = s < 0 ? -21 : water, zb = s < 0 ? -water : 21;
       const yT = x0 < 0 ? CANAL.yWharf : 0, ta = s < 0 ? -TOWGATE.z1 : TOWGATE.z0, tb = s < 0 ? -TOWGATE.z0 : TOWGATE.z1;   // the way out to the towpath through its foot
-      boxHole(HK, A, cols, p.wall, x0, za, x1, zb, yBed, p.eaves, col, 'nsew', 'x', ta, tb, yT, yT + TOWGATE.h, 'water gate', 'flags');
+      boxHole(HK, A, cols, p.wall, x0, za, x1, zb, yBed, WY, col, 'nsew', 'x', ta, tb, yT, yT + TOWGATE.h, 'water gate', 'flags');
       dressDoor(HK, A, 'x', x0 < 0 ? x1 : x0, x0 < 0 ? 1 : -1, ta, tb, yT, yT + TOWGATE.h);
       abox(A, p.wall, x0, s < 0 ? -21 : 15, x1, s < 0 ? -15 : 21, p.eaves, lm.towers, col, 'nsew');
       roofOf(A, { cx: (x0 + x1) / 2, cz: s * 18, ux: 1, uz: 0, hw: (x1 - x0) / 2, hd: 3, eaves: lm.towers, roof: 'hip', pitch: 52, wall: p.wall }, rc, col);
     }
-    abox(A, p.wall, x0, -water, x1, water, -0.4, p.eaves, col, 'ew');
-    colABox(cols, x0, -water, x1, water, -0.4, p.eaves, 'water gate arch');
+    abox(A, p.wall, x0, -water, x1, water, -0.4, WY, col, 'ew');       // (from the wall-walk's height up to the eaves: watergate.mjs, the passage through)
+    colABox(cols, x0, -water, x1, water, -0.4, WY, 'water gate arch');
     // a segmental arch over the water (springing 1.3 m above it), dressed voussoirs both faces, a portcullis let down to the bed
     const ys = CANAL.yWater + 1.3, yc0 = -0.4, rise = yc0 - ys, R = (water * water + rise * rise) / (2 * rise), cy = yc0 - R, N = 18;
     const yA = z => cy + Math.sqrt(Math.max(0, R * R - z * z)), stone = hexRGB('#c9c0ad'), iron = hexRGB('#2a2826');
@@ -904,7 +904,7 @@ export function buildTown(THREE) {
   buildPavements(A, cols, plots);
   buildWalls(A, cols, plots);
   buildFeatures(A, cols, doors.filter(d => !placed.has(d.id)), plots);
-  const HA = new Acc(), high = { parts: HA.parts, perch, ...buildWallWalk(HA, cols, P, { abox, hexRGB }) }; high.lamps.push(...up2.lamps); high.places = up2.places;   // the walk along the town wall (its own meshes: high.mjs)
+  const HA = new Acc(), high = { parts: HA.parts, perch, ...buildWallWalk(HA, cols, P, { abox, hexRGB, gate: plots.find(p => p.lm?.waterArch) }) }; high.lamps.push(...up2.lamps); high.places = up2.places;   // the walk along the town wall (its own meshes: high.mjs)
   const VT = { windows: [], steps: [], shutters: [], vchim: [] }, castle = buildCastleNear(A), village = buildVillageNear(A, cols, buildHouses, { Acc, hexRGB, colBox, obox, abox, cyl, cone }, VT); interiors.push(...village.interiors);   // the ruin (castle.mjs) and Haut-Val (hautval.mjs)
   cols.push({ t: 'mesh', v: castle.solid, i: Uint32Array.from({ length: castle.solid.length / 3 }, (_, k) => k), tag: 'castle' }); { const U = buildUp(); cols.push({ t: 'mesh', v: U.pos, i: U.idx, tag: 'land' }); }
   buildFar(A);

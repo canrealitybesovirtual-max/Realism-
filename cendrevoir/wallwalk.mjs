@@ -5,9 +5,10 @@
 // - stone stairs go up from the streets (34 steps of 17.6 cm, an iron handrail, a blind arch under the high end);
 // - square watch turrets stand in three corners, a roof on oak posts over two benches and a lantern;
 // - the walk passes through both land gatehouses (a guard room over the carriage way) and behind the Villa Jaune, meets the
-//   Belvedere at both ends, and stops at shut doors in the water gates' towers.
+//   Belvedere at both ends, and goes on through the water gates' towers (watergate.mjs).
 // Local frame of a side: u along the wall (x or z), d inward from the wall's inner face (the stone is d -1.2..0), y up.
 import { GATE } from './outland.mjs';
+import { buildWaterRooms, waterWhere } from './watergate.mjs';
 
 export const WY = 6, BR = 0.9, MER = 1.85, OUTD = -0.7, IND = 0.64;            // the walk's floor, breast wall, merlon tops, the walk's edges
 const RISE = 6 / 34, GO = 0.29, SD0 = 0.7, SD1 = 1.95;                          // stairs stand outside the deck's edge, against a thickening of the wall
@@ -57,8 +58,8 @@ export function clearOfStairs(w) {
 // wide landings where the walk meets a doorway: in front of the gatehouses' and the water gates' doors
 function padsOf(w) { const o = []; for (const [u, d] of [[w.deck[0], 1], [w.deck[1], -1]]) if (Math.abs(Math.abs(u) - 78) < 8.1 && w.s === 'S' || w.shut === u) o.push([Math.min(u, u + d * 1.7), Math.max(u, u + d * 1.7)]); return o; }
 
-export function buildWallWalk(A, cols, P, { abox, hexRGB }) {
-  const C = hexRGB, mul = (c, k) => c.map(v => v * k), W1 = [1, 1, 1], ST = C('#d8d0c0'), DK = C('#b9b09f'), OAK = [1.62, 1.66, 1.62], IRON = [0.5, 0.5, 0.52], TILE = C('#8a5a48');
+export function buildWallWalk(A, cols, P, { abox, hexRGB, gate = null }) {
+  const C = hexRGB, mul = (c, k) => c.map(v => v * k), W1 = [1, 1, 1], ST = C('#d8d0c0'), DK = C('#b9b09f'), OAK = [1.45, 1.86, 2.2], IRON = [0.5, 0.5, 0.52], TILE = C('#8a5a48');
   const hs = (a, b = 0) => { const h = Math.sin(a * 91.7 + b * 47.3) * 43758.5453; return h - Math.floor(h); }, seats = [], lamps = [];
   const B = (S, m, u0, u1, d0, d1, y0, y1, col, f = 'tbioaz', solid = null) => { if (u1 < u0) [u0, u1] = [u1, u0]; if (u1 - u0 < 1e-3 || y1 - y0 < 1e-3) return; const g = SIDE[S], p = g.p(u0, d0), q = g.p(u1, d1), x0 = Math.min(p[0], q[0]), x1 = Math.max(p[0], q[0]), z0 = Math.min(p[1], q[1]), z1 = Math.max(p[1], q[1]);
     if (m) abox(A, m, x0, z0, x1, z1, y0, y1, col, [...f].map(c => g[c] ?? c).join('')); if (solid) hard(x0, x1, y0, y1, z0, z1, solid); };
@@ -133,14 +134,10 @@ export function buildWallWalk(A, cols, P, { abox, hexRGB }) {
     const S = w.s, gaps = padsOf(w).map(p => [...p, true]); if (w.s === 'N' && w.deck[0] < 0) gaps.push([w.deck[1] - LAND, w.deck[1], true]); for (const s of w.stairs) { const q = stairOf(s, w, P.terrainY); if (q.land && !s.yTop) { gaps.push([...q.land, true]); gaps.push([Math.min(q.head, q.foot), Math.max(q.head, q.foot), false]); } }
     battlements(S, ...w.par); deck(S, ...w.deck, gaps); for (const s of w.stairs) stair(w, s); for (const r of w.roof) roof(S, ...r);
     for (const [a, b] of padsOf(w)) { B(S, 'stone', a, b, 0, 1.55, -0.3, WY, ST, 'iaz', 'wall stair'); B(S, 'flags', a, b, IND, 1.55, WY - 0.02, WY + 0.012, [0.86, 0.84, 0.8], 't'); rail(S, a, b, 1.48); const far = w.deck[0] === a ? b : a; railD(S, IND, 1.55, far + (far === b ? -0.06 : 0.06)); }
-    // where the walk stops: a shut oak door in the water gate's tower, or the Belvedere's rail
-    if (w.shut !== undefined) { const u = w.shut, n = u < 0 ? -1 : 1; shutDoor(S, u, n); B(S, 'stone', u - n * 0.35, u, OUTD - 0.5, 0, WY, WY + 2.6, DK, 'tioaz', 'battlement'); }
+    // the way into a water gate's tower (the bare wall-top beside it is walled off), or the Belvedere's rail
+    if (w.shut !== undefined) { const u = w.shut, n = u < 0 ? -1 : 1; B(S, 'stone', u - n * 0.35, u, OUTD - 0.5, 0, WY, WY + 2.6, DK, 'tioaz', 'battlement'); }
     if (w.s === 'N' && w.deck[0] < 0) { const u = w.deck[1]; B(S, 'stone', u, u + 0.4, OUTD, 0, WY, WY + MER, DK, 'tioaz', 'battlement'); B(S, 'stone', u, u + 0.02, 0, 1.3, WY - 0.2, WY, ST, 'z'); rail(S, u - LAND, u, 1.23); B(S, 'stone', u - LAND, u, 0, 1.3, -0.3, WY, ST, 'iaz', 'wall stair'); B(S, 'flags', u - LAND, u, IND, 1.3, WY - 0.02, WY + 0.013, [0.86, 0.84, 0.8], 't'); railD(S, IND, 1.3, u - LAND + 0.06); }
     if (w.s === 'N' && w.deck[1] > 90) { railD(S, OUTD, IND, w.deck[1] - 0.05); bench(S, w.deck[1] - 2, w.deck[1] - 0.5); }
-  }
-  function shutDoor(S, u, n) {
-    const d0 = 0.12, d1 = 1.02, y1 = WY + 1.98, a = u, b = u + n * 0.05, c = mul(ST, 0.96); B(S, 'stone', a, u + n * 0.1, d0 - 0.2, d0, WY, y1 + 0.24, c, 'tbioaz'); B(S, 'stone', a, u + n * 0.1, d1, d1 + 0.2, WY, y1 + 0.24, c, 'tbioaz'); B(S, 'stone', a, u + n * 0.1, d0, d1, y1, y1 + 0.24, c, 'tbioaz');
-    for (let k = 0; k < 5; k++) B(S, 'wood', a, b, d0 + 0.18 * k + 0.004, d0 + 0.18 * (k + 1) - 0.004, WY, y1, mul(OAK, 0.55 + 0.14 * hs(k, u)), 'ioaz'); B(S, 'wood', a, u + n * 0.04, d0, d1, WY, y1, mul(OAK, 0.25), 'az'); for (const y of [0.35, 1.5]) B(S, 'metal', a, u + n * 0.06, d0 + 0.02, d1 - 0.2, WY + y, WY + y + 0.06, IRON, 'tbioaz'); B(S, 'metal', a, u + n * 0.1, d1 - 0.16, d1 - 0.1, WY + 0.95, WY + 1.1, IRON, 'tbioaz');
   }
   // ---------------------------------------------------------------- the corner turrets, in (p, q) inward from the walls' inner corner
   for (const t of TURRETS) {
@@ -180,12 +177,17 @@ export function buildWallWalk(A, cols, P, { abox, hexRGB }) {
     // sockets and a rack of halberds are long gone: ladders, a coil of rope and lamp-oil crates instead
     const c0 = gx + (gx < 0 ? -5.4 : 4.2); for (const [k, x, y, w2, h] of [[0, 0, 0, 0.62, 0.42], [1, 0.7, 0, 0.55, 0.36], [2, 0.12, 0.42, 0.5, 0.34]]) { B('S', 'wood', c0 + x, c0 + x + w2, d1 - 0.48, d1 - 0.05, WY + y, WY + y + h, mul([0.95, 0.8, 0.6], 0.55 + 0.1 * k), 'tioaz'); } B('S', null, c0, c0 + 1.25, d1 - 0.48, d1, WY, WY + 0.76, null, '', 'crates');
     lamps.push({ p: V('S', gx, (d0 + d1) / 2 - 0.25, y1 - 0.2), r: 2.2, y: WY, room: true }); }
+  // a lantern on an oak post with an arm at the head of each street stair
+  for (const w of WALKS) for (const S0 of w.stairs) { if (S0.park) continue; const S = w.s, u = S0.u + S0.dir * 0.06, d = SD1 - 0.07, y = WY + 2.3; B(S, 'wood', u - 0.055, u + 0.055, d - 0.055, d + 0.055, WY - 0.3, y + 0.12, oak(u + 60), 'tbioaz'); B(S, 'wood', u - 0.035, u + 0.035, d - 0.62, d - 0.055, y - 0.01, y + 0.06, oak(u + 61), 'tboaz'); Q(S, 'wood', [u, d - 0.05, y - 0.38], [u, d - 0.05, y - 0.3], [u, d - 0.36, y], [u, d - 0.44, y], oak(u), [1, 0, 0]); Q(S, 'wood', [u, d - 0.05, y - 0.38], [u, d - 0.05, y - 0.3], [u, d - 0.36, y], [u, d - 0.44, y], oak(u), [-1, 0, 0]);
+    lamps.push({ p: V(S, u, d - 0.55, y), r: 2, y: WY }); }
+  if (gate) buildWaterRooms({ B, bench, V, WY, OAK, mul, hs, IRON, lamps, p: { wall: gate.wall, rgb: C(gate.col), eaves: gate.eaves } });
   return { seats, lamps };
 }
 // ---------------------------------------------------------------- names for the place under your feet up here
 export function wallWhere(x, z, y) {
   if (y < WY - 1.6 || y > WY + 1.5) return null;
   for (const t of TURRETS) if ((x - t.c[0]) * t.a < TUR && (z - t.c[1]) * t.b < TUR && (x - t.c[0]) * t.a > -1.3 && (z - t.c[1]) * t.b > -1.3) return ['', 'Tour des Tanneurs', 'Tour du Moulin', "Tour de l'Ecluse"][t.seed] + ', the wall-walk';
+  const wr = waterWhere(x, z); if (wr) return wr;
   const d = Math.min(122.2 + z, 98.2 - z, 118.2 + x, 118.2 - x); if (d > 2.1) return null;
   for (const g of GX) if (Math.abs(x - g) < HX && z > 90) return (g < 0 ? 'Porte du Moulin' : "Porte de l'Ecluse") + ', the guard room';
   return 'Chemin de ronde, ' + (d === 122.2 + z ? 'north wall' : d === 98.2 - z ? 'south wall' : d === 118.2 + x ? 'west wall' : 'east wall');
