@@ -36,7 +36,7 @@ export function makeSunPatches(THREE, SHOPLIT, interiors, getDay, getSun) {
     }`;
   let n = 0;
   for (const e of SHOPLIT) {
-    const I = byId[e.id]; if (!I) continue;
+    const I = byId[e.id]; if (!I || I.sunOff?.includes(e.mat)) continue;
     const W = I.sunWins, mk = () => Array.from({ length: NMAX }, () => new THREE.Vector3()), O = mk(), Uu = mk(), Vv = mk(), Nn = mk(), X = Array.from({ length: NMAX }, () => new THREE.Vector4());
     W.forEach((w, i) => { const [a, b, , d] = w.q; O[i].set(...a); Uu[i].set(b[0] - a[0], b[1] - a[1], b[2] - a[2]); Vv[i].set(d[0] - a[0], d[1] - a[1], d[2] - a[2]); Nn[i].set(w.n[0], 0, w.n[1]); X[i].set(w.house ? 1 : 0, w.house ? 0 : 0.55, 0, 0); });
     const U = { uPWo: { value: O }, uPWu: { value: Uu }, uPWv: { value: Vv }, uPWn: { value: Nn }, uPWx: { value: X }, uPN: { value: W.length } };

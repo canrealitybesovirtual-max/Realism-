@@ -4,6 +4,8 @@
 import { upEdges, plantUp, STREET, HOUSES, SQUARE, COURT } from './upland.mjs';
 import { LANES, FIELDS, KIND, PLOTS, VROW, LIMIT, NLIM, HEDGES, FENCES, hedgeRuns, fenceRuns, gapsOf, laneAt, groundY, hsh, EDGE, brookZ, towY, inTownBox, outH } from './outland.mjs';
 
+import { nearMill, leatX, leatY, WEIR } from './moulinplan.mjs';
+
 const lerp = (a, b, t) => a + (b - a) * t;
 let _p = null;
 export function layoutLand() {
@@ -39,7 +41,7 @@ export function layoutLand() {
   }
 
   // ---- trees: [kind, x, z, size]
-  const tree = (kind, x, z, s) => { if (laneAt(x, z)?.e < 0.6) return; const y = G(x, z); O.trees.push({ kind, x, z, y, s, yaw: hsh(x, z) * 6.283, c: hsh(z * 1.7, x), v: hsh(x * 0.7, z * 1.3) < 0.5 ? 0 : 1 }); const r = kind === 'poplar' ? 0.32 : kind === 'apple' ? 0.13 : 0.26; box(x, y + 1.4, z, r * s, 1.6, r * s, 0, 'tree', true); };
+  const tree = (kind, x, z, s, own = false) => { if (laneAt(x, z)?.e < 0.6 || (!own && nearMill(x, z, 1.2))) return; const y = G(x, z); O.trees.push({ kind, x, z, y, s, yaw: hsh(x, z) * 6.283, c: hsh(z * 1.7, x), v: hsh(x * 0.7, z * 1.3) < 0.5 ? 0 : 1 }); const r = kind === 'poplar' ? 0.32 : kind === 'apple' ? 0.13 : 0.26; box(x, y + 1.4, z, r * s, 1.6, r * s, 0, 'tree', true); };
   O.barn = { x: -206, z: 197, yaw: 0, w: 9.6, d: 5.4 }; O.hiveAt = { x: -286, z: 158 };
   const Or = FIELDS.find(f => f[4] === KIND.orchard);
   for (let x = Or[0] + 7; x < Or[2] - 4; x += 9) for (let z = Or[1] + 6; z < Or[3] - 4; z += 9) {
@@ -51,6 +53,8 @@ export function layoutLand() {
   let hk = 0; for (const [x0, z0, x1, z1] of hedgeRuns()) { const L = Math.hypot(x1 - x0, z1 - z0); for (let s = 9; s < L - 6; s += 17, hk++) if (hsh(hk, 71) < 0.4) { const x = lerp(x0, x1, (s + hsh(hk, 5) * 7) / L), z = lerp(z0, z1, (s + hsh(hk, 5) * 7) / L); if (Math.abs(z) < 24 || laneAt(x, z)?.e < 3) continue; tree(hsh(hk, 9) < 0.55 ? 'oak' : 'ash', x, z, 0.7 + 0.5 * hsh(hk, 13)); } }
   for (const sx of [-1, 1]) for (const sz of [-1, 1]) for (let a = 150; a < 428; a += 13.5) { const x = sx * a + (hsh(a, sx) - 0.5) * 1.4, z = sz * (22.4 + hsh(a, sz + 3) * 0.8), q = laneAt(x, z); if ((q && q.e < 2) || Math.abs(Math.abs(x) - 300) < 3 || hsh(a * sx, sz) < 0.06) continue; tree('poplar', x, z, 0.85 + 0.3 * hsh(a, sx * sz)); }
   for (const s of [-1, 1]) for (let x = -330; x < 330; x += s < 0 ? 15 : 8) { const px = x + hsh(x, s) * 6, pz = brookZ(px) + s * (4.6 + 3.4 * hsh(s, x)); if ([-95.6, 111.6].some(r => Math.abs(px - r) < 7) || (s < 0 && pz < LIMIT.zs + 1.2)) continue; tree(hsh(x, s + 7) < 0.62 ? 'alder' : 'willow', px, pz, 0.75 + 0.5 * hsh(px, pz)); }
+
+  for (const [z, s, d] of [[39, 0.8, -3.9], [47.5, 0.95, -4], [55, 0.72, -3.9], [66, 1.0, -4.1], [77, 0.85, -3.9], [96, 0.9, -4.1], [150, 0.95, -4], [268, 0.9, -4.3], [279, 1.05, -4.2]]) tree('willow', leatX(z) + d, z, s, true);   // pollard willows hold the leat's west bank
 
   // ---- vines: bays of 5 m along each row (posts at the bay ends); a headland half way down for the tractor
   for (const f of FIELDS) if (f[4] === KIND.vine) {
@@ -92,7 +96,7 @@ export function layoutLand() {
   const sign = (o) => { o.y = G(o.x, o.z); O.signs.push(o); post(o.x, o.z, 0.06, 2.2, 'sign'); if (o.x2 !== undefined) post(o.x2, o.z2, 0.06, 2.2, 'sign'); };
   const N = [0, -1], S = [0, 1], E = [1, 0], W = [-1, 0];
   sign({ id: 'entree-m', x: -74.4, z: 118.6, n: S, board: 'ville' }); sign({ id: 'entree-e', x: 81.6, z: 118.6, n: S, board: 'ville' });
-  sign({ id: 'dir-colmar', x: -82.6, z: 104.4, blades: [['Colmar', '14', S], ['Verger communal', '0,1', W], ['Halage', '0,2', W]] });
+  sign({ id: 'dir-colmar', x: -82.6, z: 104.4, blades: [['Colmar', '14', S], ['Verger communal', '0,1', W], ['Moulin du Val', '0,15', W], ['Halage', '0,2', W]] });
   sign({ id: 'dir-odile', x: 73.4, z: 104.4, blades: [['Sainte-Odile', '9', S], ['Sélestat', '17', S], ['Halage', '0,2', E]] });
   sign({ id: 'dir-poterne', x: 71.3, z: -127.6, blades: [['Jardins familiaux', '', W], ['Route des Vins', '0,2', N], ['Halage', '0,2', E]] });
   sign({ id: 'dir-vins', x: 114.0, z: -287.4, blades: [['Haut-Val', '1,5', W], ['Château du Haut-Val', '0,9', N], ['Cendrevoir', '0,2', S]] });

@@ -5,6 +5,7 @@
 import { buildUp, upCell } from './upland.mjs';
 import { buildCastleNear } from './castle.mjs';
 import { buildVillageNear } from './hautval.mjs';
+import { buildMill } from './moulin.mjs';
 import { layoutFacades } from './facade-plan.mjs';
 import { layoutStreet } from './street-plan.mjs';
 import { FIR } from './advent.mjs';
@@ -904,7 +905,7 @@ export function buildTown(THREE) {
   buildWalls(A, cols, plots);
   buildFeatures(A, cols, doors.filter(d => !placed.has(d.id)), plots);
   const HA = new Acc(), high = { parts: HA.parts, perch, ...buildWallWalk(HA, cols, P, { abox, hexRGB, gate: plots.find(p => p.lm?.waterArch) }) }; high.lamps.push(...up2.lamps); high.places = up2.places;   // the walk along the town wall (its own meshes: high.mjs)
-  const VT = { windows: [], steps: [], shutters: [], vchim: [] }, castle = buildCastleNear(A), village = buildVillageNear(A, cols, buildHouses, { Acc, hexRGB, colBox, obox, abox, cyl, cone }, VT); interiors.push(...village.interiors);   // the ruin (castle.mjs) and Haut-Val (hautval.mjs)
+  const VT = { windows: [], steps: [], shutters: [], vchim: [] }, castle = buildCastleNear(A), village = buildVillageNear(A, cols, buildHouses, { Acc, hexRGB, colBox, obox, abox, cyl, cone }, VT); interiors.push(...village.interiors); const mill = buildMill(A, cols, { hexRGB, colBox }); interiors.push(mill.interior);   // the ruin (castle.mjs) and Haut-Val (hautval.mjs)
   cols.push({ t: 'mesh', v: castle.solid, i: Uint32Array.from({ length: castle.solid.length / 3 }, (_, k) => k), tag: 'castle' }); { const U = buildUp(); cols.push({ t: 'mesh', v: U.pos, i: U.idx, tag: 'land' }); }
   buildFar(A);
   // the ground the streets stand on (the hill, the canal and the lock have their own)
@@ -943,5 +944,5 @@ export function buildTown(THREE) {
   cols.push(...cellarColliders(CAVES));                          // the cellars under the houses: stairs, walls, what stands in them
   const street = layoutStreet(P, { plots, windows, houseDoors, shopFronts, interiors }); cols.push(...street.colliders);   // signs, bollards, hydrants, corner stones, tree guards (street-plan.mjs)
   const facade = layoutFacades(P, { plots, windows, houseDoors, shopFronts, interiors, doors, sills, balc, cols, terraces: up2.places }); cols.push(...facade.colliders); high.seats.push(...bistroSeats(facade, balc));   // washing, sill pots, leaning bicycles, mats (facade-plan.mjs)
-  return { high, castle, village: { ...village, vchim: VT.vchim }, street, facade, sills, balc, parts: A.parts, tris: A.tris, colliders: cols, plots, doors: [...doors, ...village.doors], interiors, chimneys, windows: [...windows, ...VT.windows], houseDoors, shopFronts, awnings, shutters: [...shutters, ...VT.shutters], surf: SURF_OUT, kgardens: KGARD, roofs, vents, steps: [...steps, ...VT.steps], uppers, caves: CAVES, upWindows: up.n() };
+  return { high, castle, village: { ...village, vchim: VT.vchim }, street, facade, sills, balc, parts: A.parts, tris: A.tris, colliders: cols, plots, doors: [...doors, ...village.doors, mill.door], interiors, chimneys, windows: [...windows, ...VT.windows], houseDoors, shopFronts, awnings, shutters: [...shutters, ...VT.shutters], surf: SURF_OUT, kgardens: KGARD, roofs, vents, steps: [...steps, ...VT.steps], uppers, caves: CAVES, upWindows: up.n() };
 }

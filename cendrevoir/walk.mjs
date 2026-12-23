@@ -4,6 +4,7 @@ import * as THREE from '../cqc/vendor/three/build/three.module.js';
 import RAPIER from '../cqc/vendor/rapier/rapier.es.js';
 import * as P from './plan.mjs';
 import { buildTown } from './build.mjs';
+import { leatX } from './moulinplan.mjs';
 
 export async function makeWalker() {
   await RAPIER.init();
@@ -47,6 +48,11 @@ export const ROUTES = (() => {
     ...P.STAIRS.map(s => [`wharf stair ${s.id} down`, [s.xs - 0.65, s.side * 11], down(s), [-3.25, -3.1]]),
     ['wharf under the Pont-Neuf (north)', [14, -6.2, -3.0], [[-14, -6.2]], [-3.25, -3.1]],
     ['wharf under the Pont du Moulin (south)', [-64, 6.2, -3.0], [[-92, 6.2]], [-3.25, -3.1]],
+    ['out of the Porte du Moulin and round the wall to the mill, over the planks to the flour counter', [-78, 101], [[-78, 114], [-90, 116], [-126, 116], [-135.8, 106], [-136, 80], [-136, 50], [-136, 28], [-139.5, 25.2], [-142.6, 24.4], [-149, 24.4], [-153.6, 22.6], [-153.6, 20.6], [-153.6, 18.4], [-153.4, 17.3], [-151.3, 17.3]], [0.1, 0.16]],
+    ["up the mill's stair to the stones and back down", [-153.6, 18.4, 0.3], [[-153.8, 13], [-154.3, 11.4], [-155.45, 11.2], [-155.45, 13], [-155.45, 15.9], [-153.8, 16], [-151.2, 14], [-151, 11.4], [-153.8, 13], [-153.8, 16], [-155.45, 15.9], [-155.45, 11.2], [-154.3, 11.4]], [0.1, 0.16]],
+    ["down the mill's stair to the pit wheel", [-153.6, 18.4, 0.3], [[-153.8, 16.2], [-155.45, 16.3], [-155.45, 14], [-155.45, 11.2], [-153.5, 11], [-151.3, 14]], [-2.9, -2.8]],
+    ["up the leat's dyke to the weir", [-142.6, 27, 0.4], [40, 80, 120, 160, 175, 200, 230, 255, 284].map(z => [leatX(z) + 2.3, z]), [1.8, 2.7]],
+    ['the towpath over the mill race', [-135, 6.9, -3], [[-160, 6.9]], [-3.25, -3.0]],
     ['wharf stair back up', [P.STAIRS[0].xs + run + 0.8, -6.2, -3.0], [[P.STAIRS[0].xs + run + 0.8, -7.95], [P.STAIRS[0].xs + 0.3, -7.95], [P.STAIRS[0].xs - 0.65, -8.0], [P.STAIRS[0].xs - 0.65, -11]], [-0.05, 0.2]],
     ['Pont-Neuf crossing', [0, -12], [[0, 12]], [-0.05, 0.2]],
     ['Pont des Tanneurs crossing', [78, 12], [[78, -12]], [-0.05, 0.2]],

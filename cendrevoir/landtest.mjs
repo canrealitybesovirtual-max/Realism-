@@ -3,6 +3,7 @@
 import RAPIER from '../cqc/vendor/rapier/rapier.es.js';
 import { makeWalker } from './walk.mjs';
 import { LANES, LIMIT, EDGE, NLIM, groundY, inTownBox, laneAt, hsh, buildLand } from './outland.mjs';
+import { noLand } from './moulinplan.mjs';
 import { regionAt } from './upplan.mjs';
 import { layoutLand } from './outlay.mjs';
 import { makeGates } from './gates.mjs';
@@ -12,7 +13,7 @@ const W = await makeWalker(); W.world.step(); const O = layoutLand(), bad = [], 
 const ray = new RAPIER.Ray({ x: 0, y: 0, z: 0 }, { x: 0, y: -1, z: 0 }), inside = (x, z) => Math.abs(x) < 300 && z < 291 && z > NLIM(x);
 let n = 0, hole = 0, off = 0;
 for (let x = -297; x < 298; x += 4.3) for (let z = -300; z < 290; z += 4.3) {
-  if (!inside(x, z + 0.6) || !inside(x, z - 0.6) || inTownBox(x, z, 2) || Math.abs(z) < 5.2) continue; n++;
+  if (!inside(x, z + 0.6) || !inside(x, z - 0.6) || inTownBox(x, z, 2) || Math.abs(z) < 5.2 || noLand(x, z)) continue; n++;
   const y = groundY(x, z); if (y === null) { hole++; continue; }
   ray.origin.x = x; ray.origin.y = y + 0.3; ray.origin.z = z; const h = W.world.castRay(ray, 6, false); if (!h) { hole++; fail('no ground under', x.toFixed(1), z.toFixed(1)); } else if (h.timeOfImpact > 0.36) off++;
 }
@@ -37,6 +38,6 @@ let km = 0; for (let k = 0; k < 14; k++) { let x, z, j = 0; do { x = (hsh(k, j) 
   for (const [min, tag, want] of [[720, 'open', () => true], [1380, 'shut', dx => dx === 1.2]]) { for (let i = 0; i < 600; i++) GT.update(1 / 60, min, far); W.world.step();
     for (const gx of [-78, 78]) for (const dx of [-1.3, 0.1, 1.2]) { W.at(gx + dx, 104, 0.4); for (let i = 0; i < 240; i++) W.step(0, -1, 1 / 60, 2.8); const thru = W.pos.z < 96; if (thru !== want(dx)) fail('gate', gx, tag, 'at', dx, thru ? 'lets you through' : 'stops you', W.pos.z.toFixed(1)); } }
   W.at(0, 12, 0.3); for (let i = 0; i < 480; i++) W.step(0, -1, 1 / 60, 2.8); if (W.pos.z > -8) fail('something on the Pont-Neuf when the gates are shut', W.pos.z.toFixed(1)); }
-const tris = buildLand().tris; if (tris > 42000) fail('land ground', tris, 'triangles (42k)');
+const tris = buildLand().tris; if (tris > 43000) fail("land ground", tris, "triangles (43k: the mill's leat)");
 console.log(`land: ${n} drops, ${ln} lane steps, ${km.toFixed(1)} km of random walks, ground ${tris} triangles, ${O.trees.length} trees`);
 for (const b of bad.slice(0, 40)) console.log('FAIL ' + b); console.log(bad.length ? `LAND FAIL (${bad.length})` : 'LAND OK'); process.exitCode = bad.length ? 1 : 0;

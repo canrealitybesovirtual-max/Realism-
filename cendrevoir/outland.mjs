@@ -9,6 +9,7 @@
 import { farRadii, FAR_NA } from './build.mjs';
 import * as P0 from './plan.mjs';
 import { addUpLanes, regionAt } from './upplan.mjs';
+import * as MO from './moulinplan.mjs';
 import { carveUp, upGroundY, upKind, upWhere } from './upland.mjs';
 
 export const EDGE = { x: 119.4, zn: -123.4, zs: 99.4 };                       // the town wall's outer faces
@@ -27,7 +28,7 @@ export const towY = x => (x < 0 ? -3.2 : -4.7 * ss((x - 123) / 52));           /
 
 // ---------------------------------------------------------------- the brook along the south edge
 export const brookZ = x => 303 + 3.2 * Math.sin(x * 0.021) + 1.6 * Math.sin(x * 0.057 + 1);
-export const brookY = x => 1.7 - x * 0.0035;                                   // its water: falls gently east
+export const brookY = x => 1.7 - x * 0.0035 + (x < MO.WEIR.x ? MO.WEIR.rise * Math.max(0, 1 - (MO.WEIR.x - x) / 95) : 0);                                   // its water: falls gently east
 
 export function facetY(x, z) {                                                       // the far grid as drawn (its facets), for the rim
   const radii = farRadii(), r = Math.hypot(x, z), Y = P0.valleyY; let j = 0; while (j + 2 < radii.length && radii[j + 1] <= r) j++;
@@ -67,6 +68,8 @@ export const LANES = [
   { id: 'jardins-l', name: 'Jardins familiaux', kind: 3, hw: 0.9, pts: rnd2([[69.6, -141], [70, -150], [73, -161.5], [66, -161.5]]) },
   { id: 'chateau', name: 'Chemin du Château', kind: 2, hw: 1.5, pts: rnd2([[120, -292], [150, -330], [70, -370], [150, -410], [100, -432.5]]) },
   { id: 'verger', name: 'Sentier du Verger', kind: 3, hw: 0.6, pts: rnd2([[-79, 170], [-110, 172], [-140, 170], [-172, 172], [-206, 186]]) },
+  { id: 'bief', name: 'Sentier du Bief', kind: 3, hw: 0.5, pts: Array.from({ length: 67 }, (_, k) => 24 + k * 4).map(z => [MO.leatX(z) + 2.3, z]) },   // on the leat's dyke, up to the weir (moulinplan.mjs)
+  { id: 'moulin', name: 'Chemin du Moulin', kind: 3, hw: 0.95, pts: rnd2([[-136, 27.5], [-139, 25.4], [-142.4, 24.4]]) }, { id: 'moulin-cour', name: 'Moulin du Val', kind: 3, hw: 1.5, pts: rnd2([[-149.2, 24.4], [-151.6, 24.2], [-153.6, 22.6], [-153.6, 20.9]]) },
   { id: 'prairie', name: 'Sentier de la Prairie', kind: 3, hw: 0.6, pts: rnd2([[-137, -120], [-139, -170], [-146, -198], [-143, -250], [-138, -290]]) },
 ];
 addUpLanes(LANES);                                                            // the ways up the hill (upland.mjs)
@@ -85,11 +88,12 @@ export const NLIM = x => { const r = LANES[2].pts; let i = 0; while (i + 2 < r.l
 export const KIND = { meadow: 0, mown: 1, plough: 2, stubble: 3, wheat: 4, cabbage: 5, vine: 6, plot: 7, verge: 8, bank: 9, orchard: 10, wood: 11 };
 const K = KIND;
 export const FIELDS = [
-  [-298, 24, -142, 110, K.meadow, 0], [-296, 124, -142, 208, K.orchard, 0], [-298, 214, -104, 290, K.stubble, 0], [-134, 122, -86, 208, K.meadow, 1],
+  [-298, 24, -160, 110, K.meadow, 0], [-296, 124, -151.6, 208, K.orchard, 0], [-298, 214, -152.4, 290, K.stubble, 0], [-134, 122, -86, 208, K.meadow, 1],
   [-70, 124, 2, 204, K.plough, 0], [8, 124, 72, 204, K.wheat, 1], [-72, 212, -4, 288, K.cabbage, 1], [2, 212, 74, 288, K.mown, 1],
   [142, 24, 298, 110, K.mown, 0], [126, 124, 298, 204, K.stubble, 1], [126, 212, 298, 288, K.meadow, 0], [90, 124, 120, 206, K.meadow, 1],
   [-298, -108, -142, -26, K.meadow, 0], [-298, -196, -150, -116, K.mown, 0], [-292, -280, -152, -204, K.vine, 1],
   [-128, -204, -66, -148, K.mown, 1], [-132, -282, 92, -212, K.meadow, 0], [-62, -204, 66, -184, K.mown, 0], [130, -282, 292, -206, K.vine, 1], [112, -198, 298, -118, K.plough, 0], [142, -110, 298, -26, K.meadow, 0],
+  [-139.4, 214, -104, 290, K.stubble, 0], [-160, 34, -151.6, 110, K.meadow, 0],                     // (either side of the leat)
 ];
 export const VROW = 1.9;                                                       // vine rows this far apart, run down the slope (north-south)
 // the allotment plots under the north wall: two rows of twelve either side of the garden path, each 9 x 11.4 m
@@ -106,14 +110,14 @@ export function kindAt(x, z) {
 // [x0, z0, x1, z1, [gap centre, width], ...] gaps measured along the line from its start
 export const HEDGES = [
   [-300, -285, -300, -21], [300, -290, 300, -21], [-300, 21, -300, 291], [300, 21, 300, 291],                    // the west and east limits
-  [-139.6, 124, -139.6, 210, [46, 3.4]], [-296, 211, -106, 211, [60, 5]], [-296, 117, -142, 117, [150, 4]],               // round the orchard, the stubble
+  [-139.6, 124, -139.6, 210, [46, 3.4]], [-296, 211, -151.4, 211, [60, 5]], [-139.6, 211, -106, 211], [-296, 117, -151.4, 117, [130, 4]],               // round the orchard, the stubble
   [5, 122, 5, 206], [-70, 208, 74, 208, [74, 5]], [123, 122, 123, 288, [30, 4], [84, 6]], [128, 208, 298, 208, [100, 5]],
   [139.5, -200, 139.5, -26, [86, 5]], [142, -114, 298, -114, [20, 4]], [-298, -112, -142, -112, [140, 5]], [-298, -200, -150, -200, [30, 5]],
   [-64, -208, 90, -208, [100, 6]], [-131, -207, -66, -207, [40, 5]],
 ];
 export const FENCES = [                                                       // chestnut posts, three wires
-  [-141, 23, -141, 109, [60, 3.4]], [-298, 23, -141, 23], [141, -110, 141, -25, [40, 3.4]], [141, 24, 141, 110, [40, 3.4]],
-  [-72.5, 122, -75, 206, [20, 4]], [75.5, 122, 77, 206, [50, 4]], [-300, 291.2, -101, 291.2], [-91, 291.2, 105.5, 291.2], [116, 291.2, 300, 291.2],   // (the last three: the brook side, the edge of the walk)
+  [-139.6, 33, -139.6, 109, [50, 3.4]], [-298, 23, -160, 23], [-160, 23, -160, 33], [-160, 33, -151.2, 33, [4.4, 3.2]], [141, -110, 141, -25, [40, 3.4]], [141, 24, 141, 110, [40, 3.4]],
+  [-72.5, 122, -75, 206, [20, 4]], [75.5, 122, 77, 206, [50, 4]], [-300, 291.2, -149.2, 291.2], [-142.6, 291.2, -101, 291.2], [-91, 291.2, 105.5, 291.2], [116, 291.2, 300, 291.2],   // (the last three: the brook side, the edge of the walk)
 ];
 const lineParts = l => { const [x0, z0, x1, z1, ...g] = l, L = Math.hypot(x1 - x0, z1 - z0), cut = g.map(([c, w]) => [c - w / 2, c + w / 2]).sort((a, b) => a[0] - b[0]), o = []; let s = 0; for (const [a, b] of [...cut, [L, L]]) { if (a - s > 0.5) o.push([s, a]); s = b; } return o.map(([a, b]) => [mix(x0, x1, a / L), mix(z0, z1, a / L), mix(x0, x1, b / L), mix(z0, z1, b / L)]); };
 export const hedgeRuns = () => HEDGES.flatMap(lineParts), fenceRuns = () => FENCES.flatMap(lineParts);
@@ -152,12 +156,12 @@ const FINER = [[-30, -440, 200, -304], [-341, -341, -262, -297]];               
 let _land = null;
 export function buildLand() {
   if (_land) return _land;
-  const R1 = rimR(), E = EDGE, W = P0.CANAL.water, Rm = Math.ceil(R1 / 10) * 10;
-  const xs = lines(-Rm, Rm, [-E.x, E.x, ...FINER.flatMap(f => [f[0], f[2]])], [[-140, -132, 2], [-132, -64, 2.6], [64, 142, 2.6], [119.4, 178, 5]], 11);
-  const zs = lines(-Rm, Rm, [...FINER.map(f => f[3]), E.zn, E.zs, -W, W, -8.7, 8.7], [[-304, -278, 2.4], [-178, -134, 6], [-30, -8.7, 2.1], [8.7, 30, 2.1], [111, 121, 2.5], [293, 313, 1.7]], 11);
+  const R1 = rimR(), E = EDGE, W = P0.CANAL.water, H = MO.HOUSE, Q = MO.RACE, Rm = Math.ceil(R1 / 10) * 10;
+  const xs = lines(-Rm, Rm, [-E.x, E.x, H.x0, H.x1, Q.x0, Q.x1, ...FINER.flatMap(f => [f[0], f[2]])], [[-153, -139, 2.4], [-139, -132, 2], [-132, -64, 2.6], [64, 142, 2.6], [119.4, 178, 5]], 11);
+  const zs = lines(-Rm, Rm, [...FINER.map(f => f[3]), E.zn, E.zs, -W, W, -8.7, 8.7, H.z0, H.z1, Q.z1], [[-304, -278, 2.4], [-178, -134, 6], [-30, -8.7, 2.1], [8.7, 30, 2.1], [111, 121, 2.5], [293, 313, 1.7]], 11);
   const nx = xs.length, nz = zs.length, Y = new Float32Array(nx * nz), pos = [], idx = [], nor = [], vi = new Int32Array(nx * nz).fill(-1);
   const roads = L => L.kind === 1;
-  const gridY = (x, z) => { const r = Math.hypot(x, z); let y = outH(x, z); const q = laneAt(x, z, roads); if (q && q.d < 7) y -= 1.15 * (1 - ss((q.d - 4.1) / 2.3)); if (r >= R1) y -= z < -290 && regionAt(x, z) ? 0.07 : 0.5; return y; };   // (where you walk on over the rim the two overlap without a ledge)
+  const gridY = (x, z) => { const r = Math.hypot(x, z); let y = outH(x, z); const q = laneAt(x, z, roads); if (q && q.d < 7) y -= 1.15 * (1 - ss((q.d - 4.1) / 2.3)); y -= MO.leatDip(x, z, y); if (r >= R1) y -= z < -290 && regionAt(x, z) ? 0.07 : 0.5; return y; };   // (where you walk on over the rim the two overlap without a ledge)
   for (let j = 0; j < nz; j++) for (let i = 0; i < nx; i++) Y[j * nx + i] = gridY(xs[i], zs[j]);
   const normal = (x, z) => { const e = 1.2, hx = outH(x + e, z) - outH(x - e, z), hz = outH(x, z + e) - outH(x, z - e), l = Math.hypot(hx, 2 * e, hz); return [-hx / l, 2 * e / l, -hz / l]; };
   const vert = (i, j) => { const k = j * nx + i; if (vi[k] < 0) { vi[k] = pos.length / 3; pos.push(xs[i], Y[k], zs[j]); nor.push(...normal(xs[i], zs[j])); } return vi[k]; };
@@ -172,7 +176,7 @@ export function buildLand() {
   };
   for (let j = 0; j + 1 < nz; j++) for (let i = 0; i + 1 < nx; i++) {
     const cx = (xs[i] + xs[i + 1]) / 2, cz = (zs[j] + zs[j + 1]) / 2;
-    if (inTownBox(cx, cz) || Math.abs(cz) < W) continue;
+    if (inTownBox(cx, cz) || Math.abs(cz) < W || MO.noLand(cx, cz)) continue;
     if (Math.min(...[[i, j], [i + 1, j], [i, j + 1], [i + 1, j + 1]].map(([a, b]) => Math.hypot(xs[a], zs[b]))) > R1) continue;
     if (FINER.some(f => cx > f[0] && cx < f[2] && cz > f[1] && cz < f[3])) { finer(i, j); continue; }
     const a = vert(i, j), b = vert(i, j + 1), c = vert(i + 1, j + 1), d = vert(i + 1, j);
@@ -194,6 +198,11 @@ export function buildLand() {
       prev = cur;
     }
   }
+  // the mill's leat: bed, banks and the dyke it rides on where the land lies lower than its water
+  { const n = Math.ceil((MO.LEAT.z1 - MO.LEAT.z0) / 3.6); let prev = null;
+    for (let m = 0; m <= n; m++) { const z = mix(MO.LEAT.z0, MO.LEAT.z1, m / n), x0 = MO.leatX(z), wy = MO.leatY(z), row = MO.LEATSEC.map(([o, h, up]) => [x0 + o, h === null ? outH(x0 + o, z) + up : wy + h, z]);
+      const cur = row.map((v, i) => { const a = row[Math.max(0, i - 1)], b = row[Math.min(row.length - 1, i + 1)], sl = (b[1] - a[1]) / (b[0] - a[0]), l = Math.hypot(sl, 1); pos.push(...v); nor.push(-sl / l, 1 / l, 0); return pos.length / 3 - 1; });
+      if (prev) for (let i = 0; i + 1 < cur.length; i++) idx.push(prev[i], cur[i + 1], cur[i], prev[i], prev[i + 1], cur[i + 1]); prev = cur; } }
   for (let t = 0; t < idx.length; t += 3) {                                    // every face up
     const [a, b, c] = [idx[t] * 3, idx[t + 1] * 3, idx[t + 2] * 3];
     if ((pos[b + 2] - pos[a + 2]) * (pos[c] - pos[a]) - (pos[b] - pos[a]) * (pos[c + 2] - pos[a + 2]) < 0) { const q = idx[t + 1]; idx[t + 1] = idx[t + 2]; idx[t + 2] = q; }
@@ -207,6 +216,7 @@ export const groundY = (x, z) => { if (inTownBox(x, z)) return null; const a = b
 export function outWhere(x, z, y) {
   for (const gx of GATE.xs) if (Math.abs(x - gx) < 3 && z > GATE.zIn && z < EDGE.zs + 1) return gx < 0 ? 'Porte du Moulin' : "Porte de l'Ecluse";
   if (inTownBox(x, z, -0.2)) return null;
+  if (MO.inHouse(x, z)) return 'Moulin du Val'; if (x > MO.YARD[0] && x < -140.6 && z > 9 && z < MO.YARD[3]) return 'Moulin du Val, the yard';
   const az = Math.abs(z); if (az < 17) return 'Towpath, ' + (z < 0 ? 'north' : 'south') + ' bank, ' + (x < 0 ? 'upstream' : 'below the lock');
   if (z < -296) { const u = upWhere(x, z, y); if (u) return u; }
   const q = laneAt(x, z); if (q && q.e < 1.5) return q.L.name;

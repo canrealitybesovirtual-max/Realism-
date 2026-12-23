@@ -9,6 +9,7 @@ import { testSeats } from './seatstest.mjs';
 import { testAngling } from './anglingtest.mjs';
 import { testWater } from './watertest.mjs';
 import { testLeaves, testRolls } from './leaftest.mjs';
+import { stepWheel, train } from './mill.mjs';
 import { testBodies } from './bodytest.mjs';
 
 let bad = 0; const fail = (...m) => { console.log('FAIL', ...m); bad++; };
@@ -46,12 +47,13 @@ for (const c of T.colliders) {
 }
 // budget: the whole town drawn must stay well inside a Quest frame; interiors are counted apart (seen only up close)
 const hill = [...T.parts.values()].filter(b => b.chunk === 'castle' || b.chunk === 'haut-val'), hillTris = hill.reduce((a, b) => a + b.p.length / 9, 0);   // the ruin and the wine village: never drawn together with the town (uplands.mjs), their own budget
+const mill = [...T.parts.values()].filter(b => b.chunk === 'moulin'), millTris = mill.reduce((a, b) => a + b.p.length / 9, 0);   // the water mill outside the west wall: its own chunk, culled with the wall between
 const inner = [...T.parts.values()].filter(b => String(b.chunk).startsWith('in:')), innerTris = inner.reduce((a, b) => a + b.p.length / 9, 0);
 console.log(`interiors: ${T.interiors.length}, ${inner.length} buckets, ${(innerTris / 1000).toFixed(1)}k triangles`);
-if (draws - inner.length - hill.length > 142) fail('too many draw buckets', draws - inner.length - hill.length); if (hillTris > 50000 || hill.length > 20) fail('castle and village over budget', hillTris, hill.length);     // the whole town (142: one-block stone and the church's oak door, one bucket each); a view draws fewer (Quest budget ~150 calls)
-if (T.tris - innerTris - hillTris > 225000) fail('too many triangles', T.tris - innerTris - hillTris);   // 200k + the 80 flats' see-through ground floors (real glass and bars, step 23)
+if (draws - inner.length - hill.length - mill.length > 142) fail('too many draw buckets', draws - inner.length - hill.length - mill.length); if (hillTris > 50000 || hill.length > 20) fail('castle and village over budget', hillTris, hill.length);     // the whole town (142: one-block stone and the church's oak door, one bucket each); a view draws fewer (Quest budget ~150 calls)
+if (T.tris - innerTris - hillTris - millTris > 225000) fail('too many triangles', T.tris - innerTris - hillTris - millTris); if (millTris > 14000 || mill.length > 10) fail('water mill over budget', millTris, mill.length);   // 200k + the 80 flats' see-through ground floors (real glass and bars, step 23)
 for (const I of T.interiors) { const bs = inner.filter(b => b.chunk === 'in:' + I.id), t = bs.reduce((a, b) => a + b.p.length / 9, 0); if (bs.length > 10 || t > (I.church ? 40000 : 25000)) fail('interior over budget', I.id, bs.length, t); }
-if (T.interiors.filter(I => !I.church && !T.village.interiors.includes(I)).length !== P.INTERIORS.length || !T.village.interiors.length) fail('interior not built (no shopfront found)', P.INTERIORS.map(i => i.id));
+if (T.interiors.filter(I => !I.church && I.id !== 'moulin' && !T.village.interiors.includes(I)).length !== P.INTERIORS.length || !T.village.interiors.length) fail('interior not built (no shopfront found)', P.INTERIORS.map(i => i.id));
 // street trees: every kind is drawn with leaves and in variants (index.html); no bare or unknown kinds
 { const kinds = new Set(P.TREES.map(t => t.kind)); for (const k of kinds) if (!['plane', 'lime', 'pine', 'chestnut', 'oak', 'apple'].includes(k)) fail('tree kind without leaves or variants', k); }
 // the valley (valley.mjs): drawn whole from every view; its own budget, no NaN
@@ -157,5 +159,11 @@ testSeats(P, T, fail);
 testWater(fail); testAngling(THREE, fail);
 // walking: the game's own character controller over scripted routes (stairs, wharves, bridges, the lock, the hill)
 for (const p of [CHECK, LAND, HILL, CAVES, SIGHTS, ...WALKS, ...UPPER]) { const r = await p; process.stdout.write(r.out); if (r.bad) fail(r.f); }
+{ // the water mill: runs up to its speed, runs down when the sluice is shut, ice holds it, and the gears drive the stones 16 times as fast
+  const S = { fill: 0, g: 1, ice: 0, w: 0, a: 0 }, run = (n, o) => { Object.assign(S, o); for (let i = 0; i < n * 30; i++) stepWheel(S, 1 / 30); return S.w * 30 / Math.PI; };
+  const slow = run(1, {}), full = run(40, {}), shut = run(40, { g: 0 }), again = run(40, { g: 1 }), ice = run(40, { ice: 1 }), t = train(1);
+  if (slow > 1.5 || full < 6 || full > 9 || shut > 0.2 || again < 6 || ice > 0.01) fail('mill wheel', slow, full, shut, again, ice);
+  if (Math.abs(Math.abs(t.nut) - 16) > 0.01) fail('mill gears', t.nut);
+}
 console.log(bad ? `TESTS FAIL (${bad})` : 'TESTS OK');
 process.exitCode = bad ? 1 : 0;
