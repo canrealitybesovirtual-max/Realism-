@@ -7,6 +7,7 @@
 // dispose() frees everything (renderer, context, geometry, textures) before the stage loads.
 import * as THREE from 'three';
 import { buildCar, CARS } from '../car/carModel.js';
+import { garageGlass } from '../car/mirrorbody.js';
 import { CAR } from '../car/vehicle.js';
 import { makeSky } from '../render/sky.js';
 import { LOOK, makeContactShadow } from '../render/look.js';
@@ -111,6 +112,7 @@ export class Turntable {
     const car = await buildCar('1977', { id: CARS[id] ? id : undefined, crew: false, shadowProxy: false });
     if (!this.alive || tok !== this.tok) return null;
     if (this.car) { this.spin.remove(this.car.root); }
+    garageGlass(car.model, car.mirrors);   // (the stage's mirrors, src/render/mirrors.js, need its rear view)
     this.car = car; car.setView?.('pre'); car.setDirt?.(0.04);   // showroom clean (the stage starts dusty)
     car.root.traverse(o => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } });
     const cs = this.contact = makeContactShadow(); car.root.add(cs);
