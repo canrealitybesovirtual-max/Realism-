@@ -4,14 +4,13 @@ import { genChunk } from './chunk.js';
 import { height } from './terrain.js';
 import { standCanopy } from './chunk.js';
 import { hash } from './rng.js';
-import { BIOMES } from './world.js';
 let world = null, road = null;
 self.onmessage = e => {
   const m = e.data;
   if (m.type === 'init') { world = m.world; const t = performance.now(); road = buildRoad(world); self.postMessage({ type: 'ready', ms: performance.now() - t }); return; }
   if (m.type === 'far') {      // horizon terrain: coarse grid, distant forest raised into a canopy silhouette
-    const t = performance.now(), n = m.res + 1, step = m.size / m.res, B = BIOMES[world.biome];
-    const pos = new Float32Array(n * n * 3), can = new Float32Array(n * n), col = new Float32Array(n * n * 3), idx = new Uint32Array(m.res * m.res * 6), info = {};
+    const t = performance.now(), n = m.res + 1, step = m.size / m.res;
+    const pos = new Float32Array(n * n * 3), can = new Float32Array(n * n), col = new Float32Array(n * n), idx = new Uint32Array(m.res * m.res * 6), info = {};
     const h = new Float32Array(n * n);
     for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) { const x = m.x + (i - m.res / 2) * step, z = m.z + (j - m.res / 2) * step; h[j * n + i] = height(world, road, x, z, info); }
     const SC = [0, 0];
@@ -27,11 +26,9 @@ self.onmessage = e => {
       // the coarse grid cuts across crests: the canopy stands on the highest ground around its vertex (half a cell)
       let hx = h[k]; if (fm > 0) for (const [a, b] of [[-0.35, -0.35], [0.35, -0.35], [-0.35, 0.35], [0.35, 0.35]]) hx = Math.max(hx, height(world, road, m.x + x + a * step, m.z + z + b * step, info));
       pos[k * 3] = x; pos[k * 3 + 1] = h[k]; pos[k * 3 + 2] = z; can[k] = (SC[0] * jit + hx - h[k]) * fm;
-      // rock on steep ground, but not under a closed stand (it read as pale grey crowns on forested crests); darker,
-      // browner rock and soil than before (0.33 grey was as bright as the haze); the shader adds tone / strata (chunks.js)
-      const rock = Math.min(1, Math.max(0, (sl - 0.5) * 2)) * (1 - 0.8 * fm), snow = B.snow;
-      const g = [0.035, 0.055, 0.034], soil = B.dryness > 0.8 ? [0.42, 0.27, 0.17] : [0.14, 0.135, 0.085], rk = [0.17, 0.16, 0.145];
-      for (let c = 0; c < 3; c++) col[k * 3 + c] = snow ? 0.75 * (1 - fm * 0.7) + rk[c] * rock * 0.2 : (soil[c] * (1 - fm) + g[c] * fm) * (1 - rock) + rk[c] * rock;
+      // rock on steep ground, but not under a closed stand (it read as pale grey crowns on forested crests); the tone
+      // of ground, rock and forest is the shader's (chunks.js farMaterial, the same field as the near terrain)
+      col[k] = Math.min(1, Math.max(0, (sl - 0.5) * 2)) * (1 - 0.8 * fm);
     }
     let o = 0; for (let j = 0; j < m.res; j++) for (let i = 0; i < m.res; i++) { const a = j * n + i; idx.set([a, a + n, a + 1, a + 1, a + n, a + n + 1], o); o += 6; }
     // crown fringe (src/world/chunks.js): the forested cells within FRINGE_R of the centre (beyond it a crown is under a pixel)

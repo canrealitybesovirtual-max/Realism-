@@ -63,14 +63,15 @@ Metadata (tile metres, authors, mean colour) in assets/tex/ground.json.
 |---|---|---|---|
 | forrest_ground_03 | needle / cone litter under spruce and pine | Rob Tuytel | 2 m |
 | forest_leaves_02 | feather-moss carpet, twigs | Rob Tuytel | 3 m |
-| sparse_grass | verge / clearing grass | Amal Kumar | 2 m |
+| sparse_grass | mountain dry grass | Amal Kumar | 2 m |
+| turf | grass ground of every green biome | none: painted by `python3 tools/build_turf.py` (this project) | 2 m |
 | stony_dirt_path | bare soil on fresh cut banks | eye-candy.xyz | 2.17 m |
 | mud_forest | wet ditch bottom | eye-candy.xyz | 2.35 m |
 | brown_mud_rocks_01 | shoulder: loose stones in soil, scree | Rob Tuytel | 1.3 m |
 | mossy_rock | rock with lichen on cuts (forest, tarmac, mud) | Rob Tuytel | 3 m |
 | rock_boulder_dry | rock (snow, mountain) | Dimitrios Savva, Rico Cilliers | 1.8 m |
 | snow_02, snow_03 | snow cover, dirty ploughed verge snow | Rob Tuytel | 2 m |
-| grass_ground, forest_ground_04 | mountain meadow, dry soil | Charlotte Baglioni; Rob Tuytel, Rico Cilliers | 2.51 m, 3.15 m |
+| grass_ground, forest_ground_04 | lawn (no longer used: no blades in it, replaced by turf), dry soil | Charlotte Baglioni; Rob Tuytel, Rico Cilliers | 2.51 m, 3.15 m |
 | leafy_grass, brown_mud_02 | countryside grass, soil | Charlotte Baglioni; Rob Tuytel | 2 m, 1.3 m |
 | red_sand, sandy_gravel_02, dry_ground_rocks, rock_face, rocky_gravel | desert | Rohit Seervi; Dario Barresi; Rob Tuytel; Greg Zaal, Dario Barresi; Dario Barresi, Dimitrios Savva | 3 / 2.53 / 4 / 2.38 / 1.81 m |
 | lichen_rock | fetched, not used (reads as bark at a distance) | Rico Cilliers | 2 m |
@@ -474,7 +475,9 @@ Impostors of every tree kind: `node tools/bake_impostors.mjs` (no browser, ~75 s
 | pine0-2 | trees.bin pine0/1/2 | https://polyhaven.com/a/pine_tree_01 | Rico Cilliers, Rob Tuytel | CC0 | 6.8k / 1.5k | same pipeline from 4.1-6.8 M needle triangles (cards_pine) |
 | sapFir, sapPine | trees.bin | https://polyhaven.com/a/fir_sapling , https://polyhaven.com/a/pine_sapling_small | Rob Tuytel, Rico Cilliers | CC0 | 1.1k / 0.5k | cards from the sapling needles (shared species atlas) |
 | grass, grass2, grass3 | props tuftA/B/C | ambientCG Foliage001 / 002 / 006 / 007 (https://ambientcg.com/view?id=Foliage001 ...) | ambientCG (Lennart Demes) | CC0 | 1.6-2.1k / 0.4-0.5k | photographed blades (colour, opacity, normal) on curved blade strips, 6-8 tufts per 1.5 m patch; blade atlas blades_c/_n |
-| grassDry | props grassDry | https://polyhaven.com/a/grass_medium_01 , grass_medium_02 (dry_diff) | Rob Tuytel, Rico Cilliers | CC0 | 4.0k / 0.9k | scanned clumps arranged in patches |
+| grassDry | props grassDry | https://polyhaven.com/a/grass_medium_01 , grass_medium_02 (dry_diff) | Rob Tuytel, Rico Cilliers | CC0 | 4.0k / 0.9k | scanned clumps arranged in patches; no longer placed (the cover's dry strips replace it) |
+| cover (sward, 8 strips) | tex sward_c (hi 2048 px 1.9 MB, lo 1024 px 0.6 MB) | https://ambientcg.com/view?id=Foliage001 , Foliage002 , Foliage003 , Foliage004 , Foliage006 , Foliage007 , LeafSet005 , LeafSet020 , LeafSet022 | ambientCG (Lennart Demes) | CC0 | 9-14 cards x 4 / 5-7 x 2 / 2 x 2 | `python3 tools/build_sward.py`: photographed blades, seed heads and leaves composed into 2.4 m strips that wrap around, stored as a ratio to their mean; the flowers of the last strip are drawn by the script |
+| cactus0-2 (desert) | cactus.bin / .json, tex cactus_c | none: made by `python3 tools/build_cactus.py` | this project | n/a | 2.7-5.7k / 0.3-0.8k / 0.1-0.35k | ribbed saguaro stems with arms, 8.3-10.3 m, trunk radius of the snag collider |
 | fern, fern2 | fernA/B | https://polyhaven.com/a/fern_02 | Rob Tuytel, Rico Cilliers | CC0 | 2.4k / 1.0k | alpha from fern_02_alpha |
 | shrub, shrub2 | shrubA/B | https://polyhaven.com/a/shrub_02 | Rico Cilliers | CC0 | 5.2k / 1.6k | |
 | weed | weed | https://polyhaven.com/a/weed_plant_02 | Poly Haven | CC0 | 3.0k / 0.8k | |

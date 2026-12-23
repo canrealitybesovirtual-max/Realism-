@@ -74,7 +74,7 @@ function lodFade(m) {
   m.customProgramCacheKey = () => (key ? key.call(m) : '') + '|lodt';
   m.needsUpdate = true;
 }
-const GROUND = /^(grass|grass2|grass3|grassDry|fern|fern2|weed|twigs|roadStone|branches)$/;
+const GROUND = /^(grass|grass2|grass3|fern|fern2|weed|twigs|roadStone|branches)$/;
 export class VegPool {
   constructor(scene, lib, q, onAdd, cone = null) {
     Object.assign(this, { scene, lib, q, onAdd, cone });   // cone: the view budget (src/world/viewcone.js): tree bands shorter beside / behind the view
@@ -311,7 +311,7 @@ export class VegPool {
           const dx = e.P[i * 3] - pos.x, dz = e.P[i * 3 + 2] - pos.z; let d = Math.sqrt(dx * dx + dz * dz);
           if (tree) { if (this.tree(pos, e, i, K, d, nb, cull, tMax, this.cone ? this.cone.vegK(dx, dz) : 1)) full++; else if (e.bd[i] === HID) hid++; else imp++; continue; }
           let bi = 0; while (bi < nb && d > B[bi].d) bi++;
-          if (bi > 0 && K.thin && ((i * 2654435761) >>> 0) % 1000 < K.thin) continue;
+          if (bi > 0 && bi < nb && (B[bi].thin ?? K.thin) && ((i * 2654435761) >>> 0) % 1000 < (B[bi].thin ?? K.thin)) continue;
           if (bi < nb && B[bi].near) { B[bi].cand.push(e, i); B[bi].code.push(0); }
         }
       }
