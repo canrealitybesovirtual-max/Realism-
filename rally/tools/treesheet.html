@@ -1,0 +1,40 @@
+<!doctype html><html><body style="margin:0;background:#000;overflow:hidden"><script type="importmap">{"imports":{"three":"../vendor/three/build/three.module.js","three/addons/":"../vendor/three/addons/"}}</script>
+<script type="module">
+// Tree LOD sheet: every tree kind as near model | mid LOD | impostor side by side, in the game's own sky, sun, shadows,
+// metering and post, without booting a stage. ?quality=pc|quest &biome= &weather= &tod= &kinds=pine0,lpFir1,...
+// window.shot({ k: kind index, d: distance m, az: camera azimuth deg, h: camera height m, y: aim height (share of the tree), fov, only: tier })
+import * as THREE from 'three';
+import { buildVegLib, IMPREF } from '../src/render/veg.js';
+import { treeTint } from '../src/render/treelook.js';
+import { makeWorld, BIOMES } from '../src/gen/world.js';
+import { makeSky, sunFor } from '../src/render/sky.js';
+import { todSun } from '../src/ui/flow.js';
+import { LOOK, installFog, setupLook, prepObject, lookUpdate, render } from '../src/render/look.js';
+import { pickProfile } from '../src/quality.js';
+const P = new URLSearchParams(location.search), q = pickProfile(P.get('quality') || 'pc');
+const world = makeWorld({ seed: P.get('seed') || '1977', biome: P.get('biome') || 'forest', weather: P.get('weather') || 'clear', km: 4 }), B = BIOMES[world.biome];
+const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true }); renderer.setSize(innerWidth, innerHeight); document.body.appendChild(renderer.domElement);
+const scene = new THREE.Scene(), cam = new THREE.PerspectiveCamera(50, innerWidth / innerHeight, 0.05, 4000);
+LOOK.sunDir.copy(todSun(sunFor(world), P.get('tod') || 'afternoon')); LOOK.night = P.get('tod') === 'night';
+installFog(LOOK.sunDir, 0.009, q.cascades);
+const sky = makeSky(scene, renderer, B, world.weather, q, world.biome); setupLook(renderer, scene, cam, q, sky);
+const lib = await buildVegLib(renderer, q, world);
+IMPREF.value.set(0, 0, 0);
+const ground = new THREE.Mesh(new THREE.CircleGeometry(6000, 64).rotateX(-Math.PI / 2), new THREE.MeshStandardMaterial({ color: B.snow ? 0xdfe4ea : 0x4a4a2c, roughness: 1 })); ground.receiveShadow = true; scene.add(ground);
+const kinds = (P.get('kinds') || 'pine0,pine1,lpFir1,lpFir4,lpBirch1,lpBirch5,snag').split(','), DX = 400, tiers = [];
+const m4 = new THREE.Matrix4();
+kinds.forEach((k, ki) => lib[k].bands.forEach((b, t) => { const w = Math.max(9, lib[k].size.x * 1.25), x = ki * DX + (t - 1) * w;
+  for (const p of b.parts) { const g = p.geo.clone(), im = new THREE.InstancedMesh(g, p.mat, 1), c = new Float32Array(3), sp = /^pine/.test(k) ? 'pine' : /Birch/.test(k) ? 'birch' : /Fir/.test(k) ? 'fir' : 'snag';
+    treeTint(sp, 3, 5, 1, c, 0); im.setMatrixAt(0, m4.makeRotationY(0.6).setPosition(x, 0, 0)); im.instanceColor = new THREE.InstancedBufferAttribute(c, 3);
+    g.setAttribute('aInst', new THREE.InstancedBufferAttribute(new Float32Array(p.imp ? [p.layer, 1] : [0.5, 0]), 2)); im.castShadow = !!p.shadow; im.receiveShadow = true; im.frustumCulled = false; if (p.depthMat) im.customDepthMaterial = p.depthMat;
+    scene.add(im); prepObject(im); tiers.push({ im, t }); } }));
+window.shot = s => { const k = kinds[s.k || 0], H = lib[k].size.y, a = (s.az || 0) * Math.PI / 180, x = (s.k || 0) * DX, d = s.d || 40;
+  for (const o of tiers) o.im.visible = s.only === undefined || o.t === s.only;
+  // az: the camera's direction against the sun's azimuth (0: sun behind the camera, 180: looking into it); the row turns with it
+  const sa = Math.atan2(LOOK.sunDir.x, LOOK.sunDir.z) + a, dir = new THREE.Vector3(Math.sin(sa), 0, Math.cos(sa)), side = new THREE.Vector3(dir.z, 0, -dir.x), w = Math.max(9, lib[k].size.x * 1.25);
+  for (const o of tiers) { const e = o.im.instanceMatrix.array, ki = Math.round(e[12] / DX); if (Math.abs(ki * DX - x) < 1 && o.row === undefined) o.row = ki; }
+  for (const o of tiers) if (o.row === (s.k || 0)) { const e = o.im.instanceMatrix; e.array[12] = x + side.x * (o.t - (s.only ?? 1)) * w; e.array[14] = side.z * (o.t - (s.only ?? 1)) * w; e.needsUpdate = true; }
+  cam.position.set(x + dir.x * d, s.h ?? 1.6, dir.z * d); cam.fov = s.fov || 50; cam.lookAt(x, H * (s.y ?? 0.5), 0); cam.updateProjectionMatrix(); cam.updateMatrixWorld();
+  sky.follow?.(cam.position); for (let i = 0; i < 4; i++) { lookUpdate(cam); render(renderer, scene, cam); } return true; };
+await renderer.compileAsync(scene, cam); shot({}); window.ready = true;
+</script></body></html>

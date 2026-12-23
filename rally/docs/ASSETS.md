@@ -465,11 +465,12 @@ interior. The Fabia's body mesh had lost its livery map in the Sketchfab export;
 
 ## Vegetation in the game (step 3, Dec 4): assets/veg/
 Built by `node --max-old-space-size=10000 tools/build_trees.mjs prep`, the bake page `tools/bake/vegbake.html` (driver: one headless Chromium, renders the real needle geometry), `tools/build_trees.mjs pack`, `node tools/build_veg.mjs`, `python3 tools/build_blades.py`. Preview: `tools/preview.html?scene=forest|row|grass|props`.
-No generated trees: every tree is the real Poly Haven geometry; its needles are rendered from the real twig meshes into card atlases and octahedral impostors.
+No generated trees: every tree is the real Poly Haven geometry; its needles are rendered from the real twig meshes into card atlases.
+Impostors of every tree kind: `node tools/bake_impostors.mjs` (no browser, ~75 s, ~150 MB) rasterises the shipped LOD0 models (the CC0 Poly Haven and the CC BY 4.0 LOLIPOP trees below, same credits) into `assets/veg/tex/imp/` (15 kinds, 5.1 MB: `<kind>_c.webp` 1024 colour + coverage, `<kind>_n.webp` 512 normal + depth, `detail.webp` painted needles / twigs / leaves, `imp.json` sizes), one set for Quest and PC. The colours come from src/render/treelook.js: bake again after changing it. Tree LOD sheet: `tools/treesheet.html`.
 
 | kind(s) | runtime asset | source | author | licence | tris LOD0 / LOD1 | notes |
 |---|---|---|---|---|---|---|
-| fir0-2, snag | trees.bin fir0/1/2, snag | https://polyhaven.com/a/fir_tree_01 | Rico Cilliers, Rob Tuytel | CC0 | 6.8k / 1.5k (fir0) | real trunk + branches (meshoptimizer), 450 / 100 needle sprays as 3 crossed cards each, cards_fir atlas (32 sprays x 3 views, 2048x3072) rendered from 2.2-4.1 M real needle triangles; impostor 8x8 hemi-octahedral frames, albedo + normal + depth; snag = fir c without needles |
+| fir0-2, snag | trees.bin fir0/1/2, snag | https://polyhaven.com/a/fir_tree_01 | Rico Cilliers, Rob Tuytel | CC0 | 6.8k / 1.5k (fir0) | real trunk + branches (meshoptimizer), 450 / 100 needle sprays as 3 crossed cards each, cards_fir atlas (32 sprays x 3 views, 2048x3072) rendered from 2.2-4.1 M real needle triangles; snag = fir c without needles |
 | pine0-2 | trees.bin pine0/1/2 | https://polyhaven.com/a/pine_tree_01 | Rico Cilliers, Rob Tuytel | CC0 | 6.8k / 1.5k | same pipeline from 4.1-6.8 M needle triangles (cards_pine) |
 | sapFir, sapPine | trees.bin | https://polyhaven.com/a/fir_sapling , https://polyhaven.com/a/pine_sapling_small | Rob Tuytel, Rico Cilliers | CC0 | 1.1k / 0.5k | cards from the sapling needles (shared species atlas) |
 | grass, grass2, grass3 | props tuftA/B/C | ambientCG Foliage001 / 002 / 006 / 007 (https://ambientcg.com/view?id=Foliage001 ...) | ambientCG (Lennart Demes) | CC0 | 1.6-2.1k / 0.4-0.5k | photographed blades (colour, opacity, normal) on curved blade strips, 6-8 tufts per 1.5 m patch; blade atlas blades_c/_n |
@@ -577,9 +578,8 @@ server on :8811 and Playwright; bake page tools/bake/lolipopbake.html). Runtime:
   dilated into transparent texels. Foliage carries `_CROWN` (crown normal) and `_SHADE` (crown occlusion) per vertex
   (birch atlas bark tiles excluded). Positions / normals / UVs in [0,1] quantized (KHR_mesh_quantization, no decoder).
   glTF validator: 0 errors (warning: tangents generated at runtime).
-- Far tier: octahedral (hemisphere) impostor, 8 x 8 frames baked from LOD0 (albedo with the in-game crown shade, object normal +
-  depth), 1024 hi / 512 lo, same shader layout as the PH trees; the impostor looks up its received shadow R toward the sun (no
-  self-shadow of its own quad). The pack's fir billboards (4 side views + top, 512 / 256 px) are kept as `fir*_lod3.glb` (fallback only).
+- Far tier: impostors from tools/bake_impostors.mjs, as the PH trees; the impostor looks up its received shadow one tree size toward
+  the sun (no self-shadow of its own quad). The old 8 x 8 octahedral atlases (`tex/*/imp_*`) are used by tools only. The pack's fir billboards (4 side views + top, 512 / 256 px) are kept as `fir*_lod3.glb` (fallback only).
 - Small firs (fir7-9, 1.3-1.5 m) have no impostor and no obstacle (sapling bands).
 
 | tree | height m | crown r (95 %) m | trunk r @1.3 m | tris LOD0 / LOD1 / LOD2 / LOD3 | KB LOD0 / 1 / 2 |

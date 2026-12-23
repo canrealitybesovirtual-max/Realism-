@@ -19,45 +19,41 @@
 //  - band distances scale with the tree's height (screen size): a 25 m spruce keeps its model further out
 //    than a 5 m pole.
 //  - near trees never visibly switch (owner, Quest): within occ.keep (15 m) a tree always draws its model
-//    (no occlusion impostor / cull); an occluded tree past it crossfades to its impostor at occ.keep (no more
-//    models than before: the band distances and the culling beyond are unchanged); occlusion has
-//    hysteresis (1.3 x occ.full to leave the model), and every LOD boundary (model band -> next band, last band -> impostor) is a screen-door
-//    crossfade over W = max(2.5, 0.12 D) m: the tree is in both bands there, aInst.y = +D (fading out) / -D
-//    (fading in; impostor: 2 + D) and the shaders dither by the live camera distance (lodFade below,
-//    veg.js impostor), so the fade is smooth between reclassifications. Membership margin: FADE_M.
+//    (no occlusion impostor / cull). Every other change of representation (model band <-> next band <-> impostor <->
+//    hidden) is a short screen-door crossfade in time (FADE_T), started when the tree is reclassified: a camera that
+//    stands still never shows a dither, wherever it stops. Per tree: bd its band, pb the band before, ts when it
+//    switched; both are drawn while the fade runs, aInst.y = +(1000 + ts) fading out / -(1000 + ts) fading in
+//    (lodFade below; the impostor the other way round, veg.js). Hysteresis: HYS on the band distances, 1.3 x occ.full
+//    on the occlusion; no fade after a camera jump (a new view starts complete).
 //  - far trees never pop (owner, Quest: "distant trees disappear and spawn"): a tree is culled only when it is really
 //    hidden: every ray to it, its tip included, passes under the canopy of >= occ.cull rows, crowns counted as cones
 //    (a ray just under the tops of the trees in front passes their thin tips, so tree lines on ridges and across
 //    valleys keep their outline), and a tip above the eye (seen against the sky / far slopes) needs 1.5 x that;
 //    hysteresis (in at 1.1 x cull, out at 0.8 x) and a time fade (FADE_T) both ways, also where the sweep radius
 //    ends. A chunk that changes LOD keeps every tree's state (same trees, matched by position), and far chunks
-//    keep every tree: small ones are thinned per tree in the impostor shader (FARFADE.zw, dithered by distance),
+//    keep every tree: small ones are thinned per tree in the impostor shader (FARFADE.zw, shrinking away one by one),
 //    not dropped with the chunk LOD. Near the streamed radius the impostors hand over to the horizon mesh's
-//    canopy (FARFADE.xy, src/world/chunks.js).
+//    canopy (viewcone.js viewBand, src/world/chunks.js): each tree sinks away at its own distance in the band.
 //  - warm-up: the first frames show every band's meshes (count 0) so all shader programs, shadow
 //    depth variants included (look.js CasterSets), compile during loading, not mid-stage
 import * as THREE from 'three';
 import { KIND, IREC, CHUNK } from '../gen/chunk.js';
-import { IMPREF, LODT, FARFADE } from '../render/veg.js';
+import { IMPREF, LODT, FADE_T, DITHER } from '../render/veg.js';
+import { treeTint } from '../render/treelook.js';
 
 const _m = new THREE.Matrix4(), _q = new THREE.Quaternion(), _e = new THREE.Euler(), _v = new THREE.Vector3(), _s = new THREE.Vector3();
 const _f = new THREE.Frustum(), _pm = new THREE.Matrix4(), _sph = new THREE.Sphere(), _pos = new THREE.Vector3(), _pc = new THREE.Matrix4();
 const OC = 4, ON = CHUNK / OC;                         // occlusion grid: 4 m cells, 32 x 32 per chunk
 const gkey = (cx, cz) => (cx + 4096) * 8192 + (cz + 4096);
 const HREF = 14;                                       // m: tree height the band distances are tuned for
-const VIS = [1, 0.5, 0];
-// impostor aInst.y per state: 0 drawn, 1 model, 2 hidden, 3 crossfade by distance (2 + D), 4 / 5 fading in / out by time since t0 (+-(1000 + t0))
-// (model <-> impostor), 6 / 7 fading out to hidden / in from hidden by time (occlusion cull, no model)
-const visOf = (s, fd) => s === 3 ? 2 + fd : s === 4 || s === 7 ? 1000 + fd : s === 5 || s === 6 ? -(1000 + fd) : VIS[s];
-const isModel = s => s === 1 || s === 3 || s === 4 || s === 5, isHid = s => s === 2 || s === 6;
+const IMP = 100, HID = 101;                             // tree bands past the model bands 0, 1 ...: impostor, hidden
+const HYS = 1.025;                                       // a tree leaves a band this factor past its distance and enters it this factor inside
 const CONE = 6;                                          // m: crowns are cones: a ray this far under the canopy top meets the full cover
 const pkey = (x, z) => (Math.round(x * 8) + 5e6) * 1e7 + (Math.round(z * 8) + 5e6);   // a tree's identity across chunk LODs
 const THIN_H = 13.6;                                     // m: trees lower than this may be thinned in the distance (half of them)
-const FADE_T = 0.5;                                    // s: occlusion switches (model <-> impostor) crossfade over time
-const FADE_M = 3;                                        // m: crossfade membership margin (trees are reclassified every 3 m of camera movement)
-const fadeW = D => Math.max(2.5, D * 0.12);              // m: width of a LOD crossfade ending at D (same formula in the shaders)
-// near-band tree materials: per instance aInst.y = 0 (drawn), +D (fading out toward D), -D (fading in from D - W):
-// complementary screen-door dither by the instance's live distance; fully faded copies are not rasterised
+const spOf = k => (/^pine|^sapPine/.test(k) ? 'pine' : /^lpBirch/.test(k) ? 'birch' : /^lpFir/.test(k) ? 'fir' : /^sapFir|^fir/.test(k) ? 'sapFir' : k === 'snag' ? 'snag' : null);   // tint family (treelook.js)
+// near-band tree materials: per instance aInst.y = 0 (drawn), +(1000 + t0) (fading out since t0), -(1000 + t0) (fading
+// in): complementary screen-door dither, so the two copies together always cover the tree once
 function lodFade(m) {
   if (!m || m.userData.lodFade) return; m.userData.lodFade = true;
   const prev = m.onBeforeCompile, key = m.customProgramCacheKey;
@@ -65,24 +61,20 @@ function lodFade(m) {
     prev?.call(m, s, r);
     const decl = /attribute\s+vec2\s+aInst\b/.test(s.vertexShader) ? '' : 'attribute vec2 aInst;';
     s.uniforms.uLodT = LODT;
-    s.vertexShader = s.vertexShader.replace('#include <common>', `#include <common>\n${decl} varying vec2 vLodF; uniform float uLodT;`)
+    s.vertexShader = s.vertexShader.replace('#include <common>', `#include <common>\n${decl} flat varying vec2 vLodF; uniform float uLodT;`)
       .replace('#include <project_vertex>', `#include <project_vertex>
         vLodF = vec2(0.);
         #ifdef USE_INSTANCING
-        if (aInst.y != 0.) { float lfD_ = abs(aInst.y), lfW_ = max(2.5, lfD_ * .12);
-          float lfF_ = lfD_ > 999. ? clamp((uLodT - (lfD_ - 1000.)) / ${FADE_T.toFixed(2)}, 0., 1.)   // occlusion switch: by time
-            : clamp((distance((modelMatrix * instanceMatrix * vec4(0., 0., 0., 1.)).xyz, cameraPosition) - (lfD_ - lfW_)) / lfW_, 0., 1.);
-          vLodF = vec2(sign(aInst.y), lfF_);
-          if ((aInst.y > 0. && lfF_ >= 1.) || (aInst.y < 0. && lfF_ <= 0.)) gl_Position = vec4(0., 0., 2., 1.); }   // fully faded: clipped
+        if (abs(aInst.y) > 999.) vLodF = vec2(sign(aInst.y), clamp((uLodT - (abs(aInst.y) - 1000.)) / ${FADE_T.toFixed(2)}, 0., 1.));
         #endif`);
-    s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec2 vLodF;')
+    s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nflat varying vec2 vLodF;')
       .replace('#include <clipping_planes_fragment>', `#include <clipping_planes_fragment>
-        if (vLodF.x != 0.) { float lfH_ = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(.06711056, .00583715)))); if (vLodF.x > 0. ? lfH_ < vLodF.y : lfH_ >= vLodF.y) discard; }`);
+        if (vLodF.x != 0. && (${DITHER} < vLodF.y) == (vLodF.x > 0.)) discard;`);
   };
-  m.customProgramCacheKey = () => (key ? key.call(m) : '') + '|lodf';
+  m.customProgramCacheKey = () => (key ? key.call(m) : '') + '|lodt';
   m.needsUpdate = true;
 }
-const GROUND = /^(grass|grass2|grass3|grassDry|fern|fern2|weed|twigs|roadStone|branches)$/;                               // state -> aInst.y (0 impostor, 1 near model, 2 hidden)
+const GROUND = /^(grass|grass2|grass3|grassDry|fern|fern2|weed|twigs|roadStone|branches)$/;
 export class VegPool {
   constructor(scene, lib, q, onAdd, cone = null) {
     Object.assign(this, { scene, lib, q, onAdd, cone });   // cone: the view budget (src/world/viewcone.js): tree bands shorter beside / behind the view
@@ -95,7 +87,7 @@ export class VegPool {
       const L = lib[k]; if (!L || !L.bands.length) return;
       const r = Math.max(L.size.x, L.size.z, L.size.y) * 0.6;
       const bands = L.bands.map((b, bi) => ({ ...b, last: bi === L.bands.length - 1, near: b.d !== Infinity, cap: 0, n: 0, meshes: [], cand: [], mat: null, col: null, inst: null }));
-      const K = { k, ki, r, cy: L.size.y * 0.5, H: L.size.y, D: Math.max(L.size.x, L.size.z), bands, layer: -1 };
+      const K = { k, ki, sp: spOf(k), r, cy: L.size.y * 0.5, H: L.size.y, D: Math.max(L.size.x, L.size.z), bands, layer: -1 };
       // Quest: ground cover past its first band thinned (q.groundThin of the instances dropped, the rest drawn a
       // little bigger so the cover reads the same at that distance); grass tufts are the biggest triangle share
       if (q.groundThin > 0 && GROUND.test(k) && bands.length > 1) { K.thin = Math.round(q.groundThin * 1000); for (const b of bands.slice(1)) b.thinS = 1 / Math.sqrt(1 - q.groundThin * 0.5); }
@@ -124,17 +116,19 @@ export class VegPool {
   set(key, ox, oz, veg) {
     const per = [];
     veg.forEach((arr, ki) => {
+      const K = this.byKi[ki];
       if (!arr) return; const n = arr.length / IREC, M = new Float32Array(n * 16), C = new Float32Array(n * 3), G = new Float32Array(n * 2), P = new Float32Array(n * 3);
       for (let i = 0; i < n; i++) {
         const o = i * IREC; _v.set(arr[o] + ox, arr[o + 1] - 0.05, arr[o + 2] + oz); _e.set(arr[o + 5], arr[o + 3], arr[o + 6]); _q.setFromEuler(_e);
         const sc = arr[o + 4]; _s.set(sc, sc, sc); _m.compose(_v, _q, _s).toArray(M, i * 16);
         const t = arr[o + 7], hue = (((i * 2654435761) >>> 0) % 1000) / 1000 - 0.5;   // per-instance tint: brightness + a little hue
-        C[i * 3] = t * (1 + hue * 0.08); C[i * 3 + 1] = t * (1 + Math.abs(hue) * 0.02); C[i * 3 + 2] = t * (1 - hue * 0.1);
+        if (K?.sp) treeTint(K.sp, _v.x, _v.z, t, C, i * 3);
+        else { C[i * 3] = t * (1 + hue * 0.08); C[i * 3 + 1] = t * (1 + Math.abs(hue) * 0.02); C[i * 3 + 2] = t * (1 - hue * 0.1); }
         G[i * 2] = arr[o + 8] ?? 0.5; G[i * 2 + 1] = sc; P[i * 3] = _v.x; P[i * 3 + 1] = _v.y; P[i * 3 + 2] = _v.z;
       }
-      const e = { ki, n, M, C, G, P }, K = this.byKi[ki];
+      const e = { ki, n, M, C, G, P };
       if (K?.layer >= 0) {
-        e.tau = new Float32Array(n); e.st = new Uint8Array(n); e.fd = new Float32Array(n); e.ts = new Float32Array(n); e.tm = new Int8Array(n);   // occlusion depth, state (visOf), fade distance / start, time-fade mode
+        e.tau = new Float32Array(n); e.bd = new Uint8Array(n).fill(IMP); e.pb = new Uint8Array(n).fill(IMP); e.ts = new Float32Array(n);   // occlusion depth, band, band before, time of the switch (0: long ago)
         e.th = new Float32Array(n);   // impostor layer fraction: 0 kept at every distance, 0.05..0.45 thinned (per-tree distance, veg.js FARFADE)
         for (let i = 0; i < n; i++) if (K.H * G[i * 2 + 1] < THIN_H) {
           const h = Math.imul(Math.round(P[i * 3] * 4) ^ 0x2f6b, 73856093) ^ Math.imul(Math.round(P[i * 3 + 2] * 4) ^ 0x51ad, 19349663);
@@ -146,10 +140,10 @@ export class VegPool {
     const old = this.chunks.get(key);
     if (old) {   // the same chunk at another LOD: the same trees (matched by position) keep their occlusion / fade state
       const was = new Map();
-      for (const e of old.per) if (e.st) for (let i = 0; i < e.n; i++) was.set(pkey(e.P[i * 3], e.P[i * 3 + 2]) * 64 + e.ki, [e, i]);
-      for (const e of per) if (e.st) for (let i = 0; i < e.n; i++) {
+      for (const e of old.per) if (e.bd) for (let i = 0; i < e.n; i++) was.set(pkey(e.P[i * 3], e.P[i * 3 + 2]) * 64 + e.ki, [e, i]);
+      for (const e of per) if (e.bd) for (let i = 0; i < e.n; i++) {
         const w = was.get(pkey(e.P[i * 3], e.P[i * 3 + 2]) * 64 + e.ki); if (!w) continue; const [o, j] = w;
-        e.st[i] = o.st[j]; e.tau[i] = o.tau[j]; e.fd[i] = o.fd[j]; e.ts[i] = o.ts[j]; e.tm[i] = o.tm[j]; if (o.fromImp?.[j]) (e.fromImp = e.fromImp || new Uint8Array(e.n))[i] = 1;
+        e.bd[i] = o.bd[j]; e.pb[i] = o.pb[j]; e.tau[i] = o.tau[j]; e.ts[i] = o.ts[j];
       }
       this.remove(key);
     }
@@ -207,14 +201,18 @@ export class VegPool {
   // culling threshold for a tree: hysteresis (enter at 1.1 x occ.cull, leave at 0.8 x); 1.5 x when its tip is above
   // the eye (it would stand against the sky or a far slope if the forest in front were thinner than estimated)
   cullLim(pos, e, i, K, hid) { const top = e.P[i * 3 + 1] + K.H * e.G[i * 2 + 1]; return this.occ.cull * (hid ? 0.8 : 1.1) * (top > pos.y ? 1.5 : 1); }
-  hide(e, i) { const s = e.st[i]; if (!isHid(s)) this.setState(e, i, isModel(s) ? 2 : 6, this.now); }   // a model fades out by its own band (tree())
-  show(e, i) { const s = e.st[i]; if (isHid(s)) this.setState(e, i, 7, this.now); else if (isModel(s)) this.setState(e, i, 0); }
-  setState(e, i, s, fd = 0) {
-    if (e.st[i] === s && (s < 3 || e.fd[i] === fd)) return; e.st[i] = s; if (s >= 3) e.fd[i] = fd;
-    const B = e.blk; if (!B) return;
-    const k = B.o + e.fo + i; this.far.inst.array[k * 2 + 1] = visOf(s, fd);
-    if (k < B.d0) B.d0 = k; if (k > B.d1) B.d1 = k; this.dirtyBlocks.add(B);
+  // move a tree to band b, crossfading from the one it is in; a fade in progress is finished first (false)
+  setBand(e, i, b) {
+    if (e.bd[i] === b) return true;
+    if (this.fading(e, i)) { this.again = true; return false; }
+    e.pb[i] = e.bd[i]; e.bd[i] = b; e.ts[i] = this.jump ? 0 : this.now;
+    const B = e.blk; if (!B) return true;
+    const k = B.o + e.fo + i; this.far.inst.array[k * 2 + 1] = this.farCode(e, i);
+    if (k < B.d0) B.d0 = k; if (k > B.d1) B.d1 = k; this.dirtyBlocks.add(B); return true;
   }
+  fading(e, i) { return e.ts[i] > 0 && this.now - e.ts[i] < FADE_T; }
+  // the impostor's aInst.y (veg.js): 1 drawn, 0.5 a model draws the tree, 0 hidden, +-(1000 + ts) fading in / out
+  farCode(e, i) { const b = e.bd[i], t = e.ts[i]; return b === IMP ? (t > 0 ? 1000 + t : 1) : t > 0 && e.pb[i] === IMP ? -(1000 + t) : b === HID ? 0 : 0.5; }
   // ---- shared impostor band: one block per chunk holding every tree kind's instances
   farAdd(key, per) {
     const b = this.far, ents = per.filter(e => this.byKi[e.ki]?.layer >= 0); let n = 0;
@@ -237,7 +235,7 @@ export class VegPool {
     for (const e of B.ents) {
       const o = B.o + e.fo, layer = this.byKi[e.ki].layer;
       b.mat.array.set(e.M, o * 16); b.col.array.set(e.C, o * 3);
-      for (let i = 0; i < e.n; i++) { L[(o + i) * 2] = layer + e.th[i]; L[(o + i) * 2 + 1] = visOf(e.st[i], e.fd[i]); }
+      for (let i = 0; i < e.n; i++) { L[(o + i) * 2] = layer + e.th[i]; L[(o + i) * 2 + 1] = this.farCode(e, i); }
     }
   }
   farRemove(key) {
@@ -286,6 +284,7 @@ export class VegPool {
   }
   // near-band candidate lists by distance from `pos`; tree kinds also by forest occlusion (see the top)
   classify(pos) {
+    this.again = false;
     for (const K of this.kinds) for (const b of K.bands) if (b.near) { b.cand.length = 0; b.code.length = 0; b.xcand.length = 0; b.xcode.length = 0; }
     const R = this.maxD + 100, O = this.occ, cull = O.cull > 0 ? O.cull : Infinity, tMax = cull < Infinity ? cull : O.full;
     let total = 0, full = 0, imp = 0, hid = 0;
@@ -295,12 +294,12 @@ export class VegPool {
         const K = this.byKi[e.ki]; if (!K) continue; total += e.n;
         const B = K.bands, nb = B.length, tree = K.layer >= 0;
         if (dc > R) {   // whole chunk beyond every near band: trees it had near go back to the sweep's state
-          if (tree) for (let i = 0; i < e.n; i++) if (isModel(e.st[i])) this.setState(e, i, 0);   // (long faded out: beyond every band)
+          if (tree) for (let i = 0; i < e.n; i++) if (e.bd[i] < IMP) this.setBand(e, i, IMP);
           continue;
         }
         for (let i = 0; i < e.n; i++) {
           const dx = e.P[i * 3] - pos.x, dz = e.P[i * 3 + 2] - pos.z; let d = Math.sqrt(dx * dx + dz * dz);
-          if (tree) { if (this.tree(pos, e, i, K, d, nb, cull, tMax, this.cone ? this.cone.vegK(dx, dz) : 1)) full++; else if (isHid(e.st[i])) hid++; else imp++; continue; }
+          if (tree) { if (this.tree(pos, e, i, K, d, nb, cull, tMax, this.cone ? this.cone.vegK(dx, dz) : 1)) full++; else if (e.bd[i] === HID) hid++; else imp++; continue; }
           let bi = 0; while (bi < nb && d > B[bi].d) bi++;
           if (bi > 0 && K.thin && ((i * 2654435761) >>> 0) % 1000 < K.thin) continue;
           if (bi < nb && B[bi].near) { B[bi].cand.push(e, i); B[bi].code.push(0); }
@@ -310,53 +309,29 @@ export class VegPool {
     IMPREF.value.copy(pos);   // the impostor shader hides what the near bands now draw
     Object.assign(this.stats, { instances: total, full, imp, hidden: hid });
   }
-  // one tree: model bands (with crossfades) / impostor / hidden. Returns true when a model band draws it.
+  // one tree: model band / impostor / hidden by distance and occlusion. Returns true when a model draws it.
   //  - within occ.keep m: always the model, never occlusion-tested (near trees must not switch)
-  //  - band b ends at D_b = band distance / screen-size factor (real metres); an occluded tree's last band ends
-  //    at occ.keep; around each D_b the tree is in both neighbours, crossfaded by the shaders; only its own
-  //    band lists it in cand (the shadow casters, look.js), the partner copy is in xcand (drawn only)
-  //  - occlusion (past occ.keep) with hysteresis: a model stays a model until tau > 1.3 x occ.full
+  //  - only its own band lists it in cand (also the shadow casters, look.js); the band it is leaving in xcand (drawn only)
   //  - vk: view budget (1 ahead, up to 1.6 beside / 2 behind): every band distance of the tree is divided by it
   tree(pos, e, i, K, d, nb, cull, tMax, vk = 1) {
     const O = this.occ, B = K.bands, k = vk * Math.min(O.size[1], Math.max(O.size[0], HREF / (K.H * e.G[i * 2 + 1])));   // screen size: tall trees keep their model further out
-    let Dimp = K.nearD / k;   // the model -> impostor distance is the band table's (no extra models: Quest budget)
-    const st0 = e.st[i], wasModel = st0 === 1 || st0 === 3 || st0 === 5;
-    if (!nb || d > Dimp + FADE_M) { if (wasModel) this.setState(e, i, 0); return false; }   // (the sweep culls it if it is hidden)
-    e.tau[i] = 0;
-    const keep = Math.min(O.keep, Dimp);
-    if (Dimp > keep && d >= keep - fadeW(keep) - FADE_M) {   // occluded (behind the first rows): the impostor switch comes in to occ.keep, crossfaded
-      const thr = wasModel ? O.full * 1.3 : O.full, cl = cull < Infinity ? this.cullLim(pos, e, i, K, isHid(st0)) : Infinity;
-      let t = e.tau[i] = this.occTau(pos, e, i, K, thr, Math.max(cl < Infinity ? cl : tMax, thr));
-      if (t >= cl) t = e.tau[i] = this.occTau(pos, e, i, K, cl, cl, true);   // culled only if the tip is hidden too
-      if (t >= thr) Dimp = keep;
-      if (d > Dimp + FADE_M) {   // occluded: impostor / hidden; a model that was drawn fades out over FADE_T (time, not distance)
-        if (wasModel) { e.tm[i] = 1; e.ts[i] = this.now; }
-        const fading = e.tm[i] === 1 && this.now - e.ts[i] < FADE_T;
-        if (fading) { let j = 0; while (j < nb - 1 && d > B[j].d / k) j++; B[j].xcand.push(e, i); B[j].xcode.push(1000 + e.ts[i]); }
-        else e.tm[i] = 0;
-        if (t >= cl) this.hide(e, i); else if (fading) this.setState(e, i, 4, e.ts[i]); else if (isHid(st0)) this.show(e, i); else if (st0 !== 7) this.setState(e, i, 0);
-        return false;
+    const cur = e.bd[i], isM = cur < IMP, hys = isM ? HYS : 1 / HYS, Dimp = K.nearD / k * hys;
+    let want = cur === HID ? HID : IMP;   // past the model bands the sweep decides what is hidden
+    if (nb && d <= Dimp) {
+      want = 0; e.tau[i] = 0;
+      if (d > O.keep * hys) {   // occluded (behind the first rows)?
+        const thr = isM ? O.full * 1.3 : O.full, cl = cull < Infinity ? this.cullLim(pos, e, i, K, cur === HID) : Infinity;
+        let t = e.tau[i] = this.occTau(pos, e, i, K, thr, Math.max(cl < Infinity ? cl : tMax, thr));
+        if (t >= cl) t = e.tau[i] = this.occTau(pos, e, i, K, cl, cl, true);   // culled only if the tip is hidden too
+        if (t >= thr) want = t >= cl ? HID : IMP;
       }
+      if (want < IMP) while (want < nb - 1 && d > B[want].d / k * (cur <= want ? HYS : 1 / HYS)) want++;
     }
-    // the model comes back (occlusion cleared) well inside its range: fade it in over FADE_T (and the impostor out)
-    if (!wasModel && st0 !== 5 && e.tm[i] !== -1 && d < Dimp - fadeW(Dimp) - FADE_M) { e.tm[i] = -1; e.ts[i] = this.now; e.fromImp = e.fromImp || new Uint8Array(e.n); e.fromImp[i] = st0 === 0 || st0 === 4 || st0 === 7 ? 1 : 0; }
-    const fadeIn = e.tm[i] === -1 && this.now - e.ts[i] < FADE_T; if (!fadeIn && e.tm[i] === -1) e.tm[i] = 0;
-    // model bands: band j shows [D_{j-1} - W_{j-1}, D_j]; members within FADE_M of that range
-    let d0 = -Infinity;
-    for (let j = 0; j < nb; j++) {
-      const Dj = j === nb - 1 ? Dimp : Math.min(B[j].d / k, Dimp), lo = d0 === -Infinity ? -Infinity : d0 - fadeW(d0);
-      if (Dj > d0 && d >= lo - FADE_M && d <= Dj + FADE_M) {   // (a band squeezed out by an occluded tree's nearer switch draws nothing)
-        const inFade = d0 > -Infinity && d <= d0 + FADE_M, outFade = d >= Dj - fadeW(Dj) - FADE_M;
-        const code = fadeIn ? -(1000 + e.ts[i]) : outFade && (!inFade || d - d0 > Dj - d) ? Dj : inFade ? -d0 : 0;
-        if (d > d0 && d <= Dj) { B[j].cand.push(e, i); B[j].code.push(code); }   // its own band (also the shadow caster list, look.js)
-        else { B[j].xcand.push(e, i); B[j].xcode.push(code); }                    // crossfade partner only: drawn, casts no second shadow
-      }
-      d0 = Dj;
-    }
-    // the impostor fades in over the last band's fade-out
-    if (fadeIn && e.fromImp?.[i]) this.setState(e, i, 5, e.ts[i]);
-    else if (d >= Dimp - fadeW(Dimp) - FADE_M) this.setState(e, i, 3, Dimp); else this.setState(e, i, 1);
-    return true;
+    this.setBand(e, i, want);
+    const b = e.bd[i], p = e.pb[i], f = this.fading(e, i);
+    if (b < IMP) { B[b].cand.push(e, i); B[b].code.push(f ? -(1000 + e.ts[i]) : 0); }
+    if (f && p < IMP) { B[p].xcand.push(e, i); B[p].xcode.push(1000 + e.ts[i]); }
+    return b < IMP;
   }
   // far impostors: forest occlusion re-tested a slice at a time (occ.ms per frame); near trees belong to classify()
   sweep(pos) {
@@ -364,17 +339,17 @@ export class VegPool {
     const t0 = performance.now(); let sw = this.sw;
     if (!sw || sw.k >= sw.list.length) {
       sw = this.sw = { list: [], k: 0, i: 0, n: 0, t: sw ? sw.t : 0 };
-      for (const c of this.chunks.values()) if (Math.hypot(c.cx - pos.x, c.cz - pos.z) - 91 < O.R) for (const e of c.per) if (e.st && e.blk) sw.list.push(e);
+      for (const c of this.chunks.values()) if (Math.hypot(c.cx - pos.x, c.cz - pos.z) - 91 < O.R) for (const e of c.per) if (e.bd && e.blk) sw.list.push(e);
     }
     const R2 = O.R * O.R;
     while (sw.k < sw.list.length) {
       const e = sw.list[sw.k], K = this.byKi[e.ki];
       if (e.blk) for (; sw.i < e.n; sw.i++) {
-        const i = sw.i, st = e.st[i]; if (isModel(st)) continue;
+        const i = sw.i, b = e.bd[i]; if (b < IMP) continue;
         const dx = e.P[i * 3] - pos.x, dz = e.P[i * 3 + 2] - pos.z, d2 = dx * dx + dz * dz;
-        if (d2 > R2) { this.show(e, i); continue; }   // past the sweep radius: drawn (faded in, never popped)
-        const lim = this.cullLim(pos, e, i, K, isHid(st)), t = e.tau[i] = this.occTau(pos, e, i, K, lim, lim, true);
-        if (t >= lim) this.hide(e, i); else this.show(e, i);
+        if (d2 > R2) { this.setBand(e, i, IMP); continue; }   // past the sweep radius: drawn (faded in, never popped)
+        const lim = this.cullLim(pos, e, i, K, b === HID), t = e.tau[i] = this.occTau(pos, e, i, K, lim, lim, true);
+        this.setBand(e, i, t >= lim ? HID : IMP);
         if ((++sw.n & 7) === 0 && performance.now() - t0 > O.ms) { sw.i++; this.stats.sweepMs = performance.now() - t0; return; }
       }
       sw.k++; sw.i = 0;
@@ -395,7 +370,8 @@ export class VegPool {
   update(camera) {
     camera.updateMatrixWorld(); const pos = _pos.setFromMatrixPosition(camera.matrixWorld), now = performance.now();
     this.now = LODT.value = now / 1000;
-    if (this.dirty || pos.distanceToSquared(this.ref) > 9) { this.classify(pos); this.ref.copy(pos); this.refT = now; this.dirty = false; this.stats.classMs = performance.now() - now; }
+    const moved = pos.distanceToSquared(this.ref); this.jump = moved > 900;   // another place (start, reset, camera change): no crossfades
+    if (this.dirty || moved > 9 || (this.again && now - this.refT > FADE_T * 1000)) { this.classify(pos); this.ref.copy(pos); this.refT = now; this.dirty = false; this.stats.classMs = performance.now() - now; }
     else this.sweep(pos);
     this.flushVis();
     // widened frustum (fov x1.35 + 8 m behind) for the near bands
@@ -407,11 +383,8 @@ export class VegPool {
       const c = b.cand, x = b.xcand, nc = c.length, n0 = (nc + x.length) / 2; this.ensure(K, b, n0); let n = 0;
       for (let jj = 0; jj < nc + x.length; jj += 2) {
         const own = jj < nc, j = own ? jj : jj - nc, L = own ? c : x;
-        const e = L[j], i = L[j + 1], sc = e.G[i * 2 + 1], code = (own ? b.code : b.xcode)[j >> 1];
-        if (code !== 0) {   // a crossfade copy that is fully faded at the live distance costs triangles for nothing (the shader would clip it)
-          const D = Math.abs(code), W = fadeW(D), f = D > 999 ? (code > 0 ? (this.now - (D - 1000)) / FADE_T : 0.5) : (Math.hypot(e.P[i * 3] - pos.x, e.P[i * 3 + 1] - pos.y, e.P[i * 3 + 2] - pos.z) - (D - W)) / W;
-          if (code > 0 ? f >= 1 : f <= 0) continue;
-        }
+        const e = L[j], i = L[j + 1], sc = e.G[i * 2 + 1]; let code = (own ? b.code : b.xcode)[j >> 1];
+        if (code !== 0 && this.now - (Math.abs(code) - 1000) >= FADE_T) { if (code > 0) continue; code = 0; }   // the crossfade is over: the old copy is not drawn
         _sph.center.set(e.P[i * 3], e.P[i * 3 + 1] + K.cy * sc, e.P[i * 3 + 2]); _sph.radius = K.r * sc + 2;
         if (_sph.center.distanceToSquared(pos) > 64 && !_f.intersectsSphere(_sph)) continue;
         const M = b.mat.array, C = b.col.array, I = b.inst.array;   // plain copies: subarray() views here were ~1k short-lived objects per frame
