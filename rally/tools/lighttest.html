@@ -7,6 +7,8 @@
 // Minimal lighting test bench: our real look.js / sky.js / materials on a small scene (ground, road
 // strip, boxes, a tree-like cone, a terrain bank), so shadows / balance / fog can be checked in
 // seconds instead of a full stage load. ?quality=pc|quest &cam=near|far|xr &weather=clear|overcast|rain
+// &cam=sky&az=<deg from the sun>&el=<deg>&fov=: the sky alone with a row of reference cards (white paint 0.8, snow 0.85,
+// grey 0.18, grass, needles, gravel, red sand; flat to the sky, lit by sun + sky) &night: LOOK.night &dens= fog density
 import * as THREE from 'three';
 import { pickProfile } from '../src/quality.js';
 import { ASSET } from '../src/render/assets.js';
@@ -25,7 +27,7 @@ const scene = new THREE.Scene();
 const camera = new THREE.PerspectiveCamera(68, innerWidth / innerHeight, 0.05, q.view * 1.25 + 400);
 const B = BIOMES[biome];
 if (P.has('sun')) { const [el, az] = P.get('sun').split(',').map(x => +x * Math.PI / 180); LOOK.sunDir.set(Math.cos(el) * Math.cos(az), Math.sin(el), Math.cos(el) * Math.sin(az)); }
-installFog(LOOK.sunDir, 0.009, q.cascades);
+LOOK.night = P.has('night'); installFog(LOOK.sunDir, 0.009, q.cascades);
 const sky = makeSky(scene, renderer, B, weather, q, biome);
 setupLook(renderer, scene, camera, q, sky);
 console.log('sky', JSON.stringify(LOOK.skyInfo), 'exposure', renderer.toneMappingExposure);
@@ -59,11 +61,21 @@ for (const im of [tI, cI]) { im.castShadow = im.receiveShadow = true; im.compute
 for (let i = 1; i < 6; i++) { const b = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshStandardMaterial({ color: 0xbbbbbb, roughness: 0.7 })); b.position.set(2.5, groundH(2.5, -i * 25) + 0.5, -i * 25); b.castShadow = b.receiveShadow = true; scene.add(b); }
 prepObject(scene);
 const cam = P.get('cam') || 'near';
+if (P.has('dens')) scene.fog.density = +P.get('dens');
+if (cam === 'sky') {
+  for (const o of [...scene.children]) if (o !== sky.dome && !o.isLight && !o.target && o.type !== 'Object3D') scene.remove(o);
+  const d = LOOK.sunDir, a = Math.atan2(d.z, d.x) + (+(P.get('az') || 0)) * Math.PI / 180, el = (+(P.get('el') || 12)) * Math.PI / 180;
+  camera.fov = +(P.get('fov') || 70); camera.updateProjectionMatrix(); camera.position.set(0, 2, 0); camera.lookAt(Math.cos(a) * Math.cos(el) * 100, 2 + Math.sin(el) * 100, Math.sin(a) * Math.cos(el) * 100);
+  // cards: top row flat in the sun, bottom row the same in the shade (no sun: under a caster)
+  const cards = [[0.8, 0.8, 0.8], [0.84, 0.86, 0.88], [0.18, 0.18, 0.18], [0.12, 0.16, 0.045], [0.035, 0.05, 0.02], [0.24, 0.2, 0.16], [0.45, 0.16, 0.07]], f = new THREE.Vector3(Math.cos(a), 0, Math.sin(a)), r = new THREE.Vector3(-f.z, 0, f.x);
+  for (let j = 0; j < 2; j++) cards.forEach((c, i) => { const m = new THREE.Mesh(new THREE.PlaneGeometry(1, 0.7).rotateX(-Math.PI / 2), new THREE.MeshStandardMaterial({ color: new THREE.Color(...c), roughness: 1 })); m.lookAt(0, 0, 0); m.rotation.set(0, -a - Math.PI / 2, 0);
+    m.position.set(0, 0.3, 0).addScaledVector(f, 4.4 - j * 0.9).addScaledVector(r, (i - 3) * 1.05); m.receiveShadow = true; scene.add(m); if (j) { m.receiveShadow = false; m.onBeforeRender = () => {}; m.layers.set(0); m.material.onBeforeCompile = s => { s.fragmentShader = s.fragmentShader.replace('#include <lights_fragment_begin>', '#include <lights_fragment_begin>\nreflectedLight.directDiffuse *= 0.; reflectedLight.directSpecular *= 0.;'); }; } });
+}
 if (cam === 'near') { camera.position.set(-3.5, groundH(0, 6) + 2.2, 7.5); camera.lookAt(0, groundH(0, -6), -6); }
 else if (cam === 'far') { camera.position.set(0, groundH(0, 12) + 2.5, 12); camera.lookAt(0, groundH(0, -80) + 2, -80); }
 else if (cam === 'top') { camera.position.set(25, 40, 25); camera.lookAt(0, 0, -10); }
 else if (cam === 'low') { camera.position.set(4.2, groundH(4, 4) + 1.6, 4.5); camera.lookAt(-1.5, groundH(0, -2), -2.5); }
-else if (cam === 'sun') { const d = LOOK.sunDir; camera.position.set(-d.x * 30, 3, -d.z * 30 + 5); camera.lookAt(d.x * 300, 40, d.z * 300); }
+else if (cam === 'sky') {} else if (cam === 'sun') { const d = LOOK.sunDir; camera.position.set(-d.x * 30, 3, -d.z * 30 + 5); camera.lookAt(d.x * 300, 40, d.z * 300); }
 camera.updateMatrixWorld();
 let frames = 0;
 renderer.setAnimationLoop(() => {

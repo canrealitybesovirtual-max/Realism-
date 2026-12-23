@@ -12,12 +12,12 @@
 //    cascade lights at once, depended on a per-material uniform set, and was fitted to the
 //    camera projection at construction. The real reason shadows looked absent was the light
 //    balance: the misty HDRI IBL at 0.38 gave as much light as the sun, see sky.js.)
-//  Atmosphere: aerial perspective (distance hands colour over to the sky's own horizon colour,
-//    bluish away from the sun) + exponential height fog with a Mie forward lobe (sun glow in the
-//    haze), installed as three's fog chunks so every material gets it, and the same function
-//    is applied to the sky dome so terrain and sky meet without a seam.
-//  Tone mapping: AgX with a mild "punchy" look (power / saturation in AgX log space), exposure
-//    set from the scene's actual horizontal irradiance (like a camera's metering).
+//  Atmosphere: aerial perspective (Rayleigh, so distance goes blue first) + exponential height fog, both handing
+//    over to one haze colour: the sky just above the horizon in that direction (an even part plus a lobe toward the
+//    sun, sky.js), installed as three's fog chunks so every material gets it; the sky dome ends in the same colour,
+//    so the last ridge melts into the sky without a line.
+//  Tone mapping: a camera's response (installToneCurve): white balance for the light of the day, a filmic curve
+//    with a real white point; exposure set from the scene's actual horizontal irradiance (like a camera's metering).
 //  Specular anti-aliasing: roughness widened by the screen-space variance of the shading normal
 //    (normal maps included; Tokuyoshi & Kaplanyan 2019), so gravel and wet roads do not sparkle.
 //  Desktop only: GTAO (from the main pass's depth, so alpha-tested foliage is right and there is
@@ -43,38 +43,31 @@ export const LOOK = {
 
 // ---- atmosphere --------------------------------------------------------------------------------
 function atmoGLSL(a) {
-  // aerial-perspective extinction: Rayleigh coefficients x 3 (scenery is compressed: a 9 km
-  // horizon should read like 30 km of air); less when the air is already grey with cloud
-  const br = [5.8e-6, 13.6e-6, 33.1e-6].map(x => x * 4.5 * (1 - 0.5 * a.ovW));
-  const fiso = a.horizAway.map(x => x * 0.75);
-  const fsun = a.sunE.map(x => x * 0.9);
+  // Rayleigh extinction x 3.6 (scenery is compressed: a few km should read like tens of km of air); less when the
+  // air is already grey with cloud
+  const br = [5.8e-6, 13.6e-6, 33.1e-6].map(x => x * 3.6 * (1 - 0.5 * a.ovW));
   return /* glsl */`
   #ifndef ATMO_FN
   #define ATMO_FN
-  const vec3 AT_SUN = ${v3([a.sunDir.x, a.sunDir.y, a.sunDir.z])};
-  const vec3 AT_HS = ${v3(a.horizSun)}, AT_HA = ${v3(a.horizAway)}, AT_BR = ${v3(br)}, AT_FISO = ${v3(fiso)}, AT_FSUN = ${v3(fsun)};
-  const float AT_B = ${f4(LOOK.falloff)};
-  float atHG(float c){ const float g = .6; return (1. - g*g) / (12.566 * pow(1. + g*g - 2.*g*c, 1.5)); }
+  const vec3 AT_SUN = ${v3([a.sunDir.x, a.sunDir.y, a.sunDir.z])}, AT_BR = ${v3(br)}, AT_FISO = ${v3(a.fiso)}, AT_FSUN = ${v3(a.fsun)};
+  const float AT_B = ${f4(LOOK.falloff)}, AT_FAR = ${(2.2 / (a.far || 9000)).toExponential(4)};
+  float atHG(float c){ float k = 1.36 - 1.2 * c; return .050931 / (k * sqrt(k)); }   // Henyey-Greenstein, g = .6
+  vec3 atHaze(vec3 rd){ return AT_FISO + AT_FSUN * atHG(dot(rd, AT_SUN)); }   // the sky just above the horizon that way (sky.js)
   // col seen at distance dist along unit ray rd from height h0, through haze of density dens
   vec3 atmoApply(vec3 col, vec3 rd, float dist, float h0, float dens){
-    float cs = dot(rd, AT_SUN);
-    vec3 Tr = exp(-AT_BR * dist);
-    vec3 hz = mix(AT_HA, AT_HS, smoothstep(-.3, 1., cs));
-    col = col * Tr + hz * (1. - Tr);
     float ry = abs(rd.y) < 1e-4 ? 1e-4 : rd.y;
-    // light haze (clear / overcast) is thinned for scenery so it builds up in steps with distance:
-    // near ridges stay dark, each farther tree line a little bluer and paler, the last ridges still a
-    // silhouette against the sky (the sky dome keeps the full density, so the horizon itself is unchanged);
-    // real fog / rain keeps its full density
-    dens *= mix(.5, 1., smoothstep(.0012, .004, dens));
-    float tauM = dens * exp(-AT_B * h0) * (1. - exp(-ry * dist * AT_B)) / (ry * AT_B);
-    float Tm = exp(-max(tauM, 0.));
-    vec3 fc = AT_FISO + AT_FSUN * atHG(cs);
-    return col * Tm + fc * (1. - Tm);
+    // light haze (clear / overcast) is thinned for scenery so it builds up in steps with distance: near ridges stay
+    // dark, each farther one bluer and paler; real fog / rain keeps its full density. The land ends at the far field's
+    // edge (4 - 9 km) where a real horizon is tens of km away: the air thickens with distance to stand in for the rest
+    dens *= mix(.4, 1., smoothstep(.0012, .004, dens));
+    float tauM = max(dens * exp(-AT_B * h0) * (1. - exp(-ry * dist * AT_B)) / (ry * AT_B), 0.);
+    vec3 T = exp(-(AT_BR * dist + tauM) * (1. + dist * AT_FAR));
+    return mix(atHaze(rd), col, T);
   }
   #endif
   `;
 }
+const TONE_CHUNK = THREE.ShaderChunk.tonemapping_fragment;   // three's own (the atmosphere is installed again for every sky)
 function installAtmosphere() {
   const C = THREE.ShaderChunk;
   C.fog_pars_vertex = '#ifdef USE_FOG\n varying vec3 vFogW;\n#endif';
@@ -89,7 +82,11 @@ function installAtmosphere() {
     #endif
     ${atmoGLSL(LOOK.atmo)}
   #endif`;
-  C.fog_fragment = `#ifdef USE_FOG
+  // Haze is light: it belongs in front of the camera curve. three applies fog last, which on materials that tone-map
+  // themselves (Quest and every VR frame; the PC post chain does it at the end) laid scene light over finished display
+  // colours, and the farthest hills never met the sky. So the tone mapping chunk applies it first, once per shader.
+  const fog = `#if defined( USE_FOG ) && ! defined( ATMO_DONE )
+    #define ATMO_DONE
     {
       vec3 rd = vFogW - cameraPosition; float dist = length(rd); rd /= max(dist, 1e-4);
       #ifdef FOG_EXP2
@@ -99,7 +96,8 @@ function installAtmosphere() {
       #endif
       gl_FragColor.rgb = atmoApply(gl_FragColor.rgb, rd, dist, cameraPosition.y, dens);
     }
-  #endif`;
+  #endif\n`;
+  C.fog_fragment = fog; C.tonemapping_fragment = fog + TONE_CHUNK;
 }
 
 // ---- global shader patches (before anything compiles) ------------------------------------------
@@ -143,7 +141,11 @@ function patchChunks(nCascades) {
 					if ( edge > 0.0 && sc.z <= 1.0 ) {
 						directionalLightShadow = directionalLightShadows[ i ];
 						float s = getShadow( directionalShadowMap[ i ], directionalLightShadow.shadowMapSize, directionalLightShadow.shadowIntensity, directionalLightShadow.shadowBias, directionalLightShadow.shadowRadius, scw );
-						float w = smoothstep( 0.0, 0.06, edge );
+						#if ( UNROLLED_LOOP_INDEX == SUN_CASCADES - 1 )
+							float w = smoothstep( 0.0, 0.2, edge );   // the last map: its shadows thin out over a fifth of it, no line across the ground
+						#else
+							float w = smoothstep( 0.0, 0.06, edge );
+						#endif
 						sunSh += sunRem * w * s; sunRem *= 1.0 - w;
 					}
 				}
@@ -178,18 +180,13 @@ ${dirBlock}
       float a2 = rAA * rAA * rAA * rAA + min( 2.0 * nVar, 0.18 );
       rAA = sqrt( sqrt( min( a2, 1.0 ) ) ); }
     material.roughness = max( rAA, max( roughnessFactor, 0.0525 ) + geometryRoughness * 0.5 );`);
-  // 3. AgX look: a little more contrast and saturation than the base AgX (which reads grey)
-  const agx = 'color = agxDefaultContrastApprox( color );';
-  if (C.tonemapping_pars_fragment.includes(agx)) C.tonemapping_pars_fragment = C.tonemapping_pars_fragment.replace(agx, `${agx}
-	color = pow( max( color, vec3( 0.0 ) ), vec3( 1.12 ) );
-	{ float agxL = dot( color, vec3( 0.2126, 0.7152, 0.0722 ) ); color = agxL + 1.18 * ( color - agxL ); }`);
 }
 
 // kept for main.js: installs the global patches; the fog colours come from sky.js
 export function installFog(sunDir, falloff = 0.01, nCascades = 3) {
   if (sunDir && sunDir !== LOOK.sunDir) LOOK.sunDir.copy(sunDir);
   LOOK.falloff = falloff; patchChunks(nCascades);
-  if (!LOOK.atmo) LOOK.setAtmosphere({ sunDir: LOOK.sunDir, sunE: [4, 3.9, 3.7], skyE: 0.8, horizSun: [1, 0.95, 0.85], horizAway: [0.55, 0.62, 0.72], cover: 0, ovW: 0 });
+  if (!LOOK.atmo) LOOK.setAtmosphere({ sunDir: LOOK.sunDir, sunE: [4, 3.9, 3.7], skyE: 0.8, fiso: [0.5, 0.58, 0.66], fsun: [0.6, 0.5, 0.35], ovW: 0 });
 }
 
 // ---- cascaded sun shadows ------------------------------------------------------------------------
@@ -443,7 +440,7 @@ const FOCUS_NONE = new THREE.Group();   // the car's square before the car exist
 
 // ---- setup ---------------------------------------------------------------------------------------
 export function setupLook(renderer, scene, camera, q, sky) {
-  renderer.toneMapping = THREE.AgXToneMapping;
+  renderer.toneMapping = THREE.AgXToneMapping;   // the slot installToneCurve fills
   // hand-tuned absolute light terms (foliage translucency: veg.js, lolipop.js, materials.js) follow the scene's light
   // level: 1 by day (where they were tuned), the moon's share of the sun at night
   if (!THREE.ShaderChunk.lights_pars_begin.includes('uLightK')) {
@@ -452,13 +449,13 @@ export function setupLook(renderer, scene, camera, q, sky) {
   }
   installLamps(q);   // the car lamps' light on the world (src/render/lamps.js): a lights patch, before anything lit compiles
   LAMPS.ambient = sky.eTotal ?? 3.2; LAMPS.night = !!LOOK.night;
-  if (LOOK.night) installNightVision();
+  installToneCurve(sky);
   // metering: a mid-grey (0.18) surface under the scene's horizontal irradiance maps to ~mid grey
   const P = new URLSearchParams(location.search);
   // partial adaptation: the eye / camera opens up under cloud but a rainy day still reads darker (0.75: rain about
   // -0.3 EV against a clear day, not -0.5: the darker ground then reads as wet, not as murk). Night: the eye adapts
   // down to ~0.05 lux at most (an overcast night stays black), and to the road in its own lamps (lookUpdate)
-  LOOK.meterE = LOOK.night ? Math.max(NIGHT_FLOOR * LUX, sky.eTotal) : Math.max(0.2, sky.eTotal ?? 3.2); LOOK.expK = sky.exposureK ?? 1;
+  LOOK.meterE = LOOK.night ? Math.max(NIGHT_FLOOR * LUX, sky.eTotal) : Math.max(0.2, sky.eMeter ?? 3.2); LOOK.expK = sky.exposureK ?? 1;
   LOOK.exposure = meter(LOOK.meterE); LOOK.expUrl = P.has('exp') ? +P.get('exp') : 1; LOOK.renderer = renderer;
   renderer.toneMappingExposure = LOOK.exposure * LOOK.expUrl;
   if (q.shadows > 0) {
@@ -494,12 +491,24 @@ export function setupLook(renderer, scene, camera, q, sky) {
   ao.render = (r, wb, rb, ...x) => { ao.gtaoMaterial.uniforms.tDepth.value = ao.pdMaterial.uniforms.tDepth.value = rb.depthTexture; aoRender(r, wb, rb, ...x); };
   if (P.has('aoview')) ao.output = GTAOPass.OUTPUT.Denoise;     // debug: show the AO term alone
   comp.addPass(ao); LOOK.ao = ao;
-  comp.addPass(new UnrealBloomPass(new THREE.Vector2(w, h), 0.12, 0.6, 2.2));   // only real highlights (sun, glints)
+  comp.addPass(softBloom(new UnrealBloomPass(new THREE.Vector2(w, h), 0.12, 0.6, 2.2)));   // only real highlights (sun, glints)
   comp.addPass(new OutputPass());
   comp.addPass(new SMAAPass(w * pr, h * pr));
   comp.setSize(w, h);
   addEventListener('resize', () => comp.setSize(innerWidth, innerHeight));
   LOOK.composer = comp;
+}
+// Bloom as a lens does it. three's blur kernels stop at one sigma, so anything far brighter than white (the sun)
+// spreads as a square: use a kernel that has died out at its edge, and cap what a pixel can feed into the blur.
+function softBloom(b) {
+  for (const m of b.separableBlurMaterials) {
+    const c = m.uniforms.gaussianCoefficients.value, n = c.length, sg = n / 2.6; let sum = 0;
+    for (let i = 0; i < n; i++) { c[i] = Math.exp(-0.5 * (i / sg) ** 2); sum += c[i] * (i ? 2 : 1); }
+    for (let i = 0; i < n; i++) c[i] /= sum;
+  }
+  const h = b.materialHighPassFilter, k = 'gl_FragColor = mix( outputColor, texel, alpha );';
+  if (h.fragmentShader.includes(k)) h.fragmentShader = h.fragmentShader.replace(k, 'texel.rgb *= min( 1.0, 14.0 / max( v, 1e-4 ) );\n' + k); else console.warn('look: bloom high-pass layout changed');
+  return b;
 }
 // Contact shadow under the car: the sky cannot reach the ground under the floor pan, which the
 // sun shadow (offset by the sun angle) does not cover. A soft occlusion footprint (dark core,
@@ -553,8 +562,8 @@ export function lookUpdate(camera) {
 // Exposure from a metered horizontal irradiance E: a mid-grey surface maps to ~mid grey, with partial adaptation.
 // Night: the eye adapts further than a day's partial adaptation (0.85: the lamp-lit road ~-2 EV, the moonlit forest
 // ~-2.5 EV with the lamps off and ~-4.5 EV beside them).
-const NIGHT_FLOOR = 0.05, NIGHT_LAMP = 1.5;   // lux: the darkest the eye adapts to; what the lamp-lit road ahead adds (~2 lux at 20 m)
-function meter(E) { const Eref = 3.2; return (Math.PI / Eref) * 1.15 * Math.pow(Eref / E, LOOK.night ? 0.85 : 0.75) * LOOK.expK; }
+const NIGHT_FLOOR = 0.05, NIGHT_LAMP = 0.7;   // lux: the darkest the eye adapts to; what the lamp-lit road ahead adds (~2 lux at 20 m)
+function meter(E) { const Eref = 3.2; return (Math.PI / Eref) * 1.26 * Math.pow(Eref / E, LOOK.night ? 0.85 : 0.75) * LOOK.expK; }
 // The eye meters on the road in the lamps when they are on (light adaptation ~0.5 s), and opens up again slowly
 // in the dark (~4 s): switching the lamps off at night shows the moonlit landscape fading in.
 let nightT = 0;
@@ -564,20 +573,50 @@ function adaptNight() {
   LOOK.exposure = Math.exp(Math.log(LOOK.exposure) + (Math.log(tgt) - Math.log(LOOK.exposure)) * Math.min(1, dt / tau));
   LOOK.renderer.toneMappingExposure = LOOK.exposure * LOOK.expUrl;
 }
-// Night vision in the tone mapper (every material's own tonemapping and the PC OutputPass: no extra pass). Below
-// ~3 cd/m2 the cones give way to the rods: colour fades into a blue-grey (the Purkinje shift; rods peak at 507 nm)
-// and is gone below ~0.003 cd/m2. The lamp-lit road keeps its colours, the moonlit forest beside it does not.
-function installNightVision() {
-  const C = THREE.ShaderChunk, k = 'vec3 AgXToneMapping( vec3 color ) {';
-  if (!C.tonemapping_pars_fragment.includes(k) || C.tonemapping_pars_fragment.includes('NIGHT_VISION')) return;
-  C.tonemapping_pars_fragment = C.tonemapping_pars_fragment.replace(k, `${k}
-	{   // NIGHT_VISION: scene radiance -> cd/m2 (E0 = 6 is ~128 klx)
+// ---- the camera's response ------------------------------------------------------------------------------------
+// Replaces three's AgX body (every material's own tone mapping and the PC OutputPass: no extra pass). AgX rolls off
+// over 16 x white: a sunlit white panel came out at ~195 of 255 and the whole picture grey. This is a camera curve:
+//   y = W g / (g + b),  g = x^C + T x     (x: exposed scene light, 0.18 -> 0.18)
+// slope ~1.4 at mid grey, white paint in the sun ~230, snow facing the sun ~240, the sky around the sun rolling into
+// white by ~6 x white; the linear term T keeps the toe open (deep shade stays readable: no crushed blacks in VR).
+// Around it a small channel mix (in, and most of it back out), so strong colours go lighter, then white, near the top
+// instead of clipping to a primary; the camera's white balance is folded into the same matrix. Cheaper than AgX
+// (one pow instead of a log, a 6th-order polynomial and two pows), which matters per fragment on Quest.
+const CURVE = { C: 1.55, T: 0.1, W: 1.03, mid: 0.18, mixIn: 0.12, mixOut: 0.11 };
+function installToneCurve(sky) {
+  const C = THREE.ShaderChunk, src = C.tonemapping_pars_fragment, a = src.indexOf('vec3 AgXToneMapping( vec3 color ) {'), e = src.indexOf('vec3 NeutralToneMapping', a);
+  if (a < 0 || e < 0) { console.warn('look: tone mapping chunk layout changed'); return; }
+  const c = CURVE, g = x => x ** c.C + c.T * x, b = g(c.mid) * (c.W / c.mid - 1);
+  const mixM = k => [0, 1, 2].map(i => [0, 1, 2].map(j => (i === j ? 1 - k : 0) + k / 3)), wb = whiteBalance(sky);
+  const min = mixM(c.mixIn).map(r => r.map((x, j) => x * wb[j])), k = c.mixOut / (1 - c.mixOut), mout = [0, 1, 2].map(i => [0, 1, 2].map(j => (i === j ? 1 + k : 0) - k / 3));
+  const m3 = m => `mat3(${[0, 1, 2].flatMap(j => [0, 1, 2].map(i => f4(m[i][j]))).join(', ')})`;   // GLSL is column-major
+  C.tonemapping_pars_fragment = src.slice(0, a) + `vec3 AgXToneMapping( vec3 color ) {${LOOK.night ? NIGHT_VISION : ''}
+	color = max( ${m3(min)} * ( color * toneMappingExposure ), vec3( 1e-6 ) );
+	color = pow( color, vec3( ${f4(c.C)} ) ) + ${f4(c.T)} * color;
+	color = ${f4(c.W)} * color / ( color + ${f4(b)} );
+	return clamp( ${m3(mout)} * color, 0.0, 1.0 );
+}
+` + src.slice(e);
+}
+// White balance: the light on open ground (sun + sky) mostly neutral, as a camera set for the day would render it, so
+// snow and white paint are clean and the shade is blue; a low sun keeps most of its warmth, an overcast day some of its
+// coolness. Night keeps its colours.
+function whiteBalance(sky) {
+  if (LOOK.night || !sky.sunE) return [1, 1, 1];
+  const y = Math.max(0, LOOK.sunDir.y), E = sky.sunE.map((x, k) => x * y + sky.skyRGB[k]), Y = 0.2126 * E[0] + 0.7152 * E[1] + 0.0722 * E[2];
+  const amt = (0.25 + 0.65 * THREE.MathUtils.smoothstep(y, 0.12, 0.4)) * (1 - 0.5 * LOOK.atmo.ovW), g = E.map(x => (Y / x) ** amt), n = 0.2126 * g[0] + 0.7152 * g[1] + 0.0722 * g[2];
+  return g.map(x => x / n);
+}
+// Night vision, ahead of the curve. Below ~3 cd/m2 the cones give way to the rods: colour fades into a blue-grey (the
+// Purkinje shift; rods peak at 507 nm) and is gone below ~0.003 cd/m2. The lamp-lit road keeps its colours, the
+// moonlit forest beside it does not.
+const NIGHT_VISION = `
+	{   // scene radiance -> cd/m2 (E0 = 6 is ~128 klx)
 		float Yp = dot( color, vec3( 0.2126, 0.7152, 0.0722 ) ) * ${(128000 / 6).toFixed(0)}.0;
 		float Ys = dot( color, vec3( 0.02, 0.52, 0.46 ) );   // rod (scotopic) response of the linear sRGB primaries
 		float m = smoothstep( - 2.5, 0.5, log2( max( Yp, 1e-6 ) ) * 0.30103 );
 		color = mix( Ys * vec3( 0.78, 0.9, 1.12 ), color, m );
-	}`);
-}
+	}`;
 export function render(renderer, scene, camera) {
   if (LOOK.composer && !renderer.xr.isPresenting) LOOK.composer.render(); else renderer.render(scene, camera);
   if (SDBG.on && !renderer.xr.isPresenting) shadowDebug(renderer);

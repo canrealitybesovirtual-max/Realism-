@@ -9,7 +9,7 @@ rally photos before it is called done.
 - **Shadows**: sun shadows from trees, banks, car and rocks on the road and ground, crisp near the
   car, soft and present 100 m+ out (cascaded shadow maps, texel-stable). Contact shadow under the car.
 - **Occlusion**: baked AO on terrain (concavity, under canopy), crown AO inside trees, GTAO on PC.
-- **Light balance**: sun : sky roughly 4-8 : 1 on clear days, overcast soft and grey, AgX tone mapping,
+- **Light balance**: sun : sky roughly 4-8 : 1 on clear days, overcast soft and grey, a camera-like curve and white balance,
   no washed-out ground.
 - **Atmosphere**: height fog (valleys hazy, ridges clear), aerial perspective (distance loses contrast,
   goes blue), sun glow in the haze, horizon terrain to many km (no fog wall, no void).
@@ -27,12 +27,13 @@ rally photos before it is called done.
 |---|---|---|---|
 | Cascaded shadow maps (sphere-fit, texel-snapped, global shader patch); far cascades skip single casters (driver, props) whose shadow lies inside a nearer cascade; the car is left out of all of them (it has its own map, next row) | sun; terrain + LOD0/1 trees cast | 3 x 2048, 240 m | 2 x 1024, 70 m, cascade 0 every 2nd frame, cascade 1 every 3rd, cheapest tree LOD in both cascades |
 | Car shadow square: one more shadow light renders only the car (LOD1 hull proxy, wheels, crew) into a 6.6 m square around it every frame, texel-snapped; the shader multiplies it onto the cascade result, so the car's shadow on the road, the wheels and in the cabin stays crisp while the cascades get cheaper (8 draws, ~67 k tris) | look.js SunCascades.updateFocus, CasterSets.skipFocus | 2048 (3.2 mm texels) | 1024 (6.4 mm texels) |
-| Physical sky (Rayleigh + Mie + ozone table), sun colour from transmittance, IBL rendered from the same sky | sky.js | yes | yes (64 px cube) |
+| Physical sky (Rayleigh + Mie + ozone, multiple scattering after Hillaire 2020: pale bright horizon, deep zenith), sun colour from transmittance, IBL rendered from the same sky plus the ground and the lit surroundings | sky.js skyTable | yes | yes (64 px cube) |
+| Clouds: cumulus marched once at stage start through a Perlin-Worley volume (three scattering orders, light march toward the sun, sky and ground light), a cirrus sheet, on a curved earth; stored as one panorama, so a frame pays one texture fetch; a gap is kept in front of the sun | clouds.js | 4096 x 768, 52 steps | 3072 x 512, 36 steps |
 | Specular anti-aliasing (normal-variance roughness) | all lit materials | yes | yes |
 | Contact occlusion under the car, plus a darker patch at each tyre's contact (follows the wheels) | car, look.js makeContactShadow | yes | yes |
-| Height fog + aerial perspective + sun in-scatter | all materials (fog chunk) | yes | yes |
-| AgX tone mapping | renderer | yes | yes |
-| GTAO, bloom, SMAA | post chain | yes | no (baked AO instead) |
+| Height fog + aerial perspective: one haze colour (an even part + a forward lobe toward the sun) fitted to the sky just above the horizon, so ridges fade into the sky behind them; the haze closes completely toward the far field's edge, no line where the terrain ends; applied before the camera curve on every path (Quest / VR materials too, where three adds fog after tone mapping) | all materials (fog chunk, look.js atmoGLSL) | yes | yes |
+| Camera response: filmic curve with a toe (white paint in the sun ~230, deep shade open), small channel mix (strong colours go to white, no clipped primaries), white balance for the day's sun + sky folded into the same matrix; replaces the body of three's AgX | look.js installToneCurve | yes | yes |
+| GTAO, bloom (round: kernels widened from three's cut-off ones, highlights capped so the sun's disk does not flood the picture), SMAA | post chain, look.js softBloom | yes | no (baked AO instead) |
 | Road parallax from scan height, with stone contact shadows (march toward the sun) | road shader | < 16 m, 12 + 5 taps | < 16 m, 12 + 3 taps |
 | Road cross-section relief: wheel lanes, centre windrow, edge berms, snow bank (vertex displacement of the 41-column LOD 0 ribbon, slope-bent normal, 4-step sun occlusion per vertex; render only, physics keeps the deck) | chunk.js ribbon, road shader | < 60 m | < 60 m |
 | Per-surface relief (m): gravel windrow .06 / berm .11 / lanes .02; mud .06 / .11 / .07 + standing water; snow lanes .06 + bank .34; sand .05 / .10 / .035; tarmac ~0 | materials.js PRF | yes | yes |
@@ -52,7 +53,7 @@ rally photos before it is called done.
 | Forest structure (round 2, src/gen/chunk.js treeField): stands with 15 m groups, gaps and 70 m clearings, stand age (young dense pole stands, old stands with big trees, snags, fallen wood), trees lean downhill on slopes, light-loving regrowth of young trees / bushes on the road cut, grass only where light reaches the floor | generation | yes | yes |
 | Tree shade baked into the terrain AO from the same tree field: contact darkening at each trunk base (LOD 0), drip-line shade (LOD 0 / 1) | terrain aAux.y | yes | yes |
 | Forest-floor decals (litter kind): needle-duff ring at every trunk, needle / leaf litter and moss patches under canopy, oriented to the slope (ambientCG scans, tools/build_veg_litter.mjs) | < 55 m | 1 draw | 1 draw (< 27 m) |
-| Aerial perspective in steps: light haze (clear / overcast) thinned to 0.5 for scenery and Rayleigh x4.5, so each farther tree line is bluer / paler and the last ridges stay a silhouette against the sky (sky dome keeps the full haze) | fog chunk | yes | yes |
+| Aerial perspective in steps: light haze (clear / overcast) thinned to 0.4 for scenery and Rayleigh x3.6, so each farther tree line is bluer / paler and the last ridges stay a silhouette against the sky (sky dome keeps the full haze) | fog chunk | yes | yes |
 | Instancing per chunk, chunk LOD rings, frustum culling | vegetation | yes | yes |
 | View-direction budget (viewcone.js): one budget direction follows the camera (desktop) / head (VR), snapping once 10 / 8 deg away; forward cone (+-60 deg desktop, +-75 deg VR, 30 deg taper) streams to q.view x viewFwd with chunk LOD distances x 0.72 (LOD 1 ground and the road ribbon reach ~1.4 x farther), beside 0.55 x q.view and LOD x 1.5, behind only the near ring (Quest 208 m, PC 300 m: the mirrors, shadows toward the sun); tree model bands / 1.6 beside, / 2 behind; LOD hysteresis 10 %, a live chunk kept to 1.12 x the radius | chunks.js, vegpool.js, veg.js | ahead 1375 m | ahead 700 m |
 | Forest occlusion (vegpool.js): 4 m density grid per chunk (crown size x opacity: spruce .85, birch .55, snag .2); rays from the eye to each tree (middle, top, both crown edges) give the rows in front (optical depth); near trees behind > full rows become impostors, any tree behind > cull rows is not drawn; the far band is re-tested in a time-sliced sweep | near bands + far impostors | impostor past 2.6 rows, no cull | model only in the first 1.1 rows (past 15 m); cull only if every ray incl. the tip is under >= 2.4 rows (crowns as cones: rays near the tops count less; tip above the eye: x1.5), hysteresis 1.1 / 0.8, 0.5 s fade both ways, within 200 m, 1 ms sweep; tree states survive chunk LOD changes |
@@ -76,8 +77,8 @@ rally photos before it is called done.
 | Wet road: pores darken, then a water film fills the low texels and the wheel lanes first (thin film: the macro texture pokes through), roughness ~0.045, flattened normal, no specular occlusion under water; ruts of loose roads hold water | road shader | yes | yes |
 | Corridor reflection: reflected rays within ~15 deg of the road's direction are lifted above the env map's treeline ring, so the wet road / puddles mirror the open sky over the road ahead, stretched toward the viewer (no screen-space / planar pass) | road shader (roadIBL) | yes | yes |
 | Puddles = grip.js puddleAt (base factor per road sample and side packed into the racing-line texture B / A with grip's own line), filled by the soak, noise-shaped, soaked darker rim, level mirror (roughness 0.02), two layers of rain rings + drop crowns (< 16 m) | road shader | yes | yes |
-| Overcast / rain sky: CIE overcast brightened toward the hidden sun (glow mean divided out, so irradiance / exposure unchanged; gives the IBL a soft direction), two drifting cloud-deck layers (dark cores, bright thin gaps), baked into the env map too | sky.js | yes | yes |
-| Sun glare in the dome (core + two halos, cut by anything in front of the sky) | sky.js | 0.5 (bloom adds) | 1 |
+| Overcast / rain sky: a bright mottled upper deck (CIE-like, brighter toward the hidden sun with the glow's mean divided out, so irradiance / exposure stay calibrated and the IBL gets a soft direction) and broken dark low cloud under it from the same volume as the cumulus; in the env map too | sky.js, clouds.js deck / lowCloud | yes | yes |
+| Sun glare in the dome: disk + a veil falling with 1 / angle^2 (CIE glare), round without any bloom, cut by anything in front of the sky | sky.js | 0.6 (bloom adds) | 1 |
 | Rain: camera-facing streak quads stretched by the drop's motion relative to the camera over ~20 ms (slant at speed), >= 1.2 px wide with energy-conserving alpha, soft across, lit by the sky irradiance, tone-mapped | fx/weather.js | 5000 | 1500 |
 | Windscreen rain: drops (hash cells, more the longer since the blade passed, stretched up by airflow at speed, dark rim / bright inverted-sky core), one wiper blade sweeping the arc (1.5 s cycle) | carModel.js glassDirt | yes | yes |
 | Wet car: dirt soaks darker and glossy, clear-coat beads (close up, faded below ~2 px) | carModel.js addDirt | yes | yes |
@@ -98,13 +99,16 @@ rally photos before it is called done.
 - Sun direction from the seed (elevation 24-44 deg on clear days). One atmosphere model gives the sun's colour at the
   ground, the sky radiance, the fog / aerial-perspective colours and the environment map, all in one unit system
   (a directional light of intensity E gives irradiance E). Clear-sky sun : sky irradiance on flat ground comes out at
-  ~4-7 : 1 for those elevations; overcast keeps 3-25 % of the sun and ~0.3x the clear-day total.
-- Exposure is metered from that total irradiance with partial adaptation (exponent 0.75: rain still reads ~0.3 EV darker than sun).
+  ~4-7 : 1 for those elevations; overcast lets 5 % of the sun through (no hard shadows; rain 3 %, snowfall 7 %, fog 10 %) and keeps ~0.3-0.5x the clear-day total.
+- The env map adds what the sky model alone misses: lit banks, slopes and trees around fill the shade with about a
+  quarter of the ground's own light (little in a forest, a lot over snow: shade on snow is blue-grey, not navy).
+- Exposure is metered half from that total irradiance, half from the sky low over the horizon (as a camera's average metering:
+  dusk does not blow out), with partial adaptation (exponent 0.75: rain still reads ~0.3 EV darker than sun).
 - Shadow cascades: each is the bounding sphere of a view-frustum slice (desktop camera or the XR union frustum),
   so its texel size never changes when you turn, and its centre snaps to whole texels in light space (checked:
   a fixed world point keeps the same sub-texel position while the camera moves and turns). Light 0 is the sun,
   cascade lights 1..n are dark; the patched `lights_fragment_begin` picks the finest cascade per fragment and blends
-  across a 6 % border band. Every material gets it automatically (no per-material setup).
+  across a 6 % border band (the last cascade thins out over 20 %, so distant shadows end without a line). Every material gets it automatically (no per-material setup).
 - Caster sets: vegetation is instanced per chunk / pool and frustum-culled for the camera, so each cascade draws
   compact copies of only the casters inside its light-space footprint (rebuilt as it moves; coarser cascades use the
   next LOD, Quest the cheapest), taken from the vegetation pool's unculled band lists, so trees behind or beside the
@@ -128,9 +132,9 @@ rally photos before it is called done.
   (~0.4 lux on flat ground, 34 deg up, opposite the seed's sun), the same sky model lit by it (x 2.7e-6, a little
   redder) plus airglow (~2e-4 cd/m2 at the zenith, van Rhijn toward the horizon); hand-tuned absolute terms (foliage
   translucency) scale with it (uLightK). Metering: day exponent 0.75, night 0.85 (the eye adapts further), floor 0.05
-  lux, + 1.5 lux while the own lamps are on (the lamp-lit road ~-2 EV, the moonlit forest beside it ~-4.5 EV; lamps off
+  lux, + 0.7 lux while the own lamps are on (the lamp-lit road ~-2 EV, the moonlit forest beside it ~-4.5 EV; lamps off
   it fades back in to ~-2.5 EV over ~4 s).
-- Bench for quick checks: `tools/lighttest.html?cam=near|far|top|low&sun=<elev>,<az>&weather=..&real&wet=1&terrcast`
+- Bench for quick checks: `tools/lighttest.html?cam=near|far|top|low|sky&sun=<elev>,<az>&weather=..&real&wet=1&terrcast`
   (the game's sky / look / road / terrain on a small scene, seconds instead of a full stage load).
 
 ## How it is checked
