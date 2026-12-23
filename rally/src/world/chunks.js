@@ -18,6 +18,12 @@ import { FARFADE } from '../render/veg.js';
 import { SWU, SWARD_GLSL } from '../render/sward.js';
 import { ViewCone, VIEWU, VIEW_GLSL } from './viewcone.js';
 
+// draw the plants of kind a as kind b (both without colliders: solids are told apart by their place in the list)
+function joinKinds(veg, a, b) {
+  const i = KIND.indexOf(a), j = KIND.indexOf(b), A = veg[i], B = veg[j]; if (!A) return;
+  const out = new Float32Array(A.length + (B?.length || 0)); if (B) out.set(B); out.set(A, B?.length || 0); veg[j] = out; veg[i] = null;
+}
+
 const FAR_SLICE = 4096;          // horizon vertices uploaded per frame during a rebuild (~160 KB)
 const farSphere = d => new THREE.Sphere(new THREE.Vector3(d.bs[0], d.bs[1], d.bs[2]), d.bs[3]);
 const RINGS = [75, 260, 620];     // LOD 0 / 1 / 2 boundaries (m); beyond = LOD 3
@@ -272,6 +278,7 @@ export class Chunks {
       }
     }
     // vegetation: physics obstacles here, drawing in the shared pool (per-instance LOD)
+    if (this.q.texQ === 'lo') joinKinds(d.veg, 'grass2', 'grass3');   // Quest: as many tufts from two scans instead of three, one draw less (it pays for the brush)
     let inst = 0; const obst = [];
     d.veg.forEach((arr, ki) => {
       if (!arr) return; const n = arr.length / IREC; inst += n;

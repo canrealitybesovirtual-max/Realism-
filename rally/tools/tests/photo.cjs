@@ -59,7 +59,7 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
     for (let k = 0; k < 60 && await page.evaluate(() => __rally().chunks.stats.queued) > 0; k++) await frames(2);   // the view cone streams in for this camera
     await page.evaluate(() => { __rally().renderer.setSize(64, 36, false); window.__draw = true; }); await frames(3);   // tiny frames refresh every shadow cascade
     await page.evaluate(() => { window.__draw = false; __rally().renderer.setSize(innerWidth, innerHeight, false); }); await frames(1); await page.evaluate(() => { window.__draw = true; }); await frames(1); await page.evaluate(() => { window.__draw = false; });
-    const f = path.join(OUT, `${name}-${s.n}.jpg`); await page.screenshot({ path: f, type: 'jpeg', quality: 93, timeout: 300000 }); console.log(f, Math.round((Date.now() - t0) / 1000), 's', await page.evaluate(() => { const i = __rally().renderer.info.render, B = window.__rally().veg; return i.calls + ' draws ' + Math.round(i.triangles / 1000) + 'k tris'; }).catch(e => e.message));
+    const f = path.join(OUT, `${name}-${s.n}.jpg`); await page.screenshot({ path: f, type: 'jpeg', quality: 93, timeout: 300000 }); console.log(f, Math.round((Date.now() - t0) / 1000), 's');
   }
   console.log(`${Math.round((Date.now() - t0) / 1000)} s; errors: ${errs.length ? [...new Set(errs)].slice(0, 8).join('\n') : 'none'}`);
   await b.close();
