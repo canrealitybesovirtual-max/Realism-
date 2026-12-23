@@ -404,8 +404,8 @@ export class Chunks {
   refell(obst) { for (const o of obst) { const e = o.fell && this.felled.get(posKey(o.x, o.z)); if (e) { o.broken = true; e.o = o; this.veg.lean(o.fell, e.dx, e.dz, e.a); } } }
   fall() {   // per frame
     const now = performance.now(), dt = Math.min(0.05, (now - this.fallT) / 1000); this.fallT = now; let n = 0;
-    for (const e of this.falling) { e.w += 9 * dt; e.a = Math.min(e.end, e.a + e.w * dt); this.veg.lean(e.o.fell, e.dx, e.dz, e.a); if (e.a < e.end) this.falling[n++] = e; }
+    for (const e of this.falling) { e.w += 9 * dt; e.a = Math.min(e.end, e.a + e.w * dt); this.veg.lean(e.o.fell, e.dx, e.dz, e.a); if (e.a < e.end) this.falling[n++] = e; else this.veg.ver++; }   // down: its cached shadow follows (look.js CasterSets)
     this.falling.length = n;
   }
-  unfell() { for (const e of this.felled.values()) { e.o.broken = false; e.o.E = e.o.E0; this.veg.lean(e.o.fell, 0, 0, 0); } this.felled.clear(); this.falling.length = 0; }
+  unfell() { for (const e of this.felled.values()) { e.o.broken = false; e.o.E = e.o.E0; this.veg.lean(e.o.fell, 0, 0, 0); } if (this.felled.size) this.veg.ver++; this.felled.clear(); this.falling.length = 0; }
 }

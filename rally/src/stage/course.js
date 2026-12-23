@@ -10,7 +10,8 @@
 const FREE = 40, STEP_S = 5, V_CUT = 12;   // m gained that nobody minds (the inside of a corner), s, m/s
 export class Course {
   constructor(s = 0) { this.out = { cut: 0, missed: 0, there: true, wrong: false }; this.start(s); }
-  start(s) { this.left = s; this.driven = 0; this.prev = s; this.back = 0; this.offT = 0; }
+  start(s) { this.offT = 0; this.at(s); }   // a new run
+  at(s) { this.left = this.prev = s; this.driven = this.back = 0; }
   // s: stage position (m), on: on the road, v: speed along the car (m/s), dt (s)
   step(s, on, v, dt) {
     const o = this.out, ds = s - this.prev; this.prev = s; o.cut = o.missed = 0; o.wrong = false;
@@ -26,5 +27,5 @@ export class Course {
   }
   missed(s) { return s - this.left - this.driven * 1.1; }
   // where a reset puts the car back: 10 m before where it is, or before where it left the road if it has cut since
-  resetS(s) { const r = Math.max(10, (this.missed(s) > FREE ? this.left : s) - 10); this.start(r); return r; }
+  resetS(s) { const r = Math.max(10, (this.missed(s) > FREE ? this.left : s) - 10); this.at(r); return r; }   // (the time spent off the road still counts)
 }

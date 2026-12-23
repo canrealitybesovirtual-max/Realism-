@@ -22,5 +22,6 @@ for (const [seed, biome] of [[1977, 'forest'], [7, 'desert'], [42, 'snow'], [1, 
   ok('nothing counts until back on the road', o.lost > 0 && o.there, `${o.lost} frames of ${Math.round(h.L / 15 * 72)} on the far leg's side`);
   const g = hop(), q = g.go(0.8), back = g.c.resetS(g.v.s); ok('reset in the wood goes back to where it left', q.cut === 0 && !q.there && Math.abs(back - 1040) < 15, `stage position said ${Math.round(q.s)}, reset to ${Math.round(back)}`);
 }
+{ const c = new Course(500); for (let i = 0; i < 72 * 5; i++) c.step(500, false, 1, 1 / 72); c.resetS(500); const kept = c.offT; c.start(500); ok('a reset keeps the off-road time, a new run clears it', Math.abs(kept - 5) < 0.1 && c.offT === 0, `${kept.toFixed(1)} s`); }
 { const c = new Course(500); let n = 0; for (let i = 0; i < 72 * 5; i++) n += c.step(500 - i / 72 * 15, true, 15, 1 / 72).wrong; ok('wrong way after 3 s', n === 1); }
 console.log(bad ? `\n${bad} FAILED` : '\nall checks ok'); process.exit(bad ? 1 : 0);
