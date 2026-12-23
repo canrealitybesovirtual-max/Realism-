@@ -24,6 +24,7 @@ import { PROP } from '../car/vehicle.js';
 import { buildNotes } from '../pacenotes.js';
 import { finishS, stopS } from './finish.js';
 import { LOOK } from '../render/look.js';
+import { noiseTex, dirtOf } from '../render/materials.js';
 import { ASSET } from '../render/assets.js';
 const ASSET_Q = () => (ASSET.q === 'lo' ? 'lo' : 'hi');
 
@@ -265,14 +266,38 @@ function loadProp(name, lod) {
   }));
   return propCache.get(key);
 }
-// marker post (European delineator): white plastic post, black band, reflector (right: red, left: two white)
-function postGeo(side) {
+// marker post (European delineator): white plastic post, black band, reflector (right: red, left: two white), standing in a
+// low collar of the ground it was driven into (soil heaved up around it, or snow blown against it: colour foot)
+function postGeo(side, foot) {
   const parts = [], col = (g, c) => { const a = new Float32Array(g.attributes.position.count * 3); for (let i = 0; i < a.length; i += 3) { a[i] = c[0]; a[i + 1] = c[1]; a[i + 2] = c[2]; } g.setAttribute('color', new THREE.BufferAttribute(a, 3)); return g; };
   const body = new THREE.BoxGeometry(0.12, 1.08, 0.1, 1, 4, 1); body.translate(0, 0.49, 0); parts.push(col(body, [0.86, 0.86, 0.84]));
   const band = new THREE.BoxGeometry(0.124, 0.22, 0.104); band.translate(0, 0.83, 0); parts.push(col(band, [0.03, 0.03, 0.03]));
   if (side > 0) for (const y of [0.78, 0.88]) { const r = new THREE.BoxGeometry(0.035, 0.035, 0.11); r.translate(0, y, 0); parts.push(col(r, [1.6, 1.6, 1.55])); }
   else { const r = new THREE.BoxGeometry(0.04, 0.16, 0.108); r.translate(0, 0.83, 0); parts.push(col(r, [1.3, 0.12, 0.05])); }
+  const heap = new THREE.CylinderGeometry(0.075, 0.27, 0.13, 9, 1, true), hp = heap.attributes.position;   // from 7 cm under the ground to 6 cm above it
+  for (let i = 0; i < hp.count; i++) { const a = Math.atan2(hp.getZ(i), hp.getX(i)), k = 1 + 0.18 * Math.sin(a * 2 + side) + 0.1 * Math.sin(a * 5); hp.setXYZ(i, hp.getX(i) * k, hp.getY(i) * k - 0.005, hp.getZ(i) * k); }
+  parts.push(col(heap, foot));
   const g = mergeGeometries(parts.map(p => p.toNonIndexed())); g.computeVertexNormals(); return g;
+}
+// The post's plastic as it looks beside a stage: splashed with the road's earth from the foot up (thick at the bottom, spots
+// up to knee height, a film of dust over the rest), scuffed; in snow, powder clinging to its foot instead.
+function postMaterial(biome, weather, normalMap) {
+  const snow = biome === 'snow' || weather === 'snow', D = dirtOf(biome), m = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.5, normalMap, normalScale: new THREE.Vector2(0.4, 0.4) });
+  m.onBeforeCompile = s => {
+    Object.assign(s.uniforms, { tNz: { value: noiseTex() }, uDirtC: { value: new THREE.Vector3(...(snow ? [0.84, 0.86, 0.9] : D.fine)) } });
+    s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vPp; varying float vPs;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvPp = position; vPs = fract(dot(floor(instanceMatrix[3].xz * .25), vec2(.37, .73)));');
+    s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vPp; varying float vPs; uniform sampler2D tNz; uniform vec3 uDirtC; float gDt;')
+      .replace('#include <color_fragment>', `#include <color_fragment>
+        { vec2 q = vec2(vPp.x + vPp.z, vPp.y); vec4 a = texture2D(tNz, mat2(.8, .6, -.6, .8) * q * .55 + vPs * 7.), b = texture2D(tNz, mat2(.6, -.8, .8, .6) * q * 1.3 + vPs * 3.);
+          float y = vPp.y, spot = smoothstep(.62, .95, b.r * .55 + a.g * .45 + .3 - y * .6), foot = 1. - smoothstep(.04, .34, y + (a.r - .5) * .3 + (b.g - .5) * .1);
+          float heap = step(.0085, vPp.x * vPp.x + vPp.z * vPp.z);   // the collar, outside the post
+          gDt = max(${snow ? 'foot * .9' : 'max(foot * .9, spot * .55)'}, heap); float film = ${snow ? '.1' : '.3 - .16 * y'} + .2 * a.b;
+          diffuseColor.rgb = mix(diffuseColor.rgb, uDirtC * (.7 + .6 * b.b), max(gDt, film)) * (1. - .35 * smoothstep(.86, .93, b.a) * (1. - heap)); }`)
+      .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = mix(roughness + .15 * step(.2, gDt), .95, gDt);');
+  };
+  m.customProgramCacheKey = () => 'post' + (snow ? 's' : 'd');
+  return m;
 }
 // board on legs: front face (sign texture), back (galvanised plate), legs (tubes)
 function boardKind(sign, w, h, v0, v1, legs, legH, round) {
@@ -513,7 +538,7 @@ export class Stage {
     const plastic = ptex('tex/props/plastic_textured_nor.webp');
     await Promise.all(used.map(async k => {
       let lods, def = KINDS[k] || SIGN;
-      if (k === 'post_l' || k === 'post_r') lods = [[{ geo: postGeo(k === 'post_l' ? 1 : -1), mat: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.5, normalMap: plastic, normalScale: new THREE.Vector2(0.4, 0.4) }) }]];
+      if (k === 'post_l' || k === 'post_r') { const { biome, weather } = this.world, foot = biome === 'snow' || weather === 'snow' ? [0.84, 0.86, 0.9] : dirtOf(biome).soil.map(x => x * 1.3); lods = [[{ geo: postGeo(k === 'post_l' ? 1 : -1, foot), mat: postMaterial(biome, weather, plastic) }]]; }
       else if (k === 'tape') lods = [[{ geo: tapeGeo(), mat: new THREE.MeshStandardMaterial({ map: ptex('tex/props/tape_red_white_diff.webp', true), alphaTest: 0.4, side: THREE.DoubleSide, roughness: 0.55 }) }]];
       else if (k === 'tape_post') lods = [[{ geo: tapePostGeo(), mat: new THREE.MeshStandardMaterial({ color: 0x6b5a45, roughness: 0.85 }) }]];
       else if (k.startsWith('fia_')) { const s = k.slice(4); lods = [boardKind(s, 0.7, 0.7, 0, 1, 1, 1.15, true)]; }

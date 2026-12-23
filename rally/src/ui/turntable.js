@@ -11,6 +11,7 @@ import { CAR } from '../car/vehicle.js';
 import { makeSky } from '../render/sky.js';
 import { LOOK, makeContactShadow } from '../render/look.js';
 import { BIOMES } from '../gen/world.js';
+import { U } from '../render/materials.js';
 
 const DEG = Math.PI / 180;
 export const CAMBER_SHOW = 2.5;   // camber is drawn 2.5x on the turntable so a few degrees read at a glance (the menu says so)
@@ -50,6 +51,7 @@ export function applyLook(car, look = {}) {
     m.color.set(L.paint); m.map = L.livery === false ? null : m.userData.map0;
     m.roughness = F.roughness; m.metalness = F.metalness; m.clearcoat = F.clearcoat; m.clearcoatRoughness = F.clearcoatRoughness; m.needsUpdate = true;
   }
+  if (M.paint.length) { const c = M.paint[0].color, k = L.livery === false ? [0.8, 0.8, 0.8] : [0.36, 0.45, 0.33]; U.uCarC.value.set(c.r * k[0], c.g * k[1], c.b * k[2]); }   // what the wet road mirrors of it (materials.js roadIBL)
   if (M.rim) { M.rim.userData.c0 ??= M.rim.color.getHex(); if (L.rim) M.rim.color.set(L.rim); else M.rim.color.setHex(M.rim.userData.c0); }
   return !!M.rim;
 }
