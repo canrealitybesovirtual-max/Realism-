@@ -94,9 +94,9 @@ export class Fx {
           float floorK = smoothstep(-.3, -.9, z), print = floorK * smoothstep(.35, .75, n2.b * .6 + n1.b * .4) * (1. - smoothstep(6., 18., vD));
           bool snow = soft > .8 && soft < .95; if (snow) lit = mix(1., min(lit, 1.2), .8);   // snow scatters light into its own shade
           vec3 g = vec3(lit) * (1. - (snow ? .26 : .3) * floorK * min(depth / .03, 1.) - (snow ? .16 : .34) * print * (1. - tread) * soft - .12 * floorK * step(soft, .7));   // gravel: the tyre bares darker, damp fines
-          g *= mix(vec3(1.), vec3(.84, .9, 1.), floorK * soft * step(.05, depth));   // packed snow: a little blue-grey
+          if (snow) g *= mix(vec3(1.), vec3(.84, .9, 1.), floorK * soft * step(.05, depth));   // packed snow: a little blue-grey
           if (depth < .002) g = vec3(1. - .5 * (.5 + .5 * n1.g) * smoothstep(.75, .5, ax));   // tarmac: rubber only
-          float k = vA * (1. - smoothstep(25., 70., vD)) * smoothstep(1., .72, ax + (n1.g - .5) * .3) * mix(.35 + .65 * smoothstep(.2, .6, n2.r * .6 + n1.a * .4), 1., smoothstep(.5, .9, soft));
+          float k = vA * (1. - smoothstep(25., 70., vD)) * smoothstep(1., .72, ax + (n1.g - .5) * .3) * smoothstep(1., .8, abs(vU.x * 2. - 1.)) * mix(.35 + .65 * smoothstep(.2, .6, n2.r * .6 + n1.a * .4), 1., smoothstep(.5, .9, soft));
           g = mix(vec3(1.), g, k);
           #ifdef TONE_MAPPING
           g = sqrt(g);   // Quest and VR blend onto the finished picture (sRGB), where the same factor would darken twice as much
