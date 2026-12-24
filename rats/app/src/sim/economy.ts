@@ -7,10 +7,16 @@ import { post } from './letters';
 import { dailyListings, newRequest, refreshListings } from './market';
 import type { Mode } from './mode';
 
-export const ALLOWANCE = 10, MAX_LEDGER = 200, MAX_REQUESTS = 4, SHOW_EVERY = 28 * DAY;
-export const SHOW_PRIZES = [20, 12, 7] as const, SHOW_FIELD = 12;
+export const ALLOWANCE = 10,
+  MAX_LEDGER = 200,
+  MAX_REQUESTS = 4,
+  SHOW_EVERY = 28 * DAY;
+export const SHOW_PRIZES = [20, 12, 7] as const,
+  SHOW_FIELD = 12;
 /** Paid once per rat and trick by the local club when a trick is reliable. */
-export const BADGE_PAY = 7, BADGE_LEVEL = 0.75, BADGE_TRIALS = 15;
+export const BADGE_PAY = 7,
+  BADGE_LEVEL = 0.75,
+  BADGE_TRIALS = 15;
 
 export function pay(s: GameState, bus: Bus, kind: TxKind, label: string, amount: number): void {
   const e = s.economy;
@@ -19,13 +25,22 @@ export function pay(s: GameState, bus: Bus, kind: TxKind, label: string, amount:
   if (e.ledger.length > MAX_LEDGER) e.ledger.splice(0, e.ledger.length - MAX_LEDGER);
   bus.emit('changed', { what: 'economy' });
 }
-export const addReputation = (s: GameState, by: number): void => { s.economy.reputation = Math.round(clamp(s.economy.reputation + by) * 1000) / 1000; };
+export const addReputation = (s: GameState, by: number): void => {
+  s.economy.reputation = Math.round(clamp(s.economy.reputation + by) * 1000) / 1000;
+};
 
 /** Everything with a date in the diary. Called on the hour. */
 export function economyTick(s: GameState, rng: Rng, bus: Bus, mode: Mode): void {
-  const e = s.economy, now = s.time.bio;
-  while (now >= e.nextAllowance) { e.nextAllowance += WEEK; pay(s, bus, 'allowance', 'Weekly allowance', ALLOWANCE); }
-  if (now >= e.listingsUntil) { refreshListings(s, rng); bus.emit('changed', { what: 'economy' }); }
+  const e = s.economy,
+    now = s.time.bio;
+  while (now >= e.nextAllowance) {
+    e.nextAllowance += WEEK;
+    pay(s, bus, 'allowance', 'Weekly allowance', ALLOWANCE);
+  }
+  if (now >= e.listingsUntil) {
+    refreshListings(s, rng);
+    bus.emit('changed', { what: 'economy' });
+  }
   const clock = Math.round(now / HOUR) % 24;
   if (clock === 9) daily(s, rng, bus);
   if (mode.safe) {
@@ -42,25 +57,30 @@ export function economyTick(s: GameState, rng: Rng, bus: Bus, mode: Mode): void 
 function rehoming(s: GameState): boolean {
   if (crowding(s) > 1) return true;
   for (const id in s.rats) {
-    const r = s.rats[id]!, d = ageDays(r, s.time.bio);
+    const r = s.rats[id]!,
+      d = ageDays(r, s.time.bio);
     if (r.source === 'bred' && d > 28 && d < 150) return true;
   }
   return false;
 }
 
 function daily(s: GameState, rng: Rng, bus: Bus): void {
-  const e = s.economy, now = s.time.bio, had = e.requests.length, placing = rehoming(s);
-  e.requests = e.requests.filter((r) => r.until > now);
+  const e = s.economy,
+    now = s.time.bio,
+    had = e.requests.length,
+    placing = rehoming(s);
+  e.requests = e.requests.filter(r => r.until > now);
   let changed = e.requests.length !== had;
   // Word gets round when there are young rats to place.
   if (e.requests.length < MAX_REQUESTS && rng.chance(placing ? 0.3 : 0.15)) {
     const r = newRequest(s, rng);
     if (r) {
-      e.requests.push(r); changed = true;
+      e.requests.push(r);
+      changed = true;
       if (placing) say(bus, 'info', `${r.home} would like ${wish(r)}. Read what they say before you answer.`);
     }
   }
-  const known = new Set(e.listings.map((l) => l.id));
+  const known = new Set(e.listings.map(l => l.id));
   if (dailyListings(s, rng)) {
     changed = true;
     newPair(s, known, bus);
@@ -71,13 +91,18 @@ function daily(s: GameState, rng: Rng, bus: Bus): void {
 /** Two who belong together have come to a rescue, and there would be room for them here. */
 function newPair(s: GameState, known: ReadonlySet<string>, bus: Bus): void {
   const { listings } = s.economy;
-  const a = listings.find((l) => l.from === 'rescue' && l.bondedWith && !known.has(l.id));
-  const b = a && listings.find((l) => l.id === a.bondedWith);
+  const a = listings.find(l => l.from === 'rescue' && l.bondedWith && !known.has(l.id));
+  const b = a && listings.find(l => l.id === a.bondedWith);
   if (!a || !b || residents(s) + 2 > CAGE_LIMIT[s.housing.cage] || !again(s, 'new-pair', 28 * DAY)) return;
-  say(bus, 'info', `Two ${a.rat.sex === 'f' ? 'sisters' : 'brothers'}, ${a.rat.name} and ${b.rat.name}, have come to ${a.seller} and hope for a home together.`);
+  say(
+    bus,
+    'info',
+    `Two ${a.rat.sex === 'f' ? 'sisters' : 'brothers'}, ${a.rat.name} and ${b.rat.name}, have come to ${a.seller} and hope for a home together.`,
+  );
 }
 function wish(r: HomeRequest): string {
-  const w = r.wants, rat = w.sex === 'f' ? 'a female' : w.sex === 'm' ? 'a male' : 'a rat';
+  const w = r.wants,
+    rat = w.sex === 'f' ? 'a female' : w.sex === 'm' ? 'a male' : 'a rat';
   if (w.pairs) return 'two friends who can stay together';
   return w.trick ? `${rat} who knows “${w.trick}”` : w.maxAgeDays < 160 ? `${rat}, still young` : rat;
 }
@@ -85,30 +110,44 @@ function wish(r: HomeRequest): string {
 /** One badge per rat and trick. Several earned on one day are handed over together. */
 function badges(s: GameState, bus: Bus): void {
   for (const t of TRICKS) {
-    let names: string[] | null = null, last = '';
+    let names: string[] | null = null,
+      last = '';
     for (const id in s.rats) {
-      const r = s.rats[id]!, k = r.skills[t];
+      const r = s.rats[id]!,
+        k = r.skills[t];
       if (!k || k.level < BADGE_LEVEL || k.trials < BADGE_TRIALS || s.marks[`badge:${id}:${t}`] !== undefined) continue;
       s.marks[`badge:${id}:${t}`] = s.time.bio;
       pay(s, bus, 'training', `Training club badge: ${r.name}, ${t}`, BADGE_PAY);
-      (names ??= []).push(r.name); last = id;
+      (names ??= []).push(r.name);
+      last = id;
     }
     if (!names) continue;
-    const n = names.length, all = n > 1 ? `${names.slice(0, -1).join(', ')} and ${names[n - 1]}` : names[0]!;
-    say(bus, 'training', `The training club gave ${all} ${n > 1 ? 'badges' : 'a badge'} for “${t}” and $${BADGE_PAY * n} toward treats.`, n > 1 ? null : last);
+    const n = names.length,
+      all = n > 1 ? `${names.slice(0, -1).join(', ')} and ${names[n - 1]}` : names[0]!;
+    say(
+      bus,
+      'training',
+      `The training club gave ${all} ${n > 1 ? 'badges' : 'a badge'} for “${t}” and $${BADGE_PAY * n} toward treats.`,
+      n > 1 ? null : last,
+    );
   }
 }
 
 // ─────────────────────────────── shows
 /** The three things a judge looks at, each 0..1. */
-export interface Judging { condition: number; handling: number; type: number; total: number }
+export interface Judging {
+  condition: number;
+  handling: number;
+  type: number;
+  total: number;
+}
 export function judge(r: Rat, bio: number): Judging {
   const fit = ownWeight(r, bio) / frameWeight(r.sex, r.adultWeight, ageDays(r, bio)) - 1;
   // Best a touch over lean; ribs or a wobble both lose marks.
   const condition = clamp(r.health * (1 - 5 * Math.max(0, Math.abs(fit - 0.03) - 0.05)) * (1 - 0.7 * (r.illness?.severity ?? 0)));
   const handling = clamp(0.15 + 0.7 * r.trust + 0.15 * r.personality.calm);
   const p = phenotype(r.genome.loci);
-  const size = 1 - ramp(Math.abs(r.adultWeight * 1000 / (r.sex === 'f' ? 335 : 510) - 1), 0.05, 0.4);
+  const size = 1 - ramp(Math.abs((r.adultWeight * 1000) / (r.sex === 'f' ? 335 : 510) - 1), 0.05, 0.4);
   const type = clamp(0.32 + 0.4 * size + 0.28 * r.coat.seed - (p.rex === 2 ? 0.25 : 0) - 0.5 * r.coi);
   return { condition, handling, type, total: 0.4 * condition + 0.35 * handling + 0.25 * type };
 }
@@ -117,7 +156,8 @@ export function showBar(r: Rat, bio: number): string | null {
   if (ageDays(r, bio) < 56) return `${r.name} is too young. Rats can be shown from eight weeks.`;
   if (r.pregnancy) return `${r.name} is expecting and should stay at home.`;
   if (r.illness) return `${r.name} is not well. Shows only take healthy rats.`;
-  if (r.trust < 0.3 || r.handled < 2) return `${r.name} does not trust hands enough yet. A strange judge would frighten ${r.sex === 'f' ? 'her' : 'him'}.`;
+  if (r.trust < 0.3 || r.handled < 2)
+    return `${r.name} does not trust hands enough yet. A strange judge would frighten ${r.sex === 'f' ? 'her' : 'him'}.`;
   return null;
 }
 
@@ -140,7 +180,8 @@ function invitation(s: GameState, bus: Bus): void {
   if (unanswered > 2 && unanswered % 4) return;
   const said = 'The rat club holds its friendly show in the village hall in three days.';
   if (best) say(bus, 'info', `${said} ${best.name} is ready to be shown, if you like. Enter on the laptop, under Homes and shows.`, best.id);
-  else if (shy && again(s, 'shy', 80 * DAY)) say(bus, 'info', `${said} ${shy.name} does not trust hands enough yet to go, but there is one every four weeks.`, shy.id);
+  else if (shy && again(s, 'shy', 80 * DAY))
+    say(bus, 'info', `${said} ${shy.name} does not trust hands enough yet to go, but there is one every four weeks.`, shy.id);
 }
 
 type Side = keyof Omit<Judging, 'total'>;
@@ -154,19 +195,32 @@ const PRAISE: Record<Side, readonly string[]> = {
 const CRITIQUE: Record<Side, readonly string[]> = {
   condition: ['Could be in better condition.', 'A little out of shape today.', 'Feed well and come back.'],
   handling: ['Needs more gentle handling at home.', 'Tense in the hand. Lovely when settled, I am sure.', 'Shy of strangers still.'],
-  type: ['A sound pet, plain for the ring.', 'Honest and healthy, but others were better built.', 'Good company. Not quite a show body.', 'Stands well, a little light in bone.', 'A kind eye and ordinary markings.'],
+  type: [
+    'A sound pet, plain for the ring.',
+    'Honest and healthy, but others were better built.',
+    'Good company. Not quite a show body.',
+    'Stands well, a little light in bone.',
+    'A kind eye and ordinary markings.',
+  ],
 };
 const ORDINAL = ['First', 'Second', 'Third'] as const;
 /** Marks of the usual rivals. The club puts a winner among stronger company the next time. */
-const RIVAL = 0.785, RIVAL_PER_WIN = 0.015, RIVAL_SD = 0.05, LUCK = 0.035;
+const RIVAL = 0.785,
+  RIVAL_PER_WIN = 0.015,
+  RIVAL_SD = 0.05,
+  LUCK = 0.035;
 
 function runShow(s: GameState, rng: Rng, bus: Bus): void {
-  const show = s.economy.shows, mine: { r: Rat; j: Judging; mark: number }[] = [];
+  const show = s.economy.shows,
+    mine: { r: Rat; j: Judging; mark: number }[] = [];
   let wins = 0;
   for (const id of show.entered) {
     const r = s.rats[id];
     if (!r) continue;
-    if (showBar(r, s.time.bio)) { say(bus, 'info', `${r.name} missed the show and stayed home to rest.`, id); continue; }
+    if (showBar(r, s.time.bio)) {
+      say(bus, 'info', `${r.name} missed the show and stayed home to rest.`, id);
+      continue;
+    }
     const j = judge(r, s.time.bio);
     mine.push({ r, j, mark: j.total + rng.gauss(0, LUCK) });
     wins = Math.max(wins, r.showWins);
@@ -179,7 +233,8 @@ function runShow(s: GameState, rng: Rng, bus: Bus): void {
 
 /** Everybody stands in one row, yours beside the rivals, so there is only ever one winner. */
 function judgeRow(s: GameState, mine: { r: Rat; j: Judging; mark: number }[], wins: number, rng: Rng, bus: Bus): void {
-  const row = mine.map((m) => m.mark), placed: string[] = [];
+  const row = mine.map(m => m.mark),
+    placed: string[] = [];
   while (row.length < SHOW_FIELD) row.push(rng.gauss(RIVAL + RIVAL_PER_WIN * Math.min(5, wins), RIVAL_SD));
   mine.sort((a, b) => b.mark - a.mark);
   let prize = 0;

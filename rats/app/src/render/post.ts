@@ -246,8 +246,7 @@ export class Post {
   glow = 1;
 
   constructor(private r: THREE.WebGLRenderer) {
-    const rt = (o: THREE.RenderTargetOptions = {}) =>
-      new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, depthBuffer: false, ...o });
+    const rt = (o: THREE.RenderTargetOptions = {}) => new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, depthBuffer: false, ...o });
     this.ao = [rt({ format: THREE.RGFormat }), rt({ format: THREE.RGFormat })];
     this.pre = rt();
     this.dof = rt();

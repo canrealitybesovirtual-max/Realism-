@@ -142,8 +142,12 @@ export class Tail {
       d.addScaledVector(dir, -d.dot(dir));
       d.y += 0.2;
       q.multiply(par.setFromAxisAngle(d.normalize(), i ? s.curl : s.side));
-      d.copy(rig.tailDir[i]!).applyQuaternion(q).toArray(bent, 3 * i);
-      d.copy(rig.tailDir[i]!).applyQuaternion(held.multiply(q)).toArray(want, 3 * i);
+      d.copy(rig.tailDir[i]!)
+        .applyQuaternion(q)
+        .toArray(bent, 3 * i);
+      d.copy(rig.tailDir[i]!)
+        .applyQuaternion(held.multiply(q))
+        .toArray(want, 3 * i);
     }
     this.last.copy(foot);
     foot.copy(base).multiplyScalar(f.scale).applyQuaternion(f.q).add(f.pos);
@@ -158,7 +162,10 @@ export class Tail {
       this.place(around);
     }
     this.meet(mates, 0.22 * L);
-    const tip = d.fromArray(p, 3 * TAIL).sub(at.fromArray(p, 3)).dot(f.left);
+    const tip = d
+      .fromArray(p, 3 * TAIL)
+      .sub(at.fromArray(p, 3))
+      .dot(f.left);
     if (Math.abs(tip) > 0.01) this.lean = Math.sign(tip);
     // A rat that has settled down lets its tail go: it stays as it lies.
     if (fresh) {
@@ -198,7 +205,9 @@ export class Tail {
     par.copy(root);
     for (let i = 0; i < TAIL; i++) {
       const o = this.out[i]!;
-      d.fromArray(p, 3 * i + 3).sub(at.fromArray(p, 3 * i)).normalize();
+      d.fromArray(p, 3 * i + 3)
+        .sub(at.fromArray(p, 3 * i))
+        .normalize();
       o.setFromUnitVectors(rig.tailDir[i]!, d.applyQuaternion(inv.copy(par).invert()));
       par.multiply(o);
     }
@@ -234,7 +243,17 @@ export class Tail {
     }
   }
 
-  private step(h: number, f: Frame, hold: number, upright: number, ground: boolean, around: Surroundings | null, x: number, y: number, z: number): void {
+  private step(
+    h: number,
+    f: Frame,
+    hold: number,
+    upright: number,
+    ground: boolean,
+    around: Surroundings | null,
+    x: number,
+    y: number,
+    z: number,
+  ): void {
     const { p, was, v, ease, lies, face, by, went, will } = this;
     was.set(p);
     this.most = this.fresh ? Infinity : WHIP * h * f.scale;
@@ -408,7 +427,9 @@ export class Tail {
         }
         // A link whose ends are both clear can still cut across an edge.
         if (this.faces > n || lies[i - 1]) {
-          d.fromArray(p, k - 3).add(at).multiplyScalar(0.5);
+          d.fromArray(p, k - 3)
+            .add(at)
+            .multiplyScalar(0.5);
           const { x, y: h, z } = d;
           if (around.push(d, from, 0.8 * r + m)) {
             at.copy(d);
@@ -638,7 +659,8 @@ export class Tail {
     for (let j = 0; j < 4 * this.near; j += 4)
       for (let i = DOZE; i <= TAIL; i++) {
         const k = 3 * i;
-        if ((p[k]! - m[j]!) ** 2 + (p[k + 1]! - m[j + 1]!) ** 2 + (p[k + 2]! - m[j + 2]!) ** 2 < Math.max(0, m[j + 3]! + thick[i]! - 3 * FUR) ** 2) return true;
+        if ((p[k]! - m[j]!) ** 2 + (p[k + 1]! - m[j + 1]!) ** 2 + (p[k + 2]! - m[j + 2]!) ** 2 < Math.max(0, m[j + 3]! + thick[i]! - 3 * FUR) ** 2)
+          return true;
       }
     return false;
   }

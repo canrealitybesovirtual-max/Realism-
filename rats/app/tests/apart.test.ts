@@ -65,8 +65,7 @@ function deep(a: RatRuntime, b: RatRuntime): number {
     q = b.flesh!;
   let m = 0;
   for (let i = 0; i < 28; i += 4)
-    for (let j = 0; j < 28; j += 4)
-      m = Math.max(m, p[i + 3]! + q[j + 3]! - Math.hypot(p[i]! - q[j]!, p[i + 1]! - q[j + 1]!, p[i + 2]! - q[j + 2]!));
+    for (let j = 0; j < 28; j += 4) m = Math.max(m, p[i + 3]! + q[j + 3]! - Math.hypot(p[i]! - q[j]!, p[i + 1]! - q[j + 1]!, p[i + 2]! - q[j + 2]!));
   return m;
 }
 function crowd(seed: number, hour: number, n: number): { h: House; c: Cast; rts: RatRuntime[] } {
@@ -75,7 +74,7 @@ function crowd(seed: number, hour: number, n: number): { h: House; c: Cast; rts:
   const rats = Array.from({ length: n }, (_, i) => h.add('f', 85 + i * 9, { trust: 0.6 }));
   for (const a of rats) for (const b of rats) if (a.id < b.id) friends(h.s, a, b);
   h.run(STEP);
-  return { h, c: new Cast(h), rts: rats.map((r) => h.rt(r)) };
+  return { h, c: new Cast(h), rts: rats.map(r => h.rt(r)) };
 }
 
 describe('two rats never share a place', () => {
@@ -150,9 +149,7 @@ describe('two rats never share a place', () => {
           bones = Math.min(bones, c.bones(a, b));
         }
     }
-    console.log(
-      `${touching} pairs of sleepers touch, ${(most * 1000).toFixed(0)} mm deep at most; joints ${(bones * 1000).toFixed(0)} mm apart`,
-    );
+    console.log(`${touching} pairs of sleepers touch, ${(most * 1000).toFixed(0)} mm deep at most; joints ${(bones * 1000).toFixed(0)} mm apart`);
     expect(touching).toBeGreaterThan(1);
     expect(most).toBeLessThan(0.013);
     expect(bones).toBeGreaterThan(0.02);

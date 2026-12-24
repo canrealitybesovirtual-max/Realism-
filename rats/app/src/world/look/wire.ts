@@ -61,7 +61,14 @@ function rank(b: Bar): [x: number, y: number, z: number, rank: number] {
  * How much of a pixel is wire is added to the alpha of the picture: the occlusion pass must not shade between bars (see post.ts).
  */
 export function wireMaterial(u: Live): MeshStandardMaterial {
-  const wire = new MeshStandardMaterial({ name: 'wire', color: 0xb4b7ba, metalness: 1, roughness: 0.34, transparent: true, blending: CustomBlending });
+  const wire = new MeshStandardMaterial({
+    name: 'wire',
+    color: 0xb4b7ba,
+    metalness: 1,
+    roughness: 0.34,
+    transparent: true,
+    blending: CustomBlending,
+  });
   wire.blendSrcAlpha = wire.blendDstAlpha = OneFactor;
   wire.onBeforeCompile = (s: Shader) => {
     s.uniforms.uRes = u.uRes;
@@ -85,14 +92,12 @@ export function wireMaterial(u: Live): MeshStandardMaterial {
           vWire=vec4(position.y*length(instanceMatrix[1].xyz),dot(off,way)/(max(length(way),1e-6)*px),wide,share);
         }`,
       );
-    s.fragmentShader = s.fragmentShader
-      .replace('#include <common>', `#include <common>\nvarying vec4 vWire;\n${NOISE}`)
-      .replace(
-        '#include <roughnessmap_fragment>',
-        `float roughnessFactor=roughness*(.8+.45*vn(vec3(vWire.x*300.,1.,2.)));
+    s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>\nvarying vec4 vWire;\n${NOISE}`).replace(
+      '#include <roughnessmap_fragment>',
+      `float roughnessFactor=roughness*(.8+.45*vn(vec3(vWire.x*300.,1.,2.)));
         diffuseColor.a*=vWire.w*(smoothstep(-1.,1.,vWire.y+vWire.z)-smoothstep(-1.,1.,vWire.y-vWire.z));
         if(diffuseColor.a<.02) discard;`,
-      );
+    );
   };
   wire.customProgramCacheKey = () => 'rat-wire';
   return wire;

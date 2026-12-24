@@ -13,8 +13,7 @@ export function describe(a: Agent): string {
     id = a.act.id,
     mate = a.act.partner ? a.hub.agents.get(a.act.partner)?.rat.name : undefined,
     withMate = mate ? ` with ${mate}` : '';
-  if (a.days < WEANED_DAY && id === 'huddle')
-    return a.days < 13 ? 'Blind and deaf still, warm in the heap.' : 'At the teat, or waiting for it.';
+  if (a.days < WEANED_DAY && id === 'huddle') return a.days < 13 ? 'Blind and deaf still, warm in the heap.' : 'At the teat, or waiting for it.';
   if (id === 'startle') return `Something made ${them} jump.`;
   if (id === 'freeze') return `Frozen, ears forward: working out whether that is dangerous.`;
   if (m.fear > 0.55) return `Wide-eyed and tense: frightened. Give ${them} time and stay still.`;
@@ -107,8 +106,7 @@ export function describe(a: Agent): string {
       return `Up on ${her} toes, sniffing the air.`;
   }
   if (a.full > STUFFED && a.hub.offer.active && a.hub.offer.what === 'treat') return `Full up: no more treats for now, thank you.`;
-  if (a.low > 0.55)
-    return n.company > 0.8 ? `Sitting hunched and doing little: ${she} is lonely.` : `Quiet and withdrawn. Keep an eye on ${them}.`;
+  if (a.low > 0.55) return n.company > 0.8 ? `Sitting hunched and doing little: ${she} is lonely.` : `Quiet and withdrawn. Keep an eye on ${them}.`;
   if (a.goal === 'meet' || a.goal === 'met') return `Stiff and careful: ${she} does not know this rat yet.`;
   if (n.thirst > 0.75) return `Restless and searching: thirsty.`;
   if (n.hunger > 0.75) return `Restless and searching: hungry.`;
@@ -143,9 +141,5 @@ function asked(a: Agent, id: string): string {
     t = id === 'pressLever' ? 'lever' : (id as 'spin' | 'stand' | 'jump' | 'fetch');
   if (!l || l.ctx !== t) return `Not what you asked for, but worth a try.`;
   const sure = a.learner.level(t);
-  return sure > 0.7
-    ? `Knows this one by heart.`
-    : sure > 0.25
-      ? `Getting the idea of what you asked for.`
-      : `Guessing at what you asked for.`;
+  return sure > 0.7 ? `Knows this one by heart.` : sure > 0.25 ? `Getting the idea of what you asked for.` : `Guessing at what you asked for.`;
 }

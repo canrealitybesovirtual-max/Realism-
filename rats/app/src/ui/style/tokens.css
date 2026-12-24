@@ -46,6 +46,8 @@
   --scale: 1;
   /* The strip of the chosen rat on a phone held sideways, where it stands beside the clock: all it can have, and no more than it needs. */
   --strip: clamp(216px, 100vw / var(--scale) * 0.42, 312px);
+  /* The whole card there: never so wide that clock and buttons beside it have no room left. */
+  --broad: min(306px, 100vw / var(--scale) * 0.48);
   --ease: cubic-bezier(0.25, 0.8, 0.35, 1);
   position: absolute;
   inset: 0;

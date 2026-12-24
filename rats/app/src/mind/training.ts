@@ -17,8 +17,7 @@ const leverOf = (a: Agent) => best(a, 'lever', (_o, d) => -d);
 const gapOf = (a: Agent) => best(a, 'perch', (o, d) => (a.hub.item(o.itemId)?.kind === 'gap' ? -d : -1e9));
 
 /** What a treat is worth to this rat now, 0..1: hunger and greed raise it, a full belly takes it away. */
-export const appetite = (a: Agent): number =>
-  clamp((0.42 + 0.38 * a.rat.personality.food + 0.4 * a.needs.hunger) * (1 - 0.8 * a.full * a.full));
+export const appetite = (a: Agent): number => clamp((0.42 + 0.38 * a.rat.personality.food + 0.4 * a.needs.hunger) * (1 - 0.8 * a.full * a.full));
 
 /** Bring the records page up to date from what has really been learned. */
 export function record(a: Agent, only?: CueTrick): void {
@@ -35,9 +34,24 @@ export function record(a: Agent, only?: CueTrick): void {
 
 /** What each trick looks like when it is carried so far. */
 const LOOKS: Record<CueTrick, readonly (readonly [number, string])[]> = {
-  come: [[0.3, 'A step or two toward you'], [0.6, 'Half way to you'], [FULL, 'Most of the way to you'], [2, 'Came right up to you']],
-  spin: [[0.35, 'A step to the side'], [0.62, 'Half a turn'], [FULL, 'Most of a turn'], [2, 'A full turn']],
-  stand: [[0.35, 'Front paws off the ground'], [0.62, 'Half way up'], [FULL, 'Nearly upright'], [2, 'Stood right up']],
+  come: [
+    [0.3, 'A step or two toward you'],
+    [0.6, 'Half way to you'],
+    [FULL, 'Most of the way to you'],
+    [2, 'Came right up to you'],
+  ],
+  spin: [
+    [0.35, 'A step to the side'],
+    [0.62, 'Half a turn'],
+    [FULL, 'Most of a turn'],
+    [2, 'A full turn'],
+  ],
+  stand: [
+    [0.35, 'Front paws off the ground'],
+    [0.62, 'Half way up'],
+    [FULL, 'Nearly upright'],
+    [2, 'Stood right up'],
+  ],
   fetch: [
     [0.15, 'Went to see the ball'],
     [0.35, 'Sniffed at the ball'],
@@ -45,8 +59,18 @@ const LOOKS: Record<CueTrick, readonly (readonly [number, string])[]> = {
     [FULL, 'Picked the ball up and dropped it'],
     [2, 'Brought the ball'],
   ],
-  jump: [[0.35, 'Went toward the gap'], [0.6, 'Looked across the gap'], [FULL, 'Measured the jump and thought better of it'], [2, 'Jumped the gap']],
-  lever: [[0.3, 'Went toward the lever'], [0.55, 'Sniffed at the lever'], [FULL, 'Paws on the lever'], [2, 'Pressed the lever']],
+  jump: [
+    [0.35, 'Went toward the gap'],
+    [0.6, 'Looked across the gap'],
+    [FULL, 'Measured the jump and thought better of it'],
+    [2, 'Jumped the gap'],
+  ],
+  lever: [
+    [0.3, 'Went toward the lever'],
+    [0.55, 'Sniffed at the lever'],
+    [FULL, 'Paws on the lever'],
+    [2, 'Pressed the lever'],
+  ],
 };
 const OTHER: Record<Exclude<ActionId, CueTrick>, string> = {
   beg: 'Begged instead',
@@ -310,7 +334,7 @@ function* perform(a: Agent, t: CueTrick, x: number, pos: Vector3, k: number): Sc
       const w = gapOf(a),
         it = w && hub.item(w.itemId);
       if (!w || !it) return 0;
-      const far = hub.world.affordances(a.zone).find((o) => o.itemId === w.itemId && o !== w);
+      const far = hub.world.affordances(a.zone).find(o => o.itemId === w.itemId && o !== w);
       if (!far) return 0;
       const land = far.pos.clone();
       try {
@@ -387,13 +411,7 @@ function* perform(a: Agent, t: CueTrick, x: number, pos: Vector3, k: number): Sc
   }
 }
 function drop(a: Agent, variant: number): void {
-  a.hub.world.spawn(
-    'ball',
-    a.hub.nav(a.zone) ? a.zone : 'floor',
-    p.copy(a.body.pos).addScaledVector(a.body.fwd, 0.1 * a.size),
-    a.hub.state,
-    variant,
-  );
+  a.hub.world.spawn('ball', a.hub.nav(a.zone) ? a.zone : 'floor', p.copy(a.body.pos).addScaledVector(a.body.fwd, 0.1 * a.size), a.hub.state, variant);
 }
 /** The nearest a rat can come to the one who called. */
 function goal(a: Agent, pos: Vector3, out: Vector3): boolean {

@@ -6,11 +6,20 @@ type RGB = [number, number, number];
 /** '#rrggbb' in sRGB to linear RGB. */
 function lin(hex: string): RGB {
   const n = parseInt(hex.slice(1), 16);
-  const f = (v: number) => { const s = v / 255; return s <= 0.04045 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4; };
+  const f = (v: number) => {
+    const s = v / 255;
+    return s <= 0.04045 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4;
+  };
   return [f(n >> 16), f((n >> 8) & 255), f(n & 255)];
 }
 
-interface Variety { name: string; base: string; under: string; tick: number; tickColor: string }
+interface Variety {
+  name: string;
+  base: string;
+  under: string;
+  tick: number;
+  tickColor: string;
+}
 /**
  * Coat colours by genotype, tuned against the AFRMA / NFRS standards and AFRMA show photographs.
  * Key: agouti, chocolate, blue, pink-eyed as 0/1. Agouti hairs are banded: `base` is the dark guard hair and tip,
@@ -39,7 +48,9 @@ const variety = (p: Phenotype): Variety => VARIETIES[`${+p.agouti}${+p.chocolate
 /** Points develop on the cool parts only: dark sepia, thinned by the same genes as the body colour. */
 const POINT: Record<string, string> = { '00': '#3b2c24', '10': '#5a4131', '01': '#6b7078', '11': '#8d807b' };
 
-const EYE_BLACK: RGB = lin('#0c0909'), EYE_RUBY: RGB = lin('#4b0f14'), EYE_PINK: RGB = lin('#c9404a');
+const EYE_BLACK: RGB = lin('#0c0909'),
+  EYE_RUBY: RGB = lin('#4b0f14'),
+  EYE_PINK: RGB = lin('#c9404a');
 const PINK_SKIN: RGB = lin('#e3ada0');
 const WHITE: RGB = lin('#f3f0ea');
 
@@ -48,10 +59,19 @@ const scale = (a: RGB, k: number): RGB => [Math.min(1, a[0] * k), Math.min(1, a[
 
 /** Fancy name in the order breeders write it: colour, marking, coat, ears. */
 export function coatName(g: Genome): string {
-  const p = phenotype(g.loci), parts: string[] = [];
+  const p = phenotype(g.loci),
+    parts: string[] = [];
   if (p.albino) parts.push('Albino');
   else if (p.points !== 'none') {
-    const tint = p.pinkEyed ? 'Cream-point ' : p.blue && p.chocolate ? 'Lilac-point ' : p.blue ? 'Blue-point ' : p.chocolate ? 'Chocolate-point ' : '';
+    const tint = p.pinkEyed
+      ? 'Cream-point '
+      : p.blue && p.chocolate
+        ? 'Lilac-point '
+        : p.blue
+          ? 'Blue-point '
+          : p.chocolate
+            ? 'Chocolate-point '
+            : '';
     parts.push(tint + (tint ? p.points : p.points === 'siamese' ? 'Siamese' : 'Himalayan'));
   } else parts.push(variety(p).name);
   // White spotting cannot be seen on a white body.
@@ -63,20 +83,36 @@ export function coatName(g: Genome): string {
 
 /** Everything the coat shader needs, from the genes plus small stable individual differences. */
 export function coatOf(g: Genome, sex: Sex, id: RatId): CoatLook {
-  const p = phenotype(g.loci), h = hash32(id);
-  const seed = (h & 0xffff) / 0x10000, vary = ((h >>> 16) & 0xff) / 0xff, vary2 = (h >>> 24) / 0xff;
+  const p = phenotype(g.loci),
+    h = hash32(id);
+  const seed = (h & 0xffff) / 0x10000,
+    vary = ((h >>> 16) & 0xff) / 0xff,
+    vary2 = (h >>> 24) / 0xff;
   // Shade differs a little between rats, and bucks carry a slightly deeper, coarser coat.
   const shade = 1 + 0.16 * (vary - 0.5) - (sex === 'm' ? 0.03 : 0);
   const look: CoatLook = {
-    name: coatName(g), base: WHITE, under: WHITE, tick: 0, tickColor: WHITE,
-    hooded: 0, berkshire: 0, points: 0, albino: p.albino, eye: EYE_BLACK, skin: PINK_SKIN,
-    rex: p.rex === 0 ? 0 : p.rex === 1 ? 0.65 + 0.2 * vary2 : 1, dumbo: p.dumbo, seed,
+    name: coatName(g),
+    base: WHITE,
+    under: WHITE,
+    tick: 0,
+    tickColor: WHITE,
+    hooded: 0,
+    berkshire: 0,
+    points: 0,
+    albino: p.albino,
+    eye: EYE_BLACK,
+    skin: PINK_SKIN,
+    rex: p.rex === 0 ? 0 : p.rex === 1 ? 0.65 + 0.2 * vary2 : 1,
+    dumbo: p.dumbo,
+    seed,
   };
   if (p.albino) {
     look.eye = EYE_PINK;
     // Old ivory tinge varies: bucks yellow a little with age and buck grease.
     const w = mix(WHITE, lin('#efe3cf'), (sex === 'm' ? 0.35 : 0.12) * vary);
-    look.base = w; look.under = WHITE; look.tickColor = w;
+    look.base = w;
+    look.under = WHITE;
+    look.tickColor = w;
     return copy(look);
   }
   if (p.points !== 'none') {
@@ -90,8 +126,10 @@ export function coatOf(g: Genome, sex: Sex, id: RatId): CoatLook {
     look.skin = mix(PINK_SKIN, look.base, p.pinkEyed ? 0.25 : 0.7);
   } else {
     const v = variety(p);
-    look.base = scale(lin(v.base), shade); look.under = scale(lin(v.under), shade);
-    look.tick = v.tick; look.tickColor = scale(lin(v.tickColor), shade);
+    look.base = scale(lin(v.base), shade);
+    look.under = scale(lin(v.under), shade);
+    look.tick = v.tick;
+    look.tickColor = scale(lin(v.tickColor), shade);
     look.eye = p.pinkEyed ? EYE_PINK : p.blue && p.chocolate ? EYE_RUBY : EYE_BLACK;
     // Ears, feet and tail carry some of the coat's pigment; pink-eyed rats have almost none.
     look.skin = mix(PINK_SKIN, lin(p.blue ? '#6f6c74' : p.chocolate ? '#6b4d42' : '#4f4240'), p.pinkEyed ? 0.05 : p.blue ? 0.5 : 0.55);
@@ -99,9 +137,9 @@ export function coatOf(g: Genome, sex: Sex, id: RatId): CoatLook {
   if (p.points !== 'himalayan') {
     if (p.marking === 'hooded') {
       look.hooded = 1;
-      look.skin = mix(look.skin, PINK_SKIN, 0.55);       // white feet and mostly white tail are bare pink
+      look.skin = mix(look.skin, PINK_SKIN, 0.55); // white feet and mostly white tail are bare pink
     } else if (p.marking === 'berkshire') {
-      look.berkshire = 0.35 + 0.65 * vary2;              // from an Irish chest spot to a full white belly
+      look.berkshire = 0.35 + 0.65 * vary2; // from an Irish chest spot to a full white belly
       look.skin = mix(look.skin, PINK_SKIN, 0.3);
     }
   }
@@ -111,6 +149,17 @@ export function coatOf(g: Genome, sex: Sex, id: RatId): CoatLook {
 /** Fresh, short-numbered arrays: coats are saved with every rat. */
 function copy(l: CoatLook): CoatLook {
   const r = (c: RGB): RGB => [round(c[0]), round(c[1]), round(c[2])];
-  return { ...l, base: r(l.base), under: r(l.under), tickColor: r(l.tickColor), eye: r(l.eye), skin: r(l.skin), seed: round(l.seed), berkshire: round(l.berkshire), rex: round(l.rex), tick: round(l.tick) };
+  return {
+    ...l,
+    base: r(l.base),
+    under: r(l.under),
+    tickColor: r(l.tickColor),
+    eye: r(l.eye),
+    skin: r(l.skin),
+    seed: round(l.seed),
+    berkshire: round(l.berkshire),
+    rex: round(l.rex),
+    tick: round(l.tick),
+  };
 }
 const round = (x: number) => Math.round(x * 10000) / 10000;

@@ -64,58 +64,64 @@ describe('looking into the nest box', () => {
     [1100, 700],
     [390, 844],
     [844, 390],
-  ])('%i x %i: the lid goes up and one looks down into it, until it is shut', async (w, h2) => {
-    const g = await play({ w, h: h2 }),
-      box = g.s.items.find(i => i.kind === 'nestBox')!,
-      last = new Vector3();
-    let near = 9,
-      fast = 0;
-    const watch = (): void => {
-      near = Math.min(near, clear(g));
-      fast = Math.max(fast, g.camera.position.distanceTo(last) * 60);
+  ])(
+    '%i x %i: the lid goes up and one looks down into it, until it is shut',
+    async (w, h2) => {
+      const g = await play({ w, h: h2 }),
+        box = g.s.items.find(i => i.kind === 'nestBox')!,
+        last = new Vector3();
+      let near = 9,
+        fast = 0;
+      const watch = (): void => {
+        near = Math.min(near, clear(g));
+        fast = Math.max(fast, g.camera.position.distanceTo(last) * 60);
+        last.copy(g.camera.position);
+      };
+      g.player.enter('lean');
+      g.run(2);
+      g.press('Open the door');
+      g.run(2);
+      tap(g, h.set(box.x, box.y + 0.12, box.z), w < h2 || h2 < 500);
+      g.run(0.3);
       last.copy(g.camera.position);
-    };
-    g.player.enter('lean');
-    g.run(2);
-    g.press('Open the door');
-    g.run(2);
-    tap(g, h.set(box.x, box.y + 0.12, box.z), w < h2 || h2 < 500);
-    g.run(0.3);
-    last.copy(g.camera.position);
-    if (!box.lid) expect(g.press(/^(Lift the lid|Look into the nest box)$/)).toBe(true);
-    g.run(5, watch);
-    expect(box.lid).toBe(true);
-    expect(g.heard.some(e => e.id === 'lidOpen')).toBe(true);
-    // Steeply down, over the roof or past the end of the cage, and never in a hurry.
-    expect(g.camera.rotation.x).toBeLessThan(-0.6);
-    // The box fills the picture and is all in it.
-    let x0 = 1,
-      x1 = 0,
-      y0 = 1,
-      y1 = 0;
-    for (const u of [-0.12, 0.12])
-      for (const v of [-0.085, 0.085]) {
-        const q = g.shows(h.set(box.x + u * Math.cos(box.yaw) + v * Math.sin(box.yaw), box.y + 0.01, box.z - u * Math.sin(box.yaw) + v * Math.cos(box.yaw)));
-        x0 = Math.min(x0, q.x);
-        x1 = Math.max(x1, q.x);
-        y0 = Math.min(y0, q.y);
-        y1 = Math.max(y1, q.y);
-      }
-    expect(Math.min(x0, y0)).toBeGreaterThan(-0.05);
-    expect(Math.max(x1, y1)).toBeLessThan(1.05);
-    expect(Math.max(x1 - x0, y1 - y0)).toBeGreaterThan(0.6);
-    // It stays as long as the lid is up, and the hand is out of the way.
-    const eye = g.camera.position.clone();
-    g.run(12, watch);
-    expect(g.camera.position.distanceTo(eye)).toBeLessThan(0.02);
-    expect(g.arms.some(m => m.root.visible)).toBe(false);
-    expect(g.press('Close the lid')).toBe(true);
-    g.run(5, watch);
-    expect(box.lid).toBeFalsy();
-    expect(g.camera.rotation.x).toBeGreaterThan(-1);
-    expect(near).toBeGreaterThan(0.015);
-    expect(fast).toBeLessThan(2);
-  }, 60000);
+      if (!box.lid) expect(g.press(/^(Lift the lid|Look into the nest box)$/)).toBe(true);
+      g.run(5, watch);
+      expect(box.lid).toBe(true);
+      expect(g.heard.some(e => e.id === 'lidOpen')).toBe(true);
+      // Steeply down, over the roof or past the end of the cage, and never in a hurry.
+      expect(g.camera.rotation.x).toBeLessThan(-0.6);
+      // The box fills the picture and is all in it.
+      let x0 = 1,
+        x1 = 0,
+        y0 = 1,
+        y1 = 0;
+      for (const u of [-0.12, 0.12])
+        for (const v of [-0.085, 0.085]) {
+          const q = g.shows(
+            h.set(box.x + u * Math.cos(box.yaw) + v * Math.sin(box.yaw), box.y + 0.01, box.z - u * Math.sin(box.yaw) + v * Math.cos(box.yaw)),
+          );
+          x0 = Math.min(x0, q.x);
+          x1 = Math.max(x1, q.x);
+          y0 = Math.min(y0, q.y);
+          y1 = Math.max(y1, q.y);
+        }
+      expect(Math.min(x0, y0)).toBeGreaterThan(-0.05);
+      expect(Math.max(x1, y1)).toBeLessThan(1.05);
+      expect(Math.max(x1 - x0, y1 - y0)).toBeGreaterThan(0.6);
+      // It stays as long as the lid is up, and the hand is out of the way.
+      const eye = g.camera.position.clone();
+      g.run(12, watch);
+      expect(g.camera.position.distanceTo(eye)).toBeLessThan(0.02);
+      expect(g.arms.some(m => m.root.visible)).toBe(false);
+      expect(g.press('Close the lid')).toBe(true);
+      g.run(5, watch);
+      expect(box.lid).toBeFalsy();
+      expect(g.camera.rotation.x).toBeGreaterThan(-1);
+      expect(near).toBeGreaterThan(0.015);
+      expect(fast).toBeLessThan(2);
+    },
+    60000,
+  );
 
   it('is offered with the chosen rat that is in there', async () => {
     // (At noon, tired, in bed: it will still be there when one has made up one's mind.)
@@ -173,46 +179,50 @@ describe('a rat card, and something in the hand', () => {
     [900, 560],
     [844, 390],
     [390, 844],
-  ])('%i x %i: hand, treat and the chosen rat stay beside the card', async (w, h2) => {
-    const touch = w < 500 || h2 < 400;
-    let all = 0;
-    for (const tool of ['treat', 'clicker'] as const)
-      for (const open of [true, false]) {
-        const g = await play({ w, h: h2 }),
-          id = first(g),
-          view = g.views.get(id)!,
-          card = w < 500 ? { left: 0, right: w, top: h2 * 0.58, bottom: h2 } : { left: w - 342, right: w - 14, top: 14, bottom: h2 - 104 };
-        g.player.enter('lean');
-        g.run(2);
-        if (open) g.press('Open the door');
-        g.run(2);
-        g.player.select(id);
-        g.card = card;
-        g.player.setTool(tool);
-        g.run(2);
-        const free = (p: Vector3): boolean => {
-          const { x, y } = g.shows(p);
-          return x > 0 && x < 1 && y > 0 && y < 1.04 && !(x * w > card.left && y * h2 > card.top && y * h2 < card.bottom);
-        };
-        let n = 0,
-          good = 0;
-        for (let k = 0; k < 4; k++) {
-          if (free(view.headPos(h))) tap(g, h, touch);
-          expect(g.player.selected).toBe(id);
-          g.run(5, t => {
-            const m = g.arms.find(x => x.root.visible);
-            if (t < 2.5) return;
-            n++;
-            // (While it sits there and eats what it got, the hand is out of its way.)
-            const eats = g.minds.runtimes.get(id)!.act.holding === 'treat';
-            if (free(view.headPos(h)) && (eats || (m && free(pinch(m, a))))) good++;
-          });
+  ])(
+    '%i x %i: hand, treat and the chosen rat stay beside the card',
+    async (w, h2) => {
+      const touch = w < 500 || h2 < 400;
+      let all = 0;
+      for (const tool of ['treat', 'clicker'] as const)
+        for (const open of [true, false]) {
+          const g = await play({ w, h: h2 }),
+            id = first(g),
+            view = g.views.get(id)!,
+            card = w < 500 ? { left: 0, right: w, top: h2 * 0.58, bottom: h2 } : { left: w - 342, right: w - 14, top: 14, bottom: h2 - 104 };
+          g.player.enter('lean');
+          g.run(2);
+          if (open) g.press('Open the door');
+          g.run(2);
+          g.player.select(id);
+          g.card = card;
+          g.player.setTool(tool);
+          g.run(2);
+          const free = (p: Vector3): boolean => {
+            const { x, y } = g.shows(p);
+            return x > 0 && x < 1 && y > 0 && y < 1.04 && !(x * w > card.left && y * h2 > card.top && y * h2 < card.bottom);
+          };
+          let n = 0,
+            good = 0;
+          for (let k = 0; k < 4; k++) {
+            if (free(view.headPos(h))) tap(g, h, touch);
+            expect(g.player.selected).toBe(id);
+            g.run(5, t => {
+              const m = g.arms.find(x => x.root.visible);
+              if (t < 2.5) return;
+              n++;
+              // (While it sits there and eats what it got, the hand is out of its way.)
+              const eats = g.minds.runtimes.get(id)!.act.holding === 'treat';
+              if (free(view.headPos(h)) && (eats || (m && free(pinch(m, a))))) good++;
+            });
+          }
+          expect(good / n, `${tool}, door ${open ? 'open' : 'shut'}`).toBeGreaterThan(0.7);
+          all += good / n / 4;
         }
-        expect(good / n, `${tool}, door ${open ? 'open' : 'shut'}`).toBeGreaterThan(0.7);
-        all += good / n / 4;
-      }
-    expect(all).toBeGreaterThan(0.87);
-  }, 60000);
+      expect(all).toBeGreaterThan(0.87);
+    },
+    60000,
+  );
 });
 
 it('a quick tap on a rat holds the treat out to it, even one that no frame has seen', async () => {
@@ -280,7 +290,16 @@ it('things sound like what they are put on', async () => {
 it('whatever one does, in whatever order, eyes and hands stay where they can be', async () => {
   const out: string[] = [];
   for (const seed of [1, 2, 3, 4, 5, 6]) {
-    const [w, h2] = ([[1100, 700], [390, 844], [900, 560], [844, 390], [1600, 900], [768, 1024]] as const)[seed % 6]!,
+    const [w, h2] = (
+        [
+          [1100, 700],
+          [390, 844],
+          [900, 560],
+          [844, 390],
+          [1600, 900],
+          [768, 1024],
+        ] as const
+      )[seed % 6]!,
       o = { touch: seed % 2 === 0 },
       g = await play({
         seed,
@@ -344,25 +363,49 @@ it('whatever one does, in whatever order, eyes and hands stay where they can be'
       g.pointer('up', x, y, o);
     };
     const acts: [number, string, () => void][] = [
-      [9, 'button', () => { const p = R.pick(g.prompts); did.push(p.text); p.act(); }],
+      [
+        9,
+        'button',
+        () => {
+          const p = R.pick(g.prompts);
+          did.push(p.text);
+          p.act();
+        },
+      ],
       [5, 'tap', () => hold(0.08)],
       [3, 'hold', () => hold(1 + 2 * R())],
-      [2, 'drag', () => {
-        const x = R(), y = R(), dx = (R() - 0.5) * 0.03, dy = (R() - 0.5) * 0.025;
-        g.pointer('down', x, y, o);
-        for (let i = 1; i <= 20; i++) {
-          g.pointer('move', x + dx * i, y + dy * i, { ...o, dx: dx * w, dy: dy * h2 });
-          g.run(1 / 60, check);
-          turned = now;
-        }
-        g.pointer('up', x + dx * 20, y + dy * 20, o);
-      }],
+      [
+        2,
+        'drag',
+        () => {
+          const x = R(),
+            y = R(),
+            dx = (R() - 0.5) * 0.03,
+            dy = (R() - 0.5) * 0.025;
+          g.pointer('down', x, y, o);
+          for (let i = 1; i <= 20; i++) {
+            g.pointer('move', x + dx * i, y + dy * i, { ...o, dx: dx * w, dy: dy * h2 });
+            g.run(1 / 60, check);
+            turned = now;
+          }
+          g.pointer('up', x + dx * 20, y + dy * 20, o);
+        },
+      ],
       [2, 'wheel', () => g.wheel(R.int(-4, 4))],
       [2, 'tool', () => g.player.setTool(R.pick(['hand', 'hand', 'treat', 'clicker', 'broom'] as const))],
       [1, 'choose', () => g.player.select(R() < 0.4 ? null : R.pick(Object.keys(g.s.rats)))],
       [1, 'key', () => g.key(R.pick(['KeyE', 'KeyF', 'KeyR', 'KeyC', 'KeyX', 'KeyQ', 'KeyH']))],
       [1, 'go', () => g.player.enter(R.pick(['walk', 'lean', 'lean', 'sit', 'maze'] as const))],
-      [1, 'walk', () => { const k = R.pick(['KeyW', 'KeyA', 'KeyS', 'KeyD']); g.key(k, false); g.run(R(), check); g.key(k); }],
+      [
+        1,
+        'walk',
+        () => {
+          const k = R.pick(['KeyW', 'KeyA', 'KeyS', 'KeyD']);
+          g.key(k, false);
+          g.run(R(), check);
+          g.key(k);
+        },
+      ],
     ];
     while (now < 70) {
       let k = R() * acts.reduce((n, x) => n + x[0], 0);

@@ -26,7 +26,7 @@ const DAILY = 0.12;
 export function keeping(s: GameState, f: Fittings, at: readonly Table[]): number {
   const now = s.time.bio;
   const clean = ramp(s.housing.beddingClean, 0.02, 0.3);
-  const fed = at.every((t) => t.bowls > 1 && t.bottles > 1) ? 1 : 0;
+  const fed = at.every(t => t.bowls > 1 && t.bottles > 1) ? 1 : 0;
   let ill = 0;
   let lonely = 0;
   for (const id in s.rats) {
@@ -54,7 +54,7 @@ export function visits(s: GameState, f: Fittings, at: readonly Table[], clock: n
     pay(s, bus, 'allowance', 'Support from the rescue', sum);
     if (well) s.economy.stock['treat'] = (s.economy.stock['treat'] ?? 0) + TREATS;
     addReputation(s, well ? 0.02 : 0);
-    const rat = rng.pick(at.flatMap((t) => t.rats));
+    const rat = rng.pick(at.flatMap(t => t.rats));
     const told = well ? praise(n, rat?.name ?? 'Everyone') : advice(s, f);
     say(bus, 'money', `${told} She left $${sum} toward their keep${well ? ' and a bag of sunflower hearts' : ''}.`);
   }

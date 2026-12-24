@@ -185,8 +185,7 @@ export function MazeBoard({ run, locked }: { run: MazeRun | null; locked: boolea
           ]}
         />
         <p class={m.steps === null ? 'warn' : 'quiet'}>
-          {m.steps === null ? 'There is no way through yet.' : `Shortest way: ${(m.steps * MAZE.cell).toFixed(1)} m.`}{' '}
-          {plural(left, 'wall')} left.
+          {m.steps === null ? 'There is no way through yet.' : `Shortest way: ${(m.steps * MAZE.cell).toFixed(1)} m.`} {plural(left, 'wall')} left.
         </p>
       </div>
       <svg

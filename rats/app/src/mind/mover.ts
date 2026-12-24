@@ -489,11 +489,7 @@ export class Mover {
       return;
     }
     // How the ground lies here: tilt with it, no faster than a body can.
-    n.lerpVectors(
-      this.nn[this.i - 1]!,
-      this.nn[this.i]!,
-      clamp(this.f - (d * 0.4) / Math.max(0.02, this.cum[this.i]! - this.cum[this.i - 1]!)),
-    );
+    n.lerpVectors(this.nn[this.i - 1]!, this.nn[this.i]!, clamp(this.f - (d * 0.4) / Math.max(0.02, this.cum[this.i]! - this.cum[this.i - 1]!)));
     if (n.lengthSq() < 0.05) n.copy(this.nn[this.i]!);
     this.tilt(n.normalize(), dt);
     const h = this.how[this.i]!,

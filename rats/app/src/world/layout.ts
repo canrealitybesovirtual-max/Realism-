@@ -61,9 +61,7 @@ export function cageParts(h: Housing): Box[] {
       rise = deckTop - y0;
     for (let i = 0; i < n; i++) {
       const y = y0 + (rise * (i + 0.5)) / n;
-      out.push(
-        span(CAGE.x0, CAGE.x0 + r.w, y - 0.03, y - 0.002, r.z1 + ((r.z0 - r.z1) * (i + 1)) / n, r.z1 + ((r.z0 - r.z1) * i) / n, 'deck'),
-      );
+      out.push(span(CAGE.x0, CAGE.x0 + r.w, y - 0.03, y - 0.002, r.z1 + ((r.z0 - r.z1) * (i + 1)) / n, r.z1 + ((r.z0 - r.z1) * i) / n, 'deck'));
     }
   }
   if (h.divider) out.push(span(CAGE.x0, CAGE.x1, CAGE.y, cageTop(h), DIVIDER_Z - 0.003, DIVIDER_Z + 0.003));
@@ -286,8 +284,7 @@ export class Layout {
       }
       const ex = Math.abs(k.c) * k.hx + Math.abs(k.s) * k.hz,
         ez = Math.abs(k.s) * k.hx + Math.abs(k.c) * k.hz;
-      if (k.x - ex < CAGE.x0 || k.x + ex > CAGE.x1 || k.z - ez < CAGE.z0 || k.z + ez > CAGE.z1 || fixed.some(f => overlap(k, f)))
-        return false;
+      if (k.x - ex < CAGE.x0 || k.x + ex > CAGE.x1 || k.z - ez < CAGE.z0 || k.z + ez > CAGE.z1 || fixed.some(f => overlap(k, f))) return false;
     }
     if (it.zone === 'cage') {
       // Keep the door usable: nothing screwed onto it, nothing tall jammed right behind it.

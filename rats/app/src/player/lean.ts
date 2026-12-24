@@ -281,8 +281,7 @@ export class Lean {
         const p = this.p.subVectors(shot.at, hand);
         width = Math.max(width, Math.abs(p.x * Math.sin(a) - p.z * Math.cos(a)) + BOTH, (Math.abs(p.y) + BOTH) * aspect);
       }
-    }
-    else
+    } else
       width =
         Math.max(
           WHOLE * Math.exp(-TIGHTER * close) * slim,
@@ -334,7 +333,19 @@ export class Lean {
     if (!nest) g.y = clamp(g.y, floor + Math.max(0.02, needs.whole ? 0 : Math.min(0.1, 0.22 * H) * (1 - 0.8 * narrow)), top - 0.05);
     // The tighter the picture and the faster the rat, the less it may lag behind. To and from the whole cage one takes one's time.
     const brisk = shot.pace * Math.max(close, narrow),
-      T = snap ? 0 : nest ? (this.away ? 0.35 : this.down.time) : still ? 0.4 : this.away ? 0.35 : calm ? 2.6 : (shot.leap ? 0.6 : 1.5) / (1 + 1.1 * brisk);
+      T = snap
+        ? 0
+        : nest
+          ? this.away
+            ? 0.35
+            : this.down.time
+          : still
+            ? 0.4
+            : this.away
+              ? 0.35
+              : calm
+                ? 2.6
+                : (shot.leap ? 0.6 : 1.5) / (1 + 1.1 * brisk);
     // Nearer or farther hardly moves the eye, but near the wire it decides how high in the picture the rat is.
     this.at[0].to(g.x, T * 0.6, dt);
     // A rat that stands up does not wait for the camera.

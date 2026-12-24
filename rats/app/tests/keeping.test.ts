@@ -16,8 +16,8 @@ import { kit, type Kit } from './simkit';
 vi.setConfig({ testTimeout: 60_000 });
 
 const LONG = 120_000;
-const all = (k: Kit, kind: string) => k.s.items.filter((i) => i.kind === kind && i.zone === 'cage');
-const said = (k: Kit, about: RegExp) => k.heard.filter((a) => about.test(a.text));
+const all = (k: Kit, kind: string) => k.s.items.filter(i => i.kind === kind && i.zone === 'cage');
+const said = (k: Kit, about: RegExp) => k.heard.filter(a => about.test(a.text));
 const refill = (k: Kit): void => {
   for (const i of k.s.items) {
     if (i.kind === 'foodBowl') Object.assign(i, { amount: 150, wear: 0 });
@@ -32,8 +32,12 @@ describe('a divided cage', () => {
     const buck = k.add('m', 200, { name: 'Harvey' });
     expect(k.cmd.setDivider(true)).toBeNull();
     for (const kind of ['foodBowl', 'waterBottle']) {
-      expect(all(k, kind).map((i) => halfOf(i.z)).sort()).toEqual([0, 1]);
-      expect(all(k, kind).every((i) => i.amount > 50)).toBe(true);
+      expect(
+        all(k, kind)
+          .map(i => halfOf(i.z))
+          .sort(),
+      ).toEqual([0, 1]);
+      expect(all(k, kind).every(i => i.amount > 50)).toBe(true);
       expect(k.s.economy.stock[kind]).toBe(0);
     }
     const f = fittings(k.s);
@@ -52,7 +56,7 @@ describe('a divided cage', () => {
     const k = kit(5);
     k.add('m', 200);
     k.cmd.setDivider(true);
-    const mine = all(k, 'waterBottle').find((i) => halfOf(i.z) === 0)!;
+    const mine = all(k, 'waterBottle').find(i => halfOf(i.z) === 0)!;
     expect(k.cmd.store(mine.id)).toMatch(/on that side need water/);
     expect(k.cmd.move(mine.id, mine.x, mine.y, 0.8, mine.yaw)).toMatch(/on that side need water|does not fit/);
     expect(halfOf(mine.z)).toBe(0);
@@ -94,9 +98,9 @@ describe('out of the cage', () => {
       r!.needs.thirst = 0.98;
       r!.needs.hunger = 0.98;
       for (let h = 0; h < 12; h++) advance(k.s, HOUR, k.rng, k.bus, true);
-      const mine = k.heard.filter((a) => a.ratId === r!.id).map((a) => a.text);
-      expect(mine.some((t) => /Carry her home/.test(t))).toBe(true);
-      expect(mine.some((t) => /turn at the bottle|pushed away/.test(t))).toBe(false);
+      const mine = k.heard.filter(a => a.ratId === r!.id).map(a => a.text);
+      expect(mine.some(t => /Carry her home/.test(t))).toBe(true);
+      expect(mine.some(t => /turn at the bottle|pushed away/.test(t))).toBe(false);
     }
   });
 });
@@ -131,7 +135,10 @@ describe('going without', () => {
     }
   });
   it('the body itself fails within about two weeks without food, a week without water', () => {
-    for (const [need, low, high] of [['hunger', 9, 17], ['thirst', 4, 11]] as const) {
+    for (const [need, low, high] of [
+      ['hunger', 9, 17],
+      ['thirst', 4, 11],
+    ] as const) {
       const k = kit(3);
       const [r] = Object.values(k.s.rats);
       k.s.marks[`rescued:${r!.id}`] = 0;
@@ -182,21 +189,25 @@ describe('visits from the rescue', () => {
     }
     return k.s.economy.money - start;
   };
-  it('pay for good care, and cost where things are let go', () => {
-    for (let seed = 1; seed < 5; seed++) {
-      const good = kit(seed);
-      const bad = kit(seed);
-      const more = year(good, true) - year(bad, false);
-      expect(more).toBeGreaterThan(200);
-      expect(good.s.economy.reputation).toBeGreaterThan(bad.s.economy.reputation + 0.4);
-      expect(said(good, /did not like what she saw/)).toEqual([]);
-      expect(said(bad, /did not like what she saw/).length).toBe(1);
-    }
-  }, LONG);
+  it(
+    'pay for good care, and cost where things are let go',
+    () => {
+      for (let seed = 1; seed < 5; seed++) {
+        const good = kit(seed);
+        const bad = kit(seed);
+        const more = year(good, true) - year(bad, false);
+        expect(more).toBeGreaterThan(200);
+        expect(good.s.economy.reputation).toBeGreaterThan(bad.s.economy.reputation + 0.4);
+        expect(said(good, /did not like what she saw/)).toEqual([]);
+        expect(said(bad, /did not like what she saw/).length).toBe(1);
+      }
+    },
+    LONG,
+  );
   it('come in the first week and then every three weeks, toward evening', () => {
     const k = kit(2);
     const at: number[] = [];
-    k.bus.on('alert', (a) => {
+    k.bus.on('alert', a => {
       if (/Ruth from the rescue (looked|came|sat|had)/.test(a.text)) at.push(k.s.time.bio);
     });
     for (let d = 0; d < 70; d++) {
@@ -220,7 +231,7 @@ describe('visits from the rescue', () => {
     advance(k.s, HOUR, k.rng, k.bus, true);
     expect(r!.illness!.treated).toBe(true);
     expect(k.s.housing.beddingClean).toBe(1);
-    expect(k.s.economy.ledger.map((t) => t.amount)).toEqual([-4, -14]);
+    expect(k.s.economy.ledger.map(t => t.amount)).toEqual([-4, -14]);
   });
   it('no illness goes on for months, however good the house is otherwise', () => {
     const k = kit(2);
@@ -253,14 +264,14 @@ describe('news of those who left', () => {
   };
   it('a good home writes twice, and puts something in the first envelope', () => {
     const k = send(true);
-    const letters = k.heard.filter((a) => /Zuleika/.test(a.text)).slice(1);
+    const letters = k.heard.filter(a => /Zuleika/.test(a.text)).slice(1);
     expect(letters.length).toBe(2);
     expect(letters[0]!.text).toMatch(/There were \$\d in the envelope/);
-    expect(k.s.economy.ledger.some((t) => /Thank-you/.test(t.label) && t.amount > 0)).toBe(true);
-    expect(Object.keys(k.s.marks).some((m) => /^(letter|heard)/.test(m))).toBe(false);
+    expect(k.s.economy.ledger.some(t => /Thank-you/.test(t.label) && t.amount > 0)).toBe(true);
+    expect(Object.keys(k.s.marks).some(m => /^(letter|heard)/.test(m))).toBe(false);
   });
   it('a poor one is heard of by chance', () => {
-    const heard = send(false).heard.filter((a) => /Zuleika/.test(a.text));
+    const heard = send(false).heard.filter(a => /Zuleika/.test(a.text));
     expect(heard[heard.length - 1]!.text).toMatch(/for sale again|by the bins/);
   });
 });
@@ -376,31 +387,44 @@ describe('a second window', () => {
     browser();
     const log: string[] = [];
     let state: Pick<GameState, 'next'> | null = null;
-    await takeOver(async () => {
-      await new Promise((ok) => setTimeout(ok, 30));
-      state = { next: 7 };
-      log.push('first saved');
-    }, () => log.push('first stopped'));
-    await takeOver(async () => void log.push('second saved'), () => log.push('second stopped'));
+    await takeOver(
+      async () => {
+        await new Promise(ok => setTimeout(ok, 30));
+        state = { next: 7 };
+        log.push('first saved');
+      },
+      () => log.push('first stopped'),
+    );
+    await takeOver(
+      async () => void log.push('second saved'),
+      () => log.push('second stopped'),
+    );
     expect(state).toEqual({ next: 7 });
-    await new Promise((ok) => setTimeout(ok, 5));
+    await new Promise(ok => setTimeout(ok, 5));
     expect(log).toEqual(['first saved', 'first stopped']);
-    await takeOver(async () => undefined, () => undefined);
-    await new Promise((ok) => setTimeout(ok, 5));
+    await takeOver(
+      async () => undefined,
+      () => undefined,
+    );
+    await new Promise(ok => setTimeout(ok, 5));
     // The one that had stopped is not asked again.
     expect(log).toEqual(['first saved', 'first stopped', 'second saved', 'second stopped']);
   });
 });
 
-it('every alert has something to say', () => {
-  const k = kit(9);
-  const heard: Omit<Alert, 'id' | 'read' | 'bio'>[] = [];
-  k.bus.on('alert', (a) => heard.push(a));
-  k.add('m', 120);
-  for (let d = 0; d < 400; d++) {
-    if (d % 90 < 60) k.s.economy.stock['food'] = 2000;
-    advance(k.s, DAY, k.rng, k.bus, d % 3 === 0);
-  }
-  expect(heard.length).toBeGreaterThan(20);
-  for (const a of heard) expect(a.text).not.toMatch(/undefined|NaN|null|\s\s|\.\.|\$0\b/);
-}, LONG);
+it(
+  'every alert has something to say',
+  () => {
+    const k = kit(9);
+    const heard: Omit<Alert, 'id' | 'read' | 'bio'>[] = [];
+    k.bus.on('alert', a => heard.push(a));
+    k.add('m', 120);
+    for (let d = 0; d < 400; d++) {
+      if (d % 90 < 60) k.s.economy.stock['food'] = 2000;
+      advance(k.s, DAY, k.rng, k.bus, d % 3 === 0);
+    }
+    expect(heard.length).toBeGreaterThan(20);
+    for (const a of heard) expect(a.text).not.toMatch(/undefined|NaN|null|\s\s|\.\.|\$0\b/);
+  },
+  LONG,
+);

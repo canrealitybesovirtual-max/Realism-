@@ -157,9 +157,7 @@ function Planner() {
           class="btn"
           onClick={() => {
             const go = () =>
-              apart
-                ? app.run(app.commands.setDivider(false), 'The divider is out. They can meet.')
-                : app.run(fitDivider(app), 'The divider is in.');
+              apart ? app.run(app.commands.setDivider(false), 'The divider is out. They can meet.') : app.run(fitDivider(app), 'The divider is in.');
             if (apart && !sound)
               app.ask({
                 title: 'Let them meet anyway?',

@@ -6,16 +6,49 @@ import { createCommands } from '../src/sim/commands';
 import { founderGenome } from '../src/sim/genetics';
 import { createRat, newId } from '../src/sim/rats';
 
-export interface Kit { s: GameState; bus: Bus; rng: Rng; cmd: Commands; heard: Omit<Alert, 'id' | 'read' | 'bio'>[]; add(sex: Sex, days: number, o?: { fix?: Partial<Genotype>; trust?: number; name?: string }): Rat }
+export interface Kit {
+  s: GameState;
+  bus: Bus;
+  rng: Rng;
+  cmd: Commands;
+  heard: Omit<Alert, 'id' | 'read' | 'bio'>[];
+  add(sex: Sex, days: number, o?: { fix?: Partial<Genotype>; trust?: number; name?: string }): Rat;
+}
 /** A game with its recorder installed and every alert it raised. */
 export function kit(seed = 1): Kit {
-  const s = newGame(seed), bus = makeBus(), rng = makeRng(seed + 100), cmd = createCommands(() => s, bus, rng, () => 0), heard: Kit['heard'] = [];
-  bus.on('alert', (a) => heard.push(a));
+  const s = newGame(seed),
+    bus = makeBus(),
+    rng = makeRng(seed + 100),
+    cmd = createCommands(
+      () => s,
+      bus,
+      rng,
+      () => 0,
+    ),
+    heard: Kit['heard'] = [];
+  bus.on('alert', a => heard.push(a));
   return {
-    s, bus, rng, cmd, heard,
+    s,
+    bus,
+    rng,
+    cmd,
+    heard,
     add(sex, days, o = {}) {
       const id = newId(s, 'r');
-      return (s.rats[id] = createRat({ id, name: o.name ?? id, sex, genome: founderGenome(rng, o.fix), born: s.time.bio - days * DAY, source: 'breeder', trust: o.trust ?? 0.5, health: 1 }, s.time.bio, rng));
+      return (s.rats[id] = createRat(
+        {
+          id,
+          name: o.name ?? id,
+          sex,
+          genome: founderGenome(rng, o.fix),
+          born: s.time.bio - days * DAY,
+          source: 'breeder',
+          trust: o.trust ?? 0.5,
+          health: 1,
+        },
+        s.time.bio,
+        rng,
+      ));
     },
   };
 }

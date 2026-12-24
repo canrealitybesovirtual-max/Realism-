@@ -219,18 +219,10 @@ export class Apart {
 
 const stout = (rt: RatRuntime): number => 1 + 0.07 * Math.max(0, rt.morph.fat) + 0.12 * rt.morph.belly;
 /** Radius of ball i before the rat is scaled. */
-const size = (i: number, head: number, fat: number): number =>
-  FLESH[i]!.r * (FLESH[i]!.joint === HEAD ? head : i === BELLY || i === HIPS ? fat : 1);
+const size = (i: number, head: number, fat: number): number => FLESH[i]!.r * (FLESH[i]!.joint === HEAD ? head : i === BELLY || i === HIPS ? fat : 1);
 
 /** The middle of ball i of this rat, in the world. */
-function place(
-  i: number,
-  f: Frame,
-  P: readonly THREE.Vector3[],
-  Q: readonly THREE.Quaternion[],
-  head: number,
-  out: THREE.Vector3,
-): THREE.Vector3 {
+function place(i: number, f: Frame, P: readonly THREE.Vector3[], Q: readonly THREE.Quaternion[], head: number, out: THREE.Vector3): THREE.Vector3 {
   const b = FLESH[i]!;
   out.copy(b.at);
   if (b.joint === HEAD) out.multiplyScalar(head);

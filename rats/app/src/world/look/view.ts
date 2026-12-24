@@ -82,16 +82,9 @@ export class View {
   private readonly v = new Vector3();
   private readonly one = new Vector3(1, 1, 1);
 
-  static async load(
-    model: WorldModel,
-    loadModel: (url: string) => Promise<Object3D>,
-    litter: Exclude<Housing['bedding'], 'none'>,
-  ): Promise<View> {
+  static async load(model: WorldModel, loadModel: (url: string) => Promise<Object3D>, litter: Exclude<Housing['bedding'], 'none'>): Promise<View> {
     const base = `${import.meta.env.BASE_URL}assets/cage/`,
-      [cage, tex] = await Promise.all([
-        loadModel(`${base}cage.glb`),
-        typeof document === 'undefined' ? blankTextures() : loadTextures(base),
-      ]);
+      [cage, tex] = await Promise.all([loadModel(`${base}cage.glb`), typeof document === 'undefined' ? blankTextures() : loadTextures(base)]);
     const m = makeMaterials(tex, model.bedding);
     await m.setBedding(litter);
     return new View(model, cage, m);
@@ -148,7 +141,10 @@ export class View {
   /** Something still has been gnawed, carried off or opened far enough to look different. */
   private worn(): boolean {
     for (const p of this.model.placed)
-      if ((p.kind === 'chewBlock' || p.kind === 'tunnel' || p.kind === 'nesting' || p.kind === 'nestBox') && this.stage(p) !== this.stages.get(p.item.id))
+      if (
+        (p.kind === 'chewBlock' || p.kind === 'tunnel' || p.kind === 'nesting' || p.kind === 'nestBox') &&
+        this.stage(p) !== this.stages.get(p.item.id)
+      )
         return true;
     return false;
   }
@@ -197,7 +193,8 @@ export class View {
       mazeBoard(B, here);
       all.push(B);
     }
-    for (const p of here) all.push(this.piece(p.item.id, this.look(p), B => build(p, B, this.lit(p), false, p.kind === 'nesting' ? this.home(p) : null)));
+    for (const p of here)
+      all.push(this.piece(p.item.id, this.look(p), B => build(p, B, this.lit(p), false, p.kind === 'nesting' ? this.home(p) : null)));
     for (const mat of ['wood', 'solid', 'fabric', 'card'] as const) {
       const b = all.map(B => B[mat]).filter(q => !q.empty);
       if (b.length) {

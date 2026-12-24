@@ -12,7 +12,7 @@ const cageRules = new Layout({} as Grounds);
 export function fits(s: GameState, it: PlacedItem): boolean {
   if (it.zone !== 'cage') return true;
   const others = cageRules.all(
-    s.items.filter((i) => i.zone === 'cage' && i.id !== it.id).map((i) => ({ ...i })),
+    s.items.filter(i => i.zone === 'cage' && i.id !== it.id).map(i => ({ ...i })),
     s.housing,
   );
   const p = cageRules.settle(it, s.housing, others);
@@ -55,7 +55,7 @@ export function shareOut(s: GameState): void {
     ['foodBowl', -2.47],
     ['waterBottle', CAGE.x1],
   ] as const) {
-    if (!((s.economy.stock[kind] ?? 0) >= 1) || s.items.some((i) => i.kind === kind && i.zone === 'cage')) continue;
+    if (!((s.economy.stock[kind] ?? 0) >= 1) || s.items.some(i => i.kind === kind && i.zone === 'cage')) continue;
     fits(s, putIn(s, kind, x, CAGE.y + CAGE.bed, CAGE.z + 0.2, 0));
   }
 }

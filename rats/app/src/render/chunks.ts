@@ -96,7 +96,8 @@ export function installChunks(): void {
     adds = 'RE_Direct( directLight, geometryPosition, geometryNormal, geometryViewDir, geometryClearcoatNormal, material, reflectedLight );';
   if (shine < 0) throw new Error("three's shader text changed: spot lights");
   C.lights_fragment_begin =
-    C.lights_fragment_begin.slice(0, shine) + swap(
+    C.lights_fragment_begin.slice(0, shine) +
+    swap(
       C.lights_fragment_begin.slice(shine),
       adds,
       `if ( directLight.color.g > 0.0 ) {

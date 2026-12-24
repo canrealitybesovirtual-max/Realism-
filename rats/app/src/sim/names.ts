@@ -24,11 +24,14 @@ const BUCKS = list(`
  * the memorial wall is not handed out again. Numbered in the rare case the list runs dry.
  */
 export function freshName(s: GameState, sex: Sex, rng: Rng, alsoTaken: readonly string[] = []): string {
-  const here = new Set(alsoTaken), ever = new Set<string>(), all = sex === 'f' ? DOES : BUCKS;
+  const here = new Set(alsoTaken),
+    ever = new Set<string>(),
+    all = sex === 'f' ? DOES : BUCKS;
   for (const id in s.rats) here.add(s.rats[id]!.name);
   for (const l of s.economy.listings) here.add(l.rat.name);
   for (const id in s.gone) ever.add(s.gone[id]!.name);
-  const free = all.filter((n) => !here.has(n)), unused = free.filter((n) => !ever.has(n));
+  const free = all.filter(n => !here.has(n)),
+    unused = free.filter(n => !ever.has(n));
   if (free.length) return rng.pick(unused.length ? unused : free);
   const base = rng.pick(all);
   for (let i = 2; ; i++) if (!here.has(`${base} ${i}`)) return `${base} ${i}`;
@@ -36,6 +39,11 @@ export function freshName(s: GameState, sex: Sex, rng: Rng, alsoTaken: readonly 
 export const MAX_NAME = 24;
 /** Tidy a typed name, or null when nothing readable is left. */
 export function cleanName(text: string): string | null {
-  const t = text.replace(/[\u0000-\u001f\u007f<>]/g, '').replace(/\s+/g, ' ').trim().slice(0, MAX_NAME).trim();
+  const t = text
+    .replace(/[\u0000-\u001f\u007f<>]/g, '')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, MAX_NAME)
+    .trim();
   return t.length ? t : null;
 }

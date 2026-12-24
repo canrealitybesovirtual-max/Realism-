@@ -40,12 +40,27 @@ export function partsOf(rt: RatRuntime, view: RatView | undefined, out: readonly
     view.headPos(out[0]!);
     view.mouthPos(out[1]!);
   } else {
-    out[0]!.copy(pos).addScaledVector(fwd, 0.07 * s).addScaledVector(up, 0.04 * s);
-    out[1]!.copy(pos).addScaledVector(fwd, 0.1 * s).addScaledVector(up, 0.03 * s);
+    out[0]!
+      .copy(pos)
+      .addScaledVector(fwd, 0.07 * s)
+      .addScaledVector(up, 0.04 * s);
+    out[1]!
+      .copy(pos)
+      .addScaledVector(fwd, 0.1 * s)
+      .addScaledVector(up, 0.03 * s);
   }
-  out[2]!.copy(pos).addScaledVector(fwd, 0.035 * s).addScaledVector(up, 0.042 * s);
-  out[3]!.copy(pos).addScaledVector(fwd, -0.01 * s).addScaledVector(up, 0.045 * s);
-  out[4]!.copy(pos).addScaledVector(fwd, -0.055 * s).addScaledVector(up, 0.035 * s);
+  out[2]!
+    .copy(pos)
+    .addScaledVector(fwd, 0.035 * s)
+    .addScaledVector(up, 0.042 * s);
+  out[3]!
+    .copy(pos)
+    .addScaledVector(fwd, -0.01 * s)
+    .addScaledVector(up, 0.045 * s);
+  out[4]!
+    .copy(pos)
+    .addScaledVector(fwd, -0.055 * s)
+    .addScaledVector(up, 0.035 * s);
 }
 
 export class Sight {

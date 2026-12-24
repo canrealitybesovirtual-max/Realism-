@@ -158,7 +158,7 @@ export class MazeLearner {
   /** Days without a run: the values stay, the certainty goes. */
   forget(bio: number): void {
     const m = this.mem,
-      k = m.bio ? Math.exp(-FADE * Math.max(0, bio - m.bio) / DAY) : 1;
+      k = m.bio ? Math.exp((-FADE * Math.max(0, bio - m.bio)) / DAY) : 1;
     if (k < 1) for (let i = 0; i < m.n.length; i++) m.n[i] = m.n[i]! * k;
     m.bio = bio;
   }
@@ -288,16 +288,14 @@ export function* runMaze(a: Agent, map: MazeMap, onDone: (run: MazeRun, news: Ma
   a.rt.mood.arousal = 0.8;
   const note = (p: Vector3): void => {
     const n = trail.length;
-    if (n < 2 || len(trail[n - 2]! - p.x, trail[n - 1]! - p.z) > 0.03)
-      trail.push(Math.round(p.x * 1000) / 1000, Math.round(p.z * 1000) / 1000);
+    if (n < 2 || len(trail[n - 2]! - p.x, trail[n - 1]! - p.z) > 0.03) trail.push(Math.round(p.x * 1000) / 1000, Math.round(p.z * 1000) / 1000);
   };
   yield* a.pose('sniff', a.maze.runs ? r.range(0.4, 1.2) : r.range(1.5, 3), { power: 1 });
   a.set('walk', { power: 0.4 });
   note(a.body.pos);
   while (c !== map.goal) {
     const gx =
-        hub.scents.gradient('maze', SMELL.food, a.body.pos.x, a.body.pos.z, dir) *
-        hub.scents.smell('maze', SMELL.food, a.body.pos.x, a.body.pos.z),
+        hub.scents.gradient('maze', SMELL.food, a.body.pos.x, a.body.pos.z, dir) * hub.scents.smell('maze', SMELL.food, a.body.pos.x, a.body.pos.z),
       sure = L.sure(c),
       ex = gi - (c % N),
       ez = gj - Math.floor(c / N),
@@ -305,7 +303,9 @@ export function* runMaze(a: Agent, map: MazeMap, onDone: (run: MazeRun, news: Ma
       // The food smells along the open ways, faintly; the longer it searches, the better it reads that.
       drift = 0.1 + 1.1 * ramp(hub.clock - from, 10, 50),
       pull = (k: number): number =>
-        Math.max(0, DX[k]! * dir.x + DZ[k]! * dir.z) * gx + (inSight(map, c, k) ? 1.5 : 0) + (bearing * (DX[k]! * ex + DZ[k]! * ez)) / away +
+        Math.max(0, DX[k]! * dir.x + DZ[k]! * dir.z) * gx +
+        (inSight(map, c, k) ? 1.5 : 0) +
+        (bearing * (DX[k]! * ex + DZ[k]! * ez)) / away +
         (map.open[c * 4 + k] && map.far[step(c, k)]! < map.far[c]! ? drift : 0),
       d = L.choose(c, map.open, came, pull, nerve, r);
     let ways = 0;
@@ -371,7 +371,7 @@ export function* runMaze(a: Agent, map: MazeMap, onDone: (run: MazeRun, news: Ma
   );
   a.set('eat', { holding: 'treat', power: 0.8, dur: 5 });
   let beat = 0;
-  yield (dt) => {
+  yield dt => {
     if ((beat -= dt) <= 0) {
       beat = 0.34;
       hub.sound('chew', a.body.pos, 0.45, 1.15);

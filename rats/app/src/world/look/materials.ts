@@ -104,7 +104,14 @@ export function makeMaterials(t: Textures, bedding: Bedding): Materials {
   shade.minFilter = shade.magFilter = LinearFilter;
   shade.unpackAlignment = 1;
   shade.needsUpdate = true;
-  const u: Live = { uDug: { value: dug }, uShade: { value: shade }, uSoil: { value: 0 }, uRes: { value: 720 }, uLevel: { value: 0 }, uReach: { value: 0 } };
+  const u: Live = {
+    uDug: { value: dug },
+    uShade: { value: shade },
+    uSoil: { value: 0 },
+    uRes: { value: 720 },
+    uLevel: { value: 0 },
+    uReach: { value: 0 },
+  };
 
   const fine = (map: Texture, kind: keyof typeof FINE_TILE, bump: number, tone: number): Fine => ({
     map,

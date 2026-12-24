@@ -42,12 +42,12 @@ describe('living together', () => {
     for (const seed of [1, 2, 3, 4]) {
       const h = house(seed, full);
       at(h.s, 18);
-      const rats = [0, 1, 2, 3].map((i) => h.add('m', 70 + i * 5, { bold: 0.15 + 0.23 * i }));
+      const rats = [0, 1, 2, 3].map(i => h.add('m', 70 + i * 5, { bold: 0.15 + 0.23 * i }));
       for (const a of rats) for (const b of rats) if (a !== b) friends(h.s, a, b, 0.6);
       h.run(1);
       const c = starts(h, rats, 1440);
       for (const k in c) n[k] = (n[k] ?? 0) + c[k]!;
-      const half = rats.map((a) => rats.map((b) => a.bonds[b.id]?.dominance ?? 0));
+      const half = rats.map(a => rats.map(b => a.bonds[b.id]?.dominance ?? 0));
       h.run(600, undefined, 60);
       for (let i = 0; i < 4; i++)
         for (let j = 0; j < i; j++) {
@@ -107,7 +107,7 @@ describe('living together', () => {
       at(h.s, hour);
       let n = 0,
         last = -9;
-      h.run(minutes * 60, (t) => {
+      h.run(minutes * 60, t => {
         for (const rt of h.minds.runtimes.values())
           if (/^(chase|pounce|wrestle|pinned)$/.test(rt.act.id)) {
             if (t - last > 4) n++;
@@ -116,7 +116,7 @@ describe('living together', () => {
       });
       return n;
     };
-    const dusk = [3, 7, 23, 34].map((s) => romps(s, 18.5, 25));
+    const dusk = [3, 7, 23, 34].map(s => romps(s, 18.5, 25));
     console.log('romps in 25 min at dusk', dusk);
     for (const n of dusk) {
       expect(n).toBeGreaterThanOrEqual(2);
@@ -149,7 +149,7 @@ describe('living together', () => {
     at(h.s, 10);
     const m = h.add('f', 150, { trust: 0.6 });
     m.lastLitter = h.s.time.bio - 3 * DAY;
-    const nest = h.s.items.find((i) => i.kind === 'nestBox')!,
+    const nest = h.s.items.find(i => i.kind === 'nestBox')!,
       pups = Array.from({ length: 6 }, (_, i) => {
         const p = h.add(i % 2 ? 'f' : 'm', 3);
         p.motherId = m.id;
@@ -160,7 +160,7 @@ describe('living together', () => {
     lost.pos = [-2.5, 0.83, CAGE.z + 0.3];
     h.run(1);
     let back = -1;
-    h.run(120, (t) => {
+    h.run(120, t => {
       if (back < 0 && h.rt(lost).body.pos.distanceTo(h.rt(pups[0]!).body.pos) < 0.15 && h.rt(lost).body.mode === 'ground') back = t;
     });
     expect(back).toBeGreaterThan(0);

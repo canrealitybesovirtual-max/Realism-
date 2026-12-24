@@ -155,7 +155,11 @@ export async function loadRatAssets(
     g.setAttribute('form', new THREE.BufferAttribute(new Uint8Array(bin, extra.form, n * 4), 4, true));
     bends(g, src.index!.array);
     const all = src.index!.array,
-      hair = extra.indices ? (extra.wide ? new Uint32Array(bin, extra.index!, extra.indices) : new Uint16Array(bin, extra.index!, extra.indices)) : null,
+      hair = extra.indices
+        ? extra.wide
+          ? new Uint32Array(bin, extra.index!, extra.indices)
+          : new Uint16Array(bin, extra.index!, extra.indices)
+        : null,
       mesh = MESH[i]!,
       reduce = await reducer(src, rig.joints);
     const { index, spans } = join([reduce(all, ...mesh.skin), reduce(all, ...mesh.shade), ...mesh.fur.map(f => reduce(hair!, ...f))], n);

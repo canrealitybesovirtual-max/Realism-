@@ -55,15 +55,7 @@ function Thing({ kind, variant, x, z, yaw, cls }: { kind: ItemKind; variant: num
     <g class={cls}>
       <g transform={`matrix(${s} ${c} ${-c} ${s} ${sx(z)} ${sy(x)})`}>
         {fp.map((f, i) => (
-          <rect
-            key={i}
-            x={f.x}
-            y={f.z}
-            width={f.w}
-            height={f.h}
-            rx={ROUND.has(kind) ? f.w / 2 : 0.008}
-            vector-effect="non-scaling-stroke"
-          />
+          <rect key={i} x={f.x} y={f.z} width={f.w} height={f.h} rx={ROUND.has(kind) ? f.w / 2 : 0.008} vector-effect="non-scaling-stroke" />
         ))}
       </g>
       {art > 30 && (
@@ -283,28 +275,15 @@ export function CagePlan({ placing, onPlaced, onStop }: { placing: ItemKind | nu
             </g>
           ))}
         {ghost && ghostKind && (
-          <Thing
-            kind={ghostKind}
-            variant={dragged?.variant ?? 0}
-            x={ghost.x}
-            z={ghost.z}
-            yaw={ghost.yaw}
-            cls={`ghost ${ghost.ok ? '' : 'no'}`}
-          />
+          <Thing kind={ghostKind} variant={dragged?.variant ?? 0} x={ghost.x} z={ghost.z} yaw={ghost.yaw} cls={`ghost ${ghost.ok ? '' : 'no'}`} />
         )}
       </svg>
       {fillable && (
         <div class="fillrow">
           <span>
-            {chosen.kind === 'foodBowl'
-              ? `${Math.round(chosen.amount)} g of pellets left`
-              : `${Math.round(chosen.amount)} ml of water left`}
+            {chosen.kind === 'foodBowl' ? `${Math.round(chosen.amount)} g of pellets left` : `${Math.round(chosen.amount)} ml of water left`}
           </span>
-          <Meter
-            v={chosen.amount / (chosen.kind === 'foodBowl' ? BOWL_G : BOTTLE_ML)}
-            tone={chosen.amount < 60 ? 'warn' : ''}
-            label="How full"
-          />
+          <Meter v={chosen.amount / (chosen.kind === 'foodBowl' ? BOWL_G : BOTTLE_ML)} tone={chosen.amount < 60 ? 'warn' : ''} label="How full" />
         </div>
       )}
     </div>

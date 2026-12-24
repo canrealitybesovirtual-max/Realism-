@@ -148,7 +148,11 @@ export class Contact {
     }
     c.copy(at).multiplyScalar(s).applyQuaternion(f.q).add(f.pos);
     w.copy(c);
-    if (b.from < 0) from.copy(f.up).multiplyScalar(0.04 * s).add(f.pos);
+    if (b.from < 0)
+      from
+        .copy(f.up)
+        .multiplyScalar(0.04 * s)
+        .add(f.pos);
     else from.copy(this.mid[b.from]!).multiplyScalar(s).applyQuaternion(f.q).add(f.pos);
     around.push(c, from, (b.wall * big + 0.6 * round) * s);
     if (floor > 0) {
@@ -159,7 +163,9 @@ export class Contact {
         c.addScaledVector(steep, y * floor * steep.y);
       } else if (y > 0) c.y += y * floor;
     }
-    n.subVectors(c, w).applyQuaternion(inv).multiplyScalar(1 / s);
+    n.subVectors(c, w)
+      .applyQuaternion(inv)
+      .multiplyScalar(1 / s);
     return n.lengthSq() > 4e-8;
   }
 

@@ -32,7 +32,7 @@ export interface FurUniforms {
 export const LIMBS = 13;
 export function furUniforms(): FurUniforms {
   return {
-    uFur: { value: new THREE.Vector4(0, 0.0030, 0.0095, 1) },
+    uFur: { value: new THREE.Vector4(0, 0.003, 0.0095, 1) },
     uHair: { value: new THREE.Vector4(0.0003, 0, 1, 1) },
     uSway: { value: new THREE.Vector3() },
     uTouch: { value: new THREE.Vector4(0, 0, 0, 0.01) },

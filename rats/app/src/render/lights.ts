@@ -184,7 +184,15 @@ export class KeyLight {
     s.needsUpdate = true;
     return true;
   }
-  update(dt: number, cam: THREE.Vector3, fwd: THREE.Vector3, cage: THREE.Vector3, src: readonly THREE.Vector4[], maps: LightMaps, every: number): void {
+  update(
+    dt: number,
+    cam: THREE.Vector3,
+    fwd: THREE.Vector3,
+    cage: THREE.Vector3,
+    src: readonly THREE.Vector4[],
+    maps: LightMaps,
+    every: number,
+  ): void {
     // Around the cage while it is close or in view; else in front of the player, wherever a rat has been let out.
     const to = this.s.subVectors(cage, cam),
       d = to.length();

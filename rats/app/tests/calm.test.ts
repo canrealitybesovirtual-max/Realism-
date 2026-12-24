@@ -33,7 +33,7 @@ describe('moving about', () => {
         h.run(20);
         // For each: heading unwrapped, where the present turn began, which way it goes, and when the last ones were made.
         const S = new Map<string, { yaw: number; sum: number; end: number; way: number; at: { t: number; p: Vector3 }[] }>();
-        h.run(120, (t) => {
+        h.run(120, t => {
           for (const [id, a] of agents(h)) {
             const f = a.body.fwd,
               yaw = Math.atan2(f.x, f.z);
@@ -49,7 +49,8 @@ describe('moving about', () => {
               m.at.push({ t, p: a.body.pos.clone() });
               // (A way that winds between things is another matter.)
               const first = m.at[m.at.length - 3];
-              if (first && t - first.t < 3.5 && first.p.distanceTo(a.body.pos) < 0.12) found.push(`${seed} ${hour} ${a.rat.name} ${t.toFixed(1)} ${a.goal}`);
+              if (first && t - first.t < 3.5 && first.p.distanceTo(a.body.pos) < 0.12)
+                found.push(`${seed} ${hour} ${a.rat.name} ${t.toFixed(1)} ${a.goal}`);
             }
           }
         });
@@ -60,7 +61,12 @@ describe('moving about', () => {
     let worst = 0,
       far = 0,
       moves = 0;
-    for (const [seed, n] of [[3, 7], [4, 12], [5, 12], [6, 12]] as const) {
+    for (const [seed, n] of [
+      [3, 7],
+      [4, 12],
+      [5, 12],
+      [6, 12],
+    ] as const) {
       const h = crowd(seed, n),
         on = new Map<string, Vector3>(),
         beyond = new Map<string, number>();
@@ -116,7 +122,7 @@ describe('where a thing was put down over it', () => {
   it('a rat walks out the way it can and only then where it was going, not on through the wheel', () => {
     const h = house(3, clear),
       r = h.add('f', 90),
-      w = h.s.items.find((i) => i.kind === 'wheel')!,
+      w = h.s.items.find(i => i.kind === 'wheel')!,
       hit = { pos: new Vector3(), normal: new Vector3() } as Parameters<House['w']['project']>[2];
     h.run(0.1);
     const a = agents(h).get(r.id)!;
@@ -154,16 +160,20 @@ describe('sleep by day', () => {
       at(h.s, 10);
       h.run(60, undefined, 10);
       let run = 0;
-      h.run(720, () => {
-        let all = true;
-        for (const a of agents(h).values()) {
-          n++;
-          if (SLEEP.has(a.act.id)) asleep++;
-          else all = false;
-        }
-        run = all ? run + 1 / 360 : 0;
-        longest = Math.max(longest, run);
-      }, 10);
+      h.run(
+        720,
+        () => {
+          let all = true;
+          for (const a of agents(h).values()) {
+            n++;
+            if (SLEEP.has(a.act.id)) asleep++;
+            else all = false;
+          }
+          run = all ? run + 1 / 360 : 0;
+          longest = Math.max(longest, run);
+        },
+        10,
+      );
     }
     expect(asleep / n).toBeGreaterThan(0.65);
     expect(asleep / n).toBeLessThan(0.9);
@@ -175,7 +185,7 @@ describe('sleep by day', () => {
 describe('what they say of you', () => {
   const heard = (h: House): string[] => {
     const all: string[] = [];
-    h.bus.on('alert', (a) => all.push(a.text));
+    h.bus.on('alert', a => all.push(a.text));
     return all;
   };
   it('sitting by the cage makes you known by sight, and no more', () => {
@@ -197,7 +207,7 @@ describe('what they say of you', () => {
         r.trust = trust;
         if (deeds) h.s.marks[deedsOf(r.id)] = deeds;
         diary(h.s, 12, h.bus);
-        return all.filter((t) => t.includes(r.name)).join();
+        return all.filter(t => t.includes(r.name)).join();
       };
     h.s.time.bio += 5 * DAY;
     tell(0.1, 0);
@@ -227,8 +237,8 @@ describe('what they say of you', () => {
       delete h.s.marks['first-morning'];
       h.s.time.bio = Math.max(h.s.time.bio, DAY + 8 * HOUR);
       diary(h.s, 8, h.bus);
-      const text = all.find((t) => t.includes('all night'))!,
-        bed = [a!, b!].filter((r) => agents(h).get(r.id)!.goal === 'sleep' && h.s.marks[`bed:${r.id}`] !== undefined);
+      const text = all.find(t => t.includes('all night'))!,
+        bed = [a!, b!].filter(r => agents(h).get(r.id)!.goal === 'sleep' && h.s.marks[`bed:${r.id}`] !== undefined);
       expect(text).toBeTruthy();
       if (!bed.length) expect(text).toMatch(/both are up/);
       else if (bed.length === 1) expect(text).toMatch(new RegExp(`${bed[0]!.name} is asleep.* is up`));
@@ -244,14 +254,19 @@ describe('the easy maze', () => {
     for (let seed = 1; seed <= 9; seed++) {
       const h = house(seed, clear);
       Object.assign(h.s.economy.stock, { mazeWall: 60, mazeStart: 1, mazeGoal: 1 });
-      const c = createCommands(() => h.s, h.bus, h.rng, () => 0);
+      const c = createCommands(
+        () => h.s,
+        h.bus,
+        h.rng,
+        () => 0,
+      );
       at(h.s, 20);
       for (const g of LAYOUTS[0]!.gaps) setWall(h.s, c, g, true);
       h.w.sync(h.s);
       const r = h.add(seed % 2 ? 'f' : 'm', 120, { trust: 0.4 }),
         secs: number[] = [];
       h.run(1);
-      h.bus.on('mazeDone', (e) => secs.push(e.seconds));
+      h.bus.on('mazeDone', e => secs.push(e.seconds));
       while (secs.length < 8) {
         const was = secs.length;
         r.needs.sleep = 0.2;

@@ -107,8 +107,7 @@ function Shop() {
                       disabled={poor}
                       aria-label={`Buy ${e.name} for ${money(e.price)}`}
                       onClick={() => {
-                        if (e.sku === 'cage-tall')
-                          app.run(app.commands.upgradeCage(), 'The second storey is fitted. There is room for twelve now.');
+                        if (e.sku === 'cage-tall') app.run(app.commands.upgradeCage(), 'The second storey is fitted. There is room for twelve now.');
                         else app.run(app.commands.buy(e.sku), `In the cupboard now: ${e.name.split(',')[0]!.toLowerCase()}.`);
                       }}
                     >
@@ -197,11 +196,7 @@ function Cage() {
         </button>
         <div class="choose" role="group" aria-label="Bedding">
           {BEDS.map(b => (
-            <button
-              key={b.id}
-              aria-pressed={h.bedding === b.id}
-              onClick={() => app.run(app.commands.setBedding(b.id), `${b.text} bedding is in.`)}
-            >
+            <button key={b.id} aria-pressed={h.bedding === b.id} onClick={() => app.run(app.commands.setBedding(b.id), `${b.text} bedding is in.`)}>
               <b>{b.text}</b>
               <small>{h.bedding === b.id ? 'In the cage' : plural(stock[BEDDING_STOCK[b.id]] ?? 0, 'load')}</small>
             </button>
@@ -229,9 +224,7 @@ function Cage() {
           <i>{h.divider && <Icon name="check" size={16} />}</i>
           <span>
             {need ? `Divider, ${money(need.price)}` : 'Divider'}
-            <small>
-              Splits the cage so females and males live apart.{need && ` Comes with ${need.text}, so that both sides have their own.`}
-            </small>
+            <small>Splits the cage so females and males live apart.{need && ` Comes with ${need.text}, so that both sides have their own.`}</small>
           </span>
         </button>
         {thirst && <AdviceList list={[thirst]} />}

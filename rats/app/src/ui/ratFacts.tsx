@@ -71,16 +71,15 @@ function socialOf(s: GameState, r: Rat): Social {
       .sort((a, b) => dir * (b[1].affinity - a[1].affinity))
       .map(([id]) => ({ id, name: s.rats[id]!.name }));
   const dom = met.length ? met.reduce((n, [, b]) => n + b.dominance, 0) / met.length : 0;
-  const rank =
-    !company
-      ? 'Lives alone'
-      : met.length === 0
-        ? 'New to the group'
-        : dom > 0.3
-          ? 'Tends to lead the group'
-          : dom < -0.3
-            ? 'Gives way to the others'
-            : 'In the middle of the group';
+  const rank = !company
+    ? 'Lives alone'
+    : met.length === 0
+      ? 'New to the group'
+      : dom > 0.3
+        ? 'Tends to lead the group'
+        : dom < -0.3
+          ? 'Gives way to the others'
+          : 'In the middle of the group';
   return { friends: pick(a => a > 0.3, 1), rivals: pick(a => a < -0.25, -1), rank };
 }
 
@@ -133,8 +132,8 @@ export function PupLines({ rat }: { rat: Rat }) {
         {mum
           ? `${mum.name} keeps ${litter > 1 ? `all ${litter} of them` : them(rat.sex)} warm and fed in the nest.`
           : `Without a mother ${they(rat.sex)} is kept warm and fed by hand.`}{' '}
-        {cap(their(rat.sex))} eyes open in {eyes === 1 ? 'a day' : `about ${eyes} days`}, and by {Math.round(WEANED_DAY / 7)} weeks{' '}
-        {they(rat.sex)} eats on {their(rat.sex)} own.
+        {cap(their(rat.sex))} eyes open in {eyes === 1 ? 'a day' : `about ${eyes} days`}, and by {Math.round(WEANED_DAY / 7)} weeks {they(rat.sex)}{' '}
+        eats on {their(rat.sex)} own.
       </p>
     </>
   );

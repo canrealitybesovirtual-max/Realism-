@@ -195,8 +195,7 @@ export async function createStage(canvas: HTMLCanvasElement, opts: StageOptions 
   };
   for (const id of LAMP_IDS)
     room.get(`lamp_${id}`).onBeforeRender = (_r, _s, cam) => {
-      room.lampGlass[id].emissiveIntensity =
-        LAMP[id].glass * lamp[id] * lamp[id] * ((cam as THREE.PerspectiveCamera).fov < 0 ? PROBE_DIM[id] : 1);
+      room.lampGlass[id].emissiveIntensity = LAMP[id].glass * lamp[id] * lamp[id] * ((cam as THREE.PerspectiveCamera).fov < 0 ? PROBE_DIM[id] : 1);
     };
 
   // ── state that follows the clock and the switches

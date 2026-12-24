@@ -119,7 +119,7 @@ export function stray(m: Agent): Agent | null {
 export function* retrieve(m: Agent, pup: Agent): Script {
   const nest = nursery(
     m,
-    pupsOf(m).filter((p) => p !== pup),
+    pupsOf(m).filter(p => p !== pup),
   );
   if (!nest) return;
   const home = nest.pos.clone(),

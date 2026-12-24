@@ -43,17 +43,7 @@ const SHORT: Partial<Record<BehaviourId, number>> = {
 /** Things two do to each other with their bodies in touch: the story places them, and the animator fits them together. */
 const CONTACT: ReadonlySet<BehaviourId> = new Set(['wrestle', 'pin', 'pinned', 'allogroom', 'groomed']);
 /** Busy hands: such a rat is not moved aside lightly. */
-const ROOTED: ReadonlySet<BehaviourId> = new Set([
-  'eat',
-  'drink',
-  'allogroom',
-  'groomed',
-  'wrestle',
-  'pin',
-  'pinned',
-  'nurse',
-  'pressLever',
-]);
+const ROOTED: ReadonlySet<BehaviourId> = new Set(['eat', 'drink', 'allogroom', 'groomed', 'wrestle', 'pin', 'pinned', 'nurse', 'pressLever']);
 
 /** Where a body lies in this step. */
 class Trunk {
@@ -99,8 +89,7 @@ class Trunk {
     this.give = readiness(a);
     this.ridden = false;
     this.shifted *= Math.exp(-dt / 0.35);
-    this.slack =
-      Math.min(a.body.pos.distanceTo(a.body.prevPos) + NOSE * s * a.body.fwd.distanceTo(a.body.prevFwd), 0.02) * 1.2 + HURRY * dt;
+    this.slack = Math.min(a.body.pos.distanceTo(a.body.prevPos) + NOSE * s * a.body.fwd.distanceTo(a.body.prevFwd), 0.02) * 1.2 + HURRY * dt;
     for (let k = 0; k < BALLS; k++) this.r[k] = THICK[k]! * s * (k === 2 || k === 3 || k === 4 ? stout : 1);
     this.lay(a);
   }
@@ -175,7 +164,8 @@ export function separate(hub: Hub, dt: number): void {
     clamber(a, dt);
     stepAside(a);
   }
-  for (const a of L) if (a.body.mode === 'ground' && a.mover.phase !== 'path' && (a.mover.phase === 'turn' || Math.abs(a.body.turn) > 0.4)) swing(a, dt);
+  for (const a of L)
+    if (a.body.mode === 'ground' && a.mover.phase !== 'path' && (a.mover.phase === 'turn' || Math.abs(a.body.turn) > 0.4)) swing(a, dt);
 }
 const close = (a: Agent, b: Agent): boolean => {
   const A = trunkOf(a),
@@ -651,8 +641,7 @@ function roomBeside(a: Agent, by: number): number {
     p.copy(B.pos)
       .addScaledVector(B.fwd, ahead * a.size)
       .addScaledVector(left, by);
-    if (!a.hub.world.project(p, a.zone, h, 0.04) || len(h.pos.x - p.x, h.pos.z - p.z) > 0.006 || Math.abs(h.pos.y - B.pos.y) > 0.03)
-      return 0;
+    if (!a.hub.world.project(p, a.zone, h, 0.04) || len(h.pos.x - p.x, h.pos.z - p.z) > 0.006 || Math.abs(h.pos.y - B.pos.y) > 0.03) return 0;
   }
   return by;
 }

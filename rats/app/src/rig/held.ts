@@ -17,7 +17,7 @@ function pelletForm(): THREE.BufferGeometry {
     b = new Bucket();
   const g = shaped(
     turned([[0, -e], ...side, [0, e]], 14),
-    (p) => {
+    p => {
       const out = Math.hypot(p.x, p.z);
       if (out < 1e-4) return;
       const end = Math.abs(p.y) > len * 0.42 ? 1 : 0,
@@ -29,7 +29,7 @@ function pelletForm(): THREE.BufferGeometry {
     true,
   );
   const tone = lin(0x8a785f);
-  b.add(g, at(0, 0, 0, 0, 0, Math.PI / 2), { color: (p) => tone.clone().multiplyScalar(0.84 + 0.4 * noise3(p.x * 900, p.y * 900, p.z * 900)) });
+  b.add(g, at(0, 0, 0, 0, 0, Math.PI / 2), { color: p => tone.clone().multiplyScalar(0.84 + 0.4 * noise3(p.x * 900, p.y * 900, p.z * 900)) });
   return b.build();
 }
 /** A mouthful of torn paper strips that hang down to both sides. */
@@ -50,7 +50,7 @@ function paperForm(): THREE.BufferGeometry {
         crease = 0.0012 * noise3(x * 260 + i * 9, w * 200, i);
       p.set(x + shift, lift - fall * x * x + crease, w + 0.003 * noise3(x * 90, i * 5, 1) + 0.0012 * (i - 4));
     });
-    b.add(g, at(0, 0, 0, yaw), { color: (p) => tone.clone().multiplyScalar(0.86 + 0.2 * noise3(p.x * 300 + i, p.y * 300, p.z * 300)) });
+    b.add(g, at(0, 0, 0, yaw), { color: p => tone.clone().multiplyScalar(0.86 + 0.2 * noise3(p.x * 300 + i, p.y * 300, p.z * 300)) });
   }
   return b.build();
 }
@@ -121,7 +121,10 @@ export class Held {
     const k = 1 / scale,
       reach = (what === 'ball' ? D.ball.r * 0.86 : what === 'pellet' ? PELLET.r * 0.5 : 0.001) * k;
     // Across the mouth, behind the incisors' tips ...
-    m.position.set(0, -0.4 * reach, reach).applyQuaternion(head).add(bite);
+    m.position
+      .set(0, -0.4 * reach, reach)
+      .applyQuaternion(head)
+      .add(bite);
     m.quaternion.copy(head);
     if (this.inHand > 0) {
       // ... or between the palms, pointing at the mouth and close enough to be bitten.

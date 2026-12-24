@@ -21,6 +21,9 @@ const WAITS = 5;
 const v = new Vector3(),
   at = new Vector3();
 
+/** How closely one looks at a rat one has sat down beside, 0 at ease, 1 as closely as eyes can. */
+const CLOSE = 0.6;
+
 export class Eyes {
   seat: Seat = 'bed';
   readonly watching = new Watching();
@@ -60,7 +63,9 @@ export class Eyes {
     if (mode === 'walk' || mode === 'sit') {
       walker.look(input.drag.x * k, input.drag.y * k * up);
       if (mode === 'sit') this.peer = clamp(this.peer + input.zoom, 0, 1);
+      const with_ = this.regard.on;
       this.regard.update(dt, this.c, this.c.stage.camera.position);
+      if (with_ && !this.regard.on) this.peer = 0;
       return false;
     }
     if (mode !== 'lean') return false;
@@ -70,6 +75,12 @@ export class Eyes {
     if (input.pan.x || input.pan.y) lean.pan(input.pan.x * fit, input.pan.y * fit, aspect);
     if (input.x) lean.pan(-input.x * dt * 0.9, 0, aspect);
     return zoom !== 0 && lean.closer(zoom);
+  }
+
+  /** Sitting down: beside a rat one looks at it closely, else at the whole room, until one has had enough of the one or the other. */
+  settle(id: RatId | null): void {
+    this.regard.begin(id);
+    this.peer = id ? CLOSE : 0;
   }
 
   /** Fresh eyes for a new mode. */
@@ -180,7 +191,8 @@ export class Eyes {
       for (const b of document.querySelectorAll('.prompts button')) {
         const k = b.getBoundingClientRect(),
           mid = (view.left + view.right) / 2;
-        if (k.left < mid + 0.2 * view.width && k.right > mid - 0.2 * view.width) cover.keys = Math.max(cover.keys, share(view.bottom - k.top, view.height));
+        if (k.left < mid + 0.2 * view.width && k.right > mid - 0.2 * view.width)
+          cover.keys = Math.max(cover.keys, share(view.bottom - k.top, view.height));
       }
     if (!el) return;
     const r = el.getBoundingClientRect();
@@ -253,7 +265,8 @@ export class Eyes {
     this.focus = want + this.slip;
     if (dt > 0) this.pull += (clamp(was ? (this.focus - was) / dt : 0, -1.6, 1.6) - this.pull) * (1 - Math.exp(-dt * 18));
     // Half behind the wheel, or in its box, it sits in the shade: the eye opens for that.
-    const lit = who && sharp === who && !shot.empty ? this.sight.share(v.copy(shot.parts[3]!).addScaledVector(c.stage.light.keyDir, 0.8), shot.parts) : 1;
+    const lit =
+      who && sharp === who && !shot.empty ? this.sight.share(v.copy(shot.parts[3]!).addScaledVector(c.stage.light.keyDir, 0.8), shot.parts) : 1;
     c.stage.setFocus(Math.max(0.1, this.focus + this.pull * STAGE_LAG), sharp === 'nest' ? 0 : lit);
     this.lens.set(this.focus, this.soft < 0.02 ? 0 : this.soft);
     if (!lean) return;

@@ -1,6 +1,11 @@
 import type { GameState, RatId } from '../core/types';
 
-interface Entry { born: number; motherId: RatId | null; fatherId: RatId | null; coi: number }
+interface Entry {
+  born: number;
+  motherId: RatId | null;
+  fatherId: RatId | null;
+  coi: number;
+}
 
 /**
  * Looks a rat up among the living, the departed and the rats in this week's listings. Parent ids may point outside all
@@ -28,15 +33,17 @@ function walk(s: GameState, a: RatId | null, b: RatId | null, memo: Map<string, 
   const key = a < b ? `${a}|${b}` : `${b}|${a}`;
   const known = memo.get(key);
   if (known !== undefined) return known;
-  memo.set(key, 0);           // a damaged save with a loop in its pedigree ends here instead of hanging
-  const ea = lookup(s, a), eb = lookup(s, b);
+  memo.set(key, 0); // a damaged save with a loop in its pedigree ends here instead of hanging
+  const ea = lookup(s, a),
+    eb = lookup(s, b);
   let f = 0;
   if (a === b) {
     f = 0.5 * (1 + inbreeding(s, ea, memo));
   } else if (ea || eb) {
     // Trace back through the younger one: it cannot be an ancestor of the other.
     const youngA = ea !== null && (eb === null || ea.born >= eb.born);
-    const young = youngA ? ea : eb!, other = youngA ? b : a;
+    const young = youngA ? ea : eb!,
+      other = youngA ? b : a;
     f = 0.5 * (walk(s, young.motherId, other, memo) + walk(s, young.fatherId, other, memo));
   }
   memo.set(key, f);

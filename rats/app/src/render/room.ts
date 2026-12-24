@@ -188,9 +188,7 @@ export function buildRoom(gltf: THREE.Object3D, u: RoomUniforms, maps: [THREE.Te
     parts = [tint(shell, paint, col(0.004, 0.004, 0.004))];
   // Posts and rails of the window: the garden must not shine through their seams.
   for (const [y0, y1, z0, z1] of SASHES)
-    parts.push(
-      tint(new THREE.PlaneGeometry(z1 - z0, y1 - y0).rotateY(Math.PI / 2).translate(1.829, (y0 + y1) / 2, (z0 + z1) / 2), paint),
-    );
+    parts.push(tint(new THREE.PlaneGeometry(z1 - z0, y1 - y0).rotateY(Math.PI / 2).translate(1.829, (y0 + y1) / 2, (z0 + z1) / 2), paint));
   // Rug and boards end in a ragged line a hand's breadth under the bed. What shows of the gap from close by is shaded rug, not a black tooth.
   // Its normals point down, away from sun and window: nothing here casts a shadow on it.
   const rug = tint(new THREE.PlaneGeometry(2, 1.2).rotateX(Math.PI / 2).translate(-0.3, 0.0088, -0.38), col(0.165, 0.162, 0.15)),

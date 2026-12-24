@@ -77,8 +77,7 @@ export const refuge = (a: Agent): Affordance | null =>
   best(
     a,
     'hide',
-    (o, d) =>
-      (dread(a, o.pos) > 0.6 ? 0.3 : 1) * (1.2 * a.hub.coverOf(o) + 0.25 * o.value()) - 0.7 * d - (o.users.size ? 0.05 * o.users.size : 0),
+    (o, d) => (dread(a, o.pos) > 0.6 ? 0.3 : 1) * (1.2 * a.hub.coverOf(o) + 0.25 * o.value()) - 0.7 * d - (o.users.size ? 0.05 * o.users.size : 0),
   ) ?? best(a, 'sleep', (o, d) => a.hub.coverOf(o) - 0.7 * d);
 
 /** What a rat takes up lying in a ball or crouching (m, a grown one with its fur): width, length, and how far its middle lies ahead of the spot it stands on. */

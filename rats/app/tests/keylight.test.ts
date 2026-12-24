@@ -38,7 +38,13 @@ describe('the light that throws the shadows of moving things', () => {
       const maps = lit(hour),
         seen: { g: number; share: number; where: string }[] = [];
       src[1]!.w = hour > 19 ? 1 : 0;
-      for (const [x, z] of [[-0.3, 0.6], [0.9, 1.2], [-1.4, 0.3], [-1.6, -0.9], [1.3, -0.3]] as const)
+      for (const [x, z] of [
+        [-0.3, 0.6],
+        [0.9, 1.2],
+        [-1.4, 0.3],
+        [-1.6, -0.9],
+        [1.3, -0.3],
+      ] as const)
         for (let turn = 0; turn < 8; turn++)
           for (const pitch of [0, -0.3, -0.42, -0.55, -0.9]) {
             const key = new KeyLight(new Scene(), new Object3D(), []),
@@ -66,7 +72,8 @@ describe('the eye that leans in by lamplight', () => {
       grey = (c: Color): number => c.r * 0.2126 + c.g * 0.7152 + c.b * 0.0722,
       src = [new Vector4(1.8, 1.45, 0.14, 0), new Vector4(-2.58, 1.31, -0.82, 1)];
     key.update(1, new Vector3(-1.7, 1.1, 0), new Vector3(-1, 0, 0), new Vector3(-2.5, 1.02, 0), src, maps, 1);
-    const on = (z: number, free: number): number => lightOn(grey(maps.irradiance(new Vector3(-2.5, 0.95, z), up, new Color())), grey(key.light.color), free),
+    const on = (z: number, free: number): number =>
+        lightOn(grey(maps.irradiance(new Vector3(-2.5, 0.95, z), up, new Color())), grey(key.light.color), free),
       // The room's exposure puts the open middle of the cage where the stage puts it: a little above five.
       e = 5.3 / on(0, 1);
     const open = closeFit(on(0, 1) * e),

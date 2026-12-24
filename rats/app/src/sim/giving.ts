@@ -25,9 +25,7 @@ export const CAUSES: readonly Cause[] = [
     name: 'A tall cage, second-hand',
     goal: 130,
     about: 'Somebody in the next town is selling theirs. Eight rats who came in together could stay together in it.',
-    done: [
-      'The tall cage stands at the rescue. Ruth tied a card with your name on it to the door, and one corner is gone already: they ate it.',
-    ],
+    done: ['The tall cage stands at the rescue. Ruth tied a card with your name on it to the door, and one corner is gone already: they ate it.'],
   },
   {
     name: 'The vet fund',

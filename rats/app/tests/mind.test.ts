@@ -64,7 +64,7 @@ function watch(h: House, windows: readonly [hour: number, wall: number][], speed
     if (hour >= 0) at(h.s, hour);
     h.run(
       wall,
-      (t) => {
+      t => {
         const clock = (h.s.time.bio / 3600) % 24,
           dark = clock >= 19 || clock < 5,
           mid = clock >= 9 && clock < 15;
@@ -160,7 +160,7 @@ describe('daily life', () => {
           return g;
         },
       }),
-      minds = createMinds({ world: w, bus, rng: makeRng(6), morphOf, playerPos: (o) => o.set(1, 1.6, 0) });
+      minds = createMinds({ world: w, bus, rng: makeRng(6), morphOf, playerPos: o => o.set(1, 1.6, 0) });
     w.sync(s);
     minds.sync(s);
     const acts = new Set<string>(),
@@ -257,12 +257,12 @@ describe('daily life', () => {
       at(h.s, 17.6);
       const rats = Object.values(h.s.rats),
         agents = (h.minds as unknown as { hub: { agents: Map<string, { asleep: boolean; goal: string }> } }).hub.agents,
-        box = h.s.items.find((i) => i.kind === 'nestBox')!,
+        box = h.s.items.find(i => i.kind === 'nestBox')!,
         k = rats.map(() => ({ act: '', slept: -1, played: -1e9 }));
       h.you.set(-1.45, 1.35, CAGE.z + 0.05);
       h.run(
         1500,
-        (t) => {
+        t => {
           let out = false;
           rats.forEach((r, i) => {
             const x = h.rt(r),
@@ -296,7 +296,7 @@ describe('daily life', () => {
     naps.sort((a, b) => a - b);
     console.log(
       `${(acts / waking).toFixed(1)} changes a waking minute outside romps; somebody outside the box ${((100 * seen) / total).toFixed(0)} % of the time; naps ${naps
-        .map((x) => x.toFixed(0))
+        .map(x => x.toFixed(0))
         .join(' ')} s; shortest time from play to sleep ${Math.min(...gaps).toFixed(0)} s`,
     );
     expect(acts / waking).toBeLessThan(17);
@@ -307,7 +307,7 @@ describe('daily life', () => {
   });
   it('alone for days a rat pines, moves less and says so; with a friend it does not', () => {
     const run = (n: number): { company: number; moving: number; text: string } => {
-      const h = house(6, (s) => {
+      const h = house(6, s => {
         clear(s);
         full(s);
       });
@@ -320,7 +320,7 @@ describe('daily life', () => {
       const text: string[] = [];
       h.run(
         1440,
-        (t) => {
+        t => {
           if (h.rt(rats[0]!).body.speed > 0.05) m++;
           if (Math.round(t * 60) % 3000 === 0) text.push(h.minds.describe(rats[0]!.id));
         },
@@ -382,7 +382,7 @@ describe('senses and nerves', () => {
     });
     expect(first).toBeGreaterThan(0.4);
     expect(seen).toContain('startle');
-    expect(seen.some((k) => k === 'peek' || k === 'freeze')).toBe(true);
+    expect(seen.some(k => k === 'peek' || k === 'freeze')).toBe(true);
     expect(x.mood.fear).toBeLessThan(first * 0.6);
     const fright = (what: 'bang' | 'door'): number => {
         let f = 0;
@@ -431,7 +431,7 @@ describe('senses and nerves', () => {
       const { h, r } = alone(7, { trust }),
         hand = new Vector3(-2.33, 0.86, CAGE.z);
       h.you.set(-1.8, 1.4, CAGE.z);
-      h.bus.on('reach', (e) => {
+      h.bus.on('reach', e => {
         reached = true;
         if (ate < 0 && e.what === 'treat') {
           ate = 0;
@@ -479,7 +479,7 @@ describe('senses and nerves', () => {
       let fright = 0;
       h.run(
         90,
-        (t) => {
+        t => {
           const k = Math.min(1, Math.max(0, t - 3));
           h.you.set(-1.35 - 0.5 * k, 1.6 - 0.45 * k, CAGE.z + 0.58 - 0.55 * k);
           for (const r of rats) {
@@ -520,7 +520,7 @@ describe('senses and nerves', () => {
 describe('training in the cage', () => {
   /** Cue, watch, pay; the way the game's trainer panel does it. Returns the share of cues answered in full per session. */
   function course(seed: number, trick: TrickId, late: number, click: boolean, sessions = 7): { curve: number[]; rat: Rat } {
-    const h = house(seed, (s) => {
+    const h = house(seed, s => {
       clear(s);
       full(s);
     });
@@ -558,14 +558,14 @@ describe('training in the cage', () => {
           ok = false,
           due = -1,
           paid = false;
-        const off = h.bus.on('skill', (e) => {
+        const off = h.bus.on('skill', e => {
           heard = true;
           ok = e.success;
         });
         const B = h.rt(r).body;
         if (n < 2) h.minds.stimulus({ kind: 'offer', what: 'treat', pos: B.pos.clone().addScaledVector(B.fwd, 0.1) });
         h.minds.stimulus({ kind: 'cue', trick, pos: hand });
-        h.run(9, (t) => {
+        h.run(9, t => {
           if (heard && due < 0) {
             due = 1e9;
             const k = a()!.learner.latest(ag.clock);
@@ -598,28 +598,28 @@ describe('training in the cage', () => {
       ll = 0,
       lc = 0;
     const q = (r: Rat): number => (r.learn as { q: Record<string, number[]> }).q['spin']![1]!;
-    const prompt = avg((s) => {
+    const prompt = avg(s => {
         const c = course(s, 'spin', 0, false);
         lp += q(c.rat) / 5;
         return c.curve;
       }),
-      late = avg((s) => {
+      late = avg(s => {
         const c = course(s, 'spin', 3, false);
         ll += q(c.rat) / 5;
         return c.curve;
       }),
-      clicked = avg((s) => {
+      clicked = avg(s => {
         const c = course(s, 'spin', 3, true);
         lc += q(c.rat) / 5;
         return c.curve;
       });
     console.log(
       'at once',
-      prompt.map((x) => x.toFixed(2)).join(' '),
+      prompt.map(x => x.toFixed(2)).join(' '),
       '| late',
-      late.map((x) => x.toFixed(2)).join(' '),
+      late.map(x => x.toFixed(2)).join(' '),
       '| late with clicker',
-      clicked.map((x) => x.toFixed(2)).join(' '),
+      clicked.map(x => x.toFixed(2)).join(' '),
       '| worth of a spin',
       lp.toFixed(2),
       ll.toFixed(2),
@@ -633,7 +633,7 @@ describe('training in the cage', () => {
     expect(clicked[6]!).toBeGreaterThan(late[6]!);
   }, 60000);
   it('tells the trainer what the rat did about a cue, and whether click and treat came in time', () => {
-    const h = house(3, (s) => {
+    const h = house(3, s => {
       clear(s);
       full(s);
     });
@@ -691,7 +691,7 @@ describe('training in the cage', () => {
           a = g.int(1, 7),
           b = g.int(0, 7) + 0.5,
           w = item(h.s, 'mazeWall', 'maze', MAZE_X0 + (z ? a : b) * C, 0, MAZE_Z0 + (z ? b : a) * C, z ? Math.PI / 2 : 0);
-        if (h.s.items.filter((q) => q.kind === 'mazeWall' && q.x === w.x && q.z === w.z).length > 1 || map.read(h.s).far.some((f) => f < 0))
+        if (h.s.items.filter(q => q.kind === 'mazeWall' && q.x === w.x && q.z === w.z).length > 1 || map.read(h.s).far.some(f => f < 0))
           h.s.items.pop();
         else n++;
       }
@@ -701,7 +701,7 @@ describe('training in the cage', () => {
       const r = h.add(k % 2 ? 'f' : 'm', 120, { trust: 0.7 });
       h.run(1);
       let runs = 0;
-      h.bus.on('mazeDone', (e) => {
+      h.bus.on('mazeDone', e => {
         len[runs] = len[runs]! + e.length / 10;
         err[runs] = err[runs]! + e.errors / 10;
         if (e.length < e.shortest * 1.03) {
@@ -732,9 +732,9 @@ describe('training in the cage', () => {
     }
     console.log(
       `shortest ${best.toFixed(1)} m; walked`,
-      len.map((x) => x.toFixed(1)).join(' '),
+      len.map(x => x.toFixed(1)).join(' '),
       '; wrong turns',
-      err.map((x) => x.toFixed(1)).join(' '),
+      err.map(x => x.toFixed(1)).join(' '),
       `; ${clean} runs by the shortest way with ${blamed} mistakes`,
     );
     const late = (len[12]! + len[13]! + len[14]!) / 3;

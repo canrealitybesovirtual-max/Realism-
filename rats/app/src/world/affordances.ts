@@ -30,17 +30,7 @@ export function buildAffordances(zone: Where, placed: readonly Placed[], h: Hous
     uv = { u: 0, v: 0 },
     tail = { u: 0, v: 0 },
     rump = new Vector3();
-  const add = (
-    id: string,
-    p: Placed | null,
-    kind: Kind,
-    x: number,
-    y: number,
-    z: number,
-    yaw: number,
-    focus: Vector3,
-    o: Opt = {},
-  ): boolean => {
+  const add = (id: string, p: Placed | null, kind: Kind, x: number, y: number, z: number, yaw: number, focus: Vector3, o: Opt = {}): boolean => {
     const want = new Vector3(x, y, z),
       q = g.find(want, uv, 0.03, o.climb ?? false, !o.climb, o.snap ?? 0.05);
     if (!q || (o.on && q.name !== o.on) || !g.open(q, uv.u, uv.v)) return false;
@@ -99,7 +89,7 @@ export function buildAffordances(zone: Where, placed: readonly Placed[], h: Hous
         // All round it where a whole rat fits; in a tight corner where at least its front does.
         for (const whole of [true, false])
           for (let i = 0; i < n && kept.length < (whole ? 4 : 1); i++) {
-            if (kept.some((k) => Math.min(Math.abs(i - k), n - Math.abs(i - k)) < 3)) continue;
+            if (kept.some(k => Math.min(Math.abs(i - k), n - Math.abs(i - k)) < 3)) continue;
             const a = (i / n) * 2 * Math.PI;
             if (at(p, `eat${i}`, 'food', Math.sin(a) * r, Math.cos(a) * r, a + Math.PI, food, { value: fill, whole })) kept.push(i);
           }
@@ -232,7 +222,7 @@ export function buildAffordances(zone: Where, placed: readonly Placed[], h: Hous
   }
   if (zone === 'cage') cage(add, h);
   if (zone === 'maze') {
-    const goal = placed.find((p) => p.kind === 'mazeGoal'),
+    const goal = placed.find(p => p.kind === 'mazeGoal'),
       c = goal ? V(goal.x, MAZE.y, goal.z) : mazeCell(MAZE_GOAL.i, MAZE_GOAL.j, V(0, 0, 0));
     add('maze:goal', goal ?? null, 'goal', c.x, c.y, c.z, 0, c.clone());
   }
@@ -265,17 +255,10 @@ function cage(add: Add, h: Housing): void {
     if (h.divider && Math.abs(z - DIVIDER_Z) < 0.05) return;
     add(`cage:corner${i}`, null, 'sleep', x, y, z, a, V(x, y, z), { cap: 3, value: () => 0.35, on: 'cage' });
     if (h.bedding !== 'none')
-      add(
-        `cage:dig${i}`,
-        null,
-        'dig',
-        x - Math.sin(a) * 0.05,
-        y,
-        z - Math.cos(a) * 0.05,
-        a,
-        V(x + Math.sin(a) * 0.04, y, z + Math.cos(a) * 0.04),
-        { value: () => 0.4, on: 'cage' },
-      );
+      add(`cage:dig${i}`, null, 'dig', x - Math.sin(a) * 0.05, y, z - Math.cos(a) * 0.05, a, V(x + Math.sin(a) * 0.04, y, z + Math.cos(a) * 0.04), {
+        value: () => 0.4,
+        on: 'cage',
+      });
   });
   const wire: [number, number, number, number, number][] = [
     [C.x1, C.z - 0.31, 1, 0, 1],

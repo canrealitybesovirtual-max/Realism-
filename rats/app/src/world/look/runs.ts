@@ -31,7 +31,12 @@ export function runLines(runs: readonly MazeRun[]): Mesh {
       const l = Math.hypot(dx, dz) || 1;
       const base = P.length / 3;
       const fade = Math.min(1, i / 2, (n - 1 - i) / 2 + 0.3);
-      for (const [s, a] of [[-1, 0], [-0.62, solid], [0.62, solid], [1, 0]] as const) {
+      for (const [s, a] of [
+        [-1, 0],
+        [-0.62, solid],
+        [0.62, solid],
+        [1, 0],
+      ] as const) {
         P.push(x - (dz / l) * s * W, y, z + (dx / l) * s * W);
         C.push(c.r, c.g, c.b, a * fade);
       }

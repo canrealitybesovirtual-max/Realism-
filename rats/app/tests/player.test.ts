@@ -221,7 +221,14 @@ describe('the camera', () => {
           camera = new PerspectiveCamera(),
           to = new Vector3(),
           seen = new Vector3(),
-          s: Shot = { ...shot, at: new Vector3(-2.5, 0.85, CAGE.z - 0.15), facing: new Vector3(0, 0, 1), chosen, others: [], parts: PARTS.map(() => new Vector3()) };
+          s: Shot = {
+            ...shot,
+            at: new Vector3(-2.5, 0.85, CAGE.z - 0.15),
+            facing: new Vector3(0, 0, 1),
+            chosen,
+            others: [],
+            parts: PARTS.map(() => new Vector3()),
+          };
         s.others.push(s.at);
         let turn = 0,
           travel = 0,
@@ -287,8 +294,8 @@ describe('the camera', () => {
       [4, 18],
     ] as const) {
       const h = house(seed, s => {
-          s.time.bio = hour * 3600;
-        });
+        s.time.bio = hour * 3600;
+      });
       // They come to life with the first step.
       h.run(S);
       const views = stand(h.minds),
@@ -561,9 +568,26 @@ describe('a hand in the cage', () => {
           } as unknown as Arm,
           fwd = new Vector3(Math.sin(yaw), 0, Math.cos(yaw)),
           pos = new Vector3(CAGE.x1 - 0.3, space.floor, CAGE.z0 + z * (CAGE.z1 - CAGE.z0)),
-          parts = [0.02, 0.045, -0.015, -0.06, -0.1].map(l => pos.clone().addScaledVector(fwd, l).setY(space.floor + 0.04)),
+          parts = [0.02, 0.045, -0.015, -0.06, -0.1].map(l =>
+            pos
+              .clone()
+              .addScaledVector(fwd, l)
+              .setY(space.floor + 0.04),
+          ),
           at = parts[2]!,
-          shot: Shot = { at, facing: fwd, width: 0.2, height: 0.07, pace: 0, leap: false, hidden: false, empty: false, parts, chosen: false, others: [] },
+          shot: Shot = {
+            at,
+            facing: fwd,
+            width: 0.2,
+            height: 0.07,
+            pace: 0,
+            leap: false,
+            hidden: false,
+            empty: false,
+            parts,
+            chosen: false,
+            others: [],
+          },
           treat = parts[1]!.clone().addScaledVector(fwd, 0.03),
           forearm = { hand: new Vector3(), tip: new Vector3(), wrist: new Vector3(), door: new Vector3(), side: 1, there: false },
           asks: Needs = { hands: true, whole: false, still: false, hold: true, arm: null, side: 0, held: null, by: 1, nest: null },
@@ -595,13 +619,26 @@ describe('a hand in the cage', () => {
         }
         const hidden = (to: Vector3, far: number): boolean => {
           line.set(cam.position, a.copy(to).sub(cam.position).normalize().clone());
-          return ([[hand.at, elbow], [elbow, shoulder]] as const).some(
-            ([p, q]) => line.distanceSqToSegment(p, q, a, b) < 0.0022 && a.distanceTo(cam.position) < far,
-          );
+          return (
+            [
+              [hand.at, elbow],
+              [elbow, shoulder],
+            ] as const
+          ).some(([p, q]) => line.distanceSqToSegment(p, q, a, b) < 0.0022 && a.distanceTo(cam.position) < far);
         };
         let n = 0;
         for (let i = 0; i < 24; i++)
-          for (let j = 0; j < 14; j++) if (hidden(b.set(i / 11.5 - 1, j / 6.5 - 1, 0.5).unproject(cam).clone(), 9)) n++;
+          for (let j = 0; j < 14; j++)
+            if (
+              hidden(
+                b
+                  .set(i / 11.5 - 1, j / 6.5 - 1, 0.5)
+                  .unproject(cam)
+                  .clone(),
+                9,
+              )
+            )
+              n++;
         covers.push(n / 336);
         over.push(parts.reduce((k, q, i) => k + (hidden(q, q.distanceTo(cam.position) - 0.02) ? PARTS[i]! : 0), 0));
       }

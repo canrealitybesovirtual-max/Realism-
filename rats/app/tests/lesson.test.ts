@@ -105,7 +105,10 @@ function course(seed: number, trick: TrickId, rule: Rule, reaction: number): num
 }
 const RATS = [1, 2, 3, 4, 5, 6, 7, 8];
 const mean = (all: number[][]): number[] => all[0]!.map((_, i) => all.reduce((s, c) => s + c[i]!, 0) / all.length);
-const words = (all: number[][]): string => `${mean(all).map(x => x.toFixed(2)).join(' ')} | after the last ${all.map(c => c[EVENINGS - 1]!.toFixed(2)).join(' ')}`;
+const words = (all: number[][]): string =>
+  `${mean(all)
+    .map(x => x.toFixed(2))
+    .join(' ')} | after the last ${all.map(c => c[EVENINGS - 1]!.toFixed(2)).join(' ')}`;
 
 describe('a keeper who does as the card says', () => {
   it('teaches every rat to spin within five evenings, and sooner than by clicking each small step', () => {

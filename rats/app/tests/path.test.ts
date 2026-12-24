@@ -144,8 +144,7 @@ describe('a run in the maze, told', () => {
     const lines: { t: number; s: string }[] = [];
     let t = 0;
     const go = (i: number, j: number, seconds: number): void => {
-      for (let k = 0; k < seconds * 10; k++, t += 0.1)
-        if (tale.follow(0.1, at(i, j), 'explore' as never)) lines.push({ t, s: tale.line(r, 0) });
+      for (let k = 0; k < seconds * 10; k++, t += 0.1) if (tale.follow(0.1, at(i, j), 'explore' as never)) lines.push({ t, s: tale.line(r, 0) });
     };
     for (const [i, j] of [
       [1, 0],

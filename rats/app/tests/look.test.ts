@@ -36,7 +36,15 @@ describe('bedding as it was heaped in', () => {
 });
 
 describe('cage wire', () => {
-  const list: Bar[] = Array.from({ length: 24 }, (_, i) => [(i % 6) * 0.1, 0, Math.floor(i / 6) * 0.1, (i % 6) * 0.1, 0.4, Math.floor(i / 6) * 0.1, 0.001]);
+  const list: Bar[] = Array.from({ length: 24 }, (_, i) => [
+    (i % 6) * 0.1,
+    0,
+    Math.floor(i / 6) * 0.1,
+    (i % 6) * 0.1,
+    0.4,
+    Math.floor(i / 6) * 0.1,
+    0.001,
+  ]);
   const renderer = { getRenderTarget: () => null, domElement: { height: 700 } } as unknown as WebGLRenderer;
   const drawn = (g: InstancedMesh, from: PerspectiveCamera): Vector3[] => {
     from.updateMatrixWorld();

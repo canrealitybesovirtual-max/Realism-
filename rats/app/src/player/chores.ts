@@ -41,7 +41,7 @@ export function* door(c: Ctx, open: boolean): Task {
       s = 0;
     const to = open ? DOOR.swing : 0;
     m.haste = 18;
-    for (let t = 0; t < 0.55;) {
+    for (let t = 0; t < 0.55; ) {
       const dt: number = yield;
       t += dt;
       s += ((to - a) * 7 - s) * Math.min(1, dt * 9);
@@ -132,7 +132,7 @@ export function* sweep(c: Ctx): Task {
       bristle = v.set(-0.1, -0.034, -0.112).clone(),
       back = new Vector3();
     for (let i = 0; i < 4; i++)
-      for (let t = 0; t < 0.85;) {
+      for (let t = 0; t < 0.85; ) {
         const k = smooth(0, 1, t / 0.85),
           z = CAGE.z + (i % 2 ? 0.21 - 0.4 * k : 0.4 * k - 0.19);
         p.set(xs[i]!, c.space.floor + 0.012, z);
@@ -187,7 +187,7 @@ export function* curtains(c: Ctx, near: boolean): Task {
     T = 1.5;
   c.bus.emit('sound', { id: 'curtain', pos: [1.5, 1.4, 0.1], gain: 0.7, pitch: 1 });
   try {
-    for (let t = 0; t < T;) {
+    for (let t = 0; t < T; ) {
       t += yield;
       const k = smooth(0, 1, t / T);
       c.commands.setCurtains(from + (to - from) * k);

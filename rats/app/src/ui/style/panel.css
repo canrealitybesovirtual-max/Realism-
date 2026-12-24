@@ -377,8 +377,11 @@
 }
 @media (max-height: 479px) {
   .ratpanel.side {
-    width: 306px;
+    width: var(--broad);
     max-height: calc(100% - 28px);
+  }
+  .ratpanel.side .name h2 {
+    font-size: 21px;
   }
 }
 @media (pointer: coarse) {

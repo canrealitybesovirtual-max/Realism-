@@ -110,11 +110,7 @@ export function rope(B: Buckets, p: Placed): void {
       for (let i = 0; i < 14; i++) {
         const a = (i / 14) * 2 * PI;
         q.push(
-          new Vector3(
-            Math.cos(a) * r * 1.05 * s,
-            y + (k ? -1 : 1) * r * 0.55 * s + Math.sin(a * 2 + k * 1.5) * r * 0.4,
-            Math.sin(a) * r * 1.05 * s,
-          ),
+          new Vector3(Math.cos(a) * r * 1.05 * s, y + (k ? -1 : 1) * r * 0.55 * s + Math.sin(a * 2 + k * 1.5) * r * 0.4, Math.sin(a) * r * 1.05 * s),
         );
       }
       for (const g of cord([...q, q[0]!], r * 0.86 * s, 0.03, 0.6)) B.fabric.add(scaleUv(g, 0.07), M, look);

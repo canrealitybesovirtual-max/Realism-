@@ -62,7 +62,7 @@ describe('mover', () => {
       const to = hit.pos.clone(),
         way = m.path(B.pos, to, zone, { ...ADULT, climb: false });
       if (!way || way.length < 2) continue;
-      const line = [B.pos.clone(), ...way.map((s) => s.pos.clone())];
+      const line = [B.pos.clone(), ...way.map(s => s.pos.clone())];
       M.pace = r.range(0.15, 0.9);
       M.push = 3;
       M.follow(way);
@@ -119,7 +119,7 @@ describe('mover', () => {
     const { m } = setup(),
       B = body(),
       M = new Mover(B),
-      o = m.affordances('cage').find((q) => q.kind === 'climb')!,
+      o = m.affordances('cage').find(q => q.kind === 'climb')!,
       hit = { pos: new Vector3(), normal: new Vector3(), surface: 'floor' as const };
     expect(m.project(new Vector3(CAGE.x, CAGE.y + 0.03, CAGE.z + 0.3), 'cage', hit, 0.5)).toBe(true);
     B.pos.copy(hit.pos);
@@ -147,7 +147,7 @@ describe('mover', () => {
 
 describe('bodies in the cage', () => {
   it('five rats: nobody jumps through space, leaves the cage or walks through another', () => {
-    const h = house(21, (s) => {
+    const h = house(21, s => {
       clear(s);
     });
     at(h.s, 20);
@@ -176,13 +176,7 @@ describe('bodies in the cage', () => {
         ups.push(B.up.length());
         for (let j = 0; j < i; j++) {
           const y = h.rt(rats[j]!);
-          if (
-            x.act.partner ||
-            y.act.partner ||
-            x.body.mode !== 'ground' ||
-            y.body.mode !== 'ground' ||
-            Math.abs(x.body.pos.y - y.body.pos.y) > 0.04
-          )
+          if (x.act.partner || y.act.partner || x.body.mode !== 'ground' || y.body.mode !== 'ground' || Math.abs(x.body.pos.y - y.body.pos.y) > 0.04)
             continue;
           const d = x.body.pos.distanceTo(y.body.pos);
           pairs++;
@@ -261,7 +255,7 @@ describe('bodies in the cage', () => {
     const p = new Vector3(),
       f = new Vector3(),
       u = new Vector3(),
-      w = h.s.items.find((i) => i.kind === 'wheel')!;
+      w = h.s.items.find(i => i.kind === 'wheel')!;
     let on = 0,
       fast = 0,
       worst = 0;

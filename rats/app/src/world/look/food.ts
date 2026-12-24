@@ -42,8 +42,7 @@ export function foodHeap(): { geometry: BufferGeometry; /** index count after ea
         const out = Math.hypot(p.x, p.z);
         if (out < 1e-4) return;
         const end = Math.abs(p.y) > len * 0.42 ? 1 : 0;
-        const q =
-          1 + 0.06 * noise3(p.y * 420 + k, (p.x / out) * 2, (p.z / out) * 2) - 0.1 * end * Math.max(0, noise3(p.x * 500, k, p.z * 500));
+        const q = 1 + 0.06 * noise3(p.y * 420 + k, (p.x / out) * 2, (p.z / out) * 2) - 0.1 * end * Math.max(0, noise3(p.x * 500, k, p.z * 500));
         p.x *= q;
         p.z *= q;
         p.y += end * 0.0011 * noise3(p.x * 380, p.z * 380, k + (p.y > 0 ? 9 : 0));

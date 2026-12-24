@@ -1,0 +1,17 @@
+{
+  "name": "Small Hours",
+  "short_name": "Small Hours",
+  "description": "A bedroom, a cage, and a few rats to get to know.",
+  "id": "small-hours",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#1d1930",
+  "theme_color": "#1d1930",
+  "categories": ["games", "simulation"],
+  "icons": [
+    { "src": "icons/192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "icons/512.png", "sizes": "512x512", "type": "image/png" },
+    { "src": "icons/512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}

@@ -90,19 +90,34 @@ function Cues() {
   return (
     <div class="cuespage">
       <ol class="howto">
-        <li><span>
-          First teach what the click means. Take a treat in your hand and{' '}
-          {app.touch ? 'tap the round Click button' : <>press <kbd>Q</kbd> to click</>} just as the rat reaches for it. Ten times or so.
-        </span></li>
-        <li><span>
-          Once a rat is sure of the click, keep the treat in your hand, pick a cue on the rat's card and lead the nose with it. Watch the rat, and
-          click the very moment it has done its bit. The treat should follow within a second or two: a late one teaches whatever came last.
-        </span></li>
-        <li><span>
-          Build the trick up step by step. At first any step the right way is worth a click. When steps come easily, let the small ones pass and
-          click those that go at least as far as the last few. The bars on the card show it: rose ones are worth a click.
-        </span></li>
-        <li><span>Stop after about twenty tries, while it is still fun. A little every evening beats one long session.</span></li>
+        <li>
+          <span>
+            First teach what the click means. Take a treat in your hand and{' '}
+            {app.touch ? (
+              'tap the round Click button'
+            ) : (
+              <>
+                press <kbd>Q</kbd> to click
+              </>
+            )}{' '}
+            just as the rat reaches for it. Ten times or so.
+          </span>
+        </li>
+        <li>
+          <span>
+            Once a rat is sure of the click, keep the treat in your hand, pick a cue on the rat's card and lead the nose with it. Watch the rat, and
+            click the very moment it has done its bit. The treat should follow within a second or two: a late one teaches whatever came last.
+          </span>
+        </li>
+        <li>
+          <span>
+            Build the trick up step by step. At first any step the right way is worth a click. When steps come easily, let the small ones pass and
+            click those that go at least as far as the last few. The bars on the card show it: rose ones are worth a click.
+          </span>
+        </li>
+        <li>
+          <span>Stop after about twenty tries, while it is still fun. A little every evening beats one long session.</span>
+        </li>
       </ol>
       <section>
         <RatPick rat={rat} onPick={pick} />

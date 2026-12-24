@@ -148,12 +148,7 @@ function QuickMenu({ onAll }: { onAll(): void }) {
         />
       </div>
       <span class="qlabel">Picture</span>
-      <Segmented
-        label="Picture quality"
-        value={s.quality === 'ultra' ? 'high' : s.quality}
-        options={PICTURE}
-        onChange={v => set('quality', v)}
-      />
+      <Segmented label="Picture quality" value={s.quality === 'ultra' ? 'high' : s.quality} options={PICTURE} onChange={v => set('quality', v)} />
       <button class="btn small" onClick={onAll}>
         All settings, on the laptop
       </button>

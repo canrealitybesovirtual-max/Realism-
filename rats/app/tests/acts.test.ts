@@ -142,7 +142,24 @@ describe('what a rat does, seen for a while', () => {
 
   it('is never a still picture for two seconds while it is awake', () => {
     // (Asleep it breathes and dreams; frozen in fear it is meant to be one.)
-    const calm = ['idle', 'sniff', 'rest', 'brux', 'flop', 'nurse', 'drink', 'eat', 'eatBowl', 'allogroom', 'peek', 'stand', 'rearUp', 'beg', 'chew', 'held'];
+    const calm = [
+      'idle',
+      'sniff',
+      'rest',
+      'brux',
+      'flop',
+      'nurse',
+      'drink',
+      'eat',
+      'eatBowl',
+      'allogroom',
+      'peek',
+      'stand',
+      'rearUp',
+      'beg',
+      'chew',
+      'held',
+    ];
     for (const name of calm) {
       const heads: Vector3[] = [],
         ways: Quaternion[] = [],
@@ -157,7 +174,10 @@ describe('what a rat does, seen for a while', () => {
       for (let i = 0; i + n < heads.length; i += 10) {
         let moved = 0;
         for (let j = i; j < i + n; j++)
-          moved = Math.max(moved, heads[j]!.distanceTo(heads[i]!) / 0.0012 + ways[j]!.angleTo(ways[i]!) / 0.03 + Math.abs(jaws[j]! - jaws[i]!) / 0.03);
+          moved = Math.max(
+            moved,
+            heads[j]!.distanceTo(heads[i]!) / 0.0012 + ways[j]!.angleTo(ways[i]!) / 0.03 + Math.abs(jaws[j]! - jaws[i]!) / 0.03,
+          );
         expect(moved, `${name} from ${(1 + i * STEP).toFixed(1)} s`).toBeGreaterThan(1);
       }
     }

@@ -38,7 +38,7 @@ class Doll {
   }
   world(bone: string, at?: [number, number, number]): THREE.Vector3 {
     this.root.updateMatrixWorld(true);
-    const j = info.joints.find((k) => k.name === bone)!.at;
+    const j = info.joints.find(k => k.name === bone)!.at;
     return this.bones[bone]!.localToWorld(at ? new THREE.Vector3(at[0] - j[0], at[1] - j[1], at[2] - j[2]) : new THREE.Vector3());
   }
 }
@@ -49,8 +49,7 @@ function overLimit(d: Doll): string | null {
     e.setFromQuaternion(d.bones[name]!.quaternion, 'XYZ');
     if (/^tail/.test(name)) continue;
     for (const k of ['x', 'y', 'z'] as const)
-      if (e[k] < l[k][0] - 0.002 || e[k] > l[k][1] + 0.002)
-        return `${name}.${k} = ${e[k].toFixed(3)} outside ${l[k].join('..')}`;
+      if (e[k] < l[k][0] - 0.002 || e[k] > l[k][1] + 0.002) return `${name}.${k} = ${e[k].toFixed(3)} outside ${l[k].join('..')}`;
   }
   // The tail has one limit, the same all round: between two links wherever they point. Only at its root it folds further, or it could not lie flat behind a sitting rat.
   const a = d.world('tail1'),
@@ -59,7 +58,11 @@ function overLimit(d: Doll): string | null {
   if (2 * Math.acos(Math.min(1, Math.abs(d.bones.tail1!.quaternion.w))) > ROOT + 0.01) return 'tail1 folds too far';
   for (let i = 3; i <= 12; i++) {
     a.copy(b);
-    const way = b.copy(d.world(`tail${i}`)).clone().sub(a).normalize(),
+    const way = b
+        .copy(d.world(`tail${i}`))
+        .clone()
+        .sub(a)
+        .normalize(),
       bend = Math.acos(Math.min(1, way.dot(was)));
     if (bend > BEND + 0.01) return `tail${i - 1} bends ${bend.toFixed(3)}`;
     was.copy(way);
@@ -74,11 +77,7 @@ function sane(d: Doll): void {
 }
 
 /** Longest drift of any paw between touching down and lifting off, and the order they land in. */
-function slide(
-  speed: number,
-  turn: number,
-  seconds: number,
-): { worst: number; plants: number; lh: number[]; order: string; over: string | null } {
+function slide(speed: number, turn: number, seconds: number): { worst: number; plants: number; lh: number[]; order: string; over: string | null } {
   const d = new Doll();
   for (let i = 0; i < 40; i++) {
     step(d.rt, 0, 0);
@@ -145,7 +144,7 @@ describe('behaviours', () => {
     const rng = makeRng(77),
       ids = [
         ...new Set(
-          Object.values(SCENARIOS).map((s) => {
+          Object.values(SCENARIOS).map(s => {
             const r = { a: runtime(), b: runtime() };
             s.start(r);
             return r.a.act.id;
@@ -177,9 +176,7 @@ describe('behaviours', () => {
         side: rng.pick([-1, 0, 1]),
         dur: rng.chance(0.5) ? rng.range(0.5, 4) : Infinity,
         holding: rng.pick([null, 'pellet', 'treat', 'paper']),
-        look: rng.chance(0.5)
-          ? d.view.root.localToWorld(new THREE.Vector3(rng.range(-0.05, 0.05), rng.range(0, 0.2), rng.range(0.05, 0.18)))
-          : null,
+        look: rng.chance(0.5) ? d.view.root.localToWorld(new THREE.Vector3(rng.range(-0.05, 0.05), rng.range(0, 0.2), rng.range(0.05, 0.18))) : null,
       });
       d.rt.mood.fear = rng();
       d.rt.mood.sleepiness = rng();
@@ -259,7 +256,7 @@ describe('behaviours', () => {
   }
   it.each(Object.keys(STAGES))(
     'keeps every joint inside its limits in every behaviour (%s)',
-    (stage) => {
+    stage => {
       for (const name of Object.keys(SCENARIOS))
         play(
           name,
@@ -277,10 +274,10 @@ describe('behaviours', () => {
 
   const bite = info.points.bite!.at as [number, number, number],
     hands = ['fingers_l', 'fingers_r'] as const;
-  it.each(['drink', 'chew', 'eatBowl'])('%s: the teeth are on the thing', (name) => {
+  it.each(['drink', 'chew', 'eatBowl'])('%s: the teeth are on the thing', name => {
     let near = 0,
       n = 0;
-    play(name, 1.2, (d) => {
+    play(name, 1.2, d => {
       n++;
       if (d.world('head', bite).distanceTo(d.rt.act.look!) < 0.009) near++;
     });
@@ -289,7 +286,7 @@ describe('behaviours', () => {
   it('eating and washing bring the hands to the mouth', () => {
     for (const name of ['eat', 'eatTreat', 'groomFace']) {
       let best = 1;
-      play(name, 1.2, (d) => {
+      play(name, 1.2, d => {
         const m = d.world('head', bite);
         for (const h of hands) best = Math.min(best, d.world(h).distanceTo(m));
       });
@@ -359,7 +356,7 @@ describe('behaviours', () => {
       d.rt.act.t += STEP;
       d.tick();
       if (i < 60) continue;
-      const m = d.root.children.find((o) => o instanceof THREE.Mesh)!;
+      const m = d.root.children.find(o => o instanceof THREE.Mesh)!;
       if (!m?.visible) continue;
       seen++;
       d.root.updateMatrixWorld(true);
@@ -397,13 +394,13 @@ describe('behaviours', () => {
   });
   it('the lever is pressed and the wall is touched by the hands', () => {
     let lever = 1;
-    play('pressLever', 0.2, (d) => {
+    play('pressLever', 0.2, d => {
       for (const h of hands)
         lever = Math.min(lever, Math.abs(d.world(h).y - d.rt.act.look!.y) + Math.max(0, d.world(h).distanceTo(d.rt.act.look!) - 0.02));
     });
     expect(lever).toBeLessThan(0.006);
     let wall = 0;
-    play('rearWall', 1.8, (d) => {
+    play('rearWall', 1.8, d => {
       for (const h of hands) wall = Math.max(wall, Math.abs(d.world(h).z - d.rt.act.look!.z));
     });
     expect(wall).toBeLessThan(0.016);
@@ -411,7 +408,7 @@ describe('behaviours', () => {
   it('sniffs and whisks at the rate rats do, and blinks rarely', () => {
     const w: number[] = [];
     let shut = 0;
-    play('sniff', 0.5, (d) => {
+    play('sniff', 0.5, d => {
       w.push(2 * Math.asin(d.bones.whisk_l!.quaternion.y));
     });
     let peaks = 0;
@@ -456,7 +453,7 @@ describe('behaviours', () => {
 describe('in the cage', () => {
   const h = house(3),
     around = new Around(h.s, h.w),
-    item = (kind: string) => h.s.items.find((i) => i.kind === kind)!;
+    item = (kind: string) => h.s.items.find(i => i.kind === kind)!;
   /** A point in an item's own axes, in the world. */
   const inside = (it: { x: number; y: number; z: number; yaw: number }, x: number, y: number, z: number): THREE.Vector3 =>
     new THREE.Vector3(it.x + x * Math.cos(it.yaw) + z * Math.sin(it.yaw), it.y + y, it.z - x * Math.sin(it.yaw) + z * Math.cos(it.yaw));

@@ -124,8 +124,7 @@ export function beddingMesh(kind: Kind, h: Housing, field: Bedding): Strewn {
     true,
   );
   const dark = [lin(0x3a2c20), lin(0x4a3828), lin(0x2c211a)];
-  const near = (a: number, b: number, reach: number): number =>
-    rng() < 0.5 ? a + 0.02 + rng() ** 2 * reach : b - 0.02 - rng() ** 2 * reach;
+  const near = (a: number, b: number, reach: number): number => (rng() < 0.5 ? a + 0.02 + rng() ** 2 * reach : b - 0.02 - rng() ** 2 * reach);
   for (let i = 0; i < DROPPINGS; i++) {
     const corner = rng() < 0.6;
     const x = corner ? near(C.x0, C.x1, 0.16) : rng.range(C.x0 + 0.02, C.x1 - 0.02);
@@ -206,9 +205,20 @@ function surface(pile: Pile, field: Bedding, y: number): void {
   const Z = (j: number): number => CAGE.z0 + j * BED_CELL.z;
   const white = lin(0xffffff);
   const top = sheet(nx - 1, nz - 1, (u, v, o) => o.set(X((1 - u) * (nx - 1)), y, Z(v * (nz - 1))));
-  pile.add(top, () => undefined, white, -1, p => [p.x, p.z, BED.surface, 0]);
+  pile.add(
+    top,
+    () => undefined,
+    white,
+    -1,
+    p => [p.x, p.z, BED.surface, 0],
+  );
   // Each side by itself, from one corner to the next.
-  for (const [at, sign] of [[0, -1], [0, 1], [1, -1], [1, 1]] as const) {
+  for (const [at, sign] of [
+    [0, -1],
+    [0, 1],
+    [1, -1],
+    [1, 1],
+  ] as const) {
     const cells = (at ? nz : nx) - 1;
     const skirt = sheet(cells, 2, (u, v, o) => {
       const t = Math.round((at ? sign : -sign) * (u - 0.5) * cells + cells / 2);
@@ -217,7 +227,15 @@ function surface(pile: Pile, field: Bedding, y: number): void {
       o.set(at ? across : X(t), v ? CAGE.y + CAGE.lip : y, at ? Z(t) : across);
     });
     // The picture runs on over the edge, and only the upper row moves with the field.
-    pile.add(skirt, () => undefined, white, -1, p => [p.x, p.z, BED.surface, p.y < y - 1e-4 ? 1 : 0], at ? [sign, 0] : [0, sign], y);
+    pile.add(
+      skirt,
+      () => undefined,
+      white,
+      -1,
+      p => [p.x, p.z, BED.surface, p.y < y - 1e-4 ? 1 : 0],
+      at ? [sign, 0] : [0, sign],
+      y,
+    );
   }
 }
 /** Split woody splinter of hemp stem, one unit long. */

@@ -185,9 +185,7 @@ export function smelt(a: Agent): boolean {
   const o = a.hub.offer,
     d = o.pos.distanceTo(a.body.pos);
   if (d > 1.3) return false;
-  return (
-    d < 0.3 || a.hub.scents.smell(a.zone, SMELL.player, a.body.pos.x, a.body.pos.z) > 0.12 || (d < 0.9 && (o.speed > 0.08 || a.trust > 0.3))
-  );
+  return d < 0.3 || a.hub.scents.smell(a.zone, SMELL.player, a.body.pos.x, a.body.pos.z) > 0.12 || (d < 0.9 && (o.speed > 0.08 || a.trust > 0.3));
 }
 /** How long it waits with its mouth at the treat for you to let go. */
 export const TREAT_WAIT = 1.4;
@@ -195,7 +193,23 @@ export const TREAT_WAIT = 1.4;
 /** Treats eaten lately (0..1) from which on it has had enough. */
 export const STUFFED = 0.85;
 /** What a rat puts down, or breaks off, for something better. */
-const DROPS = new Set(['eat', 'drink', 'groom', 'rest', 'explore', 'investigate', 'search', 'dig', 'chew', 'ball', 'greet', 'follow', 'idle', 'visitYou', '']);
+const DROPS = new Set([
+  'eat',
+  'drink',
+  'groom',
+  'rest',
+  'explore',
+  'investigate',
+  'search',
+  'dig',
+  'chew',
+  'ball',
+  'greet',
+  'follow',
+  'idle',
+  'visitYou',
+  '',
+]);
 /** A treat that hangs still within a few steps: one that is at ease with you leaves its pellet or its washing for that, as any rat does for something sweeter. */
 export function lured(a: Agent): boolean {
   const o = a.hub.offer;
@@ -276,8 +290,7 @@ export function* meetHand(a: Agent): Script {
   did(a, 'smelt');
   a.learner.habituate('hand', 0.1);
   // One that has had its fill sniffs at it and lets it be.
-  const wants =
-    o.what === 'treat' && (a.full < STUFFED || r.chance(0.2)) && (dares(a, 'take') || r.chance(0.2 + 0.4 * a.rat.personality.food));
+  const wants = o.what === 'treat' && (a.full < STUFFED || r.chance(0.2)) && (dares(a, 'take') || r.chance(0.2 + 0.4 * a.rat.personality.food));
   if (wants) {
     const asked = hub.clock;
     a.set('beg', { look: o.pos, power: 0.7 });
@@ -339,7 +352,7 @@ export function* enjoyTreat(a: Agent): Script {
     const secs = r.range(3.5, 6);
     a.set('eat', { holding: 'treat', power: 0.8, dur: secs });
     let beat = 0;
-    yield (dt) => {
+    yield dt => {
       if ((beat -= dt) <= 0) {
         beat = 0.34;
         hub.sound('chew', a.body.pos, 0.45, 1.15);
@@ -368,7 +381,7 @@ export function* stroked(a: Agent, still: () => boolean): Script {
       secs = r.range(2.5, 5);
     a.set(id, { power: joy, dur: secs });
     let beat = 0;
-    yield (dt) => {
+    yield dt => {
       if (id === 'brux' && (beat -= dt) <= 0) {
         beat = 0.4;
         a.hub.sound('brux', a.body.pos, 0.8, 1);
@@ -419,7 +432,7 @@ export function* inHand(a: Agent): Script {
       a.set('brux', { power: 0.6 });
       let beat = 0;
       const s = r.range(2.5, 5);
-      yield (dt) => {
+      yield dt => {
         if ((beat -= dt) <= 0) {
           beat = 0.4;
           hub.sound('brux', a.body.pos, 0.8, 1);
@@ -443,7 +456,7 @@ export function* onShoulder(a: Agent): Script {
       a.set('brux', { power: 0.6 });
       const s = r.range(3, 6);
       let beat = 0;
-      yield (dt) => {
+      yield dt => {
         if ((beat -= dt) <= 0) {
           beat = 0.4;
           hub.sound('brux', a.body.pos, 0.8, 1);

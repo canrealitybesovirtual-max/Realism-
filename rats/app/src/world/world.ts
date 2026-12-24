@@ -149,15 +149,7 @@ class LiveWorld implements World, WorldExtras {
   showRuns(runs: readonly MazeRun[] | null): void {
     this.view.showRuns(runs);
   }
-  preview(
-    kind: ItemKind,
-    zone: Where,
-    p: Vector3,
-    yaw: number,
-    state: GameState,
-    variant = 0,
-    moving: string | null = null,
-  ): Placed | null {
+  preview(kind: ItemKind, zone: Where, p: Vector3, yaw: number, state: GameState, variant = 0, moving: string | null = null): Placed | null {
     return this.m.preview(kind, zone, p.x, p.y, p.z, yaw, variant, state, moving);
   }
   setQuality(q: QualityLevel): void {
@@ -188,13 +180,7 @@ class LiveWorld implements World, WorldExtras {
       if (!p.boxes.length || p.kind === 'waterBottle' || p.kind === 'hammock') {
         // Small loose things and what hangs outside the bars get a box of their own.
         const [y, r, h, out] =
-          p.kind === 'waterBottle'
-            ? GRIP.waterBottle
-            : p.kind === 'hammock'
-              ? GRIP.hammock
-              : p.kind === 'nesting'
-                ? GRIP.nesting
-                : GRIP.small;
+          p.kind === 'waterBottle' ? GRIP.waterBottle : p.kind === 'hammock' ? GRIP.hammock : p.kind === 'nesting' ? GRIP.nesting : GRIP.small;
         const d = hitBox(
           R.origin,
           R.direction,

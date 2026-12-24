@@ -94,19 +94,19 @@ function course(l: Learner, t: CueTrick, seed: number, o: Omit<Session, 'trials'
   return daily(l, t, seed + 500, { ...o, trials: plain }, now);
 }
 /** How far the best wrong answer is ahead of the right one. */
-const lead = (l: Learner, t: CueTrick): number => Math.max(...ACTIONS.filter((a) => a !== t).map((a) => value(l, t, a))) - value(l, t, t);
+const lead = (l: Learner, t: CueTrick): number => Math.max(...ACTIONS.filter(a => a !== t).map(a => value(l, t, a))) - value(l, t, t);
 
 describe('learning', () => {
   it('a cue means little at first and much after some prompt practice, on a curve that climbs', () => {
     expect(rat().level('spin')).toBeLessThan(0.05);
     const after = (n: number): number =>
-        mean((s) => {
+        mean(s => {
           const l = rat();
           daily(l, 'spin', s, { trials: n, treatAfter: 0.5, lure: 0.3 });
           return l.level('spin');
         }),
       curve = [10, 25, 60].map(after);
-    console.log('prompt', curve.map((x) => x.toFixed(2)).join(' '));
+    console.log('prompt', curve.map(x => x.toFixed(2)).join(' '));
     for (let i = 1; i < curve.length; i++) expect(curve[i]!).toBeGreaterThan(curve[i - 1]!);
     expect(curve[0]!).toBeLessThan(0.2);
     expect(curve[1]!).toBeLessThan(0.75);
@@ -119,20 +119,11 @@ describe('learning', () => {
       daily(l, 'spin', s, { trials: 48, treatAfter, lure: 0.3 });
       return l;
     };
-    const late = mean((s) => run(s, 3).level('spin')),
-      prompt = mean((s) => run(s, 0.5).level('spin')),
-      wrong = mean((s) => lead(run(s, 3), 'spin')),
-      right = mean((s) => lead(run(s, 0.5), 'spin'));
-    console.log(
-      'late',
-      late.toFixed(2),
-      'prompt',
-      prompt.toFixed(2),
-      'lead of the best wrong answer',
-      wrong.toFixed(2),
-      'against',
-      right.toFixed(2),
-    );
+    const late = mean(s => run(s, 3).level('spin')),
+      prompt = mean(s => run(s, 0.5).level('spin')),
+      wrong = mean(s => lead(run(s, 3), 'spin')),
+      right = mean(s => lead(run(s, 0.5), 'spin'));
+    console.log('late', late.toFixed(2), 'prompt', prompt.toFixed(2), 'lead of the best wrong answer', wrong.toFixed(2), 'against', right.toFixed(2));
     expect(prompt).toBeGreaterThan(0.8);
     expect(late).toBeLessThan(0.15);
     expect(wrong).toBeGreaterThan(0.02);
@@ -143,7 +134,7 @@ describe('learning', () => {
     charge(l0, 15);
     console.log('click worth', l0.mem.click.toFixed(2));
     expect(l0.mem.click).toBeGreaterThan(0.5);
-    const lv = mean((s) => {
+    const lv = mean(s => {
       const l = rat(),
         t = charge(l, 15);
       course(l, 'spin', s, { treatAfter: 3, clicker: true }, t);
@@ -153,7 +144,7 @@ describe('learning', () => {
     expect(lv).toBeGreaterThan(0.6);
     const l = rat();
     l.click(0);
-    expect(l.mem.q.free.every((q) => q === 0)).toBe(true);
+    expect(l.mem.q.free.every(q => q === 0)).toBe(true);
     for (let i = 0; i < 40; i++) {
       l0.click(1000 + i * 20);
       l0.tick(1015 + i * 20);
@@ -162,11 +153,11 @@ describe('learning', () => {
   });
   it('shaping: paying small beginnings and then asking for more gets the whole trick; the same treats for anything it does get less far', () => {
     const form = (raise: boolean) =>
-      mean((s) => {
+      mean(s => {
         const l = rat(),
           rng = makeRng(s);
         let t = 0;
-        for (let treats = 0; treats < 7;) {
+        for (let treats = 0; treats < 7; ) {
           const x = l.reach('lever', rng),
             k = l.begin('lever', 'lever', t);
           l.finish(k, x, t + 1);
@@ -199,7 +190,7 @@ describe('learning', () => {
       daily(l, 'stand', s + 90, { trials: 24, treatAfter: 0.5, lure: 0.3 }, t);
       back += l.level('stand') / n;
     }
-    const fresh = mean((s) => {
+    const fresh = mean(s => {
       const l = rat();
       daily(l, 'stand', s + 90, { trials: 24, treatAfter: 0.5, lure: 0.3 });
       return l.level('stand');
@@ -211,7 +202,7 @@ describe('learning', () => {
   it('practice wears thin: a dozen tries a day do more than all at once, and paying every half-hearted try holds it back', () => {
     const tries = 24,
       lesson = (split: boolean, picky: boolean): number =>
-        mean((s) => {
+        mean(s => {
           const l = rat(),
             rng = makeRng(s);
           for (let i = 0; i < tries; i++) {
@@ -252,7 +243,7 @@ describe('learning', () => {
   });
   it('quick rats learn quicker, small rewards teach less, and onlookers pick some of it up', () => {
     const with_ = (quick: number, v: number) =>
-      mean((s) => {
+      mean(s => {
         const l = rat(),
           rng = makeRng(s);
         l.quick = quick;

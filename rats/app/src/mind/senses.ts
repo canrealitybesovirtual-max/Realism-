@@ -27,7 +27,7 @@ export function emitScents(hub: Hub, dt: number): void {
   if (hub.offer.active) {
     const o = hub.offer;
     for (const z of ['cage', 'bed', 'floor', 'desk'] as const) {
-      if (!hub.list.some((a) => a.zone === z)) continue;
+      if (!hub.list.some(a => a.zone === z)) continue;
       scents.add(z, SMELL.player, o.pos.x, o.pos.z, 0.9 * dt);
       if (o.what === 'treat') scents.add(z, SMELL.food, o.pos.x, o.pos.z, 1.1 * dt);
     }
@@ -97,7 +97,7 @@ function notice(a: Agent, d: number, used: number): void {
     a.begin(
       'visitor',
       2,
-      visitor(a, slipsAway(a), (out) => nearYou(a, out)),
+      visitor(a, slipsAway(a), out => nearYou(a, out)),
     );
     a.drive = 0.9;
   }
@@ -122,13 +122,7 @@ export function hear(a: Agent, what: What, loud: number, at: Vector3, byPlayer: 
   const p = a.rat.personality,
     L = a.learner,
     used = L.usedTo(what),
-    alarm =
-      ALARM[what] *
-      Math.sqrt(level) *
-      (1 - 0.93 * used) *
-      (1.35 - 0.7 * p.calm) *
-      (1.25 - 0.5 * p.bold) *
-      (byPlayer ? 1 - 0.55 * a.trust : 1);
+    alarm = ALARM[what] * Math.sqrt(level) * (1 - 0.93 * used) * (1.35 - 0.7 * p.calm) * (1.25 - 0.5 * p.bold) * (byPlayer ? 1 - 0.55 * a.trust : 1);
   if (what === 'bang') {
     if (byPlayer && level > 0.25) scare(a, 0.025 * Math.min(1, level) * (1 - 0.6 * used));
     L.habituate(what, 0.09);

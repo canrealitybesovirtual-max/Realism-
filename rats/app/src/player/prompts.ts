@@ -111,7 +111,8 @@ export class Prompts {
       r = c.state.rats[id]!;
     if (t.kind === 'tv' && c.mode !== 'lean') this.tv(a);
     if (c.mode === 'lean') this.add('E', `Set ${n} down in the cage`, () => a.setDown('cage'));
-    else if ((t.kind === 'cage' && t.distance < 2.4) || (t.zone === null && a.nearCage())) this.add('E', `Put ${n} back in the cage`, () => a.setDown('cage'));
+    else if ((t.kind === 'cage' && t.distance < 2.4) || (t.zone === null && a.nearCage()))
+      this.add('E', `Put ${n} back in the cage`, () => a.setDown('cage'));
     else if (t.zone && t.zone !== 'cage' && t.distance < 2.6 && c.aim.spot.distanceTo(c.stage.camera.position) < 2.1)
       this.add('E', `Set ${n} down on the ${t.zone}`, () => a.setDown(t.zone!));
     if (!a.carry.shoulder && r.trust >= RIDES - 0.04) this.add('F', `Let ${n} sit on your shoulder`, () => c.start(a.carry.toShoulder()));
@@ -233,7 +234,8 @@ export class Prompts {
     else if (t.kind === 'lamp') this.add('E', lampText(c, t.lamp!), () => a.switchLamp(t.lamp!));
     else if (t.kind === 'tv') this.tv(a);
     else if (t.kind === 'curtains') this.add('E', c.state.room.curtains > 0.5 ? 'Draw the curtains' : 'Open the curtains', () => a.drapes());
-    else if (t.kind === 'maze' || (t.kind === 'item' && t.item?.zone === 'maze')) this.add('E', c.state.items.some(i => isMaze(i.kind)) ? 'Look at the maze from above' : 'Lay out the maze here', () => c.enter('maze'));
+    else if (t.kind === 'maze' || (t.kind === 'item' && t.item?.zone === 'maze'))
+      this.add('E', c.state.items.some(i => isMaze(i.kind)) ? 'Look at the maze from above' : 'Lay out the maze here', () => c.enter('maze'));
     else if (!sit && (t.kind === 'bed' || t.kind === 'stool')) {
       const s = t.kind;
       this.add('E', `Sit on the ${s}`, () => a.sit(s));

@@ -124,8 +124,7 @@ export function LineChart(p: LineProps) {
           {n > 1 && <path class="ln" d={line} />}
           {i !== null && <path class="cross" d={`M${X(xs[i]!)} ${T}V${H - B}`} />}
           {p.points.map(
-            (q, k) =>
-              (p.dots || k === last || k === i) && <circle key={k} class="pt" cx={X(q.x)} cy={Y(q.y)} r={k === i || k === last ? 5 : 4} />,
+            (q, k) => (p.dots || k === last || k === i) && <circle key={k} class="pt" cx={X(q.x)} cy={Y(q.y)} r={k === i || k === last ? 5 : 4} />,
           )}
         </svg>
       )}

@@ -26,8 +26,7 @@ export function nest(B: Buckets, M: Matrix4, open: boolean): void {
   const turnY = new Matrix4().makeRotationY(PI / 2);
   panel(moved(board(X, H, t, 0.002, { x: holeX, w: holeW, h: holeH, y: 0.012 }), 0, H / 2, Z / 2 - t / 2), 'z', 'x');
   panel(moved(board(X, H, t, 0.002), 0, H / 2, -Z / 2 + t / 2), 'z', 'x');
-  for (const s of [-1, 1])
-    panel(moved(board(Z - 2 * t + 0.0006, H, t, 0.001, undefined, 0.0006), s * (X / 2 - t / 2), H / 2, 0, turnY), 'x', 'z');
+  for (const s of [-1, 1]) panel(moved(board(Z - 2 * t + 0.0006, H, t, 0.001, undefined, 0.0006), s * (X / 2 - t / 2), H / 2, 0, turnY), 'x', 'z');
   panel(moved(rbox(X - 2 * t + 0.001, t, Z - 2 * t + 0.001, 0.0008, 1), 0, t / 2, 0), 'y', 'x', PLY_WARM);
   // Beech dowels where the panels are pinned, two brass hinges along the back.
   for (const s of [-1, 1])
@@ -76,8 +75,7 @@ export function chew(B: Buckets, M: Matrix4, wear: number, seed: number): void {
     c = new Color(),
     gone = new Float32Array((nu + 1) * (nw + 1));
   const eat = (q: number, a: number): number => {
-    const n =
-        noise3(q * 38 + k, Math.cos(a) * 1.7 + 3, Math.sin(a) * 1.7) * 0.75 + 0.25 * noise3(q * 120, Math.cos(a) * 6, Math.sin(a) * 6 + k),
+    const n = noise3(q * 38 + k, Math.cos(a) * 1.7 + 3, Math.sin(a) * 1.7) * 0.75 + 0.25 * noise3(q * 120, Math.cos(a) * 6, Math.sin(a) * 6 + k),
       rim = 0.5 + 0.5 * Math.abs((q * 2) / L);
     return Math.min(1, Math.max(0, n * rim - 0.4 + wear * 0.9) * (0.5 + wear));
   };
@@ -266,11 +264,11 @@ export function shelf(B: Buckets, M: Matrix4): void {
 function treadBoard(B: Buckets, M: Matrix4, w: number, len: number, battens: number): void {
   ply(B.wood, rbox(w, D.ramp.t, len, 0.0028), M, { thin: 'y', grain: 'z' });
   for (let i = 0; i < battens; i++)
-    B.wood.add(
-      moved(rbox(w - 0.016, 0.0042, 0.006, 0.0018, 2), 0, D.ramp.t / 2 + 0.0016, -len / 2 + ((i + 0.7) * len) / (battens + 0.4)),
-      M,
-      { color: OAK, rough: 0.55, grain: 'x' },
-    );
+    B.wood.add(moved(rbox(w - 0.016, 0.0042, 0.006, 0.0018, 2), 0, D.ramp.t / 2 + 0.0016, -len / 2 + ((i + 0.7) * len) / (battens + 0.4)), M, {
+      color: OAK,
+      rough: 0.55,
+      grain: 'x',
+    });
 }
 export function ramp(B: Buckets, M: Matrix4, rise: number): void {
   const { w, run, t } = D.ramp,

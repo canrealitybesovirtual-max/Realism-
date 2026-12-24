@@ -30,7 +30,7 @@ export function* scratch(a: Agent): Script {
   const r = a.hub.rng;
   a.set('scratch', { power: r.range(0.6, 1), side: r.chance(0.5) ? 1 : -1, dur: r.range(1.8, 3.4) });
   let beat = 0;
-  yield (dt) => {
+  yield dt => {
     if ((beat -= dt) <= 0) {
       beat = 0.35;
       a.hub.sound('scratch', a.body.pos, 0.8, 1);
@@ -41,9 +41,7 @@ export function* scratch(a: Agent): Script {
 
 // ─────────────────────────────── food and water
 export const foodPick = (a: Agent): Affordance | null =>
-  best(a, 'food', (o, d) =>
-    o.value() <= 0.004 && a.body.pos.distanceTo(o.focus) < 0.25 ? NO : aware(a, o) < 0.15 ? NO : aware(a, o) - 0.35 * d,
-  );
+  best(a, 'food', (o, d) => (o.value() <= 0.004 && a.body.pos.distanceTo(o.focus) < 0.25 ? NO : aware(a, o) < 0.15 ? NO : aware(a, o) - 0.35 * d));
 export const waterPick = (a: Agent): Affordance | null =>
   best(a, 'water', (o, d) => (aware(a, o) < 0.15 ? NO : aware(a, o) - 0.35 * d - (o.value() <= 0.001 ? 0.5 : 0)));
 
@@ -68,7 +66,7 @@ export function* eatHeld(a: Agent, holding: 'pellet' | 'treat' = 'pellet'): Scri
   while (left > 0.2 && a.mouthful > 0) {
     const bite = Math.min(left, r.range(9, 22));
     a.set('eat', { holding, power: r.range(0.5, 0.85), dur: bite });
-    yield (dt) => {
+    yield dt => {
       const g = Math.min(a.mouthful, (all / secs) * dt);
       a.mouthful -= g;
       swallow(a, holding === 'treat' ? g * 0.25 : g);
@@ -80,9 +78,7 @@ export function* eatHeld(a: Agent, holding: 'pellet' | 'treat' = 'pellet'): Scri
     };
     left -= bite;
     if (left > 2)
-      yield* r.chance(0.6)
-        ? a.pose('sniff', r.range(2, 3.6), { holding, power: 0.4 })
-        : a.pose('idle', r.range(2, 3.2), { holding, power: 0.3 });
+      yield* r.chance(0.6) ? a.pose('sniff', r.range(2, 3.6), { holding, power: 0.4 }) : a.pose('idle', r.range(2, 3.2), { holding, power: 0.3 });
   }
   a.mouthful = 0;
 }
@@ -113,7 +109,7 @@ export function* eat(a: Agent): Script {
       a.mouthful = has;
       got += has;
       // Pellets are often taken somewhere quieter, more so with others about.
-      const others = hub.list.some((o) => o !== a && o.zone === a.zone && o.body.pos.distanceTo(a.body.pos) < 0.3),
+      const others = hub.list.some(o => o !== a && o.zone === a.zone && o.body.pos.distanceTo(a.body.pos) < 0.3),
         spot = new Vector3();
       if (r.chance((0.35 + (others ? 0.3 : 0) + 0.25 * a.wary) * k) && quietSpot(a, spot)) {
         a.leave();
@@ -153,7 +149,7 @@ export function* drink(a: Agent): Script {
     while (left > 0.3 && !dry) {
       const bout = Math.min(left, r.range(7, 16));
       a.set('drink', { look: w.focus, power: 0.7, dur: bout });
-      yield (dt) => {
+      yield dt => {
         const want = (ml / secs) * dt,
           got = hub.live ? hub.world.use(w, a.id, want / ML, hub.state) : want;
         if (got < want * 0.2) dry = true;
@@ -206,12 +202,12 @@ function* nestle(a: Agent): Script {
 }
 /** Who lies against it. */
 const bedfellow = (a: Agent): Agent | undefined =>
-  a.hub.list.find((o) => o !== a && o.zone === a.zone && o.packed && o.body.pos.distanceTo(a.body.pos) < 0.13 * a.size);
+  a.hub.list.find(o => o !== a && o.zone === a.zone && o.packed && o.body.pos.distanceTo(a.body.pos) < 0.13 * a.size);
 /** The bed a good friend lies in, if there is one. */
 const friendsBed = (a: Agent): Affordance | null =>
   isNursing(a)
     ? null
-    : best(a, 'sleep', (o) => {
+    : best(a, 'sleep', o => {
         let s = NO;
         for (const f of a.hub.list) if (f !== a && f.asleep && o.users.has(f.id)) s = Math.max(s, a.rat.bonds[f.id]?.affinity ?? NO);
         return s > 0.4 ? s : NO;
@@ -331,7 +327,11 @@ function* stir(a: Agent, bed: Vector3): Script<boolean> {
         ? mate.body.pos.clone().multiplyScalar(2).sub(a.body.pos)
         : new Vector3(bed.x + Math.sin(w) * 0.05 * a.size, bed.y, bed.z + Math.cos(w) * 0.05 * a.size);
     // (Only to another place in the same bed.)
-    if (hub.world.project(to, a.zone, hub.hit, 0.03) && Math.abs(hub.hit.pos.y - a.body.pos.y) < 0.02 && hub.world.cover(hub.hit.pos, a.zone) > a.cover - 0.2) {
+    if (
+      hub.world.project(to, a.zone, hub.hit, 0.03) &&
+      Math.abs(hub.hit.pos.y - a.body.pos.y) < 0.02 &&
+      hub.world.cover(hub.hit.pos, a.zone) > a.cover - 0.2
+    ) {
       // Round its friend or over it, not through: a sleeper is not to be ploughed along.
       a.packed = false;
       yield* a.go(hub.hit.pos, { gait: 'creep' });
@@ -351,7 +351,7 @@ function* stir(a: Agent, bed: Vector3): Script<boolean> {
 /** The same between walls: a wash, folded up as it lies, or out for a sip and back to its place. */
 function* stirBoxed(a: Agent, k: number): Script<boolean> {
   const r = a.hub.rng,
-    bed = a.hub.world.affordances(a.zone).find((o) => o.kind === 'sleep' && o.room && o.itemId === a.berth?.of);
+    bed = a.hub.world.affordances(a.zone).find(o => o.kind === 'sleep' && o.room && o.itemId === a.berth?.of);
   if (k < 0.74 || a.needs.thirst < 0.22 || !bed)
     yield* a.pose(r.chance(0.5) ? 'groomFace' : 'groomFlank', r.range(3, 7), { side: r.chance(0.5) ? 1 : -1, power: 0.5 });
   else {
@@ -367,11 +367,15 @@ export function* wakeUp(a: Agent): Script {
   const r = a.hub.rng;
   a.asleep = false;
   a.awakeSince = a.hub.clock;
-  const room = a.berth && a.hub.world.affordances(a.zone).find((o) => o.room && o.itemId === a.berth?.of && o.kind === 'hide');
+  const room = a.berth && a.hub.world.affordances(a.zone).find(o => o.room && o.itemId === a.berth?.of && o.kind === 'hide');
   if (room) {
     // There is no room to stretch in there: it washes its face and does the rest out in front of the door.
     yield* a.pose('groomFace', r.range(3, 7), { power: 0.4 });
-    const out = room.focus.clone().multiplyScalar(2).sub(q.set(room.room!.x, room.focus.y, room.room!.z)).setY(a.body.pos.y);
+    const out = room.focus
+      .clone()
+      .multiplyScalar(2)
+      .sub(q.set(room.room!.x, room.focus.y, room.room!.z))
+      .setY(a.body.pos.y);
     if (!a.hub.world.project(out, a.zone, a.hub.hit, 0.06) || a.hub.world.cover(a.hub.hit.pos, a.zone) > 0.9) return;
     if (!(yield* a.go(a.hub.hit.pos.clone(), { gait: 'creep' }))) return;
     a.packed = false;
@@ -397,7 +401,7 @@ export function* groom(a: Agent): Script {
   const clean = function* (id: 'groomFace' | 'groomFlank', secs: number, side = 0): Script {
     yield* a.faceIn();
     a.set(id, { side, power: r.range(0.55, 0.9), dur: secs });
-    yield (dt) => {
+    yield dt => {
       a.dirt = Math.max(0, a.dirt - (dt * a.hub.tempo) / 75);
       return a.act.t >= secs;
     };
@@ -434,9 +438,7 @@ export function* rest(a: Agent): Script {
     shy = 0.5 - ramp(a.trust, 0.15, 0.6),
     // (A rod is no place to lie down on.)
     spot = best(a, r.chance(0.5) ? 'perch' : 'sleep', (o, d) =>
-      o.kind === 'perch' && !roomFor(hub, a.zone, o.pos, SEAT)
-        ? NO
-        : 0.5 * o.value() + 0.8 * shy * hub.coverOf(o) - 0.4 * d + r.range(0, 0.5),
+      o.kind === 'perch' && !roomFor(hub, a.zone, o.pos, SEAT) ? NO : 0.5 * o.value() + 0.8 * shy * hub.coverOf(o) - 0.4 * d + r.range(0, 0.5),
     ),
     at = new Vector3();
   try {
@@ -469,7 +471,7 @@ export function* rest(a: Agent): Script {
 export function* brux(a: Agent, secs: number): Script {
   a.set('brux', { power: clamp(a.rt.mood.joy), dur: secs });
   let beat = 0;
-  yield (dt) => {
+  yield dt => {
     if ((beat -= dt) <= 0) {
       beat = 0.4;
       a.hub.sound('brux', a.body.pos, 0.5 + 0.5 * a.rt.mood.joy, 1);

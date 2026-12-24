@@ -82,11 +82,7 @@ export class MazeTale {
       case 'start':
         return runs ? `${She} has a sniff, and sets off.` : `${She} has never seen this maze. The nose goes first.`;
       case 'new':
-        return this.wrong
-          ? `A way ${she} has not tried yet.`
-          : runs
-            ? `${She} keeps going.`
-            : `New ground, and ${she} takes it step by step.`;
+        return this.wrong ? `A way ${she} has not tried yet.` : runs ? `${She} keeps going.` : `New ground, and ${she} takes it step by step.`;
       case 'fork':
         return `${She} stops and weighs up which way to go.`;
       case 'known':

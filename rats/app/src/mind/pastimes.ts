@@ -42,7 +42,7 @@ export function* wheel(a: Agent): Script {
       let v = 0,
         moved = false;
       a.set('wheel', { power: clamp(top), dur: secs });
-      yield (dt) => {
+      yield dt => {
         const t = a.act.t;
         v = ease(v, t < secs - 1.2 ? top * (1 + 0.16 * Math.sin(t * 0.9 + wob) + 0.07 * Math.sin(t * 2.3)) : 0.05, dt, 0.7);
         if (!hub.world.use(w, a.id, dt, hub.state)) {
@@ -99,7 +99,7 @@ export function* dig(a: Agent): Script {
     for (let i = 0; i < n; i++) {
       const secs = r.range(6, 15);
       a.set('dig', { look: w.focus, power: r.range(0.6, 1), dur: secs });
-      yield (dt) => {
+      yield dt => {
         hub.world.use(w, a.id, dt, hub.state);
         a.needs.play = clamp(a.needs.play - (dt * hub.tempo) / 320);
         a.needs.curiosity = clamp(a.needs.curiosity - (dt * hub.tempo) / 420);
@@ -125,7 +125,7 @@ export function* chew(a: Agent): Script {
       const secs = r.range(9, 22);
       a.set('chew', { look: w.focus, power: r.range(0.5, 0.9), dur: secs });
       let worn = false;
-      yield (dt) => {
+      yield dt => {
         worn = !hub.world.use(w, a.id, dt * hub.pace, hub.state);
         a.gnaw = clamp(a.gnaw - dt / 24);
         return worn || a.act.t >= secs;
@@ -145,7 +145,7 @@ export function* chew(a: Agent): Script {
 export function* perch(a: Agent): Script {
   const { hub } = a,
     r = hub.rng,
-    w = pick(a, 'perch', (o) => o.pos.y > a.body.pos.y - 0.02);
+    w = pick(a, 'perch', o => o.pos.y > a.body.pos.y - 0.02);
   if (!w) return;
   try {
     if (!(yield* a.visit(w))) return;
@@ -188,7 +188,7 @@ export function* clamber(a: Agent): Script {
 export function* tunnel(a: Agent): Script {
   const { hub } = a,
     r = hub.rng,
-    w = pick(a, 'play', (o) => hub.item(o.itemId)?.kind === 'tunnel');
+    w = pick(a, 'play', o => hub.item(o.itemId)?.kind === 'tunnel');
   if (!w) return;
   if (!(yield* a.visit(w, { gait: 'trot' }))) return;
   a.leave();
@@ -200,7 +200,7 @@ export function* tunnel(a: Agent): Script {
     const end = hub.hit.pos.clone();
     if (end.distanceTo(a.body.pos) < 0.06) continue;
     if (r.chance(0.3)) {
-      const hide = hub.world.affordances(a.zone).find((o) => o.itemId === w.itemId && o.kind === 'hide');
+      const hide = hub.world.affordances(a.zone).find(o => o.itemId === w.itemId && o.kind === 'hide');
       if (hide && (yield* a.go(hide.pos, { gait: 'trot' }))) yield* a.pose('sniff', r.range(3, 7), { power: 0.5 });
     }
     if (!(yield* a.go(end, { gait: 'run' }))) break;
@@ -235,18 +235,18 @@ export function* popcorn(a: Agent): Script {
 export function* ball(a: Agent): Script {
   const { hub } = a,
     r = hub.rng;
-  let w = pick(a, 'play', (o) => hub.item(o.itemId)?.kind === 'ball');
+  let w = pick(a, 'play', o => hub.item(o.itemId)?.kind === 'ball');
   if (!w) return;
   const id = w.id;
   try {
     for (let i = 0, n = r.int(2, 5); i < n; i++) {
-      w = hub.world.affordances(a.zone).find((o) => o.id === id) ?? null;
+      w = hub.world.affordances(a.zone).find(o => o.id === id) ?? null;
       if (!w) return;
       const at = w.focus.clone();
       if (!(yield* a.go(at, { gait: i ? 'trot' : 'walk', near: 0.095 * a.size }))) return;
       yield* a.turn(at, 6);
       yield* a.pose('sniff', r.range(0.3, 0.9), { look: at, power: 1 });
-      const now = hub.world.affordances(a.zone).find((o) => o.id === id);
+      const now = hub.world.affordances(a.zone).find(o => o.id === id);
       if (!now) return;
       if (now.focus.distanceTo(a.body.pos) < 0.14) hub.world.use(now, a.id, 0.1, hub.state);
       a.needs.play = clamp(a.needs.play - 0.1);
@@ -260,7 +260,7 @@ export function* ball(a: Agent): Script {
 
 /** Papers lying about that are not in the nest yet. */
 export function nestJob(a: Agent): { paper: Affordance; nest: Affordance } | null {
-  const nest = best(a, 'sleep', (o) => a.hub.coverOf(o) + (a.home === o.id ? 0.3 : 0));
+  const nest = best(a, 'sleep', o => a.hub.coverOf(o) + (a.home === o.id ? 0.3 : 0));
   if (!nest) return null;
   const paper = best(a, 'nesting', (o, d) => (o.value() > 0.02 && o.pos.distanceTo(nest.pos) > 0.16 ? o.value() - d : NO));
   return paper && { paper, nest };
@@ -285,7 +285,7 @@ export function* buildNest(a: Agent, trips = 3): Script {
       yield* a.pose('nest', r.range(3, 7), { power: 0.7 });
       a.needs.warmth = clamp(a.needs.warmth - 0.12);
     }
-    const bed = nestJob(a)?.nest ?? best(a, 'sleep', (o) => hub.coverOf(o));
+    const bed = nestJob(a)?.nest ?? best(a, 'sleep', o => hub.coverOf(o));
     if (bed && (yield* a.go(bed.pos, { gait: 'walk' }))) {
       yield* a.pose('nest', r.range(4, 9), { power: 0.6 });
       a.needs.warmth = clamp(a.needs.warmth - 0.1);

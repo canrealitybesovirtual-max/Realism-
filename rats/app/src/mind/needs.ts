@@ -111,8 +111,7 @@ function company(a: Agent, bio: number): void {
   // Alone for good it takes days to pine; your company helps a trusting rat, though not as much as its own kind.
   const you = a.trust > 0.5 && a.hub.player.known && a.heldFor > 0 ? 0.25 * a.trust : 0;
   if (near > 0) n.company = ease(n.company, 0.06, bio * near, 700);
-  else if (friends)
-    n.company = clamp(n.company + (bio / HOUR) * 0.32 * (0.6 + 0.8 * a.rat.personality.social) * (1 - ramp(n.company, 0.55, 0.8)));
+  else if (friends) n.company = clamp(n.company + (bio / HOUR) * 0.32 * (0.6 + 0.8 * a.rat.personality.social) * (1 - ramp(n.company, 0.55, 0.8)));
   else n.company = ease(n.company, 0.96 - you, bio, (you ? 30 : 84) * HOUR);
 }
 

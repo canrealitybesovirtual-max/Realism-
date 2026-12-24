@@ -26,7 +26,7 @@ const CHARACTER: Record<keyof Personality, { high: Said; low: Said }> = {
     ],
   },
   curious: {
-    high: (her) => [
+    high: her => [
       `is into everything, so check pockets before you put ${her} back`,
       'has opened two kinds of latch and is thinking about a third',
       'reads the post, mostly with the teeth',
@@ -92,7 +92,7 @@ const CHARACTER: Record<keyof Personality, { high: Said; low: Said }> = {
 };
 
 /** Honest words about character, from the numbers the rat really has. */
-export function characterOf(p: Personality, sex: Sex, pick: Choose = (l) => l[0]!): string {
+export function characterOf(p: Personality, sex: Sex, pick: Choose = l => l[0]!): string {
   const [she, her, their] = SHE[sex];
   const self = sex === 'f' ? 'herself' : 'himself';
   const out: string[] = [];
@@ -107,34 +107,34 @@ export function characterOf(p: Personality, sex: Sex, pick: Choose = (l) => l[0]
 
 /** One thing that is only so of this rat. */
 export const DETAILS: readonly ((n: string, she: string, their: string) => string)[] = [
-  (n) => `${n} sleeps with one foot out of the hammock.`,
+  n => `${n} sleeps with one foot out of the hammock.`,
   (_n, _she, their) => `Cold porridge is ${their} idea of a feast.`,
-  (n) => `${n} collects bottle tops and lines them up.`,
+  n => `${n} collects bottle tops and lines them up.`,
   (_n, she) => `On Sundays ${she} gets scrambled egg, and knows which day it is.`,
   (_n, she) => `A certain blue sock belongs to ${she === 'she' ? 'her' : 'him'} and travels along.`,
-  (n) => `${n} falls asleep to the shipping forecast.`,
+  n => `${n} falls asleep to the shipping forecast.`,
   (_n, she) => `Peas in a bowl of water keep ${she === 'she' ? 'her' : 'him'} busy for half an hour.`,
-  (n) => `${n} has a kink at the tip of the tail, from before anyone here knew it.`,
+  n => `${n} has a kink at the tip of the tail, from before anyone here knew it.`,
   (_n, she) => `Every evening at nine ${she} asks to be let out.`,
-  (n) => `${n} carries tissues to bed one at a time until there are none left.`,
+  n => `${n} carries tissues to bed one at a time until there are none left.`,
   (_n, _she, their) => `The wheel is ${their} favourite, the squeakier the better.`,
-  (n) => `${n} once slept through a thunderstorm in a coat pocket.`,
+  n => `${n} once slept through a thunderstorm in a coat pocket.`,
   (_n, she) => `When ${she} yawns you can see all of it.`,
-  (n) => `${n} is ticklish behind the ears.`,
+  n => `${n} is ticklish behind the ears.`,
   (_n, she) => `Banana makes ${she === 'she' ? 'her' : 'him'} close both eyes.`,
-  (n) => `${n} steers by the smell of toast.`,
+  n => `${n} steers by the smell of toast.`,
   (_n, _she, their) => `Rain on the window sends ${their} whiskers going.`,
-  (n) => `${n} will trade a stolen pen for a walnut.`,
+  n => `${n} will trade a stolen pen for a walnut.`,
   (_n, she) => `Nobody has found out yet how ${she} gets on top of the wardrobe.`,
-  (n) => `${n} drinks with a great deal of noise.`,
+  n => `${n} drinks with a great deal of noise.`,
   (_n, she) => `A cardboard box with one hole is all ${she} asks for on a birthday.`,
-  (n) => `${n} waits by the bars when the kettle goes on.`,
+  n => `${n} waits by the bars when the kettle goes on.`,
   (_n, _she, their) => `The nick in ${their} left ear is an old story and a proud one.`,
-  (n) => `${n} buries cucumber and digs it up as something else.`,
+  n => `${n} buries cucumber and digs it up as something else.`,
   (_n, she) => `The top of the bookshelf is where ${she} thinks.`,
-  (n) => `${n} answers to a whistle, some of the time.`,
+  n => `${n} answers to a whistle, some of the time.`,
   (_n, she) => `Given a jumper, ${she} goes in at the hem and out at the neck.`,
-  (n) => `${n} is afraid of nothing but the hairdryer.`,
+  n => `${n} is afraid of nothing but the hairdryer.`,
 ];
 
 /** How a rat came to the rescue. */
@@ -166,9 +166,18 @@ export const HANDS = {
 } as const;
 export const VET = {
   well: ['Vet checked and well.', 'The vet found nothing to do.', 'Clear lungs, says the vet.', 'In good health.'],
-  dull: ['The vet found a slightly dull coat and nothing catching.', 'A little run down, says the vet: good food will do it.', 'Healthy, though the coat could shine more.'],
+  dull: [
+    'The vet found a slightly dull coat and nothing catching.',
+    'A little run down, says the vet: good food will do it.',
+    'Healthy, though the coat could shine more.',
+  ],
 } as const;
-export const RAISED = ['weaned and handled every day', 'used to children and a dog', 'raised in the living room', 'handled from the first week'] as const;
+export const RAISED = [
+  'weaned and handled every day',
+  'used to children and a dog',
+  'raised in the living room',
+  'handled from the first week',
+] as const;
 
 /** Notes with names, ages and she / he taken out, to compare wordings. */
 const bare = (t: string, names: readonly string[]): string => {
@@ -190,13 +199,13 @@ export class Pen {
     private readonly rng: Rng,
   ) {
     const all = s.economy.listings;
-    const names = all.map((l) => l.rat.name);
-    this.page = all.map((l) => bare(l.note, names)).join('\n');
+    const names = all.map(l => l.rat.name);
+    this.page = all.map(l => bare(l.note, names)).join('\n');
   }
   /** One that is not on the page yet, else any. `about`: the rats it names, so that a name does not make it look new. */
   pick(lines: readonly string[], ...about: Rat[]): string {
-    const names = about.map((r) => r.name);
-    const fresh = lines.filter((l) => !this.page.includes(bare(l, names)));
+    const names = about.map(r => r.name);
+    const fresh = lines.filter(l => !this.page.includes(bare(l, names)));
     const line = this.rng.pick(fresh.length ? fresh : lines);
     this.page += `\n${bare(line, names)}`;
     return line;

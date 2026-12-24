@@ -35,7 +35,10 @@ const BEDDING_DAYS: Record<Housing['bedding'], number> = { none: 9, paper: 24, h
  */
 export function soiling(s: GameState): number {
   let load = 0;
-  for (const id in s.rats) { const d = ageDays(s.rats[id]!, s.time.bio); load += d < 14 ? 0.05 : d < 35 ? 0.4 : 1; }
+  for (const id in s.rats) {
+    const d = ageDays(s.rats[id]!, s.time.bio);
+    load += d < 14 ? 0.05 : d < 35 ? 0.4 : 1;
+  }
   return (load ** 0.7 / BEDDING_DAYS[s.housing.bedding]) * (s.housing.cage === 'tall' ? 0.62 : 1) * (HOUR / DAY);
 }
 
@@ -54,7 +57,12 @@ export interface Fittings extends Larder {
 export function fittings(s: GameState): Fittings {
   const all: Larder = { bowls: [], bottles: [] };
   const split = s.housing.divider;
-  const sides: [Larder, Larder] = split ? [{ bowls: [], bottles: [] }, { bowls: [], bottles: [] }] : [all, all];
+  const sides: [Larder, Larder] = split
+    ? [
+        { bowls: [], bottles: [] },
+        { bowls: [], bottles: [] },
+      ]
+    : [all, all];
   const f: Fittings = { ...all, sides, wheel: false, chew: false, nest: false };
   for (const i of s.items) {
     if (i.zone !== 'cage') continue;

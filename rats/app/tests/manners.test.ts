@@ -10,7 +10,7 @@ import { at, clear, friends, house, type House } from './mindkit';
 
 vi.setConfig({ testTimeout: 60000 });
 const agent = (h: House, r: Rat): Agent => (h.minds as unknown as { hub: { agents: Map<string, Agent> } }).hub.agents.get(r.id)!;
-const nest = (h: House) => h.s.items.find((i) => i.kind === 'nestBox')!;
+const nest = (h: House) => h.s.items.find(i => i.kind === 'nestBox')!;
 /** Puts a rat somewhere, at rest and awake. */
 const put = (h: House, r: Rat, x: number, y: number, z: number, yaw = 0): Agent => {
   const a = agent(h, r);
@@ -22,10 +22,14 @@ const put = (h: House, r: Rat, x: number, y: number, z: number, yaw = 0): Agent 
 };
 /** Holds still until told otherwise. */
 const still = (a: Agent): void =>
-  a.begin('idle', 3, (function* () {
-    a.set('idle');
-    yield () => false;
-  })());
+  a.begin(
+    'idle',
+    3,
+    (function* () {
+      a.set('idle');
+      yield () => false;
+    })(),
+  );
 
 describe('manners', () => {
   it('on a first evening somebody is there to be seen', () => {
@@ -37,9 +41,9 @@ describe('manners', () => {
       let run = 0;
       h.run(
         90,
-        (t) => {
+        t => {
           if (t > 20 && t < 21) h.you.set(-1.9, 1.5, CAGE.z);
-          const seen = rats.some((r) => h.w.cover(h.rt(r).body.pos, 'cage') < 0.8);
+          const seen = rats.some(r => h.w.cover(h.rt(r).body.pos, 'cage') < 0.8);
           run = seen ? 0 : run + 1 / 60;
           longest = Math.max(longest, run);
           if (!seen) dark += 1 / 60;
@@ -57,7 +61,7 @@ describe('manners', () => {
         r = h.add('f', 120, { trust });
       h.run(0.1);
       const box = nest(h),
-        roof = h.w.affordances('cage').find((a) => a.itemId === box.id && a.kind === 'perch')!,
+        roof = h.w.affordances('cage').find(a => a.itemId === box.id && a.kind === 'perch')!,
         a = put(h, r, roof.pos.x, roof.pos.y, roof.pos.z);
       still(a);
       a.hold = 0;
@@ -65,7 +69,7 @@ describe('manners', () => {
       expect((h.w as unknown as WorldModel).setLid(box.id, true, h.s)).toContain('sitting on the lid');
       let fear = 0,
         open = Infinity;
-      h.run(14, (t) => {
+      h.run(14, t => {
         fear = Math.max(fear, a.fear);
         if (box.lid && t < open) open = t;
       });
@@ -84,22 +88,30 @@ describe('manners', () => {
       friends(h.s, a, b);
       a.needs.sleep = b.needs.sleep = 0.9;
       h.run(0.1);
-      const door = h.w.affordances('cage').find((o) => o.id === `${nest(h).id}:hide`)!.focus,
-        bed = h.w.affordances('cage').find((o) => o.id === `${nest(h).id}:sleep`)!.pos,
+      const door = h.w.affordances('cage').find(o => o.id === `${nest(h).id}:hide`)!.focus,
+        bed = h.w.affordances('cage').find(o => o.id === `${nest(h).id}:sleep`)!.pos,
         k = 0.055 / door.distanceTo(bed),
         A = put(h, a, door.x + (bed.x - door.x) * k, bed.y, door.z + (bed.z - door.z) * k),
         B = put(h, b, 2 * bed.x - door.x, bed.y, bed.z);
-      A.begin('sleep', 0, (function* () {
-        A.asleep = A.packed = true;
-        A.sleptAt = A.hub.clock;
-        A.set('sleepCurl');
-        yield () => false;
-      })());
+      A.begin(
+        'sleep',
+        0,
+        (function* () {
+          A.asleep = A.packed = true;
+          A.sleptAt = A.hub.clock;
+          A.set('sleepCurl');
+          yield () => false;
+        })(),
+      );
       let left = Infinity;
-      B.begin('explore', 2, (function* () {
-        yield* B.go(new Vector3(2 * door.x - bed.x + 0.08, bed.y, door.z), { gait: 'walk' });
-      })());
-      h.run(12, (t) => {
+      B.begin(
+        'explore',
+        2,
+        (function* () {
+          yield* B.go(new Vector3(2 * door.x - bed.x + 0.08, bed.y, door.z), { gait: 'walk' });
+        })(),
+      );
+      h.run(12, t => {
         if (left > 12 && h.w.cover(B.body.pos, 'cage') < 0.8) left = t;
       });
       if (left < 6) out++;
@@ -113,9 +125,14 @@ describe('manners', () => {
       a = h.add('f', 60, { trust: 0.5 }),
       b = h.add('f', 60, { trust: 0.5 }),
       c = h.add('f', 200, { trust: 0.5 });
-    for (const [x, y] of [[a, b], [a, c], [b, c]] as const) friends(h.s, x, y);
+    for (const [x, y] of [
+      [a, b],
+      [a, c],
+      [b, c],
+    ] as const)
+      friends(h.s, x, y);
     h.run(0.1);
-    const mid = h.w.affordances('cage').find((o) => o.kind === 'food')!.pos;
+    const mid = h.w.affordances('cage').find(o => o.kind === 'food')!.pos;
     let near = 1,
       romps = 0;
     for (let k = 0; k < 8; k++) {
@@ -137,7 +154,7 @@ describe('manners', () => {
     expect(near).toBeGreaterThan(0.09);
 
     const box = nest(h),
-      bed = h.w.affordances('cage').find((o) => o.id === `${box.id}:sleep`)!.pos;
+      bed = h.w.affordances('cage').find(o => o.id === `${box.id}:sleep`)!.pos;
     let through = 0;
     for (let k = 0; k < 12; k++) {
       const w = (k * Math.PI) / 6,

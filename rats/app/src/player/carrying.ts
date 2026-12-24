@@ -257,7 +257,13 @@ export class Carrying {
       rt = this.rt(id)!,
       { x, z } = rt.body.pos,
       den = homeOf(c, rt.body.pos),
-      where = den ? ` in the ${den.kind === 'tunnel' ? 'tunnel' : 'nest box'}` : rt.body.mode === 'wheel' ? ' in the wheel' : x > WALL - 0.2 && (z < DOOR.z0 || z > DOOR.z1) ? ', beside the door' : '';
+      where = den
+        ? ` in the ${den.kind === 'tunnel' ? 'tunnel' : 'nest box'}`
+        : rt.body.mode === 'wheel'
+          ? ' in the wheel'
+          : x > WALL - 0.2 && (z < DOOR.z0 || z > DOOR.z1)
+            ? ', beside the door'
+            : '';
     this.told = `${r.name} is just out of reach${where}. Keep still: ${r.sex === 'f' ? 'she' : 'he'} may come to your hand.`;
     c.ui().toast(this.told);
   }
@@ -386,7 +392,7 @@ export class Carrying {
     if (r.trust < RIDES - 0.04) return void say(c, `${r.name} does not feel safe enough up there yet.`);
     this.guided = true;
     this.pace = 0.5;
-    for (let t = 0; t < 1.5;) {
+    for (let t = 0; t < 1.5; ) {
       this.shoulderSpot(this.goal, 0.4);
       if (t < 0.5) fromEye(c, 0.1 * c.main.side, -0.16, 0.3, this.goal);
       const a = level(c, 0, 0, 1, w);

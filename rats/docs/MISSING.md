@@ -484,6 +484,7 @@ Today: 36 yes, 9 half, 100 no.
 ### Now
 - One furnished bedroom, always the same
 - Lamps in three groups and the curtains can be switched
+- A television with 16 channels of real film; it lights the room at night
 - Settings for picture, view angle, motion, larger text, sound, left hand, grams or ounces
 - The laptop background follows the clock
 
@@ -687,7 +688,7 @@ Everything else is set in place and eased. Nothing falls, tips, stacks or gets k
 | Going to bed | Lie down, lamp off, the wheel turns in the dark, wake at seven | M | none | must |
 | Door that opens | Handle, hinge, a dim hall behind; shut it before rats come out | M | low | should |
 | Vacuum cleaner day | The roar scares them until they learn it, or you carry them out first | M | low | should |
-| TV that works | Quiet pictures, flicker on the wall; rats uneasy when loud | M | low | should |
+| Rats uneasy at a loud TV | The set works; rats do not mind it yet | S | none | nice |
 | Phone torch | A small light for under the bed; red is kinder | M | medium | should |
 | Your reflection | A person in the knitted jumper with a rat on the shoulder | L | medium | should |
 | Your shadow | A shape from above makes shy rats duck | M | low | should |

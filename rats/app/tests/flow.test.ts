@@ -16,8 +16,19 @@ import { house, type House } from './mindkit';
 const kit = (s: GameState, walls = 40): void => {
   Object.assign(s.economy.stock, { mazeWall: walls, mazeStart: 1, mazeGoal: 1 });
 };
-const orders = (h: House): Commands => createCommands(() => h.s, h.bus, h.rng, () => 0);
-const middle = (i: number, j: number): [number, number, number, number] => [MAZE_X0 + (i + 0.5) * MAZE.cell, MAZE.y, MAZE_Z0 + (j + 0.5) * MAZE.cell, 0];
+const orders = (h: House): Commands =>
+  createCommands(
+    () => h.s,
+    h.bus,
+    h.rng,
+    () => 0,
+  );
+const middle = (i: number, j: number): [number, number, number, number] => [
+  MAZE_X0 + (i + 0.5) * MAZE.cell,
+  MAZE.y,
+  MAZE_Z0 + (j + 0.5) * MAZE.cell,
+  0,
+];
 
 describe('drawing walls', () => {
   const board = () => {
@@ -87,10 +98,42 @@ describe('ready-made mazes', () => {
 describe('the board from above', () => {
   it('lies between the bars on every screen, start at the lower right as on the plan', () => {
     for (const [w, h, over] of [
-      [960, 600, [[14, 14, 420, 66], [14, 540, 600, 586], [682, 14, 946, 240]]],
-      [1366, 768, [[14, 14, 420, 66], [300, 700, 900, 740], [1088, 14, 1352, 240]]],
-      [390, 844, [[14, 14, 330, 66], [14, 590, 376, 750], [60, 770, 374, 824]]],
-      [844, 390, [[14, 14, 330, 66], [566, 14, 830, 200], [560, 322, 830, 370]]],
+      [
+        960,
+        600,
+        [
+          [14, 14, 420, 66],
+          [14, 540, 600, 586],
+          [682, 14, 946, 240],
+        ],
+      ],
+      [
+        1366,
+        768,
+        [
+          [14, 14, 420, 66],
+          [300, 700, 900, 740],
+          [1088, 14, 1352, 240],
+        ],
+      ],
+      [
+        390,
+        844,
+        [
+          [14, 14, 330, 66],
+          [14, 590, 376, 750],
+          [60, 770, 374, 824],
+        ],
+      ],
+      [
+        844,
+        390,
+        [
+          [14, 14, 330, 66],
+          [566, 14, 830, 200],
+          [560, 322, 830, 370],
+        ],
+      ],
     ] as const) {
       const v: View = { x: 0, y: 0, z: 0, yaw: 0, pitch: 0, fov: 0 },
         rects = over.map(([left, top, right, bottom]) => ({ left, top, right, bottom, width: right - left, height: bottom - top }) as DOMRect);
@@ -142,8 +185,7 @@ describe('a visit to the maze', () => {
       r = h.add('f', 120, { trust: 0.9, bold: 0.9 }),
       { maze, said } = visit(h);
     expect(h.s.maze.runs.length).toBe(0);
-    for (const kind of ['mazeStart', 'mazeGoal'] as ItemKind[])
-      orders(h).place(kind, 'maze', ...middle(kind === 'mazeStart' ? 0 : 3, 0));
+    for (const kind of ['mazeStart', 'mazeGoal'] as ItemKind[]) orders(h).place(kind, 'maze', ...middle(kind === 'mazeStart' ? 0 : 3, 0));
     h.run(1);
     let done = 0;
     h.bus.on('mazeDone', () => done++);

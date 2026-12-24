@@ -29,11 +29,7 @@ export function Rats() {
       title="My rats"
       page={memory ? 'memory' : 'home'}
       tools={
-        <Tabs
-          at={memory ? 'memory' : 'home'}
-          tabs={TABS}
-          onPick={t => nav.go(t === 'memory' ? { app: 'rats', page: 'memory' } : { app: 'rats' })}
-        />
+        <Tabs at={memory ? 'memory' : 'home'} tabs={TABS} onPick={t => nav.go(t === 'memory' ? { app: 'rats', page: 'memory' } : { app: 'rats' })} />
       }
     >
       {memory ? (
@@ -113,8 +109,7 @@ function Notes({ rat, s }: { rat: Rat; s: GameState }) {
   const now = s.time.bio,
     lines: string[] = [],
     ill = knownIllness(rat);
-  if (ill)
-    lines.push(`${ILLNESS[ill.kind]}, first signs ${ago(ill.since, now)}. ${ill.treated ? 'Treatment has begun.' : 'Not treated yet.'}`);
+  if (ill) lines.push(`${ILLNESS[ill.kind]}, first signs ${ago(ill.since, now)}. ${ill.treated ? 'Treatment has begun.' : 'Not treated yet.'}`);
   if (rat.pregnancy) lines.push(`Pregnant for ${span(now - rat.pregnancy.conceived)}, due ${until(rat.pregnancy.due, now)}.`);
   if (rat.neutered) lines.push(rat.sex === 'f' ? 'Spayed.' : 'Neutered.');
   if (rat.lastLitter > -1e11) lines.push(`Last litter ${ago(rat.lastLitter, now)}.`);

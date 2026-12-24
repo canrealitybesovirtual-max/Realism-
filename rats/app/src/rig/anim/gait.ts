@@ -221,17 +221,7 @@ export class Gait {
   /**
    * vel: ground velocity of the body (world), turn rate about up. coord: 0..1 coordination, legs: leg length ratio, climb: on a wall.
    */
-  update(
-    dt: number,
-    f: Frame,
-    p: Pose,
-    vel: THREE.Vector3,
-    turn: number,
-    coord: number,
-    legs: number,
-    climb: boolean,
-    stiff: number,
-  ): void {
+  update(dt: number, f: Frame, p: Pose, vel: THREE.Vector3, turn: number, coord: number, legs: number, climb: boolean, stiff: number): void {
     this.follow(f, dt);
     // The path under the body is only ground while a paw is on it.
     const last = this.trailP[this.head]!;

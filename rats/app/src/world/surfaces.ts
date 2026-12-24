@@ -53,9 +53,7 @@ export function hammockCloth(id: string, x: number, z: number, load: number): nu
 
 /** Earth in a dig box over its foot, with the hollow rats scrape in it and the heap behind (hole 0 fresh .. 1). */
 export const soilHeight = (x: number, z: number, hole: number): number =>
-  D.dig.fill -
-  hole * 0.03 * Math.exp(-((x - 0.05) ** 2 + z ** 2) / 0.0024) +
-  hole * 0.022 * Math.exp(-((x + 0.085) ** 2 + (z * 0.7) ** 2) / 0.002);
+  D.dig.fill - hole * 0.03 * Math.exp(-((x - 0.05) ** 2 + z ** 2) / 0.0024) + hole * 0.022 * Math.exp(-((x + 0.085) ** 2 + (z * 0.7) ** 2) / 0.002);
 
 const raw = atob(cloth.h),
   heap = new Float32Array(cloth.nx * cloth.nz);

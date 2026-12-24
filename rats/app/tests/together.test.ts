@@ -28,7 +28,11 @@ function hides(g: Play, m: Bones, to: Vector3): boolean {
   const eye = g.camera.position,
     tip = new Vector3(-0.02 * m.side, -0.02, -0.13).applyQuaternion(m.turn).add(m.at);
   line.set(eye, n.copy(to).sub(eye).normalize());
-  for (const [p, q, r] of [[m.at, m.elbow, 0.047], [m.elbow, m.shoulder, 0.055], [m.at, tip, 0.034]] as const)
+  for (const [p, q, r] of [
+    [m.at, m.elbow, 0.047],
+    [m.elbow, m.shoulder, 0.055],
+    [m.at, tip, 0.034],
+  ] as const)
     if (line.distanceSqToSegment(p, q, a, b) < r * r && a.distanceTo(eye) < to.distanceTo(eye) - 0.02) return true;
   return false;
 }
@@ -43,7 +47,8 @@ async function leaning(o: Parameters<typeof play>[0] = {}): Promise<Play> {
 const inView = (q: Vector3, m = 0.05): boolean => q.z < 1 && q.x > m && q.x < 1 - m && q.y > m && q.y < 1 - m;
 /** Someone in the cage who is in the picture; waits for one. */
 function someone(g: Play): RatId | null {
-  for (let t = 0; t < 12; t++, g.run(3)) for (const [id, v] of g.views) if (g.s.rats[id]!.where === 'cage' && inView(g.shows(v.backPos(h)), 0.12)) return id;
+  for (let t = 0; t < 12; t++, g.run(3))
+    for (const [id, v] of g.views) if (g.s.rats[id]!.where === 'cage' && inView(g.shows(v.backPos(h)), 0.12)) return id;
   return null;
 }
 
@@ -78,15 +83,21 @@ it('a treat is held out beside the rat, not across the picture, and a friend has
         for (let i = 0; i < 24; i++) if (hides(g, m, h.set(((i % 6) - 2.5) / 6, ((i / 6) | 0) / 4 - 0.375, 0.995).unproject(g.camera))) c++;
         middle += c / 24;
         // Thumb and forefinger with what they hold, in the frame of the hand.
-        for (const [x, y, z] of [[-0.045, -0.05, -0.1], [-0.024, -0.063, -0.095], [-0.006, -0.05, -0.075]] as const) {
-          h.set(x * m.side, y, z).applyQuaternion(m.turn).add(m.at);
+        for (const [x, y, z] of [
+          [-0.045, -0.05, -0.1],
+          [-0.024, -0.063, -0.095],
+          [-0.006, -0.05, -0.075],
+        ] as const) {
+          h.set(x * m.side, y, z)
+            .applyQuaternion(m.turn)
+            .add(m.at);
           if (h.x < WALL - 0.005 && space.boxes.some(o => dist3(o, h.x, h.y, h.z) < -0.004)) {
             into++;
             break;
           }
         }
       });
-      if (took >= 0) taken++, waits.push(took);
+      if (took >= 0) (taken++, waits.push(took));
       g.pointer('move', 0.95, 0.98);
       g.player.setTool('hand');
       g.run(3);
@@ -208,6 +219,7 @@ it('a rat in its tunnel is not reached for: one is told, and the hand waits', as
 describe('a rat in the hands', () => {
   it.each([
     [844, 390, 0.77],
+    [1440, 900, 0.9],
     [844, 340, 0.735],
     [1280, 420, 0.8],
     [390, 844, 0.8],
@@ -287,6 +299,7 @@ describe('beside a rat', () => {
     });
     expect(inView(seen(), 0.25)).toBe(true);
     expect(fast).toBeLessThan(1.2);
+    const close = g.camera.fov;
     g.pointer('down', 0.1, 0.1);
     for (let i = 0; i < 30; i++) {
       g.pointer('move', 0.1 + i * 0.01, 0.1, { dx: 25 });
@@ -294,8 +307,11 @@ describe('beside a rat', () => {
     }
     g.pointer('up', 0.4, 0.1);
     const yaw = g.camera.rotation.y;
+    expect(close).toBeLessThan(40);
     g.run(2, put);
     expect(Math.abs(g.camera.rotation.y - yaw)).toBeLessThan(0.05);
+    // Looking about, one sees the room again and not a corner of it.
+    expect(g.camera.fov).toBeGreaterThan(close + 8);
   });
 
   it('crouching down to one brings it into view, wherever one was looking; one behind furniture is not spoken of', async () => {
@@ -308,7 +324,9 @@ describe('beside a rat', () => {
     for (let k = 0; k < 8; k++) {
       const put = (): void => void p.set(pos[0] + 0.9 * Math.sin(k * 0.785), 0.02, pos[2] + 0.9 * Math.cos(k * 0.785));
       put();
-      const inside = map.boxes.some(o => o.solid && [0, 2].every(i => p.getComponent(i) > o.min[i]! && p.getComponent(i) < o.max[i]!) && o.min[1]! < 0.1);
+      const inside = map.boxes.some(
+        o => o.solid && [0, 2].every(i => p.getComponent(i) > o.min[i]! && p.getComponent(i) < o.max[i]!) && o.min[1]! < 0.1,
+      );
       g.run(0.5, put);
       if (!g.press(/^Crouch down to/)) continue;
       expect(inside).toBe(false);

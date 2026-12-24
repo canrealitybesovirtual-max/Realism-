@@ -231,17 +231,7 @@ const rearUp: ActDef = {
         a = ss(x, 0.25, 0.95),
         goal = lerp(0.055, Math.min(c.look.y - 0.012, 0.045 + 0.1 * Math.sin(pitch) + 0.02), (n + a) / 3) + (i ? 0.007 : 0),
         off = Math.sin(Math.PI * a) * 0.009;
-      reach(
-        p,
-        i,
-        ss(c.t, 0.12 + i * 0.1, 0.42 + i * 0.1) * end,
-        0.02 + (i ? -c.look.x : c.look.x),
-        goal,
-        c.look.z - 0.0045 - off,
-        -1.45,
-        0,
-        0,
-      );
+      reach(p, i, ss(c.t, 0.12 + i * 0.1, 0.42 + i * 0.1) * end, 0.02 + (i ? -c.look.x : c.look.x), goal, c.look.z - 0.0045 - off, -1.45, 0, 0);
       curl(p, i, 0.1);
     }
   },

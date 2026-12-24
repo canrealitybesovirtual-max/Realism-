@@ -44,8 +44,7 @@ function hidden({ s, minds }: Now): boolean {
   for (const rt of minds.runtimes.values()) {
     if (rt.rat.where !== 'cage') return false;
     const { x, y, z } = rt.body.pos;
-    if (!s.items.some(i => (i.kind === 'nestBox' || i.kind === 'tunnel') && Math.hypot(i.x - x, i.z - z) < 0.15 && y < i.y + 0.13))
-      return false;
+    if (!s.items.some(i => (i.kind === 'nestBox' || i.kind === 'tunnel') && Math.hypot(i.x - x, i.z - z) < 0.15 && y < i.y + 0.13)) return false;
     any = true;
   }
   return any;
@@ -150,8 +149,7 @@ const STEPS: readonly Step[] = [
     points: true,
     when: ({ s, p, awake }) => awake > 110 && people(s) && (p.mode === 'walk' || p.mode === 'lean'),
     done: ({ s, p }) => p.mode === 'laptop' && people(s),
-    text: t =>
-      `The laptop has food, toys, the vet, and a page for each of your rats. ${t ? 'Tap' : 'Click'} it on the desk, or its button up here.`,
+    text: t => `The laptop has food, toys, the vet, and a page for each of your rats. ${t ? 'Tap' : 'Click'} it on the desk, or its button up here.`,
   },
   {
     id: 'time',
@@ -217,8 +215,7 @@ export function createGuide(): Guide {
       stood.x = pos[0];
       stood.z = pos[2];
       stood.yaw = yaw;
-    } else if (mode === 'walk' && (Math.hypot(pos[0] - stood.x, pos[2] - stood.z) > 0.25 || Math.abs(yaw - stood.yaw) > 0.25))
-      s.seen['look'] = true;
+    } else if (mode === 'walk' && (Math.hypot(pos[0] - stood.x, pos[2] - stood.z) > 0.25 || Math.abs(yaw - stood.yaw) > 0.25)) s.seen['look'] = true;
   };
   return {
     get text() {

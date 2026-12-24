@@ -9,7 +9,7 @@ import { Icon } from '../icons';
 import { Segmented } from '../parts';
 import { Win } from '../win';
 
-function Row({ title, note, children }: { title: string; note?: string; children: ComponentChildren }) {
+function Row({ title, note, children }: { title: string; note?: string; children?: ComponentChildren }) {
   return (
     <div class="setrow">
       <div>
@@ -31,14 +31,7 @@ export function Settings() {
     app.bus.emit('changed', { what: 'settings' });
     app.live.bump();
   };
-  const slide = (
-    k: 'volume' | 'sensitivity' | 'fov',
-    min: number,
-    max: number,
-    step: number,
-    text: (v: number) => string,
-    label: string,
-  ) => (
+  const slide = (k: 'volume' | 'sensitivity' | 'fov', min: number, max: number, step: number, text: (v: number) => string, label: string) => (
     <span class="slider">
       <input
         type="range"
@@ -167,6 +160,17 @@ export function Settings() {
               New game
             </button>
           </Row>
+        </section>
+        <section>
+          <h3>Credits</h3>
+          <Row
+            title="Harvest Mouse Cam"
+            note="Film “Rats des moissons” by the Maison départementale de l’environnement, Sermamagny, 2012, licence CC BY 3.0 FR (creativecommons.org/licenses/by/3.0/fr). Cut shorter, music added."
+          />
+          <Row
+            title="The other channels"
+            note="Old public films of the U.S. Public Health Service, the U.S. Army, Yale and Columbia, with records made before 1926."
+          />
         </section>
         <p class="quiet mark">
           <Icon name="leaf" size={16} />

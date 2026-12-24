@@ -35,9 +35,7 @@ export function edge(a: Agent, b: Agent): number {
   const size = (a.rat.weight - b.rat.weight) / (a.rat.weight + b.rat.weight),
     grown = (x: Agent): number => (x.stage === 'pup' ? -1.2 : x.stage === 'juvenile' ? -0.4 : x.stage === 'senior' ? -0.3 : 0);
   return (
-    1 /
-    (1 +
-      Math.exp(-(5 * size + 1.4 * (a.rat.personality.bold - b.rat.personality.bold) + grown(a) - grown(b) + 2.2 * bondOf(a, b).dominance)))
+    1 / (1 + Math.exp(-(5 * size + 1.4 * (a.rat.personality.bold - b.rat.personality.bold) + grown(a) - grown(b) + 2.2 * bondOf(a, b).dominance)))
   );
 }
 function outcome(winner: Agent, loser: Agent, weight: number): void {
@@ -224,7 +222,7 @@ export function* allogroom(a: Agent, b: Agent): Script {
       const secs = r.range(10, 26);
       g.set('allogroom', { partner: t.id, power: r.range(0.5, 0.9), side, dur: secs });
       t.set('groomed', { partner: g.id, power: 0.4, side: -side, dur: secs });
-      yield (dt) => {
+      yield dt => {
         t.dirt = clamp(t.dirt - dt / 60);
         t.rt.mood.joy = clamp(t.rt.mood.joy + dt * 0.03);
         g.needs.company = clamp(g.needs.company - dt / 60);
@@ -339,7 +337,7 @@ export function* playFight(a: Agent, b: Agent): Script {
         cry = r.range(0.4, 1.6);
       a.set('wrestle', { partner: b.id, power: r.range(0.6, 1), side: 1, dur: secs });
       b.set('wrestle', { partner: a.id, power: r.range(0.6, 1), side: -1, dur: secs });
-      yield (dt) => {
+      yield dt => {
         if ((next -= dt) <= 0) {
           next = 0.3;
           ang += turnRate * 0.3;
@@ -409,10 +407,7 @@ export function* meet(a: Agent, b: Agent): Script {
   const { hub } = a,
     r = hub.rng,
     tense = clamp(
-      0.55 -
-        1.6 * likes(a, b) +
-        (a.rat.sex === 'm' && !a.rat.neutered && b.rat.sex === 'm' ? 0.2 : 0) -
-        0.4 * (a.rat.personality.calm - 0.5),
+      0.55 - 1.6 * likes(a, b) + (a.rat.sex === 'm' && !a.rat.neutered && b.rat.sex === 'm' ? 0.2 : 0) - 0.4 * (a.rat.personality.calm - 0.5),
       0.05,
       0.95,
     );

@@ -35,7 +35,7 @@ export class Doll {
   }
   world(bone: string, at?: [number, number, number]): THREE.Vector3 {
     this.root.updateMatrixWorld(true);
-    const j = info.joints.find((k) => k.name === bone)!.at;
+    const j = info.joints.find(k => k.name === bone)!.at;
     return this.bones[bone]!.localToWorld(at ? new THREE.Vector3(at[0] - j[0], at[1] - j[1], at[2] - j[2]) : new THREE.Vector3());
   }
 }
@@ -73,7 +73,7 @@ export class Skin {
   }
   static async load(): Promise<Skin> {
     await MeshoptDecoder.ready;
-    const f = Uint8Array.from(atob(skinUrl.slice(skinUrl.indexOf(',') + 1)), (c) => c.charCodeAt(0)),
+    const f = Uint8Array.from(atob(skinUrl.slice(skinUrl.indexOf(',') + 1)), c => c.charCodeAt(0)),
       n = new DataView(f.buffer).getUint32(12, true),
       j = JSON.parse(new TextDecoder().decode(f.subarray(20, 20 + n))),
       bin = f.subarray(28 + n),
@@ -90,14 +90,19 @@ export class Skin {
       p = new Float32Array(read(A.POSITION).buffer),
       w16 = new Uint16Array(read(A.WEIGHTS_0).buffer),
       names = j.skins[0].joints.map((k: number) => j.nodes[k].name as string);
-    return new Skin(p, read(A.JOINTS_0), Float32Array.from(w16, (x) => x / 65535), names);
+    return new Skin(
+      p,
+      read(A.JOINTS_0),
+      Float32Array.from(w16, x => x / 65535),
+      names,
+    );
   }
   private readonly mats: THREE.Matrix4[] = [];
   private readonly back = new THREE.Matrix4();
   pose(d: Doll): void {
     d.root.updateMatrixWorld(true);
     this.names.forEach((name, i) => {
-      const at = info.joints.find((k) => k.name === name)!.at;
+      const at = info.joints.find(k => k.name === name)!.at;
       (this.mats[i] ??= new THREE.Matrix4()).copy(d.bones[name]!.matrixWorld).multiply(this.back.makeTranslation(-at[0], -at[1], -at[2]));
     });
     const { pos, joint, weight, at, mats } = this;

@@ -14,10 +14,10 @@ export async function takeOver(flush: () => Promise<void>, lost: () => void): Pr
   if (typeof BroadcastChannel !== 'undefined') {
     const talk = new BroadcastChannel(NAME);
     const { held } = await navigator.locks.query();
-    if (held?.some((l) => l.name === NAME)) {
-      await new Promise<void>((done) => {
+    if (held?.some(l => l.name === NAME)) {
+      await new Promise<void>(done => {
         const late = setTimeout(done, PATIENCE);
-        talk.onmessage = (e) => {
+        talk.onmessage = e => {
           if (e.data !== 'saved') return;
           clearTimeout(late);
           done();
@@ -25,7 +25,7 @@ export async function takeOver(flush: () => Promise<void>, lost: () => void): Pr
         talk.postMessage('mine now');
       });
     }
-    talk.onmessage = (e) => {
+    talk.onmessage = e => {
       if (mine && e.data === 'mine now') void flush().finally(() => talk.postMessage('saved'));
     };
   }

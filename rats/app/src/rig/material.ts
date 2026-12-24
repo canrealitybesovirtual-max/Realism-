@@ -317,8 +317,9 @@ const whiskerVert = (s: string) =>
     float r0 = _strand.y * 0.0001, scale_ = length( modelMatrix[ 0 ].xyz );
     float away = max( 0.02, - ( modelViewMatrix * vec4( transformed, 1.0 ) ).z ), px = uPix * away / scale_, r1 = max( r0, 0.42 * px );
     // It leaves no depth, so the blur laid over the picture cannot know how far off it is: out of focus it is spread here, over the disc
-    // the lens makes of each of its points. (A bright thread is seen long after it is thinner than a pixel, hence the root.)
-    float wide = r1 + px * min( uLens.z, uLens.y * abs( away - uLens.x ) / away );
+    // the lens makes of each of its points; not by the pixel or so that the picture itself lets pass for sharp (post.ts, focused), or beside a
+    // crisp cheek it would look like a brush stroke. (A bright thread is seen long after it is thinner than a pixel, hence the root.)
+    float disc = min( uLens.z, uLens.y * abs( away - uLens.x ) / away ), wide = r1 + px * disc * smoothstep( 0.4, 1.8, disc );
     transformed += normalize( objectNormal ) * ( wide - r0 );
     vStrand = vec2( _strand.x, pow( clamp( r0 / r1, 0.0, 1.0 ), 0.6 ) * r1 / wide );
   }`,
@@ -383,10 +384,7 @@ export function ratMaterials(shared: SharedUniforms, normalMap: THREE.Texture | 
   diffuseColor.a = vStrand.y * mix( 1.0, 0.75, vStrand.x ) * ( 1.0 - 0.6 * uAge.z );`,
       ),
       // A whisker is a clear bristle: it takes light from all round, not from one side of a tube.
-      after(
-        'normal_fragment_maps',
-        'normal = normalize( normalize( vViewPosition ) + 0.8 * ( viewMatrix * vec4( 0.0, 1.0, 0.0, 0.0 ) ).xyz );',
-      ),
+      after('normal_fragment_maps', 'normal = normalize( normalize( vViewPosition ) + 0.8 * ( viewMatrix * vec4( 0.0, 1.0, 0.0, 0.0 ) ).xyz );'),
     ]);
   });
   const depth = new THREE.MeshDepthMaterial();

@@ -22,6 +22,9 @@ export class Regard {
   private pitch = 0;
   private pushed = 0;
 
+  get on(): boolean {
+    return this.id !== null;
+  }
   begin(id: RatId | null): void {
     this.id = id;
     this.yaw = this.pitch = this.pushed = 0;
@@ -45,7 +48,15 @@ export class Regard {
     if (!rt) return;
     this.pushed = Math.max(0, this.pushed + Math.abs(input.drag.x) + Math.abs(input.drag.y) - 20 * dt);
     const { where } = rt.rat;
-    if (this.pushed > MEANT || input.x || input.z || where === 'cage' || where === 'hand' || where === 'shoulder' || rt.body.pos.distanceTo(eye) > GONE)
+    if (
+      this.pushed > MEANT ||
+      input.x ||
+      input.z ||
+      where === 'cage' ||
+      where === 'hand' ||
+      where === 'shoulder' ||
+      rt.body.pos.distanceTo(eye) > GONE
+    )
       return this.begin(null);
     facing(to, eye, rt.body.pos);
     const go = (v: number, off: number): number => clamp(v + (PACE * PACE * (off - clamp(off, -ROOM, ROOM)) - 2 * PACE * v) * dt, -MOST, MOST);

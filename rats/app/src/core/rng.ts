@@ -12,12 +12,13 @@ export function makeRng(seed: number): Rng {
   }) as Rng;
   next.range = (a, b) => a + (b - a) * next();
   next.int = (a, b) => a + Math.floor(next() * (b - a + 1));
-  next.pick = (a) => a[Math.floor(next() * a.length)]!;
+  next.pick = a => a[Math.floor(next() * a.length)]!;
   next.gauss = (mean = 0, sd = 1) => {
-    const u = 1 - next(), v = next();
+    const u = 1 - next(),
+      v = next();
     return mean + sd * Math.sqrt(-2 * Math.log(u)) * Math.cos(2 * Math.PI * v);
   };
-  next.chance = (p) => next() < p;
+  next.chance = p => next() < p;
   return next;
 }
 

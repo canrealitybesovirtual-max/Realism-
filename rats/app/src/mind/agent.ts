@@ -220,11 +220,7 @@ export class Agent {
   /** Withdrawn from being alone or ill, 0..1. */
   get low(): number {
     return clamp(
-      Math.max(
-        (this.rat.needs.company - 0.78) / 0.2,
-        this.rat.illness ? this.rat.illness.severity * 1.2 - 0.2 : 0,
-        (0.4 - this.rat.health) * 2.5,
-      ),
+      Math.max((this.rat.needs.company - 0.78) / 0.2, this.rat.illness ? this.rat.illness.severity * 1.2 - 0.2 : 0, (0.4 - this.rat.health) * 2.5),
     );
   }
   get size(): number {
@@ -434,14 +430,15 @@ export class Agent {
         if (!way) return false;
         this.setPace(o.gait ?? 'walk', hub.rng.range(0.86, 1.14));
         // It has only just got here: before it turns back it looks about.
-        if (!tries && !this.duet && CALM.has(o.gait ?? 'walk') && hub.clock - this.movedAt < 1.5 && this.mover.behind > 1.4) this.mover.wait = hub.rng.range(0.9, 2);
+        if (!tries && !this.duet && CALM.has(o.gait ?? 'walk') && hub.clock - this.movedAt < 1.5 && this.mover.behind > 1.4)
+          this.mover.wait = hub.rng.range(0.9, 2);
         this.blocked = 0;
         const version = hub.world.version,
           from = hub.clock;
         let quit = false,
           rest = -1,
           legs = 0;
-        yield (dt) => {
+        yield dt => {
           this.movedAt = hub.clock;
           const m = this.mover,
             free = m.motion !== 'air' && m.motion !== 'aim' && m.motion !== 'land' && m.motion !== 'still';
@@ -483,7 +480,8 @@ export class Agent {
   /** While on the way, look like what the legs are doing. */
   private wear(o: GoOpts): void {
     const m = this.mover.motion;
-    let id: BehaviourId = m === 'still' ? 'sniff' : m === 'climb' ? 'climb' : m === 'squeeze' ? 'squeeze' : m === 'aim' || m === 'air' ? 'jump' : 'walk';
+    let id: BehaviourId =
+      m === 'still' ? 'sniff' : m === 'climb' ? 'climb' : m === 'squeeze' ? 'squeeze' : m === 'aim' || m === 'air' ? 'jump' : 'walk';
     if (o.as && id === 'walk') id = o.as;
     if (this.act.id !== id || (m === 'still' && this.act.partner))
       this.set(id, {
@@ -514,8 +512,7 @@ export class Agent {
   }
   /** Is somebody sitting right there, though not on account of the thing? */
   private taken(p: Vector3): boolean {
-    for (const o of this.hub.list)
-      if (o !== this && !o.mover.busy && o.zone === this.zone && o.body.pos.distanceToSquared(p) < 0.0049) return true;
+    for (const o of this.hub.list) if (o !== this && !o.mover.busy && o.zone === this.zone && o.body.pos.distanceToSquared(p) < 0.0049) return true;
     return false;
   }
   /** Walk to a thing, claim it and face it. */
@@ -548,8 +545,7 @@ export class Agent {
     let s = 0;
     for (let i = 0; i < this.spots.length; i++) {
       const d = this.spots[i]!.distanceTo(p);
-      if (d < 0.14)
-        s = Math.max(s, (1 - d / 0.14) * (1 - ((this.spot - 1 - i + this.spots.length) % this.spots.length) / this.spots.length));
+      if (d < 0.14) s = Math.max(s, (1 - d / 0.14) * (1 - ((this.spot - 1 - i + this.spots.length) % this.spots.length) / this.spots.length));
     }
     return s;
   }

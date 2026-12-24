@@ -89,7 +89,8 @@ export function lidStuck(p: Placed, others: readonly Placed[], h: Housing): stri
         const y = p.y + LID.y + Math.sin(a) * LID.deep * far;
         const x = lx(p.x, p.yaw, (k / 2) * LID.half, w);
         const z = lz(p.z, p.yaw, (k / 2) * LID.half, w);
-        if (y > p.top - 0.004 || near.some(b => dist3(b, x, y, z) < 0.004)) return 'There is no room to lift the lid: something is in the way above it.';
+        if (y > p.top - 0.004 || near.some(b => dist3(b, x, y, z) < 0.004))
+          return 'There is no room to lift the lid: something is in the way above it.';
       }
   }
   return null;

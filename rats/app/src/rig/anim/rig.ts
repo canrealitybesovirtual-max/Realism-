@@ -77,7 +77,7 @@ export class Rig {
   readonly bite: THREE.Vector3;
   readonly nose: THREE.Vector3;
   constructor(readonly info: RigInfo) {
-    const by = new Map(info.joints.map((j) => [j.name, j]));
+    const by = new Map(info.joints.map(j => [j.name, j]));
     for (const name of BONES) {
       const j = by.get(name);
       if (!j) throw new Error(`rig: joint ${name} is missing`);

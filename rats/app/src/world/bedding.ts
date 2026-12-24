@@ -161,7 +161,10 @@ function heaped(x: number, z: number, h: Housing, placed: readonly Placed[], spo
   let near = 0;
   let by = 0;
   for (const p of placed) {
-    const d = p.kind === 'foodBowl' ? Math.hypot(x - p.x, z - p.z) - D.bowl.r : Math.min(...(p.kind === 'gap' ? p.boxes : [p.boxes[0]!]).map(q => distXZ(q, x, z)));
+    const d =
+      p.kind === 'foodBowl'
+        ? Math.hypot(x - p.x, z - p.z) - D.bowl.r
+        : Math.min(...(p.kind === 'gap' ? p.boxes : [p.boxes[0]!]).map(q => distXZ(q, x, z)));
     if (d > APART) continue;
     // A few crumbs high against its foot, so that no seam shows.
     const foot = 0.003 + 0.0024 * noise3(x * 30, z * 30, 3);
@@ -187,7 +190,6 @@ function under(p: Placed, x: number, z: number, d: number, foot: number): number
 }
 /** Free of anything that stands there, by at least `room` metres? */
 export function openSpot(x: number, z: number, room: number, placed: readonly Placed[]): boolean {
-  for (const p of placed)
-    if (p.item.zone === 'cage' && GROUNDED.has(p.kind)) for (const b of p.boxes) if (distXZ(b, x, z) < room) return false;
+  for (const p of placed) if (p.item.zone === 'cage' && GROUNDED.has(p.kind)) for (const b of p.boxes) if (distXZ(b, x, z) < room) return false;
   return true;
 }

@@ -132,8 +132,7 @@ export class Learner {
   private clicked = false;
   quick = 1;
   constructor(readonly mem: LearnMemory) {
-    for (let i = 0; i < 10; i++)
-      this.traces.push({ on: false, ctx: 'free', a: 0, trick: null, x: 0, from: 0, end: 0, open: false, paid: false });
+    for (let i = 0; i < 10; i++) this.traces.push({ on: false, ctx: 'free', a: 0, trick: null, x: 0, from: 0, end: 0, open: false, paid: false });
   }
 
   /** How much of a lesson still goes in, 1 fresh. */

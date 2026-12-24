@@ -97,7 +97,7 @@ function shape(it: PlacedItem, world: Places): Shape | null {
     case 'gap': {
       const g = D.gap,
         d = (g.gaps[it.variant] ?? g.gaps[0]) / 2 + g.z / 2;
-      return { reach: 0.295, solids: [-d, d].map((z) => new Block(0, g.h / 2, z, g.x / 2, g.h / 2, g.z / 2)) };
+      return { reach: 0.295, solids: [-d, d].map(z => new Block(0, g.h / 2, z, g.x / 2, g.h / 2, g.z / 2)) };
     }
     case 'hammock': {
       const h = D.hammock;
@@ -141,7 +141,7 @@ export class Around implements Surroundings {
     this.things = [];
     this.poles = [];
     const add = (zone: Where, x: number, y: number, z: number, yaw: number, s: Shape): void => {
-      this.things.push({ zone, x, y, z, cos: Math.cos(yaw), sin: Math.sin(yaw), ...s, floors: s.solids.filter((q) => q.floor) });
+      this.things.push({ zone, x, y, z, cos: Math.cos(yaw), sin: Math.sin(yaw), ...s, floors: s.solids.filter(q => q.floor) });
     };
     const top = cageTop(housing);
     for (const it of items) {

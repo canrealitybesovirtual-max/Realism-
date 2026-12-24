@@ -77,12 +77,7 @@ export class Limb {
     this.side = left === fore ? 1 : -1;
     const s = left ? '_l' : '_r',
       names = fore ? (['humerus', 'radius', 'hand', 'fingers'] as const) : (['femur', 'tibia', 'foot', 'toes'] as const);
-    [this.iu, this.il, this.ifoot, this.itoe] = names.map((n) => bone(`${n}${s}` as Parameters<typeof bone>[0])) as [
-      number,
-      number,
-      number,
-      number,
-    ];
+    [this.iu, this.il, this.ifoot, this.itoe] = names.map(n => bone(`${n}${s}` as Parameters<typeof bone>[0])) as [number, number, number, number];
     const p = (this.o1 = rig.off[this.il]!),
       q = (this.o2 = rig.off[this.ifoot]!);
     this.foot = rig.off[this.itoe]!;
@@ -93,10 +88,7 @@ export class Limb {
     this.mid = Math.atan2(C, B);
     const l = rig.lim[this.il]!,
       d = (x: number) =>
-        Math.sqrt(
-          this.k +
-            2 * this.r * Math.cos(clamp(x, this.mid > 0 ? this.mid - Math.PI : -9, this.mid > 0 ? 9 : this.mid + Math.PI) - this.mid),
-        );
+        Math.sqrt(this.k + 2 * this.r * Math.cos(clamp(x, this.mid > 0 ? this.mid - Math.PI : -9, this.mid > 0 ? 9 : this.mid + Math.PI) - this.mid));
     this.near = Math.min(d(l[0]!), d(l[1]!));
     this.far = Math.max(d(l[0]!), d(l[1]!));
     this.restAxis.copy(p).add(q).normalize();

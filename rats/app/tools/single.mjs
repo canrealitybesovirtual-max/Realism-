@@ -7,7 +7,16 @@ import { extname, join, relative } from 'node:path';
 const args = process.argv.slice(2),
   out = args.pop(),
   from = args[0] ?? '../play',
-  TYPE = { '.woff2': 'font/woff2', '.png': 'image/png', '.webp': 'image/webp', '.mp3': 'audio/mpeg', '.mp4': 'video/mp4', '.wasm': 'application/wasm', '.json': 'application/json', '.js': 'text/javascript' },
+  TYPE = {
+    '.woff2': 'font/woff2',
+    '.png': 'image/png',
+    '.webp': 'image/webp',
+    '.mp3': 'audio/mpeg',
+    '.mp4': 'video/mp4',
+    '.wasm': 'application/wasm',
+    '.json': 'application/json',
+    '.js': 'text/javascript',
+  },
   inline = path => `data:${TYPE[extname(path)]};base64,${readFileSync(path).toString('base64')}`;
 
 /** Runs in the page, before the game: a file is taken out of the page the first time it is asked for. */
@@ -16,7 +25,9 @@ const serve = () => {
     kept = new Map();
   self.fetch = async (what, how) => {
     const url = what instanceof Request ? what.url : String(what),
-      name = decodeURI(url).replace(/[?#].*$/, '').match(/assets\/.*$/)?.[0],
+      name = decodeURI(url)
+        .replace(/[?#].*$/, '')
+        .match(/assets\/.*$/)?.[0],
       from = name && !kept.has(name) && document.querySelector(`script[data-file="${name}"]`);
     if (from) {
       const raw = Uint8Array.fromBase64 ? Uint8Array.fromBase64(from.textContent) : Uint8Array.from(atob(from.textContent), c => c.charCodeAt(0));
@@ -39,7 +50,11 @@ const put = (tag, make) => {
 };
 let script = '';
 put(/<script type="module"[^>]*src="\.\/([^"]+)"[^>]*><\/script>\n?/, js => ((script = js), ''));
-put(/<link rel="stylesheet"[^>]*href="\.\/([^"]+)"[^>]*>/, css => `<style>${css.replace(/url\(\.\/([^)]+\.woff2)\)/g, (_, f) => (used.add(`assets/${f}`), `url(${inline(join(from, 'assets', f))})`))}</style>`);
+put(
+  /<link rel="stylesheet"[^>]*href="\.\/([^"]+)"[^>]*>/,
+  css =>
+    `<style>${css.replace(/url\(\.\/([^)]+\.woff2)\)/g, (_, f) => (used.add(`assets/${f}`), `url(${inline(join(from, 'assets', f))})`))}</style>`,
+);
 page = page
   .replace(/<link rel="(manifest|apple-touch-icon)"[^>]*>\n?/g, '')
   .replace(/href="\.\/(icons\/[^"]+)"/g, (_, f) => `href="${inline(join(from, f))}"`);
@@ -48,8 +63,15 @@ const files = readdirSync(join(from, 'assets'), { recursive: true, withFileTypes
   .filter(e => e.isFile())
   .map(e => relative(from, join(e.parentPath, e.name)).replaceAll('\\', '/'))
   .filter(f => !used.has(f))
-  .map(f => `<script type="text/plain" data-file="${f}" data-type="${TYPE[extname(f)] ?? 'application/octet-stream'}">${readFileSync(join(from, f)).toString('base64')}</script>`);
+  .map(
+    f =>
+      `<script type="text/plain" data-file="${f}" data-type="${TYPE[extname(f)] ?? 'application/octet-stream'}">${readFileSync(join(from, f)).toString('base64')}</script>`,
+  );
 // The start screen comes first, so it shows while the rest of the page is still being read.
-page = page.replace('</body>', () => `${files.join('\n')}\n<script>(${serve})()</script>\n<script type="module">${script.replace(/<\/script/gi, '<\\/script').replace(/<!--/g, '<\\!--')}</script>\n</body>`);
+page = page.replace(
+  '</body>',
+  () =>
+    `${files.join('\n')}\n<script>(${serve})()</script>\n<script type="module">${script.replace(/<\/script/gi, '<\\/script').replace(/<!--/g, '<\\!--')}</script>\n</body>`,
+);
 writeFileSync(out, page);
 console.log(`${files.length} files in one page, ${(page.length / 1048576).toFixed(1)} MB: ${out}`);

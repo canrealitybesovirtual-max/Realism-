@@ -44,8 +44,7 @@ export class Aim {
     add(f.tv, 'tv', ANYWHERE); // there is a remote
     for (const o of f.bed) add(o, 'bed', 2.2);
     for (const o of f.curtains) add(o, 'curtains', 2.6);
-    for (const id of ['pendant', 'ceiling', 'vanity'] as const)
-      for (const o of f.lamps[id]) add(o, 'lamp', id === 'ceiling' ? 2.2 : 2.8, id);
+    for (const id of ['pendant', 'ceiling', 'vanity'] as const) for (const o of f.lamps[id]) add(o, 'lamp', id === 'ceiling' ? 2.2 : 2.8, id);
     // Rats behind the bed or under the desk cannot be pointed at through it.
     this.walls = stage.map.boxes
       .filter(b => b.solid && !/cage/i.test(b.name))

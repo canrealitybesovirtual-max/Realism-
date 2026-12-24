@@ -14,7 +14,7 @@ vi.setConfig({ testTimeout: 120000 });
 
 const distXZ2 = (a: Vector3, b: Vector3): number => Math.hypot(a.x - b.x, a.z - b.z);
 const hit = (): NavHit => ({ pos: new Vector3(), normal: new Vector3(), surface: 'floor' });
-const copy = (p: PathStep[]): PathStep[] => p.map((s) => ({ ...s, pos: s.pos.clone(), normal: s.normal.clone() }));
+const copy = (p: PathStep[]): PathStep[] => p.map(s => ({ ...s, pos: s.pos.clone(), normal: s.normal.clone() }));
 const length = (p: PathStep[]): number => p.reduce((n, s, i) => (i ? n + s.pos.distanceTo(p[i - 1]!.pos) : 0), 0);
 /** Points every 5 mm along the steps a rat walks (links between patches jump, squeeze or climb and are checked on their own). */
 function* along(p: PathStep[]): Generator<{ p: Vector3; how: string }> {
@@ -26,7 +26,7 @@ function* along(p: PathStep[]): Generator<{ p: Vector3; how: string }> {
     for (let k = 0; k <= n; k++) yield { p: q.lerpVectors(a.pos, b.pos, k / n), how: b.how };
   }
 }
-const solid = (m: WorldModel, zone: Where): Box[] => m.placed.filter((p) => p.item.zone === zone).flatMap((p) => p.boxes);
+const solid = (m: WorldModel, zone: Where): Box[] => m.placed.filter(p => p.item.zone === zone).flatMap(p => p.boxes);
 const furnish = (s: GameState): void => {
   item(s, 'shelf', 'cage', CAGE.x0, CAGE.y + 0.2, CAGE.z - 0.15);
   item(s, 'ramp', 'cage', -2.6, 0, CAGE.z - 0.15);
@@ -52,11 +52,10 @@ describe('the furnished cage', () => {
         a = hit(),
         all = m.affordances('cage');
       expect(all.length).toBeGreaterThan(15);
-      expect(s.items.filter((i) => !m.get(i.id)).map((i) => i.kind)).toEqual([]);
+      expect(s.items.filter(i => !m.get(i.id)).map(i => i.kind)).toEqual([]);
       for (let i = 0; i < 120; i++) {
         expect(m.randomPoint('cage', rng, a)).toBe(true);
-        for (const f of all)
-          if (!m.path(a.pos, f.pos, 'cage', ADULT)) throw new Error(`${f.id} not reachable from ${a.pos.toArray().join()}`);
+        for (const f of all) if (!m.path(a.pos, f.pos, 'cage', ADULT)) throw new Error(`${f.id} not reachable from ${a.pos.toArray().join()}`);
       }
     }, 120_000);
   }
@@ -64,8 +63,8 @@ describe('the furnished cage', () => {
     const { m } = setup(),
       p = new Vector3(),
       h = hit();
-    const meals = m.affordances('cage').filter((a) => a.kind === 'food' || a.kind === 'chew');
-    expect(meals.filter((a) => a.kind === 'food').length).toBeGreaterThanOrEqual(3);
+    const meals = m.affordances('cage').filter(a => a.kind === 'food' || a.kind === 'chew');
+    expect(meals.filter(a => a.kind === 'food').length).toBeGreaterThanOrEqual(3);
     for (const a of meals) {
       p.set(a.pos.x - Math.sin(a.yaw) * 0.06, a.pos.y, a.pos.z - Math.cos(a.yaw) * 0.06);
       expect(m.project(p, 'cage', h, 0.05), a.id).toBe(true);
@@ -76,8 +75,8 @@ describe('the furnished cage', () => {
     const { m, s } = setup(),
       hub = { world: m, hit: hit() } as unknown as Hub,
       out = new Vector3(),
-      nest = s.items.find((i) => i.kind === 'nestBox')!,
-      inNest = m.affordances('cage').find((a) => a.itemId === nest.id && a.kind === 'sleep')!.pos;
+      nest = s.items.find(i => i.kind === 'nestBox')!,
+      inNest = m.affordances('cage').find(a => a.itemId === nest.id && a.kind === 'sleep')!.pos;
     expect(roomFor(hub, 'cage', inNest, 0.12)).toBe(false);
     expect(openSpot(hub, 'floor', new Vector3(0, 0, 0.3), 0.12, out)).toBe(true);
     expect(roomFor(hub, 'floor', out, 0.12)).toBe(true);
@@ -89,19 +88,19 @@ describe('the furnished cage', () => {
   it('pups that cannot climb or jump still reach food, water, nest and tunnel', () => {
     const { m } = setup(),
       a = hit(),
-      nest = m.affordances('cage').find((f) => f.kind === 'sleep' && m.get(f.itemId!)?.kind === 'nestBox')!;
+      nest = m.affordances('cage').find(f => f.kind === 'sleep' && m.get(f.itemId!)?.kind === 'nestBox')!;
     for (const f of m.affordances('cage'))
       if (f.kind === 'food' || f.kind === 'water' || (f.kind === 'hide' && m.get(f.itemId!)?.kind === 'tunnel')) {
         const p = m.path(nest.pos, f.pos, 'cage', PUP);
         expect(p, f.id).not.toBeNull();
-        expect(p!.every((q) => q.how === 'walk' || q.how === 'squeeze')).toBe(true);
+        expect(p!.every(q => q.how === 'walk' || q.how === 'squeeze')).toBe(true);
       }
     expect(m.project(new Vector3(-2.5, 0.85, CAGE.z + 0.05), 'cage', a)).toBe(true);
   });
   it('a closed cage holds every one of 10,000 random paths, and none cuts through a thing', () => {
     let longest = 0;
     for (const tall of [false, true]) {
-      const { m, s } = setup((g) => {
+      const { m, s } = setup(g => {
           if (tall) g.housing.cage = 'tall';
           furnish(g);
         }),
@@ -145,7 +144,7 @@ describe('the furnished cage', () => {
       rng = makeRng(5),
       a = hit(),
       b = hit(),
-      boxes = solid(m, 'cage').filter((o) => o.y - o.hy < CAGE.y + 0.05),
+      boxes = solid(m, 'cage').filter(o => o.y - o.hy < CAGE.y + 0.05),
       r = 0.034;
     for (let i = 0; i < 1500; i++) {
       do m.randomPoint('cage', rng, a);
@@ -153,7 +152,7 @@ describe('the furnished cage', () => {
       do m.randomPoint('cage', rng, b);
       while (b.pos.y > 0.84);
       const p = m.path(a.pos, b.pos, 'cage', { climb: false, jump: 0, radius: r });
-      if (!p || p.some((q) => q.how !== 'walk')) continue;
+      if (!p || p.some(q => q.how !== 'walk')) continue;
       for (const q of along(p))
         if (q.p.distanceTo(p[0]!.pos) > 0.03 && q.p.distanceTo(p[p.length - 1]!.pos) > 0.03)
           for (const o of boxes) {
@@ -185,7 +184,7 @@ describe('the furnished cage', () => {
     expect(jumps).toBeGreaterThan(50);
   });
   it('the divider keeps two groups apart, on the wire as well', () => {
-    const { m } = setup((s) => {
+    const { m } = setup(s => {
         s.housing.divider = true;
       }),
       rng = makeRng(2),
@@ -257,7 +256,7 @@ describe('the rest of the room', () => {
       for (const q of along(p)) expect(g.clear(q.p.x, q.p.z)).toBeGreaterThan(0.012);
     }
     expect(n).toBeGreaterThan(780);
-    const hides = m.affordances('floor').filter((f) => f.kind === 'hide');
+    const hides = m.affordances('floor').filter(f => f.kind === 'hide');
     expect(hides.length).toBeGreaterThan(3);
     for (const h of hides) expect(m.cover(h.pos, 'floor')).toBeGreaterThan(0.6);
   });
@@ -282,13 +281,13 @@ describe('the rest of the room', () => {
   });
   it('jump platforms ask for a jump of about their gap', () => {
     for (const v of [0, 1, 2]) {
-      const { m } = setup((s) => {
+      const { m } = setup(s => {
           item(s, 'gap', 'floor', -1.6, 0, 0.7, 0, v);
         }),
-        [p, q] = m.affordances('floor').filter((f) => f.kind === 'perch');
+        [p, q] = m.affordances('floor').filter(f => f.kind === 'perch');
       expect(q).toBeDefined();
       const path = m.path(p!.pos, q!.pos, 'floor', { climb: false, jump: 0.45, radius: 0.03 })!,
-        i = path.findIndex((s) => s.how === 'jump'),
+        i = path.findIndex(s => s.how === 'jump'),
         leap = path[i]!.pos.distanceTo(path[i - 1]!.pos);
       expect(leap).toBeGreaterThan(D.gap.gaps[v]!);
       expect(leap).toBeLessThan(D.gap.gaps[v]! + 0.09);
@@ -322,7 +321,7 @@ describe('the maze', () => {
     return -1;
   };
   it('open board: straight to the goal', () => {
-    const { m } = setup((s) => {
+    const { m } = setup(s => {
         item(s, 'mazeStart', 'maze', MAZE_X0 + 0.07, 0, MAZE_Z0 + 0.07);
       }),
       p = m.path(at(0, 0), at(7, 7), 'maze', corridor)!;
@@ -333,7 +332,7 @@ describe('the maze', () => {
     let solved = 0;
     for (let k = 0; k < 25; k++) {
       const walls = new Set<string>(),
-        { m } = setup((s) => {
+        { m } = setup(s => {
           for (let i = 0; i < 8; i++)
             for (let j = 0; j < 8; j++) {
               if (i && rng() < 0.4) {

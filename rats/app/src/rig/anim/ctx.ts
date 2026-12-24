@@ -103,7 +103,7 @@ export function restPose(rig: Rig): Pose {
   p[C.whisk] = 0.05;
   const names = ['fingers_l', 'fingers_r', 'toes_l', 'toes_r'];
   names.forEach((n, i) => {
-    const at = rig.info.joints.find((j) => j.name === n)!.at,
+    const at = rig.info.joints.find(j => j.name === n)!.at,
       o = paw(i);
     p[o + F.x] = p[o + F.sx] = at[0];
     p[o + F.y] = at[1];

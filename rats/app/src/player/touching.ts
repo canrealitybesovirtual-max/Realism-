@@ -68,7 +68,11 @@ export function corner(c: Ctx, right: number, down: number, out: Vector3, side =
   // Below the middle of the picture as it is seen, also when looking down.
   out.setY(cam.position.y + far * Math.tan(cam.rotation.x) - y + r * under);
   const wire = WALL + 0.045 - cam.position.x;
-  if (lean && wire < 0 && out.x < WALL + 0.045 && out.y < c.space.top + 0.06) out.sub(cam.position).multiplyScalar(Math.max(0.6, wire / (out.x - cam.position.x))).add(cam.position);
+  if (lean && wire < 0 && out.x < WALL + 0.045 && out.y < c.space.top + 0.06)
+    out
+      .sub(cam.position)
+      .multiplyScalar(Math.max(0.6, wire / (out.x - cam.position.x)))
+      .add(cam.position);
   return out;
 }
 
@@ -105,7 +109,9 @@ export class Touching {
   constructor(
     private readonly c: Ctx,
     private readonly onHand: (id: RatId) => void,
-    /** A rat one wants to touch is where the hand does not get; null: now it has been touched. */ private readonly beyond: (id: RatId | null) => void,
+    /** A rat one wants to touch is where the hand does not get; null: now it has been touched. */ private readonly beyond: (
+      id: RatId | null,
+    ) => void,
   ) {
     this.off = c.bus.on('reach', e => this.reached(e.id, e.what));
   }
@@ -320,7 +326,8 @@ export class Touching {
       // off, and stands somewhere else by now, does the hand move on.
       if (to.rat && c.views().has(to.rat) && c.state.rats[to.rat]?.where === 'cage') {
         to.stays ||= c.main.inCage && c.main.gap < NEARLY;
-        if (to.stays && c.views().get(to.rat)!.mouthPos(v).distanceTo(to.at) > GONE && c.minds().runtimes.get(to.rat)!.body.speed < STANDS) to.stays = false;
+        if (to.stays && c.views().get(to.rat)!.mouthPos(v).distanceTo(to.at) > GONE && c.minds().runtimes.get(to.rat)!.body.speed < STANDS)
+          to.stays = false;
         if (!to.stays) this.beforeNose(to.rat, to.at);
       }
       out.copy(to.at);

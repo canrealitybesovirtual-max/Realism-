@@ -15,8 +15,10 @@ void host?.use?.('downloads').then(
 /** true: the viewer took the file; false: it could not or was told not to; null: no viewer, download as usual. */
 export async function handOver(file: File): Promise<boolean | null> {
   if (!host?.use) return null;
-  return saver ? saver.save({ filename: file.name, data: file }).then(
-    () => true,
-    () => false,
-  ) : false;
+  return saver
+    ? saver.save({ filename: file.name, data: file }).then(
+        () => true,
+        () => false,
+      )
+    : false;
 }

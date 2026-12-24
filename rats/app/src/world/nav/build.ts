@@ -84,9 +84,9 @@ interface Build {
 }
 
 export function buildZone(zone: Where, placed: readonly Placed[], h: Housing, ground: Ground | null, bedding: Bedding): Graph {
-  const items = placed.filter((p) => p.item.zone === zone),
+  const items = placed.filter(p => p.item.zone === zone),
     g = new Graph();
-  const b: Build = { g, floor: null, tops: [], boxes: items.flatMap((p) => p.boxes), walls: [], ceiling: null, later: [] };
+  const b: Build = { g, floor: null, tops: [], boxes: items.flatMap(p => p.boxes), walls: [], ceiling: null, later: [] };
   if (zone === 'cage') cage(b, h, bedding);
   else if (ground) open(b, zone, ground);
   for (const p of items) things(b, p);
@@ -170,8 +170,7 @@ function cage(b: Build, h: Housing, bedding: Bedding): void {
           cell: 0.015,
           surface: 'wood',
           item: 'deck',
-          clear: (x, z) =>
-            around(b.boxes, x, deckTop, z, Math.min(hx - Math.abs(x - mx), z - d.z0, d.z1 - z + RAISED_EDGE, split(z)), 'deck'),
+          clear: (x, z) => around(b.boxes, x, deckTop, z, Math.min(hx - Math.abs(x - mx), z - d.z0, d.z1 - z + RAISED_EDGE, split(z)), 'deck'),
         }),
       );
     b.tops.push(deck);
@@ -271,7 +270,7 @@ function cage(b: Build, h: Housing, bedding: Bedding): void {
       for (let a = 0.05; a < w.lenU - 0.03; a += 0.045) {
         const p = w.world(a, 0, V(0, 0, 0)),
           n = w.n,
-          grounds = [b.floor!, ...b.tops.filter((t) => t.name === 'deck')];
+          grounds = [b.floor!, ...b.tops.filter(t => t.name === 'deck')];
         for (const f of grounds) {
           const y = f === b.floor ? y0 : f.o.y,
             q = at(f, p.x + n.x * 0.07, y, p.z + n.z * 0.07);
@@ -570,8 +569,7 @@ function things(b: Build, p: Placed): void {
         f.locate(V(lx(p.x, p.yaw, 0, -r.run / 2 - 0.06), p.y, lz(p.z, p.yaw, 0, -r.run / 2 - 0.06)), q);
         g.link(f, q.u, q.v, slope, 0.01, 0.02, 'walk', { slack: 0.05 });
         const e = V(lx(p.x, p.yaw, 0, r.run / 2 + 0.04), p.y + p.rise, lz(p.z, p.yaw, 0, r.run / 2 + 0.04));
-        for (const t of b.tops)
-          if (t.item !== id && t.locate(e, q) < 0.035) g.link(slope, 0.01, L - 0.01, t, q.u, q.v, 'walk', { slack: 0.05 });
+        for (const t of b.tops) if (t.item !== id && t.locate(e, q) < 0.035) g.link(slope, 0.01, L - 0.01, t, q.u, q.v, 'walk', { slack: 0.05 });
       });
       break;
     }
@@ -644,8 +642,7 @@ function hops(b: Build): void {
       n = (len: number): number => Math.max(1, Math.round(len / 0.06)),
       inU = Math.min(0.035, t.lenU / 2),
       inV = Math.min(0.035, t.lenV / 2);
-    if (t.thin)
-      for (let i = 1, k = n(t.lenV); i < k; i++) for (const s of [-1, 1]) edge.push({ u: t.lenU / 2, v: (t.lenV * i) / k, ou: s, ov: 0 });
+    if (t.thin) for (let i = 1, k = n(t.lenV); i < k; i++) for (const s of [-1, 1]) edge.push({ u: t.lenU / 2, v: (t.lenV * i) / k, ou: s, ov: 0 });
     else {
       for (let i = 0, k = n(t.lenU); i < k; i++) {
         const u = (t.lenU * (i + 0.5)) / k;
@@ -677,8 +674,7 @@ function hops(b: Build): void {
           B.set(x, A.y, z);
           f.locate(B, q);
           f.world(q.u, q.v, B);
-          if (Math.hypot(B.x - x, B.z - z) > (f.thin ? 0.03 : 0.004) || B.y > A.y - 0.015 || B.y <= by || f.clear(q.u, q.v) < f.room(0.028))
-            continue;
+          if (Math.hypot(B.x - x, B.z - z) > (f.thin ? 0.03 : 0.004) || B.y > A.y - 0.015 || B.y <= by || f.clear(q.u, q.v) < f.room(0.028)) continue;
           if (!open(B.x, B.y, B.z, A.x, A.y, A.z, t.item)) continue;
           best = f;
           by = B.y;

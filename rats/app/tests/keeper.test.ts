@@ -25,7 +25,7 @@ describe('the divider', () => {
     expect(fitDivider(app(k), 20)).toBeNull();
     expect(k.s.housing.divider).toBe(true);
     expect(k.s.economy.money).toBe(24);
-    expect(k.s.items.filter((i) => i.kind === 'waterBottle')).toHaveLength(2);
+    expect(k.s.items.filter(i => i.kind === 'waterBottle')).toHaveLength(2);
   });
 });
 
@@ -35,7 +35,7 @@ describe('advice', () => {
       one = Object.values(k.s.rats)[0]!,
       more = (n: number): Rat[] => Array.from({ length: n }, (_, i) => ({ ...one, id: `n${i}` }));
     expect(bottleAdvice(k.s)).toBeNull();
-    expect(groupAdvice(k.s, more(2)).some((a) => /second one from your cupboard/.test(a.text))).toBe(true);
+    expect(groupAdvice(k.s, more(2)).some(a => /second one from your cupboard/.test(a.text))).toBe(true);
     k.s.economy.stock.waterBottle = 0;
     expect(bottleAdvice(k.s, 3)!.text).toMatch(/good insurance/);
   });
@@ -47,10 +47,10 @@ describe('advice', () => {
   });
   it('the visit of the rescue stands in the diary', () => {
     const k = kit(5);
-    expect(upcoming(k.s).find((e) => /Ruth/.test(e.text))?.bio).toBe(k.s.economy.visits.nextBio);
+    expect(upcoming(k.s).find(e => /Ruth/.test(e.text))?.bio).toBe(k.s.economy.visits.nextBio);
   });
   it('one maze kit is enough for every ready-made maze', () => {
-    expect(Math.max(...LAYOUTS.map((l) => l.gaps.length))).toBeLessThanOrEqual(catalogEntry('maze')!.gives.mazeWall!);
+    expect(Math.max(...LAYOUTS.map(l => l.gaps.length))).toBeLessThanOrEqual(catalogEntry('maze')!.gives.mazeWall!);
   });
 });
 
@@ -58,7 +58,7 @@ describe('giving to the rescue', () => {
   it('adds up toward one thing after another, never below nothing, and Ruth writes when it is there', () => {
     const k = kit(5),
       told: string[] = [];
-    k.bus.on('alert', (a) => told.push(a.text));
+    k.bus.on('alert', a => told.push(a.text));
     k.s.economy.money = 45;
     expect(k.cmd.give(50)).toMatch(/45 to spare/);
     expect(k.cmd.give(20)).toBeNull();

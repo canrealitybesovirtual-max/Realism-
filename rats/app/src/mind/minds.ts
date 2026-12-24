@@ -1,5 +1,15 @@
 import { Vector3 } from 'three';
-import { LIVE_SPEED, type GameState, type Lesson, type MazeNews, type MazeRun, type Minds, type RatId, type RatRuntime, type Stimulus } from '../core/types';
+import {
+  LIVE_SPEED,
+  type GameState,
+  type Lesson,
+  type MazeNews,
+  type MazeRun,
+  type Minds,
+  type RatId,
+  type RatRuntime,
+  type Stimulus,
+} from '../core/types';
 import { Agent, type Script } from './agent';
 import { stayInView, think } from './choice';
 import { lookAhead, separate } from './crowd';
@@ -43,10 +53,9 @@ class RatMinds implements Minds {
   constructor(deps: Deps) {
     this.hub = new Hub(deps);
     // Noises of the house reach the rats too; those you make on purpose also come as stimuli and count once.
-    deps.bus.on('sound', (e) => {
+    deps.bus.on('sound', e => {
       if (!e.pos) return;
-      const what =
-        e.id === 'door' ? 'door' : e.id === 'footfall' ? 'step' : e.id === 'squeal' ? 'squeak' : e.id === 'pour' ? 'rustle' : null;
+      const what = e.id === 'door' ? 'door' : e.id === 'footfall' ? 'step' : e.id === 'squeal' ? 'squeak' : e.id === 'pour' ? 'rustle' : null;
       if (what)
         this.stimulus({
           kind: 'sound',
@@ -56,7 +65,7 @@ class RatMinds implements Minds {
           byPlayer: e.id !== 'squeal',
         });
     });
-    deps.bus.on('disturb', (e) => {
+    deps.bus.on('disturb', e => {
       // Only knocked on so far, because somebody sits up there.
       const sitter = e.asked && this.hub.agents.get(e.asked.rat);
       if (e.asked) {
@@ -86,7 +95,7 @@ class RatMinds implements Minds {
       // Nobody is in your hands or half way through a maze when a game is taken up again.
       if (!hub.nav(rat.where) || rat.where === 'maze') {
         rat.where = 'cage';
-        const n = state.items.find((i) => i.kind === 'nestBox' && i.zone === 'cage');
+        const n = state.items.find(i => i.kind === 'nestBox' && i.zone === 'cage');
         if (n) rat.pos = [n.x, n.y, n.z];
       }
       const a = new Agent(hub, rat);
@@ -186,9 +195,7 @@ class RatMinds implements Minds {
       }
       if (
         hub.rng() <
-          (dt / 2400) *
-            (a.rat.illness?.kind === 'respiratory' ? 1 + 22 * a.rat.illness.severity : 1) *
-            (state.housing.beddingClean < 0.25 ? 3 : 1) &&
+          (dt / 2400) * (a.rat.illness?.kind === 'respiratory' ? 1 + 22 * a.rat.illness.severity : 1) * (state.housing.beddingClean < 0.25 ? 3 : 1) &&
         a.days > 14
       )
         hub.sound('sneeze', B.pos, 0.8, 1 + 0.4 * clamp(1 - a.size));
@@ -293,8 +300,7 @@ class RatMinds implements Minds {
         if (!fresh && gap > 1e-4) o.speed = ease(o.speed, Math.min(3, o.last.distanceTo(s.pos) / gap), gap, 0.12);
         // The treat coming into view right after something was done is good news already.
         if (s.what === 'treat' && (fresh || o.what !== 'treat'))
-          for (const a of hub.list)
-            if (a.trust > 0.2 && !a.asleep && a.body.pos.distanceTo(s.pos) < 0.7) a.learner.glimpse(now, appetite(a));
+          for (const a of hub.list) if (a.trust > 0.2 && !a.asleep && a.body.pos.distanceTo(s.pos) < 0.7) a.learner.glimpse(now, appetite(a));
         o.what = s.what;
         o.active = true;
         o.seen = now;

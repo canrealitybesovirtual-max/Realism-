@@ -114,10 +114,37 @@ export function bottle(B: Buckets, M: Matrix4): void {
 
 /** Strokes of the figures on the scale, in a box 1 wide and 2 tall. */
 const FIGURES: Record<string, readonly (readonly [number, number])[]> = {
-  0: [[0.15, 0.3], [0.15, 1.7], [0.45, 2], [0.7, 1.7], [0.7, 0.3], [0.45, 0], [0.15, 0.3]],
-  1: [[0.2, 1.6], [0.55, 2], [0.55, 0]],
-  2: [[0.1, 1.6], [0.4, 2], [0.75, 1.6], [0.7, 1.15], [0.1, 0], [0.8, 0]],
-  5: [[0.75, 2], [0.2, 2], [0.15, 1.15], [0.55, 1.2], [0.8, 0.65], [0.5, 0], [0.1, 0.2]],
+  0: [
+    [0.15, 0.3],
+    [0.15, 1.7],
+    [0.45, 2],
+    [0.7, 1.7],
+    [0.7, 0.3],
+    [0.45, 0],
+    [0.15, 0.3],
+  ],
+  1: [
+    [0.2, 1.6],
+    [0.55, 2],
+    [0.55, 0],
+  ],
+  2: [
+    [0.1, 1.6],
+    [0.4, 2],
+    [0.75, 1.6],
+    [0.7, 1.15],
+    [0.1, 0],
+    [0.8, 0],
+  ],
+  5: [
+    [0.75, 2],
+    [0.2, 2],
+    [0.15, 1.15],
+    [0.55, 1.2],
+    [0.8, 0.65],
+    [0.5, 0],
+    [0.1, 0.2],
+  ],
 };
 /** Millilitres printed up both sides of the bottle, a line every 25 and a figure every 50: how much is left can be read off. */
 function scale(b: Bucket, M: Matrix4): void {

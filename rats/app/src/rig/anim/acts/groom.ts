@@ -86,8 +86,7 @@ const groomFace: ActDef = {
       slow = 1 + 0.35 * c.stiff;
     const phase = c.seq(LICK, c.vary(1, 1.1, 2.4), (was, n) => {
       const r = c.rnd(n + 10);
-      c.after =
-        was === LICK ? ELLIPSE : was === ELLIPSE ? SINGLE : was === SINGLE ? OVERHEAD : was === OVERHEAD ? (r < 0.62 ? FLANK : LICK) : LICK;
+      c.after = was === LICK ? ELLIPSE : was === ELLIPSE ? SINGLE : was === SINGLE ? OVERHEAD : was === OVERHEAD ? (r < 0.62 ? FLANK : LICK) : LICK;
       return c.after === LICK
         ? 0.8 + 1.4 * r
         : c.after === ELLIPSE

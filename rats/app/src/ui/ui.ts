@@ -59,6 +59,7 @@ export interface GameUi extends Ui {
 }
 
 const LARGE = 1.18,
+  /** Pixels of height that the buttons round a rat need: on a phone held sideways letters grow only as far as those still fit. */ ROOMY = 330,
   FADE_AFTER = 4.5,
   /** Seconds a line stays: the answer to a press goes sooner than news. */ SAID_FOR = 4,
   NOTICE_FOR = 7,
@@ -328,8 +329,7 @@ export function createUi(o: UiOptions): GameUi {
   }
 
   // ─────────────────────────────── what the browser tells us
-  const typing = (t: EventTarget | null) =>
-    t instanceof HTMLElement && (t.tagName === 'INPUT' || t.tagName === 'SELECT' || t.tagName === 'TEXTAREA');
+  const typing = (t: EventTarget | null) => t instanceof HTMLElement && (t.tagName === 'INPUT' || t.tagName === 'SELECT' || t.tagName === 'TEXTAREA');
   let before: Exclude<GameState['time']['speed'], 0> = 10;
   const onKey = (e: KeyboardEvent) => {
     wake();
@@ -375,6 +375,8 @@ export function createUi(o: UiOptions): GameUi {
     if (e.type === 'pointerdown' || !document.pointerLockElement) wake();
   };
   const onSize = () => {
+    scale = o.getState().settings.largeText ? Math.max(1, Math.min(LARGE, innerHeight / ROOMY)) : 1;
+    el.style.setProperty('--scale', String(scale));
     const low = innerHeight < 480 * scale && innerWidth > innerHeight,
       narrow = !low && innerWidth < 620 * scale,
       small = narrow || low;
@@ -410,8 +412,6 @@ export function createUi(o: UiOptions): GameUi {
   const settings = () => {
     const s = o.getState().settings;
     el.classList.toggle('still', s.reducedMotion);
-    scale = s.largeText ? LARGE : 1;
-    el.style.setProperty('--scale', String(scale));
     onSize();
   };
   const offs = [

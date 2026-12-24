@@ -79,7 +79,11 @@ function TryBars({ rat, trick }: { rat: Rat; trick: TrickId }) {
   if (!tries.length) return null;
   const last = tries[tries.length - 1]!;
   return (
-    <span class="tries" role="img" aria-label={`Last ${plural(tries.length, 'try', 'tries')} of ${TRICK_SHORT[trick]}. The latest went ${pct(last.reach)} of the way.`}>
+    <span
+      class="tries"
+      role="img"
+      aria-label={`Last ${plural(tries.length, 'try', 'tries')} of ${TRICK_SHORT[trick]}. The latest went ${pct(last.reach)} of the way.`}
+    >
       {tries.map((t, i) => (
         <i key={i} class={t.worth ? 'worth' : ''} style={{ height: `${Math.max(9, t.reach * 100)}%` }} />
       ))}
@@ -116,9 +120,7 @@ export function RatPanel({ id, form, small, mode, open, onOpen, onClose, onVet, 
     now = s.time.bio,
     newborn = isNewborn(rat, now),
     training =
-      within(rat, mode, app.minds().runtimes.get(id)?.body.pos, s.player.pos) &&
-      !newborn &&
-      (player.tool === 'clicker' || player.tool === 'treat'),
+      within(rat, mode, app.minds().runtimes.get(id)?.body.pos, s.player.pos) && !newborn && (player.tool === 'clicker' || player.tool === 'treat'),
     says = sayOf(app.minds().describe(id), training || !full ? app.minds().lesson?.(id)?.last?.did : null);
 
   const down = (e: PointerEvent) => {

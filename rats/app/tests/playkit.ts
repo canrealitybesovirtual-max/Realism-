@@ -1,5 +1,17 @@
 /** The whole player with the real world, minds and rules, in a page that is not there: what one presses goes in, where eyes and hands are comes out. */
-import { BoxGeometry, DoubleSide, Group, Mesh, MeshBasicMaterial, Object3D, PerspectiveCamera, Quaternion, Scene, Vector3, type Raycaster } from 'three';
+import {
+  BoxGeometry,
+  DoubleSide,
+  Group,
+  Mesh,
+  MeshBasicMaterial,
+  Object3D,
+  PerspectiveCamera,
+  Quaternion,
+  Scene,
+  Vector3,
+  type Raycaster,
+} from 'three';
 import { vi } from 'vitest';
 import { makeBus } from '../src/core/bus';
 import { makeRng } from '../src/core/rng';
@@ -29,7 +41,16 @@ vi.mock('../src/player/hand/model', async real => ({
   ...(await real<object>()),
   loadHand: async () => ({
     arm: (side: number) => {
-      const a = { side, root: new Group(), palm: new Group(), at: new Vector3(), turn: new Quaternion(), elbow: new Vector3(), shoulder: new Vector3(), bend: () => undefined };
+      const a = {
+        side,
+        root: new Group(),
+        palm: new Group(),
+        at: new Vector3(),
+        turn: new Quaternion(),
+        elbow: new Vector3(),
+        shoulder: new Vector3(),
+        bend: () => undefined,
+      };
       a.root.visible = false;
       a.root.userData.bones = a;
       return Object.assign(a, {
@@ -211,7 +232,15 @@ export async function play(o: { seed?: number; change?: (s: GameState) => void; 
       quality: 'high',
       light: { keyDir: new Vector3(0.1, 0.5, -0.86) },
       map,
-      fixtures: { lamps: { pendant: [lamp], ceiling: [], vanity: [] }, curtains: [], laptop: lost(), screen: new Mesh(), door: null, stool: lost(), bed: [] },
+      fixtures: {
+        lamps: { pendant: [lamp], ceiling: [], vanity: [] },
+        curtains: [],
+        laptop: lost(),
+        screen: new Mesh(),
+        door: null,
+        stool: lost(),
+        bed: [],
+      },
       laptopPose: (_a: number, p: Vector3, t: Vector3) => (p.set(-2.2, 1.02, -1.3), t.set(-2.2, 0.86, -1.62), 34),
       setFocus: (m: number | null) => (out.focus = m),
     } as unknown as Stage,

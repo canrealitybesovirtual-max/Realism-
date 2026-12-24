@@ -54,8 +54,7 @@ function Request({ q, s }: { q: HomeRequest; s: GameState }) {
       .sort((a, b) => b.trust - a.trust);
   const [id, setId] = useState(nav.at?.id ?? ''),
     rat = all.find(r => r.id === id) ?? all[0];
-  const missed =
-    rat && Object.values(rat.bonds).some(b => b.affinity > 0.4) ? `, and ${their(rat.sex)} friends here will miss ${them(rat.sex)}` : '';
+  const missed = rat && Object.values(rat.bonds).some(b => b.affinity > 0.4) ? `, and ${their(rat.sex)} friends here will miss ${them(rat.sex)}` : '';
   const send = () =>
     app.ask({
       title: `Let ${rat!.name} move to ${q.home}?`,
@@ -149,8 +148,8 @@ function Shows() {
   return (
     <div class="shows">
       <p class="lede">
-        The next club show is {until(sh.nextBio, now)}. Judges look at condition, calm handling and looks. {SHOW_FIELD} rats take part, and
-        the first three win {listWords(SHOW_PRIZES.map(money))}.
+        The next club show is {until(sh.nextBio, now)}. Judges look at condition, calm handling and looks. {SHOW_FIELD} rats take part, and the first
+        three win {listWords(SHOW_PRIZES.map(money))}.
       </p>
       {rats.length > 0 && (
         <ul>
@@ -185,8 +184,7 @@ function Shows() {
       )}
       {young.length > 0 && (
         <p class="quiet">
-          {young.length > 3 ? `${plural(young.length, 'young one')}` : listWords(young.map(r => r.name))} can be shown from eight weeks of
-          age.
+          {young.length > 3 ? `${plural(young.length, 'young one')}` : listWords(young.map(r => r.name))} can be shown from eight weeks of age.
         </p>
       )}
     </div>
@@ -201,9 +199,7 @@ function Rescue() {
     { nextBio } = s.economy.visits;
   return (
     <div class="rescue">
-      <p class="lede">
-        Your first two came from Ruth's rescue. When there is something left at the end of the month, she knows what to do with it.
-      </p>
+      <p class="lede">Your first two came from Ruth's rescue. When there is something left at the end of the month, she knows what to do with it.</p>
       <section>
         <h3>{cause.name}</h3>
         <p>{cause.about}</p>

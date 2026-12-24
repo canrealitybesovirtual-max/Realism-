@@ -172,7 +172,7 @@ export class Animator {
     private readonly seed: number,
   ) {
     this.rig = new Rig(info);
-    this.bone = BONES.map((n) => {
+    this.bone = BONES.map(n => {
       const b = bones[n];
       if (!b) throw new Error(`animator: bone ${n} is missing`);
       return b;
@@ -181,21 +181,16 @@ export class Animator {
     this.want = this.rest.slice();
     this.out = this.rest.slice();
     this.wantLast = this.rest.slice();
-    this.toeAt = [0, 1, 2, 3].map((i) => this.rest[paw(i) + F.y]!);
+    this.toeAt = [0, 1, 2, 3].map(i => this.rest[paw(i) + F.y]!);
     this.gait = new Gait(this.toeAt, seed & 0xffff);
     this.life = new Life(seed);
     this.tail = new Tail(this.rig);
-    this.limbs = [
-      new Limb(this.rig, true, true),
-      new Limb(this.rig, true, false),
-      new Limb(this.rig, false, true),
-      new Limb(this.rig, false, false),
-    ];
+    this.limbs = [new Limb(this.rig, true, true), new Limb(this.rig, true, false), new Limb(this.rig, false, true), new Limb(this.rig, false, false)];
     this.P = BONES.map(() => new THREE.Vector3());
     this.Q = BONES.map(() => new THREE.Quaternion());
     this.L = BONES.map(() => new THREE.Quaternion());
-    this.contact = new Contact(this.rig, this.P, this.Q, (p) => this.spine(p));
-    this.apart = new Apart(this.P, this.Q, (p) => this.spine(p));
+    this.contact = new Contact(this.rig, this.P, this.Q, p => this.spine(p));
+    this.apart = new Apart(this.P, this.Q, p => this.spine(p));
   }
 
   update(rt: RatRuntime, alpha: number, dt: number, out: AnimatorOut, partner: RatView | null): void {
@@ -507,12 +502,7 @@ export class Animator {
         clamp(k * 0.05 * wh, wl[4]!, wl[5]!),
         L[WHISK[e]!]!,
       );
-      eulerQ(
-        clamp(this.headLook[2]! * 0.12, -0.15, 0.15),
-        clamp(this.headLook[0]! * 0.12 + life.glance[0]! * 0.1, -0.18, 0.18),
-        0,
-        L[EYE[e]!]!,
-      );
+      eulerQ(clamp(this.headLook[2]! * 0.12, -0.15, 0.15), clamp(this.headLook[0]! * 0.12 + life.glance[0]! * 0.1, -0.18, 0.18), 0, L[EYE[e]!]!);
     }
 
     // Tail: up and swaying against the turn when it moves, limp on the floor when it rests.
@@ -551,7 +541,10 @@ export class Animator {
     for (let i = 0; i < 2; i++) {
       const l = this.limbs[i]!,
         top = SCAP[i]!;
-      v.copy(this.rig.off[l.iu]!).multiplyScalar(lerp(1, rt.morph.legs, 0.5)).applyQuaternion(Q[top]!).add(P[top]!);
+      v.copy(this.rig.off[l.iu]!)
+        .multiplyScalar(lerp(1, rt.morph.legs, 0.5))
+        .applyQuaternion(Q[top]!)
+        .add(P[top]!);
       l.palm(v, Q[top]!, L, rt.morph.legs, palm[i]!);
     }
     const up = Math.min(p[paw(0) + F.free]!, p[paw(1) + F.free]!);
@@ -802,7 +795,10 @@ export class Animator {
   private stoop(p: Pose, a: Surroundings): void {
     const s = this.frame.scale,
       low = this.rig.at[HEAD]!.y + 0.013,
-      tall = t.set(0, 0.013 * this.headScale, 0.012).applyQuaternion(this.Q[HEAD]!).add(this.P[HEAD]!).y;
+      tall = t
+        .set(0, 0.013 * this.headScale, 0.012)
+        .applyQuaternion(this.Q[HEAD]!)
+        .add(this.P[HEAD]!).y;
     if (tall < low) return;
     this.toWorld(t, v);
     this.toWorld(w.set(0, 0.03, 0), w);
@@ -988,7 +984,11 @@ export class Animator {
       } else v.y += over;
       hit = true;
     }
-    if (hit) p.copy(v).sub(this.frame.pos).applyQuaternion(this.inv).multiplyScalar(1 / s);
+    if (hit)
+      p.copy(v)
+        .sub(this.frame.pos)
+        .applyQuaternion(this.inv)
+        .multiplyScalar(1 / s);
     return hit;
   }
   /** Knees and elbows fold in or up where a wall is in their way. Says whether the leg has to be solved with `swivel`. */

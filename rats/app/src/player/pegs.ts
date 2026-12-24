@@ -13,8 +13,7 @@ export interface Gap {
   j: number;
 }
 export const gapKey = (g: Gap): string => `${g.v ? 'v' : 'h'}${g.i},${g.j}`;
-export const samePlace = (a: Gap | null, b: Gap | null): boolean =>
-  a === b || (!!a && !!b && a.v === b.v && a.i === b.i && a.j === b.j);
+export const samePlace = (a: Gap | null, b: Gap | null): boolean => a === b || (!!a && !!b && a.v === b.v && a.i === b.i && a.j === b.j);
 
 export const gapPose = (g: Gap): { x: number; z: number; yaw: number } =>
   g.v

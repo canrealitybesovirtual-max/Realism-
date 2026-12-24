@@ -8,11 +8,32 @@ import { settled } from './giving';
 import { bond, createRat, newId } from './rats';
 
 // ─────────────────────────────── who sells
-interface Breeder { name: string; line: string; fix: Partial<Genotype>; coi: number; trust: number; price: number }
+interface Breeder {
+  name: string;
+  line: string;
+  fix: Partial<Genotype>;
+  coi: number;
+  trust: number;
+  price: number;
+}
 const BREEDERS: readonly Breeder[] = [
-  { name: 'Hollyhock Rattery', line: 'has bred agoutis and blacks for steady nerves for eleven years', fix: { P: ['P', 'P'], C: ['C', 'C'], D: ['D', 'D'] }, coi: 0.02, trust: 0.42, price: 28 },
+  {
+    name: 'Hollyhock Rattery',
+    line: 'has bred agoutis and blacks for steady nerves for eleven years',
+    fix: { P: ['P', 'P'], C: ['C', 'C'], D: ['D', 'D'] },
+    coi: 0.02,
+    trust: 0.42,
+    price: 28,
+  },
   { name: 'Marram Dumbos', line: 'keeps a small dumbo line in a spare bedroom', fix: { Du: ['du', 'du'] }, coi: 0.05, trust: 0.4, price: 30 },
-  { name: 'Slate House Blues', line: 'works only with blues and blue agoutis', fix: { D: ['d', 'd'], P: ['P', 'P'], C: ['C', 'C'] }, coi: 0.07, trust: 0.34, price: 34 },
+  {
+    name: 'Slate House Blues',
+    line: 'works only with blues and blue agoutis',
+    fix: { D: ['d', 'd'], P: ['P', 'P'], C: ['C', 'C'] },
+    coi: 0.07,
+    trust: 0.34,
+    price: 34,
+  },
   { name: 'Tumblewool Rex', line: 'shows rex rats and keeps every retired doe', fix: { Re: ['Re', 're'] }, coi: 0.03, trust: 0.4, price: 32 },
   { name: 'Honeycomb Fawns', line: 'breeds silver fawns and champagnes', fix: { P: ['p', 'p'], C: ['C', 'C'] }, coi: 0.06, trust: 0.36, price: 30 },
   { name: 'Snowdrop Points', line: 'has Siamese and Himalayan lines', fix: { C: ['ch', 'ch'] }, coi: 0.05, trust: 0.35, price: 33 },
@@ -22,34 +43,85 @@ const BREEDERS: readonly Breeder[] = [
 const RESCUES = ['Second Chance Small Animals', 'Riverside Rat Rescue', 'The Quiet Barn', 'Whisker Haven'] as const;
 
 const weeks = (r: Rat, bio: number) => Math.round((bio - r.born) / WEEK);
-const ageWords = (r: Rat, bio: number) => { const m = (bio - r.born) / MONTH; return m < 4 ? `${weeks(r, bio)} weeks` : `${Math.round(m)} months`; };
+const ageWords = (r: Rat, bio: number) => {
+  const m = (bio - r.born) / MONTH;
+  return m < 4 ? `${weeks(r, bio)} weeks` : `${Math.round(m)} months`;
+};
 
 /** Sellers' own rats, kept only so family trees reach back a step. Dropped again when nothing here descends from them. */
 function outsider(s: GameState, genome: Rat['genome'], sex: Sex, born: number, source: Rat['source'], rng: Rng): string {
   const id = newId(s, 'o');
-  s.gone[id] = { id, name: freshName(s, sex, rng), sex, coat: coatOf(genome, sex, id), born, motherId: null, fatherId: null, source, left: s.time.bio, how: 'rehomed' };
+  s.gone[id] = {
+    id,
+    name: freshName(s, sex, rng),
+    sex,
+    coat: coatOf(genome, sex, id),
+    born,
+    motherId: null,
+    fatherId: null,
+    source,
+    left: s.time.bio,
+    how: 'rehomed',
+  };
   return id;
 }
 function forgetOutsiders(s: GameState): void {
   const used = new Set<string | null>();
-  for (const id in s.rats) { used.add(s.rats[id]!.motherId); used.add(s.rats[id]!.fatherId); }
-  for (const id in s.gone) { used.add(s.gone[id]!.motherId); used.add(s.gone[id]!.fatherId); }
-  for (const l of s.economy.listings) { used.add(l.rat.motherId); used.add(l.rat.fatherId); }
+  for (const id in s.rats) {
+    used.add(s.rats[id]!.motherId);
+    used.add(s.rats[id]!.fatherId);
+  }
+  for (const id in s.gone) {
+    used.add(s.gone[id]!.motherId);
+    used.add(s.gone[id]!.fatherId);
+  }
+  for (const l of s.economy.listings) {
+    used.add(l.rat.motherId);
+    used.add(l.rat.fatherId);
+  }
   for (const id in s.gone) if (id[0] === 'o' && !used.has(id)) delete s.gone[id];
 }
 
 function fromBreeder(s: GameState, b: Breeder, sex: Sex, pair: boolean, rng: Rng): void {
-  const bio = s.time.bio, born = bio - rng.int(43, 80) * DAY;
-  const dam = founderGenome(rng, b.fix), sire = founderGenome(rng, b.fix);
-  const damId = outsider(s, dam, 'f', born - rng.int(150, 300) * DAY, 'breeder', rng), sireId = outsider(s, sire, 'm', born - rng.int(170, 420) * DAY, 'breeder', rng);
-  const made: Listing[] = [], pen = new Pen(s, rng);
+  const bio = s.time.bio,
+    born = bio - rng.int(43, 80) * DAY;
+  const dam = founderGenome(rng, b.fix),
+    sire = founderGenome(rng, b.fix);
+  const damId = outsider(s, dam, 'f', born - rng.int(150, 300) * DAY, 'breeder', rng),
+    sireId = outsider(s, sire, 'm', born - rng.int(170, 420) * DAY, 'breeder', rng);
+  const made: Listing[] = [],
+    pen = new Pen(s, rng);
   for (let i = 0; i < (pair ? 2 : 1); i++) {
     const id = newId(s, 'r');
-    const rat = createRat({ id, name: freshName(s, sex, rng, made.map((l) => l.rat.name)), sex, genome: cross(dam, sire, rng), born, source: 'breeder', motherId: damId, fatherId: sireId, coi: b.coi, trust: b.trust + rng.range(-0.08, 0.08) }, bio, rng);
+    const rat = createRat(
+      {
+        id,
+        name: freshName(
+          s,
+          sex,
+          rng,
+          made.map(l => l.rat.name),
+        ),
+        sex,
+        genome: cross(dam, sire, rng),
+        born,
+        source: 'breeder',
+        motherId: damId,
+        fatherId: sireId,
+        coi: b.coi,
+        trust: b.trust + rng.range(-0.08, 0.08),
+      },
+      bio,
+      rng,
+    );
     const rare = phenotype(rat.genome.loci).rex === 1 ? 3 : 0;
     const first = made[0]?.rat;
     const from = first
-      ? pen.pick(TOGETHER.map((f) => f(rat.name, first.name, kinOf(sex))), rat, first)
+      ? pen.pick(
+          TOGETHER.map(f => f(rat.name, first.name, kinOf(sex))),
+          rat,
+          first,
+        )
       : `${b.name} ${b.line}. ${rat.name} is ${ageWords(rat, bio)} old, ${pen.pick(RAISED, rat)}.`;
     const note = `${from} ${herself(pen, rat)}`;
     made.push({ id: newId(s, 'l'), from: 'breeder', seller: b.name, rat, price: b.price + rare + rng.int(-2, 3), note, bondedWith: null });
@@ -62,26 +134,64 @@ const kinOf = (sex: Sex): string => (sex === 'f' ? 'her sister' : 'his brother')
 /** Character, and one thing that is only so of this one. */
 function herself(pen: Pen, r: Rat): string {
   const [she, , their] = SHE[r.sex];
-  const nature = characterOf(r.personality, r.sex, (lines) => pen.pick(lines, r));
-  return `${nature} ${pen.pick(DETAILS.map((f) => f(r.name, she, their)), r)}`;
+  const nature = characterOf(r.personality, r.sex, lines => pen.pick(lines, r));
+  return `${nature} ${pen.pick(
+    DETAILS.map(f => f(r.name, she, their)),
+    r,
+  )}`;
 }
 
 function fromRescue(s: GameState, sex: Sex, pair: boolean, rng: Rng): void {
-  const bio = s.time.bio, seller = rng.pick(RESCUES), old = rng.chance(0.25), born = bio - (old ? rng.range(15, 21) : rng.range(2, 12)) * MONTH;
-  const dam = founderGenome(rng), sire = founderGenome(rng), damId = outsider(s, dam, 'f', born - rng.int(120, 300) * DAY, 'rescue', rng);
-  const made: Listing[] = [], pen = new Pen(s, rng);
+  const bio = s.time.bio,
+    seller = rng.pick(RESCUES),
+    old = rng.chance(0.25),
+    born = bio - (old ? rng.range(15, 21) : rng.range(2, 12)) * MONTH;
+  const dam = founderGenome(rng),
+    sire = founderGenome(rng),
+    damId = outsider(s, dam, 'f', born - rng.int(120, 300) * DAY, 'rescue', rng);
+  const made: Listing[] = [],
+    pen = new Pen(s, rng);
   // Brothers who live together had the operation together.
   const neutered = sex === 'm' && bio - born > 5 * MONTH && rng.chance(0.6);
   for (let i = 0; i < (pair ? 2 : 1); i++) {
-    const id = newId(s, 'r'), trust = rng.range(0.06, 0.4) + settled(s);
-    const rat = createRat({ id, name: freshName(s, sex, rng, made.map((l) => l.rat.name)), sex, genome: cross(dam, sire, rng), born, source: 'rescue', motherId: damId, trust, health: rng.range(0.8, 0.98), condition: rng.range(0.9, 1.04) }, bio, rng);
+    const id = newId(s, 'r'),
+      trust = rng.range(0.06, 0.4) + settled(s);
+    const rat = createRat(
+      {
+        id,
+        name: freshName(
+          s,
+          sex,
+          rng,
+          made.map(l => l.rat.name),
+        ),
+        sex,
+        genome: cross(dam, sire, rng),
+        born,
+        source: 'rescue',
+        motherId: damId,
+        trust,
+        health: rng.range(0.8, 0.98),
+        condition: rng.range(0.9, 1.04),
+      },
+      bio,
+      rng,
+    );
     // An old rat on offer is one of the hardy ones.
     if (old) rat.lifespan = Math.max(rat.lifespan, bio - born + rng.range(6, 11) * MONTH);
     rat.neutered = neutered;
-    const [, them, their] = SHE[sex], first = made[0]?.rat;
+    const [, them, their] = SHE[sex],
+      first = made[0]?.rat;
     const story = first
-      ? pen.pick(TOGETHER.map((f) => f(rat.name, first.name, kinOf(sex))), rat, first)
-      : pen.pick(STORIES.map((f) => f(rat.name, ageWords(rat, bio), { their, them })), rat);
+      ? pen.pick(
+          TOGETHER.map(f => f(rat.name, first.name, kinOf(sex))),
+          rat,
+          first,
+        )
+      : pen.pick(
+          STORIES.map(f => f(rat.name, ageWords(rat, bio), { their, them })),
+          rat,
+        );
     const hands = pen.pick(trust < 0.16 ? HANDS.wary : trust > 0.3 ? HANDS.tame : HANDS.fair, rat);
     const vet = pen.pick(rat.health < 0.86 ? VET.dull : VET.well, rat);
     const note = `${story} ${herself(pen, rat)} ${hands}${rat.neutered ? ' Already neutered.' : ''} ${vet}`;
@@ -101,8 +211,14 @@ function join(a: Listing, b: Listing, bio: number): void {
 export function refreshListings(s: GameState, rng: Rng): void {
   s.economy.listings = [];
   const shops = [...BREEDERS];
-  for (let i = shops.length - 1; i > 0; i--) { const j = rng.int(0, i), t = shops[i]!; shops[i] = shops[j]!; shops[j] = t; }
-  const first: Sex = rng.chance(0.5) ? 'f' : 'm', other: Sex = first === 'f' ? 'm' : 'f';
+  for (let i = shops.length - 1; i > 0; i--) {
+    const j = rng.int(0, i),
+      t = shops[i]!;
+    shops[i] = shops[j]!;
+    shops[j] = t;
+  }
+  const first: Sex = rng.chance(0.5) ? 'f' : 'm',
+    other: Sex = first === 'f' ? 'm' : 'f';
   fromRescue(s, first, true, rng);
   fromBreeder(s, shops[0]!, other, true, rng);
   fromBreeder(s, shops[1]!, rng.chance(0.5) ? 'f' : 'm', false, rng);
@@ -120,12 +236,18 @@ export function dailyListings(s: GameState, rng: Rng): boolean {
   const e = s.economy;
   let changed = false;
   if (e.listings.length > 4 && rng.chance(0.3)) {
-    const l = rng.pick(e.listings), pairs = e.listings.filter((o) => o.bondedWith && o.rat.sex === l.rat.sex).length;
-    if (!l.bondedWith || pairs > 2) { e.listings = e.listings.filter((o) => o !== l && o.id !== l.bondedWith); changed = true; }
+    const l = rng.pick(e.listings),
+      pairs = e.listings.filter(o => o.bondedWith && o.rat.sex === l.rat.sex).length;
+    if (!l.bondedWith || pairs > 2) {
+      e.listings = e.listings.filter(o => o !== l && o.id !== l.bondedWith);
+      changed = true;
+    }
   }
   if (e.listings.length < 8 && rng.chance(0.3)) {
-    const sex: Sex = rng.chance(0.5) ? 'f' : 'm', pair = rng.chance(0.4);
-    if (rng.chance(0.6)) fromRescue(s, sex, pair, rng); else fromBreeder(s, rng.pick(BREEDERS), sex, pair, rng);
+    const sex: Sex = rng.chance(0.5) ? 'f' : 'm',
+      pair = rng.chance(0.4);
+    if (rng.chance(0.6)) fromRescue(s, sex, pair, rng);
+    else fromBreeder(s, rng.pick(BREEDERS), sex, pair, rng);
     changed = true;
   }
   if (changed) forgetOutsiders(s);
@@ -133,52 +255,250 @@ export function dailyListings(s: GameState, rng: Rng): boolean {
 }
 
 // ─────────────────────────────── who wants a rat
-interface Home { who: readonly string[]; about: string; pairs?: boolean; sex?: Sex; maxAge?: number; minTrust?: number; trick?: TrickId; pays: number }
-const FIRST = ['Joss', 'Ingrid', 'Priya', 'Tomas', 'Aiko', 'Ben', 'Leila', 'Sam', 'Nadia', 'Owen', 'Marta', 'Kofi', 'Elsie', 'Ravi', 'Hannah', 'Theo', 'Yusuf', 'Claire'] as const;
-const LAST = ['Okafor', 'Lindqvist', 'Duarte', 'Hughes', 'Novak', 'Moreau', 'Tanaka', 'Bailey', 'Costa', 'Ahmed', 'Fraser', 'Kowalski', 'Marsh', 'Silva', 'Jensen', 'Doyle'] as const;
+interface Home {
+  who: readonly string[];
+  about: string;
+  pairs?: boolean;
+  sex?: Sex;
+  maxAge?: number;
+  minTrust?: number;
+  trick?: TrickId;
+  pays: number;
+}
+const FIRST = [
+  'Joss',
+  'Ingrid',
+  'Priya',
+  'Tomas',
+  'Aiko',
+  'Ben',
+  'Leila',
+  'Sam',
+  'Nadia',
+  'Owen',
+  'Marta',
+  'Kofi',
+  'Elsie',
+  'Ravi',
+  'Hannah',
+  'Theo',
+  'Yusuf',
+  'Claire',
+] as const;
+const LAST = [
+  'Okafor',
+  'Lindqvist',
+  'Duarte',
+  'Hughes',
+  'Novak',
+  'Moreau',
+  'Tanaka',
+  'Bailey',
+  'Costa',
+  'Ahmed',
+  'Fraser',
+  'Kowalski',
+  'Marsh',
+  'Silva',
+  'Jensen',
+  'Doyle',
+] as const;
 /** Screened and sound: company, room, time, and somebody responsible. */
 const GOOD: readonly Home[] = [
-  { who: ['F and F'], about: 'Two adults who have kept rats for nine years. Tall cage, free time every evening, and two older does who would like young company.', sex: 'f', maxAge: 150, minTrust: 0.3, pays: 14 },
-  { who: ['The L family'], about: 'Parents and a twelve-year-old who has read every library book about rats. They want two friends from the same home, and a parent will do the cleaning when homework wins.', pairs: true, maxAge: 180, minTrust: 0.45, pays: 23 },
-  { who: ['Mr L', 'Mrs L'], about: 'Retired and home all day. Lost one of a trio of old bucks last month and wants a gentle young male for the other two.', sex: 'm', maxAge: 200, minTrust: 0.4, pays: 13 },
-  { who: ['F, veterinary nurse'], about: 'Knows exactly what a rat needs. Has a quarantine cage, a double-storey home and a group of four.', maxAge: 400, minTrust: 0.2, pays: 12 },
-  { who: ['Cedar House', 'Orchard Court', 'St Brigid\u2019s'], about: 'A residential home whose carer brings rats in for the residents to hold. Needs a calm rat who enjoys laps, to live with the carer\u2019s own three.', minTrust: 0.65, maxAge: 420, pays: 22 },
-  { who: ['Ms L, science teacher', 'Mr L, science teacher'], about: 'Keeps a pair of rats at home and takes them in for lessons on learning. Hopes for a third that can already spin on cue.', minTrust: 0.55, trick: 'spin', maxAge: 420, pays: 35 },
-  { who: ['F'], about: 'Grew up with rats, now has a flat of their own and a cage as tall as the door. Wants two brothers or two sisters.', pairs: true, maxAge: 150, minTrust: 0.3, pays: 21 },
-  { who: ['F and F'], about: 'They work from home by turns, so somebody is always in. Their neutered buck gets on with everyone and needs a friend.', maxAge: 300, minTrust: 0.35, pays: 14 },
-  { who: ['F, animal trainer'], about: 'Works only with food and patience, mostly for small theatre companies. Wants a rat that comes when called, to live with a group of six.', minTrust: 0.6, trick: 'come', maxAge: 360, pays: 34 },
-  { who: ['F and F'], about: 'Two sisters in their twenties who drove an hour to ask in person. Their pair is getting old and they want a young pair to grow up beside them.', pairs: true, maxAge: 120, minTrust: 0.35, pays: 24 },
-  { who: ['Mr L, retired joiner'], about: 'Has built a cage the size of a wardrobe, with a staircase. Three brothers live in it and there is room for one more calm lad.', sex: 'm', maxAge: 300, minTrust: 0.4, pays: 15 },
-  { who: ['F, illustrator'], about: 'Works at home with two does asleep in a drawer of wool. Looking for a third who will sit for a portrait now and then.', sex: 'f', maxAge: 260, minTrust: 0.45, pays: 16 },
-  { who: ['The L family'], about: 'Grandmother, parents and two grown children, all smitten. Their rat lost her sister on Sunday and they do not want her to be alone.', sex: 'f', maxAge: 400, minTrust: 0.2, pays: 12 },
-  { who: ['F, primary school teacher'], about: 'The rats live at home and visit class twice a term. Wants a confident youngster who can stand up on cue and make thirty children gasp.', minTrust: 0.6, trick: 'stand', maxAge: 400, pays: 32 },
-  { who: ['F and F'], about: 'Kept rats as students, have a house now and a room set aside. They ask good questions and want to know who the vet is.', pairs: true, maxAge: 200, minTrust: 0.25, pays: 20 },
-  { who: ['F, night nurse'], about: 'Awake when rats are. Has one lonely older doe since the spring, a big cage and a vet round the corner.', sex: 'f', maxAge: 420, minTrust: 0.3, pays: 13 },
-  { who: ['F and three housemates'], about: 'All four have signed the rota on the fridge, and the lease allows small pets. They look after three brothers already.', sex: 'm', maxAge: 240, minTrust: 0.35, pays: 14 },
+  {
+    who: ['F and F'],
+    about: 'Two adults who have kept rats for nine years. Tall cage, free time every evening, and two older does who would like young company.',
+    sex: 'f',
+    maxAge: 150,
+    minTrust: 0.3,
+    pays: 14,
+  },
+  {
+    who: ['The L family'],
+    about:
+      'Parents and a twelve-year-old who has read every library book about rats. They want two friends from the same home, and a parent will do the cleaning when homework wins.',
+    pairs: true,
+    maxAge: 180,
+    minTrust: 0.45,
+    pays: 23,
+  },
+  {
+    who: ['Mr L', 'Mrs L'],
+    about: 'Retired and home all day. Lost one of a trio of old bucks last month and wants a gentle young male for the other two.',
+    sex: 'm',
+    maxAge: 200,
+    minTrust: 0.4,
+    pays: 13,
+  },
+  {
+    who: ['F, veterinary nurse'],
+    about: 'Knows exactly what a rat needs. Has a quarantine cage, a double-storey home and a group of four.',
+    maxAge: 400,
+    minTrust: 0.2,
+    pays: 12,
+  },
+  {
+    who: ['Cedar House', 'Orchard Court', 'St Brigid\u2019s'],
+    about:
+      'A residential home whose carer brings rats in for the residents to hold. Needs a calm rat who enjoys laps, to live with the carer\u2019s own three.',
+    minTrust: 0.65,
+    maxAge: 420,
+    pays: 22,
+  },
+  {
+    who: ['Ms L, science teacher', 'Mr L, science teacher'],
+    about: 'Keeps a pair of rats at home and takes them in for lessons on learning. Hopes for a third that can already spin on cue.',
+    minTrust: 0.55,
+    trick: 'spin',
+    maxAge: 420,
+    pays: 35,
+  },
+  {
+    who: ['F'],
+    about: 'Grew up with rats, now has a flat of their own and a cage as tall as the door. Wants two brothers or two sisters.',
+    pairs: true,
+    maxAge: 150,
+    minTrust: 0.3,
+    pays: 21,
+  },
+  {
+    who: ['F and F'],
+    about: 'They work from home by turns, so somebody is always in. Their neutered buck gets on with everyone and needs a friend.',
+    maxAge: 300,
+    minTrust: 0.35,
+    pays: 14,
+  },
+  {
+    who: ['F, animal trainer'],
+    about: 'Works only with food and patience, mostly for small theatre companies. Wants a rat that comes when called, to live with a group of six.',
+    minTrust: 0.6,
+    trick: 'come',
+    maxAge: 360,
+    pays: 34,
+  },
+  {
+    who: ['F and F'],
+    about:
+      'Two sisters in their twenties who drove an hour to ask in person. Their pair is getting old and they want a young pair to grow up beside them.',
+    pairs: true,
+    maxAge: 120,
+    minTrust: 0.35,
+    pays: 24,
+  },
+  {
+    who: ['Mr L, retired joiner'],
+    about: 'Has built a cage the size of a wardrobe, with a staircase. Three brothers live in it and there is room for one more calm lad.',
+    sex: 'm',
+    maxAge: 300,
+    minTrust: 0.4,
+    pays: 15,
+  },
+  {
+    who: ['F, illustrator'],
+    about: 'Works at home with two does asleep in a drawer of wool. Looking for a third who will sit for a portrait now and then.',
+    sex: 'f',
+    maxAge: 260,
+    minTrust: 0.45,
+    pays: 16,
+  },
+  {
+    who: ['The L family'],
+    about: 'Grandmother, parents and two grown children, all smitten. Their rat lost her sister on Sunday and they do not want her to be alone.',
+    sex: 'f',
+    maxAge: 400,
+    minTrust: 0.2,
+    pays: 12,
+  },
+  {
+    who: ['F, primary school teacher'],
+    about: 'The rats live at home and visit class twice a term. Wants a confident youngster who can stand up on cue and make thirty children gasp.',
+    minTrust: 0.6,
+    trick: 'stand',
+    maxAge: 400,
+    pays: 32,
+  },
+  {
+    who: ['F and F'],
+    about: 'Kept rats as students, have a house now and a room set aside. They ask good questions and want to know who the vet is.',
+    pairs: true,
+    maxAge: 200,
+    minTrust: 0.25,
+    pays: 20,
+  },
+  {
+    who: ['F, night nurse'],
+    about: 'Awake when rats are. Has one lonely older doe since the spring, a big cage and a vet round the corner.',
+    sex: 'f',
+    maxAge: 420,
+    minTrust: 0.3,
+    pays: 13,
+  },
+  {
+    who: ['F and three housemates'],
+    about: 'All four have signed the rota on the fridge, and the lease allows small pets. They look after three brothers already.',
+    sex: 'm',
+    maxAge: 240,
+    minTrust: 0.35,
+    pays: 14,
+  },
 ];
 /** Each has something plainly wrong. They tend to offer more. */
 const POOR: readonly Home[] = [
-  { who: ['F', 'Mr L'], about: 'Wants one rat, any colour. It would live alone in a glass tank in the garage, where it will not bother anybody.', pays: 37 },
-  { who: ['F'], about: 'A surprise birthday present for a four-year-old who has asked for a kitten. Has a hamster cage left over.', maxAge: 90, pays: 35 },
-  { who: ['Mr L', 'F'], about: 'Wants a male to put with one female and sell the babies to pet shops. Expects to do well out of it.', sex: 'm', maxAge: 200, pays: 42 },
+  {
+    who: ['F', 'Mr L'],
+    about: 'Wants one rat, any colour. It would live alone in a glass tank in the garage, where it will not bother anybody.',
+    pays: 37,
+  },
+  {
+    who: ['F'],
+    about: 'A surprise birthday present for a four-year-old who has asked for a kitten. Has a hamster cage left over.',
+    maxAge: 90,
+    pays: 35,
+  },
+  {
+    who: ['Mr L', 'F'],
+    about: 'Wants a male to put with one female and sell the babies to pet shops. Expects to do well out of it.',
+    sex: 'm',
+    maxAge: 200,
+    pays: 42,
+  },
   { who: ['F'], about: 'Would like a rat to teach the terrier some manners. They will sort it out between themselves.', pays: 34 },
-  { who: ['The L family'], about: 'For the summer holidays. If it works out they may keep it, if not they will let it go in the garden, where it will be happier.', maxAge: 150, pays: 35 },
-  { who: ['F'], about: 'Would like a boy and girl together because babies are cute. Does not know yet what will happen to them.', maxAge: 200, pays: 40 },
+  {
+    who: ['The L family'],
+    about: 'For the summer holidays. If it works out they may keep it, if not they will let it go in the garden, where it will be happier.',
+    maxAge: 150,
+    pays: 35,
+  },
+  {
+    who: ['F'],
+    about: 'Would like a boy and girl together because babies are cute. Does not know yet what will happen to them.',
+    maxAge: 200,
+    pays: 40,
+  },
   { who: ['Unnamed caller'], about: 'Collecting today, cash, no questions please. Will not say what the rat is for.', pays: 46 },
   { who: ['F', 'The L family'], about: 'Has a cage on the floor of the room where three cats sleep. They are probably fine with rats.', pays: 32 },
-  { who: ['Student house, Mill Road', 'Student house, Station Street'], about: 'Nobody is sure who would feed it in the holidays, but it would be great at parties.', pays: 33 },
+  {
+    who: ['Student house, Mill Road', 'Student house, Station Street'],
+    about: 'Nobody is sure who would feed it in the holidays, but it would be great at parties.',
+    pays: 33,
+  },
   { who: ['F'], about: 'Had rats before but they never last, a few months each. Not sure why. Would like another one soon.', pays: 32 },
 ];
 
 /** A new enquiry. A good name brings more sound homes; a poor one brings more of the other kind. */
 export function newRequest(s: GameState, rng: Rng): HomeRequest | null {
-  const good = rng.chance(0.5 + 0.35 * s.economy.reputation), open = new Set(s.economy.requests.map((r) => r.about));
-  const pool = (good ? GOOD : POOR).filter((h) => !open.has(h.about));
+  const good = rng.chance(0.5 + 0.35 * s.economy.reputation),
+    open = new Set(s.economy.requests.map(r => r.about));
+  const pool = (good ? GOOD : POOR).filter(h => !open.has(h.about));
   if (!pool.length) return null;
-  const h = rng.pick(pool), names = [...FIRST];
-  const home = rng.pick(h.who).replace(/\b[FL]\b/g, (x) => (x === 'L' ? rng.pick(LAST) : names.splice(rng.int(0, names.length - 1), 1)[0]!));
+  const h = rng.pick(pool),
+    names = [...FIRST];
+  const home = rng.pick(h.who).replace(/\b[FL]\b/g, x => (x === 'L' ? rng.pick(LAST) : names.splice(rng.int(0, names.length - 1), 1)[0]!));
   return {
-    id: newId(s, 'h'), home, about: h.about, good,
+    id: newId(s, 'h'),
+    home,
+    about: h.about,
+    good,
     wants: { sex: h.sex ?? null, maxAgeDays: h.maxAge ?? 400, minTrust: h.minTrust ?? 0, trick: h.trick ?? null, pairs: h.pairs ?? false },
     pays: Math.round(h.pays * (good ? 0.8 + 0.5 * s.economy.reputation : 1) + rng.int(-2, 3)),
     until: s.time.bio + rng.int(10, 21) * DAY,

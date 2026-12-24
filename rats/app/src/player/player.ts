@@ -286,7 +286,7 @@ export class Act {
       facing(LOOK, v, id ? c.minds().runtimes.get(id)!.body.pos : at.set(s.lookX, s.lookY, s.lookZ));
       walker.yaw = LOOK.yaw;
       walker.pitch = LOOK.pitch;
-      this.eyes.regard.begin(id);
+      this.eyes.settle(id);
     } else if (m === 'maze') {
       this.maze.enter();
     }

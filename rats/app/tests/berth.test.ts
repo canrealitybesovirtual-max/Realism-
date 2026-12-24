@@ -27,10 +27,10 @@ describe('in the nest box', () => {
       const all = agents(h),
         size = all[0]!.size;
       for (const shape of [BALL, LOAF]) {
-        const box = h.w.affordances('cage').find((o) => o.room && o.kind === (shape === BALL ? 'sleep' : 'hide')) as Affordance,
+        const box = h.w.affordances('cage').find(o => o.room && o.kind === (shape === BALL ? 'sleep' : 'hide')) as Affordance,
           { hx, hz } = box.room!;
         for (const a of all) a.berth = null;
-        const inside = all.filter((a) => fits(a, box) && claim(a, box, shape));
+        const inside = all.filter(a => fits(a, box) && claim(a, box, shape));
         if (shape === BALL) expect(inside.length, `rats of size ${size.toFixed(2)}`).toBeGreaterThanOrEqual(room);
         if (days > 60) expect(inside.length).toBeLessThan(3);
         for (const a of inside) {
@@ -39,8 +39,7 @@ describe('in the nest box', () => {
           expect(Math.abs(p.z) + Math.min(p.hz, hz)).toBeLessThan(hz + 1e-6);
           for (const b of inside) {
             const q = b.berth!;
-            if (a !== b)
-              expect(Math.min(p.hx + q.hx - Math.abs(p.x - q.x), p.hz + q.hz - Math.abs(p.z - q.z))).toBeLessThan(0.0125 * a.size);
+            if (a !== b) expect(Math.min(p.hx + q.hx - Math.abs(p.x - q.x), p.hz + q.hz - Math.abs(p.z - q.z))).toBeLessThan(0.0125 * a.size);
           }
         }
       }
@@ -52,16 +51,16 @@ describe('in the nest box', () => {
       const h = house(seed, clear),
         a = h.add('f', 90, { trust: 0.3 }),
         b = h.add('f', 120, { trust: 0.3 });
-      h.s.items = h.s.items.filter((i) => i.kind !== 'hammock');
+      h.s.items = h.s.items.filter(i => i.kind !== 'hammock');
       friends(h.s, a, b);
       at(h.s, 12);
       a.needs.sleep = b.needs.sleep = 0.95;
       h.run(70);
-      const boxed = agents(h).filter((x) => x.berth && x.asleep);
+      const boxed = agents(h).filter(x => x.berth && x.asleep);
       if (boxed.length < 2) continue;
       both++;
       const far = boxed[0]!.berth!.x < boxed[1]!.berth!.x ? boxed[0]! : boxed[1]!,
-        box = h.s.items.find((i) => i.kind === 'nestBox')!;
+        box = h.s.items.find(i => i.kind === 'nestBox')!;
       far.rat.needs.sleep = 0;
       far.rat.needs.hunger = 0.9;
       let out = false;
@@ -87,10 +86,10 @@ describe('in the nest box', () => {
       for (const r of rats) r.needs.sleep = 0.85;
       const around = new Around(h.s, h.w),
         truth = new Truth(h.w as never, h.s),
-        box = h.s.items.find((i) => i.kind === 'nestBox')!,
+        box = h.s.items.find(i => i.kind === 'nestBox')!,
         dolls = new Map<string, Doll>();
       let frame = 0;
-      h.run(110, (t) => {
+      h.run(110, t => {
         for (const [id, rt] of h.minds.runtimes) {
           rt.around ??= around;
           let d = dolls.get(id);
@@ -125,20 +124,20 @@ it('a rat that lands on a perch has its feet on the wood at once', () => {
     const around = new Around(h.s, h.w),
       dolls = new Map<string, Doll>(),
       since = new Map<string, number>(),
-      rods = perches(h.s.housing).map((p) => ({ a: new Vector3(...p.a), b: new Vector3(...p.b) })),
+      rods = perches(h.s.housing).map(p => ({ a: new Vector3(...p.a), b: new Vector3(...p.b) })),
       v = new Vector3(),
       w = new Vector3();
     /** From the middle of a rod (m). */
     const off = (p: Vector3): number =>
       Math.min(
-        ...rods.map((r) =>
+        ...rods.map(r =>
           v
             .subVectors(p, r.a)
             .addScaledVector(w.subVectors(r.b, r.a), -Math.max(0, Math.min(1, v.dot(w) / w.lengthSq())))
             .length(),
         ),
       );
-    h.run(300, (t) => {
+    h.run(300, t => {
       for (const [id, rt] of h.minds.runtimes) {
         rt.around ??= around;
         let d = dolls.get(id);

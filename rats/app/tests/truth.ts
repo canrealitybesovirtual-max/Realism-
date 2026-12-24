@@ -63,8 +63,8 @@ function tube(b: P3, v: P3, y: number, inner: number, outer: number, z0: number,
   return way < (inner + outer) / 2 ? out : into;
 }
 
-const JOINT = new Map(info.joints.map((j) => [j.name, j]));
-const CHAIN = info.joints.filter((j) => j.parent && j.parent !== 'root' && !/ear|eye|whisk|jaw/.test(j.name));
+const JOINT = new Map(info.joints.map(j => [j.name, j]));
+const CHAIN = info.joints.filter(j => j.parent && j.parent !== 'root' && !/ear|eye|whisk|jaw/.test(j.name));
 
 /** The things of the world as they are drawn, measured independently of what the animator believes. */
 export class Truth {
@@ -80,7 +80,7 @@ export class Truth {
   /** Everything that sticks through something, skin and bones. */
   look(d: Doll, skin: Skin, zone: Where, found: Found): void {
     skin.pose(d);
-    const joints = skin.names.map((n) => new THREE.Vector3().setFromMatrixPosition(d.bones[n]!.matrixWorld)),
+    const joints = skin.names.map(n => new THREE.Vector3().setFromMatrixPosition(d.bones[n]!.matrixWorld)),
       p = new THREE.Vector3(),
       at = skin.at;
     for (let i = 0; i < skin.count; i++) {

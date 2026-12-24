@@ -3,11 +3,25 @@ import type { Allele, Genome, Genotype, Locus, Personality, Polygenes, Rng, Sex 
 export const LOCI: readonly Locus[] = ['A', 'B', 'D', 'P', 'C', 'H', 'Re', 'Du'];
 /** Every allele, most dominant first. */
 export const ALLELES: Record<Locus, readonly Allele[]> = {
-  A: ['A', 'a'], B: ['B', 'b'], D: ['D', 'd'], P: ['P', 'p'], C: ['C', 'ch', 'c'], H: ['H', 'h'], Re: ['Re', 're'], Du: ['Du', 'du'],
+  A: ['A', 'a'],
+  B: ['B', 'b'],
+  D: ['D', 'd'],
+  P: ['P', 'p'],
+  C: ['C', 'ch', 'c'],
+  H: ['H', 'h'],
+  Re: ['Re', 're'],
+  Du: ['Du', 'du'],
 };
 /** Allele frequencies in the wider pet population the breeders and rescues draw from (same order as ALLELES). */
 const FREQUENCY: Record<Locus, readonly number[]> = {
-  A: [0.36, 0.64], B: [0.8, 0.2], D: [0.7, 0.3], P: [0.76, 0.24], C: [0.74, 0.1, 0.16], H: [0.42, 0.58], Re: [0.13, 0.87], Du: [0.55, 0.45],
+  A: [0.36, 0.64],
+  B: [0.8, 0.2],
+  D: [0.7, 0.3],
+  P: [0.76, 0.24],
+  C: [0.74, 0.1, 0.16],
+  H: [0.42, 0.58],
+  Re: [0.13, 0.87],
+  Du: [0.55, 0.45],
 };
 
 export type Trait = keyof Polygenes;
@@ -24,13 +38,17 @@ const round3 = (x: number) => Math.round(x * 1000) / 1000 || 0;
 function drawAllele(locus: Locus, rng: Rng): Allele {
   let x = rng();
   const f = FREQUENCY[locus];
-  for (let i = 0; i < f.length; i++) { x -= f[i]!; if (x < 0) return ALLELES[locus][i]!; }
+  for (let i = 0; i < f.length; i++) {
+    x -= f[i]!;
+    if (x < 0) return ALLELES[locus][i]!;
+  }
   return ALLELES[locus][f.length - 1]!;
 }
 
 /** A founder with unknown parents. `fix` pins chosen loci (a breeder's variety). */
 export function founderGenome(rng: Rng, fix: Partial<Genotype> = {}): Genome {
-  const loci = {} as Genotype, poly = {} as Polygenes;
+  const loci = {} as Genotype,
+    poly = {} as Polygenes;
   for (const l of LOCI) {
     const f = fix[l];
     loci[l] = f ? [f[0], f[1]] : [drawAllele(l, rng), drawAllele(l, rng)];
@@ -41,10 +59,13 @@ export function founderGenome(rng: Rng, fix: Partial<Genotype> = {}): Genome {
 
 /** Meiosis and fertilisation: one allele of every pair from each parent, unlinked loci sorted independently. */
 export function cross(mother: Genome, father: Genome, rng: Rng): Genome {
-  const loci = {} as Genotype, poly = {} as Polygenes;
+  const loci = {} as Genotype,
+    poly = {} as Polygenes;
   for (const l of LOCI) loci[l] = [mother.loci[l][rng() < 0.5 ? 0 : 1], father.loci[l][rng() < 0.5 ? 0 : 1]];
   for (const t of TRAITS) {
-    const m = mother.poly[t], f = father.poly[t], out = new Array<number>(2 * LOCI_PER_TRAIT);
+    const m = mother.poly[t],
+      f = father.poly[t],
+      out = new Array<number>(2 * LOCI_PER_TRAIT);
     for (let i = 0; i < LOCI_PER_TRAIT; i++) {
       out[2 * i] = m[2 * i + (rng() < 0.5 ? 0 : 1)]!;
       out[2 * i + 1] = f[2 * i + (rng() < 0.5 ? 0 : 1)]!;
@@ -59,21 +80,31 @@ export const has = (g: Genotype, l: Locus, a: Allele): boolean => g[l][0] === a 
 
 /** What the pairs of alleles show, before any locus hides another. */
 export interface Phenotype {
-  agouti: boolean; chocolate: boolean; blue: boolean; pinkEyed: boolean;
+  agouti: boolean;
+  chocolate: boolean;
+  blue: boolean;
+  pinkEyed: boolean;
   /** Two himalayan alleles make a shaded siamese; one over albino makes a true himalayan; two albino alleles hide all colour. */
-  points: 'none' | 'siamese' | 'himalayan'; albino: boolean;
+  points: 'none' | 'siamese' | 'himalayan';
+  albino: boolean;
   marking: 'self' | 'berkshire' | 'hooded';
   /** 0 none, 1 rex, 2 double rex (sparse, patchy coat). */
-  rex: 0 | 1 | 2; dumbo: boolean;
+  rex: 0 | 1 | 2;
+  dumbo: boolean;
 }
 export function phenotype(g: Genotype): Phenotype {
-  const full = has(g, 'C', 'C'), himal = copies(g, 'C', 'ch');
+  const full = has(g, 'C', 'C'),
+    himal = copies(g, 'C', 'ch');
   return {
-    agouti: has(g, 'A', 'A'), chocolate: !has(g, 'B', 'B'), blue: !has(g, 'D', 'D'), pinkEyed: !has(g, 'P', 'P'),
+    agouti: has(g, 'A', 'A'),
+    chocolate: !has(g, 'B', 'B'),
+    blue: !has(g, 'D', 'D'),
+    pinkEyed: !has(g, 'P', 'P'),
     points: full || himal === 0 ? 'none' : himal === 2 ? 'siamese' : 'himalayan',
     albino: !full && himal === 0,
     marking: copies(g, 'H', 'h') === 2 ? 'hooded' : copies(g, 'H', 'h') === 1 ? 'berkshire' : 'self',
-    rex: copies(g, 'Re', 'Re') as 0 | 1 | 2, dumbo: !has(g, 'Du', 'Du'),
+    rex: copies(g, 'Re', 'Re') as 0 | 1 | 2,
+    dumbo: !has(g, 'Du', 'Du'),
   };
 }
 
@@ -104,11 +135,14 @@ export function personalityOf(g: Genome, sex: Sex, rng: Rng): Personality {
 
 /** Chance of each genotype from a pair at one locus, as `allele/allele` with the dominant one first. */
 export function punnett(mother: [Allele, Allele], father: [Allele, Allele], locus: Locus): { pair: [Allele, Allele]; p: number }[] {
-  const order = ALLELES[locus], out: { pair: [Allele, Allele]; p: number }[] = [];
-  for (const m of mother) for (const f of father) {
-    const pair: [Allele, Allele] = order.indexOf(m) <= order.indexOf(f) ? [m, f] : [f, m];
-    const seen = out.find((o) => o.pair[0] === pair[0] && o.pair[1] === pair[1]);
-    if (seen) seen.p += 0.25; else out.push({ pair, p: 0.25 });
-  }
+  const order = ALLELES[locus],
+    out: { pair: [Allele, Allele]; p: number }[] = [];
+  for (const m of mother)
+    for (const f of father) {
+      const pair: [Allele, Allele] = order.indexOf(m) <= order.indexOf(f) ? [m, f] : [f, m];
+      const seen = out.find(o => o.pair[0] === pair[0] && o.pair[1] === pair[1]);
+      if (seen) seen.p += 0.25;
+      else out.push({ pair, p: 0.25 });
+    }
   return out;
 }

@@ -21,8 +21,18 @@ const BAG = 1500;
  * the hour with the tables of the house. True when somebody did something about it.
  */
 export function neighbour(s: GameState, at: readonly Table[], bus: Bus, mode: Mode): boolean {
-  const food = since(s, 'no-food', at.some((t) => t.bowls < 1)) / FOOD;
-  const water = since(s, 'no-water', at.some((t) => t.bottles < 1)) / WATER;
+  const food =
+    since(
+      s,
+      'no-food',
+      at.some(t => t.bowls < 1),
+    ) / FOOD;
+  const water =
+    since(
+      s,
+      'no-water',
+      at.some(t => t.bottles < 1),
+    ) / WATER;
   const worst = Math.max(food, water);
   if (worst < 1) return false;
   const helped = s.marks['neighbour'];
@@ -35,7 +45,11 @@ export function neighbour(s: GameState, at: readonly Table[], bus: Bus, mode: Mo
   } else if (s.marks['rang'] === undefined) {
     s.marks['rang'] = s.time.bio;
     const what = food >= water ? 'food' : 'water';
-    say(bus, 'health', `Ruth from the rescue rang: she hears that your rats have no ${what}. If that is still so in ${worst < 1.5 ? 'a few days' : 'a day or two'} she will come and take them in.`);
+    say(
+      bus,
+      'health',
+      `Ruth from the rescue rang: she hears that your rats have no ${what}. If that is still so in ${worst < 1.5 ? 'a few days' : 'a day or two'} she will come and take them in.`,
+    );
     slow(s, bus, mode);
   } else return false;
   return true;
@@ -53,8 +67,8 @@ function since(s: GameState, key: string, on: boolean): number {
 
 function help(s: GameState, at: readonly Table[], bus: Bus): void {
   const { stock } = s.economy;
-  const hungry = at.some((t) => t.bowls < 1);
-  const dry = at.some((t) => t.bottles < 1);
+  const hungry = at.some(t => t.bowls < 1);
+  const dry = at.some(t => t.bottles < 1);
   s.marks['neighbour'] = s.time.bio;
   const bare = hungry && (stock['food'] ?? 0) < 100;
   if (bare) stock['food'] = (stock['food'] ?? 0) + BAG;
@@ -74,7 +88,11 @@ function help(s: GameState, at: readonly Table[], bus: Bus): void {
       : 'filled the water bottle';
   const more = hungry && dry ? ' and the water bottle too' : '';
   const own = lent ? ` There was no ${lent} for all of them, so she lent you hers.` : '';
-  say(bus, 'health', `Your neighbour heard the rats rattling at the bars, ${did}${more}.${own} She wants no money for it, only a promise that it was the last time.`);
+  say(
+    bus,
+    'health',
+    `Your neighbour heard the rats rattling at the bars, ${did}${more}.${own} She wants no money for it, only a promise that it was the last time.`,
+  );
   bus.emit('changed', { what: 'items' });
   bus.emit('changed', { what: 'economy' });
 }
@@ -86,7 +104,7 @@ function lend(s: GameState, at: readonly Table[]): string {
     ['foodBowl', 'bowl'],
     ['waterBottle', 'water bottle'],
   ] as const) {
-    if (!at.some((t) => !(kind === 'foodBowl' ? t.larder.bowls : t.larder.bottles).length)) continue;
+    if (!at.some(t => !(kind === 'foodBowl' ? t.larder.bowls : t.larder.bottles).length)) continue;
     s.economy.stock[kind] = (s.economy.stock[kind] ?? 0) + 1;
     lent.push(name);
   }
@@ -96,7 +114,7 @@ function lend(s: GameState, at: readonly Table[]): string {
 
 function takeIn(s: GameState, bus: Bus): void {
   const all = Object.values(s.rats);
-  const who = together(all.map((r) => r.name));
+  const who = together(all.map(r => r.name));
   for (const r of all) {
     depart(s, r, 'rehomed');
     bus.emit('rehomed', { id: r.id });

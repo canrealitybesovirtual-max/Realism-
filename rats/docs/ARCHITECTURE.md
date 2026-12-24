@@ -34,6 +34,7 @@ Source is `rats/app` (Vite + TypeScript + three 0.186). The build goes to `rats/
 | `player/` | `createPlayer()` | walking, touch, lean-in, hand, interactions |
 | `ui/` | `createUi()` | HUD, laptop system, rat panel, training, settings, guidance. `back.ts`: the phone's Back button closes the top layer (it means Escape). `tries.ts`: how far the last tries of a cue went, and which are worth a click |
 | `audio/` | `createAudio(bus)` | positional sound from one sprite, ambience, interface cues; `game/footsteps.ts` tells it what bodies do. Check with `tools/soundcheck.mjs` |
+| television | `core/channels.ts` (what is on), `core/tv.ts` (the screen), `game/telly.ts` (one film at a time, running by the clock), `render/tv.ts` (picture, name, light into the room) | `state.room.tv` is all a save knows; sound goes from the film through `audio.hearTv` to the set |
 | `save/` | save/load/migrate/export/import | IndexedDB, else localStorage, else the tab itself; `keep.ts` asks the browser not to throw it away and knows where it will |
 | `main.ts` | | boot, loop, wiring |
 

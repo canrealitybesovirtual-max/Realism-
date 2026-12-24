@@ -60,11 +60,7 @@ export function Adopt() {
     setPairs(false);
   };
   return (
-    <Win
-      title="Adopt"
-      page="list"
-      tools={e.listings.length > 0 && <span class="quiet hide-s">New listings {until(e.listingsUntil, now)}</span>}
-    >
+    <Win title="Adopt" page="list" tools={e.listings.length > 0 && <span class="quiet hide-s">New listings {until(e.listingsUntil, now)}</span>}>
       {e.listings.length > 0 && (
         <div class={`filters ${sift ? 'open' : ''}`}>
           <button class="btn small sift" aria-expanded={sift} onClick={() => setSift(!sift)}>
@@ -145,9 +141,7 @@ function Detail({ l }: { l: Listing }) {
   const bring = (list: Listing[]) => {
     for (const x of list) if (!app.run(app.commands.adopt(x.id))) return;
     app.toast(
-      list.length > 1
-        ? `${listWords(list.map(x => x.rat.name))} are home. Let them settle in.`
-        : `${r.name} is home. Let ${them(r.sex)} settle in.`,
+      list.length > 1 ? `${listWords(list.map(x => x.rat.name))} are home. Let them settle in.` : `${r.name} is home. Let ${them(r.sex)} settle in.`,
     );
     nav.go({ app: 'rats', id: r.id });
   };
@@ -261,9 +255,7 @@ function Detail({ l }: { l: Listing }) {
           </ul>
           <h3>Trust in people</h3>
           <div class="line">
-            <span class="ll">
-              {r.trust < 0.15 ? 'Not used to hands yet' : r.trust < 0.4 ? 'Has been handled a little' : 'Handled every day'}
-            </span>
+            <span class="ll">{r.trust < 0.15 ? 'Not used to hands yet' : r.trust < 0.4 ? 'Has been handled a little' : 'Handled every day'}</span>
             <Meter v={r.trust} tone="accent" label="Trust in people" />
           </div>
           <h3>Before you say yes</h3>

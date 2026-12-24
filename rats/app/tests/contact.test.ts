@@ -38,7 +38,7 @@ async function watch(seeds: readonly number[], hours: readonly number[]): Promis
         still = new Map<string, Vector3>();
       at(h.s, hour);
       let frame = 0;
-      h.run(MINUTES * 60, (t) => {
+      h.run(MINUTES * 60, t => {
         for (const [id, rt] of h.minds.runtimes) {
           rt.around ??= around;
           let d = dolls.get(id);
@@ -88,7 +88,7 @@ describe('against the world', () => {
     }
   }, 420000);
   it('a ball gives way to a rat that walks into it, and is never inside one', () => {
-    const { m, s } = setup((g) => {
+    const { m, s } = setup(g => {
         g.items.length = 0;
         g.rats = Object.fromEntries(Object.entries(g.rats).slice(0, 1));
       }),
@@ -98,7 +98,7 @@ describe('against the world', () => {
     a.weight = 0.3;
     a.yaw = Math.PI / 2;
     m.spawn('ball', 'cage', new Vector3(x0 + 0.12, CAGE.y + 0.05, CAGE.z), s, 0);
-    const ball = s.items.find((i) => i.kind === 'ball')!,
+    const ball = s.items.find(i => i.kind === 'ball')!,
       start = ball.x;
     let least = 9;
     for (let i = 0; i < 120; i++) {

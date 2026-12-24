@@ -118,7 +118,7 @@ const GOALS: readonly Goal[] = [
   {
     id: 'eat',
     hold: 2,
-    want: (a) =>
+    want: a =>
       a.days < 16
         ? 0
         : a.needs.hunger < 0.2 || !daily.foodPick(a)
@@ -129,14 +129,13 @@ const GOALS: readonly Goal[] = [
   {
     id: 'drink',
     hold: 2,
-    want: (a) =>
-      a.days < 16 ? 0 : a.needs.thirst < 0.2 || !daily.waterPick(a) ? 0 : Math.pow(clamp((a.needs.thirst - 0.2) / 0.34, 0, 1.6), 1.4),
+    want: a => (a.days < 16 ? 0 : a.needs.thirst < 0.2 || !daily.waterPick(a) ? 0 : Math.pow(clamp((a.needs.thirst - 0.2) / 0.34, 0, 1.6), 1.4)),
     run: daily.drink,
   },
   {
     id: 'search',
     hold: 1,
-    want: (a) =>
+    want: a =>
       a.days < 20
         ? 0
         : Math.max(
@@ -150,37 +149,41 @@ const GOALS: readonly Goal[] = [
   {
     id: 'sleep',
     hold: 0,
-    want: (a) =>
+    want: a =>
       (1.15 * ramp(a.needs.sleep, 0.45 + 0.18 * a.hub.lively, 0.68 + 0.18 * a.hub.lively) + 0.7 * ramp(a.needs.sleep, 0.8, 0.96)) *
       // Nobody drops off with the blood still up: it takes a wash and a rest first.
       (1 - ramp(a.heat, 0.22, 0.4) * (1 - ramp(a.needs.sleep, 0.85, 0.95))) *
       (a.bored < 0.3 && a.trust > 0.4 && a.hub.player.stir > 0.3 && a.hub.player.pos.distanceTo(a.body.pos) < 1.2 ? 0.6 : 1),
     run: daily.sleep,
   },
-  { id: 'groom', hold: 0, want: (a) => (0.8 * ramp(a.dirt, 0.4, 0.95) + 0.3 * settling(a) * ramp(a.dirt, 0.1, 0.4)) * (1 - 0.5 * a.low), run: daily.groom },
+  {
+    id: 'groom',
+    hold: 0,
+    want: a => (0.8 * ramp(a.dirt, 0.4, 0.95) + 0.3 * settling(a) * ramp(a.dirt, 0.1, 0.4)) * (1 - 0.5 * a.low),
+    run: daily.groom,
+  },
   {
     id: 'rest',
     hold: 0,
-    want: (a) =>
-      (0.17 + 0.28 * (1 - a.hub.lively) + 0.35 * a.low + 0.35 * settling(a) + (a.stage === 'senior' ? 0.12 : 0)) * appeal(a, 'rest'),
+    want: a => (0.17 + 0.28 * (1 - a.hub.lively) + 0.35 * a.low + 0.35 * settling(a) + (a.stage === 'senior' ? 0.12 : 0)) * appeal(a, 'rest'),
     run: daily.rest,
   },
   {
     id: 'explore',
     hold: 0,
-    want: (a) => (nimble(a) ? (0.12 + 0.72 * ramp(a.needs.curiosity, 0.15, 0.95)) * wild(a) * (1 - 0.55 * (a.lately['explore'] ?? 0)) : 0),
+    want: a => (nimble(a) ? (0.12 + 0.72 * ramp(a.needs.curiosity, 0.15, 0.95)) * wild(a) * (1 - 0.55 * (a.lately['explore'] ?? 0)) : 0),
     run: daily.explore,
   },
   {
     id: 'investigate',
     hold: 0,
-    want: (a) => (a.novel && nimble(a) ? (0.35 + 0.5 * a.rat.personality.curious) * a.novelty * (1 - 0.6 * a.low) : 0),
+    want: a => (a.novel && nimble(a) ? (0.35 + 0.5 * a.rat.personality.curious) * a.novelty * (1 - 0.6 * a.low) : 0),
     run: daily.investigate,
   },
   {
     id: 'wheel',
     hold: 1,
-    want: (a) =>
+    want: a =>
       a.days > 24 && a.rt.morph.belly < 0.35 && a.needs.play > 0.2 && has(a, 'wheel')
         ? (0.2 + 0.68 * a.needs.play) * wild(a) * appeal(a, 'wheel') * (a.stage === 'senior' ? 0.4 : 1) * (0.55 + 0.9 * wheelTaste(a))
         : 0,
@@ -189,63 +192,61 @@ const GOALS: readonly Goal[] = [
   {
     id: 'dig',
     hold: 0,
-    want: (a) => (nimble(a) && has(a, 'dig') ? (0.16 + 0.4 * a.needs.play) * wild(a) * appeal(a, 'dig') : 0),
+    want: a => (nimble(a) && has(a, 'dig') ? (0.16 + 0.4 * a.needs.play) * wild(a) * appeal(a, 'dig') : 0),
     run: fun.dig,
   },
   {
     id: 'chew',
     hold: 0,
-    want: (a) => (a.days > 24 && a.gnaw > 0.25 && has(a, 'chew') ? 0.62 * ramp(a.gnaw, 0.2, 1) * appeal(a, 'chew') : 0),
+    want: a => (a.days > 24 && a.gnaw > 0.25 && has(a, 'chew') ? 0.62 * ramp(a.gnaw, 0.2, 1) * appeal(a, 'chew') : 0),
     run: fun.chew,
   },
   {
     id: 'perch',
     hold: 0,
-    want: (a) =>
-      nimble(a) && a.leapLimit > 0.1 && has(a, 'perch') ? 0.34 * wild(a) * appeal(a, 'perch') * (0.7 + 0.6 * a.rat.personality.bold) : 0,
+    want: a => (nimble(a) && a.leapLimit > 0.1 && has(a, 'perch') ? 0.34 * wild(a) * appeal(a, 'perch') * (0.7 + 0.6 * a.rat.personality.bold) : 0),
     run: fun.perch,
   },
   {
     id: 'climb',
     hold: 0,
-    want: (a) => (a.canClimb && a.stage !== 'senior' && has(a, 'climb') ? (0.12 + 0.4 * a.needs.play) * wild(a) * appeal(a, 'climb') : 0),
+    want: a => (a.canClimb && a.stage !== 'senior' && has(a, 'climb') ? (0.12 + 0.4 * a.needs.play) * wild(a) * appeal(a, 'climb') : 0),
     run: fun.clamber,
   },
   {
     id: 'tunnel',
     hold: 0,
-    want: (a) => (nimble(a) && hasItem(a, 'tunnel') ? (0.12 + 0.45 * a.needs.play) * wild(a) * appeal(a, 'tunnel') : 0),
+    want: a => (nimble(a) && hasItem(a, 'tunnel') ? (0.12 + 0.45 * a.needs.play) * wild(a) * appeal(a, 'tunnel') : 0),
     run: fun.tunnel,
   },
   {
     id: 'ball',
     hold: 0,
-    want: (a) => (nimble(a) && hasItem(a, 'ball') ? (0.1 + 0.4 * a.needs.play) * wild(a) * appeal(a, 'ball') : 0),
+    want: a => (nimble(a) && hasItem(a, 'ball') ? (0.1 + 0.4 * a.needs.play) * wild(a) * appeal(a, 'ball') : 0),
     run: fun.ball,
   },
   {
     id: 'lever',
     hold: 0,
-    want: (a) =>
-      nimble(a) && has(a, 'lever') ? (0.1 + 0.2 * a.needs.curiosity + 0.6 * a.learner.mem.q.free[5]!) * wild(a) * appeal(a, 'lever') : 0,
+    want: a => (nimble(a) && has(a, 'lever') ? (0.1 + 0.2 * a.needs.curiosity + 0.6 * a.learner.mem.q.free[5]!) * wild(a) * appeal(a, 'lever') : 0),
     run: fun.lever,
   },
   {
     id: 'nest',
     hold: 1,
-    want: (a) => {
+    want: a => {
       if (a.days < 35) return 0;
       const due = a.rat.pregnancy ? a.rat.pregnancy.due - a.hub.state.time.bio : Infinity,
         soon = due < 2.5 * DAY;
       const w = (0.12 + 0.35 * a.needs.warmth + (soon ? 0.55 : 0) + (family.isNursing(a) ? 0.2 : 0)) * (soon ? 1 : appeal(a, 'nest'));
       return w > 0.15 && fun.nestJob(a) ? w : 0;
     },
-    run: (a) => fun.buildNest(a, 3),
+    run: a => fun.buildNest(a, 3),
   },
   {
     id: 'popcorn',
     hold: 0,
-    want: (a) =>
+    want: a =>
       a.days > 20 && a.days < 260 && a.rt.mood.joy > 0.45 && a.body.up.y > 0.97 && a.cover < 0.6
         ? 0.4 * a.rt.mood.joy * a.needs.play * appeal(a, 'popcorn')
         : 0,
@@ -255,23 +256,19 @@ const GOALS: readonly Goal[] = [
   {
     id: 'greet',
     hold: 1,
-    want: (a) =>
+    want: a =>
       grown(a)
-        ? partner(
-            a,
-            'greet',
-            (b) => (social.likes(a, b) < 0.2 ? 0 : (0.56 + 0.4 * a.needs.company) * (0.7 + 0.6 * a.rat.personality.social)),
-            0,
-          ) * appeal(a, 'greet')
+        ? partner(a, 'greet', b => (social.likes(a, b) < 0.2 ? 0 : (0.56 + 0.4 * a.needs.company) * (0.7 + 0.6 * a.rat.personality.social)), 0) *
+          appeal(a, 'greet')
         : 0,
     run: withOther('greet', social.greet),
   },
   {
     id: 'meet',
     hold: 1,
-    want: (a) =>
+    want: a =>
       a.days > 28
-        ? partner(a, 'meet', (b) => (b.days < 28 || social.likes(a, b) >= 0.2 ? 0 : 0.8 + 0.35 * a.rat.personality.bold)) *
+        ? partner(a, 'meet', b => (b.days < 28 || social.likes(a, b) >= 0.2 ? 0 : 0.8 + 0.35 * a.rat.personality.bold)) *
           (1 - 0.55 * (a.lately['meet'] ?? 0))
         : 0,
     run: withOther('meet', social.meet),
@@ -279,9 +276,9 @@ const GOALS: readonly Goal[] = [
   {
     id: 'playFight',
     hold: 1,
-    want: (a) =>
+    want: a =>
       a.days > 18 && a.rt.morph.belly < 0.3 && a.romp > 0.3
-        ? partner(a, 'playFight', (b) =>
+        ? partner(a, 'playFight', b =>
             social.likes(a, b) < 0.2 || b.days < 18 || b.rt.morph.belly > 0.3
               ? 0
               : (0.15 + 0.85 * a.romp) * (0.55 + 0.6 * b.romp) * (0.7 + 0.5 * a.rat.personality.social),
@@ -295,10 +292,12 @@ const GOALS: readonly Goal[] = [
   {
     id: 'allogroom',
     hold: 1,
-    want: (a) =>
+    want: a =>
       a.days > 28
-        ? partner(a, 'allogroom', (b) =>
-            social.likes(a, b) < 0.3 ? 0 : (0.7 + 0.35 * a.needs.company) * (0.66 + 0.4 * social.likes(a, b)) + 0.1 * b.dirt,
+        ? partner(
+            a,
+            'allogroom',
+            b => (social.likes(a, b) < 0.3 ? 0 : (0.7 + 0.35 * a.needs.company) * (0.66 + 0.4 * social.likes(a, b)) + 0.1 * b.dirt),
             // (Indoors that is for the sleepy hours; of an evening there is a cage to see to.)
           ) *
           appeal(a, 'allogroom') *
@@ -309,12 +308,12 @@ const GOALS: readonly Goal[] = [
   {
     id: 'follow',
     hold: 0,
-    want: (a) =>
+    want: a =>
       nimble(a)
         ? partner(
             a,
             'follow',
-            (b) =>
+            b =>
               b.body.speed < 0.06 || social.likes(a, b) < 0.25
                 ? 0
                 : 0.16 + 0.35 * a.needs.company + (b.id === a.rat.motherId ? 0.35 : 0) + (a.days < 45 ? 0.1 : 0),
@@ -326,24 +325,20 @@ const GOALS: readonly Goal[] = [
   {
     id: 'steal',
     hold: 1,
-    want: (a) =>
+    want: a =>
       a.days > 22 && a.needs.hunger > 0.2
-        ? partner(
-            a,
-            'steal',
-            (b, d) => (b.mouthful > 0.15 && d < 0.5 ? (0.25 + 0.5 * a.rat.personality.food) * (0.5 + social.edge(a, b)) : 0),
-            2,
-          ) * appeal(a, 'steal')
+        ? partner(a, 'steal', (b, d) => (b.mouthful > 0.15 && d < 0.5 ? (0.25 + 0.5 * a.rat.personality.food) * (0.5 + social.edge(a, b)) : 0), 2) *
+          appeal(a, 'steal')
         : 0,
     run: withOther('steal', social.steal),
   },
   // ── mothers and pups
-  { id: 'nurse', hold: 1, rouses: true, want: (a) => (family.isNursing(a) ? 1.25 * family.callOfPups(a) : 0), run: family.nurse },
+  { id: 'nurse', hold: 1, rouses: true, want: a => (family.isNursing(a) ? 1.25 * family.callOfPups(a) : 0), run: family.nurse },
   {
     id: 'retrieve',
     hold: 2,
     rouses: true,
-    want: (a) => {
+    want: a => {
       if (!family.isNursing(a)) return 0;
       const p = family.stray(a);
       if (!p) return 0;
@@ -357,14 +352,14 @@ const GOALS: readonly Goal[] = [
   {
     id: 'confinement',
     hold: 1,
-    want: (a) => (a.rat.pregnancy && a.rat.pregnancy.due - a.hub.state.time.bio < 0.2 * DAY ? 0.85 : 0),
+    want: a => (a.rat.pregnancy && a.rat.pregnancy.due - a.hub.state.time.bio < 0.2 * DAY ? 0.85 : 0),
     run: family.confinement,
   },
-  { id: 'nestling', hold: 0, want: (a) => (a.days < family.NESTLING ? 2 : a.days < 21 ? 0.25 : 0), run: family.nestling },
+  { id: 'nestling', hold: 0, want: a => (a.days < family.NESTLING ? 2 : a.days < 21 ? 0.25 : 0), run: family.nestling },
   {
     id: 'suckle',
     hold: 1,
-    want: (a) => (grown(a) && a.days < 25 && family.motherOf(a)?.act.id === 'nurse' ? 0.5 + a.needs.hunger : 0),
+    want: a => (grown(a) && a.days < 25 && family.motherOf(a)?.act.id === 'nurse' ? 0.5 + a.needs.hunger : 0),
     run: family.suckle,
   },
   // ── you
@@ -372,14 +367,14 @@ const GOALS: readonly Goal[] = [
     id: 'treat',
     hold: 2,
     rouses: true,
-    want: (a) => (nimble(a) && treatNear(a) ? (0.75 + 0.5 * a.rat.personality.food) * (0.35 + 0.65 * appetite(a)) * (1 - 0.7 * a.wary) : 0),
+    want: a => (nimble(a) && treatNear(a) ? (0.75 + 0.5 * a.rat.personality.food) * (0.35 + 0.65 * appetite(a)) * (1 - 0.7 * a.wary) : 0),
     run: fetchTreat,
   },
   {
     id: 'hand',
     hold: 2,
     rouses: true,
-    want: (a) => {
+    want: a => {
       const o = a.hub.offer;
       if (!o.active || !grown(a) || a.hub.clock - o.since < 0.35 || !smelt(a)) return 0;
       const reach = handInReach(a);
@@ -391,7 +386,7 @@ const GOALS: readonly Goal[] = [
   {
     id: 'hide',
     hold: 1,
-    want: (a) =>
+    want: a =>
       grown(a)
         ? Math.max(1.05 * ramp(a.wary, 0.25, 0.65) * (mostTimid(a) ? 1 : 0.5), 0.9 * ramp(a.needs.safety, 0.72, 0.95)) *
           (1 - 0.5 * (a.lately['hide'] ?? 0))
@@ -401,17 +396,15 @@ const GOALS: readonly Goal[] = [
   {
     id: 'visitYou',
     hold: 1,
-    want: (a) => {
+    want: a => {
       const p = a.hub.player;
       if (!nimble(a) || !p.known || !dares(a, 'take')) return 0;
       const d = p.pos.distanceTo(a.body.pos);
       return d > 1.7
         ? 0
-        : (0.95 * a.trust * (0.6 + 0.5 * a.rat.personality.social) + 0.3 * a.learner.mem.q.free[6]!) *
-            (1 - a.bored) *
-            (1 - ramp(d, 1.1, 1.7));
+        : (0.95 * a.trust * (0.6 + 0.5 * a.rat.personality.social) + 0.3 * a.learner.mem.q.free[6]!) * (1 - a.bored) * (1 - ramp(d, 1.1, 1.7));
     },
-    run: (a) => visitYou(a, (out) => nearYou(a, out)),
+    run: a => visitYou(a, out => nearYou(a, out)),
   },
 ];
 /** Excited, and tired of it: time to calm down. */
@@ -452,7 +445,7 @@ export function think(a: Agent): void {
     if (s > top) top = s;
   }
   if (!idle) {
-    const cur = GOALS.find((g) => g.id === a.goal),
+    const cur = GOALS.find(g => g.id === a.goal),
       t = hub.clock - a.since,
       now = Math.max(cur ? cur.want(a) : 0, a.drive * Math.exp(-t / 25)),
       // Once at something it stays with it; once asleep, only an empty belly gets it up in the first minutes.

@@ -126,7 +126,17 @@ export class CageSpace {
    * Bring the point `local` of the hand to `target`, back of the hand turned to `back`. `slope` tips the fingers down. Tries a few ways through the door,
    * then settles for less far when furniture is in the way by more than it may `give`. `folded`: something small is held between the fingertips.
    */
-  reach(target: Vector3, local: Vector3, back: Vector3, slope: number, side: number, out: Grip, skip: string | null = null, give = FREE, folded = false): boolean {
+  reach(
+    target: Vector3,
+    local: Vector3,
+    back: Vector3,
+    slope: number,
+    side: number,
+    out: Grip,
+    skip: string | null = null,
+    give = FREE,
+    folded = false,
+  ): boolean {
     // Into a nest box whose lid is up one reaches from above, over its walls.
     const nest = this.openNest(target);
     out.over = nest ? nest.y + D.nest.h : 0;
@@ -156,13 +166,15 @@ export class CageSpace {
           this.pose(v, y, z, local, back, slope, side, w, q);
           hand(KNUCKLES, side, f);
           hand(folded ? FOLDED : FLAT, side, tips);
-          const c = give + Math.min(
-              this.clear(w, e.set(WALL + 0.02, y, z), SLEEVE, skip),
-              this.clear(w, f, HAND, skip) + 0.004,
-              this.clear(f, tips, FINGER, skip) + 0.004,
-              this.funnel(w, y, z),
-              nest ? this.overWall(nest, w, e) : 1,
-            ),
+          const c =
+              give +
+              Math.min(
+                this.clear(w, e.set(WALL + 0.02, y, z), SLEEVE, skip),
+                this.clear(w, f, HAND, skip) + 0.004,
+                this.clear(f, tips, FINGER, skip) + 0.004,
+                this.funnel(w, y, z),
+                nest ? this.overWall(nest, w, e) : 1,
+              ),
             score = Math.min(c, 0.012) - Math.abs(y - old) * 0.05 - Math.abs(z - oldZ) * 0.05 + (doorZ - z) * side * 0.3 - y * 0.12;
           if (c > 0 ? score + 1 > best : score > best) {
             best = c > 0 ? score + 1 : score;

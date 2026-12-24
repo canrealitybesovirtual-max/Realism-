@@ -98,16 +98,7 @@ export const KIND_NAME: Record<ItemKind, string> = {
 
 export function Good({ id, size = 48 }: { id: GoodId; size?: number }) {
   return (
-    <svg
-      class="good"
-      width={size}
-      height={size}
-      viewBox="0 0 48 48"
-      fill="none"
-      stroke-linecap="round"
-      stroke-linejoin="round"
-      aria-hidden="true"
-    >
+    <svg class="good" width={size} height={size} viewBox="0 0 48 48" fill="none" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
       <path class="gf" d={ART[id].f} />
       <path class="gs" d={ART[id].s} />
     </svg>

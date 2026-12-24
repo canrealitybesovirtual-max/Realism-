@@ -8,19 +8,25 @@ import { D } from '../src/world/kinds';
 import { Doll, info } from './bodykit';
 import { at, house, STEP } from './mindkit';
 
-const END = info.joints.find((j) => j.name === 'tail12')!.at,
+const END = info.joints.find(j => j.name === 'tail12')!.at,
   names = Array.from({ length: 12 }, (_, i) => `tail${i + 1}`);
 /** Joints of the tail in the world, tip last. */
 function joints(d: Doll): Vector3[] {
   d.root.updateMatrixWorld(true);
-  const out = names.map((n) => new Vector3().setFromMatrixPosition(d.bones[n]!.matrixWorld));
+  const out = names.map(n => new Vector3().setFromMatrixPosition(d.bones[n]!.matrixWorld));
   out.push(d.bones.tail12!.localToWorld(new Vector3(...info.tailTip).sub(new Vector3(...END))));
   return out;
 }
 /** Sharpest bend between two links (deg). */
 function sharpest(p: readonly Vector3[]): number {
   let most = 0;
-  for (let i = 2; i < p.length; i++) most = Math.max(most, p[i]!.clone().sub(p[i - 1]!).angleTo(p[i - 1]!.clone().sub(p[i - 2]!)));
+  for (let i = 2; i < p.length; i++)
+    most = Math.max(
+      most,
+      p[i]!.clone()
+        .sub(p[i - 1]!)
+        .angleTo(p[i - 1]!.clone().sub(p[i - 2]!)),
+    );
   return (most * 180) / Math.PI;
 }
 
@@ -79,23 +85,27 @@ describe('a tail in the cage', () => {
       f = { pos: foot, q, scale: 1, up: new Vector3(0, 1, 0), left: new Vector3(1, 0, 0) },
       world = { push: () => false, height: () => -Infinity, ground: () => 0, ...around } as unknown as Surroundings,
       pose = { up: 0, side: 0, curl: 0, curlX: 0, hold: 0.1 };
-    for (let t = 0; t < seconds; t += STEP)
-      tail.update(STEP, f as never, new Vector3(), new Quaternion(), pose, 1, false, world, [] as RatRuntime[]);
+    for (let t = 0; t < seconds; t += STEP) tail.update(STEP, f as never, new Vector3(), new Quaternion(), pose, 1, false, world, [] as RatRuntime[]);
     return Array.from({ length: 13 }, (_, i) => new Vector3().fromArray((tail as unknown as { p: Float64Array }).p, 3 * i));
   };
   it('turns aside before a wall as a curve does, and stays on its side of it', () => {
     const wall = -0.03;
-    const p = alone(new Vector3(0, 0.02, 0), new Vector3(0.05, 0, -1).normalize(), {
-      height: () => 0,
-      push: (at, _from, r) => at.z < wall + r && ((at.z = wall + r), true),
-    }, 1.5);
+    const p = alone(
+      new Vector3(0, 0.02, 0),
+      new Vector3(0.05, 0, -1).normalize(),
+      {
+        height: () => 0,
+        push: (at, _from, r) => at.z < wall + r && ((at.z = wall + r), true),
+      },
+      1.5,
+    );
     expect(sharpest(p)).toBeLessThan(40);
     for (const j of p) expect(j.z).toBeGreaterThan(wall - 0.0005);
   });
   it('hangs down over an edge in a bow and touches the corner without cutting it', () => {
     const h = house(5),
       around = new Around(h.s, h.w),
-      nest = h.s.items.find((i) => i.kind === 'nestBox')!,
+      nest = h.s.items.find(i => i.kind === 'nestBox')!,
       d = new Doll(),
       n = D.nest,
       fwd = new Vector3(Math.cos(nest.yaw), 0, -Math.sin(nest.yaw));
@@ -108,7 +118,7 @@ describe('a tail in the cage', () => {
     for (let i = 0; i < 240; i++) d.tick();
     const p = joints(d);
     expect(sharpest(p)).toBeLessThan(40);
-    const local = p.map((j) => j.clone().sub(new Vector3(nest.x, nest.y, nest.z)));
+    const local = p.map(j => j.clone().sub(new Vector3(nest.x, nest.y, nest.z)));
     for (const j of local) {
       const out = -n.x / 2 - j.dot(fwd);
       if (out < -0.003) expect(j.y).toBeGreaterThan(n.h - 0.003);

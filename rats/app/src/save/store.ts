@@ -23,10 +23,18 @@ export interface StoreOptions {
  * Loading takes the newest one that is whole.
  */
 export function createStore(options: StoreOptions = {}): SaveStore {
-  const say = options.say ?? (() => undefined), now = options.now ?? Date.now;
-  let where: Backend | null = null, last: string | null = null, olderAt = 0, refused: string | null = null, written = false, busy: Promise<void> = Promise.resolve(), pending = 0;
-  const ready: Promise<Backend> = (options.backend ?? bestBackend)().then((b) => {
-    if (b.kind === 'memory') say('This browser does not let the game keep a save. Your home lasts as long as this tab: use Export in the settings before you close it.');
+  const say = options.say ?? (() => undefined),
+    now = options.now ?? Date.now;
+  let where: Backend | null = null,
+    last: string | null = null,
+    olderAt = 0,
+    refused: string | null = null,
+    written = false,
+    busy: Promise<void> = Promise.resolve(),
+    pending = 0;
+  const ready: Promise<Backend> = (options.backend ?? bestBackend)().then(b => {
+    if (b.kind === 'memory')
+      say('This browser does not let the game keep a save. Your home lasts as long as this tab: use Export in the settings before you close it.');
     return (where = b);
   });
 
@@ -43,21 +51,42 @@ export function createStore(options: StoreOptions = {}): SaveStore {
   const read = async (b: Backend, key: string): Promise<{ text: string | null; opened: Opened | null; error: unknown }> => {
     const text = await b.read(key);
     if (text === null) return { text, opened: null, error: null };
-    try { return { text, opened: migrate(JSON.parse(unseal(text))), error: null }; } catch (error) { return { text, opened: null, error }; }
+    try {
+      return { text, opened: migrate(JSON.parse(unseal(text))), error: null };
+    } catch (error) {
+      return { text, opened: null, error };
+    }
   };
   /** Text whose checksum fails may still hold a readable game once every field is checked. */
-  const salvage = (text: string): Opened | null => { try { return migrate(JSON.parse(text.slice(text.indexOf('\n') + 1))); } catch { return null; } };
+  const salvage = (text: string): Opened | null => {
+    try {
+      return migrate(JSON.parse(text.slice(text.indexOf('\n') + 1)));
+    } catch {
+      return null;
+    }
+  };
 
   const write = async (s: GameState): Promise<void> => {
     if (refused) throw new SaveError(refused);
     s.time.savedAt = now();
-    const text = seal(pack(s)), entries: Record<string, string> = { current: text };
+    const text = seal(pack(s)),
+      entries: Record<string, string> = { current: text };
     if (last) {
       entries.previous = last;
-      if (now() - olderAt > OLDER_EVERY) { entries.older = last; olderAt = now(); }
+      if (now() - olderAt > OLDER_EVERY) {
+        entries.older = last;
+        olderAt = now();
+      }
     }
-    try { await (where ?? (await ready)).write(entries); }
-    catch (e) { throw new SaveError((e as DOMException)?.name === 'QuotaExceededError' ? 'There is no room left on this device to save the game. Free some space, or use Export in the settings.' : 'The game could not be saved just now. It will try again shortly.'); }
+    try {
+      await (where ?? (await ready)).write(entries);
+    } catch (e) {
+      throw new SaveError(
+        (e as DOMException)?.name === 'QuotaExceededError'
+          ? 'There is no room left on this device to save the game. Free some space, or use Export in the settings.'
+          : 'The game could not be saved just now. It will try again shortly.',
+      );
+    }
     if (!written) options.first?.();
     written = true;
     last = text;
@@ -66,40 +95,64 @@ export function createStore(options: StoreOptions = {}): SaveStore {
   return {
     async load() {
       await mine;
-      const b = where ?? (await ready), found: string[] = [];
+      const b = where ?? (await ready),
+        found: string[] = [];
       for (const key of ['current', 'previous', 'older']) {
         const r = await read(b, key);
         if (r.text === null) continue;
         if (r.opened) {
-          last = r.text; olderAt = now();
+          last = r.text;
+          olderAt = now();
           if (found.length) say('The last save was damaged, so the game went back to the one before it.');
           return r.opened.state;
         }
         // Never touch a save this version does not understand.
-        if (r.error instanceof SaveError && /newer version/.test(r.error.message)) { refused = r.error.message; throw r.error; }
+        if (r.error instanceof SaveError && /newer version/.test(r.error.message)) {
+          refused = r.error.message;
+          throw r.error;
+        }
         found.push(r.text);
       }
       for (const text of found) {
         const o = salvage(text);
-        if (o) { say('The save was damaged. Most of it could be mended, so have a look that everything is right.'); return o.state; }
+        if (o) {
+          say('The save was damaged. Most of it could be mended, so have a look that everything is right.');
+          return o.state;
+        }
       }
-      if (found.length) { await b.write({ broken: found[0]! }); say('The save could not be read, so a new game was started. The damaged copy is kept in this browser.'); }
+      if (found.length) {
+        await b.write({ broken: found[0]! });
+        say('The save could not be read, so a new game was started. The damaged copy is kept in this browser.');
+      }
       return null;
     },
     // One at a time and in order. With nothing waiting it starts at once, which matters while the page is closing.
     save(s) {
       const job = pending ? busy.then(() => write(s)) : write(s);
       pending++;
-      busy = job.catch(() => undefined).finally(() => { pending--; });
+      busy = job
+        .catch(() => undefined)
+        .finally(() => {
+          pending--;
+        });
       return job;
     },
-    toText: (s) => seal(pack(s)),
+    toText: s => seal(pack(s)),
     fromText(t) {
       const json = unseal(t);
       let raw: unknown;
-      try { raw = JSON.parse(json); } catch { throw new SaveError('This save has been changed or damaged on the way, so it cannot be opened safely.'); }
+      try {
+        raw = JSON.parse(json);
+      } catch {
+        throw new SaveError('This save has been changed or damaged on the way, so it cannot be opened safely.');
+      }
       return migrate(raw).state;
     },
-    async clear() { await busy; await (where ?? (await ready)).clear(); last = null; if (refused && /newer version/.test(refused)) refused = null; },
+    async clear() {
+      await busy;
+      await (where ?? (await ready)).clear();
+      last = null;
+      if (refused && /newer version/.test(refused)) refused = null;
+    },
   };
 }

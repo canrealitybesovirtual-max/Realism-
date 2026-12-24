@@ -158,10 +158,7 @@ export class WorldModel {
         this.graphs.set(zone, g);
         this.keys.set(zone, key);
       }
-      this.reoffer(
-        zone,
-        buildAffordances(zone, here, h, this.graphs.get(zone)!, zone === 'floor' || zone === 'bed' ? this.hides[zone] : []),
-      );
+      this.reoffer(zone, buildAffordances(zone, here, h, this.graphs.get(zone)!, zone === 'floor' || zone === 'bed' ? this.hides[zone] : []));
       moved = moved || nav;
     }
     this.version++;
@@ -185,8 +182,7 @@ export class WorldModel {
       const a = s.items[i]!,
         k = i * 5,
         p = this.poses;
-      if (a !== this.seen[i] || a.x !== p[k] || a.y !== p[k + 1] || a.z !== p[k + 2] || a.yaw !== p[k + 3] || a.variant !== p[k + 4])
-        return true;
+      if (a !== this.seen[i] || a.x !== p[k] || a.y !== p[k + 1] || a.z !== p[k + 2] || a.yaw !== p[k + 3] || a.variant !== p[k + 4]) return true;
     }
     return false;
   }
@@ -679,8 +675,7 @@ export class WorldModel {
     for (const q of this.placed)
       if (q.item.zone === zone && q.item.id !== self && !isLoose(q.kind))
         for (const b of q.boxes) if (b.y - b.hy < y + r * 1.6 && b.y + b.hy > y + 0.004 && distXZ(b, x, z) < r) return false;
-    if (zone === 'floor' && this.mazeOut && Math.abs(x - MAZE.x) < MAZE.size / 2 + r && Math.abs(z - MAZE.z) < MAZE.size / 2 + r)
-      return false;
+    if (zone === 'floor' && this.mazeOut && Math.abs(x - MAZE.x) < MAZE.size / 2 + r && Math.abs(z - MAZE.z) < MAZE.size / 2 + r) return false;
     return true;
   }
   /** Height of the ground a loose thing lies on. */

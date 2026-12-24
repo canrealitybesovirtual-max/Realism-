@@ -59,12 +59,10 @@ export function groupAdvice(s: GameState, news: readonly Rat[]): Advice[] {
     out: Advice[] = [],
     total = residents(s) + news.length,
     limit = cageLimit(s);
-  if (total === 1)
-    out.push({ tone: 'warn', text: 'Rats need company. A rat living alone becomes withdrawn, so plan for a second one soon.' });
+  if (total === 1) out.push({ tone: 'warn', text: 'Rats need company. A rat living alone becomes withdrawn, so plan for a second one soon.' });
   else if (home.length === 0)
     out.push({ tone: 'good', text: `${plural(news.length, 'rat')} coming together will keep each other company from the first night.` });
-  if (total > limit)
-    out.push({ tone: 'warn', text: `Your cage suits ${limit} rats and this would make ${total}. Add the second storey first.` });
+  if (total > limit) out.push({ tone: 'warn', text: `Your cage suits ${limit} rats and this would make ${total}. Add the second storey first.` });
   else if (total > 1 && home.length > 0) out.push({ tone: 'good', text: `There is room: this makes ${total} in a cage for ${limit}.` });
   const all = [...home, ...news],
     does = all.filter(r => isIntact(r, now, 'f')),

@@ -151,7 +151,7 @@ export class Graph {
       uvA.u,
       uvA.v,
       back,
-      [...via].reverse().map((v) => ({ ...v, how: v.back, back: v.how })),
+      [...via].reverse().map(v => ({ ...v, how: v.back, back: v.how })),
     );
     return true;
   }

@@ -28,7 +28,7 @@ export function watch(s: GameState, f: Fittings, at: readonly Table[], clock: nu
 export function place(s: GameState, t: Table): string {
   if (!s.housing.divider) return '';
   if (t.rats.length === 1) return ` on ${t.rats[0]!.name}'s side`;
-  return t.side ? ' on the males\' side' : t.rats.every((r) => r.sex === 'f') ? ' on the females\' side' : ' on the larger side';
+  return t.side ? " on the males' side" : t.rats.every(r => r.sex === 'f') ? " on the females' side" : ' on the larger side';
 }
 
 /** Food and water. On the daily round the cupboard is what counts; otherwise the bowl itself. */
@@ -42,7 +42,7 @@ function larder(s: GameState, at: readonly Table[], bus: Bus, mode: Mode): void 
       need += t.foodDay;
     }
     days = need > 0 ? (days + stock) / need : 99;
-    const some = at.some((t) => t.bowls >= 1);
+    const some = at.some(t => t.bowls >= 1);
     if (firstTime(s, 'food-low', days < 8 && some)) say(bus, 'care', `About ${daysOf(days)} of food left in the house. Time to order more.`);
     if (firstTime(s, 'food-last', days < 2 && some)) {
       say(bus, 'care', `The last of the food is in the bowl: ${daysOf(days)} at most.`);
@@ -51,7 +51,7 @@ function larder(s: GameState, at: readonly Table[], bus: Bus, mode: Mode): void 
   }
   for (const side of [0, 1] as const) {
     const key = side ? ':males' : '';
-    table(s, at.find((t) => t.side === side) ?? null, key, stock, bus, mode);
+    table(s, at.find(t => t.side === side) ?? null, key, stock, bus, mode);
   }
 }
 
@@ -60,7 +60,13 @@ function table(s: GameState, t: Table | null, key: string, stock: number, bus: B
   const empty = !!t && t.bowls < 1;
   const dry = !!t && t.bottles < 1;
   const there = t ? place(s, t) : '';
-  if (t && !empty && !mode.routine && t.bowls < Math.min(0.75 * t.foodDay, 0.4 * BOWL_G * t.larder.bowls.length) && again(s, `bowl-low${key}`, 1.5 * DAY)) {
+  if (
+    t &&
+    !empty &&
+    !mode.routine &&
+    t.bowls < Math.min(0.75 * t.foodDay, 0.4 * BOWL_G * t.larder.bowls.length) &&
+    again(s, `bowl-low${key}`, 1.5 * DAY)
+  ) {
     const low = `The food bowl${there} is nearly empty`;
     say(bus, 'care', stock < t.foodDay ? `${low} and so is the cupboard. Order pellets.` : `${low}.`);
   }
@@ -78,17 +84,19 @@ function table(s: GameState, t: Table | null, key: string, stock: number, bus: B
   const parched = nag(s, `water-out${key}`, dry, DAY / 2, 2 * DAY);
   if (parched) {
     const who = parched > 1 ? searching(t!, 'thirst') : '';
-    const what = t!.larder.bottles.length ? `The water bottle${there} is ${who ? 'still ' : ''}empty.` : `There is no water bottle${there || ' in the cage'}.`;
+    const what = t!.larder.bottles.length
+      ? `The water bottle${there} is ${who ? 'still ' : ''}empty.`
+      : `There is no water bottle${there || ' in the cage'}.`;
     say(bus, 'care', `${what}${who || ' Rats cannot go long without water.'}`);
     slow(s, bus, mode);
   }
 }
 /** Who suffers from it by now, as a sentence. */
 function searching(t: Table, need: 'hunger' | 'thirst'): string {
-  const them = t.rats.filter((r) => r.where === 'cage' && r.needs[need] > 0.9);
+  const them = t.rats.filter(r => r.where === 'cage' && r.needs[need] > 0.9);
   if (!them.length) return '';
   const how = need === 'thirst' ? 'badly thirsty' : 'very hungry';
-  return ` ${together(them.map((r) => r.name))} ${them.length > 1 ? 'are' : 'is'} ${how} and searching the cage.`;
+  return ` ${together(them.map(r => r.name))} ${them.length > 1 ? 'are' : 'is'} ${how} and searching the cage.`;
 }
 
 /** What a full round of bowls and bottles should last: a day at least. */
@@ -97,7 +105,8 @@ function enough(s: GameState, t: Table, bus: Bus): void {
   const thirsty = bottles.length > 0 && t.waterDay > BOTTLE_ML * bottles.length;
   const hungry = bowls.length > 0 && t.foodDay > BOWL_G * bowls.length;
   if (!nag(s, `fittings${t.side ? ':males' : ''}`, thirsty || hungry, 14 * DAY)) return;
-  const what = thirsty && hungry ? 'A full bowl and a full bottle no longer last' : `A full ${thirsty ? 'water bottle' : 'food bowl'} no longer lasts`;
+  const what =
+    thirsty && hungry ? 'A full bowl and a full bottle no longer last' : `A full ${thirsty ? 'water bottle' : 'food bowl'} no longer lasts`;
   say(bus, 'care', `${what} everybody${place(s, t)} a day. Add another${thirsty && hungry ? ' of each' : ''}.`);
 }
 
@@ -112,33 +121,42 @@ function home(s: GameState, f: Fittings, bus: Bus): void {
   if (n && h.bedding === 'none') say(bus, 'care', 'The cage tray is dirty and there is no bedding in it.');
   else if (n) {
     const none = h.bedding !== 'none' && (s.economy.stock[BEDDING_STOCK[h.bedding]] ?? 0) < 1 ? ' There is none left in the cupboard.' : '';
-    say(bus, 'care', turn(n, [
-      'The bedding is due for a change. Old bedding smells of ammonia, and that hurts lungs.',
-      'The cage still needs fresh bedding. You can smell it from the door.',
-      'The bedding is long overdue. Sneezing often starts this way.',
-    ]) + none);
+    say(
+      bus,
+      'care',
+      turn(n, [
+        'The bedding is due for a change. Old bedding smells of ammonia, and that hurts lungs.',
+        'The cage still needs fresh bedding. You can smell it from the door.',
+        'The bedding is long overdue. Sneezing often starts this way.',
+      ]) + none,
+    );
   }
   if (nag(s, 'chew', !f.chew, 30 * DAY, 60 * DAY))
     say(bus, 'care', 'There is nothing to gnaw in the cage. Teeth never stop growing, so hang or lay out a chew block.');
   if ((n = nag(s, 'crowded', crowding(s) > 1, 14 * DAY, 56 * DAY))) {
     const way = h.cage === 'standard' ? 'A second storey or a few good homes would help.' : 'Look for a few good homes.';
-    say(bus, 'social', turn(n, [
-      `${residents(s)} rats is more than this cage suits. ${way}`,
-      `It is still a squeeze with ${residents(s)} in the cage, and squabbles come easily. ${way}`,
-    ]));
+    say(
+      bus,
+      'social',
+      turn(n, [
+        `${residents(s)} rats is more than this cage suits. ${way}`,
+        `It is still a squeeze with ${residents(s)} in the cage, and squabbles come easily. ${way}`,
+      ]),
+    );
   }
 }
 
 /** There is food and water, but does this one get its share? */
 function hungry(s: GameState, r: Rat, at: readonly Table[], bus: Bus): void {
-  const t = at.find((x) => x.rats.includes(r));
+  const t = at.find(x => x.rats.includes(r));
   const thirsty = r.needs.thirst > 0.93 && !!t && t.bottles > 5;
   const starving = r.needs.hunger > 0.93 && !!t && t.bowls > 5;
   if (!nag(s, `starving:${r.id}`, thirsty || starving, DAY, 4 * DAY)) return;
   const { name } = r;
   const took = thirsty ? 'drunk' : 'eaten';
   if (t!.rats.length < 2) say(bus, 'care', `${name} has not ${took} for a long time, though ${words(r).they} could. Look what is in the way.`, r.id);
-  else if (thirsty) say(bus, 'care', `${name} cannot get a turn at the bottle and is badly thirsty. Hang another one well away from the first.`, r.id);
+  else if (thirsty)
+    say(bus, 'care', `${name} cannot get a turn at the bottle and is badly thirsty. Hang another one well away from the first.`, r.id);
   else say(bus, 'care', `${name} is pushed away from the bowl and is very hungry. Put another one down well away from the first.`, r.id);
 }
 
@@ -161,36 +179,61 @@ function left(s: GameState, r: Rat, bus: Bus): void {
 
 /** One rat: is it well and in company? */
 function lookOver(s: GameState, r: Rat, bus: Bus, mode: Mode): void {
-  const now = s.time.bio, id = r.id, d = ageDays(r, now), w = words(r);
+  const now = s.time.bio,
+    id = r.id,
+    d = ageDays(r, now),
+    w = words(r);
   if (r.where === 'cage') nag(s, `out:${id}`, false, DAY);
   if (nag(s, `thin:${id}`, d > 30 && ownWeight(r, now) < 0.8 * idealWeight(r, now, true), 5 * DAY))
     say(bus, 'health', `${r.name} is getting thin. You can feel ${w.their} backbone.`, id);
 
   const weak = nag(s, `weak:${id}`, r.health < 0.35, 3 * DAY);
   if (weak) {
-    say(bus, 'health', turn(weak, [
-      `${r.name} is very weak, sits hunched and ${w.their} coat is rough. ${w.They} needs help today.`,
-      `${r.name} is no better and hardly leaves the nest.${r.illness && !r.illness.treated ? ` The vet will see ${w.them} whatever is in your purse.` : ' Food, water and quiet matter most now.'}`,
-      `Every day counts for ${r.name} now. With care it can still turn round.`,
-    ]), id);
+    say(
+      bus,
+      'health',
+      turn(weak, [
+        `${r.name} is very weak, sits hunched and ${w.their} coat is rough. ${w.They} needs help today.`,
+        `${r.name} is no better and hardly leaves the nest.${r.illness && !r.illness.treated ? ` The vet will see ${w.them} whatever is in your purse.` : ' Food, water and quiet matter most now.'}`,
+        `Every day counts for ${r.name} now. With care it can still turn round.`,
+      ]),
+      id,
+    );
     if (weak < 3) slow(s, bus, mode);
   }
-  const i = r.illness, long = !!i && !i.treated && i.severity > 0.2 && now - i.since > 8 * DAY;
+  const i = r.illness,
+    long = !!i && !i.treated && i.severity > 0.2 && now - i.since > 8 * DAY;
   const ill = nag(s, `ill:${id}`, long, 14 * DAY, 28 * DAY);
-  if (ill) say(bus, 'health', turn(ill, [
-    `${signOf(r)} It is not clearing up by itself.`,
-    `${r.name} has been unwell for ${Math.round((now - i!.since) / WEEK)} weeks. ${w.They} needs the vet.`,
-  ]), id);
+  if (ill)
+    say(
+      bus,
+      'health',
+      turn(ill, [
+        `${signOf(r)} It is not clearing up by itself.`,
+        `${r.name} has been unwell for ${Math.round((now - i!.since) / WEEK)} weeks. ${w.They} needs the vet.`,
+      ]),
+      id,
+    );
 
   if (firstTime(s, `old:${id}`, lifeFraction(r, now) > 0.93 && now - r.born > 20 * MONTH)) {
-    say(bus, 'info', `${r.name} is ${Math.round((now - r.born) / MONTH)} months old and slowing down. ${w.They} sleeps a lot and is wobbly behind. Low, soft beds and your company help most.`, id);
+    say(
+      bus,
+      'info',
+      `${r.name} is ${Math.round((now - r.born) / MONTH)} months old and slowing down. ${w.They} sleeps a lot and is wobbly behind. Low, soft beds and your company help most.`,
+      id,
+    );
   }
   const alone = nag(s, `alone:${id}`, r.needs.company > 0.85 && d > WEANED_DAY, 14 * DAY, 56 * DAY);
   if (alone) {
-    say(bus, 'social', turn(alone, [
-      `${r.name} is lonely. ${w.They} sits hunched and has stopped playing. Rats need other rats.`,
-      `${r.name} is still on ${w.their} own. Another rat would warm, groom and talk to ${w.them} in ways we cannot.`,
-    ]), id);
+    say(
+      bus,
+      'social',
+      turn(alone, [
+        `${r.name} is lonely. ${w.They} sits hunched and has stopped playing. Rats need other rats.`,
+        `${r.name} is still on ${w.their} own. Another rat would warm, groom and talk to ${w.them} in ways we cannot.`,
+      ]),
+      id,
+    );
   }
   if (r.pregnancy && firstTime(s, `due:${id}`, r.pregnancy.due - now < 2 * DAY))
     say(bus, 'info', `${r.name} is carrying paper to the nest. The pups will come in a day or two.`, id);
@@ -199,42 +242,79 @@ function lookOver(s: GameState, r: Rat, bus: Bus, mode: Mode): void {
 
 /** Milestones worth a word: eyes open, weaned, birthdays. */
 function growingUp(s: GameState, r: Rat, bus: Bus): void {
-  const now = s.time.bio, d = ageDays(r, now), year = Math.floor(d / 365);
+  const now = s.time.bio,
+    d = ageDays(r, now),
+    year = Math.floor(d / 365);
   // Nobody sings to a rat that is starving or ill.
   const merry = r.health > 0.65 && r.needs.hunger < 0.9 && r.needs.thirst < 0.9 && !(r.illness && !r.illness.treated && r.illness.severity > NOTICE);
   if (year > 0 && d - 365 * year < 1 && merry && firstTime(s, `birthday${year}:${r.id}`, true)) {
     const w = words(r);
-    say(bus, 'info', year === 1
-      ? `${r.name} is one year old today, and in ${w.their} prime.`
-      : year === 2 ? `${r.name} is two today. That is a fine age for a rat.` : `${r.name} is three today. Very few rats see that birthday.`, r.id);
+    say(
+      bus,
+      'info',
+      year === 1
+        ? `${r.name} is one year old today, and in ${w.their} prime.`
+        : year === 2
+          ? `${r.name} is two today. That is a fine age for a rat.`
+          : `${r.name} is three today. Very few rats see that birthday.`,
+      r.id,
+    );
   }
   if (r.source !== 'bred' || d < 14.5 || d >= WEANED_DAY + 2) return;
-  const eyes = d < 16 && firstTime(s, `eyes:${r.motherId}`, true, 10 * DAY), weaned = d >= WEANED_DAY && firstTime(s, `weaned:${r.motherId}`, true, 10 * DAY);
+  const eyes = d < 16 && firstTime(s, `eyes:${r.motherId}`, true, 10 * DAY),
+    weaned = d >= WEANED_DAY && firstTime(s, `weaned:${r.motherId}`, true, 10 * DAY);
   if (!eyes && !weaned) return;
-  let boys = 0, girls = 0;
-  for (const id in s.rats) { const o = s.rats[id]!; if (o.motherId === r.motherId && o.born === r.born) { if (o.sex === 'm') boys++; else girls++; } }
-  const mother = r.motherId ? s.rats[r.motherId] : undefined, one = boys + girls === 1, whose = mother ? `${mother.name}'s` : 'The';
-  if (eyes) say(bus, 'info', one
-    ? `${whose} pup has opened ${words(r).their} eyes.`
-    : `${whose} pups have opened their eyes. The world is suddenly very interesting.`, r.motherId);
-  if (weaned) say(bus, 'info', `${whose} ${one ? 'pup is' : 'pups are'} weaned.${boys && girls ? ' Boys and girls must be apart by five weeks.' : ''}`, r.motherId);
+  let boys = 0,
+    girls = 0;
+  for (const id in s.rats) {
+    const o = s.rats[id]!;
+    if (o.motherId === r.motherId && o.born === r.born) {
+      if (o.sex === 'm') boys++;
+      else girls++;
+    }
+  }
+  const mother = r.motherId ? s.rats[r.motherId] : undefined,
+    one = boys + girls === 1,
+    whose = mother ? `${mother.name}'s` : 'The';
+  if (eyes)
+    say(
+      bus,
+      'info',
+      one ? `${whose} pup has opened ${words(r).their} eyes.` : `${whose} pups have opened their eyes. The world is suddenly very interesting.`,
+      r.motherId,
+    );
+  if (weaned)
+    say(
+      bus,
+      'info',
+      `${whose} ${one ? 'pup is' : 'pups are'} weaned.${boys && girls ? ' Boys and girls must be apart by five weeks.' : ''}`,
+      r.motherId,
+    );
 }
 
 /** Young of both sexes under one roof, about to be old enough. A grown pair kept together is a choice, and needs no reminder. */
 function mixedSexes(s: GameState, bus: Bus, mode: Mode): void {
-  let does = false, bucks = false, young = false;
+  let does = false,
+    bucks = false,
+    young = false;
   for (const id in s.rats) {
-    const r = s.rats[id]!, d = ageDays(r, s.time.bio);
+    const r = s.rats[id]!,
+      d = ageDays(r, s.time.bio);
     if (r.neutered || d < SEPARATE_DAY - 5) continue;
-    if (r.sex === 'f') does = true; else bucks = true;
+    if (r.sex === 'f') does = true;
+    else bucks = true;
     if (d < SEPARATE_DAY + 14) young = true;
   }
   const n = nag(s, 'mixed', does && bucks && young && !s.housing.divider, WEEK);
   if (!n) return;
-  say(bus, 'social', turn(n, [
-    'Young boys and girls are sharing a cage and can already breed. Fit the divider, or have the boys neutered.',
-    'Boys and girls are still together. Brothers do not know their sisters, and there may be pups on the way already.',
-  ]));
+  say(
+    bus,
+    'social',
+    turn(n, [
+      'Young boys and girls are sharing a cage and can already breed. Fit the divider, or have the boys neutered.',
+      'Boys and girls are still together. Brothers do not know their sisters, and there may be pups on the way already.',
+    ]),
+  );
   if (n === 1) slow(s, bus, mode);
 }
 const daysOf = (d: number): string => (d < 1.5 ? 'a day' : `${Math.round(d)} days`);

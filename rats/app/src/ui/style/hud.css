@@ -153,6 +153,15 @@
     display: none;
   }
 }
+@container topline (max-width: 210px) {
+  .when b {
+    min-width: 0;
+    font-size: 14.5px;
+  }
+  .timebar .iconbtn {
+    min-width: 34px;
+  }
+}
 .pace:hover {
   background: var(--raise);
 }
@@ -506,7 +515,7 @@ kbd {
   z-index: 2;
   display: flex;
   gap: 2px;
-  width: min(262px, 100vw / var(--scale) - 98px);
+  width: min(262px, 100vw / var(--scale) - 98px - var(--card, 0px));
   padding: 3px;
   border-radius: 16px;
   background: var(--bg-solid);
@@ -541,6 +550,12 @@ kbd {
 }
 .clickbtn:active {
   scale: 0.93;
+}
+/* Below a card with six cues on a low screen every line counts. */
+.hud.low .clickbtn {
+  bottom: calc(80px + var(--safe-b));
+  width: 68px;
+  height: 68px;
 }
 .prompts.small:not(.walking):has(~ .clickbtn) {
   right: calc(102px + var(--safe-r));
@@ -726,7 +741,7 @@ kbd {
   --card: 342px;
 }
 [data-card='side'] .hud.low {
-  --card: 320px;
+  --card: calc(var(--broad) + 14px);
 }
 [data-card='side'] .top-line {
   --aside: calc(var(--card) - 4px);
@@ -748,11 +763,11 @@ kbd {
 }
 [data-card='side'] .prompts.small {
   right: calc(var(--card) + 78px + var(--safe-r));
-  max-width: calc(100% - var(--card) - 92px);
+  max-width: calc(100% - var(--card) - 92px - var(--safe-l) - var(--safe-r));
 }
 [data-card='side'] .prompts.small.walking {
   right: calc(var(--card) + 12px + var(--safe-r));
-  max-width: calc(100% - var(--card) - 188px);
+  max-width: calc(100% - var(--card) - 188px - var(--safe-l) - var(--safe-r));
 }
 [data-card='side'] .tools.small,
 [data-card='side'] .clickbtn {
@@ -760,7 +775,7 @@ kbd {
 }
 [data-card='side'] .prompts.small:not(.walking):has(~ .clickbtn) {
   right: calc(var(--card) + 98px + var(--safe-r));
-  max-width: calc(100% - var(--card) - 112px);
+  max-width: calc(100% - var(--card) - 112px - var(--safe-l) - var(--safe-r));
 }
 
 .dot {
