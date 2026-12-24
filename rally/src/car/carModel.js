@@ -297,10 +297,10 @@ function glassDirt(mat, U) {
           tint = mix(max(tint, mix(mix(mix(.58, .8, back), .86, rear), .48, screen) * (1. - lamp)), tint, gInner);
           // the sliding vent: two rails and the clear moulded scoop standing in from the glass
           gVent = step(.58, ax) * step(-.068, p.z) * step(p.z, .331) * step(.4, abs(gn.x) + abs(gn.y)) * (1. - screen) * float(gl_FrontFacing);
-          gFrame = gVent * max(step(abs(p.y - 1.063), .0105), step(abs(p.y - 1.1595), .0105)) * FRAME_A;   // smoked plastic, not a black bar
+          gFrame = gVent * max(step(abs(p.y - 1.063), .0105), step(abs(p.y - 1.1595), .0105)) * FRAME_A * (1. - .6 * gInner);   // smoked plastic, not a black bar; from the seat, against the light, hardly there
           float vent = gVent * step(1.05, p.y) * step(p.y, 1.17) * step(p.z, .045) * step(.016, 1.105 - .3817 * p.y - ax), rimV = 1. - abs(dot(gn, normalize(ce - p)));
           gDrop *= 1. - step(.01, gFrame);   // the rails are no pane: drops only on them stood in two rows
-          tint = max(tint, max(vent * (.05 + .34 * rimV * rimV), gFrame)); diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.03), max(gFrame, vent * rimV));   // clear plastic: darkest seen edge on
+          tint = max(tint * (1. - .7 * gVent * gInner), max(vent * (.05 + .34 * rimV * rimV) * (1. - .65 * gInner), gFrame)); diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.03), max(gFrame, vent * rimV));   // clear plastic: darkest seen edge on (from the seat it takes a tenth of the light: more stood there as grey boards on snow)
           gDirt *= 1. - max(vent, step(.01, gFrame));
           diffuseColor.a = mix(tint, .92, gDirt);
           diffuseColor.rgb = mix(diffuseColor.rgb, uDirtCol * 1.1, gDirt);
@@ -326,7 +326,7 @@ function glassDirt(mat, U) {
         #include <opaque_fragment>`);
     carEnv(sh);
   };
-  mat.customProgramCacheKey = () => 'glassdirt17';
+  mat.customProgramCacheKey = () => 'glassdirt18';
 }
 // ---- brake discs glow when hot: per-wheel temperature (instance attribute aHeat, C above ambient) drives a
 // blackbody-like emission on the friction ring (not the hat): dull red from ~550 C, orange-yellow toward 900 C.
