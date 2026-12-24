@@ -68,6 +68,7 @@ export class Dust {
           { float dc = length(iPS.xyz - cameraPosition); vNear = smoothstep(iPS.w * .35, iPS.w * 1.1 + 1.2, dc); }`)
         .replace('#include <beginnormal_vertex>', 'vec3 objectNormal = normalize(cameraPosition - iPS.xyz);');
       sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>
+        #define SUN_SEES true   // (src/render/look.js) dust is lit from every side
         uniform sampler2D tPuff; varying vec4 vCA; varying vec2 vPuv; varying float vNear, vUp; varying vec2 vRot; vec3 puffN;`)
         .replace('#include <map_fragment>', `vec4 pf = texture2D(tPuff, vPuv);
           diffuseColor = vec4(vCA.rgb, pf.a * vCA.a * vNear * smoothstep(0., 1., vUp));   // thins out toward the ground: the road would cut the quad off in a straight line

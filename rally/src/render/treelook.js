@@ -188,6 +188,7 @@ void RE_Direct_Leaf( const in IncidentLight directLight, const in vec3 geometryP
 }
 #undef RE_Direct
 #define RE_Direct RE_Direct_Leaf
+#define SUN_SEES tlBark < 0.5 || dot( geometryNormal, directLight.direction ) > 0.0   // (look.js) leaves take the sun from behind too
 `;
 // Adds the leaf light to a shader. The caller sets tlBark (and tlSelf) before the lights.
 //  needles shade each other from the sky's reflection, which on dark needles read as grey dust: envSpec keeps a little

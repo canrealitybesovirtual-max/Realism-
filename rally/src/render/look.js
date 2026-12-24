@@ -119,7 +119,17 @@ function patchChunks(nCascades) {
 	{
 		directionalLight = directionalLights[ 0 ];
 		getDirectionalLightInfo( directionalLight, directLight );
-		if ( directLight.color.g > 0.0 ) {   // no sun under a closed deck: no lookups, no shading (a uniform branch)
+		// no sun under a closed deck (a uniform branch), and none on the sides that face away from it, about half of all that
+		// stands: every term is zero there, so no lookups and no shading. SUN_SEES: a material that takes the light from behind
+		// too, or reads directLight or sunOpen afterwards, defines its own
+		#ifndef SUN_SEES
+			#ifdef USE_CLEARCOAT
+				#define SUN_SEES max( dot( geometryNormal, directLight.direction ), dot( geometryClearcoatNormal, directLight.direction ) ) > 0.0
+			#else
+				#define SUN_SEES dot( geometryNormal, directLight.direction ) > 0.0
+			#endif
+		#endif
+		if ( directLight.color.g > 0.0 && ( SUN_SEES ) ) {
 		float sunSh = 0.0, sunRem = 1.0, sunCar = 1.0;
 		if ( directLight.visible && receiveShadow ) {
 			#pragma unroll_loop_start
@@ -136,7 +146,7 @@ function patchChunks(nCascades) {
 					}
 				}
 				#else
-				if ( sunRem > 0.001 ) {
+				if ( sunRem > 0.001 && sunCar > 0.0 ) {   // (in the car's own full shade, most of the cabin, the trees' cannot matter)
 					vec4 scw = vDirectionalShadowCoord[ i ];
 					vec3 sc = scw.xyz / scw.w;
 					vec2 e2 = min( sc.xy, 1.0 - sc.xy );
@@ -156,9 +166,9 @@ function patchChunks(nCascades) {
 			}
 			#pragma unroll_loop_end
 		}
-		sunOpen = sunRem;
+		sunOpen = sunCar > 0.0 ? sunRem : 0.0;   // (the maps were not asked)
 		directLight.color *= ( sunSh + sunRem ) * sunCar;
-		RE_Direct( directLight, geometryPosition, geometryNormal, geometryViewDir, geometryClearcoatNormal, material, reflectedLight );
+		if ( directLight.color.g > 0.0 ) RE_Direct( directLight, geometryPosition, geometryNormal, geometryViewDir, geometryClearcoatNormal, material, reflectedLight );
 		}
 	}
 	#if ( NUM_DIR_LIGHTS > NUM_DIR_LIGHT_SHADOWS )

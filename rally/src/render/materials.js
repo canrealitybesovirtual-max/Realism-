@@ -73,6 +73,10 @@ vec3 nsample(sampler2D t, vec2 uv, float far){ return mix(texture2D(t, uv).xyz, 
 const FAR_SHADE = /* glsl */`uniform sampler2D uShT; uniform float uShS;
 float farShade(vec2 xz, float open) { vec2 dx = dFdx(xz) * uShS * .6, dy = dFdy(xz) * uShS * .6; return open * uShS > 0. ? mix(1., textureGrad(uShT, xz * uShS, dx, dy).r, open) : 1.; }
 `;
+// (look.js) where the ground asks the sun's maps: snow sparkles whichever way it faces, and while a car's lamps are on
+// (lamps.js: their front and rear strengths) sunOpen is read for their light too
+const sunSees = () => '#define SUN_SEES gGlint > 0. || dot( geometryNormal, directLight.direction ) > 0.'
+  + (LAMPS.installed ? Array.from({ length: LAMPS.sets }, (_, s) => ` || hlU[${s * 6}].w + hlU[${s * 6 + 4}].w > 0.`).join('') : '') + '\n';
 const GLINT = /* glsl */`
 // snow / ice sparkle: a few ice crystals per cell (~1.6 cm) are tilted facets; one that reflects the sun
 // into the eye flashes. Fades out where a cell gets under ~1 px (no shimmer at distance).
@@ -184,7 +188,7 @@ export function terrainMaterial(biome) {
         ${lo ? 'varying vec3 vTone;' : ''}
         uniform highp sampler2DArray tGC, tGN; uniform sampler2D uRoadT, tNz${desert ? ', uBushT' : ''}; uniform float uGS[8], uGR[8], uGP[8], uGG[8]; uniform vec3 uGM[8], uGT[8]; uniform float uWet, uSnow, uSnowB, uRain, uTime, uGrain;
         varying vec4 vMat, vMat2; varying vec3 vAux; varying vec3 vW; varying vec3 vWN; uniform vec3 uSunW;
-        ` + FAR_SHADE + `vec3 gAlb; vec3 gNW; float gRough; float gAO; float gSpec; float gWat; float gGlint; float gLeaf; float gSnow; float gSun;` + SWARD_GLSL + SCRUB_GLSL + HEX + `
+        ` + sunSees() + FAR_SHADE + `vec3 gAlb; vec3 gNW; float gRough; float gAO; float gSpec; float gWat; float gGlint; float gLeaf; float gSnow; float gSun;` + SWARD_GLSL + SCRUB_GLSL + HEX + `
         // height of the wind-packed snow surface (m): long drifts across the wind, small ripples on them
         float drift(vec2 p, float fine) { vec2 w = vec2(dot(p, vec2(.86, .51)), dot(p, vec2(-.51, .86)));
           w += (vnoise(w * .21) - .5) * 3.; float a = vnoise(w * vec2(.34, .12)), b = vnoise(w * vec2(1.15, .38) + 7.);
@@ -681,7 +685,7 @@ export function roadMaterial(biome, surface = BIOMES[biome].surface) {
     inject(s, {
       vert: NOISE + PROFILE + `uniform sampler2D uShT; uniform float uShS; varying float vFSh; attribute vec2 aSf; attribute vec2 aRU; attribute vec2 aLX; uniform vec3 uSunW; varying vec2 vRU; varying vec2 vSf; varying vec3 vW; varying vec3 vWN; varying vec3 vPrf; varying float vSunSh; varying vec2 vLX;`,
       vMain: 'vRU = aRU; vLX = aLX; vSf = aSf; vW = (modelMatrix * vec4(transformed, 1.)).xyz; vFSh = uShS > 0. ? textureLod(uShT, vW.xz * uShS, 0.).r : 1.; vWN = normalize(mat3(modelMatrix) * objectNormal);',
-      fPars: `${lo ? '#define LO\n' : ''}${LOOK.night && LAMPS.installed ? '#define NIGHT\n' : ''}#define HL_FILL .05\n#define KIND ${KIND_ID[k] ?? 0}\n#define TILE_S ${TILE_STONE.toFixed(2)}
+      fPars: `${lo ? '#define LO\n' : ''}${LOOK.night && LAMPS.installed ? '#define NIGHT\n' : ''}#define HL_FILL .05\n${sunSees()}#define KIND ${KIND_ID[k] ?? 0}\n#define TILE_S ${TILE_STONE.toFixed(2)}
         uniform sampler2D tA,tAN,tAR,tB,tBN,tS,tSN,tSR,tNz; uniform vec3 uSunW, uFine, uStone, uSoil; uniform vec4 uTurf; uniform float uTA, uTB, uPOM, uAlt, uWet, uWetBase, uRain, uTime, uPudFill, uGrain;
         varying float vFSh; varying vec2 vRU; varying vec2 vSf; varying vec3 vW; varying vec3 vWN; varying vec3 vPrf; varying float vSunSh; varying vec2 vLX; vec3 gAlb; vec3 gNW, gNS; float gRough; float gSpec; float gCav; float gSh; float gGlint; vec2 gRoadDir; float gSplash; float gU, gV, gHW; float gCar; uniform vec4 uCorr; uniform mat4 uCarW; uniform vec3 uCarC; uniform float uCarOn, uCarAO, uGroundE;` + PROFILE + GLINT + HEX2,
       frag: {
