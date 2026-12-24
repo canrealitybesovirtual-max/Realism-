@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import type { LampId, RoomMap, Stage } from '../core/types';
 import { roomMaterial, reflective, type RoomUniforms } from './roomMaterial';
 import { velvet } from './velvet';
@@ -62,6 +63,16 @@ const LOOK: Record<string, { atlas: 0 | 1 | null; p: P; maps?: string; bump?: nu
 };
 /** Cheap enough and flat enough to leave out of the sun's shadow map. */
 const NO_SHADOW = new Set(['wall', 'moulding', 'floor', 'rug', 'print', 'laptop', 'marble']);
+
+/** Solid parts of the window in its plane: y from, to, z from, to; a few millimetres in from their edges. */
+const SASHES = [
+  [0.0, 2.9, -1.258, -1.109],
+  [0.0, 2.9, -0.43, -0.226],
+  [0.0, 2.9, 0.503, 0.707],
+  [0.0, 2.9, 1.387, 1.535],
+  [0.0, 0.103, -1.2, 1.5],
+  [2.748, 2.9, -1.2, 1.5],
+] as const;
 
 export function buildRoom(gltf: THREE.Object3D, u: RoomUniforms, maps: [THREE.Texture, THREE.Texture], map: RoomMap): Room {
   const group = new THREE.Group();
@@ -165,15 +176,29 @@ export function buildRoom(gltf: THREE.Object3D, u: RoomUniforms, maps: [THREE.Te
   // Triangles nobody can see were left out of the model, and here and there a hairline is open between the pieces. Behind the walls and their
   // mouldings it is as light as the paint, so no dark dots show; under the floor boards and the hems of cloth it is dark.
   const B = [-3.64, -0.012, -1.99, 1.79, 3.43, 1.77],
-    back = new THREE.BoxGeometry(B[3] - B[0], B[4] - B[1], B[5] - B[2]);
-  back.setIndex(Array.from(back.index!.array).slice(6)); // the first side (+X) is the window
-  const up = back.getAttribute('normal'),
-    shade = new Float32Array(up.count * 3).fill(0.8);
-  for (let i = 0; i < up.count; i++) if (up.getY(i) < -0.5) shade.fill(0.004, i * 3, i * 3 + 3);
-  back.setAttribute('color', new THREE.BufferAttribute(shade, 3));
-  const dark = new THREE.Mesh(back, new THREE.MeshLambertMaterial({ vertexColors: true, reflectivity: 0, side: THREE.BackSide }));
-  dark.position.set((B[0] + B[3]) / 2, (B[1] + B[4]) / 2, (B[2] + B[5]) / 2);
-  dark.updateMatrix();
+    shell = new THREE.BoxGeometry(B[3] - B[0], B[4] - B[1], B[5] - B[2]);
+  shell.translate((B[0] + B[3]) / 2, (B[1] + B[4]) / 2, (B[2] + B[5]) / 2);
+  shell.setIndex(Array.from(shell.index!.array).slice(6)); // the first side (+X) is the window
+  const tint = (g: THREE.BufferGeometry, side: THREE.Color, floor = side): THREE.BufferGeometry => {
+    const n = g.getAttribute('normal'),
+      c = new Float32Array(n.count * 3);
+    for (let i = 0; i < n.count; i++) (n.getY(i) < -0.5 ? floor : side).toArray(c, i * 3);
+    return g.setAttribute('color', new THREE.BufferAttribute(c, 3));
+  };
+  const paint = col(0.8, 0.8, 0.8),
+    parts = [tint(shell, paint, col(0.004, 0.004, 0.004))];
+  // Posts and rails of the window: the garden must not shine through their seams.
+  for (const [y0, y1, z0, z1] of SASHES)
+    parts.push(
+      tint(new THREE.PlaneGeometry(z1 - z0, y1 - y0).rotateY(Math.PI / 2).translate(1.829, (y0 + y1) / 2, (z0 + z1) / 2), paint),
+    );
+  // Rug and boards end in a ragged line a hand's breadth under the bed. What shows of the gap from close by is shaded rug, not a black tooth.
+  // Its normals point down, away from sun and window: nothing here casts a shadow on it.
+  const rug = tint(new THREE.PlaneGeometry(2, 1.2).rotateX(Math.PI / 2).translate(-0.3, 0.0088, -0.38), col(0.165, 0.162, 0.15)),
+    n = rug.getAttribute('normal');
+  for (let i = 0; i < n.count; i++) n.setY(i, 1);
+  parts.push(rug);
+  const dark = new THREE.Mesh(mergeGeometries(parts), new THREE.MeshLambertMaterial({ vertexColors: true, reflectivity: 0, side: THREE.BackSide }));
   dark.matrixAutoUpdate = false;
   dark.name = 'backing';
   group.add(dark);

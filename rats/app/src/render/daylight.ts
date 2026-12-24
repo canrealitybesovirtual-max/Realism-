@@ -153,7 +153,7 @@ export function daylightAt(hour: number, d: Daylight): Daylight {
     .lerp(NIGHT, night)
     .multiplyScalar(total);
   // What comes through the window: mostly the lower sky. Kept a shade warmer than neutral at noon, as a photographer would balance it.
-  tmp.setRGB(1.035, 1, 0.915);
+  tmp.setRGB(1.045, 1, 0.885);
   tmp2.copy(evening ? WARM_HORIZON : PINK).multiplyScalar(0.98);
   d.garden
     .copy(tmp)

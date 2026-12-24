@@ -52,7 +52,8 @@ export class Studio {
   }
 
   portrait(rat: Rat, m: Morph, size: number): Promise<string> {
-    const key = `${JSON.stringify(rat.coat)}|${m.stage}|${size}|${[m.head, m.ears, m.pup, m.fat, m.belly, m.fur, m.pink, m.grey, m.eyesOpen].map(v => Math.round(v * 8)).join()}`;
+    const shape = [m.head, m.ears, m.pup, m.fat, m.belly, m.fur, m.pink, m.grey, m.eyesOpen].map(v => Math.round(v * 8));
+    const key = `${JSON.stringify(rat.coat)}|${m.stage}|${size}|${shape.join()}`;
     const have = this.cache.get(key);
     if (have) return have;
     const p = this.queue.then(() => this.take(rat, m, size));
@@ -182,6 +183,7 @@ export class Studio {
     b.setMorphs(m, 1 - m.eyesOpen, 1 - m.eyesOpen, 0.4, 0);
     this.pose(b, m, rat.coat.dumbo);
     b.root.updateMatrixWorld(true);
+    b.setLimbs(true);
     const grown = THREE.MathUtils.smoothstep(m.ears, 0.4, 1),
       wide = THREE.MathUtils.lerp(0.138, 0.104, grown);
     const at = new THREE.Vector3(0.012, THREE.MathUtils.lerp(0.05, 0.053, grown), THREE.MathUtils.lerp(0.066, 0.058, grown));
@@ -195,6 +197,7 @@ export class Studio {
       step = Math.max(0, Math.log2((2.3 * mm) / 0.00026)),
       k = Math.floor(step);
     b.shellCount = 32;
+    b.furMesh = 0;
     u.uSoft.value = 0;
     b.eye = this.camera;
     b.shells.visible = m.fur > 0.03;

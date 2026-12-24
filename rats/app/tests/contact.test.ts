@@ -1,8 +1,11 @@
+import { Vector3 } from 'three';
 import { describe, expect, it } from 'vitest';
 import { Around } from '../src/rig/anim/around';
 import { Doll, Skin } from './bodykit';
-import { at, house } from './mindkit';
+import { CAGE, D } from '../src/world/kinds';
+import { at, house, STEP } from './mindkit';
 import { Truth } from './truth';
+import { setup } from './worldkit';
 
 /**
  * Rats living in the real cage, watched for minutes: how much of their skin and bones is inside something it may not be in.
@@ -75,4 +78,26 @@ describe('against the world', () => {
       expect(share(deep), `${k}: % of looks deep inside, last ${where}`).toBeLessThan(0.1);
     }
   }, 240000);
+  it('a ball gives way to a rat that walks into it, and is never inside one', () => {
+    const { m, s } = setup((g) => {
+        g.items.length = 0;
+        g.rats = Object.fromEntries(Object.entries(g.rats).slice(0, 1));
+      }),
+      a = Object.values(s.rats)[0]!,
+      x0 = CAGE.x0 + 0.12;
+    a.where = 'cage';
+    a.weight = 0.3;
+    a.yaw = Math.PI / 2;
+    m.spawn('ball', 'cage', new Vector3(x0 + 0.12, CAGE.y + 0.05, CAGE.z), s, 0);
+    const ball = s.items.find((i) => i.kind === 'ball')!,
+      start = ball.x;
+    let least = 9;
+    for (let i = 0; i < 120; i++) {
+      a.pos = [x0 + i * STEP * 0.12, ball.y, CAGE.z + 0.004];
+      m.update(STEP, s);
+      least = Math.min(least, Math.hypot(ball.x - Math.min(ball.x, a.pos[0] + 0.055), ball.z - a.pos[2]));
+    }
+    expect(ball.x - start).toBeGreaterThan(0.08);
+    expect(least).toBeGreaterThan(D.ball.r + 0.028 - 0.008);
+  });
 });

@@ -4,6 +4,7 @@ import type { Listing } from '../../core/types';
 import { groupAdvice, type Advice } from '../advice';
 import { stageOf } from '../../sim/lifecycle';
 import { useApp } from '../ctx';
+import { dividerNeeds, fitDivider, needText } from '../divider';
 import { Icon } from '../icons';
 import { useNav } from '../nav';
 import { Empty, Fact, Meter, Portrait } from '../parts';
@@ -173,14 +174,20 @@ function Detail({ l }: { l: Listing }) {
       bring(list);
       return;
     }
+    const need = dividerNeeds(s),
+      cost = list.reduce((n, x) => n + x.price, 0);
     app.ask({
       title: 'Females and males together?',
-      body: `Left together they will have pups within weeks, often ten at a time. The divider splits the cage in two halves. ${lonely(list)}`,
-      yes: 'Fit the divider',
+      body: `Left together they will have pups within weeks, often ten at a time. The divider splits the cage in two halves. ${lonely(list)}${
+        need ? ` It needs ${needText(need)}.` : ''
+      }`,
+      yes: need ? `Fit the divider for ${money(need.price)}` : 'Fit the divider',
       no: 'Cancel',
       onYes: () => {
-        bring(list);
-        app.run(app.commands.setDivider(true));
+        // First the divider. Without it nobody comes, and we say what is in the way.
+        const no = fitDivider(app, cost);
+        if (no) app.toast(no);
+        else bring(list);
       },
       other: { text: 'Let them live together', act: () => bring(list) },
     });

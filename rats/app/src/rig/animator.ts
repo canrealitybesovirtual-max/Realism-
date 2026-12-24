@@ -11,6 +11,7 @@ import { clamp, eulerQ, lerp, limitQ, spring, ss, TAU } from './anim/math';
 import { C, F, N, PAW, paw, type Pose } from './anim/pose';
 import { bone, BONES, Rig, type RigInfo, TAIL } from './anim/rig';
 import { Tail, type TailPose } from './anim/tail';
+import { Held } from './held';
 import { D } from '../world/kinds';
 export type { RigInfo } from './anim/rig';
 
@@ -107,6 +108,8 @@ export class Animator {
   private readonly tail: Tail;
   private readonly contact: Contact;
   private readonly apart: Apart;
+  private held: Held | null = null;
+  private readonly palm = [new THREE.Vector3(), new THREE.Vector3()] as const;
   /** How far between the last two steps of the simulation this picture is. */
   private alpha = 1;
   private readonly limbs: Limb[];
@@ -526,13 +529,28 @@ export class Animator {
       tp.hold = Math.max(tp.hold, 0.4 * Math.abs(k));
     }
     v.copy(this.rig.off[TAIL1]!).applyQuaternion(Q[PELVIS]!).add(P[PELVIS]!);
-    this.tail.update(dt, f, v, Q[PELVIS]!, tp, m.tail, grounded || mode === 'ride', carried ? null : this.around);
+    this.tail.update(dt, f, v, Q[PELVIS]!, tp, m.tail, grounded || mode === 'ride', carried ? null : this.around, rt.near);
     this.write(p, m, out, rt.rat.coat.dumbo);
+    if (rt.act.holding || this.held) this.hold(rt, p, dt, out);
     this.placed = true;
     out.morphs.blinkL = life.blinkL;
     out.morphs.blinkR = life.blinkR;
     out.morphs.breath = clamp(life.breath);
     out.morphs.lick = clamp(p[C.lick]!);
+  }
+
+  /** What it carries goes where its teeth and palms have come to. */
+  private hold(rt: RatRuntime, p: Pose, dt: number, out: AnimatorOut): void {
+    this.held ??= new Held(out.root);
+    const { P, Q, L, palm } = this;
+    for (let i = 0; i < 2; i++) {
+      const l = this.limbs[i]!,
+        top = SCAP[i]!;
+      v.copy(this.rig.off[l.iu]!).multiplyScalar(lerp(1, rt.morph.legs, 0.5)).applyQuaternion(Q[top]!).add(P[top]!);
+      l.palm(v, Q[top]!, L, rt.morph.legs, palm[i]!);
+    }
+    const up = Math.min(p[paw(0) + F.free]!, p[paw(1) + F.free]!);
+    this.held.update(rt.act.holding, rt.act.id, dt, this.frame.scale, this.teeth(w), Q[HEAD]!, palm[0], palm[1], up);
   }
 
   /** What the steps do to the trunk: hips and shoulders swing with the legs, the back flexes in the bound, the body leans into turns. */
@@ -919,7 +937,7 @@ export class Animator {
       const lift = lerp(foot.lift, 0, free);
       const down = foot.swing ? Math.max(1 - ss(foot.u, 0, 0.35), ss(foot.u, 0.65, 1)) : 1;
       const toes = p[o + F.curl]! + 0.7 * this.grip * (1 - free),
-        out = free * p[o + F.out]!;
+        out = p[o + F.out]!;
       limb.solve(hip, Q[up]!, pos, rot, lift, down * (1 - free), toes, legs, out);
       if (this.solid && this.tuckIn(i, limb, hip, Q[up]!, legs, dt))
         limb.solve(hip, Q[up]!, pos, rot, lift, down * (1 - free), toes, legs, out + this.swivel[i]!);

@@ -2,7 +2,7 @@ import { Vector3 } from 'three';
 import { HOUR, type Bond } from '../core/types';
 import type { Agent, GoOpts, Script } from './agent';
 import { eatHeld, fidget } from './daily';
-import { openSpot, roomFor } from './crowd';
+import { openSpot, openWay, roomFor } from './crowd';
 import { popcorn } from './pastimes';
 import { remember } from './memory';
 import { quietSpot, wander } from './places';
@@ -124,11 +124,11 @@ export function* approach(a: Agent, b: Agent, dist: number, o: GoOpts = {}): Scr
     if (!level(a, b)) return false;
     const at = b.body.pos.clone(),
       d = dist * 0.5 * (a.size + b.size);
-    if (a.body.pos.distanceTo(b.body.pos) > d) {
+    if (a.body.pos.distanceTo(b.body.pos) > d || !openWay(a, b.body.pos)) {
       const ok = yield* a.go(at, { ...o, near: d, partner: b.id, until: () => b.body.pos.distanceTo(at) > 0.09 });
       if (!ok) return false;
     }
-    if (a.body.pos.distanceTo(b.body.pos) < d + 0.03) {
+    if (a.body.pos.distanceTo(b.body.pos) < d + 0.03 && openWay(a, b.body.pos)) {
       yield* a.turn(b.body.pos, 6);
       return true;
     }
@@ -289,7 +289,7 @@ export function* playFight(a: Agent, b: Agent): Script {
       arm = new Vector3();
     for (let n = 0; n < rounds && !d.over; n++) {
       c.addVectors(a.body.pos, b.body.pos).multiplyScalar(0.5);
-      if (!openSpot(hub, a.zone, c, SCUFFLE * 0.5 * (a.size + b.size), spot, 0.5)) {
+      if (!openSpot(hub, a.zone, c, SCUFFLE * 0.5 * (a.size + b.size), spot, 0.5, [a, b])) {
         // Nowhere to roll about: then it is a race.
         yield* chase(a, b, d, r.range(1.5, 3), false);
         continue;

@@ -25,7 +25,7 @@ export const seal = (json: string): string => `${MAGIC} 1 ${json.length} ${check
 
 export function unseal(text: string): string {
   const t = text.replace(/^\uFEFF/, '').trim(), nl = t.search(/[\r\n]/), head = (nl < 0 ? t : t.slice(0, nl)).split(' ');
-  if (head[0] !== MAGIC) throw new SaveError('This is not a saved game from Rats.');
+  if (head[0] !== MAGIC) throw new SaveError('This is not a saved game from Small Hours.');
   const json = nl < 0 ? '' : t.slice(nl).trim(), length = Number(head[2]);
   if (head[1] !== '1') throw new SaveError('This save was written by a newer version of the game. Reload the page to get the latest version, then try again.');
   if (json.length < length) throw new SaveError('This save is cut off: the end is missing. Copy the whole text and try again.');

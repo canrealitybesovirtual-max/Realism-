@@ -50,14 +50,17 @@ function sayOf(line: string, did: string | null | undefined) {
   return rest || line;
 }
 
+/** So little of a lesson still goes in when the head or the belly is full. */
+const TIRED = 0.4;
 /** A lesson: what it did about the last cue, whether the click and the treat came in time, and the cues themselves. */
 function Lesson({ rat, player }: { rat: Rat; player: Player }) {
   const l = useApp().minds().lesson?.(rat.id),
-    click = useClick(rat);
+    click = useClick(rat),
+    tired = !!l && (l.keen ?? 1) < TIRED;
   return (
     <div class="lesson">
       <p role="status">
-        {l?.did ? <b>{l.did}.</b> : <span>Knows the click: {click.word.toLowerCase()}.</span>} {l?.timing ? `${l.timing}.` : l?.did ? '' : click.next}
+        {l?.did ? <b>{l.did}.</b> : <span>Knows the click: {click.word.toLowerCase()}.</span>} {tired ? 'Time for a break: a little and often teaches most.' : l?.timing ? `${l.timing}.` : l?.did ? '' : click.next}
       </p>
       <div class="cues" role="group" aria-label="Give a cue">
         {CUES.map(t => (

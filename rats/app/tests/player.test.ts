@@ -1,5 +1,5 @@
 import mapJson from '../public/assets/room/map.json';
-import { PerspectiveCamera, Vector3 } from 'three';
+import { PerspectiveCamera, Ray, Vector3 } from 'three';
 import { describe, expect, it } from 'vitest';
 import { makeBus } from '../src/core/bus';
 import { makeRng } from '../src/core/rng';
@@ -479,5 +479,87 @@ describe('a hand in the cage', () => {
     expect(deepest).toBeLessThan(CAGE.x0 + 0.35);
     expect(hits).toBe(0);
     expect(jump).toBeLessThan(0.05);
-  });
+  }, 30000);
+
+  it('holds out a treat without lying across the picture', () => {
+    const state = newGame(1),
+      space = new CageSpace(),
+      sight = new Sight(),
+      UP = new Vector3(0, 1, 0),
+      line = new Ray(),
+      a = new Vector3(),
+      b = new Vector3(),
+      covers: number[] = [],
+      over: number[] = [];
+    state.housing.doorOpen = true;
+    space.sync(1, state);
+    sight.sync(space);
+    for (const z of [0.12, 0.35, 0.65, 0.88])
+      for (const yaw of [0, Math.PI / 2, Math.PI]) {
+        const cam = new PerspectiveCamera(50, 1.77, 0.02, 20),
+          lean = new Lean(),
+          elbow = new Vector3(),
+          shoulder = new Vector3(),
+          arm = {
+            root: { visible: false },
+            bend() {
+              /* no fingers here */
+            },
+            place(_at: Vector3, _turn: unknown, e: Vector3, s: Vector3) {
+              elbow.copy(e);
+              shoulder.copy(s);
+            },
+          } as unknown as Arm,
+          fwd = new Vector3(Math.sin(yaw), 0, Math.cos(yaw)),
+          pos = new Vector3(CAGE.x1 - 0.3, space.floor, CAGE.z0 + z * (CAGE.z1 - CAGE.z0)),
+          parts = [0.02, 0.045, -0.015, -0.06, -0.1].map(l => pos.clone().addScaledVector(fwd, l).setY(space.floor + 0.04)),
+          at = parts[2]!,
+          shot: Shot = { at, facing: fwd, width: 0.2, height: 0.07, pace: 0, hidden: false, empty: false, parts, chosen: false, others: [] },
+          treat = parts[1]!.clone().addScaledVector(fwd, 0.03),
+          forearm = { hand: new Vector3(), wrist: new Vector3(), door: new Vector3(), side: 1, there: false },
+          asks: Needs = { hands: true, whole: false, still: false, hold: true, arm: null, side: 0 },
+          view: View = { x: 0, y: 0, z: 0, yaw: Math.PI / 2, pitch: 0, fov: 50 };
+        let hand = new Limb(arm, 1);
+        lean.enter(CAGE.z);
+        for (let i = 0; i < 480; i++) {
+          // The hand on whose side the door is.
+          const dx = WALL - view.x,
+            dz = (DOOR.z0 + DOOR.z1) / 2 - view.z,
+            right = (dx * Math.cos(view.yaw) - dz * Math.sin(view.yaw)) / Math.hypot(dx, dz);
+          if (i && right * hand.side < -0.3) hand = new Limb(arm, hand.side === 1 ? -1 : 1);
+          hand.into(space, treat, POINT.pinch, UP, 0.24);
+          asks.arm = hand.shown ? forearm : null;
+          hand.point(POINT.palm, forearm.hand);
+          forearm.wrist.copy(hand.at);
+          forearm.door.copy(hand.goal.via);
+          forearm.side = hand.side;
+          forearm.there = hand.gap < 0.05;
+          lean.update(1 / 60, state.housing, shot, sight, asks, NO_CARD, 1.77);
+          lean.view(view, 1.77);
+          cam.position.set(view.x, view.y, view.z);
+          cam.rotation.set(view.pitch, view.yaw, 0, 'YXZ');
+          cam.fov = view.fov;
+          cam.updateProjectionMatrix();
+          cam.updateMatrixWorld();
+          hand.update(1 / 60, cam, space);
+        }
+        const hidden = (to: Vector3, far: number): boolean => {
+          line.set(cam.position, a.copy(to).sub(cam.position).normalize().clone());
+          return ([[hand.at, elbow], [elbow, shoulder]] as const).some(
+            ([p, q]) => line.distanceSqToSegment(p, q, a, b) < 0.0022 && a.distanceTo(cam.position) < far,
+          );
+        };
+        let n = 0;
+        for (let i = 0; i < 24; i++)
+          for (let j = 0; j < 14; j++) if (hidden(b.set(i / 11.5 - 1, j / 6.5 - 1, 0.5).unproject(cam).clone(), 9)) n++;
+        covers.push(n / 336);
+        over.push(parts.reduce((k, q, i) => k + (hidden(q, q.distanceTo(cam.position) - 0.02) ? PARTS[i]! : 0), 0));
+      }
+    const mean = (l: number[]): number => l.reduce((x, y) => x + y, 0) / l.length;
+    const [all, most, rat] = [mean(covers), Math.max(...covers), mean(over)].map(x => (100 * x).toFixed(0));
+    console.log(`sleeve over ${all} % of the picture, at most ${most} %; over ${rat} % of the rat`);
+    expect(mean(covers)).toBeLessThan(0.24);
+    expect(Math.max(...covers)).toBeLessThan(0.36);
+    expect(mean(over)).toBeLessThan(0.25);
+  }, 60000);
 });

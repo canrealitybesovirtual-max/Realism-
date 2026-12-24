@@ -22,7 +22,9 @@ const bu = new THREE.Quaternion(),
   bf = new THREE.Quaternion(),
   bA = new THREE.Quaternion();
 const PASSES = 6,
-  X = new THREE.Vector3(1, 0, 0);
+  X = new THREE.Vector3(1, 0, 0),
+  /** From the root of the fingers to the hollow of the hand. */
+  GRIP = new THREE.Vector3(0, -0.0035, 0.001);
 
 const frameQ = (dir: THREE.Vector3, up: THREE.Vector3, out: THREE.Quaternion): THREE.Quaternion => {
   a.copy(dir);
@@ -124,6 +126,13 @@ export class Limb {
     b.subVectors(to, top);
     b.addScaledVector(axis, -b.dot(axis));
     return Math.atan2(c.crossVectors(a, b).dot(axis), a.dot(b)) * this.side;
+  }
+  /** Middle of the grip of a hand, just under the root of its fingers, for the local rotations L of all bones. */
+  palm(top: THREE.Vector3, qTop: THREE.Quaternion, L: readonly THREE.Quaternion[], legs: number, out: THREE.Vector3): void {
+    q1.copy(qTop).multiply(L[this.iu]!);
+    out.copy(this.o1).applyQuaternion(q1).multiplyScalar(legs).add(top);
+    out.add(a.copy(this.o2).applyQuaternion(q1.multiply(L[this.il]!)).multiplyScalar(legs));
+    out.add(a.copy(this.foot).add(GRIP).applyQuaternion(q1.multiply(L[this.ifoot]!)));
   }
   /** Knee (elbow) and ankle (wrist) of the last solution, model space. */
   bend(top: THREE.Vector3, qTop: THREE.Quaternion, legs: number, knee: THREE.Vector3, ankle: THREE.Vector3): void {

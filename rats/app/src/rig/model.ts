@@ -4,18 +4,22 @@ import { KTX2Loader } from 'three/addons/loaders/KTX2Loader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import type { CoatLook, Morph, QualityLevel, RatFactory } from '../core/types';
 import type { RigInfo } from './animator';
+import type { LevelCost } from './budget';
 import { setCoat } from './coat';
-import { noiseTextures } from './fur';
+import { LIMBS, noiseTextures } from './fur';
 import { ratMaterials, type RatMaterials, type SharedUniforms } from './material';
 import { Studio } from './portrait';
+import { join, reducer, type Span } from './reduce';
 import { Views } from './view';
 
-/** One level of detail. The furred triangles follow the full skin in the same index, so skin and shells share buffers and morph texture. */
+/** One level of detail. Skin, shadow caster and coat are runs of one index, so they share buffers and morph texture. */
 export interface Level {
   body: THREE.InstancedBufferGeometry;
-  skinCount: number;
-  furStart: number;
-  furCount: number;
+  skin: Span;
+  shade: Span;
+  /** The triangles that carry hair, finest first. */
+  fur: readonly Span[];
+  cost: LevelCost;
   eyes: THREE.BufferGeometry;
   mouth: THREE.BufferGeometry;
   whiskers: THREE.BufferGeometry;
@@ -60,6 +64,31 @@ export async function loadRatFactory(o: RatFactoryOptions): Promise<RatFactory> 
   };
 }
 
+/** Triangles and slack (metres) of the meshes drawn at each level. The scan has far more than a picture can show: 20k of them stay
+ *  within a tenth of a millimetre of all 55k. */
+const MESH: readonly { skin: [number, number]; shade: [number, number]; fur: readonly [number, number][] }[] = [
+  {
+    skin: [20000, 0.00012],
+    shade: [2600, 0.0008],
+    fur: [
+      [7000, 0.0003],
+      [4200, 0.0005],
+      [2600, 0.0008],
+      [1800, 0.0012],
+    ],
+  },
+  {
+    skin: [9000, 0.0003],
+    shade: [2600, 0.0008],
+    fur: [
+      [4200, 0.0005],
+      [2600, 0.0008],
+      [1800, 0.0012],
+    ],
+  },
+  { skin: [3700, 0.0004], shade: [1800, 0.0016], fur: [] },
+];
+
 const TEXTURES = ['detail', 'normal', 'orm', 'masks'] as const;
 
 export async function loadRatAssets(
@@ -103,7 +132,7 @@ export async function loadRatAssets(
   ktx.dispose();
 
   let morphs: Record<string, number> = {};
-  const build = (m: { scene: THREE.Group }, i: number): Level => {
+  const build = async (m: { scene: THREE.Group }, i: number): Promise<Level> => {
     const part = (n: string): THREE.SkinnedMesh => {
       const o = m.scene.getObjectByName(n) as THREE.SkinnedMesh | undefined;
       if (!o?.isSkinnedMesh) throw new Error(`rat_lod${i}: mesh ${n} is missing`);
@@ -123,34 +152,39 @@ export async function loadRatAssets(
     g.setAttribute('lie', new THREE.BufferAttribute(new Int8Array(bin, extra.lie, n * 4), 4, true));
     g.setAttribute('region', new THREE.BufferAttribute(new Uint8Array(bin, extra.region, n * 4), 4, true));
     g.setAttribute('form', new THREE.BufferAttribute(new Uint8Array(bin, extra.form, n * 4), 4, true));
-    const a = src.index!.array,
-      furCount = extra.indices ?? 0;
-    if (furCount) {
-      const b = extra.wide ? new Uint32Array(bin, extra.index!, furCount) : new Uint16Array(bin, extra.index!, furCount);
-      const both = n > 65535 ? new Uint32Array(a.length + furCount) : new Uint16Array(a.length + furCount);
-      both.set(a);
-      both.set(b, a.length);
-      g.setIndex(new THREE.BufferAttribute(both, 1));
-    } else g.setIndex(src.index);
+    const all = src.index!.array,
+      hair = extra.indices ? (extra.wide ? new Uint32Array(bin, extra.index!, extra.indices) : new Uint16Array(bin, extra.index!, extra.indices)) : null,
+      mesh = MESH[i]!,
+      reduce = await reducer(src);
+    const { index, spans } = join([reduce(all, ...mesh.skin), reduce(all, ...mesh.shade), ...mesh.fur.map(f => reduce(hair!, ...f))], n);
+    g.setIndex(index);
+    const eyes = part('eyes').geometry,
+      mouth = part('mouth').geometry,
+      whiskers = part('whiskers').geometry,
+      fur = spans.slice(2);
     return {
       body: g,
-      skinCount: a.length,
-      furStart: a.length,
-      furCount,
-      eyes: part('eyes').geometry,
-      mouth: part('mouth').geometry,
-      whiskers: part('whiskers').geometry,
+      skin: spans[0]!,
+      shade: spans[1]!,
+      fur,
+      cost: {
+        skin: (spans[0]!.count + eyes.index!.count + mouth.index!.count + whiskers.index!.count) / 3,
+        fur: fur.map(f => f.count / 3),
+      },
+      eyes,
+      mouth,
+      whiskers,
     };
   };
-  const levels = models.map((m, i) => build(m, coarse ? i + 1 : i));
+  const levels = await Promise.all(models.map((m, i) => build(m, coarse ? i + 1 : i)));
   if (coarse) levels.unshift(levels[0]!);
   let fetching: Promise<void> | null = null;
   const finest = (): Promise<void> => {
     if (levels[0] !== levels[1]) return Promise.resolve();
     // Without a connection the rats simply stay as they are, and the next change of quality tries again.
     fetching ??= model(0).then(
-      m => {
-        levels[0] = build(m, 0);
+      async m => {
+        levels[0] = await build(m, 0);
       },
       () => {
         fetching = null;
@@ -185,6 +219,22 @@ export async function loadRatAssets(
   };
 }
 
+/** Limbs and head as rods: from joint, to joint, radius with the short hair on them, metres. Measured on the scan. */
+const RODS: readonly (readonly [string, string, number])[] = [
+  ['head', 'nose', 0.0145],
+  ...(['l', 'r'] as const).flatMap(
+    s =>
+      [
+        [`radius_${s}`, `hand_${s}`, 0.0065],
+        [`hand_${s}`, `fingers_${s}`, 0.0035],
+        [`humerus_${s}`, `radius_${s}`, 0.0085],
+        [`femur_${s}`, `tibia_${s}`, 0.017],
+        [`tibia_${s}`, `foot_${s}`, 0.007],
+        [`foot_${s}`, `toes_${s}`, 0.0037],
+      ] as const,
+  ),
+];
+
 const BOUNDS = new THREE.Sphere(new THREE.Vector3(0, 0.05, -0.06), 0.3);
 const noRay = (): void => {
   /* picking goes through RatView.raycast */
@@ -205,13 +255,16 @@ export class RatBody {
   /** Weights shared by all meshes, by name in assets.morphs. */
   readonly weights: number[];
   level = 0;
+  /** Shells to draw, and which of the level's coat meshes. */
   shellCount = 0;
+  furMesh = 0;
   private shown: Level;
   /** The camera the picture is made for; others get a thinner coat. */
   eye: THREE.Camera | null = null;
   private readonly skeleton: THREE.Skeleton;
   private readonly at = new Map<string, THREE.Vector3>();
   private readonly parts: THREE.SkinnedMesh[];
+  private readonly rods: readonly (readonly [THREE.Bone, THREE.Bone, number])[];
 
   constructor(private readonly assets: RatAssets) {
     this.root.name = 'rat';
@@ -229,6 +282,7 @@ export class RatBody {
       if (up) b.position.sub(up);
       (j.parent ? this.bones[j.parent]! : this.root).add(b);
     }
+    this.rods = RODS.map(([a, b, r]) => [this.bones[a]!, this.bones[b]!, r] as const);
     this.skeleton = new THREE.Skeleton(
       list,
       list.map(b => new THREE.Matrix4().setPosition(this.at.get(b.name)!.clone().negate())),
@@ -256,20 +310,20 @@ export class RatBody {
     this.shells = mk(L.body, this.mats.shells, 'fur');
     this.whiskers = mk(L.whiskers, this.mats.whiskers, 'whiskers', 2);
     this.shells.visible = this.mouth.visible = false;
-    // Skin and shells are two ranges of one geometry: choose the range just before each draw.
-    const whole = (): void => {
-      const l = this.shown;
-      l.body.setDrawRange(0, l.skinCount);
-      l.body.instanceCount = 1;
+    // Choose the run of the shared index just before each draw.
+    const run = (s: Span, copies: number): void => {
+      const g = this.shown.body;
+      g.setDrawRange(s.start, s.count);
+      g.instanceCount = copies;
     };
-    this.skin.onBeforeRender = whole;
-    this.skin.onBeforeShadow = whole;
+    this.skin.onBeforeRender = () => run(this.shown.skin, 1);
+    this.skin.onBeforeShadow = () => run(this.shown.shade, 1);
     // Mirrors and reflection probes see a thin coat: they are small, and there are many of them.
     this.shells.onBeforeRender = (_r, _s, camera) => {
-      const l = this.shown,
-        n = camera === this.eye ? this.shellCount : Math.min(8, this.shellCount);
-      l.body.setDrawRange(l.furStart, l.furCount);
-      l.body.instanceCount = n;
+      const { fur } = this.shown,
+        main = camera === this.eye,
+        n = main ? this.shellCount : Math.min(8, this.shellCount);
+      run(fur[Math.min(main ? this.furMesh : 9, fur.length - 1)]!, n);
       this.mats.uniforms.uHair.value.z = n;
     };
     this.parts = [this.skin, this.shells, this.eyes, this.mouth, this.whiskers];
@@ -357,6 +411,26 @@ export class RatBody {
     this.eyes.visible = Math.min(blinkL, blinkR) < 0.97;
     const jaw = this.bones.jaw!.quaternion;
     this.mouth.visible = this.level < 2 && (lick > 0.01 || Math.abs(jaw.x) > 0.008);
+  }
+
+  /** Tells the materials where the limbs are, once the joints have moved. */
+  setLimbs(on: boolean): void {
+    const out = this.mats.uniforms.uLimb.value,
+      s = this.root.scale.x;
+    if (!on) {
+      out[3] = 0;
+      return;
+    }
+    for (let i = 0; i < LIMBS; i++) {
+      const [a, b, r] = this.rods[i]!,
+        A = a.matrixWorld.elements,
+        B = b.matrixWorld.elements;
+      for (let c = 0; c < 3; c++) {
+        out[i * 8 + c] = A[12 + c]!;
+        out[i * 8 + 4 + c] = B[12 + c]!;
+      }
+      out[i * 8 + 3] = r * s;
+    }
   }
 
   /** Rest position of a named joint in model space. */

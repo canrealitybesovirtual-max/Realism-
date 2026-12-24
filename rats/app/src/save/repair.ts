@@ -1,7 +1,7 @@
 import { makeRng, hash32 } from '../core/rng';
 import { defaultSettings } from '../core/state';
 import {
-  DAY, HOUR, NEEDS, SAVE_VERSION, SPEEDS, TRICKS, type CoatLook, type GameState, type Genome, type Pregnancy, type Rat, type Rng,
+  DAY, HOUR, NEEDS, SAVE_VERSION, SPEEDS, TRICKS, type CoatLook, type GameState, type Genome, type PlacedItem, type Pregnancy, type Rat, type Rng,
 } from '../core/types';
 import { coatOf } from '../sim/coat';
 import { ALLELES, founderGenome, LOCI, TRAITS } from '../sim/genetics';
@@ -52,6 +52,15 @@ const obj = <T extends object>(shape: { [K in keyof T]: Read<T[K]> }): Read<T> =
 const triple = (def: [number, number, number]): Read<[number, number, number]> => (v, p, log) =>
   (Array.isArray(v) && v.length === 3 && v.every((x) => typeof x === 'number' && Math.abs(x) < 50) ? [v[0], v[1], v[2]] : (log.push(p), [...def]));
 
+/** Things of the cage. An open lid is only noted while it is open. */
+const placed = (shape: { [K in keyof Omit<PlacedItem, 'lid'>]: Read<PlacedItem[K]> }): Read<PlacedItem> => {
+  const read = obj<Omit<PlacedItem, 'lid'>>(shape);
+  return (v, p, log) => {
+    const it: PlacedItem = read(v, p, log);
+    if (it.kind === 'nestBox' && isObj(v) && v.lid === true) it.lid = true;
+    return it;
+  };
+};
 const WHERE = ['cage', 'bed', 'floor', 'maze', 'hand', 'shoulder', 'desk'] as const, SEX = ['f', 'm'] as const, SOURCE = ['breeder', 'rescue', 'bred'] as const;
 const KINDS = ['foodBowl', 'waterBottle', 'wheel', 'tunnel', 'hammock', 'nestBox', 'chewBlock', 'digBox', 'shelf', 'ramp', 'rope', 'lever', 'gap', 'mazeWall', 'mazeGoal', 'mazeStart', 'ball', 'treat', 'nesting'] as const;
 
@@ -133,12 +142,12 @@ export function repair(raw: Record<string, unknown>): { state: GameState; mended
     rats: map((id) => rat(bio, rng, id)),
     gone: map((id) => obj<GameState['gone'][string]>({ ...kin(id), left: num(bio), how: one(['died', 'rehomed'] as const, 'rehomed') })),
     memorials: list(obj<GameState['memorials'][number]>({ rat: obj(kin()), died: num(bio), cause: str('old age'), words: str('', 2000), photo: maybe(str('', 4e6)) })),
-    items: list(obj<GameState['items'][number]>({
+    items: list(placed({
       id: key, kind: one(KINDS), zone: one(WHERE, 'cage'), x: num(0, -20, 20), y: num(0, -20, 20), z: num(0, -20, 20), yaw: num(0), wear: num(0, 0, 1), amount: num(0, 0), variant: num(0, 0),
     })),
     housing: obj<GameState['housing']>({ cage: one(['standard', 'tall'] as const, 'standard'), bedding: one(['none', 'paper', 'hemp', 'aspen'] as const, 'paper'), beddingClean: unit(0.8), doorOpen: bool(false), divider: bool(false) }),
     economy: obj<GameState['economy']>({
-      money: num(50, -1e7, 1e9), ledger: list(obj<GameState['economy']['ledger'][number]>({ bio: num(bio), kind: one(['allowance', 'adopt', 'supplies', 'vet', 'rehome', 'show', 'training'] as const), label: str(''), amount: num(0) })),
+      money: num(50, -1e7, 1e9), ledger: list(obj<GameState['economy']['ledger'][number]>({ bio: num(bio), kind: one(['allowance', 'adopt', 'supplies', 'vet', 'rehome', 'show', 'training', 'gift'] as const), label: str(''), amount: num(0) })),
       nextAllowance: num(bio + 7 * DAY, 0, bio + 14 * DAY),
       listings: list(obj<GameState['economy']['listings'][number]>({ id: key, from: one(['breeder', 'rescue'] as const, 'rescue'), seller: str('A local rescue'), rat: rat(bio, rng), price: num(20, 0, 1e5), note: str('', 1000), bondedWith: maybe(key) })),
       listingsUntil: num(0), stock: map(() => num(0, 0)), reputation: unit(0.5),

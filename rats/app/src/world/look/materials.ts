@@ -191,7 +191,7 @@ export function makeMaterials(t: Textures, bedding: Bedding): Materials {
 
   const form = { value: t.card_c };
   const shape = { value: t.card_n };
-  const fluff = new MeshStandardMaterial({ roughness: 0.95 });
+  const fluff = new MeshStandardMaterial({ roughness: 0.95, alphaToCoverage: true });
   fluff.onBeforeCompile = fluffShader(u, form, shape, t.card_d, bedding);
   fluff.customProgramCacheKey = () => 'rat-fluff';
 

@@ -1,12 +1,10 @@
 import {
-  BufferAttribute,
   BufferGeometry,
   DataUtils,
   Group,
   InstancedMesh,
   Matrix4,
   Mesh,
-  MeshBasicMaterial,
   MeshDepthMaterial,
   Quaternion,
   Vector3,
@@ -16,7 +14,7 @@ import {
 } from 'three';
 import type { GameState, Housing, MazeRun, QualityLevel } from '../../core/types';
 import { hash32 } from '../../core/rng';
-import { CAGE, CAPACITY, D, MAZE } from '../kinds';
+import { CAGE, CAPACITY, D } from '../kinds';
 import type { Placed } from '../layout';
 import type { WorldModel } from '../model';
 import { distXZ } from '../shapes';
@@ -28,6 +26,8 @@ import { Fluff } from './fluff';
 import { foodHeap, piecesFor } from './food';
 import { setDetail } from './forms';
 import { bubbles, WaterColumn } from './water';
+import { Webbing } from './webbing';
+import { runLines } from './runs';
 import { makeMaterials, type Materials } from './materials';
 import { blankTextures, loadTextures } from './textures';
 import { ballForm, bottleGlass, build, Buckets, hammockCloth, mazeBoard, nestLid, paddle, soil, treatForm, wheelRotor } from './things';
@@ -37,7 +37,7 @@ type Area = 'cage' | 'room' | 'maze';
 interface Live {
   p: Placed;
   parts: Object3D[];
-  tick(dt: number): void;
+  tick(dt: number, state?: GameState): void;
 }
 const LOOSE_SHARE: Record<QualityLevel, number> = { low: 0.16, medium: 0.5, high: 1, ultra: 1 };
 const WEAR_STEP = 0.05,
@@ -105,7 +105,7 @@ export class View {
     this.door = cageDoor(m);
     this.root.add(this.door);
     this.fluff = new Fluff(m.fluff, m.u, model.bedding);
-    this.root.add(this.fluff.mesh);
+    this.root.add(this.fluff.root);
     this.treats = new InstancedMesh(treatForm(), m.solid, MAX_TREATS);
     this.treats.count = 0;
     this.treats.castShadow = this.treats.receiveShadow = true;
@@ -157,17 +157,22 @@ export class View {
     if (p.kind === 'nestBox') return this.lit(p) ? 1 : 0;
     return Math.floor(p.item.wear / WEAR_STEP);
   }
+  /** The nest box something lies in. */
+  private home(p: Placed): Placed | null {
+    for (const o of this.model.placed)
+      if (o.kind === 'nestBox' && o !== p && o.item.zone === p.item.zone && distXZ(o.boxes[0]!, p.x, p.z) < 0) return o;
+    return null;
+  }
   /** Does light fall in from above: no roof over it, or one that is lifted? */
   private lit(p: Placed): boolean {
-    if (p.kind === 'nestBox') return this.model.lidOf(p.item.id) > 0;
-    for (const o of this.model.placed)
-      if (o.kind === 'nestBox' && o.item.zone === p.item.zone && distXZ(o.boxes[0]!, p.x, p.z) < 0) return this.model.lidOf(o.item.id) > 0;
-    return true;
+    const box = p.kind === 'nestBox' ? p : this.home(p);
+    return !box || this.model.lidOf(box.item.id) > 0;
   }
   /** What a still item's shape depends on. */
   private look(p: Placed): string {
     const i = p.item;
-    return `${p.x.toFixed(4)},${p.y.toFixed(4)},${p.z.toFixed(4)},${p.yaw.toFixed(3)},${p.rise.toFixed(3)},${i.variant},${this.stage(p)}`;
+    const home = i.kind === 'nesting' ? (this.home(p)?.item.id ?? '') : '';
+    return `${p.x.toFixed(4)},${p.y.toFixed(4)},${p.z.toFixed(4)},${p.yaw.toFixed(3)},${p.rise.toFixed(3)},${i.variant},${this.stage(p)}${home}`;
   }
 
   private merge(area: Area, h: Housing): void {
@@ -191,7 +196,7 @@ export class View {
       mazeBoard(B, here);
       all.push(B);
     }
-    for (const p of here) all.push(this.piece(p.item.id, this.look(p), B => build(p, B, this.lit(p), false)));
+    for (const p of here) all.push(this.piece(p.item.id, this.look(p), B => build(p, B, this.lit(p), false, p.kind === 'nesting' ? this.home(p) : null)));
     for (const mat of ['wood', 'solid', 'fabric', 'card'] as const) {
       const b = all.map(B => B[mat]).filter(q => !q.empty);
       if (b.length) {
@@ -248,10 +253,10 @@ export class View {
     }
     this.spread(h);
   }
-  /** The loose lumps that paper lies in. */
+  /** The loose crumbs and flakes that paper lies in. */
   private spread(h: Housing): void {
     const paper = this.bedKind === 'paper' && this.materials.laid() === 'paper';
-    this.fluff.mesh.visible = paper;
+    this.fluff.root.visible = paper;
     if (paper) {
       this.fluff.level(h);
       this.fluff.furnish(this.model.placed);
@@ -370,9 +375,16 @@ export class View {
         const q = this.mesh(hammockCloth(hash32(p.item.id)), m.fabric);
         q.morphTargetInfluences = [0];
         q.morphTargetDictionary = { load: 0 };
-        return one(q, () => {
-          q.morphTargetInfluences![0] = motion()?.load ?? 0;
-        });
+        const webs = new Webbing(p.item.id);
+        const l: Live = {
+          p,
+          parts: [q, this.mesh(webs.geometry, m.fabric)],
+          tick: (dt, state) => {
+            q.morphTargetInfluences![0] = motion()?.load ?? 0;
+            if (state) webs.yield(l.p, state, dt);
+          },
+        };
+        return l;
       }
       case 'digBox': {
         const q = this.mesh(soil(0), m.soil);
@@ -461,7 +473,7 @@ export class View {
       this.doorAngle += this.swing * dt;
       this.door.rotation.y = DOOR_SHUT - this.doorAngle;
     } else this.swing = 0;
-    for (const l of this.live.values()) l.tick(dt);
+    for (const l of this.live.values()) l.tick(dt, state);
     const u = this.materials.u,
       b = this.model.bedding;
     const soiled = 1 - state.housing.beddingClean - u.uSoil.value;
@@ -479,60 +491,13 @@ export class View {
   private swing = 0;
 
   // ─────────────────────────────── maze runs
-  /** Soft coloured lines: early runs pale and cool, the latest warm and solid. */
   showRuns(runs: readonly MazeRun[] | null): void {
     if (this.runs) {
       this.drop(this.runs);
       (this.runs.material as Material).dispose();
       this.runs = null;
     }
-    if (!runs?.length) return;
-    const P: number[] = [],
-      C: number[] = [],
-      I: number[] = [],
-      w = 0.0065,
-      from = [0.36, 0.5, 0.62],
-      to = [0.93, 0.5, 0.2];
-    runs.forEach((r, k) => {
-      const t = runs.length > 1 ? k / (runs.length - 1) : 1,
-        a = 0.16 + 0.7 * t ** 2.2,
-        c = from.map((f, i) => (f + (to[i]! - f) * t) ** 2.2),
-        n = r.path.length / 2,
-        y = MAZE.y + 0.0035 + 0.0008 * t;
-      for (let i = 0; i < n; i++) {
-        const x = r.path[i * 2]!,
-          z = r.path[i * 2 + 1]!,
-          p = Math.max(0, i - 1) * 2,
-          q = Math.min(n - 1, i + 1) * 2,
-          dx = r.path[q]! - r.path[p]!,
-          dz = r.path[q + 1]! - r.path[p + 1]!,
-          l = Math.hypot(dx, dz) || 1,
-          base = P.length / 3,
-          fade = Math.min(1, i / 2, (n - 1 - i) / 2 + 0.3);
-        for (const [s, alpha] of [
-          [-1, 0],
-          [-0.45, a],
-          [0.45, a],
-          [1, 0],
-        ] as const) {
-          P.push(x - (dz / l) * s * w, y, z + (dx / l) * s * w);
-          C.push(c[0]!, c[1]!, c[2]!, alpha * fade);
-        }
-        if (i)
-          for (let s = 0; s < 3; s++) {
-            const b = base - 4 + s,
-              e = base + s;
-            I.push(b, b + 1, e, b + 1, e + 1, e);
-          }
-      }
-    });
-    const g = new BufferGeometry();
-    g.setAttribute('position', new BufferAttribute(new Float32Array(P), 3));
-    g.setAttribute('color', new BufferAttribute(new Float32Array(C), 4));
-    g.setIndex(I);
-    this.runs = new Mesh(g, new MeshBasicMaterial({ vertexColors: true, transparent: true, depthWrite: false, side: 2 }));
-    this.runs.renderOrder = 3;
-    this.root.add(this.runs);
+    if (runs?.length) this.root.add((this.runs = runLines(runs)));
   }
 
   private drop(o: Object3D): void {

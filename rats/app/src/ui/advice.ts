@@ -1,5 +1,6 @@
 /** Keeper's advice, worked out from who really lives in the cage. Each line is one plain fact and what to do. */
 import type { GameState, Rat, Sex } from '../core/types';
+import { BOTTLE_ML } from '../sim/catalog';
 import { CAGE_LIMIT, residents } from '../sim/housing';
 import { SEPARATE_DAY } from '../sim/lifecycle';
 import { ageDays, listWords, plural, them } from './text';
@@ -13,6 +14,23 @@ export interface Advice {
 
 const isIntact = (r: Rat, now: number, sex: Sex) => r.sex === sex && !r.neutered && ageDays(r, now) >= SEPARATE_DAY;
 export const cageLimit = (s: GameState) => CAGE_LIMIT[s.housing.cage];
+
+/** Days a full bottle should last when somebody forgets, and grown rats' thirst (ml a day, about a tenth of their weight). */
+const DRY = 2,
+  THIRST = 32;
+/** Many mouths at one bottle: it runs dry in a day or two, and a spout that jams leaves all of them without. Null when there is no worry. */
+export function bottleAdvice(s: GameState, coming = 0): Advice | null {
+  const many = residents(s) + coming,
+    bottles = s.items.filter(i => i.kind === 'waterBottle' && i.zone === 'cage').length;
+  if (bottles > 1 || many * THIRST * DRY < BOTTLE_ML) return null;
+  const spare = (s.economy.stock.waterBottle ?? 0) >= 1;
+  return {
+    tone: 'plain',
+    text:
+      `${plural(many, 'rat')} drink one bottle dry in less than ${DRY} days, and a spout can jam. ` +
+      (spare ? 'Hang the second one from your cupboard.' : 'A second bottle is good insurance.'),
+  };
+}
 
 /** What bringing `news` home would mean for the group. */
 export function groupAdvice(s: GameState, news: readonly Rat[]): Advice[] {
@@ -50,6 +68,8 @@ export function groupAdvice(s: GameState, news: readonly Rat[]): Advice[] {
       });
     }
   }
+  const thirst = bottleAdvice(s, news.length);
+  if (thirst) out.push(thirst);
   if (home.length > 0) out.push({ tone: 'plain', text: 'New rats hide at first. Give it a few quiet days before you reach in.' });
   return out;
 }

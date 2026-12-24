@@ -7,7 +7,7 @@ import type { Notice } from './hud';
 import { ALERT_ICON, Icon } from './icons';
 import { APPS, APP_NAME, NavCtx, useNav, type AppId, type Nav } from './nav';
 import { DayCurve, Portrait } from './parts';
-import { ageDays, ago, clock, dayNumber, hourOf, money, until } from './text';
+import { ageDays, ago, clock, dayNumber, hourOf, listWords, money, until } from './text';
 import { Adopt } from './apps/adopt';
 import { Breeding } from './apps/breeding';
 import { Homes } from './apps/homes';
@@ -28,12 +28,19 @@ const VIEW: Record<AppId, FunctionComponent> = {
 
 const skyName = (h: number) => (h < 5 || h >= 21 ? 'night' : h < 8 ? 'dawn' : h < 17 ? 'noon' : 'evening');
 
-/** When this household is awake, in words. */
-export function awake(h: number): string {
-  if (h >= 18.5 || h < 6) return 'The rats are up and about.';
-  const wait = Math.round(18.5 - h);
-  return wait < 2 ? 'The rats will be waking soon.' : `The rats are asleep. They wake in about ${wait} hours.`;
+/** When rats get up for the evening. */
+const DUSK = 18.5;
+/** Who is awake just now, in words: looked up among the rats themselves, not read off the clock. */
+export function awake(up: readonly string[], all: number, h: number): string {
+  if (!up.length) {
+    const wait = h > 6 ? Math.round(DUSK - h) : 0,
+      they = all > 1 ? 'Everyone is' : 'Your rat is';
+    return wait > 2 ? `${they} asleep. Evening is in about ${wait} hours.` : `${they} taking a nap.`;
+  }
+  if (up.length === all) return all > 1 ? 'Everyone is up.' : `${up[0]} is up.`;
+  return up.length < 3 ? `${listWords(up)} ${up.length > 1 ? 'are' : 'is'} up, the others asleep.` : `${up.length} of ${all} are up.`;
 }
+const SLEEP: ReadonlySet<string> = new Set(['sleepCurl', 'sleepPile', 'sleepFlat']);
 
 /** Everybody at home, the ones who trust you most first. Pups in the nest are left in peace. */
 function Household() {
@@ -78,7 +85,11 @@ function Home() {
       .filter(a => !a.read)
       .slice(-3)
       .reverse(),
-    n = Object.keys(s.rats).length;
+    // (Pups in the nest sleep and drink; they are not counted.)
+    grown = Object.values(s.rats).filter(r => ageDays(r, now) > 21),
+    n = Object.keys(s.rats).length,
+    minds = app.minds(),
+    up = grown.filter(r => !SLEEP.has(minds.runtimes.get(r.id)?.act.id ?? '')).map(r => r.name);
   // What has been shown here is no longer news.
   useEffect(() => () => app.commands.readAlerts(), []);
   return (
@@ -86,7 +97,7 @@ function Home() {
       <div class="skyclock">
         <p class="big">{clock(now)}</p>
         <p>
-          Day {dayNumber(now)}. {n === 0 ? 'The cage is empty.' : awake(h)}
+          Day {dayNumber(now)}. {n === 0 ? 'The cage is empty.' : awake(up, grown.length, h)}
         </p>
         <DayCurve hour={h} w={520} h={120} big />
         <Household />

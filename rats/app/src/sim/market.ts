@@ -4,6 +4,7 @@ import { coatOf } from './coat';
 import { cross, founderGenome, phenotype } from './genetics';
 import { MONTH, WEEK } from './lifecycle';
 import { freshName } from './names';
+import { settled } from './giving';
 import { bond, createRat, newId } from './rats';
 
 // ─────────────────────────────── who sells
@@ -72,7 +73,7 @@ function fromRescue(s: GameState, sex: Sex, pair: boolean, rng: Rng): void {
   // Brothers who live together had the operation together.
   const neutered = sex === 'm' && bio - born > 5 * MONTH && rng.chance(0.6);
   for (let i = 0; i < (pair ? 2 : 1); i++) {
-    const id = newId(s, 'r'), trust = rng.range(0.06, 0.4);
+    const id = newId(s, 'r'), trust = rng.range(0.06, 0.4) + settled(s);
     const rat = createRat({ id, name: freshName(s, sex, rng, made.map((l) => l.rat.name)), sex, genome: cross(dam, sire, rng), born, source: 'rescue', motherId: damId, trust, health: rng.range(0.8, 0.98), condition: rng.range(0.9, 1.04) }, bio, rng);
     // An old rat on offer is one of the hardy ones.
     if (old) rat.lifespan = Math.max(rat.lifespan, bio - born + rng.range(6, 11) * MONTH);

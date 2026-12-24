@@ -51,11 +51,13 @@ export function installChunks(): void {
 			float phi = interleavedGradientNoise( gl_FragCoord.xy ) * PI2, open = 0.0, near = 0.0;
 			for ( int i = 0; i < 8; i ++ ) open += texture( map, vec3( c.xy + vogelDiskSample( i, 8, phi ) * wide, c.z - back ) );
 			if ( open < 0.01 ) return 0.0;
-			for ( int i = 0; i < 3; i ++ ) {
-				vec2 p = c.xy + vogelDiskSample( i, 3, phi ) * fine;
+			// Wires a hand away draw lines: taken without the noise, which on a pale coat would be a weave.
+			for ( int i = 0; i < 4; i ++ ) {
+				vec2 p = vec2( float( i & 1 ), float( i >> 1 ) ) - 0.5;
+				p = c.xy + ( p + vec2( 0.45, - 0.45 ) * p.yx ) * fine;
 				near += texture( map, vec3( p, c.z - back ) ) - texture( map, vec3( p, c.z ) );
 			}
-			return open / 8.0 * ( 1.0 - near / 3.0 );
+			return open / 8.0 * ( 1.0 - near / 4.0 );
 		}
 		float getShadow( sampler2DShadow shadowMap, vec2 shadowMapSize, float shadowIntensity, float shadowBias, float shadowRadius, vec4 shadowCoord ) {
 

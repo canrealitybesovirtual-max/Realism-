@@ -55,7 +55,7 @@ describe('the shop and the cupboard', () => {
     expect(k.cmd.store(it.id)).toBeNull(); expect(k.s.economy.stock['chewBlock']).toBe(2);
     expect(k.cmd.place('chewBlock', 'maze', 0, 0, 0, 0)).toMatch(/does not belong/);
     k.s.economy.money = 100; k.cmd.buy('maze');
-    expect(k.cmd.place('mazeStart', 'maze', -0.8, 0, 0.3, 0)).toBeNull(); expect(k.cmd.place('mazeWall', 'maze', -0.4, 0, 0.6, 0)).toBeNull(); expect(k.s.economy.stock['mazeWall']).toBe(11);
+    expect(k.cmd.place('mazeStart', 'maze', -0.8, 0, 0.3, 0)).toBeNull(); expect(k.cmd.place('mazeWall', 'maze', -0.4, 0, 0.6, 0)).toBeNull(); expect(k.s.economy.stock['mazeWall']).toBe(29);
   });
   it('keeps the last bowl and bottle where they are, and gives the food back', () => {
     const k = kit(3), bowl = item(k, 'foodBowl'), food = k.s.economy.stock['food']!, amount = bowl.amount;

@@ -155,6 +155,19 @@ export function uncovered(a: Agent, at: Vector3): void {
   a.startle(f);
   a.begin('startled', 1, listen(a, a.hub.player.known ? a.hub.player.pos : at, f));
 }
+/** Knuckles on the lid under its feet, from somebody who waits: it looks round and climbs down to where there is room. No harm in that. */
+export function askedOff(a: Agent, to: Vector3): void {
+  if (a.hold < 3 && a.goal !== 'getDown') a.begin('getDown', 2, getDown(a, to));
+}
+function* getDown(a: Agent, to: Vector3): ReturnType<typeof fidget> {
+  const { hub } = a,
+    r = hub.rng,
+    you = hub.player.pos;
+  a.asleep = false;
+  yield* a.pose('sniff', r.range(0.6, 1.2), { look: you, power: 0.7 });
+  if (!(yield* a.go(to, { gait: 'walk' }))) yield* a.go(to, { gait: 'trot', near: 0.12 });
+  yield* a.sniff(r.range(0.8, 1.6), you);
+}
 function* listen(a: Agent, at: Vector3, f: number): ReturnType<typeof fidget> {
   const r = a.hub.rng,
     p = at.clone();

@@ -123,7 +123,9 @@ const SLOP = 0.001,
   HURRY = 0.32,
   ROUNDS = 4;
 /** Overlap allowed between sleepers settled into each other. */
-const SNUG = 0.01;
+const SNUG = 0.01,
+  /** And where one squeezes past another in bed. */
+  SQUASH = 0.018;
 /** (Length of a body about its middle)^2 / 12 or so: how a push at one end turns it instead of moving it. */
 const SPIN = 0.0032;
 /** How deep each pair lay in each other after the last step, by their places in the list. */
@@ -304,7 +306,7 @@ function press(a: Agent, b: Agent, key: number, dt: number, last: boolean): bool
       armB += AT[j]! * b.size * o;
     }
   const heap = a.packed && b.packed;
-  let free = SLOP + (heap ? SNUG * 0.5 * (a.size + b.size) : 0);
+  let free = SLOP + (inBed(a, b) || inBed(b, a) ? SQUASH : heap ? SNUG : 0) * 0.5 * (a.size + b.size);
   if (deep <= free) {
     was[key] = 0;
     return false;
@@ -442,6 +444,18 @@ function swing(a: Agent, dt: number): void {
 }
 
 // ─────────────────────────────── room
+/** Half the room a rat that has nothing to do with it needs beside a place where others romp (m). */
+const ELBOW = 0.055;
+/** Would two rolling about here (`r` metres round `at`) bump into somebody else? */
+function bystander(hub: Hub, zone: Where, at: Vector3, r: number, a: Agent, b: Agent): boolean {
+  for (const o of hub.list)
+    if (o !== a && o !== b && o.zone === zone && Math.abs(o.body.pos.y - at.y) < 0.06) {
+      const to = o.mover.busy ? o.mover.goal : o.body.pos,
+        reach = r + ELBOW * o.size;
+      if (len(o.body.pos.x - at.x, o.body.pos.z - at.z) < reach || len(to.x - at.x, to.z - at.z) < reach) return true;
+    }
+  return false;
+}
 /** Is there free floor on this level all round a spot, `r` metres of it? */
 export function roomFor(hub: Hub, zone: Where, at: Vector3, r: number): boolean {
   const h = hub.hit;
@@ -453,9 +467,9 @@ export function roomFor(hub: Hub, zone: Where, at: Vector3, r: number): boolean 
   }
   return hub.world.cover(at, zone) < 0.95;
 }
-/** The nearest place within `reach` of `at` with that much free floor round it. */
-export function openSpot(hub: Hub, zone: Where, at: Vector3, r: number, out: Vector3, reach = 0.4): boolean {
-  if (roomFor(hub, zone, at, r)) {
+/** The nearest place within `reach` of `at` with that much free floor round it; for `two` who want to romp, also clear of everybody else. */
+export function openSpot(hub: Hub, zone: Where, at: Vector3, r: number, out: Vector3, reach = 0.4, two?: readonly [Agent, Agent]): boolean {
+  if (!(two && bystander(hub, zone, at, r, ...two)) && roomFor(hub, zone, at, r)) {
     out.copy(at);
     return true;
   }
@@ -463,7 +477,7 @@ export function openSpot(hub: Hub, zone: Where, at: Vector3, r: number, out: Vec
     for (let i = 0, n = Math.round(ring / 0.01); i < n; i++) {
       const w = (i / n) * 2 * Math.PI;
       p.set(at.x + Math.sin(w) * ring, at.y, at.z + Math.cos(w) * ring);
-      if (!roomFor(hub, zone, p, r)) continue;
+      if ((two && bystander(hub, zone, p, r, ...two)) || !roomFor(hub, zone, p, r)) continue;
       hub.world.project(p, zone, hub.hit, 0.05);
       out.copy(hub.hit.pos);
       return true;
@@ -491,7 +505,7 @@ export function lookAhead(a: Agent, dt: number): number {
       off = 0,
       thick = 0;
     for (const o of a.hub.list) {
-      if (o === a || o.zone !== a.zone || !solid(o) || Math.abs(o.body.pos.y - B.pos.y) > 0.06 || (o.packed && a.packed)) continue;
+      if (o === a || o.zone !== a.zone || !solid(o) || Math.abs(o.body.pos.y - B.pos.y) > 0.06 || (o.packed && a.packed) || inBed(a, o)) continue;
       if (trunkOf(a).over === o) continue;
       const t = trunkOf(o),
         far = B.pos.distanceTo(o.body.pos);
@@ -541,6 +555,8 @@ export function lookAhead(a: Agent, dt: number): number {
   m.veer = toward(m.veer, veer, (veer ? 0.3 : 0.12) * dt);
   return free;
 }
+/** Squeezing past (or over) one that lies in the house or the heap with it: in there bodies give. */
+const inBed = (a: Agent, o: Agent): boolean => a.passing > 0 && o.packed && a.cover > 0.8 && o.cover > 0.8;
 const outranks = (a: Agent, b: Agent): boolean => {
   const d = a.rat.bonds[b.id]?.dominance ?? 0;
   return d !== 0 ? d > 0 : a.rat.weight !== b.rat.weight ? a.rat.weight > b.rat.weight : a.id > b.id;
@@ -602,17 +618,90 @@ function roomBeside(a: Agent, by: number): number {
   return by;
 }
 
-/** The one standing in the way steps aside if it has nothing better to do and does not outrank the other. */
+/** Is there open floor between a rat and a place close by, and no wall? (Both ends may lie against something.) */
+export function openWay(a: Agent, to: Vector3): boolean {
+  const from = a.body.pos,
+    h = a.hub.hit,
+    n = Math.ceil(from.distanceTo(to) / 0.02);
+  for (let i = 1; i < n; i++) {
+    const k = i / n;
+    if (k < 0.25 || k > 0.75) continue;
+    q.lerpVectors(from, to, k);
+    if (!a.hub.world.project(q, a.zone, h, 0.05) || len(h.pos.x - q.x, h.pos.z - q.z) > 0.02) return false;
+  }
+  return true;
+}
+/**
+ * The one standing in the way steps aside if it has nothing better to do and does not outrank the other. Whoever lies in bed stays there,
+ * and only shuffles over, half asleep, as far as the other needs.
+ */
 export function askRoom(a: Agent): void {
   for (const o of a.hub.list) {
-    if (o === a || o.zone !== a.zone || o.hold > 0 || o.asleep || o.duet || o.mover.busy || o.body.mode !== 'ground') continue;
+    if (o === a || o.zone !== a.zone || o.duet || o.mover.busy || o.body.mode !== 'ground') continue;
     p.subVectors(o.body.pos, a.body.pos);
     const l = p.length();
-    if (l < 0.22 && p.dot(a.body.fwd) > 0.4 * l && (a.rat.bonds[o.id]?.dominance ?? 0) > -0.1) {
+    if (l > 0.22 || p.dot(a.body.fwd) < 0.4 * l) continue;
+    if (o.packed) {
+      if (o.fear < 0.3 && moveOver(o, a)) return;
+      continue;
+    }
+    if (o.hold > 0 || o.asleep) continue;
+    if ((a.rat.bonds[o.id]?.dominance ?? 0) > -0.1) {
       o.begin('makeWay', 1, a.mover.tight || o.cover > 0.95 ? clearOut(o) : makeWay(o, a));
       return;
     }
   }
+}
+/** How far from the way of the other a body has to lie from end to end, and how far one shuffles at a time (m). */
+const ASIDE = 0.06,
+  SHUFFLES = [0.03, 0.055, 0.085] as const;
+const from = new Vector3(),
+  to = new Vector3();
+/** How far a place lies beside the way of a rat that wants past (from its middle to the doorway, or a body's length ahead), not counted above `ASIDE`. */
+const besideWay = (o: Agent, x: number, z: number): number => {
+  const l = 0.055 * o.size,
+    f = o.body.fwd;
+  return Math.min(offWay(x, z), offWay(x + l * f.x, z + l * f.z), offWay(x - l * f.x, z - l * f.z));
+};
+const offWay = (x: number, z: number): number => {
+  const dx = to.x - from.x,
+    dz = to.z - from.z,
+    k = clamp(((x - from.x) * dx + (z - from.z) * dz) / Math.max(1e-6, dx * dx + dz * dz));
+  return Math.min(ASIDE, len(x - from.x - k * dx, z - from.z - k * dz));
+};
+/** One that lies in the way moves over in its bed, to where it leaves the most room without lying on the others. */
+function moveOver(o: Agent, a: Agent): boolean {
+  const { hub } = o,
+    h = hub.hit,
+    B = o.body,
+    door = a.mover.toDoor(0.3, to, v);
+  from.copy(a.body.pos);
+  if (door !== door) to.copy(from).addScaledVector(a.body.fwd, 0.16 * a.size);
+  const crowded = (x: number, z: number): number => {
+    let bad = 0;
+    for (const m of hub.list)
+      if (m !== o && m !== a && m.zone === o.zone && Math.abs(m.body.pos.y - B.pos.y) < 0.05)
+        bad += Math.max(0, 0.045 * (m.size + o.size) - len(m.body.pos.x - x, m.body.pos.z - z));
+    return bad;
+  };
+  let top = besideWay(o, B.pos.x, B.pos.z) - 0.5 * crowded(B.pos.x, B.pos.z) + 0.012,
+    found = false;
+  for (let i = 0; i < 12; i++)
+    for (const r of SHUFFLES) {
+      const w = (i * Math.PI) / 6;
+      p.set(B.pos.x + Math.sin(w) * r, B.pos.y, B.pos.z + Math.cos(w) * r);
+      if (!hub.world.project(p, o.zone, h, 0.03) || Math.abs(h.pos.y - B.pos.y) > 0.015 || len(h.pos.x - p.x, h.pos.z - p.z) > 0.015) continue;
+      const s = besideWay(o, h.pos.x, h.pos.z) - 0.5 * crowded(h.pos.x, h.pos.z) - 0.15 * r;
+      // (Not out through the doorway, though.)
+      if (s <= top || (o.cover > 0.8 && hub.world.cover(h.pos, o.zone) < 0.8)) continue;
+      top = s;
+      found = true;
+      q.copy(h.pos);
+    }
+  if (!found) return false;
+  o.mover.settle(q, B.fwd, B.up, 0.5 + 9 * q.distanceTo(B.pos));
+  if (o.asleep) o.set('rest', { power: 0.3 });
+  return true;
 }
 /** Out of a tunnel or a doorway, whichever way leads out. */
 function* clearOut(o: Agent): ReturnType<typeof makeWay> {

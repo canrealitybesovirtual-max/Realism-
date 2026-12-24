@@ -39,9 +39,9 @@ export class Hub {
   /** Needs are lived out (up to 60 times speed); above that `sim/care` keeps the books and the rats only act. */
   live = true;
   lively = 0.5;
-  /** How much faster small habits go when days are short: 1 at real time, about 5 at an hour a minute. */
+  /** How much faster small habits go when days are short: 1 at real time, nearly 3 at an hour a minute. */
   tempo = 1;
-  /** How much shorter one round of a pastime is then: 1 at real time, 0.45 at an hour a minute. */
+  /** How much shorter one round of a pastime is then: 1 at real time, 0.6 at an hour a minute. */
   short = 1;
   readonly agents = new Map<RatId, Agent>();
   readonly list: Agent[] = [];
@@ -49,6 +49,8 @@ export class Hub {
   /** Your head: place, speed, and how much you have been moving lately (0..1, fades in a quarter of a minute). */
   readonly player = { pos: new Vector3(), last: new Vector3(), speed: 0, stir: 0, known: false };
   light = 0.5;
+  /** On a first evening: the one that stays where you can see it, and until when (seconds of the clock). */
+  readonly host = { id: '' as RatId, until: 0 };
   /** Looking for ways that is still allowed in this step (cells of the ground), so that no single step runs long. */
   readonly work = { left: 0 };
   readonly hit: NavHit = { pos: new Vector3(), normal: new Vector3(), surface: 'floor' };
@@ -64,7 +66,7 @@ export class Hub {
     this.work.left = SEARCH;
     this.live = live;
     if (dt > 0) this.pace = live ? ease(this.pace, clamp(bioDt / dt, 1, 60), dt, 0.3) : ease(this.pace, 60, dt, 0.3);
-    this.tempo = Math.pow(this.pace, 0.4);
+    this.tempo = Math.pow(this.pace, 0.25);
     this.short = 1 / Math.sqrt(this.tempo);
     this.lively = liveliness(this.state.time.bio);
     const p = this.player,

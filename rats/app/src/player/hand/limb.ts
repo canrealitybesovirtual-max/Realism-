@@ -1,6 +1,6 @@
 /** One arm in motion: springs toward where it is wanted, bends its fingers one after the other, and finds its way through the cage door. */
 import { PerspectiveCamera, Quaternion, Vector3 } from 'three';
-import { CageSpace, WALL, elbowAt, grip, handTurn, shoulderAt } from '../reach';
+import { CageSpace, WALL, elbowAt, grip, handTurn, shoulderAt, thread } from '../reach';
 import { smooth } from '../rig';
 import type { Arm, Side } from './model';
 import { POSE_SIZE, POSES, type PoseId } from './poses';
@@ -181,7 +181,7 @@ export class Limb {
     this.turn.slerp(turn, 1 - Math.exp(-dt * Math.min(12, k * 1.1)));
     if (this.through) {
       space.confine(this.at, via);
-      space.thread(this.at, this.point(TIPS, c), 0.026, true);
+      thread(this.at, this.point(TIPS, c), 0.026, true);
     }
     if (this.wantAway && this.at.distanceTo(rest) < 0.05) {
       this.shown = false;
@@ -197,7 +197,7 @@ export class Limb {
     this.arm.bend(F);
     const door = this.through ? via : null;
     elbowAt(this.at, door, this.shoulder, this.elbow);
-    if (door) space.thread(this.at, this.elbow, 0.036, false);
+    if (door) thread(this.at, this.elbow, 0.036, false);
     this.arm.place(this.at, this.turn, this.elbow, shoulderAt(this.elbow, door, this.shoulder, b));
     this.arm.root.visible = true;
   }

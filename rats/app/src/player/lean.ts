@@ -6,7 +6,7 @@ import { Vector3 } from 'three';
 import type { Housing } from '../core/types';
 import { CAGE, cageFloor, cageTop } from '../world/kinds';
 import { Ease } from './ease';
-import { doorZ } from './reach';
+import { doorZ, elbowAt, shoulderAt, thread } from './reach';
 import { clamp, facing, fovFor, smooth, type View } from './rig';
 import { PARTS, type Sight } from './sight';
 import type { Shot } from './watching';
@@ -28,7 +28,9 @@ const CHOSEN = 0.2;
 const CALM = 1.02,
   THREE_QUARTER = 0.36;
 /** Width of the picture while a treat or an open hand is held out: the hand, and room for the one that comes. */
-const OFFER = 0.44;
+const OFFER = 0.58,
+  /** With the door shut the hand stays outside and they come up to the wire from anywhere in the cage: a wider picture. */
+  THROUGH = 0.62;
 /** As long as the hand stays within this of where it was, metres, so does the view of it. */
 const ELSEWHERE = 0.2;
 /** Looking steeply down or along the wire, the arm stays this short: over the roof of the cage rather than up at the ceiling. */
@@ -37,7 +39,7 @@ const ARM = 1.2;
 const NOSE = 0.15;
 /** Ways round something that stands in the way: turns to the side, and up or down. */
 const TURNS = [0, 0.22, -0.22, 0.45, -0.45, 0.7, -0.7, 0.95, -0.95] as const,
-  TILTS = [0, 0.18, -0.18, 0.36] as const;
+  TILTS = [0, 0.18, -0.18, 0.36, -0.4, -0.58] as const;
 /** Farthest one looks along the wire, and how steeply. */
 const ASIDE = 1.1,
   STEEP = 1.15;
@@ -55,15 +57,28 @@ const SPOTS: readonly (readonly [number, number, number])[] = [
   [0.5, 0.5, 0.5],
 ];
 const SPOTS_ALL = SPOTS.reduce((n, s) => n + s[2], 0);
+/** Half the thickness of a sleeve, where the shoulder is beside and below the eye, and how much of a picture full of sleeve is wrong. */
+const SLEEVE = 0.05,
+  BESIDE = 0.54,
+  BELOW = 0.46,
+  CLEARLY = 0.3,
+  VEIL = 8;
 
+export interface Forearm {
+  hand: Vector3;
+  wrist: Vector3;
+  door: Vector3;
+  side: number;
+  there: boolean;
+}
 /** What else has a say in the picture. */
 export interface Needs {
   /** Hands are at work in the cage. */ hands: boolean;
   /** The whole cage matters, not one rat. */ whole: boolean;
   /** Less motion was asked for. */ still: boolean;
   /** Something is held out and waited with: the picture stays where it is. */ hold: boolean;
-  /** A forearm in the cage, from the hand to the door, or null; `there`: it is where it was going. */
-  arm: { hand: Vector3; door: Vector3; there: boolean } | null;
+  /** A forearm in the cage, from the hand to the door, or null; `side`: whose, 1 the right one; `there`: it is where it was going. */
+  arm: Forearm | null;
   /** Which hand is at work, 1 right, -1 left, 0 when either would do. */ side: number;
 }
 
@@ -93,6 +108,8 @@ export class Lean {
   /** Seconds something has been held out, and where the hand was when the view for it was chosen. */
   private holding = 0;
   private settled = false;
+  /** Seconds the hand has been somewhere else since. */
+  private strayed = 0;
   private readonly spot = new Vector3();
   /** Seconds the player's own framing is left alone. */
   private away = 0;
@@ -103,14 +120,18 @@ export class Lean {
   private readonly mid = new Vector3();
   private readonly p = new Vector3();
   private readonly r = new Vector3();
+  /** The arm as it would lie for a view that is being thought of. */
+  private readonly palm = new Vector3();
+  private readonly wrist = new Vector3();
   private readonly elbow = new Vector3();
+  private readonly shoulder = new Vector3();
 
   /** Start with a view that suits the place one came from. */
   enter(z: number): void {
     this.want.yaw = clamp((z - CAGE.z) * 0.35, -0.2, 0.2);
     this.want.pitch = PITCH;
     this.zoom = 0.5;
-    this.away = this.held = this.handsFor = this.holding = 0;
+    this.away = this.held = this.handsFor = this.holding = this.strayed = 0;
     this.settled = false;
     this.way.yaw = this.way.pitch = 0;
     this.leadTo = 0;
@@ -156,7 +177,9 @@ export class Lean {
     this.away = Math.max(0, this.away - dt);
     this.held = Math.max(0, this.held - dt);
     this.holding = needs.hold ? this.holding + dt : 0;
-    if (!needs.hold || (needs.arm?.there && this.spot.distanceTo(needs.arm.hand) > ELSEWHERE)) this.settled = false;
+    // (A hand that goes along with a rat may be under way for long.)
+    this.strayed = needs.hold && needs.arm && this.spot.distanceTo(needs.arm.hand) > ELSEWHERE ? this.strayed + dt : 0;
+    if (!needs.hold || (this.strayed && needs.arm?.there) || this.strayed > 1) this.settled = false;
     // Between two moves of the hands the view waits a moment before it leans in again.
     this.handsFor = needs.hands ? 1.6 : Math.max(0, this.handsFor - dt);
     const close = needs.whole
@@ -173,7 +196,7 @@ export class Lean {
     let width: number;
     if (needs.whole) width = WHOLE * Math.exp(-TIGHTER * close) * slim;
     else if (calm) width = CALM * Math.exp(-0.9 * (this.zoom - 0.5)) * (aspect < 1.4 ? Math.pow(aspect / 1.4, 0.75) : 1);
-    else if (needs.hold) width = OFFER * Math.exp(-1.2 * (this.zoom - 0.5)) * (1 - 0.1 * narrow);
+    else if (needs.hold) width = (h.doorOpen ? OFFER : THROUGH) * Math.exp(-1.2 * (this.zoom - 0.5)) * (1 - 0.1 * narrow);
     else
       width =
         Math.max(
@@ -215,7 +238,8 @@ export class Lean {
     }
     const edge = Math.min(0.42, W * (0.18 - 0.13 * smooth(0.4, 0.8, close)));
     g.z = clamp(g.z, CAGE.z0 + edge, CAGE.z1 - edge);
-    g.y = clamp(g.y, floor + 0.02, top - 0.05);
+    // A wide picture is not half table: what is on the bedding then sits a little below its middle.
+    g.y = clamp(g.y, floor + Math.max(0.02, needs.whole ? 0 : Math.min(0.1, 0.22 * H) * (1 - 0.8 * narrow)), top - 0.05);
     // The tighter the picture and the faster the rat, the less it may lag behind. To and from the whole cage one takes one's time.
     const brisk = shot.pace * Math.max(close, narrow),
       T = snap ? 0 : still ? 0.4 : this.away ? 0.35 : calm ? 2.6 : 1.5 / (1 + 1.1 * brisk);
@@ -293,10 +317,12 @@ export class Lean {
     if (!snap && (this.sinceLook += dt) < 0.5) return;
     this.sinceLook = 0;
     const base = this.want.pitch + down,
-      now = snap ? 9 : this.cost(way.yaw, way.pitch, base, h, shot, sight, needs, aspect);
+      now = snap ? 9 : this.cost(way.yaw, way.pitch, base, h, shot, sight, needs, aspect),
+      // The one place to wait from may be a journey away; after that nothing moves.
+      stay = needs.hold ? 0.25 : needs.hands ? 0.6 : 0.3;
     // A view that shows the rat is kept: one that shows it a little better is not worth a journey, least of all to one who asked for less motion.
     if (!needs.hold && now < (needs.still ? 1.3 : 0.5)) return;
-    let best = now - (needs.hands ? 0.6 : 0.3),
+    let best = now - stay,
       yaw = way.yaw,
       pitch = way.pitch;
     for (const a of TURNS)
@@ -308,9 +334,11 @@ export class Lean {
           pitch = b;
         }
       }
+    const found = yaw === way.yaw && pitch === way.pitch;
     way.yaw = yaw;
     way.pitch = pitch;
-    if (needs.hold && needs.arm?.there) {
+    // From another side the other hand may do it, and lie differently: settled is what still looks best from there.
+    if (found && needs.hold && needs.arm?.there) {
       this.settled = true;
       this.spot.copy(needs.arm.hand);
     }
@@ -370,8 +398,9 @@ export class Lean {
       cost += shot.hidden ? 1 - toward : 0.22 * (1 - toward);
     }
     if (needs.arm) {
+      this.reach(p, needs.arm);
       // Neither hand nor sleeve over the rat it is about.
-      if (!waits) for (let i = 0; i < PARTS.length; i++) if (this.sleeve(p, shot.parts[i]!, needs.arm)) cost += 2.6 * PARTS[i]!;
+      if (!waits) for (let i = 0; i < PARTS.length; i++) if (this.sleeve(p, shot.parts[i]!)) cost += 6 * PARTS[i]!;
       if (needs.hold && sight.blocked(p, needs.arm.hand)) cost += 2;
     }
     // Something big in front spoils the picture even when the rat can be seen past it.
@@ -385,19 +414,42 @@ export class Lean {
     for (const [x, y, k] of SPOTS) {
       r.set(mid.x + rx * x * w, Math.max(floor, mid.y + (y * w) / aspect), mid.z + rz * x * w);
       r.lerp(p, 0.12);
-      if (sight.blocked(p, r) || (needs.arm && this.sleeve(p, r, needs.arm))) clutter += k;
+      if (sight.blocked(p, r) || (needs.arm && this.sleeve(p, r))) clutter += k;
     }
-    return cost + (1.8 * clutter) / SPOTS_ALL;
+    cost += (1.8 * clutter) / SPOTS_ALL;
+    if (!needs.hold || !needs.arm) return cost;
+    // As little sleeve as can be in a picture that will not change for a while, least of all in the middle of it.
+    let veil = 0,
+      all = 0;
+    for (let x = -0.875; x < 1; x += 0.25)
+      for (let y = -0.8; y < 1; y += 0.4) {
+        const k = 1.4 - Math.max(Math.abs(x), Math.abs(y));
+        r.set(mid.x + rx * x * w, mid.y + (y * w) / aspect, mid.z + rz * x * w);
+        all += k;
+        if (this.sleeve(p, r)) veil += k;
+      }
+    return cost + (VEIL * veil) / all;
   }
-  /** Whether the arm lies across a line of sight: from the hand to the door, and on toward the shoulder. */
-  private sleeve(eye: Vector3, to: Vector3, arm: { hand: Vector3; door: Vector3 }): boolean {
-    const { elbow } = this;
-    for (let i = 0; i <= 6; i++) {
-      if (i <= 4) elbow.lerpVectors(arm.hand, arm.door, i / 4);
-      else elbow.set(arm.door.x + 0.09 * (i - 4), arm.door.y - 0.05 * (i - 4), arm.door.z);
-      if (apart(eye, to, elbow) < 0.045) return true;
-    }
-    return false;
+  /** Lays the arm out for an eye: from the hand to the door, and on to the shoulder, of the other hand when the door is on its side by then. */
+  private reach(eye: Vector3, arm: Forearm): void {
+    const { wrist, elbow, shoulder } = this,
+      { door } = arm,
+      dx = this.mid.x - eye.x,
+      dz = this.mid.z - eye.z,
+      n = Math.hypot(dx, dz) || 1,
+      right = ((door.z - eye.z) * dx - (door.x - eye.x) * dz) / (n * (Math.hypot(door.x - eye.x, door.z - eye.z) || 1)),
+      side = right > CLEARLY ? 1 : right < -CLEARLY ? -1 : arm.side;
+    this.palm.copy(arm.hand);
+    wrist.copy(arm.wrist);
+    shoulder.set(eye.x - (dz / n) * BESIDE * side, eye.y - BELOW, eye.z + (dx / n) * BESIDE * side);
+    elbowAt(wrist, door, shoulder, elbow);
+    thread(wrist, elbow, 0.036, false);
+    shoulderAt(elbow, door, shoulder, shoulder);
+  }
+  /** Whether that arm lies across a line of sight. */
+  private sleeve(eye: Vector3, to: Vector3): boolean {
+    const { palm, wrist, elbow, shoulder } = this;
+    return apart(eye, to, palm, wrist) < SLEEVE || apart(eye, to, wrist, elbow) < SLEEVE || apart(eye, to, elbow, shoulder) < SLEEVE;
   }
 }
 /** Free edge of the open door leaf, seen from above. */
@@ -433,13 +485,27 @@ function crossed(eye: Vector3, to: Vector3, open: boolean): boolean {
   }
   return Math.min(Math.abs(y - D.y0), Math.abs(y - D.y1), open ? 1 : Math.abs(y - (D.y0 + D.y1) / 2)) < 0.014;
 }
-/** How far a point is from the line of sight, before what is looked at. */
-function apart(eye: Vector3, to: Vector3, p: Vector3): number {
-  const vx = to.x - eye.x,
-    vy = to.y - eye.y,
-    vz = to.z - eye.z,
-    t = clamp(((p.x - eye.x) * vx + (p.y - eye.y) * vy + (p.z - eye.z) * vz) / (vx * vx + vy * vy + vz * vz || 1), 0, 1);
-  return Math.hypot(eye.x + vx * t - p.x, eye.y + vy * t - p.y, eye.z + vz * t - p.z);
+/** How near two straight pieces come to each other: a line of sight from `eye` to `to`, and a piece of arm from `a` to `b`. */
+function apart(eye: Vector3, to: Vector3, a: Vector3, b: Vector3): number {
+  const ux = to.x - eye.x,
+    uy = to.y - eye.y,
+    uz = to.z - eye.z,
+    vx = b.x - a.x,
+    vy = b.y - a.y,
+    vz = b.z - a.z,
+    wx = eye.x - a.x,
+    wy = eye.y - a.y,
+    wz = eye.z - a.z,
+    uu = ux * ux + uy * uy + uz * uz || 1,
+    vv = vx * vx + vy * vy + vz * vz || 1,
+    uv = ux * vx + uy * vy + uz * vz,
+    uw = ux * wx + uy * wy + uz * wz,
+    vw = vx * wx + vy * wy + vz * wz,
+    n = uu * vv - uv * uv;
+  let s = n > 1e-9 ? clamp((uv * vw - vv * uw) / n, 0, 1) : 0;
+  const t = clamp((uv * s + vw) / vv, 0, 1);
+  s = clamp((uv * t - uw) / uu, 0, 1);
+  return Math.hypot(wx + ux * s - vx * t, wy + uy * s - vy * t, wz + uz * s - vz * t);
 }
 /** Widest angle of view, top to bottom, that still looks natural this near. */
 const most = (aspect: number): number => fovFor(54, aspect, 1.2, 80);

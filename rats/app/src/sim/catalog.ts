@@ -40,8 +40,8 @@ export const CATALOG: readonly CatalogEntry[] = [
   { sku: 'ball', name: 'Willow ball', about: 'Light enough to carry. Used to teach fetch.', price: 3, category: 'training', gives: { ball: 1 } },
   { sku: 'lever', name: 'Training lever', about: 'A small paddle that clicks when pressed.', price: 15, category: 'training', gives: { lever: 1 } },
   { sku: 'gap', name: 'Jumping platforms', about: 'Two padded blocks to set a little further apart each week.', price: 12, category: 'training', gives: { gap: 1 } },
-  { sku: 'maze', name: 'Maze kit', about: 'Twelve wall pieces with a start and a goal box. Build any path you like.', price: 28, category: 'training', gives: { mazeWall: 12, mazeStart: 1, mazeGoal: 1 } },
-  { sku: 'maze-walls', name: 'Six more maze walls', about: 'For longer and meaner mazes.', price: 10, category: 'training', gives: { mazeWall: 6 } },
+  { sku: 'maze', name: 'Maze kit', about: 'Thirty wall pieces with a start and a goal box: enough for every plan in the book, and for your own.', price: 28, category: 'training', gives: { mazeWall: 30, mazeStart: 1, mazeGoal: 1 } },
+  { sku: 'maze-walls', name: 'Ten more maze walls', about: 'For longer and meaner mazes.', price: 8, category: 'training', gives: { mazeWall: 10 } },
   { sku: 'cage-tall', name: 'Second storey for the cage', about: 'Doubles the room: space for twelve rats instead of six.', price: 130, category: 'housing', gives: {} },
 ];
 

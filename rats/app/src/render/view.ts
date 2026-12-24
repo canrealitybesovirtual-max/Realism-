@@ -21,7 +21,10 @@ varying vec3 vDir;
 float hash( vec2 p ) { vec3 q = fract( vec3( p.xyx ) * 0.1031 ); q += dot( q, q.yzx + 33.33 ); return fract( ( q.x + q.y ) * q.z ); }
 float vnoise( vec2 p ) { vec2 i = floor( p ), f = fract( p ); f = f * f * ( 3.0 - 2.0 * f );
   return mix( mix( hash( i ), hash( i + vec2( 1, 0 ) ), f.x ), mix( hash( i + vec2( 0, 1 ) ), hash( i + vec2( 1, 1 ) ), f.x ), f.y ); }
-float box( vec2 p, vec4 r ) { vec2 a = smoothstep( r.xy - 0.0015, r.xy + 0.0015, p ) * ( 1.0 - smoothstep( r.zw - 0.0015, r.zw + 0.0015, p ) ); return a.x * a.y; }
+float box( vec2 p, vec4 r ) {
+  vec2 a = smoothstep( r.xy - 0.0015, r.xy + 0.0015, p ) * ( 1.0 - smoothstep( r.zw - 0.0015, r.zw + 0.0015, p ) );
+  return a.x * a.y;
+}
 // Sunlight on the garden, between the two pictures the hour lies between.
 float sunlit( vec2 uv ) {
   vec2 q = clamp( uv, 0.002, 0.998 ) * 0.5;
@@ -63,7 +66,8 @@ void main() {
   // haze over the far trees, in the colour of the horizon
   lit = mix( lit, uHorizon * 0.32, 0.10 * smoothstep( -0.12, -0.015, el ) * ( 1.0 - smoothstep( 0.02, 0.25, el ) ) );
   // lamps behind the panes of the house: panes are the dark parts of these three rectangles
-  float pane = box( uv, vec4( 0.7475, 0.4630, 0.8325, 0.5030 ) ) + box( uv, vec4( 0.8465, 0.4540, 0.9430, 0.5180 ) ) * 0.55 + box( uv, vec4( 0.9700, 0.4560, 1.0, 0.5140 ) );
+  float pane = box( uv, vec4( 0.7475, 0.4630, 0.8325, 0.5030 ) ) + box( uv, vec4( 0.8465, 0.4540, 0.9430, 0.5180 ) ) * 0.55
+    + box( uv, vec4( 0.9700, 0.4560, 1.0, 0.5140 ) );
   float dark = 1.0 - smoothstep( 0.05, 0.16, dot( land, vec3( 0.333 ) ) );
   lit += uLamp * pane * ( 0.12 + 0.88 * dark ) * ( 0.75 + 0.25 * vnoise( uv * 160.0 ) );
   // their light on the terrace wall and the lawn below

@@ -3,9 +3,10 @@ import { describe, expect, it } from 'vitest';
 import { makeBus } from '../src/core/bus';
 import { makeRng } from '../src/core/rng';
 import { newGame } from '../src/core/state';
-import type { Affordance, GameState, ItemKind, MazeRun, NavHit, Rat, SoundEvent, World } from '../src/core/types';
-import { CAGE, CAPACITY, D, MAZE, MAZE_X0, MAZE_Z0, cageFloor } from '../src/world/kinds';
+import type { Affordance, Bus, Events, GameState, ItemKind, MazeRun, NavHit, Rat, SoundEvent, World } from '../src/core/types';
+import { CAGE, CAPACITY, D, MAZE, MAZE_X0, MAZE_Z0, cageFloor, cageTop } from '../src/world/kinds';
 import { halfOf, planDivider, type Share } from '../src/world/divide';
+import { Webbing } from '../src/world/look/webbing';
 import { createWorld, type WorldExtras } from '../src/world/world';
 import { item, map } from './worldkit';
 
@@ -25,6 +26,7 @@ interface Kit {
   w: World & WorldExtras;
   s: GameState;
   heard: SoundEvent['id'][];
+  bus: Bus;
   offer(kind: Affordance['kind'], id?: string): Affordance;
 }
 async function make(change?: (s: GameState) => void): Promise<Kit> {
@@ -41,6 +43,7 @@ async function make(change?: (s: GameState) => void): Promise<Kit> {
     w,
     s,
     heard,
+    bus,
     offer: (kind, id) => {
       const a = w.affordances('cage').find(q => q.kind === kind && (!id || q.itemId === id));
       if (!a) throw new Error(`nothing offers ${kind}`);
@@ -324,6 +327,44 @@ describe('sharing out the cage', () => {
   });
 });
 
+describe('hammock', () => {
+  it('its straps give way to a rat on the rim and spring back', async () => {
+    const k = await make();
+    const { id, x, z, yaw } = byKind(k.s, 'hammock');
+    const h = { x, z, yaw, y: cageTop(k.s.housing) - D.hammock.drop };
+    const webs = new Webbing(id);
+    const P = webs.geometry.attributes.position!;
+    const rat = Object.values(k.s.rats)[0]!;
+    for (const r in k.s.rats) k.s.rats[r]!.pos = [0, 0, 0];
+    rat.weight = 0.3;
+    // Lengthwise on the rim, its flank where the strap hangs.
+    const u = D.hammock.x / 2 - 0.012;
+    const w = D.hammock.z / 2 - 0.05;
+    const c = Math.cos(h.yaw);
+    const n = Math.sin(h.yaw);
+    rat.where = 'cage';
+    rat.pos = [h.x + u * c + w * n, h.y - 0.004, h.z - u * n + w * c];
+    rat.yaw = h.yaw;
+    const inside = (): number => {
+      let most = 0;
+      for (let i = 0; i < P.count; i++) {
+        const y = P.getY(i);
+        if (y < 0.022 || y > 0.046) continue;
+        const along = Math.min(0.072, Math.max(-0.072, P.getZ(i) - w));
+        most = Math.max(most, 0.029 - Math.hypot(P.getX(i) - u, P.getZ(i) - w - along));
+      }
+      return most;
+    };
+    expect(inside()).toBeGreaterThan(0.012);
+    for (let i = 0; i < 60; i++) webs.yield(h, k.s, 1 / 60);
+    expect(inside()).toBeLessThan(0.008);
+    rat.pos = [0, 0, 0];
+    for (let i = 0; i < 90; i++) webs.yield(h, k.s, 1 / 60);
+    const rest = new Webbing(id).geometry.attributes.position!;
+    for (let i = 0; i < P.count; i += 7) expect(Math.abs(P.getX(i) - rest.getX(i))).toBeLessThan(0.0008);
+  });
+});
+
 describe('nest box', () => {
   const settle = (k: Kit): void => run(k, 2);
   it('opens and shuts its lid, tells the minds and keeps rats off a raised roof', async () => {
@@ -371,5 +412,27 @@ describe('nest box', () => {
     run(k, 1);
     expect(box.lid).toBeUndefined();
     expect(roof().capacity).toBe(2);
+  });
+  it('names who should climb down and a free spot to go to; stops waiting when shut', async () => {
+    const k = await make();
+    const box = byKind(k.s, 'nestBox');
+    const rat = Object.values(k.s.rats)[0]!;
+    const told: Events['disturb'][] = [];
+    k.bus.on('disturb', e => {
+      told.push(e);
+    });
+    rat.pos = [box.x, box.y + D.nest.h, box.z];
+    k.w.setLid(box.id, true, k.s);
+    const asked = told.at(-1)!.asked!;
+    expect(asked.rat).toBe(rat.id);
+    const [x, y, z] = asked.to;
+    const hit: NavHit = { pos: new Vector3(), normal: new Vector3(), surface: 'floor' };
+    expect(k.w.project(new Vector3(x, y, z), 'cage', hit, 0.02)).toBe(true);
+    expect(Math.hypot(x - box.x, z - box.z)).toBeLessThan(0.25);
+    expect(Math.abs(y - cageFloor(k.s.housing))).toBeLessThan(0.02);
+    k.w.setLid(box.id, false, k.s);
+    rat.pos = [x, y, z];
+    run(k, 2);
+    expect(box.lid).toBeUndefined();
   });
 });

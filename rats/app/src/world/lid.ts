@@ -2,7 +2,7 @@ import type { Vector3 } from 'three';
 import type { GameState, Housing, Rat } from '../core/types';
 import { CAGE, D } from './kinds';
 import { cageParts, type Placed } from './layout';
-import { box, dist3, lx, lz, type Box } from './shapes';
+import { box, dist3, distXZ, lx, lz, type Box } from './shapes';
 
 /** The roof of a nest box is hinged along the top of its back wall: here is how it moves, and when it can. Own frame of the box. */
 const { x: X, z: Z, h: H } = D.nest;
@@ -47,6 +47,27 @@ export function onLid(p: Placed, state: GameState): Rat | null {
   }
   return null;
 }
+/** The free spot on the ground beside the box that is nearest to someone on its roof at (x, z). */
+export function wayDown(p: Placed, others: readonly Placed[], x: number, z: number): [number, number] {
+  let best = Infinity;
+  const to: [number, number] = [lx(p.x, p.yaw, 0, Z / 2 + BESIDE), lz(p.z, p.yaw, 0, Z / 2 + BESIDE)];
+  for (let k = 0; k < 24; k++) {
+    // Round the box, always the same distance from its walls.
+    const a = (k / 24) * 2 * Math.PI;
+    const reach = Math.min((X / 2 + BESIDE) / Math.abs(Math.sin(a) || 1e-6), (Z / 2 + BESIDE) / Math.abs(Math.cos(a) || 1e-6));
+    const sx = lx(p.x, p.yaw, Math.sin(a) * reach, Math.cos(a) * reach);
+    const sz = lz(p.z, p.yaw, Math.sin(a) * reach, Math.cos(a) * reach);
+    const far = Math.hypot(sx - x, sz - z);
+    if (far >= best || (p.item.zone === 'cage' && !roomFor(sx, sz))) continue;
+    if (others.some(o => o !== p && o.item.zone === p.item.zone && o.boxes.some(b => b.y - b.hy < p.y + 0.06 && distXZ(b, sx, sz) < 0.04))) continue;
+    best = far;
+    [to[0], to[1]] = [sx, sz];
+  }
+  return to;
+}
+const BESIDE = 0.06;
+const roomFor = (x: number, z: number): boolean => Math.min(x - CAGE.x0, CAGE.x1 - x, z - CAGE.z0, CAGE.z1 - z) > 0.04;
+
 /** What is in the way of the roof, in a plain sentence, or null. */
 export function lidStuck(p: Placed, others: readonly Placed[], h: Housing): string | null {
   const near: Box[] = others.filter(o => o !== p && o.item.zone === p.item.zone && o.kind !== 'waterBottle').flatMap(o => o.boxes);

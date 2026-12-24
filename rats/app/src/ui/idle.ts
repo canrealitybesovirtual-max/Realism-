@@ -13,7 +13,14 @@ const SKY: Record<'night' | 'dawn' | 'noon' | 'evening', readonly [string, strin
 };
 const skyOf = (h: number): keyof typeof SKY => (h < 5 || h >= 21 ? 'night' : h < 8 ? 'dawn' : h < 17 ? 'noon' : 'evening');
 
-export function createIdleScreen(): { canvas: HTMLCanvasElement; draw(s: GameState): void } {
+export interface IdleScreen {
+  readonly canvas: HTMLCanvasElement;
+  /** Counts the pictures drawn. */
+  readonly drawn: number;
+  /** `bare`: only the sky, while the interface itself stands in front of the screen. */
+  draw(s: GameState, bare: boolean): void;
+}
+export function createIdleScreen(): IdleScreen {
   const canvas = document.createElement('canvas');
   canvas.width = W;
   canvas.height = H;
@@ -24,9 +31,14 @@ export function createIdleScreen(): { canvas: HTMLCanvasElement; draw(s: GameSta
     while (t.length > 4 && g.measureText(`${t}…`).width > max) t = t.slice(0, -1);
     return `${t.trimEnd()}…`;
   };
+  let drawn = 0;
   return {
     canvas,
-    draw(s) {
+    get drawn() {
+      return drawn;
+    },
+    draw(s, bare) {
+      drawn++;
       const now = s.time.bio,
         h = hourOf(now),
         [top, low] = SKY[skyOf(h)];
@@ -35,6 +47,7 @@ export function createIdleScreen(): { canvas: HTMLCanvasElement; draw(s: GameSta
       sky.addColorStop(1, low);
       g.fillStyle = sky;
       g.fillRect(0, 0, W, H);
+      if (bare) return;
       // Day curve across the whole screen, as on the desktop itself.
       const x0 = 70,
         x1 = W - 70,

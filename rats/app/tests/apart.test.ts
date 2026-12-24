@@ -47,6 +47,18 @@ class Cast {
     return (2 * d) / (a.morph.scale + b.morph.scale);
   }
 }
+/** The most of the tail of `a` that is inside `b` (m), without its root. */
+function tailIn(c: Cast, a: RatRuntime, b: RatRuntime): number {
+  const d = c.dolls.get(a.rat.id)!,
+    f = b.flesh!;
+  let m = 0;
+  for (let i = 3; i <= 12; i++) {
+    p3.setFromMatrixPosition(d.bones[`tail${i}`]!.matrixWorld);
+    for (let k = 0; k < 28; k += 4) m = Math.max(m, f[k + 3]! - Math.hypot(p3.x - f[k]!, p3.y - f[k + 1]!, p3.z - f[k + 2]!));
+  }
+  return m;
+}
+const p3 = new Vector3();
 /** How deep the flesh of two rats lies in each other (m). */
 function deep(a: RatRuntime, b: RatRuntime): number {
   const p = a.flesh!,
@@ -79,6 +91,7 @@ describe('two rats never share a place', () => {
       inside = 0,
       sunk = 0,
       pressed = 0,
+      through = 0,
       worst = 9;
     for (const [seed, hour] of runs) {
       const { h, c } = crowd(seed, hour, 6);
@@ -102,6 +115,7 @@ describe('two rats never share a place', () => {
             if (d < 0.015) inside++;
             if (s > 0.015) sunk++;
             if (s > 0.008) pressed++;
+            if (Math.max(tailIn(c, a, b), tailIn(c, b, a)) > 0.01) through++;
           }
       });
     }
@@ -111,6 +125,8 @@ describe('two rats never share a place', () => {
       `${near} meetings watched: joints within 15 mm ${line(inside)} s a minute, flesh 15 mm deep ${line(sunk)}, 8 mm ${line(pressed)}; nearest joints ${(worst * 1000).toFixed(1)} mm`,
     );
     expect(near).toBeGreaterThan(10000);
+    // A tail goes round a mate, not through it (it was one meeting in fifty).
+    expect(through / near).toBeLessThan(0.004);
     expect(inside / near).toBeLessThan(0.0004);
     expect(sunk / 30 / minutes).toBeLessThan(0.7);
     expect(pressed / 30 / minutes).toBeLessThan(3);

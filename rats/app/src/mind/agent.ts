@@ -1,6 +1,6 @@
 import { Vector3 } from 'three';
 import type { Act, Affordance, Attempt, BehaviourId, Body, Needs, NavOptions, PathJob, Rat, RatId, RatRuntime, Where } from '../core/types';
-import { askRoom } from './crowd';
+import { askRoom, openWay } from './crowd';
 import type { Hub } from './hub';
 import { Learner, readMemory, type CueTrick } from './learning';
 import { readMaze, type MazeMemory } from './maze';
@@ -55,6 +55,8 @@ const ENDS = [0.1, -0.085];
 const UPRIGHT: ReadonlySet<BehaviourId> = new Set(['walk', 'idle', 'sniff', 'freeze', 'peek']);
 /** Seconds after which a rat tries again what it could not get at. */
 const RETRY = 60;
+/** From this many rats on it is a crowd. */
+const CROWDED = 8;
 
 export class Agent {
   readonly rt: RatRuntime;
@@ -397,14 +399,21 @@ export class Agent {
     if (p) this.mover.follow(p);
     return !!p;
   }
+  /** Close to a place, and no wall in between. */
+  private beside(to: Vector3, near: number): boolean {
+    return this.body.pos.distanceTo(to) < near && openWay(this, to);
+  }
   /** Go somewhere. False when there is no way or something kept getting in it. */
   *go(to: Vector3, o: GoOpts = {}): Script<boolean> {
     const hub = this.hub,
       goal = to.clone(),
-      near = o.near ?? 0;
+      near = o.near ?? 0,
+      // Where many live together nobody stands waiting for long.
+      patience = hub.list.length < CROWDED ? 0.9 : 0.5;
+    let waited = 0;
     try {
       for (let tries = 0; tries < 5; tries++) {
-        if (this.body.pos.distanceTo(goal) < Math.max(0.006, near)) return true;
+        if (this.body.pos.distanceTo(goal) < 0.006 || (near > 0 && this.beside(goal, near))) return true;
         const wire = o.climb ?? false;
         let way = this.route(goal, wire);
         if (way === null) yield () => (way = this.route(goal, wire)) !== null;
@@ -420,7 +429,7 @@ export class Agent {
           const m = this.mover,
             free = m.motion !== 'air' && m.motion !== 'aim' && m.motion !== 'land';
           this.wear(o);
-          if (free && ((near > 0 && this.body.pos.distanceTo(goal) < near) || o.until?.())) {
+          if (free && ((near > 0 && this.beside(goal, near)) || o.until?.())) {
             quit = true;
             return true;
           }
@@ -435,20 +444,22 @@ export class Agent {
             legs = 0;
           }
           this.blocked = m.clear < 0.5 && free ? this.blocked + dt : Math.max(0, this.blocked - dt);
-          return !m.busy || this.blocked > 0.9 || hub.clock - from > 40;
+          return !m.busy || this.blocked > patience || hub.clock - from > 40;
         };
         if (quit) return true;
         // (A very long way is walked in two goes.)
         if (this.mover.phase === 'done' && this.body.pos.distanceTo(goal) < 0.06) return true;
-        // Somebody will not move: squeeze past, over or under, as rats do.
-        if (this.blocked > 0.9) {
+        // Somebody will not move: look for another way, and in the end squeeze past, over or under, as rats do.
+        if (this.blocked > patience) {
           askRoom(this);
-          this.passing = clamp(0.3 / this.mover.pace, 1.6, 4);
+          waited += patience;
+          if (waited > 0.8) this.passing = clamp(0.3 / this.mover.pace, 1.6, 4);
         }
       }
       return this.body.pos.distanceTo(goal) < 0.05;
     } finally {
       this.search.waiting = false;
+      this.passing = 0;
       this.mover.stop();
     }
   }

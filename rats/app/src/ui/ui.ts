@@ -43,6 +43,8 @@ export interface GameUi extends Ui {
    */
   setScreenRect(x: number, y: number, w: number, h: number): void;
   readonly stick: StickVisual;
+  /** Counts the pictures drawn on `idleScreen`. */
+  readonly idleDrawn: number;
   /** The open laptop fills the page: nothing of the room shows. */
   readonly covers: boolean;
   /** Show the controls over the room. Call once the start screen is gone. */
@@ -418,7 +420,10 @@ export function createUi(o: UiOptions): GameUi {
     sinceDraw = 1,
     sincePanel = 0,
     idleMinute = -1,
+    idleAlerts = -1,
     sinceIdle = 9,
+    /** Only sky on the idle screen: the interface is in front of it. */
+    bare = false,
     sincePhoto = 0,
     ran = 0,
     lastSelected: RatId | null = null,
@@ -433,6 +438,9 @@ export function createUi(o: UiOptions): GameUi {
 
   return {
     idleScreen: idle.canvas,
+    get idleDrawn() {
+      return idle.drawn;
+    },
     get laptopOpen() {
       return v.laptop;
     },
@@ -592,10 +600,13 @@ export function createUi(o: UiOptions): GameUi {
         idleOn = true;
         el.classList.add('idle');
       }
-      if (!v.laptop && sinceIdle > 1 && (m !== idleMinute || dirty)) {
+      // The clock on the idle screen goes with the real one; above an hour a minute a new picture now and then is enough.
+      if (v.laptop !== bare || (!v.laptop && (m !== idleMinute || alerts !== idleAlerts) && sinceIdle > (s.time.speed > 60 ? 2 : 0.2))) {
         sinceIdle = 0;
         idleMinute = m;
-        idle.draw(s);
+        idleAlerts = alerts;
+        bare = v.laptop;
+        idle.draw(s, bare);
       }
       if (dirty) draw();
     },

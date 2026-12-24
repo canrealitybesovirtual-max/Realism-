@@ -70,14 +70,13 @@ export function lickFlank(c: Ctx, p: Pose, k: number, side: number, t: number, f
   c.tip.set(0, -0.0262, 0.0501);
   c.mark.set(side * lerp(0.036, 0.04, far), 0.052 + 0.012 * creep, lerp(-0.012, -0.062, far) + 0.004 * nod);
   p[C.fold] = 0.92 * k;
-  // Hands off the floor: the near one parts the fur beside the mouth, the other hangs under the chest.
+  // Hands off the floor: folded loosely under the chest, the near one drawn in out of the way of the head.
   const near = side > 0 ? 0 : 1,
-    part = 0.0025 * noise(t * 1.3, 8),
     hold = ss(k, 0.15, 0.9);
   tuck(p, 1 - near, hold, 0.012, 0.01, 0.036, 1.4, -0.1, 0);
+  tuck(p, near, hold, 0.009, 0.004, 0.036 + 0.002 * noise(t * 1.3, 8), 1.3, -0.25, 0);
   curl(p, 1 - near, 0.55);
-  face(p, near, hold, 0.0105, -0.034 - 0.001 * nod, 0.041 + part, -0.45, -0.5, -0.8);
-  curl(p, near, 0.45);
+  curl(p, near, 0.6);
 }
 
 /** The cephalocaudal chain: paws licked, quick ellipses over the nose (6-7 Hz), single strokes, big strokes over the ears, then the flank. */
@@ -107,9 +106,10 @@ const groomFace: ActDef = {
     m[6] = phase === FLANK ? side : m[6] || c.side;
     sit(p, 0.92 * up + 0.52 * body, 0.06);
     const bow = c.soft(8, phase === OVERHEAD ? 1 : phase === SINGLE ? 0.55 : phase === ELLIPSE ? 0.3 : 0, 16);
-    p[C.nx]! += up * (0.06 + 0.16 * bow);
-    p[C.dx]! += up * (0.12 + 0.12 * bow);
-    p[C.ux]! += up * 0.06;
+    // Upright enough to have both hands free, the chin drawn in to them.
+    p[C.rx]! -= up * 0.12;
+    p[C.nx]! += up * (0.12 + 0.12 * bow + 0.2 * c.morph.pup);
+    p[C.dx]! += up * (0.32 + 0.1 * bow + 0.15 * c.morph.pup);
     p[C.look]! *= 0.12;
     p[C.idle]! *= 0.35;
     p[C.sniff] = 0.2;
@@ -175,7 +175,7 @@ const groomFlank: ActDef = {
     const lift = c.soft(6, far > 0.72 ? 1 : 0, 6),
       i = s > 0 ? 2 : 3;
     if (lift > 0.01) {
-      tuck(p, i, lift, 0.062, 0.026, -0.022, -0.5, 0.5, 0.3);
+      tuck(p, i, lift, 0.07, -0.004, 0.004, -0.2, 0.7, 0.2);
       p[paw(i) + F.out] = 1 * lift;
       curl(p, i, -0.2);
       p[C.rz]! += -Math.sign(s) * 0.12 * lift;

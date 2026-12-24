@@ -1,9 +1,9 @@
-"""Bakes paper bedding: soft lumps of crumpled, felted paper pulp with stray fibres, as torn paper litter looks from close by.
+"""Bakes paper bedding: soft torn crumbs of felted paper pulp with stray fibres, a few larger flakes among them, and dust.
 
-  tile     paper_c / paper_nh   a wrapped 24 cm tile of them heaped in layers: colour under an even sky; normal (RG) and height (B)
+  tile     paper_c / paper_nh   a wrapped 24 cm tile of them as they came to rest on each other: colour under an even sky; normal (RG) and height (B)
   single   fluff_c / fluff_n    sixteen loose ones (4 x 4), each unwrapped from its crown outward like a map drawn from the pole: colour with
                                 the distance from the middle in alpha, and the normal. The game bends a small dome to them (src/world/look/fluff.ts)
-usage: python3 -I tools/cage/bake_fluff.py tile|single <out dir> [size] [samples]
+usage: python3 -I tools/cage/bake_fluff.py tile|fill|single <out dir> [size] [samples]      (fill comes once after tile)
 """
 import math, os, random, sys
 import bpy, bmesh
@@ -14,10 +14,11 @@ from PIL import Image
 WHAT, OUT = sys.argv[1], sys.argv[2]
 SIZE = int(sys.argv[3]) if len(sys.argv) > 3 else 1024
 SAMPLES = int(sys.argv[4]) if len(sys.argv) > 4 else 48
-TILE, KINDS = 0.24, 16
+TILE, KINDS, CRUMBS = 0.24, 16, 11
 # How far from the crown the maps of the loose ones reach, the part of a cell they fill, and the distance that alpha 1 stands for.
 REACH, FILL, FAR = math.radians(125), 0.92, 1.8
 FINE = WHAT == 'single'  # thousands lie in the tile, each a few dozen pixels wide: coarser ones do
+BARE = .095  # heights in the picture up to here are the bottom of the tray
 rnd = random.Random(11)
 os.makedirs(OUT, exist_ok=True)
 bpy.ops.wm.read_factory_settings(use_empty=True)
@@ -34,31 +35,33 @@ def finish(bm, name):
     return m
 
 
-def wad(i):  # squeezed and rolled between the fingers: pleats along its length, pinched ends
+def crumb(i, flat=1, folds=3):  # a soft torn nub of pulp: uneven, drawn out into tufts where it tore, pressed in where it was folded
     o = Vector((i * 7.3, i * 3.1, i * 1.7))
     bm = bmesh.new()
     bmesh.ops.create_icosphere(bm, subdivisions=6 if FINE else 5, radius=1)
-    s = Vector((rnd.uniform(1, 1.55), rnd.uniform(.62, .98), rnd.uniform(.45, .72)))
-    n1, n2, tw = rnd.randint(3, 5), rnd.randint(7, 10), rnd.uniform(-1.6, 1.6)
+    s = Vector((1, rnd.uniform(.62, .95), rnd.uniform(.55, .85) * flat))
+    ray = lambda: Vector((rnd.gauss(0, 1), rnd.gauss(0, 1), rnd.gauss(0, 1))).normalized()
+    tufts = [(ray(), rnd.uniform(.16, .42), rnd.uniform(5, 14)) for _ in range(5)]
+    creases = [(ray(), rnd.uniform(-.45, .45), rnd.uniform(.1, .22), rnd.uniform(.07, .15)) for _ in range(folds)]
     for v in bm.verts:
         q = v.co.normalized()
-        a = math.atan2(q.z, q.y)
-        warp = noise.noise(q * 1.5 + o)
-        side = 1 - abs(q.x) ** 3
-        p1 = abs(math.sin(a * n1 / 2 + 2.6 * warp + q.x * tw)) ** .6
-        p2 = abs(math.sin(a * n2 / 2 + 3.4 * noise.noise(q * 2.3 + o * 2) + q.x * tw * 2)) ** .7
-        r = .6 + .62 * noise.noise(q * 1.25 + o * 3) + (.3 * p1 + .15 * p2) * side
-        r += .24 * noise.noise(q * 2.9 + o) + .05 * noise.noise(q * 9 + o) + .022 * noise.noise(q * 24 + o) + .012 * noise.noise(q * 55 + o)
-        v.co = Vector((q.x * s.x, q.y * s.y, q.z * s.z)) * max(.3, r)
-    return finish(bm, 'wad%d' % i)
+        r = .86 + .5 * noise.noise(q * 1.1 + o) + .3 * noise.noise(q * 2.3 + o * 2) + .14 * noise.noise(q * 5 + o)
+        for t, h, k in tufts:
+            r += h * max(0, q.dot(t)) ** k
+        warp = .3 * noise.noise(q * 1.7 + o * 3)
+        for n, c, h, w in creases:
+            r -= h * math.exp(-((q.dot(n) - c + warp) / w) ** 2)
+        r += .05 * noise.noise(q * 11 + o) + .03 * noise.noise(q * 23 + o) + .018 * noise.noise(q * 47 + o)
+        v.co = Vector((q.x * s.x, q.y * s.y, q.z * s.z)) * max(.35, r)
+    return finish(bm, 'crumb%d' % i)
 
 
-def leaf(i):  # a torn flake of the same pulp, thick and soft, curled over itself
+def flake(i):  # a larger torn piece of the same pulp, thick and soft, loosely curled over itself
     o = Vector((i * 5.9, i * 2.3, i * 4.1))
     bm = bmesh.new()
-    n = 64 if FINE else 28
-    folds = [(rnd.uniform(0, 6.283), rnd.uniform(-.6, .6), rnd.uniform(.3, .75) * rnd.choice((-1, 1))) for _ in range(5)]
-    curl, turn, long = rnd.uniform(1.4, 2.5), rnd.uniform(0, 6.283), rnd.uniform(.7, 1)
+    n = 40
+    folds = [(rnd.uniform(0, 6.283), rnd.uniform(-.6, .6), rnd.uniform(.15, .45) * rnd.choice((-1, 1))) for _ in range(4)]
+    curl, turn, long = rnd.uniform(.7, 1.9), rnd.uniform(0, 6.283), rnd.uniform(.55, .95)
     rows = []
     for a in range(n + 1):
         row = []
@@ -66,10 +69,11 @@ def leaf(i):  # a torn flake of the same pulp, thick and soft, curled over itsel
             u, w = a / n * 2 - 1, b / n * 2 - 1
             q = Vector((u * math.sqrt(1 - w * w / 2), w * math.sqrt(1 - u * u / 2), 0))
             e = q.length
-            k = 1 + (.4 * noise.noise(q * 1.6 + o) + .16 * noise.noise(q * 5 + o) + .05 * noise.noise(q * 9 + o) * e ** 4) * e
+            k = 1 + (.45 * noise.noise(q * 1.6 + o) + .3 * noise.noise(q * 5 + o) + .16 * noise.noise(q * 12 + o) * e ** 4) * e
             x, y = q.x * k, q.y * k * long
-            z = sum(math.sqrt((x * math.cos(t) + y * math.sin(t) - c) ** 2 + .004) * h for t, c, h in folds) * .55
-            z += .1 * noise.noise(Vector((x, y, 0)) * 3.2 + o) + .035 * noise.noise(Vector((x, y, 0)) * 10 + o) + .012 * noise.noise(Vector((x, y, 0)) * 30 + o)
+            p = Vector((x, y, 0))
+            z = sum(math.sqrt((x * math.cos(t) + y * math.sin(t) - c) ** 2 + .02) * h for t, c, h in folds) * .55
+            z += .16 * noise.noise(p * 2.6 + o) + .06 * noise.noise(p * 7 + o) + .02 * noise.noise(p * 24 + o)
             # Rolled about a line across it.
             along = x * math.cos(turn) + y * math.sin(turn)
             side = -x * math.sin(turn) + y * math.cos(turn)
@@ -82,25 +86,24 @@ def leaf(i):  # a torn flake of the same pulp, thick and soft, curled over itsel
             bm.faces.new((rows[a][b], rows[a + 1][b], rows[a + 1][b + 1], rows[a][b + 1]))
     c = sum((v.co for v in bm.verts), Vector()) / len(bm.verts)
     for v in bm.verts:
-        v.co = (v.co - c) * .86
-    m = finish(bm, 'leaf%d' % i)
-    ob = bpy.data.objects.new('t', m)
+        v.co = (v.co - c) * .92
+    ob = bpy.data.objects.new('t', finish(bm, 'flake%d' % i))
     root.objects.link(ob)
     mod = ob.modifiers.new('s', 'SOLIDIFY')
-    mod.thickness = .1
-    mod.offset = 0
-    ev = ob.evaluated_get(bpy.context.evaluated_depsgraph_get())
-    m2 = bpy.data.meshes.new_from_object(ev)
+    mod.thickness, mod.offset = .13, 0
+    mod = ob.modifiers.new('r', 'SUBSURF')
+    mod.levels = mod.render_levels = 1
+    m = bpy.data.meshes.new_from_object(ob.evaluated_get(bpy.context.evaluated_depsgraph_get()))
     bpy.data.objects.remove(ob)
-    for p in m2.polygons:
+    for p in m.polygons:
         p.use_smooth = True
-    return m2
+    return m
 
 
 def fibres(mesh, i, count):  # stray hairs of pulp standing off the lump
     c = bpy.data.curves.new('fibre%d' % i, 'CURVE')
     c.dimensions = '3D'
-    c.bevel_depth = .007
+    c.bevel_depth = .009
     c.bevel_resolution = 0
     vs = mesh.vertices
     for _ in range(count):
@@ -151,7 +154,7 @@ def pulp(i, c):  # soft matt paper that lets some light through
     return m
 
 
-mats = [pulp(i, c) for i, c in enumerate([(.90, .86, .775), (.88, .83, .735), (.92, .885, .815), (.87, .815, .71)])]
+mats = [pulp(i, c) for i, c in enumerate([(.89, .865, .80), (.87, .835, .755), (.91, .89, .84), (.85, .81, .725)])]
 
 
 def drop(form, colour, at, rot, size):
@@ -166,6 +169,7 @@ def drop(form, colour, at, rot, size):
         o = bpy.data.objects.new('p', d)
         o.location, o.rotation_euler, o.scale = at, rot, (size, size, size)
         root.objects.link(o)
+
 
 def sky(up, down):  # an even sky, dimmer below when a lump is baked as if it lay among others
     w = bpy.data.worlds.new('w')
@@ -236,24 +240,48 @@ S.view_settings.view_transform = 'Standard'
 
 
 def tile():
-    forms = []
-    for i in range(KINDS):
-        m = wad(i) if i % 5 in (0, 2, 3) else leaf(i)
-        forms.append((m, fibres(m, i, 170)))
-    for l in range(6):
-        for i in range(520):
-            s = rnd.uniform(.0048, .0098)
-            x, y, z = rnd.uniform(0, TILE), rnd.uniform(0, TILE), l * .0032 + rnd.uniform(0, .004)
-            rot = Euler((rnd.gauss(0, .9), rnd.gauss(0, .9), rnd.uniform(0, 6.283)))
-            f, c = rnd.choice(forms), rnd.randrange(4)
-            for ox in (-TILE, 0, TILE):
-                for oy in (-TILE, 0, TILE):
-                    if -.02 < x + ox < TILE + .02 and -.02 < y + oy < TILE + .02:
-                        drop(f, c, (x + ox, y + oy, z), rot, s)
+    crumbs = [(m, fibres(m, i, 90)) for i, m in enumerate(crumb(i, rnd.uniform(.6, 1), rnd.randint(1, 3)) for i in range(18))]
+    flakes = [(m, fibres(m, 40 + i, 110)) for i, m in enumerate(flake(i) for i in range(10))]
+    # Every piece comes to rest on what lies there already, so the pile gets its hollows and heaps by itself. One cell is a millimetre.
+    N = round(TILE * 1000)
+    pile = np.zeros((N, N))
+    waves = [(rnd.randint(-5, 5), rnd.randint(-5, 5), rnd.uniform(0, 6.283)) for _ in range(9)]
+    clump = lambda x, y: sum(math.sin(6.283 * (a * x + b * y) / TILE + c) for a, b, c in waves) / 3
+
+    def land(form, s, thick, tip):
+        while True:
+            x, y = rnd.uniform(0, TILE), rnd.uniform(0, TILE)
+            if clump(x, y) > rnd.uniform(-2.2, 1):
+                break
+        R = max(1, s * 1000 * .8)
+        k = np.arange(-math.ceil(R), math.ceil(R) + 1)
+        dx, dy = np.meshgrid(k, k)
+        d2 = (dx * dx + dy * dy) / (R * R)
+        on = d2 < 1
+        ix, iy = (dx[on] + int(x * 1000)) % N, (dy[on] + int(y * 1000)) % N
+        under = pile[iy, ix]
+        z = .55 * under.mean() + .45 * np.quantile(under, .85) + s * thick * .45
+        pile[iy, ix] = np.maximum(under, z + s * thick * .6 * np.sqrt(1 - d2[on]))
+        rot, c = Euler((rnd.gauss(0, tip), rnd.gauss(0, tip), rnd.uniform(0, 6.283))), rnd.randrange(4)
+        for ox in (-TILE, 0, TILE):
+            for oy in (-TILE, 0, TILE):
+                if -.02 < x + ox < TILE + .02 and -.02 < y + oy < TILE + .02:
+                    drop(form, c, (x + ox, y + oy, z), rot, s)
+
+    # Mostly crumbs 3 to 10 mm across, one larger flake among twenty, and the dust of all of them sifted over the top.
+    for _ in range(9500):
+        if rnd.random() < .05:
+            land(rnd.choice(flakes), rnd.uniform(.0048, .0088), .5, .5)
+        else:
+            land(rnd.choice(crumbs), min(.0056, max(.0013, .0027 * math.exp(rnd.gauss(0, .4)))), .8, .8)
+    for _ in range(2600):
+        land(rnd.choice(crumbs)[:1], rnd.uniform(.0004, .0012), .8, 1)
+    low, high = float(np.quantile(pile, .002)) - .004, float(pile.max()) + .001
+    print('pile from %.4f to %.4f' % (low, high))
     bm = bmesh.new()
     bmesh.ops.create_cube(bm, size=1)
     base = bpy.data.objects.new('base', finish(bm, 'base'))
-    base.scale, base.location = (1, 1, .002), (TILE / 2, TILE / 2, -.006)
+    base.scale, base.location = (1, 1, .002), (TILE / 2, TILE / 2, -.002)
     base.data.materials.append(mats[3])
     root.objects.link(base)
     cam = bpy.data.cameras.new('c')
@@ -270,7 +298,7 @@ def tile():
     S.render.filepath = os.path.join(OUT, 'paper_c.png')
     bpy.ops.render.render(write_still=True)
     save('paper_c.png', np.asarray(Image.open(S.render.filepath).convert('RGB'), np.float32) / 255, keep=.68)
-    S.view_layers[0].material_override = show('relief', -.002, .030)
+    S.view_layers[0].material_override = show('relief', low, high)
     S.cycles.samples = 12
     S.cycles.use_denoising = False
     S.view_settings.view_transform = 'Raw'
@@ -278,10 +306,27 @@ def tile():
     bpy.ops.render.render(write_still=True)
 
 
+def fill():
+    """Here and there the bottom of the tray shows through. There the same pile goes on underneath: another part of it, lower down and dimmer."""
+    paths = [os.path.join(OUT, n) for n in ('paper_c.png', 'paper_nh.png')]
+    c, h = [np.asarray(Image.open(p).convert('RGB'), np.float32) / 255 for p in paths]
+    for by in ((.37, .53), (.71, .19)):
+        k = [round(v * len(c)) for v in by]
+        bare = h[:, :, 2] <= BARE
+        c2, h2 = np.roll(c, k, (0, 1)), np.roll(h, k, (0, 1))
+        good = bare & (h2[:, :, 2] > BARE)
+        c = np.where(good[..., None], c2 * (.80, .785, .76), c)
+        h = np.where(good[..., None], np.dstack((h2[:, :, :2], h2[:, :, 2] * .28)), h)
+    h[:, :, 2] = (h[:, :, 2] * 1.25 + .07).clip(0, 1)  # the crests at the top, where the game lays its surface
+    for p, a in zip(paths, (c, h)):
+        Image.fromarray((a * 255 + .5).astype(np.uint8)).save(p)
+
+
 def single():
     objects = []
     for i in range(KINDS):
-        m = wad(i)
+        # The last few are flatter, folded flakes.
+        m = crumb(i, rnd.uniform(.7, 1), rnd.randint(1, 3)) if i < CRUMBS else crumb(i, .5, 5)
         # Tipped a little, then everything the map does not reach goes.
         m.transform(Euler((rnd.gauss(0, .3), rnd.gauss(0, .3), rnd.uniform(0, 6.283))).to_matrix().to_4x4())
         bm = bmesh.new()
@@ -328,4 +373,4 @@ def single():
     Image.fromarray((normal * 255 + .5).astype(np.uint8)).save(os.path.join(OUT, 'fluff_n.png'))
 
 
-tile() if WHAT == 'tile' else single()
+{'tile': tile, 'fill': fill, 'single': single}[WHAT]()

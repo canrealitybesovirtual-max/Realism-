@@ -106,10 +106,10 @@ const STEPS: readonly Step[] = [
     when: n => watching(n) && n.awake > 62,
     done: ({ p }) => p.tool === 'treat',
     over: gone,
-    text: t =>
-      t
-        ? 'To make friends, open the door, tap the hand in the corner and take a treat. Hold it out and let them come to you.'
-        : 'To make friends, open the door and take a treat with key 2. Hold it out and let them come to you.',
+    text: (t, s) =>
+      `To make friends, ${s.housing.doorOpen ? '' : 'open the door, '}${
+        t ? 'tap the hand in the corner and take a treat. Tap where to hold it out,' : 'take a treat with key 2, hold it out,'
+      } and let them come to you.`,
   },
   {
     id: 'clicker',

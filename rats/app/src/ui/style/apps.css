@@ -1318,6 +1318,15 @@ button.kin:hover {
   padding: 10px 0;
   border-top: 1px solid var(--line);
 }
+.rescue {
+  display: grid;
+  gap: 26px;
+  max-width: 520px;
+}
+.rescue section {
+  display: grid;
+  gap: 12px;
+}
 .request .row {
   flex-wrap: nowrap;
 }

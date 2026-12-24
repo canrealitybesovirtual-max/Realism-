@@ -83,6 +83,23 @@ void main() {
     this.mat.uniforms.uFlat.value.copy(c);
   }
   private active: THREE.Camera | null = null;
+  /** While the player hardly moves, the mirror's picture is drawn anew only every so many frames. */
+  every = 1;
+  private turn = 0;
+  private readonly stood = new THREE.Vector3(1e3, 0, 0);
+  private readonly faced = new THREE.Quaternion();
+  private zoom = 0;
+
+  /** Is the last picture still good for this eye? */
+  private holds(cam: THREE.PerspectiveCamera): boolean {
+    const near = cam.position.distanceToSquared(this.stood) < 1e-5 && Math.abs(cam.quaternion.dot(this.faced)) > 0.999998 && cam.fov === this.zoom;
+    if (near && ++this.turn < this.every) return true;
+    this.turn = 0;
+    this.stood.copy(cam.position);
+    this.faced.copy(cam.quaternion);
+    this.zoom = cam.fov;
+    return false;
+  }
 
   /** Narrows the picture to the pixels the mirror can show, without moving any of them. */
   private fit(c: THREE.PerspectiveCamera, w: number, h: number): void {
@@ -129,7 +146,14 @@ void main() {
     if (!this.frustum.intersectsBox(this.bounds)) return;
     const tw = Math.max(64, Math.round(w * this.scale)),
       th = Math.max(64, Math.round(h * this.scale));
-    if (this.rt.width !== tw || this.rt.height !== th) this.rt.setSize(tw, th);
+    if (this.rt.width !== tw || this.rt.height !== th) {
+      this.rt.setSize(tw, th);
+      this.zoom = 0;
+    }
+    if (this.holds(cam)) {
+      this.active = cam;
+      return;
+    }
     // Mirror the camera about z = const. Reflecting the world matrix flips handedness, so mirror position and orientation apart.
     const c = this.cam;
     c.position.set(cam.position.x, cam.position.y, 2 * this.z - cam.position.z);

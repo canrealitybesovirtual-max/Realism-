@@ -137,7 +137,7 @@ function heaped(x: number, z: number, h: Housing, placed: readonly Placed[]): nu
   const ex = Math.min(x - CAGE.x0, CAGE.x1 - x);
   const ez = Math.min(z - CAGE.z0, CAGE.z1 - z, h.divider ? Math.abs(z - DIVIDER_Z) : 9);
   const e = Math.min(ex, ez);
-  const uneven = 0.0042 * noise3(x * 8.5 + 3, z * 8.5, 5) + 0.0024 * noise3(x * 21, z * 21 + 7, 2);
+  const uneven = 0.0048 * noise3(x * 8.5 + 3, z * 8.5, 5) + 0.0034 * noise3(x * 21, z * 21 + 7, 2);
   const wall = Math.exp(-(((e - 0.016) / 0.032) ** 2)) * (0.0075 + 0.0055 * noise3(x * 13, z * 13, 9));
   const corner = 0.0085 * Math.exp(-(ex * ex + ez * ez) / 0.0045);
   let y = uneven + wall + corner;

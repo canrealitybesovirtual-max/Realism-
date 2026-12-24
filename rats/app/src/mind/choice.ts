@@ -474,6 +474,15 @@ export function think(a: Agent): void {
   a.begin(g.id, g.hold, waking ? roused(a, g.run) : idle && r.chance(0.3) ? paused(a, g.run) : g.run(a));
   a.drive = top;
 }
+/** You have only just sat down to watch: the last one in view turns back at the nest, and goes on with its rounds. */
+export function stayInView(a: Agent): void {
+  const { hub } = a;
+  if (a.hold >= 2 || a.duet || a.fear > 0.3 || a.rat.needs.sleep > 0.6) return;
+  if (hub.world.cover(a.mover.busy ? a.mover.goal : a.body.pos, a.zone) < 0.8) return;
+  for (const o of hub.list) if (o !== a && o.zone === a.zone && o.cover < 0.8 && o.goal !== 'hide') return;
+  a.begin('explore', 1, daily.explore(a));
+  a.drive = 0.6;
+}
 function* roused(a: Agent, run: (a: Agent) => Script): Script {
   a.awakeSince = a.hub.clock;
   yield* a.pose('rest', a.hub.rng.range(1.2, 2.6), { power: 0.3 });

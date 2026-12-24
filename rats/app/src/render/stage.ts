@@ -19,6 +19,7 @@ import { nearFirst } from './order';
 import { Post } from './post';
 import { AutoQuality, DETAIL_LAYER, guessLevel, LEVELS } from './quality';
 import { Beam, KeyLight } from './lights';
+import { CAGE as FOOT } from '../world/kinds';
 
 export interface StageOptions {
   /** Folder of the room assets, with a trailing slash. */
@@ -40,10 +41,13 @@ const LAMP: Record<LampId, { c: THREE.Color; power: number; glass: number; pos: 
 };
 /** Brightest a lit shade is shown, in exposed light: the weave stays visible, and by day it still plainly glows. */
 const SHADE_SHOWN = 2.1;
+/** Brightest a patch of sun on wood is shown, in exposed light: the grain of the boards stays, and white cloth in the same sun just whitens. */
+const SUN_SHOWN = 1.7;
 /** Mean surface irradiance each lamp group gives the room, as a share of a bright day's. */
 const LAMP_SHARE: Record<LampId, number> = { pendant: 0.055, ceiling: 0.26, vanity: 0.035 };
 const PROBE_DIM: Record<LampId, number> = { pendant: 0.15, ceiling: 0.6, vanity: 0.1 };
-const CAGE = new THREE.Vector3(-2.5, 1.02, 0.45),
+/** Where moving things are lit from the light grid and reflections are taken for them. */
+const CAGE = new THREE.Vector3(FOOT.x + 0.04, FOOT.y + 0.22, FOOT.z),
   ROOM_EYE = new THREE.Vector3(-0.9, 1.45, 0.15);
 const WINDOW = new THREE.Vector3(1.8, 1.45, 0.14);
 /** Faster than this (biological seconds per second) whole days fly past in seconds: the room rests in the even light of this hour. */
@@ -59,7 +63,9 @@ function sunLayers(weights: Float32Array): number[] {
 export async function createStage(canvas: HTMLCanvasElement, opts: StageOptions = {}): Promise<Stage> {
   installChunks();
   const base = opts.base ?? `${import.meta.env.BASE_URL}assets/room/`;
-  const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
+  // A canvas without alpha: fur and fluff write their cover into it, and the page would shine through their edges.
+  const context = canvas.getContext('webgl2', { alpha: false, antialias: true, powerPreference: 'high-performance' }) ?? undefined;
+  const renderer = new THREE.WebGLRenderer({ canvas, context });
   renderer.toneMapping = THREE.CustomToneMapping;
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFShadowMap;
@@ -113,11 +119,13 @@ export async function createStage(canvas: HTMLCanvasElement, opts: StageOptions 
   await step(lights.load(spec.lightmap, sunLayers(soon)), 0.4);
 
   // ── scene
-  const scene = new THREE.Scene(),
+  const lens = new THREE.Vector3(),
+    scene = new THREE.Scene(),
     camera = new THREE.PerspectiveCamera(62, 1, 0.02, 40);
   camera.position.set(0.2, 1.6, 1.1);
   camera.lookAt(-2.2, 0.95, 0.1);
   camera.layers.enable(DETAIL_LAYER);
+  camera.userData.lens = lens; // what is out of focus can be drawn with less care (rig/view.ts)
   scene.add(camera, lights.grid);
   const uni = makeRoomUniforms();
   uni.uProbe.value.copy(ROOM_EYE);
@@ -164,7 +172,6 @@ export async function createStage(canvas: HTMLCanvasElement, opts: StageOptions 
     flat = new THREE.Color(),
     tmp = new THREE.Color(),
     v = new THREE.Vector3(),
-    lens = new THREE.Vector3(),
     fwd = new THREE.Vector3();
   const lamp: Record<LampId, number> = { pendant: 0, ceiling: 0, vanity: 0 };
   const light: Stage['light'] = { keyDir: new THREE.Vector3(1, 0.3, 0), keyColor: new THREE.Color(), ambient: new THREE.Color(), day: 1, atCage: 1 };
@@ -235,13 +242,14 @@ export async function createStage(canvas: HTMLCanvasElement, opts: StageOptions 
     const glow = LAMP.pendant.power * meta.emit.floor * lamp.pendant * lamp.pendant;
     stand.set(warm('pendant', lamp.pendant, tmp), (SHADE_SHOWN * glow) / (glow * Math.max(exposure, 10) + 1.5));
     uni.uSrc.value[4].set(FLOOR_LAMP.x, FLOOR_LAMP.y, FLOOR_LAMP.z, glow * 0.06);
+    lights.fill = 0.24 * day.night * (1 - Math.max(lamp.pendant, lamp.ceiling, 0.5 * lamp.vanity));
     into = THREE.MathUtils.smoothstep(day.dir.x, 0.03, 0.16);
     bounceWeights(day.beamHour, bounce);
     for (let i = 0; i < 6; i++) lights.set(4 + i, tmp.copy(day.beam).multiplyScalar(bounce[i] * Math.pow(o, 0.9)));
 
     // Sunlit white paint is far brighter than the room. Held back like the garden, a sun patch keeps its grain instead of clipping.
     const patch = day.beam.g * into * 0.25 * Math.max(exposure, 0);
-    sunHeld = 4.6 / (patch + 4.6);
+    sunHeld = SUN_SHOWN / (patch + SUN_SHOWN);
     beam.aim(day.dir, tmp.copy(day.beam).multiplyScalar(into * sunHeld), 1 + 0.9 * day.night, moved || first, dt, spec.sunEvery);
     view.update(day, time);
     // The lamps' share of uSrc is set above: sources for the normal-map response and for the light that moving things block.
@@ -254,8 +262,8 @@ export async function createStage(canvas: HTMLCanvasElement, opts: StageOptions 
 
   function adapt(dt: number, s: GameState): void {
     // The eye opens up in the dark, but not all the way: night should look like night.
-    const level = lights.level() / dayMean + 0.03 * day.beam.g * into * curtains.open + 1e-4;
-    const want = 3.9 / (dayMean * (Math.pow(level, 0.76) + 0.027));
+    const level = lights.level() / dayMean + 0.01 * day.beam.g * into * curtains.open + 1e-4;
+    const want = (3.9 + 0.35 * day.day) / (dayMean * (Math.pow(level, 0.76) + 0.02));
     const rush = 1 + Math.min(3, s.time.speed / 400); // dusk in five seconds: the eye keeps up
     exposure = exposure < 0 ? want : exposure * Math.pow(want / exposure, 1 - Math.exp(-dt * (want < exposure ? 3.2 : 1.1) * rush));
     renderer.toneMappingExposure = exposure;
@@ -294,6 +302,7 @@ export async function createStage(canvas: HTMLCanvasElement, opts: StageOptions 
     probes.resize(spec.cube);
     dust.count(spec.dust);
     mirror.scale = spec.mirror;
+    mirror.every = spec.mirrorEvery;
     post.configure({ samples: spec.samples, ao: spec.ao, bloom: spec.bloom, dof: spec.dof });
     const an = Math.min(spec.anisotropy, renderer.capabilities.getMaxAnisotropy());
     // Straight to the canvas there is no grain from the picture chain: the walls get their own, or smooth light shows its 8-bit steps.

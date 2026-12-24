@@ -1,12 +1,31 @@
-import type { ActDef } from '../ctx';
+import type { ActDef, Ctx } from '../ctx';
 import { clamp, hash, lerp, noise, ss, TAU } from '../math';
 import { C, F, paw, type Pose } from '../pose';
+import { sitWith } from './feed';
 import { curl, loaf, pawsUp, reach, sit, stance, tuck } from '../postures';
+
+/** Food in its hands and something to look at: it stays as it sat, chews what is in its mouth and has its nose and ears elsewhere. */
+function pauseMeal(c: Ctx, p: Pose, alert: number): boolean {
+  if ((c.holding !== 'pellet' && c.holding !== 'treat') || c.air || Math.abs(c.speed) > 0.03) return false;
+  const chew = 1 - ss(c.t, 1.2, 1.8),
+    jaw = Math.sin(TAU * 4.6 * c.t);
+  sitWith(c, p, 1, 0);
+  p[C.nx]! -= 0.16 * alert;
+  p[C.dx]! -= 0.12 * alert - 0.05 * noise(c.u * 0.5, 8);
+  p[C.ny]! += 0.22 * alert * noise(c.u * 0.45, 9);
+  p[C.jaw]! += chew * (0.05 + 0.05 * jaw);
+  p[C.sniff] = lerp(0.3, 0.9, alert);
+  p[C.whisk] = 0.05 + 0.08 * alert;
+  p[C.look] = 0.8;
+  p[C.idle] = 0.5;
+  return true;
+}
 
 /** Standing about: the carriage of head and back keeps changing a little, a hand comes up now and then, weight goes from foot to foot. */
 const idle: ActDef = {
   ease: 0.3,
   pose(c, p) {
+    if (pauseMeal(c, p, 0.35)) return;
     const calm = 1 - clamp(Math.abs(c.speed) * 12),
       a = noise(c.u * 0.21, c.rnd(1) * 90),
       b = noise(c.u * 0.17, 60 + c.rnd(2) * 90);
@@ -31,6 +50,7 @@ const idle: ActDef = {
 const sniff: ActDef = {
   ease: 0.3,
   pose(c, p) {
+    if (pauseMeal(c, p, 1)) return;
     const air = c.hasLook ? 0 : c.soft(4, noise(c.u * 0.35, 5 + c.rnd(1) * 70) > 0.32 ? 1 : 0, 7),
       low = 1 - air,
       calm = 1 - clamp(Math.abs(c.speed) * 9),
@@ -258,7 +278,9 @@ const beg: ActDef = {
       x = th - n,
       i = hash(n + 5) < 0.5 ? 0 : 1,
       k = up * ss(x, 0.1, 0.4) * (1 - ss(x, 0.7, 1));
-    sit(p, up, 0.62);
+    // For what is held low it stays on its rump; only what is out of reach brings it up.
+    const tall = c.hasLook ? lerp(0.14, 0.7, ss(c.look.y, 0.09, 0.19)) : 0.6;
+    sit(p, up, tall);
     p[C.look] = 1;
     p[C.sniff] = 0.9;
     p[C.whisk] = 0.16;
@@ -266,7 +288,8 @@ const beg: ActDef = {
     p[C.rx]! += 0.08 * up;
     p[C.hz]! += 0.004 * up;
     pawsUp(p, up, 0.002);
-    p[C.nx]! -= 0.06 * up;
+    p[C.nx]! -= (0.06 + 0.4 * (0.62 - tall)) * up;
+    p[C.dx]! -= 0.5 * (0.62 - tall) * up;
     const o = paw(i);
     p[o + F.z]! += 0.018 * k;
     p[o + F.y]! += 0.018 * k;

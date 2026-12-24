@@ -57,7 +57,9 @@ const BODY_VERT = [
 const GROUND = /* glsl */ `
   vec3 upV = normalize( ( viewMatrix * vec4( 0.0, 1.0, 0.0, 0.0 ) ).xyz );
   float under_ = clamp( 0.55 - 0.65 * dot( normal, upV ), 0.0, 1.0 ) * ( 1.0 - smoothstep( 0.0, 0.052, vShell.w ) ) * uGround;
-  float nearGround = 1.0 - 0.72 * under_;`;
+  float nearGround = 1.0 - 0.72 * under_;
+  gAt = ( ( vec4( - vViewPosition, 1.0 ) - viewMatrix[ 3 ] ) * viewMatrix ).xyz;
+  gOpen = limbOpen( transformNormalByInverseViewMatrix( normal, viewMatrix ) );`;
 const EXIT = /* glsl */ `
   #ifdef USE_LIGHT_PROBES_GRID
     if ( gThin > 0.02 ) irradiance += gThin * THROUGH * 0.6 * getLightProbeGridIrradiance( probeWorldPos, - probeWorldNormal );
@@ -86,7 +88,7 @@ float nostrils( vec3 p ) {
   float bare = uAge.z;
   float skinK = max( m.r, 1.0 - smoothstep( 0.0, 0.03, m.a ) );
   // Short first fuzz and moulted patches let the skin through.
-  float patchy = thinness();
+  float patchy = uFur.w < 1.0 ? thinness() : 0.0;
   float cover = clamp( uFur.w * uHair.w * 3.0 - 0.32 - patchy * 0.62 * ( 1.0 - uFur.w ), 0.0, 1.0 );
   gFur = ( 1.0 - skinK ) * cover;
   vec3 toEye = vec3( abs( vRest.x ), vRest.yz ) - uEyeAt.xyz;
@@ -97,16 +99,16 @@ float nostrils( vec3 p ) {
   gLock = clamp( ( det - 1.0 ) * 1.7, - 1.0, 1.0 );
   float len = vShell.y;
   // With shells on top this is the floor of the coat: roots in the dark. Without them it stands for the whole coat.
-  float shells = smoothstep( 0.45, 1.0, uFur.x ) * smoothstep( 0.02, 0.10, len ) * ( 1.0 - lids );
+  float shells = ( 1.0 - 0.85 * uEdge ) * smoothstep( 0.45, 1.0, vRestLie.w ) * smoothstep( 0.02, 0.10, len ) * ( 1.0 - lids );
   float close = 1.0 - smoothstep( 0.0016, 0.0032, uHair.x * ( 1.0 + uHair.y ) );
   vec4 who = vec4( 0.5 ); vec3 fur_ = vec3( 0.0 ); gGloss = 1.0;
   if ( shells < 0.999 ) {
     float stroke = mix( coatStrokes( who ), 0.42, lids ); who = mix( who, vec4( 0.5 ), lids );
-    gGloss = mix( 0.55, 0.30 + 0.75 * stroke * stroke, close );     // a flat surface must not shine like one
+    gGloss = mix( 1.35, 0.80 + 2.7 * stroke * stroke, close );
     fur_ = hairColour( 0.8, mix( vec4( 0.5 ), who, 0.85 * close + 0.1 ), m, 1.0 );
     // White hairs pass light to each other: the gaps between them are shallow.
     float depth = 1.0 - 0.75 * smoothstep( 0.25, 0.70, lum3( fur_ ) );
-    fur_ *= ( 1.0 + 0.26 * depth * gLock ) * mix( 0.84, mix( 0.56, 1.16, stroke ), ( 0.30 + 0.50 * close ) * depth );
+    fur_ *= ( 1.0 + 0.26 * depth * gLock ) * mix( 1.02, mix( 0.56, 1.52, stroke ), ( 0.30 + 0.60 * close ) * depth );
   }
   if ( shells > 0.001 ) fur_ = mix( fur_, hairColour( mix( 0.10, 0.6, uSoft ), vec4( 0.5 ), m, 0.65 * uSoft ) * 0.9, shells );
   vec3 skin_ = skinColour( m, mix( 1.0, det, 0.75 * ( 1.0 - bare * ( 1.0 - m.r ) ) ) );
@@ -190,20 +192,20 @@ uniform sampler2D uDetail, uMasks; uniform vec4 uEyeAt;`,
   // Toward bare skin (ears, paws, tail) the hairs grow shorter before they stop.
   float taper = mix( 0.25, 1.0, smoothstep( 0.012, 0.075, vShell.y / max( uFur.w, 0.3 ) ) );
   vec4 who; float a = coatStrands( clamp( h * ( 1.0 - 0.28 * gLock ), 0.0, 1.0 ) / taper, who );
-  a *= min( 1.0, uFur.x * 4.0 );          // hairs turn to haze as the coat hands over to the plain skin
+  a *= min( 1.0, vRestLie.w * 4.0 );          // hairs turn to haze as the coat hands over to the plain skin
   if ( a < 0.10 ) discard;
   vec4 m = texture2D( uMasks, vSkinUv );
   if ( m.r > 0.75 + 0.2 * who.x ) discard;
-  float patchy = thinness();
+  float patchy = uFur.w < 1.0 ? thinness() : 0.0;
   float cover = uFur.w * uHair.w * 3.0 - 0.32 - patchy * 0.62 * ( 1.0 - uFur.w );
   if ( cover < who.z * 0.45 * ( 1.0 - uAge.z ) ) discard;
   if ( uAge.z > 0.0 ) a *= smoothstep( 0.0, 0.7, cover );          // the first fuzz comes in as a haze, not hair by hair
   // As the coat thins out, its last hairs take on exactly the colour and light of the plain skin under them (BODY_FRAG).
-  float near = smoothstep( 0.10, 0.85, uFur.x );
+  float near = smoothstep( 0.10, 0.85, vRestLie.w );
   diffuseColor = vec4( hairColour( h, mix( who, vec4( 0.5, 0.5, 0.5, 0.4 ), 0.6 * uSoft ), m, 0.65 * uSoft ), a );
-  if ( near < 0.999 ) diffuseColor.rgb = mix( hairColour( 0.8, vec4( 0.5 ), m, 1.0 ) * 0.795, diffuseColor.rgb, near );
+  if ( near < 0.999 ) diffuseColor.rgb = mix( hairColour( 0.8, vec4( 0.5 ), m, 1.0 ) * 0.98, diffuseColor.rgb, near );
   diffuseColor.rgb *= 1.0 + mix( 0.42, 0.22, uSoft ) * gLock * near;
-  gFur = 1.0; gThin = 0.0; gGloss = mix( 0.42, mix( 0.6 + 0.8 * who.y, 0.8, uSoft ) * ( 1.0 + 0.6 * gLock ), near );
+  gFur = 1.0; gThin = 0.0; gGloss = mix( 1.3, mix( 0.6 + 0.8 * who.y, 0.8, uSoft ) * ( 1.0 + 0.6 * gLock ), near );
   gHairAo = mix( mix( mix( 0.72, mix( 0.30, 0.66, uSoft ), smoothstep( 0.08, 0.6, vShell.y ) ), mix( 1.12, 1.0, uSoft ), pow( h, 0.8 ) ), 0.95,
     vShell.z * 0.5 );
   gHairAo = mix( 0.90, gHairAo, near );

@@ -2,26 +2,16 @@ import * as THREE from 'three';
 import type { Morph, QualityLevel, Rat, RatId, RatRuntime, RatView } from '../core/types';
 import { hash32 } from '../core/rng';
 import { Animator, type AnimatorOut } from './animator';
+import { share, SPEC, type FurSpec, type LevelCost, type Share } from './budget';
 import { RatBody, type RatAssets } from './model';
 
-/** What each quality level can afford. Shell counts apply to the nearest rats in order. */
-interface FurSpec {
-  shells: readonly number[];
-  hairLevel: 0 | 1;
-  /** Screen pixels per model metre above which a level of detail is used. */
-  lod0: number;
-  lod1: number;
-  whiskers: number;
-  shadow: number;
-}
-const SPEC: Record<QualityLevel, FurSpec> = {
-  low: { shells: [], hairLevel: 1, lod0: 1e9, lod1: 420, whiskers: 700, shadow: 260 },
-  medium: { shells: [16, 12, 8, 8], hairLevel: 1, lod0: 1500, lod1: 420, whiskers: 550, shadow: 200 },
-  high: { shells: [32, 24, 16, 12, 10, 10, 8, 8], hairLevel: 0, lod0: 1100, lod1: 360, whiskers: 420, shadow: 120 },
-  ultra: { shells: [40, 32, 24, 20, 16, 14, 12, 12, 10, 10], hairLevel: 0, lod0: 800, lod1: 300, whiskers: 330, shadow: 0 },
-};
+/** The coat grows out in this share of a second: done before a camera that leans in has arrived. */
+const GROW = 3.5;
+/** Pixels per model metre from which on limbs shade the body. */
+const LIMBS_FROM = 700;
 /** Hair spacing at the skin when seen close, metres. */
 const HAIR = 0.00026;
+const larger = (a: View, b: View): number => b.score - a.score || a.order - b.order;
 const size = new THREE.Vector2(), v = new THREE.Vector3(), w = new THREE.Vector3(), camPos = new THREE.Vector3();
 const q = new THREE.Quaternion(), m4 = new THREE.Matrix4(), frustum = new THREE.Frustum(), ball = new THREE.Sphere();
 
@@ -30,6 +20,9 @@ export class Views {
   private readonly list: View[] = [];
   spec: FurSpec;
   private stamp = 0; private last = 0;
+  private readonly cost: LevelCost[] = [];
+  /** Lens of the camera: distance in focus, its opening and the widest blur, both in pixels. */
+  private lens: THREE.Vector3 | null = null;
   /** Wall seconds since the last frame: the coat adapts to the camera even while the game is paused. */
   since = 0;
   constructor(
@@ -49,24 +42,23 @@ export class Views {
   begin(o: View, camera: THREE.PerspectiveCamera): void {
     if (o.stamp !== this.stamp) { o.stamp = this.stamp; return; }
     o.stamp = ++this.stamp;
-    const now = performance.now(); this.since = Math.min(0.1, (now - this.last) / 1000); this.last = now;
+    const now = performance.now(); this.since = Math.min(0.25, (now - this.last) / 1000); this.last = now;
     this.renderer.getDrawingBufferSize(size);
     this.assets.shared.uPix.value = 2 * Math.tan(camera.fov * Math.PI / 360) / (camera.zoom * Math.max(1, size.y));
     camera.updateWorldMatrix(true, false);
     frustum.setFromProjectionMatrix(m4.multiplyMatrices(camera.projectionMatrix, w4.copy(camera.matrixWorld).invert()));
     camPos.setFromMatrixPosition(camera.matrixWorld);
-    for (let i = 0; i < this.list.length; i++) this.list[i]!.measure();
-    for (let i = 0; i < this.list.length; i++) this.list[i]!.rank = this.larger(this.list[i]!);
+    this.lens = (camera.userData.lens as THREE.Vector3 | undefined) ?? null;
+    for (const v of this.list) v.measure();
+    this.list.sort(larger);
+    for (let i = 0; i < 3; i++) this.cost[i] = this.assets.levels[i]!.cost;
+    share(this.list, this.spec, this.cost, size.x * size.y);
   }
 
-  /** How many rats stand larger on screen than this one. */
-  private larger(a: View): number {
-    let n = 0;
-    for (let i = 0; i < this.list.length; i++) {
-      const b = this.list[i]!;
-      if (b !== a && (b.score > a.score || (b.score === a.score && b.order < a.order))) n++;
-    }
-    return n;
+  /** Radius of the lens blur at a distance, pixels. */
+  blurAt(d: number): number {
+    const l = this.lens;
+    return l ? Math.min(l.z, (l.y * Math.abs(d - l.x)) / d) : 0;
   }
 
   readonly camera = camPos;
@@ -82,17 +74,18 @@ const PICK: readonly [string, number][] = [
   ['head', 0.022], ['nose', 0.012], ['tail2', 0.012], ['tail5', 0.007], ['tail8', 0.007],
 ];
 
-class View implements RatView {
+class View implements RatView, Share {
   readonly id: RatId; readonly root: THREE.Object3D;
-  stamp = -1; rank = 0; score = 0; readonly order = count++;
+  stamp = -1; score = 0; readonly order = count++;
+  seen = true; ppm = 0; tall = 0; blur = 0; lod: 0 | 1 | 2 = 1; mesh = 0; count = 0; edge = false;
   private readonly body: RatBody; private readonly animator: Animator;
   private readonly out: AnimatorOut;
   private morph: Morph; private coat: Rat['coat']; private shape = 0;
   private readonly picks: { bone: THREE.Bone; r: number }[];
   private wait = 0; private skipped: number;
-  private inView = true; private away = 1;
+  private away = 1;
   /** Fur grown out 0..1, eased when the budget moves to another rat. */
-  private fur = 0; private lodWish = 1;
+  private fur = 0;
   private readonly last = new THREE.Vector3(); private readonly speed = new THREE.Vector3(); private fresh = true;
   private hand = 0; private handOn = false; private handR = 0.02;
   private readonly handAt = new THREE.Vector3(); private readonly handDir = new THREE.Vector3(0, 0, -1);
@@ -115,22 +108,26 @@ class View implements RatView {
   measure(): void {
     const s = this.root.scale.x; v.copy(this.root.position); v.y += 0.04 * s;
     this.away = Math.max(0.03, v.distanceTo(this.all.camera));
-    ball.center.copy(v); ball.radius = 0.32 * s; this.inView = frustum.intersectsSphere(ball);
-    this.score = s / this.away * (this.inView ? 1 : 0.02);
+    ball.center.copy(v); ball.radius = 0.32 * s; this.seen = frustum.intersectsSphere(ball);
+    this.score = s / this.away * (this.seen ? 1 : 0.02);
+    this.ppm = s / (this.all.pixel() * this.away);
+    const fur = this.body.mats.uniforms.uFur.value;
+    this.tall = this.morph.fur > 0.03 ? fur.y * Math.min(1, fur.w * 1.4) * this.ppm : 0;
+    this.blur = this.all.blurAt(this.away);
   }
 
   update(rt: RatRuntime, alpha: number, dt: number, camera: THREE.Camera, others: (id: RatId) => RatView | null): void {
     this.all.begin(this, camera as THREE.PerspectiveCamera);
     if (rt.rat.coat !== this.coat || signature(rt.morph) !== this.shape) this.dress(rt.rat, rt.morph);
     this.body.eye = camera;
-    const s = rt.morph.scale, ppm = s / (this.all.pixel() * this.away);              // screen pixels per model metre
+    const { ppm } = this;
 
     // Rats that are far, asleep or out of sight are posed less often; the time they miss is made up at once.
     this.wait += dt;
     const mode = rt.body.mode, act = rt.act.id;
     const still = Math.abs(rt.body.speed) < 0.01 && mode !== 'air' && mode !== 'held' && mode !== 'ride';
     const asleep = act === 'sleepCurl' || act === 'sleepPile' || act === 'sleepFlat';
-    const every = !this.inView ? (this.away < 0.8 ? 2 : 6) : ppm < 260 ? (still ? 4 : 2) : ppm < 900 && asleep ? 3 : 1;
+    const every = !this.seen ? (this.away < 0.8 ? 2 : 6) : ppm < 260 ? (still ? 4 : 2) : ppm < 900 && asleep ? 3 : 1;
     if (this.fresh || ++this.skipped >= every) {
       this.skipped = 0;
       const partner = rt.act.partner ? others(rt.act.partner) : null;
@@ -138,23 +135,21 @@ class View implements RatView {
       this.wait = 0;
       this.body.setMorphs(rt.morph, this.out.morphs.blinkL, this.out.morphs.blinkR, this.out.morphs.breath, this.out.morphs.lick ?? 0);
       this.root.updateWorldMatrix(true, true);
+      this.body.setLimbs(ppm > LIMBS_FROM);
     }
-    if (this.inView || this.fresh) { this.detail(ppm, Math.max(dt, this.all.since)); this.feel(rt, dt); }
+    if (this.seen || this.fresh) { this.detail(ppm, Math.max(dt, this.all.since)); this.feel(rt, dt); }
     this.fresh = false;
   }
 
   private detail(ppm: number, dt: number): void {
-    const b = this.body, spec = this.all.spec, u = b.mats.uniforms, m = this.morph;
-    // Level of detail with some slack, so a rat on the border does not flicker between two.
-    const up = this.lodWish === 0 ? 0.85 : 1, down = this.lodWish <= 1 ? 0.85 : 1;
-    const lod = ppm > spec.lod0 * up ? 0 : ppm > spec.lod1 * down ? 1 : 2; this.lodWish = lod;
-    const budget = spec.shells[this.rank] ?? 0, tall = u.uFur.value.y * Math.min(1, u.uFur.value.w * 1.4) * ppm;
-    const want = budget > 0 && m.fur > 0.03 ? THREE.MathUtils.smoothstep(tall, 1.4, 4.5) : 0;
-    this.fur = this.fresh ? want : this.fur + THREE.MathUtils.clamp(want - this.fur, -dt * 2.2, dt * 2.2);
+    const b = this.body, { spec } = this.all, u = b.mats.uniforms, { tall } = this;
+    const want = this.count ? THREE.MathUtils.smoothstep(tall, 1.4, 4.5) : 0, edge = this.edge ? 1 : 0;
+    this.fur = this.fresh ? want : this.fur + THREE.MathUtils.clamp(want - this.fur, -dt * GROW, dt * GROW);
+    u.uEdge.value = this.fresh || !this.count ? edge : u.uEdge.value + THREE.MathUtils.clamp(edge - u.uEdge.value, -dt * GROW, dt * GROW);
     const on = this.fur > 0.004;
-    b.setLevel(on ? Math.min(lod, spec.hairLevel === 0 && this.rank < 3 && ppm > spec.lod0 * 0.5 ? 0 : 1) : lod);
+    b.setLevel(on && this.lod === 2 ? 1 : this.lod);
     b.shells.visible = on; u.uFur.value.x = on ? this.fur : 0;
-    if (on) { b.shellCount = Math.max(6, Math.min(budget || spec.shells[spec.shells.length - 1]!, Math.ceil(tall * 1.7 / 2) * 2)); }
+    if (this.count) { b.shellCount = this.count; b.furMesh = this.mesh; }
     u.uSoft.value = 1 - THREE.MathUtils.smoothstep(tall, 4.5, 16);
     // Hairs stay a little over two pixels apart whatever the distance: finer ones would only shimmer.
     const step = Math.max(0, Math.log2(2.3 / ppm / HAIR)), k = Math.floor(step);

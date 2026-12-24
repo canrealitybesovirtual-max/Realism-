@@ -9,6 +9,7 @@ import type {
   NavOptions,
   PathStep,
   PlacedItem,
+  Rat,
   RatId,
   Rng,
   RoomMap,
@@ -19,7 +20,7 @@ import { Bedding, openSpot } from './bedding';
 import { FloorGround, GridGround, mazeGround, type Ground } from './ground';
 import { CAGE, CAPACITY, D, MAZE, ZONES, isLoose, isMaze } from './kinds';
 import { Layout, cageParts, type Grounds, type Placed } from './layout';
-import { lidStuck, lidSwing, onLid, openTop, viewInto } from './lid';
+import { lidStuck, lidSwing, onLid, openTop, viewInto, wayDown } from './lid';
 import { buildZone } from './nav/build';
 import type { Graph } from './nav/graph';
 import { distXZ, type Box } from './shapes';
@@ -28,6 +29,8 @@ import { blanket, hammockCloth, soilHeight } from './surfaces';
 const NAV_ZONES = ['cage', 'floor', 'bed', 'desk', 'maze'] as const;
 type NavZone = (typeof NAV_ZONES)[number];
 const isNav = (z: Where): z is NavZone => (NAV_ZONES as readonly string[]).includes(z);
+/** Weight of a rat of scale 1 (kg). */
+const GROWN = 0.3;
 const NONE: readonly Affordance[] = [];
 
 export interface Motion {
@@ -45,6 +48,9 @@ export interface Motion {
   vz: number;
   rx: number;
   rz: number;
+  /** Where it last came to rest. */
+  lastX: number;
+  lastZ: number;
   /** Hammock load 0..1 (eased), and bubbles rising in a bottle. */
   load: number;
   bubble: number;
@@ -409,13 +415,17 @@ export class WorldModel {
   setLid(id: string, open: boolean, state: GameState): string | null {
     const p = this.byItem.get(id);
     if (p?.kind !== 'nestBox') return 'That has no lid.';
-    if (!!p.item.lid === open) return null;
+    const m = this.motion.get(id)!;
+    if (!!p.item.lid === open) {
+      if (m.tapped > 0) this.offerRoof(id, 2);
+      m.tapped = 0;
+      return null;
+    }
     const why = open ? lidStuck(p, this.placed, this.housing) : null;
     if (why) return why;
-    const m = this.motion.get(id)!;
     const who = open ? onLid(p, state) : null;
     if (who) {
-      if (m.tapped <= 0) this.tap(p);
+      if (m.tapped <= 0) this.tap(p, who);
       m.tapped = PATIENCE;
       return `${who.name} is sitting on the lid. You tap the wood and wait for ${who.sex === 'f' ? 'her' : 'him'} to climb down.`;
     }
@@ -431,11 +441,14 @@ export class WorldModel {
     return null;
   }
   /** Asks whoever sits on the roof to get off, and keeps the others from going up. The roof is lifted as soon as it is free (see `update`). */
-  private tap(p: Placed): void {
+  private tap(p: Placed, who: Rat): void {
     this.offerRoof(p.item.id, 0);
     this.t.set(p.x, p.y + D.nest.h, p.z);
     this.sound('lever', this.t, 0.4, 0.7);
-    this.bus.emit('disturb', { what: 'lid', itemId: p.item.id, open: true, pos: [p.x, p.y + D.nest.h, p.z] });
+    const [x, z] = wayDown(p, this.placed, who.pos[0], who.pos[2]);
+    const to: [number, number, number] = [x, p.item.zone === 'cage' ? this.floorAt('cage', x, z) : p.y, z];
+    const pos: [number, number, number] = [p.x, p.y + D.nest.h, p.z];
+    this.bus.emit('disturb', { what: 'lid', itemId: p.item.id, open: true, pos, asked: { rat: who.id, to } });
   }
   private offerRoof(id: string, room: number): void {
     const roof = this.things.get('cage')?.find(a => a.id === `${id}:roof`);
@@ -567,6 +580,7 @@ export class WorldModel {
           if (m.load > 0) m.load = Math.max(0, m.load - dt * 0.002);
           break;
         case 'ball':
+          this.shove(p, m, state);
           if (m.vx || m.vz) this.roll(p, m, dt, state);
           break;
         default:
@@ -580,6 +594,31 @@ export class WorldModel {
   }
   private slump = 0;
 
+  /** A ball gives way to whoever walks into it: chest and flanks push it off, so that it is never inside a rat. */
+  private shove(p: Placed, m: Motion, state: GameState): void {
+    for (const id in state.rats) {
+      const a = state.rats[id]!;
+      if (a.where !== p.item.zone || Math.abs(a.pos[1] - p.y) > 0.05) continue;
+      const s = Math.cbrt(a.weight / GROWN),
+        x = p.x - a.pos[0],
+        z = p.z - a.pos[2],
+        sin = Math.sin(a.yaw),
+        cos = Math.cos(a.yaw),
+        // (The muzzle is free to nudge it, and to pick it up.)
+        on = Math.max(-0.05 * s, Math.min(0.055 * s, x * sin + z * cos)),
+        dx = x - on * sin,
+        dz = z - on * cos,
+        d = Math.hypot(dx, dz),
+        deep = D.ball.r + 0.028 * s - d;
+      if (deep <= 0.001) continue;
+      const nx = d > 1e-4 ? dx / d : cos,
+        nz = d > 1e-4 ? dz / d : -sin,
+        more = Math.min(0.45, 14 * deep) - (m.vx * nx + m.vz * nz);
+      if (more <= 0) continue;
+      m.vx += more * nx;
+      m.vz += more * nz;
+    }
+  }
   /** Ball: rolling friction, bounces off whatever stands in the way, stays in its zone. */
   private roll(p: Placed, m: Motion, dt: number, state: GameState): void {
     const r = D.ball.r,
@@ -622,7 +661,10 @@ export class WorldModel {
         a.focus.set(p.x, p.y + r, p.z);
         a.pos.set(p.x, p.y, p.z);
       }
-    if (!m.vx && !m.vz) {
+    // (What can be done with it, and from where, is worked out anew once it lies in another place.)
+    if (!m.vx && !m.vz && Math.hypot(p.x - m.lastX, p.z - m.lastZ) > 0.02) {
+      m.lastX = p.x;
+      m.lastZ = p.z;
       this.house = '';
       this.sync(state);
     }
@@ -681,6 +723,8 @@ const still = (): Motion => ({
   vz: 0,
   rx: 0,
   rz: 0,
+  lastX: 0,
+  lastZ: 0,
   load: 0,
   bubble: 0,
   sip: 0,

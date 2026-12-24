@@ -6,10 +6,12 @@ import { bottle, bowl } from './feeding';
 import { mazeWall } from './maze';
 import type { Buckets } from './parts';
 import { lever } from './small';
-import { nesting, rope, straps } from './soft';
+import { clips, rope } from './soft';
+import { nesting } from './tissue';
 import { tunnel } from './tunnel';
 import { wheelStand } from './wheel';
 import { chew, digBox, gap, nest, nestLid, ramp, shelf } from './wooden';
+import { Webbing } from './webbing';
 
 export { bottleGlass } from './feeding';
 export { mazeBoard } from './maze';
@@ -20,8 +22,8 @@ export { wheelRotor } from './wheel';
 export { nestLid, soil } from './wooden';
 
 /** Models the still parts of one item into the shared materials. `open`: the lid of the nest box it is, or lies in, is up.
- *  `whole`: with parts that move when it stands in the cage, where the view draws them by themselves. */
-export function build(p: Placed, B: Buckets, open = false, whole = true): void {
+ *  `whole`: with parts that move when it stands in the cage, where the view draws them by themselves. `home`: the nest box it lies in. */
+export function build(p: Placed, B: Buckets, open = false, whole = true, home: Placed | null = null): void {
   const M = at(p.x, p.y, p.z, p.yaw),
     seed = hash32(p.item.id),
     v = p.item.variant;
@@ -39,7 +41,8 @@ export function build(p: Placed, B: Buckets, open = false, whole = true): void {
       tunnel(B, M, v, p.item.wear, seed);
       break;
     case 'hammock':
-      straps(B, p, M);
+      clips(B, p, M);
+      if (whole) B.fabric.add(new Webbing(p.item.id).geometry, M, { rough: 0.9, uv: 'keep' });
       break;
     case 'nestBox':
       nest(B, M, open);
@@ -67,7 +70,7 @@ export function build(p: Placed, B: Buckets, open = false, whole = true): void {
       gap(B, M, v);
       break;
     case 'nesting':
-      nesting(B, M, p.item.amount, seed, open ? 1 : 0.55);
+      nesting(B, p, seed, open ? 1 : 0.55, home);
       break;
     case 'mazeWall':
       mazeWall(B, M);

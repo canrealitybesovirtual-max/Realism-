@@ -26,11 +26,14 @@ void main() {
   vec3 p = pos( vUv );
   if ( - p.z > 9.0 ) { gl_FragColor = vec4( 1.0 ); return; }
   // Normal from whichever neighbour lies on the same surface.
-  vec3 r = pos( vUv + vec2( uTexel.x, 0.0 ) ) - p, l = p - pos( vUv - vec2( uTexel.x, 0.0 ) ), u = pos( vUv + vec2( 0.0, uTexel.y ) ) - p, d = p - pos( vUv - vec2( 0.0, uTexel.y ) );
+  vec3 r = pos( vUv + vec2( uTexel.x, 0.0 ) ) - p, l = p - pos( vUv - vec2( uTexel.x, 0.0 ) ),
+    u = pos( vUv + vec2( 0.0, uTexel.y ) ) - p, d = p - pos( vUv - vec2( 0.0, uTexel.y ) );
   vec3 n = normalize( cross( abs( r.z ) < abs( l.z ) ? r : l, abs( u.z ) < abs( d.z ) ? u : d ) ), v = normalize( - p );
   vec2 px = gl_FragCoord.xy;
   float noise = fract( 52.9829189 * fract( dot( px, vec2( 0.06711056, 0.00583715 ) ) ) ), jit = fract( noise * 7.13 + 0.5 );
-  float rad = min( uRadius / ( - p.z * uProj.y * 2.0 ), 0.22 );            // screen height units
+  // Close by, things are small and stand free of what is behind them: a shorter reach, and what is far in front throws no shade.
+  float reach = min( uRadius, - 0.32 * p.z ), thick = - 0.1 * p.z;
+  float rad = min( reach / ( - p.z * uProj.y * 2.0 ), 0.22 );            // screen height units
   float sum = 0.0;
   for ( int s = 0; s < SLICES; s ++ ) {
     float a = ( float( s ) + noise ) * 3.14159265 / float( SLICES );
@@ -43,8 +46,8 @@ void main() {
       float t = ( float( i ) + jit ) / float( STEPS ); t = t * t * rad + uTexel.y * 1.5;
       vec3 a1 = pos( vUv + dir * t ) - p, a2 = pos( vUv - dir * t ) - p;
       float l1 = length( a1 ), l2 = length( a2 );
-      h1 = max( h1, mix( -1.0, dot( a1, v ) / l1, clamp( 1.6 - 1.6 * l1 / uRadius, 0.0, 1.0 ) ) );
-      h2 = max( h2, mix( -1.0, dot( a2, v ) / l2, clamp( 1.6 - 1.6 * l2 / uRadius, 0.0, 1.0 ) ) );
+      h1 = max( h1, mix( -1.0, dot( a1, v ) / l1, clamp( 1.6 - 1.6 * l1 / reach, 0.0, 1.0 ) * clamp( 2.0 - a1.z / thick, 0.0, 1.0 ) ) );
+      h2 = max( h2, mix( -1.0, dot( a2, v ) / l2, clamp( 1.6 - 1.6 * l2 / reach, 0.0, 1.0 ) * clamp( 2.0 - a2.z / thick, 0.0, 1.0 ) ) );
     }
     float t1 = - acos( h2 ), t2 = acos( h1 );
     t1 = g + max( t1 - g, - 1.5707963 ); t2 = g + min( t2 - g, 1.5707963 );
@@ -79,7 +82,8 @@ const UP = /* glsl */ `
 varying vec2 vUv; uniform sampler2D tSrc; uniform vec2 uTexel; uniform float uMix;
 vec3 s( float x, float y ) { return texture2D( tSrc, vUv + vec2( x, y ) * uTexel ).rgb; }
 void main() {
-  vec3 c = s( 0.0, 0.0 ) * 0.25 + ( s( -1.0, 0.0 ) + s( 1.0, 0.0 ) + s( 0.0, -1.0 ) + s( 0.0, 1.0 ) ) * 0.125 + ( s( -1.0, -1.0 ) + s( 1.0, -1.0 ) + s( -1.0, 1.0 ) + s( 1.0, 1.0 ) ) * 0.0625;
+  vec3 c = s( 0.0, 0.0 ) * 0.25 + ( s( -1.0, 0.0 ) + s( 1.0, 0.0 ) + s( 0.0, -1.0 ) + s( 0.0, 1.0 ) ) * 0.125
+    + ( s( -1.0, -1.0 ) + s( 1.0, -1.0 ) + s( -1.0, 1.0 ) + s( 1.0, 1.0 ) ) * 0.0625;
   gl_FragColor = vec4( c, uMix );
 }`;
 
@@ -89,7 +93,7 @@ float coc( float z ) { return clamp( uAperture * ( z - uFocus ) / max( z, 0.02 )
 /** Half size: colour and blur radius (as a share of the widest, negative in front of the focus). Of four pixels only those on the same
  *  surface as the nearest are averaged, and bright specks count for less, or a glint would open into a ring of dots. */
 const DOF_PRE = /* glsl */ `
-varying vec2 vUv; uniform sampler2D tSrc; uniform highp sampler2D tDepth; uniform vec2 uTexel;
+varying vec2 vUv; uniform sampler2D tSrc; uniform highp sampler2D tDepth; uniform vec2 uTexel; uniform float uMost;
 ${DEPTH}${COC}
 void main() {
   vec4 s[ 4 ]; float least = 1e3;
@@ -103,7 +107,9 @@ void main() {
     float k = exp( - 30.0 * ( s[ i ].a / least - 1.0 ) ) / ( 1.0 + max( s[ i ].r, max( s[ i ].g, s[ i ].b ) ) );
     sum += vec4( s[ i ].rgb * k, k );
   }
-  gl_FragColor = vec4( sum.rgb / sum.a, coc( least ) / uMaxCoc );
+  sum.rgb /= sum.a;
+  // A lamp far beyond white opens into a disc of its own colour, not into a hole burnt in the picture.
+  gl_FragColor = vec4( sum.rgb * min( 1.0, uMost / max( sum.r, max( sum.g, sum.b ) ) ), coc( least ) / uMaxCoc );
 }`;
 const DOF = /* glsl */ `
 varying vec2 vUv; uniform sampler2D tSrc; uniform vec2 uTexel; uniform float uMaxCoc;
@@ -127,6 +133,21 @@ void main() {
   gl_FragColor = vec4( o, cover );
 }`;
 
+/** The disc has fewer samples than pixels: each result is mixed with those round it, as far off as the samples lie apart. */
+const DOF_FILL = /* glsl */ `
+varying vec2 vUv; uniform sampler2D tDof, tPre; uniform vec2 uTexel; uniform float uMaxCoc;
+void main() {
+  vec4 c = texture2D( tDof, vUv ); float own = texture2D( tPre, vUv ).a, wide = 1.15 * uMaxCoc * max( abs( own ), c.a ) / sqrt( float( TAPS ) );
+  vec3 sum = c.rgb; float w = 1.0, cover = c.a;
+  for ( int i = 0; i < 8; i ++ ) {
+    float a = float( i ) * 0.7853982 + 0.39, d = ( i & 1 ) == 0 ? 1.0 : 1.7;
+    vec2 uv = vUv + vec2( cos( a ) * uTexel.x / uTexel.y, sin( a ) ) * wide * d;
+    vec4 s = texture2D( tDof, uv ); float k = exp( - 9.0 * abs( texture2D( tPre, uv ).a - own ) ) + s.a;
+    sum += s.rgb * k; w += k; cover += s.a;
+  }
+  gl_FragColor = vec4( sum / w, cover / 9.0 );
+}`;
+
 const FINAL = /* glsl */ `
 varying vec2 vUv; uniform sampler2D tSrc, tAo, tBloom, tDof, tPre; uniform highp sampler2D tDepth;
 uniform vec2 uTexel, uAoTexel; uniform float uAoOn, uBloom, uDofOn, uTime, uVignette;
@@ -146,12 +167,13 @@ vec3 focused( vec3 sharp ) {
   return mix( sharp, sum.rgb, max( smoothstep( uTexel.y * 0.4, uTexel.y * 1.8, abs( c0 ) ), sum.a ) );
 }
 float aoAt( vec2 uv ) {
-  // Joint upsample of the half-size occlusion.
-  float z = viewZ( texture2D( tDepth, uv ).r ), s = 0.0, w = 1e-4;
+  // Joint upsample of the half-size occlusion. A pixel whose own surface none of the four saw takes the darkest: along an outline that is
+  // the shade beside it, where a mean would leave a string of bright dots.
+  float z = viewZ( texture2D( tDepth, uv ).r ), s = 0.0, w = 1e-4, least = 1.0;
   for ( int y = 0; y < 2; y ++ ) for ( int x = 0; x < 2; x ++ ) {
     vec2 q = ( floor( uv / uAoTexel - 0.5 ) + vec2( float( x ), float( y ) ) + 0.5 ) * uAoTexel; vec2 t = texture2D( tAo, q ).rg;
-    float k = exp( - abs( t.g - z ) / ( 0.02 * z + 1e-4 ) ) + 1e-3; s += t.r * k; w += k; }
-  return s / w;
+    float k = exp( - abs( t.g - z ) / ( 0.02 * z + 1e-4 ) ) ; s += t.r * k; w += k; least = min( least, t.r ); }
+  return mix( least, s / w, smoothstep( 0.0, 0.12, w ) );
 }
 void main() {
   vec3 c = texture2D( tSrc, vUv ).rgb;
@@ -176,15 +198,18 @@ const LEVELS = 6;
 const NEEDS_DEPTH = ['ao', 'pre', 'final'] as const;
 /** Widest blur radius, in picture heights. */
 const MAX_COC = 0.016;
+/** Exposed light at which a blurred lamp stops growing brighter: near white, its colour still showing. */
+const BRIGHTEST = 5;
 
 export class Post {
   private scene!: THREE.WebGLRenderTarget;
   private ao: [THREE.WebGLRenderTarget, THREE.WebGLRenderTarget];
   private pre: THREE.WebGLRenderTarget;
   private dof: THREE.WebGLRenderTarget;
+  private filled: THREE.WebGLRenderTarget;
   private graded: THREE.WebGLRenderTarget;
   private chain: THREE.WebGLRenderTarget[] = [];
-  private mats: Record<'ao' | 'blur' | 'down' | 'up' | 'pre' | 'dof' | 'final' | 'edges', THREE.ShaderMaterial>;
+  private mats: Record<'ao' | 'blur' | 'down' | 'up' | 'pre' | 'dof' | 'fill' | 'final' | 'edges', THREE.ShaderMaterial>;
   private quad = new THREE.Mesh<THREE.PlaneGeometry, THREE.Material>(new THREE.PlaneGeometry(2, 2));
   private cam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
   private w = 4;
@@ -199,6 +224,7 @@ export class Post {
     this.ao = [rt({ format: THREE.RGFormat }), rt({ format: THREE.RGFormat })];
     this.pre = rt();
     this.dof = rt();
+    this.filled = rt();
     this.graded = rt({ type: THREE.UnsignedByteType });
     for (let i = 0; i < LEVELS; i++) this.chain.push(rt());
     this.quad.frustumCulled = false;
@@ -224,8 +250,9 @@ export class Post {
         { tSrc: null, uMix: 0.6 },
         { blending: THREE.CustomBlending, blendSrc: THREE.SrcAlphaFactor, blendDst: THREE.OneMinusSrcAlphaFactor, transparent: true },
       ),
-      pre: mk(DOF_PRE, { tSrc: null, tDepth: null, uAperture: 0, uFocus: 1, uMaxCoc: MAX_COC }),
+      pre: mk(DOF_PRE, { tSrc: null, tDepth: null, uAperture: 0, uFocus: 1, uMaxCoc: MAX_COC, uMost: 1 }),
       dof: mk(DOF, { tSrc: this.pre.texture, uMaxCoc: MAX_COC }, { defines: { TAPS: 32 } }),
+      fill: mk(DOF_FILL, { tDof: this.dof.texture, tPre: this.pre.texture, uMaxCoc: MAX_COC }, { defines: { TAPS: 32 } }),
       final: mk(FINAL, {
         tPre: this.pre.texture,
         uAperture: 0,
@@ -269,12 +296,12 @@ export class Post {
       a.defines!.STEPS = steps;
       a.needsUpdate = true;
     }
-    const d = this.mats.dof,
-      taps = o.dof === 2 ? 56 : 32;
-    if (d.defines!.TAPS !== taps) {
-      d.defines!.TAPS = taps;
-      d.needsUpdate = true;
-    }
+    const taps = o.dof === 2 ? 56 : 32;
+    for (const d of [this.mats.dof, this.mats.fill])
+      if (d.defines!.TAPS !== taps) {
+        d.defines!.TAPS = taps;
+        d.needsUpdate = true;
+      }
     if (rebuild) this.build();
   }
   resize(w: number, h: number): void {
@@ -288,6 +315,7 @@ export class Post {
     this.ao[1].setSize(hw, hh);
     this.pre.setSize(hw, hh);
     this.dof.setSize(hw, hh);
+    this.filled.setSize(hw, hh);
     this.graded.setSize(w, h);
     this.chain.forEach((t, i) => t.setSize(Math.max(2, w >> (i + 1)), Math.max(2, h >> (i + 1))));
   }
@@ -297,9 +325,10 @@ export class Post {
     this.strength = strength;
   }
 
-  /** A 40 mm lens at f/4 on the eye's behalf, eased off for things far away. */
+  /** A 40 mm lens at f/4 on the eye's behalf, eased off for things far away. Close up it is stopped down, as one does for animals: a rat
+   *  from nose to rump stays readable, the room behind it does not. */
   private get aperture(): number {
-    return ((0.0155 * this.strength) / Math.max(0.25, this.focus)) * 0.55;
+    return this.strength * Math.min(0.0125, 0.0085 / this.focus);
   }
   /** What the lens does to a speck of light: distance of focus, aperture in pixels, widest blur in pixels. */
   lens(out: THREE.Vector3): THREE.Vector3 {
@@ -377,10 +406,13 @@ export class Post {
       u.uTexel.value.set(tx, ty);
       u.uFocus.value = f.uFocus.value = this.focus;
       u.uAperture.value = f.uAperture.value = this.aperture;
-      u.uMaxCoc.value = f.uMaxCoc.value = M.dof.uniforms.uMaxCoc.value = wide;
+      u.uMaxCoc.value = f.uMaxCoc.value = M.dof.uniforms.uMaxCoc.value = M.fill.uniforms.uMaxCoc.value = wide;
+      u.uMost.value = BRIGHTEST / r.toneMappingExposure;
       this.pass(M.pre, this.pre);
       M.dof.uniforms.uTexel.value.set(1 / this.dof.width, 1 / this.dof.height);
+      M.fill.uniforms.uTexel.value.copy(M.dof.uniforms.uTexel.value);
       this.pass(M.dof, this.dof);
+      this.pass(M.fill, this.filled);
     }
     if (this.o.bloom > 0) {
       const d = M.down.uniforms,
@@ -402,7 +434,7 @@ export class Post {
     f.tSrc.value = this.scene.texture;
     f.tAo.value = this.ao[0].texture;
     f.tBloom.value = this.chain[0].texture;
-    f.tDof.value = this.dof.texture;
+    f.tDof.value = this.filled.texture;
     f.uTexel.value.set(tx, ty);
     f.uAoTexel.value.set(1 / this.ao[0].width, 1 / this.ao[0].height);
     f.uAoOn.value = this.o.ao ? 1 : 0;

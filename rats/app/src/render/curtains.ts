@@ -51,7 +51,10 @@ function clothMaterial(m: THREE.MeshStandardMaterial, u: CurtainUniforms, throug
         '#include <beginnormal_vertex>',
         moves
           ? 'vec3 objectNormal = normal; vec3 clothP = position; drape( clothP, objectNormal );'
-          : 'vec3 objectNormal = normal; vec3 clothP = position; vPress = 0.0; float hemS = 1.0 - clamp( position.y / 3.0, 0.0, 1.0 ); clothP.x -= uSway * 1.6 * hemS * hemS * ( 0.5 + 0.5 * sin( uTime * 0.6 + position.z * 3.0 ) ); clothP.z += uSway * hemS * sin( uTime * 0.37 + position.y );',
+          : /* glsl */ `
+  vec3 objectNormal = normal, clothP = position; vPress = 0.0; float hemS = 1.0 - clamp( position.y / 3.0, 0.0, 1.0 );
+  clothP.x -= uSway * 1.6 * hemS * hemS * ( 0.5 + 0.5 * sin( uTime * 0.6 + position.z * 3.0 ) );
+  clothP.z += uSway * hemS * sin( uTime * 0.37 + position.y );`,
       )
       .replace('#include <begin_vertex>', 'vec3 transformed = clothP; vClothPos = clothP;');
     // Slivers of cloth just round the crest of a fold keep the crest's light; only a real look at the back turns the normal.
@@ -93,7 +96,8 @@ float getShadowSun() {
     // The cloth itself is the first thing the sun meets: look a hand's breadth toward the window.
     vec4 c = vDirectionalShadowCoord[ 0 ];
     c.z -= 0.012 * c.w;
-    return getShadow( directionalShadowMap[ 0 ], directionalLightShadows[ 0 ].shadowMapSize, 1.0, directionalLightShadows[ 0 ].shadowBias, directionalLightShadows[ 0 ].shadowRadius, c );
+    return getShadow( directionalShadowMap[ 0 ], directionalLightShadows[ 0 ].shadowMapSize, 1.0,
+      directionalLightShadows[ 0 ].shadowBias, directionalLightShadows[ 0 ].shadowRadius, c );
   #else
     return 1.0;
   #endif

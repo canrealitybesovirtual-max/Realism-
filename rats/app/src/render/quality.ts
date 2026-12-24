@@ -13,6 +13,8 @@ export interface LevelSpec {
   bloom: number;
   /** Resolution of the mirror wall's picture (drawn only while it is in view), as a share of the frame; 0 = the room's cube photograph. */
   mirror: number;
+  /** The mirror's picture is drawn anew every so many frames while the player stands still. */
+  mirrorEvery: number;
   lightmap: 1024 | 2048;
   sun: number;
   key: number;
@@ -33,6 +35,7 @@ export const LEVELS: Record<QualityLevel, LevelSpec> = {
     dof: 0,
     bloom: 0,
     mirror: 0.4,
+    mirrorEvery: 3,
     lightmap: 1024,
     sun: 1024,
     key: 1024,
@@ -50,6 +53,7 @@ export const LEVELS: Record<QualityLevel, LevelSpec> = {
     dof: 1,
     bloom: 0.05,
     mirror: 0.45,
+    mirrorEvery: 2,
     lightmap: 1024,
     sun: 1024,
     key: 1024,
@@ -67,13 +71,14 @@ export const LEVELS: Record<QualityLevel, LevelSpec> = {
     dof: 1,
     bloom: 0.055,
     mirror: 0.6,
+    mirrorEvery: 2,
     lightmap: 2048,
     sun: 2048,
     key: 2048,
     keyEvery: 1,
     cube: 128,
     dust: 1300,
-    sunEvery: 0,
+    sunEvery: 0.03,
     anisotropy: 8,
   },
   ultra: {
@@ -84,6 +89,7 @@ export const LEVELS: Record<QualityLevel, LevelSpec> = {
     dof: 2,
     bloom: 0.055,
     mirror: 1,
+    mirrorEvery: 1,
     lightmap: 2048,
     sun: 4096,
     key: 2048,

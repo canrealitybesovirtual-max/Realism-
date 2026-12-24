@@ -6,6 +6,7 @@ import { BEDDING_STOCK, BOWL_G, catalogEntry, VET_CHECKUP, VET_NEUTER, VET_TREAT
 import { fillBottle, fillBowl, supplies, tables } from './feeding';
 import { addReputation, pay, showBar } from './economy';
 import { depart, nursing } from './family';
+import { give } from './giving';
 import { signOf, fallIll, words } from './health';
 import { CAGE_LIMIT, fittings, residents, sideOf } from './housing';
 import { ageDays, clamp, frameWeight, MONTH, ownWeight, WEEK } from './lifecycle';
@@ -314,6 +315,10 @@ export function createCommands(getState: () => GameState, bus: Bus, rng: Rng, no
       delete s.marks['unanswered'];
       changed('economy');
       return null;
+    },
+
+    give(dollars) {
+      return give(getState(), bus, dollars);
     },
 
     setSpeed(v) {

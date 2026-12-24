@@ -1,4 +1,4 @@
-import type { ActDef } from '../ctx';
+import type { ActDef, Ctx } from '../ctx';
 import { clamp, hash, lerp, noise, ss, TAU } from '../math';
 import { C, F, paw, type Pose } from '../pose';
 import { curl, face, loaf, reach, sit, stance, tuck } from '../postures';
@@ -15,6 +15,33 @@ function riseTo(p: Pose, y: number, z: number): number {
   p[C.dx]! += up * 0.25;
   if (up > 0.12) for (let i = 2; i < 4; i++) stance(p, i, 0.004, 0.008 * up);
   return up;
+}
+
+/**
+ * On its haunches, food in both hands in front of the chest. low 0 = at the teeth, 1 = held under the chin while it chews or looks about.
+ */
+export function sitWith(c: Ctx, p: Pose, low: number, jaw: number): void {
+  sit(p, 1, 0.05 + 0.05 * noise(c.u * 0.2, 5));
+  // Short arms and a big head: a young one bows down to its hands.
+  const bow = c.morph.pup * (1 - low);
+  p[C.nx]! += 0.06 * (1 - low) - 0.16 * low + 0.35 * bow;
+  p[C.dx]! += 0.06 * (1 - low) - 0.1 * low + 0.3 * bow;
+  // The hands shuffle the piece round, one after the other, every second or so.
+  const small = c.holding === 'treat' ? 0.0012 : 0,
+    tw = c.t * 0.85,
+    n = Math.floor(tw),
+    dir = hash(n) < 0.5 ? -1 : 1,
+    roll = dir * Math.sin(Math.PI * ss(tw - n, 0.55, 1)) * 0.003;
+  for (let i = 0; i < 2; i++) {
+    const r = i ? -roll : roll;
+    face(p, i, 1, 0.0092 - small - 0.4 * r, -0.035 + r + 0.0006 * jaw, 0.0478 - 0.6 * r, -0.35, -0.55, -0.95);
+    const o = paw(i);
+    p[o + F.head] = 1 - low;
+    p[o + F.x] = (0.0092 - small - 0.4 * r) * (i ? -1 : 1);
+    p[o + F.y] = 0.003 + r;
+    p[o + F.z] = 0.062 - 0.6 * r;
+    curl(p, i, 0.75 + 40 * r);
+  }
 }
 
 /** Sitting up with the food in both hands, turning it, gnawing in bursts, pausing to chew and look round. At a bowl it eats head down. */
@@ -51,32 +78,9 @@ const eat: ActDef = {
       stance(p, 1, 0.003, -0.003);
       return;
     }
-    const small = c.holding === 'treat' ? 0.0015 : 0;
-    sit(p, 1, 0.04 + 0.1 * noise(c.u * 0.2, 5));
+    sitWith(c, p, 0.35 * (1 - bite), jaw);
     p[C.look] = 0.18;
     p[C.idle] = 0.35 + 0.3 * (1 - bite);
-    p[C.nx]! += 0.06 * bite;
-    p[C.dx]! += 0.05 + 0.08 * bite;
-    // Turn the food: the hands shuffle one after the other, every second or so.
-    const tw = c.t * 0.85,
-      n = Math.floor(tw),
-      x = tw - n,
-      dir = hash(n) < 0.5 ? -1 : 1,
-      roll = dir * Math.sin(Math.PI * ss(x, 0.55, 1)) * 0.003;
-    const away = (1 - bite) * 0.006;
-    for (let i = 0; i < 2; i++)
-      (face(
-        p,
-        i,
-        1,
-        0.0088 - small + (i ? roll : -roll) * 0.4,
-        -0.0345 - away + (i ? -roll : roll) + 0.0006 * jaw,
-        0.0475 + away * 0.3 + (i ? roll : -roll) * 0.6,
-        -0.35,
-        -0.55,
-        -0.95,
-      ),
-        curl(p, i, 0.75 + roll * 40));
     p[C.jaw]! += 0.07 + (0.075 + 0.03 * bite) * jaw;
     p[C.dx]! += 0.016 * bite * jaw;
     p[C.ux]! += 0.006 * bite * jaw;
@@ -87,12 +91,15 @@ const eat: ActDef = {
   },
 };
 
-/** Tongue on the ball of the spout, 6-7 laps a second in bouts, throat bobbing. */
+/**
+ * Tongue on the ball of the spout, 6-7 laps a second in bouts, throat bobbing. It stands under it on stretched hind legs, neck and chin up:
+ * the head alone gives three centimetres, the trunk rises for the rest.
+ */
 const drink: ActDef = {
   ease: 0.38,
   pose(c, p) {
     const y = c.hasLook ? c.look.y : 0.05,
-      up = riseTo(p, y, c.hasLook ? c.look.z : 0.11),
+      up = riseTo(p, y - 0.043 - 0.25 * Math.max(0, y - 0.09), c.hasLook ? c.look.z : 0.11),
       pause = c.soft(4, noise(c.u * 0.42, 21) < -0.52 ? 1 : 0, 9),
       th = (c.m[6]! += TAU * 6.5 * c.dt),
       l = Math.sin(th),
@@ -102,13 +109,17 @@ const drink: ActDef = {
     p[C.idle] = 0.12;
     p[C.sniff] = 0.08;
     p[C.lid] = 0.22;
-    p[C.dx]! -= 0.3 * (1 - up) + 0.12;
-    p[C.nx]! -= 0.1;
+    const chin = ss(y, 0.03, 0.075);
+    p[C.dx]! -= 0.36 * chin + 0.06;
+    p[C.nx]! -= 0.2 * chin;
+    p[C.hy]! += 0.006 * chin;
+    p[C.hz]! += 0.006 * chin;
+    for (let i = 2; i < 4; i++) stance(p, i, 0.002, -0.008 * chin);
     p[C.jaw]! += 0.12 + on * 0.1 * l;
     p[C.lick]! += on * ss(l, -0.4, 0.7);
     p[C.ux]! += 0.006 * on * l;
     // Higher spouts: the hands come up, one now and then on the bottle or bars.
-    const f = ss(up, 0.18, 0.4);
+    const f = ss(up, 0.12, 0.3);
     if (f > 0)
       for (let i = 0; i < 2; i++) {
         const hold = c.soft(8 + i * 2, noise(c.u * 0.25, 30 + i) > 0.1 ? 1 : 0, 6) * (c.hasLook ? 1 : 0),
@@ -375,12 +386,12 @@ const nurse: ActDef = {
       l = Math.sin(TAU * 5 * c.t);
     p[C.lx]! += 0.52;
     p[C.ux]! += 0.34;
-    p[C.rx]! -= 0.3;
-    p[C.hy]! += 0.003;
+    p[C.rx]! -= 0.42;
+    p[C.hy]! -= 0.011;
     p[C.nx]! += lerp(-0.02, 0.35, lick);
     p[C.dx]! += lerp(0.05, 0.4, lick);
     p[C.ny]! += c.side * 0.35 * lick;
-    for (let i = 0; i < 4; i++) stance(p, i, i < 2 ? 0.007 : 0.009, i < 2 ? -0.004 : 0.002);
+    for (let i = 0; i < 4; i++) stance(p, i, i < 2 ? 0.008 : 0.013, i < 2 ? -0.004 : 0.008);
     p[C.lid] = 0.3 + 0.25 * (1 - lick);
     p[C.look] = 0.25;
     p[C.idle] = 0.25;

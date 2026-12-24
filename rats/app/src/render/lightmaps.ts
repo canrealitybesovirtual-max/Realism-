@@ -214,6 +214,9 @@ export class LightMaps {
     return t;
   }
 
+  /** Light added evenly to everything that moves, as a share of the mean on the room's surfaces. */
+  fill = 0;
+
   /** Radiance-unit weight of a layer. */
   set(i: number, c: THREE.Color, k = 1): void {
     this.want[i * 3] = c.r * k;
@@ -309,6 +312,11 @@ export class LightMaps {
         sh[i + 1] += probes[o + i + 1] * g;
         sh[i + 2] += probes[o + i + 2] * b;
       }
+    }
+    // Eyes used to the dark make out what stands in shadow.
+    if (this.fill > 0) {
+      const k = (3 * this.fill * this.level()) / (0.886227 * (have[0] + have[1] + have[2] + 1e-9));
+      for (let i = 0; i < n; i += 27) for (let c = 0; c < 3; c++) sh[i + c] += k * have[c];
     }
     // Pack nine coefficients into the seven stacked sub-volumes three's shader reads, with one padding slice at each end.
     const g = this.grid,

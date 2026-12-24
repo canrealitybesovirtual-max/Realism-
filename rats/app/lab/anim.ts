@@ -97,7 +97,6 @@ class Actor {
   readonly anim: Animator;
   readonly view: RatView;
   readonly out: AnimatorOut;
-  readonly food: THREE.Mesh;
   constructor(
     src: GLTF,
     coat: number,
@@ -117,9 +116,6 @@ class Actor {
     this.anim = new Animator(this.bones, info, 1234 + coat * 77);
     this.view = view(this.root, this.bones);
     this.out = { morphs: { blinkL: 0, blinkR: 0, breath: 0 }, root: this.root };
-    this.food = new THREE.Mesh(new THREE.CapsuleGeometry(0.0055, 0.009, 4, 12).rotateZ(Math.PI / 2), plain(0x7a5230, 0.9));
-    this.food.position.set(0, 0.0215 - 0.0505, 0.099 - 0.0465);
-    this.bones.head!.add(this.food);
     scene.add(this.root);
   }
   update(dt: number, partner: RatView | null): void {
@@ -127,7 +123,6 @@ class Actor {
     this.root.updateMatrixWorld(true);
     const m = this.out.morphs,
       r = this.rt.morph;
-    this.food.visible = !!this.rt.act.holding;
     const w: Record<string, number> = {
       blink_l: m.blinkL,
       blink_r: m.blinkR,

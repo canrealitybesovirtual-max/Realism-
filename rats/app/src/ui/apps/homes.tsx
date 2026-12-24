@@ -2,6 +2,7 @@
 import { useState } from 'preact/hooks';
 import { DAY, type GameState, type HomeRequest, type Rat, type TxKind } from '../../core/types';
 import { ALLOWANCE, SHOW_FIELD, SHOW_PRIZES, judge, showBar } from '../../sim/economy';
+import { CAUSES, GIFTS, given, saving } from '../../sim/giving';
 import { useApp } from '../ctx';
 import { useNav } from '../nav';
 import { Empty, Meter, Portrait } from '../parts';
@@ -12,6 +13,7 @@ const TABS = [
   { id: 'homes', text: 'New homes' },
   { id: 'shows', text: 'Shows' },
   { id: 'money', text: 'Money' },
+  { id: 'rescue', text: 'Rescue' },
 ] as const;
 type Tab = (typeof TABS)[number]['id'];
 
@@ -20,7 +22,7 @@ export function Homes() {
     page = (nav.at?.page as Tab | undefined) ?? 'homes';
   return (
     <Win title="Homes and shows" page={page} tools={<Tabs at={page} tabs={TABS} onPick={t => nav.go({ app: 'homes', page: t })} />}>
-      {page === 'money' ? <Money /> : page === 'shows' ? <Shows /> : <Requests />}
+      {page === 'rescue' ? <Rescue /> : page === 'money' ? <Money /> : page === 'shows' ? <Shows /> : <Requests />}
     </Win>
   );
 }
@@ -190,6 +192,52 @@ function Shows() {
     </div>
   );
 }
+/** Something to save up for when the rats have all they need: whatever the rescue is short of just now. */
+function Rescue() {
+  const app = useApp(),
+    s = app.getState(),
+    now = s.time.bio,
+    { cause, had, done } = saving(given(s)),
+    { nextBio } = s.economy.visits;
+  return (
+    <div class="rescue">
+      <p class="lede">
+        Your first two came from Ruth's rescue. When there is something left at the end of the month, she knows what to do with it.
+      </p>
+      <section>
+        <h3>{cause.name}</h3>
+        <p>{cause.about}</p>
+        <div class="line">
+          <span class="ll">
+            {money(had)} of {money(cause.goal)}
+          </span>
+          <Meter v={had / cause.goal} tone="good" label={`Saved for: ${cause.name}`} />
+        </div>
+        <div class="row">
+          {GIFTS.map(n => (
+            <button
+              key={n}
+              class="btn"
+              disabled={s.economy.money < n}
+              onClick={() => app.run(app.commands.give(n), `${money(n)} is on its way to the rescue. Thank you.`)}
+            >
+              Give {money(n)}
+            </button>
+          ))}
+        </div>
+        <p class="quiet">You have {money(s.economy.money)}.</p>
+      </section>
+      {done > 0 && (
+        <section>
+          <h3>Thanks to you</h3>
+          <p>{listWords([...new Set(CAUSES.slice(0, done).map((c, i) => (i ? c.name.charAt(0).toLowerCase() + c.name.slice(1) : c.name)))])}.</p>
+        </section>
+      )}
+      {nextBio > now && Object.keys(s.rats).length > 0 && <p class="quiet">Ruth comes by {until(nextBio, now)} to see how everyone is.</p>}
+    </div>
+  );
+}
+
 /** Before this age nobody is shown; `showBar` has the last word. */
 const SHOW_DAY = 56;
 
@@ -201,6 +249,7 @@ const KIND: Record<TxKind, string> = {
   rehome: 'New homes',
   show: 'Shows',
   training: 'Training',
+  gift: 'Rescue',
 };
 function Money() {
   const s = useApp().getState(),

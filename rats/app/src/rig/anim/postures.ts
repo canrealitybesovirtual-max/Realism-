@@ -1,4 +1,5 @@
 /** Building blocks shared by the actions: whole-body postures and ways to place a paw. `k` blends a posture in, 0..1. */
+import { lerp } from './math';
 import { C, F, paw, type Pose } from './pose';
 
 /** Paw target; x, yaw and roll are given for the left side and mirrored for the right. */
@@ -41,16 +42,20 @@ export const curl = (p: Pose, i: number, c: number): void => {
   p[paw(i) + F.curl] = c;
 };
 
-/** Sitting on the haunches. tall 0 = hunched over food with the rump on the floor, 1 = upright on the hind feet with a straight back. */
+/**
+ * Sitting on the haunches. tall 0 = a ball on its rump: thighs beside the belly, feet flat and forward, the back a full round from tail to nape;
+ * 1 = up on the hind feet with a straight back.
+ */
 export function sit(p: Pose, k: number, tall: number): void {
-  p[C.rx]! -= k * (1.16 - 0.06 * tall);
-  p[C.hy]! += k * (-0.029 + 0.032 * tall);
-  p[C.hz]! += k * (-0.007 - 0.004 * tall);
-  p[C.lx]! += k * (0.36 - 0.64 * tall);
-  p[C.ux]! += k * (0.16 - 0.3 * tall);
-  p[C.nx]! += k * (0.42 - 0.1 * tall);
-  p[C.dx]! += k * (0.5 + 0.04 * tall);
-  for (let i = 2; i < 4; i++) stance(p, i, 0.005 * k, (0.012 - 0.004 * tall) * k);
+  p[C.rx]! -= k * lerp(1.06, 1.1, tall);
+  p[C.hy]! += k * lerp(-0.03, 0.003, tall);
+  p[C.hz]! += k * lerp(-0.004, -0.011, tall);
+  p[C.lx]! += k * lerp(0.76, -0.28, tall);
+  p[C.ux]! += k * lerp(0, -0.14, tall);
+  p[C.nx]! += k * lerp(0.4, 0.32, tall);
+  p[C.dx]! += k * lerp(0.5, 0.54, tall);
+  for (let i = 2; i < 4; i++) stance(p, i, lerp(0.011, 0.005, tall) * k, lerp(0.02, 0.008, tall) * k);
+  for (let i = 2; i < 4; i++) p[paw(i) + F.out]! += lerp(0.35, 0, tall) * k;
   p[C.tailHold]! += 0.1 * k;
 }
 /** Forepaws hanging in front of the chest, wrists loose. */

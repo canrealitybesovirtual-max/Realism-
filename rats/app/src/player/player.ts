@@ -231,9 +231,8 @@ export class Act {
     if (was === 'lean' && !this.carry.holding) {
       this.placing.stop();
       if (this.hands.there) this.touching.stop();
-      // Nobody leaves a nest standing open in the draught.
-      for (const i of c.state.items) if (i.lid) c.world.setLid(i.id, false, c.state);
     }
+    if (was === 'lean') this.shutLids();
     if (was === 'laptop') this.opened = false;
     if (was === 'sit' && m === 'walk') {
       const s = SEATS[this.eyes.seat];
@@ -250,10 +249,9 @@ export class Act {
     this.sincePrompt = 9;
     this.sinceAim = 9;
     if (m === 'walk') {
-      if (was !== 'sit' && was !== 'intro') {
-        walker.yaw = was === 'laptop' ? rig.now.yaw : walker.yaw;
-        walker.pitch = was === 'maze' ? -0.35 : clamp(rig.now.pitch, -0.5, 0.2);
-      }
+      // (Back from the laptop one looks where one looked before.)
+      if (was === 'maze') walker.pitch = -0.35;
+      else if (was === 'lean') walker.pitch = clamp(rig.now.pitch, -0.5, 0.2);
       walker.height = EYE;
       // Stepping back one still looks at the cage. A narrow picture has room for the cage alone, so there one begins by facing it.
       if (was === 'lean' || (was === 'intro' && c.stage.camera.aspect < 1 && Math.hypot(CAGE.x - walker.pos.x, CAGE.z - walker.pos.z) < 2)) {
@@ -280,6 +278,14 @@ export class Act {
       if (was !== 'intro') c.input.capture();
     } else c.input.free();
   }
+  /** Nobody leaves a nest standing open in the draught. */
+  private shutLids(): void {
+    const { c } = this;
+    this.away = 0;
+    for (const i of c.state.items) if (i.lid) c.world.setLid(i.id, false, c.state);
+  }
+  /** Seconds since the last look at the lids, away from the cage: one may have waited for a rat to climb off it, and opened only then. */
+  private away = 0;
   /** The view for this moment. It keeps back from the wire while hands are at work, and shows the whole cage for work on the whole cage. */
   private look(dt: number): void {
     const { c, touching, carry, placing } = this,
@@ -290,6 +296,7 @@ export class Act {
       !!placing.now || !!carry.holding || c.tool === 'broom',
       carry.after ?? touching.company,
       this.hands.bound && this.hands.there ? c.main.side : 0,
+      touching.offering,
     );
     if (c.mode === 'maze') this.maze.frame(c.rig.want, c.stage.camera.aspect, dt);
   }
@@ -718,6 +725,7 @@ export class Act {
     }
     this.slack = input.touch ? 0.05 : c.mode === 'lean' ? 0.02 : 0.03;
     if ((this.sinceAim += dt) > AIM_EVERY && c.mode !== 'laptop' && c.mode !== 'intro') this.cast();
+    if (c.mode !== 'lean' && (this.away += dt) > 1) this.shutLids();
     this.pickFor = Math.max(0, this.pickFor - dt);
     if (this.pick && (!this.pickFor || !state.items.includes(this.pick))) this.pick = null;
     if (c.selected && !state.rats[c.selected]) c.selected = null;

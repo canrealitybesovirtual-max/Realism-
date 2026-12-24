@@ -7,6 +7,7 @@ import type { BehaviourId, Morph, RatRuntime, RatView } from '../src/core/types'
 import { Around } from '../src/rig/anim/around';
 import { Animator, type AnimatorOut, type RigInfo } from '../src/rig/animator';
 import { D } from '../src/world/kinds';
+import { Skin } from './bodykit';
 import { house } from './mindkit';
 
 const info = JSON.parse(rigText) as RigInfo;
@@ -281,6 +282,77 @@ describe('behaviours', () => {
         for (const h of hands) best = Math.min(best, d.world(h).distanceTo(m));
       });
       expect(best, name).toBeLessThan(0.014);
+    }
+  });
+  it('sits to wash and to eat: rump and haunches on the ground, hind feet flat', async () => {
+    const skin = await Skin.load(),
+      low = (names: RegExp): number => {
+        let y = 9;
+        for (let i = 0; i < skin.count; i++) if (names.test(skin.names[skin.bone[i]!]!)) y = Math.min(y, skin.at[i * 3 + 1]!);
+        return y * 1000;
+      };
+    for (const stage of ['adult', 'senior'])
+      for (const id of ['groomFace', 'groomFlank', 'eat'] as const) {
+        const d = new Doll(STAGES[stage]!),
+          k = d.rt.morph.scale;
+        setAct(d.rt, id, { holding: id === 'eat' ? 'pellet' : null });
+        for (let i = 0; i < 90; i++) {
+          d.rt.act.t += STEP;
+          d.tick();
+        }
+        skin.pose(d);
+        const what = `${stage} ${id}`;
+        expect(low(/pelvis|tail1$/), `${what}: rump over the floor (mm)`).toBeLessThan(6 * k);
+        expect(low(/pelvis|tail1$/), `${what}: rump in the floor (mm)`).toBeGreaterThan(-6 * k);
+        expect(low(/toes/), `${what}: toes`).toBeLessThan(2.5);
+        expect(low(/femur|tibia/), `${what}: haunches (mm)`).toBeLessThan(9 * k);
+      }
+  });
+  it('what it eats is seen between its hands, at the mouth', () => {
+    const d = new Doll();
+    setAct(d.rt, 'eat', { holding: 'pellet' });
+    const food = new THREE.Vector3(),
+      mouth = new THREE.Vector3();
+    let near = 0,
+      seen = 0;
+    for (let i = 0; i < 480; i++) {
+      d.rt.act.t += STEP;
+      d.tick();
+      if (i < 60) continue;
+      const m = d.root.children.find((o) => o instanceof THREE.Mesh)!;
+      if (!m?.visible) continue;
+      seen++;
+      d.root.updateMatrixWorld(true);
+      m.getWorldPosition(food);
+      mouth.copy(d.world('head', [0, 0.0243, 0.0966]));
+      if (food.distanceTo(mouth) < 0.022) near++;
+    }
+    expect(seen).toBe(420);
+    expect(near / seen).toBeGreaterThan(0.6);
+  });
+  it('comes back onto its feet after a pin as fast as a rat and no faster', () => {
+    for (const next of ['idle', 'walk', 'chase', 'sniff'] as const) {
+      const d = new Doll(),
+        mate = new Doll(ADULT, 9),
+        up = new THREE.Vector3(),
+        q = new THREE.Quaternion();
+      mate.rt.body.pos.set(0, 0, 0.062);
+      mate.rt.body.prevPos.copy(mate.rt.body.pos);
+      mate.tick();
+      setAct(d.rt, 'pinned', { side: 1 });
+      let from = -1,
+        to = -1;
+      for (let i = 0; i < 240; i++) {
+        if (i === 150) setAct(d.rt, next, {});
+        d.rt.act.t += STEP;
+        d.tick(mate.view);
+        d.root.updateMatrixWorld(true);
+        const y = up.set(0, 1, 0).applyQuaternion(d.bones.spine2!.getWorldQuaternion(q)).y;
+        if (y < -0.8) from = i;
+        if (to < 0 && i > 150 && y > 0.8) to = i;
+      }
+      expect((to - from) * STEP, next).toBeGreaterThan(0.24);
+      expect((to - from) * STEP, next).toBeLessThan(0.5);
     }
   });
   it('the lever is pressed and the wall is touched by the hands', () => {

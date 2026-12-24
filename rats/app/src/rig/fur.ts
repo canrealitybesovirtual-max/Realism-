@@ -22,7 +22,13 @@ export interface FurUniforms {
   uSoft: THREE.IUniform<number>;
   /** Whisker length, short in pups. */
   uWhisk: THREE.IUniform<number>;
+  /** 0: the whole coat has grown out, 1: only the hair along the outline. */
+  uEdge: THREE.IUniform<number>;
+  /** Limbs and head as rods in the room, two of these each: one end and the radius, the other end. They shade each other and the body. */
+  uLimb: THREE.IUniform<Float32Array>;
 }
+/** Rods of uLimb. */
+export const LIMBS = 13;
 export function furUniforms(): FurUniforms {
   return {
     uFur: { value: new THREE.Vector4(0, 0.0042, 0.0085, 1) },
@@ -33,6 +39,8 @@ export function furUniforms(): FurUniforms {
     uGround: { value: 1 },
     uWhisk: { value: 1 },
     uSoft: { value: 0 },
+    uEdge: { value: 0 },
+    uLimb: { value: new Float32Array(LIMBS * 8) },
   };
 }
 
@@ -110,13 +118,13 @@ export function noiseTextures(): { hash: THREE.DataTexture; smooth: THREE.Data3D
 export const FUR_VERT_PARS = /* glsl */ `
 attribute vec4 lie;
 uniform vec4 uFur, uHair, uTouch, uTouchDir, uAge;
-uniform vec3 uSway;
+uniform vec3 uSway; uniform float uEdge;
 #ifndef FUR_DEPTH
   uniform vec4 uEyeAt; uniform vec3 uPup;
   attribute vec4 region, form;
   uniform highp sampler3D uNoise3;
-  varying vec3 vRest, vRestN, vRestLie, vHairT;
-  varying vec4 vRegion, vForm, vShell;                // vShell: h, length 0..1, press, height above the ground
+  varying vec3 vRest, vRestN, vHairT;
+  varying vec4 vRestLie, vRegion, vForm, vShell;      // w of the lie: share grown out here; vShell: h, length 0..1, press, height above the ground
   varying vec2 vSkinUv;
 #endif
 `;
@@ -144,11 +152,19 @@ export const FUR_VERT = /* glsl */ `
   fD = mix( fD, uTouchDir.xyz, press * 0.85 ) + uSway * ( 1.0 - press );
   fD = fD - fN * dot( fD, fN );
   fD /= length( fD ) + 1e-4;
-  float H = len * uFur.y * ( 1.0 + 0.75 * rexy ) * ( 1.0 - 0.72 * press ) * uFur.x;
-  float T = len * uFur.z * ( 1.0 - 0.45 * rexy ) * uFur.x;
+  #ifdef FUR_DEPTH
+    float grown = uFur.x * ( 1.0 - uEdge );
+  #else
+    // With hair along the outline only, the side turned to the eye keeps its drawn-on coat and its place; there the shells lie below the skin.
+    float facing = dot( normalize( normalMatrix * fN ), normalize( - ( modelViewMatrix * vec4( transformed, 1.0 ) ).xyz ) );
+    float grown = uFur.x * ( 1.0 - uEdge * smoothstep( 0.22, 0.74, facing ) );
+  #endif
+  float H = len * uFur.y * ( 1.0 + 0.75 * rexy ) * ( 1.0 - 0.72 * press ) * grown;
+  float T = len * uFur.z * ( 1.0 - 0.45 * rexy ) * grown;
   #ifdef SHELLS
     float h = 1.0 - ( float( gl_InstanceID ) + 0.5 ) / uHair.z;
     transformed += fN * H * ( h * ( 1.40 - 0.40 * h ) - 0.52 ) + fD * T * h * ( 0.55 + 0.45 * h );
+    transformed -= fN * 0.0012 * uEdge * ( 1.0 - min( 1.0, grown * 3.0 ) );
   #else
     float h = 0.0;
     transformed -= fN * H * 0.52;
@@ -157,10 +173,10 @@ export const FUR_VERT = /* glsl */ `
     #endif
   #endif
   #ifndef FUR_DEPTH
-    float lean = mix( T, uFur.z, 1.0 - uFur.x ), up = mix( H, uFur.y, 1.0 - uFur.x );
+    float lean = mix( T, uFur.z, 1.0 - grown ), up = mix( H, uFur.y, 1.0 - grown );
     vec3 hairT = normalize( fN * up * ( 1.40 - 0.80 * h ) * 0.8 + fD * lean * ( 0.55 + 0.9 * h ) + fN * 1e-6 );
     vHairT = normalize( normalMatrix * hairT );
-    vRest = position; vRestN = normal; vRestLie = lie.xyz; vRegion = region; vForm = form; vSkinUv = uv;
+    vRest = position; vRestN = normal; vRestLie = vec4( lie.xyz, grown ); vRegion = region; vForm = form; vSkinUv = uv;
     vShell = vec4( h, len, press, transformed.y );
     #if ! defined( SHELLS ) && defined( USE_SKINNING )
       // Until a pup's eyes open its lids are one smooth skin over the ball, without a slit.
@@ -174,11 +190,11 @@ export const FUR_VERT = /* glsl */ `
 
 export const FUR_FRAG_PARS = /* glsl */ `
 uniform vec4 uFur, uHair, uAge, uSeed;
-uniform float uGround, uSoft;
+uniform float uGround, uSoft, uEdge;
 uniform highp sampler2D uHash;
 uniform highp sampler3D uNoise3;
-varying vec3 vRest, vRestN, vRestLie, vHairT;
-varying vec4 vRegion, vForm, vShell;
+varying vec3 vRest, vRestN, vHairT;
+varying vec4 vRestLie, vRegion, vForm, vShell;
 varying vec2 vSkinUv;
 
 /** Where a moulting or double rex coat is thin: patches a centimetre or two wide with frayed edges, 0..1. */
@@ -208,7 +224,7 @@ float coatStrands( float h, out vec4 who ) {
   vec3 clump = texture( uNoise3, vRest * 34.0 ).xyz - 0.5, fine = texture( uNoise3, vRest * 130.0 ).yzx - 0.5;
   vec3 p = vRest + ( clump * mix( 0.0016, 0.0034, uAge.x ) + fine * 0.00034 ) * h;
   // Rex hair is waved: neighbouring hairs swing together, a full turn and more from root to tip.
-  p += ( texture( uNoise3, vRest * 75.0 + vec3( 0.0, 0.0, h * 0.55 ) ).zxy - 0.5 ) * 0.0034 * uAge.x * h;
+  if ( uAge.x > 0.0 ) p += ( texture( uNoise3, vRest * 75.0 + vec3( 0.0, 0.0, h * 0.55 ) ).zxy - 0.5 ) * 0.0034 * uAge.x * h;
   vec2 q, d;
   if ( an.y > an.x && an.y > an.z ) { q = p.xz; d = vRestLie.xz; } else if ( an.x > an.z ) { q = p.zy; d = vRestLie.zy; } else { q = p.xy; d = vRestLie.xy; }
   d /= length( d ) + 1e-4;
@@ -217,9 +233,10 @@ float coatStrands( float h, out vec4 who ) {
   float coarse = smoothstep( 0.16, 0.62, vShell.y );
   // Each spacing is turned its own way, so no rows of roots show where hair points at the eye.
   const mat2 R1 = mat2( 0.921, 0.389, -0.389, 0.921 ), R2 = mat2( 0.565, 0.825, -0.825, 0.565 ), R3 = mat2( 0.208, 0.978, -0.978, 0.208 );
-  float a = strand( R1 * q, R1 * d, c, h, k * ( 1.0 - f * coarse ), 0.40, 0.0, who, best );
-  a = max( a, strand( R2 * q, R2 * d, c * 2.0, h, k * mix( f, 1.0, coarse ), 0.30, 1.37, who, best ) );
-  return max( a, strand( R3 * q, R3 * d, c * 4.0, h, k * f * coarse, 0.28, 2.71, who, best ) );
+  float a = strand( R2 * q, R2 * d, c * 2.0, h, k * mix( f, 1.0, coarse ), 0.30, 1.37, who, best ), wide = f * coarse;
+  if ( wide < 0.98 ) a = max( a, strand( R1 * q, R1 * d, c, h, k * ( 1.0 - wide ), 0.40, 0.0, who, best ) );
+  if ( wide > 0.02 ) a = max( a, strand( R3 * q, R3 * d, c * 4.0, h, k * wide, 0.28, 2.71, who, best ) );
+  return a;
 }
 /**
  * The same coat without shells: noise smeared along the lie of the hair (so it follows every turn of the coat), 0..1 light and dark.
@@ -229,15 +246,16 @@ float coatStrokes( out vec4 who ) {
   // Turned out of the axes of the body, or the grid of the noise would show as knitting.
   const mat3 A = mat3( 0.36, 0.48, - 0.8, - 0.8, 0.6, 0.0, 0.48, 0.64, 0.6 );
   float cell = uHair.x * 1.15;
-  vec3 at = A * vRest, along = A * vRestLie * cell * 2.2;
+  // Steps no longer than the grain of the noise, or its dashes would repeat along the hair like corduroy.
+  vec3 at = A * vRest, along = A * vRestLie.xyz * cell * 0.9;
   vec4 a = vec4( 0.0 ), b = vec4( 0.0 );
-  for ( int i = 0; i < 4; i ++ ) {
-    float way = float( i ) - 1.5;
+  for ( int i = 0; i < 7; i ++ ) {
+    float way = float( i ) - 3.0;
     a += texture( uNoise3, ( at + along * way ) / ( 9.0 * cell ) );
     b += texture( uNoise3, ( at + along * 2.0 * way ).yzx / ( 18.0 * cell ) );
   }
   // The fine strokes give way to the wider ones as they shrink below a pixel. Averages crowd round the middle: spread them again.
-  who = clamp( ( mix( a, b, uHair.y ) * 0.25 - 0.5 ) * 2.6 + 0.5, 0.0, 1.0 );
+  who = clamp( ( mix( a, b, uHair.y ) / 7.0 - 0.5 ) * 3.0 + 0.5, 0.0, 1.0 );
   return who.z * 0.84;
 }
 `;
@@ -247,7 +265,39 @@ float coatStrokes( out vec4 who ) {
  * passing through toward the eye at the rim. Skin: GGX with a red-bleeding wrap; thin ears let the light behind them through.
  */
 export const FUR_LIGHT_PARS = /* glsl */ `
+#define LIMBS ${LIMBS}
 float gFur, gThin, gHairAo, gGloss; vec3 gT;
+uniform vec4 uLimb[ LIMBS * 2 ];
+/** The fragment in the room, and the share of the room's light its own limbs and head leave it. */
+vec3 gAt; float gOpen;
+float limbOpen( vec3 n ) {
+  float open = 1.0;
+  for ( int i = 0; i < LIMBS; i ++ ) {
+    vec4 a = uLimb[ i * 2 ]; if ( a.w <= 0.0 ) break;
+    vec3 along = uLimb[ i * 2 + 1 ].xyz - a.xyz, p = a.xyz - gAt;
+    float s = dot( along, along ); vec3 v = p + along * clamp( - dot( p, along ) / s, 0.0, 1.0 );
+    float q = dot( v, v ); if ( q > a.w * a.w * 36.0 ) continue;
+    // A rod: its share of the sky falls with the distance, beyond its own length with the square of it.
+    float far = max( sqrt( q ), a.w );
+    open *= 1.0 - 0.86 * clamp( dot( n, v ) * inversesqrt( q ) * a.w / far, 0.0, 1.0 ) * sqrt( s / ( s + 3.0 * q ) );
+  }
+  return open;
+}
+/** The same rods before a wide lamp in direction l: the shadow is dark where it starts and gone a few widths on. */
+float limbShadow( vec3 l ) {
+  float lit = 1.0;
+  for ( int i = 0; i < LIMBS; i ++ ) {
+    vec4 a = uLimb[ i * 2 ]; if ( a.w <= 0.0 ) break;
+    vec3 along = uLimb[ i * 2 + 1 ].xyz - a.xyz, o = gAt - a.xyz;
+    float al = dot( along, l ), ol = dot( o, l );
+    float s = clamp( ( dot( o, along ) - ol * al ) / max( dot( along, along ) - al * al, 1e-8 ), 0.0, 1.0 ), t = s * al - ol;
+    if ( t <= 0.0 ) continue;
+    float d = length( o + l * t - along * s ), r = a.w;
+    float dark = 1.0 - smoothstep( - 1.0, 1.0, ( d - r * 0.8 ) / ( r * 0.35 + t * 0.4 ) );
+    lit *= 1.0 - 0.8 * dark * smoothstep( 0.2 * r, r, t ) * r / ( r + 0.35 * t );
+  }
+  return lit;
+}
 /** Share of the light that comes through a thin ear: warm, but a rat's ear is no lampshade. */
 const vec3 THROUGH = vec3( 0.20, 0.115, 0.095 );
 float lobe( float x, float b ) { return exp( - x * x / ( 2.0 * b * b ) ) / ( 2.5066 * b ); }
@@ -263,6 +313,7 @@ void RE_Direct_Rat(
   const in vec3 geometryClearcoatNormal, const in PhysicalMaterial material, inout ReflectedLight reflectedLight ) {
   vec3 L = directLight.direction, V = geometryViewDir, C = directLight.color;
   if ( C.g <= 0.0 && C.r <= 0.0 ) return;
+  C *= limbShadow( transformNormalByInverseViewMatrix( L, viewMatrix ) );
   float nl = dot( geometryNormal, L );
   vec3 albedo = max( material.diffuseContribution, vec3( 0.0 ) );
   if ( gFur > 0.001 ) {
@@ -303,17 +354,17 @@ void RE_IndirectDiffuse_Rat(
   a += gFur * ( sqrt( a ) * 0.07 + 0.002 ) * rim * rim * rim;
   // The down on an ear does the same.
   a += gThin * 0.10 * rim * rim * rim;
-  reflectedLight.indirectDiffuse += irradiance * a * RECIPROCAL_PI * mix( vec3( 1.0 ), hairFill( a ), gFur );
-  reflectedLight.indirectSpecular += gFur * 0.80 * irradiance * RECIPROCAL_PI * ringSheen( geometryNormal, geometryViewDir );
+  reflectedLight.indirectDiffuse += gOpen * irradiance * a * RECIPROCAL_PI * mix( vec3( 1.0 ), hairFill( a ), gFur );
+  reflectedLight.indirectSpecular += gOpen * gFur * 0.80 * irradiance * RECIPROCAL_PI * ringSheen( geometryNormal, geometryViewDir );
 }
 void RE_IndirectSpecular_Rat(
   const in vec3 radiance, const in vec3 irradiance, const in vec3 clearcoatRadiance, const in vec3 geometryPosition,
   const in vec3 geometryNormal, const in vec3 geometryViewDir, const in vec3 geometryClearcoatNormal, const in PhysicalMaterial material,
   inout ReflectedLight reflectedLight ) {
   vec3 f = material.specularColor * material.dfg.x + material.specularF90 * material.dfg.y;
-  reflectedLight.indirectSpecular += radiance * mix( f, vec3( 0.55 * ringSheen( geometryNormal, geometryViewDir ) ), gFur );
+  reflectedLight.indirectSpecular += gOpen * radiance * mix( f, vec3( 0.55 * ringSheen( geometryNormal, geometryViewDir ) ), gFur );
   // Only without the room's probe grid (portraits): diffuse light from the environment map.
-  reflectedLight.indirectDiffuse += irradiance * material.diffuseContribution * RECIPROCAL_PI * mix( vec3( 1.0 ),
+  reflectedLight.indirectDiffuse += gOpen * irradiance * material.diffuseContribution * RECIPROCAL_PI * mix( vec3( 1.0 ),
     hairFill( material.diffuseContribution ), gFur );
 }
 #undef RE_Direct

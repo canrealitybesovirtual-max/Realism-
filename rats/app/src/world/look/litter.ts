@@ -7,11 +7,11 @@ import { TILE } from './textures';
 /** What the parts of the bedding mesh are, in aBed.z. */
 export const BED = { surface: 0, loose: 1, spilt: 1.25, dropping: 2 } as const;
 /** How deep the gaps between the pieces look, metres. */
-const DEPTH = 0.0075;
+const DEPTH = 0.011;
 /** The surface lies this much lower where loose lumps cover it, so that a paw stands level with their tops. */
-const SINK = 0.0032;
+const SINK = 0.0022;
 /** Lumps are thinned out over the last part of their reach, so that no line shows where they end: the last stands this much nearer than the first. */
-export const THIN = 1.3;
+export const THIN = 1.6;
 /** The maps of the baked lumps (bake_fluff.py): how far from the crown they reach, the part of a cell they fill, the distance alpha 1 means. */
 const FORM = { reach: (125 / 180) * Math.PI, fill: 0.92, far: 1.8 } as const;
 
@@ -101,25 +101,36 @@ export function litterShader(u: Live, pulp: Texture, heights: Bedding): (s: Shad
         `float mixB=smoothstep(.36,.64,vn(vec3(vObj.xz*13.,3.)));
         vec2 muv=vMapUv; vec3 pulp=vec3(.5);
         #ifdef FINE
-          vec3 toEye=cameraPosition-vAt; float away=length(toEye); toEye/=away;
-          // Near level with the pile the pieces would smear, so the depth fades out there.
-          float relief=vKind<.5?(1.-smoothstep(.45,1.,away))*smoothstep(.12,.6,toEye.y):0.;
-          if(relief>0.){
-            // Walk the line of sight down into the gaps between the pieces. Heights are read softened: steep pits would smear.
-            float lod=max(2.6,log2(length(fwidth(vMapUv))*724.)+1.);
-            vec2 slide=-toEye.xz/max(toEye.y,.35)*${(DEPTH / TILE.bedding).toFixed(5)}*relief;
-            float d=0., before=0., h=1.-heightAt(muv,mixB,lod);
-            for(int i=0;i<14;i++){
-              if(d>=h) break;
-              before=h-d; d+=1./14.; h=1.-heightAt(vMapUv+slide*d,mixB,lod);
-            }
-            float past=max(d-h,0.); d-=d>0.?past/(14.*max(past+before,1e-4)):0.;
-            muv=vMapUv+slide*d;
+          #define STEPS 14
+          #define DEEP 1.
+        #else
+          // Fewer steps reach less far, or they would show as terraces.
+          #define STEPS 9
+          #define DEEP .6
+        #endif
+        vec3 toEye=cameraPosition-vAt; float away=length(toEye); toEye/=away;
+        // Near level with the pile the pieces would smear, so the depth fades out there.
+        float relief=vKind<.5?(1.-smoothstep(.8,1.6,away))*smoothstep(.12,.6,toEye.y):0.;
+        if(relief>0.){
+          // Walk the line of sight down into the gaps between the pieces. Heights are read softened: steep pits would smear.
+          float lod=max(2.6,log2(length(fwidth(vMapUv))*.7071*float(textureSize(normalMap,0).x))+1.);
+          vec2 slide=-toEye.xz/max(toEye.y,.35)*${(DEPTH / TILE.bedding).toFixed(5)}*relief*DEEP;
+          float d=0., before=0., h=1.-heightAt(muv,mixB,lod);
+          for(int i=0;i<STEPS;i++){
+            if(d>=h) break;
+            before=h-d; d+=1./float(STEPS); h=1.-heightAt(vMapUv+slide*d,mixB,lod);
           }
+          float past=max(d-h,0.); d-=d>0.?past/(float(STEPS)*max(past+before,1e-4)):0.;
+          muv=vMapUv+slide*d;
+        }
+        #ifdef FINE
           pulp=texture2D(uFine,vKind<.5?muv*${(TILE.bedding / 0.034).toFixed(3)}:(vObj.xz+vObj.yy*.8)*36.).rgb;
         #endif
         if(vKind<.5){
           diffuseColor.rgb*=mix(texture2D(map,muv).rgb,texture2D(map,uvB(muv)).rgb,mixB)*(1.+(pulp.b-.5)*.22);
+          // Deep between the pieces it is darker, and warm with light that came through paper.
+          float deep=1.-smoothstep(.15,.85,mix(texture2D(normalMap,muv).b,texture2D(normalMap,uvB(muv)).b,mixB));
+          diffuseColor.rgb*=mix(vec3(1.08),vec3(.78,.745,.68),deep);
         } else if(vKind<1.5) diffuseColor.rgb*=.9+.2*vn(vObj*330.)+(pulp.b-.5)*.3;
         float wet=vKind>1.1?0.:soiled(vCage,vObj.xz);
         diffuseColor.rgb=stain(diffuseColor.rgb,vObj.xz,wet);`,
@@ -129,7 +140,7 @@ export function litterShader(u: Live, pulp: Texture, heights: Bedding): (s: Shad
         '#include <normal_fragment_maps>',
         `if(vKind<.5){
           vec2 na=texture2D(normalMap,muv).rg*2.-1., nb=texture2D(normalMap,uvB(muv)).rg*2.-1.;
-          vec2 q=mix(na,vec2(-nb.y,nb.x),mixB)*.44+(pulp.rg*2.-1.)*.09;
+          vec2 q=mix(na,vec2(-nb.y,nb.x),mixB)*.62+(pulp.rg*2.-1.)*.09;
           normal=normalize(tbn*vec3(q,1.));
         } else if(vKind<1.5) normal=normalize(normal+tbn*vec3((pulp.rg*2.-1.)*.55,0.));`,
       )
@@ -162,7 +173,7 @@ export function fluffShader(u: Live, form: IUniform<Texture>, shape: IUniform<Te
         '#include <common>',
         `#include <common>
         attribute vec4 aAt, aForm; uniform sampler2D uForm; uniform float uLevel;
-        varying vec3 vForm; varying vec2 vCage; varying vec4 vLie; varying vec3 vSpot;
+        varying vec3 vForm; varying vec2 vCage; varying vec4 vLie; varying vec3 vSpot; varying vec3 vOut;
         ${field(heights)}`,
       )
       .replace(
@@ -181,8 +192,9 @@ export function fluffShader(u: Live, form: IUniform<Texture>, shape: IUniform<Te
         float shown=stands(foot,fract(aForm.y));
         rise.yz=vec2(rise.y*lie.z-rise.z*lie.w,rise.y*lie.w+rise.z*lie.z);
         vForm.z=rise.y;
-        rise*=aForm.x*shown;
-        vec3 transformed=foot+vec3(rise.x*lie.x+rise.z*lie.y,rise.y-(1.-shown)*.005,rise.z*lie.x-rise.x*lie.y);
+        rise=vec3(rise.x*lie.x+rise.z*lie.y,rise.y,rise.z*lie.x-rise.x*lie.y);
+        vOut=(viewMatrix*vec4(rise,0.)).xyz;
+        vec3 transformed=foot+rise*aForm.x*shown-vec3(0.,(1.-shown)*.005,0.);
         vLie=lie; vCage=(aAt.xz-${ORIGIN})*${SCALE}; vSpot=vec3(aAt.x,aForm.w,aAt.z); if(out_) vSpot.y=-aForm.w;`,
       );
     s.fragmentShader = s.fragmentShader
@@ -190,16 +202,16 @@ export function fluffShader(u: Live, form: IUniform<Texture>, shape: IUniform<Te
         '#include <common>',
         `#include <common>
         uniform sampler2D uForm, uShape, uShade, uFine; uniform float uSoil;
-        varying vec3 vForm; varying vec2 vCage; varying vec4 vLie; varying vec3 vSpot;
+        varying vec3 vForm; varying vec2 vCage; varying vec4 vLie; varying vec3 vSpot; varying vec3 vOut;
         ${NOISE}
         ${SOILED}`,
       )
       .replace(
         '#include <map_fragment>',
-        `vec3 pulp=mix(vec3(.74,.70,.61),texture2D(uForm,vForm.xy).rgb,.6)*1.08;
+        `vec3 pulp=mix(vec3(.74,.70,.61),texture2D(uForm,vForm.xy).rgb,.6)*.94;
         // Matted fibres.
         vec3 felt=texture2D(uFine,vForm.xy*5.5).rgb;
-        pulp*=1.+(felt.b-.5)*.26;
+        pulp*=1.+(felt.b-.5)*.3;
         // Low down between its neighbours a lump is dim, and warm with light that has passed through paper.
         float deep=smoothstep(-.45,.3,vForm.z);
         float wet=vSpot.y<0.?0.:soiled(vCage,vSpot.xz);
@@ -211,6 +223,10 @@ export function fluffShader(u: Live, form: IUniform<Texture>, shape: IUniform<Te
         `vec3 lump=(texture2D(uShape,vForm.xy).xzy*2.-1.)*vec3(1.,1.,-1.);
         lump.yz=vec2(lump.y*vLie.z-lump.z*vLie.w,lump.y*vLie.w+lump.z*vLie.z);
         lump=vec3(lump.x*vLie.x+lump.z*vLie.y,lump.y,lump.z*vLie.x-lump.x*vLie.y);
+        // Its outline frays into fibres instead of ending in the straight edges of the dome.
+        float edge=dot(normalize(vOut),normalize(vViewPosition))+.2-(1.-felt.b)*.5;
+        diffuseColor.a=clamp(edge/max(fwidth(edge),1e-4)+.5,0.,1.);
+        if(diffuseColor.a<.02) discard;
         // Soft pulp passes light on, so its shading is never as hard as its shape.
         lump=normalize(lump+vec3(felt.r-.5,.75,felt.g-.5)*vec3(.35,1.,.35));
         normal=normalize((viewMatrix*vec4(lump,0.)).xyz);`,

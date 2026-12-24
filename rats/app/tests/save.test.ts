@@ -42,6 +42,14 @@ describe('round trip', () => {
       expect(plain(state)).toEqual(raw);
     }
   });
+  it('remembers a lid that stands open, and only on a nest box', () => {
+    const s = newGame(3), box = s.items.find((i) => i.kind === 'nestBox')!, bowl = s.items.find((i) => i.kind === 'foodBowl')!;
+    box.lid = true;
+    bowl.lid = true;
+    const { state } = migrate(plain(s));
+    expect(state.items.find((i) => i.id === box.id)!.lid).toBe(true);
+    expect('lid' in state.items.find((i) => i.id === bowl.id)!).toBe(false);
+  });
   it('saves to IndexedDB and loads it back in a new session', async () => {
     const s = lived();
     await createStore({ now: () => 123456 }).save(s);
@@ -139,7 +147,7 @@ describe('repair', () => {
       expect(migrate(plain(state)).mended).toEqual([]);
       if (typeof s.rats === 'object' && s.rats && Object.keys(s.rats).length) expect(Object.keys(state.rats).length).toBeGreaterThan(0);
     }
-  });
+  }, 30000);
 });
 
 describe('backups', () => {

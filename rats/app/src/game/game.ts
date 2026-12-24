@@ -71,7 +71,8 @@ export class Game {
   private left = 0;
   private last = 0;
   private running = false;
-  private idle = 0;
+  /** Which picture of the idle screen the laptop in the room shows. */
+  private idle = -1;
   /** No graphics context, or its pictures are still on their way back. */
   private dark = false;
   private trouble = 0;
@@ -381,8 +382,8 @@ export class Game {
     const { stage, ui, state } = this;
     this.undrawn += dt;
     if (this.dark || this.unseen(dt)) return false;
-    if ((this.idle -= this.undrawn) <= 0) {
-      this.idle = 2;
+    if (this.idle !== ui.idleDrawn) {
+      this.idle = ui.idleDrawn;
       stage.setLaptopImage(ui.idleScreen);
     }
     stage.update(this.undrawn, state);

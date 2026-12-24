@@ -243,7 +243,8 @@ export function* sleep(a: Agent): Script {
         side: r.chance(0.5) ? 1 : -1,
       });
       const until = r.range(90, 300) / Math.pow(hub.pace, 0.3);
-      yield () => a.act.t > until || rested();
+      // (Asked to shuffle over, it lies down anew.)
+      yield () => a.act.t > until || rested() || (a.act.id === 'rest' && !a.mover.busy);
       if (!rested() && r.chance(0.5)) {
         a.mover.spin(r.range(-0.9, 0.9), 1);
         yield () => !a.mover.busy;

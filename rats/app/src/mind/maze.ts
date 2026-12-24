@@ -122,6 +122,13 @@ const STEP = 0.25,
   RELY = 16,
   /** How much worse than the way it knows it takes an untried one to be. */
   NEW = 0.2;
+/**
+ * Within one run: how much it prefers ground it has not been over. Staleness spreads back from a corner that leads nowhere, so a blind
+ * alley is left for good after a look round and not circled in.
+ */
+const STALE = 2;
+/** A way that led back to where it was is believed bad at once, long before the good way is certain. */
+const BURNT = 0.3;
 /** What a night takes from the certainty about each junction (share a day). */
 const FADE = 0.09;
 /**
@@ -134,7 +141,7 @@ const FADE = 0.09;
  * hippocampus does) with a trace that fades with distance, so the stretch before the goal is learned first and the start last.
  */
 export class MazeLearner {
-  private readonly seen = new Uint8Array(N * N);
+  private readonly stale = new Float32Array(N * N);
   private readonly done = new Uint8Array(N * N);
   private readonly path: number[] = [];
   private curious = false;
@@ -145,7 +152,7 @@ export class MazeLearner {
   /** `curious`: this time it will look into ways it has never taken. */
   begin(curious = false): void {
     this.curious = curious;
-    this.seen.fill(0);
+    this.stale.fill(0);
     this.path.length = 0;
   }
   /** Days without a run: the values stay, the certainty goes. */
@@ -168,7 +175,9 @@ export class MazeLearner {
   /** Choose a way out. `came` is the direction it is heading in (-1 at the start), `whiff(d)` 0..1 how much stronger the food smells that way. */
   choose(c: number, open: Uint8Array, came: number, whiff: (d: number) => number, nerve: number, rng: Rng): number {
     const m = this.mem;
-    this.seen[c] = Math.min(9, this.seen[c]! + 1);
+    let least = 1e9;
+    for (let d = 0; d < 4; d++) if (open[c * 4 + d]) least = Math.min(least, this.stale[step(c, d)]!);
+    this.stale[c] = Math.max(this.stale[c]!, 1 + least);
     let bestQ = 0,
       ways = 0;
     for (let d = 0; d < 4; d++)
@@ -176,16 +185,18 @@ export class MazeLearner {
         ways++;
         bestQ = Math.max(bestQ, m.q[c * 4 + d]!);
       }
-    const beta = 4 * this.sure(c),
+    const sure = this.sure(c),
       w = W;
     let sum = 0;
     for (let d = 0; d < 4; d++) {
       w[d] = 0;
       if (!open[c * 4 + d]) continue;
       const q = m.q[c * 4 + d]!,
-        tried = m.n[c * 4 + d]!;
-      let u = bestQ > 0 ? beta * Math.max(-2.2, (tried ? q - bestQ : this.curious ? 0 : -NEW * bestQ) / (bestQ * 0.06)) : 0;
-      u -= 1.5 * this.seen[step(c, d)]!; // been there a moment ago
+        tried = m.n[c * 4 + d]!,
+        trust = 4 * (tried && q < 0.9 * bestQ ? Math.max(sure, BURNT) : sure),
+        worse = tried ? q - bestQ : this.curious ? 0 : -NEW * bestQ;
+      let u = bestQ > 0 ? trust * Math.max(-2.2, worse / (bestQ * 0.06)) : 0;
+      u -= STALE * (this.stale[step(c, d)]! - least);
       if (came >= 0) {
         if (d === came) u += 0.5;
         else if (d === (came + 2) % 4) u -= ways > 1 ? 2.6 : 0;

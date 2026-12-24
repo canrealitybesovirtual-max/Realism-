@@ -1,7 +1,8 @@
 /** The quiet work of one hand: holding out a treat, lying open on the bedding, and stroking along the fur. */
 import { Raycaster, Vector3 } from 'three';
 import type { RatId, RatView } from '../core/types';
-import { CAGE } from '../world/kinds';
+import { CAGE, D } from '../world/kinds';
+import type { Placed } from '../world/layout';
 import { fromEye, level, type Ctx } from './ctx';
 import { POINT } from './hand/limb';
 import { DOOR, WALL, doorZ } from './reach';
@@ -34,15 +35,19 @@ const p = new Vector3(),
   head = new Vector3(),
   rump = new Vector3();
 
-/** Lower corner of the view on the writing hand's side, at a comfortable distance, for things held ready. Zooming in leaves the hand where it is. */
+/**
+ * Lower corner of the view on the writing hand's side, at a comfortable distance, for things held ready. Zooming in leaves the hand where it is,
+ * and in a tall narrow picture it is held farther off, or it would fill half the width.
+ */
 export function corner(c: Ctx, right: number, down: number, out: Vector3, side = c.main.side): Vector3 {
   const cam = c.stage.camera,
     lean = c.mode === 'lean',
-    far = lean ? 0.44 : 0.38,
+    off = 1 + 0.35 * smooth(1, 0.5, cam.aspect),
+    far = (lean ? 0.44 : 0.38) * off,
     h = far * Math.tan((Math.max(cam.fov, 34) * Math.PI) / 360);
   fromEye(c, Math.min(0.24, h * cam.aspect * right) * side, 0, far, out);
   // Below the middle of the picture as it is seen, also when looking down.
-  return out.setY(cam.position.y + far * Math.tan(cam.rotation.x) - Math.min(0.2, h * down));
+  return out.setY(cam.position.y + far * Math.tan(cam.rotation.x) - Math.min(0.2 * off, h * down));
 }
 
 export class Touching {
@@ -75,6 +80,10 @@ export class Touching {
     this.off();
   }
 
+  /** Something is held out to the rats in the cage, or on its way to where they are: the picture waits for whoever comes. */
+  get offering(): boolean {
+    return this.c.tool === 'treat' ? this.target.on : this.laidIn && this.laid !== null;
+  }
   get lying(): boolean {
     return this.laid !== null;
   }
@@ -300,6 +309,18 @@ export class Touching {
   private beforeNose(id: RatId, out: Vector3): void {
     const rt = this.c.minds().runtimes.get(id)!;
     this.c.views().get(id)!.mouthPos(out);
+    const home = rt.rat.where === 'cage' ? this.home(out) : null;
+    if (home?.kind === 'tunnel') {
+      // Before the opening it looks out of, low and beside its face, so that one sees it come.
+      const { x, z, yaw } = home,
+        along = (out.x - x) * Math.sin(yaw) + (out.z - z) * Math.cos(yaw),
+        end = Math.abs(along) > 0.02 ? Math.sign(along) : Math.sign(Math.sin(yaw)) || 1,
+        far = end * (D.tunnel.len / 2 + 0.024);
+      v.set(Math.cos(yaw), 0, -Math.sin(yaw));
+      if (v.z * (DOORWAY.z - z) < 0) v.negate();
+      out.set(x + Math.sin(yaw) * far, home.y + 0.022, z + Math.cos(yaw) * far).addScaledVector(v, 0.026);
+      return;
+    }
     const mine = rt.body.mode === 'held' || rt.body.mode === 'ride';
     if (rt.rat.where === 'cage') {
       // On the side of its head where the arm comes from, so that neither hand nor sleeve covers the rat that takes it.
@@ -322,7 +343,8 @@ export class Touching {
       m = c.main;
     m.top = 1.5;
     if (this.inside(m.at)) m.haste = 6;
-    corner(c, 0.62, 0.56, p).y -= low;
+    // (On a touch screen it waits lower: until a finger shows it where to go, it is only in the way.)
+    corner(c, 0.62, 0.56, p).y -= low + (c.input.touch && c.mode === 'lean' ? 0.05 : 0);
     level(c, -0.32 * m.side, 0.22, 1, f);
     m.to(p, POINT.pinch, f, v.set(0, 1, 0).addScaledVector(level(c, 1, 0, 0, w), 0.35 * m.side));
   }
@@ -387,17 +409,17 @@ export class Touching {
     if (r.where === 'cage') {
       if (c.mode !== 'lean') return 'far';
       if (!c.state.housing.doorOpen) return 'shut';
-      return c.space.placed.some(
-        o =>
-          (o.kind === 'nestBox' || o.kind === 'tunnel') &&
-          Math.hypot(o.x - p.x, o.z - p.z) < 0.15 &&
-          p.y < o.y + 0.13 &&
-          c.world.cover(p, 'cage') > 0.8,
-      )
-        ? 'home'
-        : null;
+      return this.home(p) ? 'home' : null;
     }
     return within(c, p, 0.12) || r.where === 'hand' || r.where === 'shoulder' ? null : 'far';
+  }
+  /** The box or the tunnel round a point in the cage, or null in the open. */
+  private home(at: Vector3): Placed | null {
+    const { space, world } = this.c;
+    for (const o of space.placed)
+      if ((o.kind === 'nestBox' || o.kind === 'tunnel') && Math.hypot(o.x - at.x, o.z - at.z) < 0.15 && at.y < o.y + 0.13)
+        return world.cover(at, 'cage') > 0.8 ? o : null;
+    return null;
   }
   beginStroke(id: RatId): void {
     this.c.wake();

@@ -59,6 +59,8 @@ export function upcoming(s: GameState): Upcoming[] {
       kind: 'training',
       ratId: null,
     });
+  if (e.visits.nextBio > now && Object.keys(s.rats).length)
+    out.push({ bio: e.visits.nextBio, text: 'Ruth from the rescue comes by', kind: 'care', ratId: null });
   if (e.nextAllowance > now) out.push({ bio: e.nextAllowance, text: 'Allowance', kind: 'money', ratId: null });
   return out.sort((a, b) => a.bio - b.bio);
 }

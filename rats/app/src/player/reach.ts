@@ -180,32 +180,32 @@ export class CageSpace {
       at.y = clamp(at.y, this.floor + 0.012, this.top - 0.05);
     }
   }
-  /** Moves `b` so that the straight piece from `a` to `b` passes the door `inset` clear of its frame; `both` moves the piece as a whole. */
-  thread(a: Vector3, b: Vector3, inset: number, both: boolean): void {
-    const da = a.x - WALL,
-      db = b.x - WALL;
-    if (da * db >= 0) return;
-    const k = da / (da - db),
-      y = a.y + (b.y - a.y) * k,
-      z = a.z + (b.z - a.z) * k;
-    const dy = clamp(y, DOOR.y0 + inset, DOOR.y1 - inset) - y,
-      dz = clamp(z, DOOR.z0 + inset, DOOR.z1 - inset) - z;
-    if (!dy && !dz) return;
-    if (both) {
-      a.y += dy;
-      a.z += dz;
-      b.y += dy;
-      b.z += dz;
-    } else {
-      const f = 1 / Math.max(0.15, k);
-      b.y += dy * f;
-      b.z += dz * f;
-    }
-  }
 }
 const q = new Quaternion(),
   e = new Vector3();
 
+/** Moves `b` so that the straight piece from `a` to `b` passes the door `inset` clear of its frame; `both` moves the piece as a whole. */
+export function thread(a: Vector3, b: Vector3, inset: number, both: boolean): void {
+  const da = a.x - WALL,
+    db = b.x - WALL;
+  if (da * db >= 0) return;
+  const k = da / (da - db),
+    y = a.y + (b.y - a.y) * k,
+    z = a.z + (b.z - a.z) * k;
+  const dy = clamp(y, DOOR.y0 + inset, DOOR.y1 - inset) - y,
+    dz = clamp(z, DOOR.z0 + inset, DOOR.z1 - inset) - z;
+  if (!dy && !dz) return;
+  if (both) {
+    a.y += dy;
+    a.z += dz;
+    b.y += dy;
+    b.z += dz;
+  } else {
+    const f = 1 / Math.max(0.15, k);
+    b.y += dy * f;
+    b.z += dz * f;
+  }
+}
 /** The elbow, given the wrist: inside the cage the forearm points back at the door, outside it hangs toward the shoulder. */
 export function elbowAt(wrist: Vector3, via: Vector3 | null, shoulder: Vector3, out: Vector3): Vector3 {
   f.subVectors(shoulder, wrist);

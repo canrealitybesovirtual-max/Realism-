@@ -159,7 +159,7 @@ export interface Housing {
   /** Second cage section for keeping the sexes apart. */
   divider: boolean;
 }
-export type TxKind = 'allowance' | 'adopt' | 'supplies' | 'vet' | 'rehome' | 'show' | 'training';
+export type TxKind = 'allowance' | 'adopt' | 'supplies' | 'vet' | 'rehome' | 'show' | 'training' | 'gift';
 export interface Tx { bio: number; kind: TxKind; label: string; amount: number; }
 export interface Economy { money: number; ledger: Tx[]; nextAllowance: number; listings: Listing[]; listingsUntil: number; stock: Record<string, number>; reputation: number; requests: HomeRequest[]; shows: { nextBio: number; entered: RatId[] };
   /** The rescue looks in now and then. `kept`: 0..1 how the rats have been looked after lately, the average she goes by. */
@@ -341,6 +341,7 @@ export interface World {
    * Lift or shut the roof of a nest box. Null when done, or a plain sentence saying why not (something above it is in the way, a rat sits on it, it is
    * no nest box). A rat that sits there is asked to get off, and the roof lifts by itself once it has, if that takes no more than a few seconds.
    * It swings up about the hinges at its back; while it is open nobody can sit on the roof. Tells the minds through the `disturb` event.
+   * Shutting one also stops waiting for whoever sits on it, so shut every nest box when the player turns away.
    */
   setLid(itemId: string, open: boolean, state: GameState): string | null;
   /** How far a nest box's roof is open now, 0 shut .. 1 wide (it takes about a second to swing). */
@@ -441,7 +442,11 @@ export interface Events {
   reach: { id: RatId; what: 'treat' | 'hand' };
   mazeDone: MazeRun & MazeNews;
   /** The player opened or shut something the rats live in. `pos` = middle of it. */
-  disturb: { what: 'lid'; itemId: string; open: boolean; pos: [number, number, number] };
+  disturb: {
+    what: 'lid'; itemId: string; open: boolean; pos: [number, number, number];
+    /** Set when the lid cannot lift yet because this rat sits on it: you tapped the wood, and it should climb down to the free spot `to`. */
+    asked?: { rat: RatId; to: [number, number, number] };
+  };
   changed: { what: 'rats' | 'items' | 'housing' | 'economy' | 'settings' | 'time' };
 }
 export interface Bus {
@@ -559,6 +564,8 @@ export interface Commands {
   rename(id: RatId, name: string): string | null;
   rehome(id: RatId, requestId: string): string | null;
   enterShow(id: RatId): string | null;
+  /** Money for the rescue, toward what it is saving for (`sim/giving`). */
+  give(dollars: number): string | null;
   /** Expected litter for the breeding page. */
   setSpeed(s: Speed): void;
   setLamp(id: LampId, on: boolean): void;

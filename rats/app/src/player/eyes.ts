@@ -38,7 +38,7 @@ export class Eyes {
   /** Looking hard at something from where one sits: 0 at ease, 1 as closely as eyes can. */
   private peer = 0;
   private readonly angle = new Ease(0.76);
-  private readonly arm = { hand: new Vector3(), door: new Vector3(), there: false };
+  private readonly arm = { hand: new Vector3(), wrist: new Vector3(), door: new Vector3(), side: 1, there: false };
 
   constructor(private readonly c: Ctx) {
     this.lens = new Lens(c.world.materials.wire);
@@ -73,9 +73,10 @@ export class Eyes {
 
   /**
    * What the mode wants the camera to show. `hands`: they are at work; `whole`: the cage as a whole matters; `who`: the rat it is about,
-   * which is the chosen one unless a hand is busy with another; `side`: the hand that cannot be changed now, 1 the right one.
+   * which is the chosen one unless a hand is busy with another; `side`: the hand that cannot be changed now, 1 the right one; `offering`:
+   * a treat or an open hand is held out.
    */
-  aim(dt: number, hands: boolean, whole: boolean, who: RatId | null, side: Side | 0): void {
+  aim(dt: number, hands: boolean, whole: boolean, who: RatId | null, side: Side | 0, offering: boolean): void {
     if ((this.sinceCard += dt) > 0.25) this.card();
     const { c } = this,
       { rig, walker, lean } = c,
@@ -104,7 +105,7 @@ export class Eyes {
         break;
       case 'lean': {
         const n = this.needs,
-          { main, tool } = c;
+          { main } = c;
         this.sight.sync(c.space);
         this.watching.update(dt, c.minds(), c.views(), this.sight, c.stage.camera.position, c.space.top, who ?? c.selected, !!c.selected);
         n.hands = hands;
@@ -112,19 +113,16 @@ export class Eyes {
         n.still = still;
         n.side = side;
         // Something is held out: whoever comes, comes into a picture that waits.
-        const offered =
-          !whole &&
-          !c.busy &&
-          (tool === 'treat'
-            ? main?.inCage || !!who || (!c.state.housing.doorOpen && c.aim.zone === 'cage')
-            : tool === 'hand' && main?.inCage && main.pose === 'offer');
+        const offered = offering && !whole && !c.busy;
         // Between two treats the hand is gone for a moment, the picture is not.
         this.waits = offered ? WAITS : whole || c.busy || !hands ? 0 : Math.max(0, this.waits - dt);
         n.hold = this.waits > 0;
         n.arm = main?.inCage && main.shown ? this.arm : null;
         if (n.arm) {
           main.point(POINT.palm, this.arm.hand);
+          this.arm.wrist.copy(main.at);
           this.arm.door.copy(main.goal.via);
+          this.arm.side = main.side;
           this.arm.there = main.gap < 0.05;
         }
         lean.update(dt, c.state.housing, this.watching.shot, this.sight, n, c.cover, a);

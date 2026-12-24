@@ -11,9 +11,10 @@ import {
   type CatalogEntry,
   type StockKey,
 } from '../../sim/catalog';
-import { cageLimit } from '../advice';
+import { bottleAdvice, cageLimit } from '../advice';
 import { CagePlan } from '../cagePlan';
 import { useApp } from '../ctx';
+import { dividerNeeds, fitDivider } from '../divider';
 import { artFor, Good, KIND_ART, KIND_NAME } from '../goods';
 import { Icon } from '../icons';
 import { useNav } from '../nav';
@@ -21,6 +22,7 @@ import { Empty, Meter, Portrait } from '../parts';
 import { knownIllness } from '../ratFacts';
 import { ageDays, ageOf, healthWord, illnessNow, money, plural, sexWord, they, until } from '../text';
 import { Tabs, Win } from '../win';
+import { AdviceList } from './adopt';
 
 const TABS = [
   { id: 'shop', text: 'Shop' },
@@ -137,7 +139,9 @@ function Cage() {
     stock = s.economy.stock;
   const [placing, setPlacing] = useState<ItemKind | null>((nav.at?.id as ItemKind | undefined) ?? null);
   const cupboard = (Object.keys(KIND_ART) as ItemKind[]).filter(k => (stock[k] ?? 0) > 0 && k !== 'treat' && !k.startsWith('maze'));
-  const inIt = Object.values(s.rats).filter(r => r.where === 'cage').length;
+  const inIt = Object.values(s.rats).filter(r => r.where === 'cage').length,
+    need = h.divider ? null : dividerNeeds(s),
+    thirst = bottleAdvice(s);
   return (
     <div class="cagepage">
       <CagePlan
@@ -206,16 +210,21 @@ function Cage() {
           class="check wide"
           role="switch"
           aria-checked={h.divider}
-          onClick={() => {
-            const put = !h.divider;
-            app.run(app.commands.setDivider(put), put ? 'The divider is in. Females one side, males the other.' : 'The divider is out.');
-          }}
+          onClick={() =>
+            h.divider
+              ? app.run(app.commands.setDivider(false), 'The divider is out.')
+              : app.run(fitDivider(app), 'The divider is in. Females one side, males the other.')
+          }
         >
           <i>{h.divider && <Icon name="check" size={16} />}</i>
           <span>
-            Divider<small>Splits the cage so females and males live apart.</small>
+            {need ? `Divider, ${money(need.price)}` : 'Divider'}
+            <small>
+              Splits the cage so females and males live apart.{need && ` Comes with ${need.text}, so that both sides have their own.`}
+            </small>
           </span>
         </button>
+        {thirst && <AdviceList list={[thirst]} />}
         <p class="quiet">
           {plural(inIt, 'rat')} in a {h.cage === 'tall' ? 'two-storey cage' : 'single-storey cage'}, which suits up to {cageLimit(s)}.
         </p>

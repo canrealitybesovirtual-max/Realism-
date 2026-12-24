@@ -1,7 +1,7 @@
 import { Vector3 } from 'three';
 import { LIVE_SPEED, type GameState, type Lesson, type MazeNews, type MazeRun, type Minds, type RatId, type RatRuntime, type Stimulus } from '../core/types';
 import { Agent, type Script } from './agent';
-import { think } from './choice';
+import { stayInView, think } from './choice';
 import { lookAhead, separate } from './crowd';
 import { describe } from './describe';
 import { Hub, type Deps } from './hub';
@@ -9,7 +9,7 @@ import type { CueTrick } from './learning';
 import { centre, MazeMap, runMaze } from './maze';
 import { knowHome } from './memory';
 import { drift, settleMood } from './needs';
-import { emitScents, grabbed, hear, sense, settledIn, uncovered, unstick } from './senses';
+import { askedOff, emitScents, grabbed, hear, sense, settledIn, uncovered, unstick } from './senses';
 import { growTogether } from './social';
 import { answer, appetite, isCue, lesson, paid, record, timed } from './training';
 import { enjoyTreat, gain, inHand, lose, onShoulder, setDown, stroked } from './trust';
@@ -21,6 +21,10 @@ const UP = new Vector3(0, 1, 0),
   p = new Vector3(),
   f = new Vector3();
 const MAX_RUNS = 240;
+/** A new game begins in this span (biological seconds since midnight of the first day); how long one rat then stays in view (s), and until when at most. */
+const FIRST_EVENING = [17.4 * 3600, 17.6 * 3600] as const,
+  WELCOME = 240,
+  BEDTIME = 19.5 * 3600;
 /** Hunger, tiredness and moods move slowly: each rat's are brought up to date every fourth step. */
 const SLOW = 4;
 
@@ -52,7 +56,11 @@ class RatMinds implements Minds {
         });
     });
     deps.bus.on('disturb', (e) => {
-      if (e.open) for (const a of this.hub.list) uncovered(a, p.set(...e.pos));
+      // Only knocked on so far, because somebody sits up there.
+      const sitter = e.asked && this.hub.agents.get(e.asked.rat);
+      if (e.asked) {
+        if (sitter) askedOff(sitter, new Vector3(...e.asked.to));
+      } else if (e.open) for (const a of this.hub.list) uncovered(a, p.set(...e.pos));
     });
   }
 
@@ -90,6 +98,13 @@ class RatMinds implements Minds {
       if (state.time.bio - rat.acquired > 3 * 3600 || rat.source === 'bred') settledIn(a);
       record(a);
       if (a.days > 14 && a.needs.sleep > 0.5) a.needs.sleep = Math.min(a.needs.sleep, 0.9);
+    }
+    // A new game: whoever sits down to watch finds at least one of them out and about.
+    const { bio } = state.time;
+    if (!hub.host.until && bio > FIRST_EVENING[0] && bio < FIRST_EVENING[1] && hub.list.length) {
+      const nerve = (a: Agent): number => a.trust + 0.1 * a.rat.personality.bold;
+      hub.host.id = hub.list.reduce((x, y) => (nerve(y) > nerve(x) ? y : x)).id;
+      hub.host.until = hub.clock + WELCOME;
     }
   }
   private changed(state: GameState): boolean {
@@ -155,6 +170,7 @@ class RatMinds implements Minds {
       if (hub.nav(a.zone) && (a.idle || hub.clock > a.thinkAt)) {
         a.thinkAt = hub.clock + hub.rng.range(0.45, 0.8);
         if (a.hold < 2) think(a);
+        if (a.id === hub.host.id && hub.clock < hub.host.until && bio > FIRST_EVENING[0] && bio < BEDTIME) stayInView(a);
       }
       a.run(dt, bio);
       a.mover.clear = a.mover.busy ? lookAhead(a, dt) : 1;

@@ -150,8 +150,8 @@ export class KeyLight {
   };
   /** Cage wire is two millimetres thick: before a lampshade or a window it throws no shadow to speak of, only the sun draws it. */
   private readonly thin = (o: THREE.Object3D): void => {
-    const m = o as THREE.InstancedMesh<THREE.BufferGeometry, THREE.MeshStandardMaterial>;
-    if (!m.isInstancedMesh || this.wire.has(m) || m.material.metalness !== 1 || !m.material.transparent) return;
+    const m = o as THREE.Mesh;
+    if (!m.isMesh || m.name !== 'wire' || this.wire.has(m)) return;
     this.wire.add(m);
     this.spare(m);
   };
