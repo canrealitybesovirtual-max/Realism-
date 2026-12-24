@@ -71,7 +71,10 @@ export class Acc {
     this.tris++;
   }
   // vertex colour; with a `shade` hook set (interiors: baked light) the colour is lit per vertex
-  col(B, col, v, nx, ny, nz) { if (this.shade) { const k = this.shade(v, nx, ny, nz); B.c.push(col[0] * k[0], col[1] * k[1], col[2] * k[2]); } else B.c.push(col[0], col[1], col[2]); }
+  col(B, col, v, nx, ny, nz) { if (this.shade) { const k = this.lit(v, nx, ny, nz); B.c.push(col[0] * k[0], col[1] * k[1], col[2] * k[2]); } else B.c.push(col[0], col[1], col[2]); }
+  // the light on a corner: a quad's second triangle asks again for two of the first one's
+  lit(v, nx, ny, nz) { const L = this._l ??= [[], [], [], []]; for (const e of L) if (e[0] === v && e[1] === v[0] && e[2] === v[1] && e[3] === v[2] && Math.abs(e[4] - nx) < 1e-9 && Math.abs(e[5] - ny) < 1e-9 && Math.abs(e[6] - nz) < 1e-9 && e[8] === this.shade) return e[7];
+    const e = L[this._i = ((this._i ?? 0) + 1) & 3]; e[0] = v; e[1] = v[0]; e[2] = v[1]; e[3] = v[2]; e[4] = nx; e[5] = ny; e[6] = nz; e[8] = this.shade; return e[7] = this.shade(v, nx, ny, nz); }
   quad(mat, a, b, c, d, col, face, chunk) { this.tri(mat, a, b, c, col, face, chunk); this.tri(mat, a, c, d, col, face, chunk); }
   // a triangle with given texture coordinates (atlas parts: the house kit)
   triUV(mat, a, b, c, ta, tb, tc, col = WHITE, face = null, chunk = null) {
@@ -115,12 +118,12 @@ const colABox = (list, x0, z0, x1, z1, y0, y1, tag) => colBox(list, (x0 + x1) / 
 const SURF = { none: 0, setts: 1, flags: 2, grass: 3, garden: 4, yard: 5, lane: 6 }, SURF_NAME = ['', 'setts', 'flags', 'grass', 'garden', 'grass', 'grass'];   // lane: under a slanting way (its setts are a ribbon over it)   // yard: grass behind the houses (gardens), not a space
 const inCanal = (x, z) => Math.abs(z) < (x < CANAL.wharfX[1] ? CANAL.wharf : CANAL.water);
 const inParkMesh = (x, z) => x > PARK.x0 && x < PARK.x1 && z > PARK.z0 - 1.2 && z < PARK.z1;
-function surfaceAt(x, z, plots) {
+function surfaceAt(x, z, plots, ways = P.WAYS) {
   if (inParkMesh(x, z) || inCanal(x, z)) return SURF.none;
   if (x >= CANAL.wharfX[1] && Math.abs(z) < CANAL.wharf) return SURF.setts;          // the lockside: the quays come down to the chamber's coping
   { let n = 0; for (const p of plots) if (p.church) { if (P.inObb(p, x, z, -0.2)) return SURF.none; if (P.inObb(p, x, z, 0.3)) n++; } if (n > 1) return SURF.none; }   // ... and the seams where two of its parts meet   // the church has its own floor inside (nave.mjs): no paving under it to z-fight
   for (const s of P.SPACES) if (s.kind !== 'park' && P.inRect(s.rect, x, z)) return SURF[s.surface];
-  for (const w of P.WAYS) if (P.inWay(w, x, z)) return slantOnly(w, x, z) ? SURF.lane : SURF.setts;
+  for (const w of ways) if (P.inWay(w, x, z)) return slantOnly(w, x, z) ? SURF.lane : SURF.setts;
   for (const p of plots) if (P.inObb(p, x, z, 0.3)) return dugAt(CAVES, x, z) ? SURF.none : SURF.setts;      // under buildings (hidden)
   return SURF.yard;                                                        // yards and gardens
 }
@@ -149,7 +152,11 @@ function buildLaneRibbons(A) {
 let SURF_OUT = null;
 function buildGround(A, plots) {
   const C = 0.5, NX = Math.round((TOWN.x1 - TOWN.x0) / C), NZ = Math.round((TOWN.z1 - TOWN.z0) / C), g = new Uint8Array(NX * NZ);
-  for (let j = 0; j < NZ; j++) for (let i = 0; i < NX; i++) g[j * NX + i] = surfaceAt(TOWN.x0 + (i + 0.5) * C, TOWN.z0 + (j + 0.5) * C, plots);
+  // only the plots, squares and ways of a cell's own 16 m tile are asked
+  const BT = 32, box = (p, e) => { const a = Math.abs(p.ux) * p.hw + Math.abs(p.uz) * p.hd + e, b = Math.abs(p.uz) * p.hw + Math.abs(p.ux) * p.hd + e; return [p.cx - a, p.cz - b, p.cx + a, p.cz + b]; };
+  const PB = plots.map(p => box(p, 0.4)), WB = P.WAYS.map(w => { const e = w.w / 2 + 0.1, X = w.pts.map(q => q[0]), Z = w.pts.map(q => q[1]); return [Math.min(...X) - e, Math.min(...Z) - e, Math.max(...X) + e, Math.max(...Z) + e]; });
+  for (let J = 0; J < NZ; J += BT) for (let I = 0; I < NX; I += BT) { const x0 = TOWN.x0 + I * C, z0 = TOWN.z0 + J * C, x1 = x0 + BT * C, z1 = z0 + BT * C, on = b => b[0] < x1 && b[2] > x0 && b[1] < z1 && b[3] > z0, pl = plots.filter((p, i) => on(PB[i])), wy = P.WAYS.filter((w, i) => on(WB[i]));
+    for (let j = J; j < Math.min(NZ, J + BT); j++) for (let i = I; i < Math.min(NX, I + BT); i++) g[j * NX + i] = surfaceAt(TOWN.x0 + (i + 0.5) * C, TOWN.z0 + (j + 0.5) * C, pl, wy); }
   const walls = gardens(g, NX, NZ, C, plots);
   SURF_OUT = { g, NX, NZ, C, x0: TOWN.x0, z0: TOWN.z0 };
   // quads at most 8 m on a side: very large triangles crossing the near plane lose depth precision on some GPUs

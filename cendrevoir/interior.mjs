@@ -52,8 +52,8 @@ export function buildInterior(A, cols, I, S, H) {
     const s = ox * F.r[0] + oz * F.r[1], d = -(ox * F.n[0] + oz * F.n[1]), y = v[1] - y0;
     const ns = nx * F.r[0] + nz * F.r[1], nd = -(nx * F.n[0] + nz * F.n[1]);
     let day = 0;
-    for (const [ws, wy, a, wd, pns, pnd] of patches) {
-      const ls = ws - s, ly = wy - y, ld = wd - d, l2 = ls * ls + ly * ly + ld * ld, l = Math.sqrt(l2);
+    for (let i = 0; i < patches.length; i++) {
+      const q = patches[i], ws = q[0], wy = q[1], a = q[2], wd = q[3], pns = q[4], pnd = q[5], ls = ws - s, ly = wy - y, ld = wd - d, l2 = ls * ls + ly * ly + ld * ld, l = Math.sqrt(l2);
       const cp = (ns * ls + ny * ly + nd * ld) / l, cw = ((s - ws) * pns + (d - wd) * pnd) / l;
       if (cp > 0 && cw > 0) day += a * cp * cw / (Math.PI * Math.max(l2, 0.15));
     }
@@ -63,8 +63,7 @@ export function buildInterior(A, cols, I, S, H) {
       const c = (ns * ls + ny * ly + nd * ld) / l; if (c > 0) lamp += (I.lampK ?? 0.55) * c / Math.max(l2, 0.25);
     }
     let ao = 1;
-    const dist = [y, yc - y, s - sA, sB - s, d - dF, dB - d];
-    for (const q of dist) if (q > 0.03) ao *= 1 - 0.3 * Math.exp(-q / 0.24);
+    for (let i = 0; i < 6; i++) { const q = i === 0 ? y : i === 1 ? yc - y : i === 2 ? s - sA : i === 3 ? sB - s : i === 4 ? d - dF : dB - d; if (q > 0.03) ao *= 1 - 0.3 * Math.exp(-q / 0.24); }
     if (TU && d < dF) { const q = TU.Ri - Math.hypot(s - sT, d - dT); if (q > 0.03) ao *= 1 - 0.3 * Math.exp(-q / 0.24); }
     ao *= 0.82 + 0.18 * Math.min(1, y / 0.6);                            // low surfaces see less of the room
     const amb = 0.2 * ao, dl = 1.45 * (1 - Math.exp(-day * 1.25));      // soft knee: reveals and boards next to a window stay below white
@@ -338,19 +337,16 @@ export function buildInterior(A, cols, I, S, H) {
     for (const b of A.parts.values()) {
       if (b.chunk !== CH) continue;
       const st = B0.get(b) ?? 0, n = b.p.length; if (n === st) continue;
-      const P = [], N = [], U = [], Co = [], q = [[0, 0, 0], [0, 0, 0], [0, 0, 0]];
+      const q = [[0, 0, 0], [0, 0, 0], [0, 0, 0]]; let w = st;                    // (closed up in place: copies of these arrays were most of the page's memory)
       for (let i = st; i < n; i += 9) {
         for (let k = 0; k < 3; k++) { const x = b.p[i + k * 3] - F.o[0], z = b.p[i + k * 3 + 2] - F.o[1]; q[k][0] = x * F.r[0] + z * F.r[1]; q[k][1] = b.p[i + k * 3 + 1] - y0; q[k][2] = -(x * F.n[0] + z * F.n[1]); }
         const ux = b.p[i + 3] - b.p[i], uy = b.p[i + 4] - b.p[i + 1], uz = b.p[i + 5] - b.p[i + 2], vx = b.p[i + 6] - b.p[i], vy = b.p[i + 7] - b.p[i + 1], vz = b.p[i + 8] - b.p[i + 2];
         let nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx; const l = Math.hypot(nx, ny, nz) || 1; nx /= l; ny /= l; nz /= l;
         if (hid(q, nx * F.r[0] + nz * F.r[1], ny, -(nx * F.n[0] + nz * F.n[1]))) { A.tris--; PRUNED.n++; continue; }
-        const j = i / 3 * 2;
-        for (let k = 0; k < 9; k++) { P.push(b.p[i + k]); N.push(b.n[i + k]); Co.push(b.c[i + k]); }
-        for (let k = 0; k < 6; k++) U.push(b.u[j + k]);
+        if (w !== i) { const j = i / 3 * 2, v = w / 3 * 2; for (let k = 0; k < 9; k++) { b.p[w + k] = b.p[i + k]; b.n[w + k] = b.n[i + k]; b.c[w + k] = b.c[i + k]; } for (let k = 0; k < 6; k++) b.u[v + k] = b.u[j + k]; }
+        w += 9;
       }
-      b.p.length = b.n.length = b.c.length = st; b.u.length = st / 3 * 2;
-      for (let k = 0; k < P.length; k++) { b.p.push(P[k]); b.n.push(N[k]); b.c.push(Co[k]); }
-      for (const v of U) b.u.push(v);
+      b.p.length = b.n.length = b.c.length = w; b.u.length = w / 3 * 2;
     }
   }
 

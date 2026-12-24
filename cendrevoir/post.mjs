@@ -99,7 +99,7 @@ export function makePost(THREE, renderer) {
   let on = true, t = 0; const stat = { calls: 0, triangles: 0 };
   return {
     get on() { return on; }, set on(v) { on = v; },
-    U, stat,
+    U, stat, rt,
     sun(dir, k, col) {                                     // world direction to the sun, glare strength, colour
       U.uSunK.value = k; sunD.copy(dir); if (col) U.uSunCol.value.copy(col);
     },

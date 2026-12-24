@@ -36,7 +36,12 @@ export const REGION = {
   2: [[-279.5, -301.4], [-301, -297.6], [-331, -307.6], [-389, -333.4], [-432, -353.4], [-479, -361], [-497, -378.5], [-650, -379.5], [-661.5, -391], [-661.5, -428], [-652, -436], [-482, -436], [-476, -392], [-470, -379], [-446, -373.4], [-400, -358.6], [-345, -333], [-300, -313.6], [-279.5, -305.8]],
 };
 export const inPoly = (P, x, z) => { let c = false; for (let i = 0, j = P.length - 1; i < P.length; j = i++) { const [ax, az] = P[i], [bx, bz] = P[j]; if ((az > z) !== (bz > z) && x < (bx - ax) * (z - az) / (bz - az) + ax) c = !c; } return c; };
-export const regionAt = (x, z) => (inPoly(REGION[1], x, z) ? 1 : inPoly(REGION[2], x, z) ? 2 : 0);
+// the two regions are asked for a million squares, row by row: a row's crossings with the outline are kept
+const ROWS = { 1: { z: NaN, x: [], n: 0 }, 2: { z: NaN, x: [], n: 0 } };
+export function inRegion(R, x, z) {
+  const Q = ROWS[R], X = Q.x; if (Q.z !== z) { const P = REGION[R]; let n = 0; for (let i = 0, j = P.length - 1; i < P.length; j = i++) { const ax = P[i][0], az = P[i][1], bx = P[j][0], bz = P[j][1]; if ((az > z) !== (bz > z)) X[n++] = (bx - ax) * (z - az) / (bz - az) + ax; } Q.n = n; Q.z = z; }
+  let c = false; for (let i = 0; i < Q.n; i++) if (x < X[i]) c = !c; return c; }
+export const regionAt = (x, z) => (inRegion(1, x, z) ? 1 : inRegion(2, x, z) ? 2 : 0);
 
 // ---------------------------------------------------------------- the land's shape
 // houses stand on level plots [x0, z0, x1, z1, y]; hautval.mjs reads its houses from HOUSES

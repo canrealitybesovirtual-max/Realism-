@@ -23,7 +23,7 @@ const freeGB = () => { try { return +/MemAvailable:\s+(\d+)/.exec(readFileSync('
 let busy = 0; const nap = ms => new Promise(r => setTimeout(r, ms)), once = (f, a) => new Promise(r => execFile(process.execPath, [f, ...a], { cwd: new URL('.', import.meta.url), maxBuffer: 1 << 26 }, (e, out, err) => r({ f: [f, ...a].join(' '), bad: !!e, killed: !!e?.signal, out: out + (e ? err : '') })));
 let gate = Promise.resolve(); const turn = () => gate = gate.then(async () => { while (busy > 0 && freeGB() < 1.8) await nap(400); busy++; if (freeGB() < 6) await nap(1500); });      // one after the other through the gate, a moment for the last one to fill its memory
 const run = async (f, ...a) => { for (let i = 0; ; i++) { await turn(); const r = await once(f, a); busy--; if (!r.killed || i > 3) return r; await nap(3000); } };
-const CHECK = run('check.mjs'), LAND = run('landtest.mjs'), HILL = run('uptest.mjs'), CAVES = run('cellarcheck.mjs'), SIGHTS = run('sighttest.mjs'), WALKS = [0, 1].map(k => run('walk.mjs', `${k}/2`)), UPPER = [run('upcheck.mjs', 'geo'), ...[0, 1].map(k => run('upcheck.mjs', `${k}/2`))];      // the upper floors: designed, built and every stair climbed
+const CHECK = run('check.mjs'), LAND = run('landtest.mjs'), HILL = run('uptest.mjs'), CAVES = run('cellarcheck.mjs'), SIGHTS = run('sighttest.mjs'), SPEEDS = run('speedtest.mjs'), WALKS = [0, 1].map(k => run('walk.mjs', `${k}/2`)), UPPER = [run('upcheck.mjs', 'geo'), ...[0, 1].map(k => run('upcheck.mjs', `${k}/2`))];      // the upper floors: designed, built and every stair climbed
 
 const t0 = performance.now(), T = buildTown(THREE), ms = performance.now() - t0;
 const byMat = new Map(); let draws = 0;
@@ -182,7 +182,7 @@ testGoods(THREE, P, T, fail);
 testSeats(P, T, fail);
 testWater(fail); testAngling(THREE, fail);
 // walking: the game's own character controller over scripted routes (stairs, wharves, bridges, the lock, the hill)
-for (const p of [CHECK, LAND, HILL, CAVES, SIGHTS, ...WALKS, ...UPPER]) { const r = await p; process.stdout.write(r.out); if (r.bad) fail(r.f); }
+for (const p of [CHECK, LAND, HILL, CAVES, SIGHTS, SPEEDS, ...WALKS, ...UPPER]) { const r = await p; process.stdout.write(r.out); if (r.bad) fail(r.f); }
 { // eggs: none in the dark of the year, two or three a day in the season, laid in the morning
   const { laid } = await import('./eggs.mjs'); for (let d = 0; d < 365; d++) { const L = laid(d, d + 1), n = L.length; if (d + 1 > 318 || d + 1 < 32 ? n : n < 1 || n > 3 || L.some(t => t < 420 || t > 780)) { fail('eggs', d + 1, L.join()); break; } }
 }

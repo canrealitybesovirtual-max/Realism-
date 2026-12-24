@@ -5193,3 +5193,19 @@ Lab (6 guns): grip R/L fires, off-angle grips settle, barrel grab can't fire, re
 - Sight culling compared on and off, 48 views each in June and January: at most 21 stray pixels in a view.
 - wintertest.mjs checks ploughed ways, trails, heaps (number, on the ground, off ways and benches), floes, and that October has none.
 - Left: some pale trees on the castle hill in June; floes do not pass the lock.
+
+## Cendrevoir: speed, second round (load, hitches, garbage, memory; headset and real phone check needed)
+- Steady draws and triangles are as before (mean 220 / 400k over 20 places x 4 headings; worst Belvedere 474 / 764k). What changed is everything round them; 44 seeded views (day, night, rain, snow) against the old build differ in 0.02-0.2 % of pixels.
+- slowshade.mjs (`SIGHT.SLOW`): the sun's shadow map is redrawn in about 12 pieces of 130k triangles over as many frames into a second map, sun held still, then the two change places. At once only the first time, after a jump of the clock or of the player. Ask for a redraw as ever (sun.shadow.needsUpdate = renderer.shadowMap.needsUpdate = true). `SIGHT.SLOW.on = false` for tests that need it in the same frame.
+- sight.mjs leaves instanced things under 15 cm (a dot of the shadow map) out of the shadows. Shut door leaves (`userData.leaf`) are never put back on layer 0 (they were drawn twice after a trip outside).
+- lazyphys.mjs: the town's colliders have NO parent body: `world.createCollider(desc)`; `ground` is only for things that move or switch. `PHYS.quiet(fn)` = colliders added or removed that nobody can touch yet (no scene query rebuilt); a turning leaf is told to the query every third frame.
+- raybvh.mjs `fastRays(THREE)`: box trees for the rays thrown while loading, same hits; `RAYS.stop()` before the loop starts. Anything at run time that rays through a big mesh every frame is slow again.
+- warm.mjs (WARM): behind the start card the shaders of night, storm, snow, farm and valley are compiled, with a second pass for the headset (no post target). A new material that is first seen in play: add its state there.
+- upstairs.mjs keeps one hidden mesh so the rooms' program stays alive; houses coming within reach share 2.5 ms a frame; the headset builds rooms in slices of 0.7.
+- fauna.mjs: a creature out of range or out of sight (`away`) is not posed, it only keeps its place; `FAUNA.eye` must run before anything is posed.
+- index.html puts a plain `Math.hypot` of at most FOUR numbers in place once the town is built (the browser's own allocates; speedtest.mjs checks callers in the modules).
+- shops.mjs `isOpen` keeps a day's hours; do not change `sh.hours` in play without a new object.
+- build.mjs / interior.mjs / upplan.mjs bake the same numbers with less work (corner shade kept for four corners, tiles of 16 m ask only their own plots and ways). T.parts holds the meshes' own Float32Arrays, not JS arrays: read only.
+- speedtest.mjs (in test.mjs): rays through trees equal plain rays, quiet colliders and door leaves end where they should.
+- Measured headless, before > after: main script while loading 38.5 > 15 s, JS heap 1280 > 703 MB, steps over 12 ms on eight walks 288 > 133, garbage 40-52 > 12-22 MB/s, dirty physics step 37 > 6 ms, new shader programs at first sight of 11 places about 95 > 20.
+- Left: a room's own materials (17 draws a view), 375 MB of geometry kept in CPU copies, cheaper far shapes for animals, moss and leaves.

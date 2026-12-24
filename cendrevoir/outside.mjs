@@ -406,7 +406,7 @@ export function makeOutside(THREE, scene, P, M, tex, merge, o = {}) {
     if (!hillK) st.farT?.update(false); else if (st.farT?.update(true)) { st.cut = 2; return; }   // from up there one plain town (fartown.mjs) once it is built
     if (!cut) { if (st.cut) { st.cut = 0; for (const L of low ?? []) L.m.layers.enable(0); } return; }
     if (st.cut === cut && (cut === 2 || seenAt.distanceToSquared(eye) < 0.16)) return; st.cut = cut; seenAt.copy(eye); st.shown = 0;
-    if (!low) { low = []; scene.traverse(m => { if (m.name === 'far town' || !(m.isMesh || m.isPoints || m.isLine) || !m.frustumCulled || !m.geometry?.attributes?.position) return; for (let q = m; q; q = q.parent) if (q === group || q.isCamera) return; const L = boxOf({ m }); if (L.in) low.push(L); }); }
+    if (!low) { low = []; scene.traverse(m => { if (m.name === 'far town' || !(m.isMesh || m.isPoints || m.isLine) || !m.frustumCulled || !m.geometry?.attributes?.position || m.userData.leaf) return; for (let q = m; q; q = q.parent) if (q === group || q.isCamera) return; const L = boxOf({ m }); if (L.in) low.push(L); }); }
     for (const L of low) { const e = L.m.matrixWorld.elements; if (Math.abs(e[12] - L.px) + Math.abs(e[13] - L.py) + Math.abs(e[14] - L.pz) > 0.05) boxOf(L);   // (boats, birds, the parasols move)
       if (cut === 2 ? BIGM(L) : seenFrom(L, eye)) { L.m.layers.enable(0); st.shown++; } else L.m.layers.disable(0); }
   }

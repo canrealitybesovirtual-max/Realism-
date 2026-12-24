@@ -15,7 +15,7 @@ import { FLOORS } from './uppers.mjs';
 
 const LOAD = 46, DROP = 72, SOLID = 9, NW = 40, NR = 24;
 
-export function makeUpstairs(THREE, scene, P, T, M, tex, { RAPIER, world, body, solid, small = false }) {
+export function makeUpstairs(THREE, scene, P, T, M, tex, { RAPIER, world, body, solid, small = false, quiet = f => f() }) {
   const list = [...T.uppers.values()], byPlot = T.uppers;
   // ------------------------------------------------ the pictures: the interiors' textures as one stack of 64 px layers
   const PX = 64, ARR = makeLayers(THREE, tex, PX);
@@ -62,6 +62,8 @@ export function makeUpstairs(THREE, scene, P, T, M, tex, { RAPIER, world, body, 
     const u = { ...FOGU(), ...G, uLamp: { value: new Float32Array(NR) }, uExp: { value: 1 }, uO: { value: new THREE.Vector3(H.F.o[0], 0, H.F.o[1]) }, uR: { value: new THREE.Vector3(H.F.r[0], 0, H.F.r[1]) }, uN: { value: new THREE.Vector3(H.F.n[0], 0, H.F.n[1]) }, uWa: { value: a }, uWb: { value: b }, uWr: { value: r }, uSunD: { value: new THREE.Vector3(0, 1, 0) } };
     return new THREE.ShaderMaterial({ uniforms: u, vertexShader: VS, fragmentShader: FS, fog: true, name: 'upstairs' });
   }
+  // one material is kept for good: with the last house near you gone its program went too, and the next house compiled it again
+  { const k = new THREE.Mesh(new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute(9, 3)), matOf(list[0], [])); k.visible = false; k.name = 'upstairs keeper'; scene.add(k); }
   // the window panes: a sheet of sky on the glass, most at a slant, where the room behind it is real (elsewhere the kit draws its own)
   const wins = list.flatMap(H => H.wins.filter(w => w.live).map(w => ({ w, H }))); {
     const pos = [], nor = [], code = []; for (const { w, H } of wins) { if (w.bal) continue;   // (a French door's leaves carry their own: high.mjs)
@@ -89,8 +91,9 @@ export function makeUpstairs(THREE, scene, P, T, M, tex, { RAPIER, world, body, 
   function drop(H) { const S = H.S; if (S.rc) hard(H, false, true); if (S.mesh) { scene.remove(S.mesh); S.mesh.geometry.dispose(); S.mesh.material.dispose(); } S.mesh = S.gen = S.cgen = S.cols = S.rooms = S.seats = S.sat = null; S.vis = false; for (const w of S.lw) open(w, 0); }
   function open(w, v) { const q = Math.round(v * 255); if (od[w.code] !== q) { od[w.code] = q; OPEN.value.needsUpdate = true; } }
   // solid while you are near: the house's own colliders in, then the plain block over the ground floor out (and back the other way round)
-  function hard(H, on, now = false) { const S = H.S, st = solid.get(H.plot) ?? []; if (on) { if (!S.cols) { S.cgen ??= buildUpper(H, false); const t = performance.now(); for (;;) { const r = S.cgen.next(); if (r.done) { S.cols = r.value.cols; S.seats = r.value.seats; S.sat = null; S.cgen = null; break; } if (!now && performance.now() - t > 2.5) return; } } S.rc ??= []; const to = now ? S.cols.length : Math.min(S.cols.length, S.add + 40); if (S.add < to) { S.rc.push(...addColliders(RAPIER, world, body, S.cols.slice(S.add, to))); S.add = to; } if (S.add >= S.cols.length && !S.solid) { S.solid = true; for (const c of st) c.setEnabled(false); } }
-    else { if (S.solid) { S.solid = false; for (const c of st) c.setEnabled(true); } const n = now ? S.rc.length : Math.min(40, S.rc.length); for (let i = 0; i < n; i++) world.removeCollider(S.rc.pop(), false); S.add = S.rc.length; if (!S.rc.length) S.rc = null; } }
+  let spent = 0;      // ms of this frame gone on houses coming within reach: they share it (five at once took 12 ms)
+  function hard(H, on, now = false) { const S = H.S, st = solid.get(H.plot) ?? []; if (on) { if (!S.cols) { if (!now && spent > 2) return; S.cgen ??= buildUpper(H, false); const t = performance.now(); for (;;) { const r = S.cgen.next(); if (r.done) { S.cols = r.value.cols; S.seats = r.value.seats; S.sat = null; S.cgen = null; break; } if (!now && performance.now() - t > 2.5) { spent += 2.5; return; } } } S.rc ??= []; const to = now ? S.cols.length : Math.min(S.cols.length, S.add + 40); if (S.add < to) { quiet(() => S.rc.push(...addColliders(RAPIER, world, body, S.cols.slice(S.add, to)))); S.add = to; } if (S.add >= S.cols.length && !S.solid) { S.solid = true; for (const c of st) c.setEnabled(false); } }
+    else { if (S.solid) { S.solid = false; for (const c of st) c.setEnabled(true); } const n = now ? S.rc.length : Math.min(40, S.rc.length); quiet(() => { for (let i = 0; i < n; i++) world.removeCollider(S.rc.pop(), false); }); S.add = S.rc.length; if (!S.rc.length) S.rc = null; } }
   // ------------------------------------------------ the lamps: on with the windows' own evening (nightlights.mjs), and where you are
   const sm = (a, b, x) => { const t = Math.max(0, Math.min(1, (x - a) / (b - a))); return t * t * (3 - 2 * t); }; let night = 0, min = 720;
   function sched(q) { if (!q) return 0; const [thr, off, hue, lit, r] = q; if (!lit) return 0; const wake = 345 + r * 130, t = min >= 720 ? 1 - sm(off, off + 4, min) : Math.max(1 - sm(off, off + 4, min + 1440), sm(wake, wake + 4, min)); return sm(thr * 0.85, thr * 0.85 + 0.08, night) * t * (0.7 + 0.3 * r); }
@@ -111,7 +114,7 @@ export function makeUpstairs(THREE, scene, P, T, M, tex, { RAPIER, world, body, 
   let tick = 0;
   function update(dt, cam, pos, o) {
     night = o.night; min = o.min; const day = 1 - night, dim = 1 - 0.35 * (o.rain ?? 0); G.uAmb.value.setRGB(0.2 * day * dim + 0.012, 0.184 * day * dim + 0.014, 0.16 * day * dim + 0.02); G.uDay.value.setRGB(1.3 * day * dim + 0.02 * night, 1.38 * day * dim + 0.024 * night, 1.45 * day * dim + 0.034 * night);
-    const k = Math.min(1, dt * 4); tick++; const px = pos.x, py = pos.y, pz = pos.z; let want = null, wd = 1e9; inH = null;
+    const k = Math.min(1, dt * 4); tick++; const px = pos.x, py = pos.y, pz = pos.z; let want = null, wd = 1e9; inH = null; spent = 0;
     for (const H of list) { const S = H.S; S.d = Math.hypot(cam.x - S.sph[0], cam.z - S.sph[1]); if (S.d > DROP + 12) { if (S.mesh || S.gen) drop(H); S.vis = false; continue; }
       if (near(H, px, py, pz) || (S.solid && Math.abs(S.cs) < H.hw && S.cd > 0 && S.cd < H.depth && (py > H.L[0].y - 0.5 || H.cellar?.open))) { S.inside = true; S.fy = py; inH = H; } else S.inside = false;
       const ps = S.cs, pd = S.cd, dp = Math.hypot(Math.max(0, Math.abs(ps) - H.hw), Math.max(0, -pd, pd - H.depth));                                          // the player's distance from the walls (frame set by near())
@@ -129,7 +132,7 @@ export function makeUpstairs(THREE, scene, P, T, M, tex, { RAPIER, world, body, 
       const U = S.mesh.material.uniforms, F = H.F, sd = o.sunDir, ex = inn ? 1 : 0.5 + 1.6 * night; U.uExp.value += (ex - U.uExp.value) * k;      // the eye outside: rooms are dark behind the glass by day, bright by night
       U.uSunD.value.set(sd.x * F.r[0] + sd.z * F.r[1], sd.y, -(sd.x * F.n[0] + sd.z * F.n[1])); }
     G.uSunC.value.copy(o.sunCol).multiplyScalar(o.sunK);
-    if (want) build(want, wd < 12 ? (small ? 5 : 7) : small ? 2.5 : 3.5);
+    if (want) build(want, (wd < 12 ? 7 : 3.5) * (small || o.xr ? 0.7 : 1) * (spent ? 0.6 : 1));
   }
   const stats = () => ({ built: list.filter(H => H.S.mesh).length, drawn: list.filter(H => H.S.vis).length, solid: list.filter(H => H.S.solid).length, tris: list.reduce((a, H) => a + (H.S.vis ? H.S.mesh.geometry.drawRange.count / 3 : 0), 0) });
   return { matOf, roomAt, solids, update, ensure, inside, list, stats, G, build, byPlot, get here() { return inH; }, get seats() { const S = inH?.S; return S?.seats ? S.sat ??= fitSeats(S.seats, solids_(S.cols), inH.id) : null; } };

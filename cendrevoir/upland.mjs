@@ -9,7 +9,7 @@ import { farRadii } from './build.mjs';                                       //
 import * as P0 from './plan.mjs';
 import { LANES, RING, facetY, groundOf, laneAt, hsh, outH, rimR } from './outland.mjs';
 
-import { ss, mix, CX, CZ, STREET, COURT, UPLANES, REGION, inPoly, regionAt, HOUSES, SQUARE, DUG } from './upplan.mjs';
+import { inRegion, ss, mix, CX, CZ, STREET, COURT, UPLANES, REGION, inPoly, regionAt, HOUSES, SQUARE, DUG } from './upplan.mjs';
 import { PYRE } from './feastplan.mjs';
 export { STREET, COURT, UPLANES, addUpLanes, REGION, inPoly, regionAt, HOUSES, SQUARE } from './upplan.mjs';
 
@@ -40,11 +40,11 @@ export function carveUp(x, z, y) {
   let W = 0, Y = 0, keep = 1;
   for (const c of CARVE) {
     const b = c.bb; if (x < b[0] || x > b[2] || z < b[1] || z > b[3]) continue; if (!c.y) laneYs(c);
-    let bd = 1e9, by = 0; for (let i = 0; i + 1 < c.p.length; i++) { const [ax, az] = c.p[i], [bx, bz] = c.p[i + 1], ex = bx - ax, ez = bz - az, t = Math.max(0, Math.min(1, ((x - ax) * ex + (z - az) * ez) / (ex * ex + ez * ez || 1))), d = Math.hypot(x - ax - ex * t, z - az - ez * t); if (d < bd) { bd = d; by = mix(c.y[i], c.y[i + 1], t); } }
+    let bd = 1e9, by = 0; for (let i = 0; i + 1 < c.p.length; i++) { const p = c.p[i], q = c.p[i + 1], ax = p[0], az = p[1], ex = q[0] - ax, ez = q[1] - az, t = Math.max(0, Math.min(1, ((x - ax) * ex + (z - az) * ez) / (ex * ex + ez * ez || 1))), u = x - ax - ex * t, v = z - az - ez * t, d = Math.sqrt(u * u + v * v); if (d < bd) { bd = d; by = mix(c.y[i], c.y[i + 1], t); } }
     const w = 1 - ss((bd - c.L.hw - (c.L.kind === 3 ? 0.8 : 0.5)) / c.soft); if (w <= 0) continue; const k = w * w * (c.L.kind === 3 ? 6 : 1); W += k; Y += by * k; keep *= 1 - w;
   }
   if (W > 0) y = mix(y, Y / W, 1 - keep);
-  for (const [x0, z0, x1, z1, py] of PADS) { const e = Math.hypot(Math.max(x0 - x, 0, x - x1), Math.max(z0 - z, 0, z - z1)); if (e < 5.5) y = mix(y, py, 1 - ss((e - 1.2) / 4.3)); }
+  for (const [x0, z0, x1, z1, py] of PADS) { if (x < x0 - 5.6 || x > x1 + 5.6 || z < z0 - 5.6 || z > z1 + 5.6) continue; const e = Math.hypot(Math.max(x0 - x, 0, x - x1), Math.max(z0 - z, 0, z - z1)); if (e < 5.5) y = mix(y, py, 1 - ss((e - 1.2) / 4.3)); }
   return y;
 }
 
@@ -116,7 +116,7 @@ export function upKind(x, z) {
   return z < wood ? 11 : 6;
 }
 export function upWhere(x, z, y) {
-  if (inPoly(REGION[1], x, z)) {
+  if (inRegion(1, x, z)) {
     const cx = x - COURT.x, cz = z - COURT.z;
     if (z < -582 && cx > -31 && cx < 49 && cz > -21 && cz < 45.5 && y > 168) {
       if (cx > -11 && cx < -1 && cz > -9 && cz < 1) return y > COURT.y + 27 ? 'Top of the keep, Château du Haut-Val' : 'The keep, Château du Haut-Val';
@@ -126,7 +126,7 @@ export function upWhere(x, z, y) {
     }
     const q = laneAt(x, z); if (q && q.e < 1.2) return q.L.name; return upKind(x, z) === 11 ? "The castle wood" : upKind(x, z) === 0 ? 'Under the castle walls' : 'The castle vineyard';
   }
-  if (inPoly(REGION[2], x, z)) { if (x < -500) return x > SQUARE.x0 && x < SQUARE.x1 && z < -403.5 ? 'Place de la Fontaine, Haut-Val' : 'Rue des Vignerons, Haut-Val'; return 'Montée de Haut-Val'; }
+  if (inRegion(2, x, z)) { if (x < -500) return x > SQUARE.x0 && x < SQUARE.x1 && z < -403.5 ? 'Place de la Fontaine, Haut-Val' : 'Rue des Vignerons, Haut-Val'; return 'Montée de Haut-Val'; }
   return null;
 }
 // ---------------------------------------------------------------- the edges of the walk: posts and wire along both regions, solid
@@ -135,8 +135,8 @@ export function upEdges() {                                                   //
 }
 
 // how far outside both regions (0 inside), and what is planted on the hill: vine bays, trees, for outside.mjs's shapes
-const segD = (x, z, a, b) => { const ex = b[0] - a[0], ez = b[1] - a[1], t = Math.max(0, Math.min(1, ((x - a[0]) * ex + (z - a[1]) * ez) / (ex * ex + ez * ez))); return Math.hypot(x - a[0] - ex * t, z - a[1] - ez * t); };
-export function upDist(x, z, only = 0) { let m = 1e9; for (const R of only ? [only] : [1, 2]) { if (inPoly(REGION[R], x, z)) return 0; const P = REGION[R]; for (let i = 0; i < P.length; i++) m = Math.min(m, segD(x, z, P[i], P[(i + 1) % P.length])); } return m; }
+const segD = (x, z, a, b) => { const ex = b[0] - a[0], ez = b[1] - a[1], t = Math.max(0, Math.min(1, ((x - a[0]) * ex + (z - a[1]) * ez) / (ex * ex + ez * ez))); const u = x - a[0] - ex * t, v = z - a[1] - ez * t; return Math.sqrt(u * u + v * v); };
+export function upDist(x, z, only = 0) { let m = 1e9; for (const R of only ? [only] : [1, 2]) { if (inRegion(R, x, z)) return 0; const P = REGION[R]; for (let i = 0; i < P.length; i++) m = Math.min(m, segD(x, z, P[i], P[(i + 1) % P.length])); } return m; }
 export const BAND = 24;                                                        // planted this far past the fences, so the hill does not end at the wire
 export const upBand = (x, z) => z < -297 && z > -720 && ((x > -45 && x < 215 && upDist(x, z, 1) < BAND) ? 1 : (x > -690 && x < -262 && upDist(x, z, 2) < BAND) ? 2 : 0);
 // round the castle's back the real wood reaches further out: from the keep you look down into it

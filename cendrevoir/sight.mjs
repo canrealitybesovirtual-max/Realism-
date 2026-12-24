@@ -15,6 +15,7 @@
 const N = 768, NB = 96, KB = 10.6, CELL = 16, TAU = Math.PI * 2, PAD = 0.5;
 
 // the horizon itself is plain numbers (sighttest.mjs tries it against real rays)
+import { slowShade } from './slowshade.mjs';
 export function makeHorizon(plots) {
   // (town gates and water gates are seen through: their passages and the arch over the canal)
   const H = new Float32Array(N * NB), C = new Float32Array(N / 8 * NB), lo = new Float32Array(N), hi = new Float32Array(N), own = new Float64Array(4), S = { x: 0, y: 0, z: 0, inside: null, skip: null };
@@ -216,10 +217,13 @@ export function makeSight(THREE, scene, camera, renderer, P, T, { skip = [], tow
   // ---------------------------------------------------------------- round each picture of the town; its shadows see everything
   const masks = [], put = () => { for (let i = 0; i < hids.length; i++) { masks[i] = hids[i].layers.mask; hids[i].layers.mask &= ~1; } for (const p of shown) p.visible = true; }, back = () => { for (let i = 0; i < hids.length; i++) hids[i].layers.mask = masks[i]; for (const p of shown) p.visible = false; };
   const draw = renderer.render, sm = renderer.shadowMap, shade = sm.render; let busy = false;
-  sm.render = function (l, s, c) { if (s !== scene || !l.length || !(sm.autoUpdate || sm.needsUpdate)) return shade.call(this, l, s, c); if (busy) back(); for (const e of wholes) { e.px.visible = e.cells.some(c => c.o.layers.mask & 1); e.px.geometry.setDrawRange(0, Infinity); } shade.call(this, l, s, c); for (const e of wholes) { e.px.visible = false; const R = e.R; if (R.n) e.px.geometry.setDrawRange(R.a[0], R.b[0]); } if (busy) put(); };
+  // a thing smaller than one dot of the shadow map (15 cm) has no shadow of its own there, only flicker: conkers, mushrooms, vents, corks are left out of it
+  const dust = [], speck = () => { dust.length = 0; for (const e of list) { const o = e.o; if (!o.castShadow || !o.isInstancedMesh) continue; let z = e.sz; if (e.cells) for (const c of e.cells) z = Math.max(z, (c.sz ?? 9) - 0.1); if (z > 0 && z < 0.15) { dust.push(o); o.castShadow = false; } } };
+  const SLOW = slowShade(THREE, renderer, scene, shade), prep = () => { if (busy) back(); speck(); for (const e of wholes) { e.px.visible = e.cells.some(c => c.o.layers.mask & 1); e.px.geometry.setDrawRange(0, Infinity); } }, tidy = () => { for (const o of dust) o.castShadow = true; for (const e of wholes) { e.px.visible = false; const R = e.R; if (R.n) e.px.geometry.setDrawRange(R.a[0], R.b[0]); } if (busy) put(); };
+  sm.render = function (l, s, c) { if (s !== scene || !l.length) return shade.call(this, l, s, c); if (busy && SLOW.step(this, l, c, prep, tidy)) return; if (!(sm.autoUpdate || sm.needsUpdate)) return; prep(); shade.call(this, l, s, c); tidy(); };
   renderer.render = function (s, c) { if (!A.on || s !== scene || c !== camera || s.overrideMaterial) return draw.call(this, s, c);
     const t = performance.now(); if (camera.parent === null) camera.updateMatrixWorld(); hids.length = shown.length = 0; look(); put(); A.ms += (performance.now() - t - A.ms) * 0.05; A.hid = hids.length; A.n = list.length; busy = true; try { draw.call(this, s, c); } finally { busy = false; back(); } };
-  return Object.assign(A, { look: () => { hids.length = shown.length = 0; look(); }, HZ, RM, ents, list, refresh: () => { fresh = true; }, why: o => { const e = ents.get(o); return e && { how: e.how, hide: e.hide, cells: e.cells?.length, on: e.cells?.filter(c => c.on).length, box: [e.x0, e.y0, e.z0, e.x1, e.y1, e.z1], sz: e.sz }; } });
+  return Object.assign(A, { SLOW, look: () => { hids.length = shown.length = 0; look(); }, HZ, RM, ents, list, refresh: () => { fresh = true; }, why: o => { const e = ents.get(o); return e && { how: e.how, hide: e.hide, cells: e.cells?.length, on: e.cells?.filter(c => c.on).length, box: [e.x0, e.y0, e.z0, e.x1, e.y1, e.z1], sz: e.sz }; } });
 }
 
 // the earth behind the quay walls, seen from the wharf (cut at the stairs up and at the doors in the wall)

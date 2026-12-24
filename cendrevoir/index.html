@@ -151,6 +151,8 @@ import { makeGraves } from './graves.mjs';
 import { lazyPhysics } from './lazyphys.mjs';
 import { shutDoors } from './melt.mjs';
 import { makeSight, makeFarRooms } from './sight.mjs';
+import { fastRays } from './raybvh.mjs';
+import { makeWarm } from './warm.mjs';
 import { makeWind } from './wind.mjs';
 import { makeWeathervane } from './weathervane.mjs';
 import { makeCivic } from './civic.mjs';
@@ -244,7 +246,7 @@ sun.shadow.bias = -0.0004; sun.shadow.normalBias = 0.06;
 scene.add(sun, sun.target);
 
 // ---------------------------------------------------------------- the town
-const t0 = performance.now();
+const t0 = performance.now(), RAYS = fastRays(THREE);
 const T = buildTown(THREE);
 // apple trees at the far end of most kitchen gardens (fruit and windfalls: treefall.mjs); the crops keep clear of them
 const APPLES = (T.kgardens ?? []).filter((k, i) => { const h = Math.sin(k.f[0] * 9.1 + k.f[1] * 57.3 + i) * 43758.5453; return h - Math.floor(h) < 0.7; }) .filter(k => k.depth > 5.5 && k.half > 1.8).map((k, i) => {
@@ -263,7 +265,7 @@ for (const b of T.parts.values()) if (oneTown(b)) { let w = TOWNS.get(b.mat); if
 for (const w of TOWNS.values()) w.A = { p: new Float32Array(w.n * 3), n: new Float32Array(w.n * 3), u: new Float32Array(w.n * 2), c: new Float32Array(w.n * 3) };
 for (const b of T.parts.values()) {
   const g = new THREE.BufferGeometry(), w = oneTown(b) ? TOWNS.get(b.mat) : null, n = b.p.length / 3, at = w?.at ?? 0; if (w) w.at += n;
-  for (const [k, name, s] of [['p', 'position', 3], ['n', 'normal', 3], ['u', 'uv', 2], ['c', 'color', 3]]) { let a; if (w) { a = w.A[k].subarray(at * s, (at + n) * s); a.set(b[k]); } else a = new Float32Array(b[k]); g.setAttribute(name, new THREE.BufferAttribute(a, s)); }
+  for (const [k, name, s] of [['p', 'position', 3], ['n', 'normal', 3], ['u', 'uv', 2], ['c', 'color', 3]]) { let a; if (w) { a = w.A[k].subarray(at * s, (at + n) * s); a.set(b[k]); } else a = new Float32Array(b[k]); g.setAttribute(name, new THREE.BufferAttribute(a, s)); b[k] = a; }
   g.computeBoundingSphere();
   const shopIn = String(b.chunk).startsWith('in:') && b.chunk !== 'in:eglise' && b.mat.startsWith('i_') && b.mat !== 'i_stain';
   const m = new THREE.Mesh(g, shopIn ? M[b.mat].clone() : b.mat === 'glazing' && !String(b.chunk).startsWith('in:') ? M.glazingOut : M[b.mat]); m.userData.town = 1; m.userData.chunk = b.chunk;   // (the rain asks these what is overhead: rainfall.mjs)
@@ -288,7 +290,7 @@ function icull(x, y, z) {
     let on = false;
     for (const I of e.f) {
       if (here && I !== here) { const [hx, hz, hnx, hnz] = here.front, q = I.rect; if (Math.max(q[0] * hnx, q[2] * hnx) + Math.max(q[1] * hnz, q[3] * hnz) - hx * hnx - hz * hnz < 0.5) continue; }
-      const [ox, oz, nx, nz] = I.front, r = I.rect, dx = Math.max(r[0] - x, 0, x - r[2]), dz = Math.max(r[1] - z, 0, z - r[3]);
+      const F = I.front, ox = F[0], oz = F[1], nx = F[2], nz = F[3], r = I.rect, dx = Math.max(r[0] - x, 0, x - r[2]), dz = Math.max(r[1] - z, 0, z - r[3]);
       if (dx < 0.6 && dz < 0.6 && Math.abs(y - I.floor) < (I.up ? 5.5 : I.tall ?? 3.2) || CAVE?.keep(I, x, y, z)) { on = true; break; }                                     // in it, or in its doorway
       if (I.blind && !(I.door ??= LEAVES.filter(D => D.I === I)).some(D => D.ang !== 0 || D.want !== 0)) continue;   // no window you can look in at, and its door is shut
       if ((I.round || (x - ox) * nx + (z - oz) * nz > -0.05) && dx * dx + dz * dz < 3600) { on = true; break; }                      // in front of its windows, within 60 m
@@ -465,7 +467,7 @@ const buildMs = performance.now() - t0;
 
 // ---------------------------------------------------------------- physics: static town colliders + the walker
 const world = new RAPIER.World({ x: 0, y: -9.81, z: 0 });
-const ground = world.createRigidBody(RAPIER.RigidBodyDesc.fixed());
+const ground = world.createRigidBody(RAPIER.RigidBodyDesc.fixed());   // for what is moved or switched; the standing town needs no body (each change on a body goes through all its colliders: 30 ms with 13 000 on one)
 const _q = new THREE.Quaternion(), UPCOL = new Map(), STALLCOLS = [], WORKCOLS = []; let UP = null, CAVE = null;
 const NOELCOLS = { fir: [], huts: [] };
 for (const c of T.colliders) {
@@ -474,7 +476,7 @@ for (const c of T.colliders) {
   else if (c.t === 'cyl') d = RAPIER.ColliderDesc.cylinder(c.hh, c.r).setTranslation(...c.c);
   else d = RAPIER.ColliderDesc.trimesh(c.v, c.i);
   if (c.thin || /^(tree|lamp|bin|bike stand|flagpole|railing|headstone|kiosk|painted_wooden_chair_\d+)$/.test(c.tag)) d.setCollisionGroups(0x0002ffff);   // posts, trunks, tree guards: you bump into them, groundAt looks past them (no leaves lying on their tops)
-  const col = world.createCollider(d, ground); if (c.up) { if (!UPCOL.has(c.up)) UPCOL.set(c.up, []); UPCOL.get(c.up).push(col); }
+  const col = world.createCollider(d); if (c.up) { if (!UPCOL.has(c.up)) UPCOL.set(c.up, []); UPCOL.get(c.up).push(col); }
   if (c.tag === 'painted_wooden_chair_01') { const q = CHAIRS.list.find(k => Math.abs(k.e.p[0] - c.c[0]) + Math.abs(k.e.p[1] - c.c[2]) < 0.01); if (q) q.col = col; }      // (playthings.mjs: a light push moves it)
   if (c.tag === 'noel' || c.tag === 'chalet') { col.setEnabled(false); (c.tag === 'noel' ? NOELCOLS.fir : NOELCOLS.huts).push(col); }
   if (c.tag.startsWith('vine work')) { col.setEnabled(false); WORKCOLS.push([+c.tag.slice(-1), col]); }   // the vineyard's work, in its season (hvlife.mjs)
@@ -767,7 +769,7 @@ const RUST = (() => {                                                        // 
 const HIGH = makeHigh(THREE, scene, T, M, { RAPIER, world, body: ground, pos: PL.pos, say, wish: () => wish });                                   // the wall-walk, the balconies, the roof terraces
 const FARBANK = makeFarBank(THREE, scene, P);                                       // through the water gates from far along the wharf
 const VOILE = makeVoile(THREE, scene, T, HIGH.doors, WIND);                    // voile at the French doors, filled by the wind while they stand open
-UP = makeUpstairs(THREE, scene, P, T, M, tex, { RAPIER, world, body: ground, solid: UPCOL, small: TOUCHDEV });   // the houses' upper floors
+UP = makeUpstairs(THREE, scene, P, T, M, tex, { RAPIER, world, body: undefined, quiet: f => PHYS.quiet(f), solid: UPCOL, small: TOUCHDEV });   // the houses' upper floors
 CAVE = makeCellars(THREE, scene, P, T, UP, { small: TOUCHDEV, rig, rooms: I => ICULL.get(I.chunk)?.m ?? [], back: () => { sun.shadow.needsUpdate = renderer.shadowMap.needsUpdate = true; } });   // and the cellars under some of them
 const NIGHT = makeNight(THREE, scene, P, T, M);                            // lit windows, lamp pools and halos
 const WEEDS = makeWeeds(THREE, scene, P, T, M.water.userData.u.uTime, WIND);   // weeds and grass at the foot of the walls
@@ -884,7 +886,8 @@ const wish = new THREE.Vector3(), head = new THREE.Vector3(), headQ = new THREE.
 // the place name sits between the stats and the clock; where it would touch either (a long name, a narrow window, rain in the clock line) it goes under them
 let hudAt = ''; function placeName(ck) { const key = ck.length + '|' + innerWidth + '|' + (showHud ? hud.textContent.length : 0); if (key === hudAt) return; hudAt = key; whereEl.style.top = ''; if (!whereEl.textContent) return; const w = whereEl.getBoundingClientRect(); let low = 0;
   for (const e of [hud, clockEl]) { const q = e.getBoundingClientRect(); if (q.width && q.right + 8 > w.left && q.left - 8 < w.right && q.bottom > w.top) low = Math.max(low, q.bottom); } if (low) whereEl.style.top = Math.round(low + 6) + 'px'; }
-function frame() { step(Math.min(clock.getDelta(), 0.05)); }
+const startEl = document.getElementById('start');
+function frame() { step(Math.min(clock.getDelta(), 0.05)); WARM.update(startEl.style.display !== 'none'); }
 function step(dt) {
   const xr = renderer.xr.isPresenting; BODIES.pre(dt, PL.pos);
   wish.set(0, 0, 0); let speed = 2.8, rowF = 0, rowR = 0;
@@ -973,7 +976,7 @@ function step(dt) {
   M.water.userData.u.uTime.value += dt; SURF.update(dt, PL.pos); AFLOAT.update(dt, PL.pos); FLOES.update(dt, PL.pos, WEATHER.W.cold); DUNK.update(dt); WIND.update(dt, WEATHER.W.wind, PL.pos); FOLIAGE.update(dt, PL.pos, WEATHER.W.wet); ROLLS.update(dt, PL.pos); { const u = VIBES.litter.uNear.value; u.x = PL.pos.x; u.y = PL.pos.z; u.z = 27; } VANE.update(dt); REEDS.update(dt); BELLS.update(dt); SHUT?.update(DAY.D.min, sunShift(DAY.D.day).a * 60, sunShift(DAY.D.day).b * 60); BOATS.update(dt, M.water.userData.u.uTime.value);
   { const WB = M.water.userData.u; BOATS.list.slice(0, 8).forEach((b, i) => { const c = Math.abs(Math.cos(b.g.rotation.y)), sn = Math.abs(Math.sin(b.g.rotation.y)), hl = b.len / 2, hb = b.beam / 2;   /* boats in the canal's mirror */
     WB.uBoat.value[i].set(b.g.position.x, b.g.position.z, c * hl + sn * hb, sn * hl + c * hb); WB.uBoatC.value[i].set(b.len > 10 ? 2.6 : b.B.kind === 'cruiser' ? 1.9 : 0.75, b.len > 10 ? 0.16 : 0.26, b.len > 10 ? 0.2 : 0.24, b.len > 10 ? 0.24 : 0.22); }); } BOATS.light(1 - 0.92 * DAY.night());
-  camera.getWorldPosition(_icp); icull(_icp.x, _icp.y, _icp.z); CAVE.update(dt, _icp, PL.pos, { night: DAY.night(), rain: WEATHER.W.rk }); UP.update(dt, _icp, PL.pos, { night: DAY.night(), min: DAY.D.min, rain: WEATHER.W.rk, sunDir: DAY.D.sunDir, sunK: SUNP.shared.uPK.value, sunCol: sun.color });
+  camera.getWorldPosition(_icp); icull(_icp.x, _icp.y, _icp.z); CAVE.update(dt, _icp, PL.pos, { night: DAY.night(), rain: WEATHER.W.rk }); UP.update(dt, _icp, PL.pos, { xr: renderer.xr.isPresenting, night: DAY.night(), min: DAY.D.min, rain: WEATHER.W.rk, sunDir: DAY.D.sunDir, sunK: SUNP.shared.uPK.value, sunCol: sun.color });
   FASC.update(DAY.night(), DAY.D.min); HIGH.update(DAY.night()); WLAMP.update(DAY.night()); HIGH.step(dt); VOILE.update(_icp, DAY.night()); FARROOMS.update(DAY.night());
   SWING.update(dt, _icp, WEATHER.W.wet); SHOP.update(dt, PL.pos, DAY.week(), insideOf(PL.pos.x, PL.pos.z), say, renderer.xr.isPresenting); ITEMS.update(dt); BOOK.update(dt); THROW.update(dt); DSIGN.update(dt, DAY.week());
   { const wk = DAY.week(), nk = DAY.night(); for (const L of SHOPLIT) { const t = SHOP.litNow(L.id, wk) ? 1 : 0.62 - 0.54 * nk; L.k += (t - L.k) * Math.min(1, dt * 3); L.m.color.copy(L.base.color).multiplyScalar(L.k); } }   /* closed shops: daylight only, dark at night */
@@ -1042,8 +1045,10 @@ addEventListener('visibilitychange', () => { if (document.visibilityState === 'h
 addEventListener('pagehide', saveGame);
 const SIGHT = makeSight(THREE, scene, camera, renderer, P, T, { skip: [rig, SKYG], towns: TOWNS, off: QS.get('sight') === 'off' });   // leaves out of each picture what the houses hide
 const FARROOMS = makeFarRooms(THREE, scene, SIGHT.RM);
+const WARM = makeWarm(THREE, renderer, scene, camera, POST); WARM.first();                 // shaders compiled side by side, and ahead of time
+RAYS.stop(); Math.hypot = (a, b = 0, c = 0, d = 0) => Math.sqrt(a * a + b * b + c * c + d * d);      // the browser's own packs its arguments into an array: a few thousand calls a frame, all garbage
 renderer.setAnimationLoop(frame);
-window.__THREE = THREE; window.__cdv = { FLOES, FAUNA, VOILE, HVAL, FEASTS, FIRE, FERME, FASC, MILL, PHYS, SIGHT, SHUTD, BOOK, BODIES, PLAY, PETANQUE, THROW, SWING, HIGH, SNOW, ADVENT, UPL, FOLIAGE, ROLLS, AFLOAT, HOTEL, SURF, WATER, DUNK, OUTSIDE, GATES, GRASSOUT, SEAS, YEAR, CAL, TREEY, UP, CAVE, FACADE, ITEMS, STREET, RUN, COVER, STORM, WIND, hemi, ICULL, RUST, MOSS, PUD, STAIRS, FOUNT, CORV, BUGS, FISH, SUNP, STAIN, STEPS, DSIGN, DIAL, GARG, VENTS, SET, saveGame, loadGame, MAP, SEATS, TABLE, FISHING, BELLS, GRAF, BIRDH, HFRONT, REEDS, SHROOMS, FALL, WEBS, DROPS, CRUISE, CIVIC, VANE, ROOFS, CROPS, GARD, SQUIR, DOGS, SWANS, LITTER, groundAt, FLAGS, SHUT, GRASS, DEW, VFOG, DRIPS, CONTR, MURM, POST, NLIFE, HERONS, STORKS, CATS, CLUT, MYSH, CLOUDS, WEATHER, SHOP, DAY, VIBES, LIFE, BOATS, ROW, LOCK, use, P, T, PL, LEAVES, toggleLeaf, M, sun, teleport, keys, renderer, scene, camera, world, frame, step, rig, XR, headW, setPose: (yaw, pitch) => { PL.yaw = yaw; PL.pitch = pitch; } };
+window.__THREE = THREE; window.__cdv = { WARM, world, FLOES, FAUNA, VOILE, HVAL, FEASTS, FIRE, FERME, FASC, MILL, PHYS, SIGHT, SHUTD, BOOK, BODIES, PLAY, PETANQUE, THROW, SWING, HIGH, SNOW, ADVENT, UPL, FOLIAGE, ROLLS, AFLOAT, HOTEL, SURF, WATER, DUNK, OUTSIDE, GATES, GRASSOUT, SEAS, YEAR, CAL, TREEY, UP, CAVE, FACADE, ITEMS, STREET, RUN, COVER, STORM, WIND, hemi, ICULL, RUST, MOSS, PUD, STAIRS, FOUNT, CORV, BUGS, FISH, SUNP, STAIN, STEPS, DSIGN, DIAL, GARG, VENTS, SET, saveGame, loadGame, MAP, SEATS, TABLE, FISHING, BELLS, GRAF, BIRDH, HFRONT, REEDS, SHROOMS, FALL, WEBS, DROPS, CRUISE, CIVIC, VANE, ROOFS, CROPS, GARD, SQUIR, DOGS, SWANS, LITTER, groundAt, FLAGS, SHUT, GRASS, DEW, VFOG, DRIPS, CONTR, MURM, POST, NLIFE, HERONS, STORKS, CATS, CLUT, MYSH, CLOUDS, WEATHER, SHOP, DAY, VIBES, LIFE, BOATS, ROW, LOCK, use, P, T, PL, LEAVES, toggleLeaf, M, sun, teleport, keys, renderer, scene, camera, world, frame, step, rig, XR, headW, setPose: (yaw, pitch) => { PL.yaw = yaw; PL.pitch = pitch; } };
 if (QS.has('nostart')) document.getElementById('start').style.display = 'none';
 </script>
 </body>

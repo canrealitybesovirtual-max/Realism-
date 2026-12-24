@@ -1,0 +1,19 @@
+// the short cuts must give what the long way gives: rays through box trees (raybvh.mjs), colliders put in on the quiet (lazyphys.mjs)
+import * as THREE from '../cqc/vendor/three/build/three.module.js'; import R from '../cqc/vendor/rapier/rapier.es.js';
+import { fastRays } from './raybvh.mjs'; import { lazyPhysics } from './lazyphys.mjs'; import fs from 'node:fs';
+let bad = 0; const fail = (...a) => { bad++; console.log('FAIL', ...a); };
+{ let s = 7; const r = () => (s = (s * 16807) % 2147483647) / 2147483647, P = []; for (let i = 0; i < 3000; i++) { const x = r() * 40 - 20, y = r() * 8, z = r() * 40 - 20; for (let k = 0; k < 3; k++) P.push(x + r() * 2 - 1, y + r() * 2 - 1, z + r() * 2 - 1); }
+  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); const ix = new THREE.TorusKnotGeometry(6, 2, 200, 16), ms = [];
+  for (const [G, side] of [[g, THREE.FrontSide], [g, THREE.DoubleSide], [ix, THREE.FrontSide], [ix, THREE.BackSide]]) { const m = new THREE.Mesh(G, new THREE.MeshBasicMaterial({ side })); m.position.set(1, 0.5, -2); m.rotation.y = 0.7; m.updateMatrixWorld(); ms.push(m); }
+  const rays = Array.from({ length: 300 }, (_, i) => { const o = new THREE.Vector3(r() * 40 - 20, 14 * r(), r() * 40 - 20), d = i % 3 ? new THREE.Vector3(r() - 0.5, r() - 0.8, r() - 0.5).normalize() : new THREE.Vector3(0, -1, 0); return [o, d, i % 5 ? Infinity : 6]; });
+  const all = () => rays.map(([o, d, f]) => ms.map(m => { const q = new THREE.Raycaster(o, d, 0, f); return q.intersectObject(m).map(h => [h.distance, h.faceIndex, h.point.x, h.point.y, h.uv?.x]); }));
+  const a = JSON.stringify(all()), F = fastRays(THREE), b = JSON.stringify(all()), n = JSON.parse(a).flat(2).length; F.stop(); if (a !== b) fail('rays through the box trees differ'); if (n < 200) fail('too few hits to tell', n); if (JSON.stringify(all()) !== a) fail('rays after stop()'); }
+{ await R.init(); const w = new R.World({ x: 0, y: -9.81, z: 0 }), D = R.ColliderDesc; w.createCollider(D.cuboid(5, 0.1, 5)); const b = w.createRigidBody(R.RigidBodyDesc.kinematicPositionBased()); w.createCollider(D.capsule(0.5, 0.2), b); const S = lazyPhysics(R, w, b); b.setNextKinematicTranslation({ x: 0, y: 3, z: 0 }); w.step(); w.step();
+  const ray = new R.Ray({ x: 2, y: 5, z: 2 }, { x: 0, y: -1, z: 0 }), hit = () => w.castRay(ray, 20, true)?.timeOfImpact ?? -1, is = (v, t) => { if (Math.abs(hit() - v) > 0.01) fail(t, hit(), v); };
+  is(4.9, 'the floor'); const c = S.quiet(() => w.createCollider(D.cuboid(0.5, 1, 0.5).setTranslation(2, 1, 2))); if (S.dirty) fail('a quiet collider makes the world dirty'); w.step(); S.dirty = true; w.step(); is(3, 'a quiet collider after the next change');
+  S.quiet(() => w.removeCollider(c, false)); w.step(); is(4.9, 'a collider taken out'); const l0 = S.light; for (let i = 0; i < 10; i++) w.step(); if (S.light - l0 !== 10) fail('steps of a still world', S.light - l0);
+  const L = w.createRigidBody(R.RigidBodyDesc.kinematicPositionBased()); w.createCollider(D.cuboid(1, 0.1, 0.1).setTranslation(1, 4, 0), L); w.step(); for (let i = 1; i <= 20; i++) { const a = i / 20 * 0.785; L.setNextKinematicRotation({ x: 0, y: Math.sin(-a / 2), z: 0, w: Math.cos(a / 2) }); w.step(); } for (let i = 0; i < 6; i++) w.step();
+  const q = new R.Ray({ x: 1.2, y: 6, z: 1.2 }, { x: 0, y: -1, z: 0 }), h = w.castRay(q, 20, true)?.timeOfImpact ?? -1; if (Math.abs(h - 1.9) > 0.02) fail('a door leaf that has turned', h); }
+{ // the fast Math.hypot of index.html takes four numbers at most
+  for (const f of fs.readdirSync('.')) if (f.endsWith('.mjs') && !f.includes('test')) for (const m of fs.readFileSync(f, 'utf8').matchAll(/Math\.hypot\(([^()]*)\)/g)) if (m[1].split(',').length > 4) fail('Math.hypot with more than four', f, m[0]); }
+console.log(bad ? `SPEED FAIL (${bad})` : 'SPEED OK'); process.exitCode = bad ? 1 : 0;
