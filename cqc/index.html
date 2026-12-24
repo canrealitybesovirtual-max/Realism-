@@ -1688,7 +1688,7 @@
   if (!(window.CQC_DF && window.CQC_DF.on)) run();
 })();
 </script>
-<div id="title"><div id="verTag" style="position:absolute;right:max(12px, env(safe-area-inset-right, 0px));top:12px;z-index:5;font:600 12px/1 system-ui,sans-serif;letter-spacing:.06em;color:rgba(255,255,255,.55);pointer-events:none">UPDATE 4.16</div>
+<div id="title"><div id="verTag" style="position:absolute;right:max(12px, env(safe-area-inset-right, 0px));top:12px;z-index:5;font:600 12px/1 system-ui,sans-serif;letter-spacing:.06em;color:rgba(255,255,255,.55);pointer-events:none">UPDATE 4.17</div>
   <div class="plate"><b>00</b>Safe room</div>
   <section class="reel" aria-label="Body cam stills">
     <header class="reel-head"><span class="rec" aria-hidden="true">Rec</span><span id="reelTitle">Body cam</span><span id="reelUnit" class="reel-unit">OP-1 BWC</span></header>
@@ -2227,7 +2227,7 @@
 </div>
 
 <div id="modWatch" role="dialog" aria-modal="true" aria-labelledby="mwTitle">
-  <header class="mw-head"><h3 id="mwTitle">Menu</h3><div class="mw-sub" id="mwSub"></div><span style="opacity:.5;font-size:12px;margin-right:10px;white-space:nowrap">Update 4.16</span><button type="button" class="mw-close" id="mwClose">Resume</button></header>
+  <header class="mw-head"><h3 id="mwTitle">Menu</h3><div class="mw-sub" id="mwSub"></div><span style="opacity:.5;font-size:12px;margin-right:10px;white-space:nowrap">Update 4.17</span><button type="button" class="mw-close" id="mwClose">Resume</button></header>
   <div class="mw-body"><nav class="mw-nav" id="mwNav" role="tablist" aria-orientation="vertical" aria-label="Menu sections"></nav><div class="mw-grid" id="mwGrid"></div></div>
   <footer class="mw-foot" id="mwFoot">&uarr; &darr; move &middot; Enter select &middot; &larr; sections &middot; Esc back</footer>
 </div>
@@ -4319,12 +4319,21 @@ function lightSkipChunk() {
   const CH = THREE.ShaderChunk, src = CH.lights_fragment_begin;
   const P = [['pointLight = pointLights[ i ];', 'getPointLightInfo( pointLight', 'pointLight'], ['spotLight = spotLights[ i ];', 'getSpotLightInfo( spotLight', 'spotLight'], ['directionalLight = directionalLights[ i ];', 'getDirectionalLightInfo( directionalLight', 'directionalLight']];
   let out = src;
+  // 4.17: and a light that is on does its BRDF only on the pixels it reaches (outside a cone, past its range or fully in
+  // shadow its colour is exactly zero, and so is all the BRDF adds)
+  const LIT = 'if ( any( notEqual( directLight.color, vec3( 0.0 ) ) ) ) ';
   for (const [a, b, v] of P) {
     const i0 = out.indexOf(a), i1 = i0 < 0 ? -1 : out.indexOf('RE_Direct( directLight', i0), i2 = i1 < 0 ? -1 : out.indexOf(';', i1);
     if (i0 < 0 || i2 < 0 || out.indexOf(b, i0) < 0 || out.indexOf(b, i0) > i1) return false;   // another three.js build: leave it
-    out = out.slice(0, i0 + a.length) + `\n\t\tif ( any( notEqual( ${v}.color, vec3( 0.0 ) ) ) ) {` + out.slice(i0 + a.length, i2 + 1) + '\n\t\t}' + out.slice(i2 + 1);
+    out = out.slice(0, i0 + a.length) + `\n\t\tif ( any( notEqual( ${v}.color, vec3( 0.0 ) ) ) ) {` + out.slice(i0 + a.length, i1) + LIT + out.slice(i1, i2 + 1) + '\n\t\t}' + out.slice(i2 + 1);
   }
   CH.lights_fragment_begin = out;
+  // 4.17: a surface facing away from the light takes nothing (N.L is clamped to 0, every term is multiplied by it); a clear
+  // coat has its own normal, so not there. And with nothing to reflect (no environment, no baked light in the reflection:
+  // all three inputs exactly zero) the reflection terms add exactly zero.
+  const D0 = 'vec3 irradiance = dotNL * directLight.color;', p = CH.lights_physical_pars_fragment, d = p.indexOf(D0, p.indexOf('void RE_Direct_Physical'));
+  if (d > 0) CH.lights_physical_pars_fragment = p.slice(0, d + D0.length) + '\n\t#ifndef USE_CLEARCOAT\n\tif ( dotNL <= 0.0 ) return;\n\t#endif' + p.slice(d + D0.length);
+  CH.lights_fragment_end = CH.lights_fragment_end.replace('RE_IndirectSpecular( radiance', 'if ( any( notEqual( radiance, vec3( 0.0 ) ) ) || any( notEqual( iblIrradiance, vec3( 0.0 ) ) ) || any( notEqual( clearcoatRadiance, vec3( 0.0 ) ) ) ) RE_IndirectSpecular( radiance');
   return true;
 }
 const LIGHTSKIP = !/[?&]lightskip=off\b/.test(QS) && lightSkipChunk();
@@ -6369,7 +6378,7 @@ aofChunk();
 // from above (the ceiling fittings: wider with height). Self-shadowing skipped per draw (uCsX, like uAoX).
 const CSH = { on: !/[?&]capshadow=off\b/.test(QS) && !LITE.xbox && (!IS_HEADSET || /[?&]capshadow=on\b/.test(QS)), N: 16,   // 3.94: off in the headset (the room shell went undrawn on Quest)
   n: 0, at: -1, ver: 1, own: new Set(), list: [], cand: [],
-  u: { uCsA: { value: [] }, uCsB: { value: [] }, uCsK: { value: new THREE.Vector4(0, 0, 0.9, 0.62) } } };   // A: a + r, B: b + strength; K: on, count, ambient, shadow
+  u: { uCsA: { value: [] }, uCsB: { value: [] }, uCsK: { value: new THREE.Vector4(0, 0, 0.9, 0.62) }, uCsL: { value: new THREE.Vector3() }, uCsH: { value: new THREE.Vector3() } } };   // A: a + r, B: b + strength; K: on, count, ambient, shadow
 cshChunk();
 if (AOF.on || CSH.on) {                          // per draw: uAoX (grime / occlusion mode) and uCsX (whose capsules to skip), not three uniforms
   const gl = renderer.getContext(), up = gl.useProgram;
@@ -6405,6 +6414,19 @@ if (AOF.on || CSH.on) {                          // per draw: uAoX (grime / occl
     if (me && CSH.on) { try { cshTick(); } catch (e) { CSH.n = 0; } K.x = CSH.n ? 1 : 0; } else K.x = 0;
     try { return r0(s, c); } finally { AOG.main = m; K.x = kx; }
   };
+}
+// 4.17 DRAW ORDER (?drawsort=off = three's own): solid things are drawn small first, then the big surfaces behind them (room
+// shell, merged room batches, the complex's cells). three sorts by material number, and the walls and floors, the dearest
+// pixels in the game, were made first: they were shaded in full and then covered by everything standing in front. The
+// depth test makes the picture the same either way (compared pixel for pixel). The lower paint band (drawFirst) goes before
+// the wall it covers.
+if (!/[?&]drawsort=off\b/.test(QS)) {
+  const big = (it) => {                                      // worked out once per object (its sphere is known by then: the frustum test made it)
+    const o = it.object; if (o.__dsB !== undefined) return o.__dsB;
+    const b = o.boundingSphere || (it.geometry && it.geometry.boundingSphere); if (!b) return 0;
+    return (o.__dsB = b.radius > 2.2 && !it.material.userData.drawFirst ? 1 : 0);
+  };
+  renderer.setOpaqueSort((a, b) => a.groupOrder - b.groupOrder || a.renderOrder - b.renderOrder || big(a) - big(b) || a.material.id - b.material.id || a.z - b.z || a.id - b.id);
 }
 if (/[?&]dev\b/.test(QS)) window.__cqcBounce = { BNC, get SPORT() { return SPORT; }, get soundPortal() { return soundPortal; }, get occluded() { return occluded; } };   // tests
 renderer.shadowMap.enabled = REAL_LIGHT;         // step 58: Real lighting off = no shadow maps
@@ -6643,7 +6665,7 @@ surfLoad();
 
 const scene = new THREE.Scene();
 const SMK_ON = !/[?&]smokenade=off\b/.test(QS);                 // step 125: smoke grenades; the fog is in every program from load (density 0 = no change)
-if (SMK_ON) scene.fog = new THREE.FogExp2(0x9a9a98, 0);
+// opt: no scene.fog: its density was always 0 since 2.50 (only the canister's own puffs show), yet every program computed it
 scene.background = new THREE.Color(0x000000);
 
 // The rig is the player's body. The camera is the head; in VR the headset drives it.
@@ -6668,6 +6690,7 @@ const KIT = { mat: {}, geo: {}, proto: {}, props: {}, sets: null };
 
 async function buildKit() {
   const S = CONFIG.texSize;
+  try { glbPrefetch(); } catch (e) { console.warn('[load] prefetch', e); }
 
   // --- Texture sets: from the IndexedDB cache, or generated in parallel workers ---
   const jobs = [
@@ -8853,6 +8876,9 @@ function cpxLoad() {
     mod.GFXOPT.defs = { CQC_SAFE: '', ZC_NOREFL: '' };   // 4.02: the complex is not a CQC room (no bounce volume, grime field, capsule shadows, room fill, planar floor mirror): 4 texture units fewer, so it links on 16-unit GPUs with Real lighting
     mod.GFXOPT.lite = !!(LITE.on || IS_HEADSET || /[?&]cpxlite=on\b/.test(QS)); mod.GFXOPT.aniso = mod.GFXOPT.lite ? 4 : 8; mod.GFXOPT.hd = /[?&]cpxhd=on\b/.test(QS) || (!mod.GFXOPT.lite && !LOWMEM && !/[?&]cpxhd=off\b/.test(QS));   // PC: 1024 px finishes with parallax
     CPX.group = new THREE.Group(); CPX.group.name = 'zombie complex'; CPX.group.visible = false; scene.add(CPX.group);
+    // The group stands at the world's origin and never moves, so its children never need the forced refresh three passes down
+    // every frame (~1000 matrix products for cells, props and doors that stand still). Moving children still update themselves.
+    CPX.group.updateMatrixWorld = function () { const C = this.children; for (let i = 0, l = C.length; i < l; i++) { const c = C[i]; if (c.matrixAutoUpdate || c.matrixWorldNeedsUpdate || c.children.length) c.updateMatrixWorld(false); } };
     CPX.room = { cpx: true, kind: 'cpx', slot: -1, active: true, group: CPX.group, origin: new THREE.Vector3(), w: 0, d: 0, h: 4, f: 1 };   // the complex as a decal owner (holes, scorch) and what C4 sticks to; never in stream.rooms
     const body = world.createRigidBody(RAPIER.RigidBodyDesc.fixed());
     const kindOf = (m) => (m === 'metal' ? 'metal' : m === 'wood' ? 'wood' : m === 'glass' ? 'glass' : 'concrete');
@@ -9284,6 +9310,7 @@ function cpxwRooms(W) {
     const room = { cpxf: true, cpx: true, kind: 'cpxf', key, L, slot: 9000 + CPXW.rooms.length, active: true, visible: true, group: grp, doorGroup: grp, origin,
       w, d, h: 3.3, f: 1, entryX: 0, exitX: 0, walkLocal: [], enemies: [], troffers: [], ownGeo: [], ownMat: [], layout: null, cover: null, plan: null, door: null };
     room.navCache = room._navG = { g, nx: G.nx, nz: G.nz, cs: G.cs, w, d, sig: null };
+    if (g.length > 20000) navComp(room.navCache);                     // its connected areas, made now (not in the first path search)
     room.cpxCover = cpxwCover(W, L, room);
     CPXW.rooms.push(room);
   }
@@ -12113,6 +12140,7 @@ function stlShot(h, P0, dir, E, dist) {
 }
 function stlTick(room, dt) {
   const T = room.bay && room.bay.steel; if (!T || !dt) return;
+  if (STL.kinds.every((k) => !T.out[k] && T.k[k] === 0 && T.shake[k] === 0)) return;   // all four sunk under the floor and at rest: nothing moves, nothing shows (the caps' light: bayLaneTick)
   for (const kind of STL.kinds) {                                     // the lift
     const want = T.out[kind] ? 1 : 0, k0 = T.k[kind];
     if (k0 !== want) {
@@ -12504,7 +12532,7 @@ function* roomBuilder(room) {
   // --- Step 8: two-tone paint. The lower band shares the wall's UVs (same orange peel,
   //     same grime) 0.6 mm in front of it; a vinyl chair rail covers the paint line. ---
   const dado = CONFIG.gen.dado, eps = 0.0015, fw = D.width / 2 + 0.065;
-  if (RM.lower && !RM.lower.polygonOffset) { RM.lower.polygonOffset = true; RM.lower.polygonOffsetFactor = -1; RM.lower.polygonOffsetUnits = -4; }   // the band 1.5 mm in front of the wall z-fought (flashed) seen down a long room
+  if (RM.lower && !RM.lower.polygonOffset) { RM.lower.polygonOffset = true; RM.lower.polygonOffsetFactor = -1; RM.lower.polygonOffsetUnits = -4; RM.lower.userData.drawFirst = true; }   // the band 1.5 mm in front of the wall z-fought (flashed) seen down a long room
   const bands = [
     // [wall-local length, door x in wall-local coordinates or null, position + yaw of the band]
     [w, room.exitX, (m) => { m.position.set(0, 0, -d / 2 + eps); }, (lx) => [lx, -d / 2, 0]],
@@ -12533,7 +12561,7 @@ function* roomBuilder(room) {
     }
   }
 
-  rwBuild(room, [back, front, left, right], bandMeshes);         // BREAKABLE ROOM WALLS: masks on the shell, the cavities behind
+  yield* rwBuild(room, [back, front, left, right], bandMeshes);  // BREAKABLE ROOM WALLS: masks on the shell, the cavities behind
   if (!room.rw && MERGE3.on) {                                     // perf Task 3: no breakable walls here (they keep a mask per wall): the four walls are one mesh, the four bands one
     const join = (list, mat, cast) => {
       if (list.some((m) => !m || m.material !== mat)) return;
@@ -13009,7 +13037,7 @@ function* stairBuilder(room) {
   const right = mesh(own(surfacePlane(d, h, CONFIG.tile.wall)), RM.wall, true, true);
   right.rotation.y = -Math.PI / 2; right.position.set(w / 2, h / 2, 0);
   g.add(ceiling, back, front, left, right);
-  try { rwBuild(room, [back, front, left, right], [null, null, null, null]); } catch (e) { room.rw = null; console.warn('stairwell walls', e); }   // 2.86: BREAKABLE ROOM WALLS in stairwells
+  try { yield* rwBuild(room, [back, front, left, right], [null, null, null, null]); } catch (e) { room.rw = null; console.warn('stairwell walls', e); }   // 2.86: BREAKABLE ROOM WALLS in stairwells
   yield;
   if (S.u) { yield* stairBuilderU(room, bGeo); } else {
 
@@ -13610,6 +13638,7 @@ function memFree(q) {
 }
 function removeProp(p) {
   p.removing = true;
+  if (p.netId && p.item && p.item.kind !== 'nade' && NET.items.get(p.netId) === p) NET.items.delete(p.netId);   // PERF: a shared drop that is gone (every reader treats a removed one as missing); it kept the whole gun for the session
   if (p.npfW && npfUnwalk(p)) rebuildWalk();                          // review fix: a frozen prop's walk box (multiplayer) goes with it
   for (const hh of [...p.holders]) release(hh, new THREE.Vector3());
   memFree(p);                                                        // 3.01: drum window brass, parts frozen on a removed gun
@@ -14093,12 +14122,13 @@ function updateVisibility() {
   let rk = 0;                                                     // PERF pass 3: the set of active rooms; a prop's home is worked out again only when it moved or this changed
   for (let i = 0; i < RA.length; i++) { const r = RA[i]; rk = (rk * 31 + r.slot * 2 + (r.active ? 1 : 0)) | 0; }
   rk = (rk * 31 + stream.rooms.size) | 0;
-  for (const p of props) {
-    const pp = p.root.position;
-    let home = p._vH;
-    if (p._vK !== rk || p._vX !== pp.x || p._vY !== pp.y || p._vZ !== pp.z || (home && !home.active)) {
+  for (let pi = 0; pi < props.length; pi++) {
+    const p = props[pi], pp = p.root.position;
+    let home = p._vH, K = p._vP;                                  // opt: [rooms key, x, y, z] it was worked out for
+    if (K === undefined) K = p._vP = new Float64Array([NaN, 0, 0, 0]);
+    if (K[0] !== rk || K[1] !== pp.x || K[2] !== pp.y || K[3] !== pp.z || (home && !home.active)) {
       home = roomContaining(pp.x, pp.z, 0.3, pp.y);
-      p._vH = home; p._vK = rk; p._vX = pp.x; p._vY = pp.y; p._vZ = pp.z;
+      p._vH = home; K[0] = rk; K[1] = pp.x; K[2] = pp.y; K[3] = pp.z;
     }
     const v = p.holders.length > 0 || (p.item && p.item.slot) || !home || home.visible;
     if (p.root.visible !== v) {
@@ -21921,6 +21951,12 @@ function pushAfter(dt) {
     if (ws > wcap) { const k = wcap / ws; p.body.setAngvel({ x: w.x * k, y: w.y * k, z: w.z * k }, true); }
   }
 }
+// world.step() without its queryPipeline.update (a full rebuild of the ray tree): only the last sub-step of a frame needs it.
+function worldSubStep() {
+  const W = world, P = W.physicsPipeline;
+  if (!P || !W.queryPipeline) { W.step(); return; }
+  P.step(W.gravity, W.integrationParameters, W.islands, W.broadPhase, W.narrowPhase, W.bodies, W.colliders, W.impulseJoints, W.multibodyJoints, W.ccdSolver);
+}
 let PHYS_FRAME_DT = 0;   // 3.05: this frame's physics time (knock thresholds scale with it)
 function stepPhysics(dt) {
   if (!world || dt <= 0) return;
@@ -21934,7 +21970,8 @@ function stepPhysics(dt) {
   const steps = dt > 1 / 30 ? Math.min(3, Math.ceil(dt * 30 - 1e-6)) : dt > 1 / 55 ? 2 : 1;   // 72/90 Hz headsets: one step per frame; C2: under 30 fps up to 3 of at most 1/30 s
   world.timestep = (Number.isFinite(dt) && dt > 0) ? dt / steps : 1 / 72;   // 2.79: a NaN timestep panics Rapier's step
   const pushN = PUSH.on ? pushBefore() : 0;
-  for (let i = 0; i < steps; i++) world.step();
+  for (let i = 1; i < steps; i++) worldSubStep();             // opt: nothing asks for rays between sub-steps
+  world.step();
   if (pushN) pushAfter(dt);
   updateDoorsPost(dt);
 
@@ -25631,8 +25668,8 @@ function nadeOverlay(dt) {
   if (NADE.white < 0.004) NADE.white = 0;
   const w = NADE.white, vr = renderer.xr.isPresenting, op = Math.min(1, w * 1.25);
   if (NADE.dom) {
-    const s = vr ? '0' : op.toFixed(3);
-    if (NADE.dom.style.opacity !== s) NADE.dom.style.opacity = s;
+    const s = vr || op === 0 ? '0' : op.toFixed(3);
+    if (NADE.domS !== s) { NADE.domS = s; NADE.dom.style.opacity = s; }   // opt: the last string written (style.opacity reads '0.000' back as '0': written every frame)
     const b = !vr && w > 0.03 ? `blur(${(w * 7).toFixed(1)}px)` : '';
     if (b !== NADE.blurOn) { NADE.blurOn = b; renderer.domElement.style.filter = b; }
   }
@@ -35318,8 +35355,9 @@ function vmEaseIdle(clip, gunNode) {
   return new THREE.AnimationClip(clip.name, D2, tracks);
 }
 function vmPlace(V, dt) {
-  V.base.matrix.identity(); V.base.updateMatrixWorld(true);
+  V.base.matrix.identity();
   if (V.head) {
+    V.head.updateWorldMatrix(true, false);                      // opt: only the head's chain (the whole rig is updated below)
     V.head.matrixWorld.decompose(_vmP, _vmQ, _vmS);
     if (V.R.headPosOnly) _vmQ.identity();                       // a camera node turned for its own exporter: its place only
     _vmM.compose(_vmP, _vmQ, _vmS.set(1, 1, 1)).invert();
@@ -35615,6 +35653,7 @@ function vmSupportFix(B, g, M) {
 // STOCKS: a stockless rifle (g.oneHand) is held on the pistol take, one hand; its fit is the M1911's (both roots are the palm).
 const vmKey = (g) => (g.oneHand && VM.byType[g.type] === 'ak' ? 'pistol2' : vmvrFor(g.type) && VMH.on && VMH.byType[g.type] && VM.rigs[VMH.byType[g.type]] ? VMH.byType[g.type] : VM.byType[g.type]);
 const vmFitKey = (g) => (g.oneHand && VM.byType[g.type] === 'ak' ? g.type + '|1h' : g.type);
+const vmRigKeys = () => Array.from(new Set(Object.keys(VM.byType).map((type) => vmKey({ type }))));   // opt: the rigs the guns really use (the AWM's own take is only used with ?awmvr=off)
 function vmGunFit(g, key) {
   const t = vmFitKey(g), base = t === g.type ? t : 'm1911', F = VM.fit[t];
   if (F !== undefined) return F;
@@ -37490,7 +37529,7 @@ function rwTangent(room, wi, out) {                               // the world d
 }
 
 // Built with the room's shell (roomBuilder): the masks on the walls and bands, the cavities behind.
-function rwBuild(room, walls, bands) {
+function* rwBuild(room, walls, bands) {                          // opt: a generator (one wall per builder slice)
   room.rw = null;
   if (!RW.on || !room.layout || room.layout.fac || room.layout.bay || !KIT.mat.paper) return;   // 3.07: not the range bay
   if (room.stair ? !RW.stair : room.kind !== 'normal') return;     // 2.86: stairwells break too (?rwstair=off)
@@ -37504,6 +37543,7 @@ function rwBuild(room, walls, bands) {
   for (let wi = 0; wi < 4; wi++) {
     const segs = segsAll[wi], wall = walls[wi];
     if (!segs.length || !wall) continue;
+    if (any) yield;
     any = true;
     const len = wi < 2 ? w : d, side = wi >= 2;
     if (Math.abs(wall.position.y - h / 2) < 1e-4) { wall.geometry.translate(0, h / 2, 0); wall.position.y = 0; }   // a centred plane: put its floor at y 0 like the doorway walls
@@ -37599,6 +37639,7 @@ function rwBuild(room, walls, bands) {
     }
   }
   if (!any) { room.rw = null; return; }
+  yield;
   const cav = new THREE.Group(); cav.name = 'room wall cavities';
   if (parts.steel.length) { const m = merged(parts.steel, MT.steel, false); room.ownGeo.push(m.geometry); cav.add(m); }
   for (const k of ['block', 'mortar', 'paper', 'wool']) {
@@ -40910,15 +40951,16 @@ function mergeVerticesFast(geometry) {
   const tmp = A.map((a) => new a.constructor(new a.array.constructor(a.count * a.itemSize), a.itemSize, a.normalized));
   const q = new Int32Array(comps), keep = new Int32Array(vc * comps), newIdx = new Uint32Array(vc), table = new Map(), next = new Int32Array(vc);
   const mul = Math.pow(10, Math.log10(1 / 1e-4)), add = 1e-4 * 0.5 * mul;
+  const raw = A.map((a) => (a.normalized || a.getX !== THREE.BufferAttribute.prototype.getX || a.getW !== THREE.BufferAttribute.prototype.getW ? null : a.array));   // plain attributes: the arrays read and written directly (what getX / setX do)
   let n = 0;
   for (let i = 0; i < vc; i++) {
     const index = indices ? indices.getX(i) : i;
     let h = 2166136261, c = 0;
-    for (let j = 0; j < A.length; j++) { const a = A[j]; for (let k = 0; k < a.itemSize; k++) { const v = ~~(a[G[k]](index) * mul + add); q[c++] = v; h = Math.imul(h ^ v, 16777619); } }
+    for (let j = 0; j < A.length; j++) { const a = A[j], r = raw[j], z = a.itemSize; for (let k = 0; k < z; k++) { const v = ~~((r !== null ? r[index * z + k] : a[G[k]](index)) * mul + add); q[c++] = v; h = Math.imul(h ^ v, 16777619); } }
     let hit = -1, e = table.get(h);
     while (e !== undefined) { let same = true; const o = e * comps; for (let t = 0; t < comps; t++) if (keep[o + t] !== q[t]) { same = false; break; } if (same) { hit = e; break; } e = next[e] >= 0 ? next[e] : undefined; }
     if (hit >= 0) { newIdx[i] = hit; continue; }
-    for (let j = 0; j < A.length; j++) { const a = A[j], t = tmp[j]; for (let k = 0; k < a.itemSize; k++) t[S[k]](n, a[G[k]](index)); }
+    for (let j = 0; j < A.length; j++) { const a = A[j], t = tmp[j], r = raw[j], z = a.itemSize; if (r !== null) { const o = t.array; for (let k = 0; k < z; k++) o[n * z + k] = r[index * z + k]; } else for (let k = 0; k < z; k++) t[S[k]](n, a[G[k]](index)); }
     keep.set(q, n * comps);
     const head = table.get(h); next[n] = head === undefined ? -1 : head; table.set(h, n);
     newIdx[i] = n; n++;
@@ -41393,7 +41435,21 @@ const _skW = { d1: new THREE.Vector3(), d2: new THREE.Vector3(), n1: new THREE.V
 const _mwP = new THREE.Vector3(), _mwS = new THREE.Vector3();
 function mwPos(o, v) { return v.setFromMatrixPosition(o.matrixWorld); }
 function mwQuat(o, q) { o.matrixWorld.decompose(_mwP, q, _mwS); return q; }
-function mwChain(o, stop) { const p = o.parent; if (p && p !== stop) mwChain(p, stop); if (o.matrixAutoUpdate) o.updateMatrix(); o.matrixWorld.multiplyMatrices(p.matrixWorld, o.matrix); }
+function mwOwn(o) { if (o.matrixAutoUpdate) o.updateMatrix(); o.matrixWorld.multiplyMatrices(o.parent.matrixWorld, o.matrix); }
+// opt: per driven bone (DRIVE_ORDER), its ancestors up to the skin's holder whose world matrix is not current at that point of
+// enemySkinSync's pass, top first. (It used to refresh the whole chain for every bone.) A property of the skeleton: once per man.
+function skinChains(S) {
+  const cur = new Set(), out = [];
+  for (const k of DRIVE_ORDER) {
+    const t = S.T[k], L = [];
+    for (let p = t.parent; p && p !== S.holder; p = p.parent) if (!cur.has(p)) L.push(p);
+    L.reverse(); out.push(L);
+    for (const p of L) cur.add(p);
+    for (const q of [...cur]) for (let a = q.parent; a; a = a.parent) if (a === t) { cur.delete(q); break; }   // t turns now: what hangs under it is stale
+    cur.add(t);
+  }
+  return out;
+}
 // PERF pass 3: his root and everything on it but the skinned model (driver bones, gun, capsules). The skin (~180 nodes)
 // was refreshed 4-5 times a frame by the pose's whole-root updates; enemySkinSync writes it from the driver and refreshes
 // it once at the end, and nothing reads the skin's matrices before that. No skin = the whole root, as before.
@@ -41409,7 +41465,7 @@ function enemySkinSync(e) {
   if (!S) return;
   if (e.ngrOn && e._ngrAt !== TICK_AT && (e.ngrOn[0] || e.ngrOn[1])) { e.ngrOn[0] = e.ngrOn[1] = false; ngripHands(e); }   // 3.99: posed elsewhere (hands up, down, dead, emote): his own hands back (they stayed shrunk)
   enemyLodTick(e);                                                 // enemy LODs: geometry by distance
-  const B = e.B, T = S.T;
+  const B = e.B, T = S.T, CH = S.chains || (S.chains = skinChains(S));
   eRootUpd(e, true);
   S.holder.updateWorldMatrix(false, false);
   for (let di = 0; di < DRIVE_ORDER.length; di++) {
@@ -41424,7 +41480,7 @@ function enemySkinSync(e) {
       F = frameQ(h, (arm.up ? d1 : d2).negate(), W.F);
     } else F = mwQuat(B[k], _skW.F);
     const tw = F.multiply(S.O[k]);                                // world frame x the offset measured on the model
-    if (t.parent !== S.holder) mwChain(t.parent, S.holder);    // PERF: refresh only up to the skin's holder (was a climb to the scene root per bone)
+    { const C = CH[di]; for (let ci = 0; ci < C.length; ci++) mwOwn(C[ci]); }   // PERF: refresh only the ancestors that are not current (was a climb to the scene root, then to the holder, per bone)
     t.quaternion.copy(mwQuat(t.parent, _sk.q).invert().multiply(tw));
     if (k === 'pelvis') { mwPos(B.pelvis, _sk.s); t.position.copy(t.parent.worldToLocal(_sk.s)); }
     t.updateWorldMatrix(false, false);   // PERF: own matrix only (was its whole subtree per driven bone: O(n^2)); every later bone refreshes its parents above, one subtree pass after the loop
@@ -42687,9 +42743,25 @@ function boxDist(x, z, b) {
   const lx = dx * c - dz * s, lz = dx * s + dz * c;
   return Math.hypot(Math.max(Math.abs(lx) - b.hx, 0), Math.max(Math.abs(lz) - b.hz, 0));
 }
+const _tbKey = [0.5, 0.5, 0.5, 0.5];                              // tableBoxes' scratch key (doubles)
 // World AABB footprint of a table (upright or on its side), in room-local coordinates.
 function tableBoxes(room) {
   if (room._tbAt === TICK_AT && room._tbN === props.length && room._tb) return room._tb;   // PERF pass 3: once a frame per room (every man asked twice a frame; tables only move in the physics step)
+  const ks = _tbKey, ro = room.origin; let kn = 4;                  // opt: every number the boxes depend on; the same as last time = the same boxes
+  ks[0] = ro.x; ks[1] = ro.y; ks[2] = ro.z; ks[3] = rF(room);
+  for (let i = 0; i < props.length; i++) {
+    const p = props[i];
+    if (!p.table || !p.inWorld || !insideRoom(room, p.root.position.x, p.root.position.z, 0.3, p.root.position.y)) continue;
+    const P = p.root.position, Q = p.root.quaternion;
+    ks[kn++] = P.x; ks[kn++] = P.y; ks[kn++] = P.z; ks[kn++] = Q.x; ks[kn++] = Q.y; ks[kn++] = Q.z; ks[kn++] = Q.w;
+  }
+  const k0 = room._tbK;
+  if (room._tb && k0 && k0.length === kn) {
+    let same = true;
+    for (let i = 0; i < kn; i++) if (k0[i] !== ks[i]) { same = false; break; }
+    if (same) { room._tbAt = TICK_AT; room._tbN = props.length; return room._tb; }
+  }
+  room._tbK = ks.slice(0, kn);
   const out = [];
   room._tbAt = TICK_AT; room._tbN = props.length; room._tb = out;
   for (const p of props) {
@@ -42758,6 +42830,24 @@ function navLine(G, ax, az, bx, bz) {
 function findPath(room, sx, sz, tx, tz) {                        // PERF pass 3: the grid is shared now; a search's door stamps go with it (they never outlived one before)
   try { return findPath0(room, sx, sz, tx, tz); } finally { if (room._navG) room._navG.dyn = null; }
 }
+// Connected areas of a big grid (the complex's floors, never changed after they are made), labelled once: 4-way, which is
+// what the search allows (a diagonal step needs both straight ones free).
+function navComp(G) {
+  if (G._comp) return G._comp;
+  const { g, nx } = G, n = g.length, C = new Int32Array(n), Q = new Int32Array(n); let id = 0;
+  for (let i = 0; i < n; i++) {
+    if (g[i] || C[i]) continue;
+    let q = 0; C[i] = ++id; Q[q++] = i;
+    while (q) {
+      const k = Q[--q], x = k % nx;
+      if (x > 0 && !g[k - 1] && !C[k - 1]) { C[k - 1] = id; Q[q++] = k - 1; }
+      if (x < nx - 1 && !g[k + 1] && !C[k + 1]) { C[k + 1] = id; Q[q++] = k + 1; }
+      if (k >= nx && !g[k - nx] && !C[k - nx]) { C[k - nx] = id; Q[q++] = k - nx; }
+      if (k + nx < n && !g[k + nx] && !C[k + nx]) { C[k + nx] = id; Q[q++] = k + nx; }
+    }
+  }
+  return G._comp = C;
+}
 function findPath0(room, sx, sz, tx, tz) {
   const G = navGrid(room), s = navSnap(G, sx, sz), t = navSnap(G, tx, tz);
   if (!s || !t) return null;
@@ -42787,8 +42877,10 @@ function findPath0(room, sx, sz, tx, tz) {
     return top;
   };
   const hw = N > 30000 ? 1.6 : 1;                                   // big grids (the yard): weighted A*, a few % longer paths, far fewer cells opened
-  const hfn = (i) => { const dx = Math.abs(i % G.nx - t[0]), dz = Math.abs(((i / G.nx) | 0) - t[1]); return (Math.max(dx, dz) + 0.414 * Math.min(dx, dz)) * hw; };
-  gS[si] = 0; from[si] = -1; seen[si] = gen; push(hfn(si), si);
+  const NX = G.nx, NZ = G.nz, GG = G.g, tx0 = t[0], tz0 = t[1];      // locals: this loop runs up to 60k cells on the complex's floors
+  if (N > 20000 && navComp(G)[si] !== G._comp[ti]) return null;      // walled off from each other: the search would open every cell he can reach and fail
+  const hfn = (x, z) => { const dx = Math.abs(x - tx0), dz = Math.abs(z - tz0); return (dx > dz ? dx + 0.414 * dz : dz + 0.414 * dx) * hw; };
+  gS[si] = 0; from[si] = -1; seen[si] = gen; push(hfn(s[0], s[1]), si);
   let found = false, guard = 0;
   const cap = Math.max(20000, N);
   while (hn > 0 && guard++ < cap) {
@@ -42796,16 +42888,16 @@ function findPath0(room, sx, sz, tx, tz) {
     if (shut[i] === gen) continue;
     shut[i] = gen;
     if (i === ti) { found = true; break; }
-    const ix = i % G.nx, iz = (i / G.nx) | 0;
+    const ix = i % NX, iz = (i / NX) | 0, gi = gS[i];
     for (let dz = -1; dz <= 1; dz++) for (let dx = -1; dx <= 1; dx++) {
       if (!dx && !dz) continue;
       const nx = ix + dx, nz = iz + dz;
-      if (nx < 0 || nz < 0 || nx >= G.nx || nz >= G.nz) continue;
-      const ni = nz * G.nx + nx;
-      if (G.g[ni] || shut[ni] === gen || (DY && DY[ni] && ni !== ti)) continue;
-      if (dx && dz && (G.g[iz * G.nx + nx] || G.g[nz * G.nx + ix])) continue;   // no cutting corners
-      const ng = gS[i] + (dx && dz ? 1.414 : 1);
-      if (seen[ni] !== gen || ng < gS[ni]) { seen[ni] = gen; gS[ni] = ng; from[ni] = i; push(ng + hfn(ni), ni); }
+      if (nx < 0 || nz < 0 || nx >= NX || nz >= NZ) continue;
+      const ni = nz * NX + nx;
+      if (GG[ni] || shut[ni] === gen || (DY && DY[ni] && ni !== ti)) continue;
+      if (dx && dz && (GG[iz * NX + nx] || GG[nz * NX + ix])) continue;   // no cutting corners
+      const ng = gi + (dx && dz ? 1.414 : 1);
+      if (seen[ni] !== gen || ng < gS[ni]) { seen[ni] = gen; gS[ni] = ng; from[ni] = i; push(ng + hfn(nx, nz), ni); }
     }
   }
   if (!found) return null;
@@ -48148,7 +48240,8 @@ const TERM = {
   cv: null, ctx: null, tex: null, mat: null, screen: null, cursor: null, room: null,
   page: (() => { try { const p = localStorage.getItem('cqcvr.termPage.v1'); return ['ops', 'director', 'opfor', 'loadout', 'comfort', 'records', 'system'].includes(p) ? p : 'ops'; } catch (e) { return 'ops'; } })(),
   hover: null, flashId: null, flashUntil: 0, wheelT: 0, hits: [], dirty: true, awake: false, lastDraw: -99, msg: '', msgT: -99,
-  confirm: null, hands: new Map(), deskHit: null, deskHinted: false
+  confirm: null, hands: new Map(), deskHit: null, deskHinted: false,
+  rec: { dry: false, ok: false, at: -99, a: [], b: [], st: Object.create(null), fn: Object.create(null), px: null, real: null }   // PERF: termRefresh's recorder
 };
 const TERM_LW = 1536, TERM_LH = 640;   // layout units (step 56: 2.4:1). Pages draw in the left 1024; QUICK is on the right
 const TERM_PW = 1024;                  // step 56: the page column every tab was designed for
@@ -48458,6 +48551,35 @@ const T_X0 = 300, T_CW = 1008 - T_X0;   // where the controls start on a label +
 
 // PERF: true once the asleep picture is on the canvas with every font it uses loaded; a later asleep redraw would be the same pixels
 function fontsReady(fam, w, txt) { try { return !!(document.fonts && document.fonts.check(`${w} 20px ${fam}`, txt)); } catch (e) { return false; } }
+// PERF: the live refresh (twice a second: clock, run timer, fps) repainted the whole canvas and uploaded it with its mipmaps
+// (8.8 MB on a computer, 4 MB in the headset) even when nothing on it had changed. termRefresh runs the same drawing code
+// into a recorder first and paints only when a call differs from the ones the canvas holds (exact comparison, no hash).
+// Always painted: the class page (images arrive on their own), until the web fonts are in, and once in 30 s.
+function termRecCtx() {
+  const R = TERM.rec, grad = { addColorStop: (o, c) => { R.a.push(o, c); } };
+  return (R.px = new Proxy({}, {
+    get: (_, k) => (k in R.st ? R.st[k] : R.fn[k] || (R.fn[k] = (...v) => {
+      R.a.push(k);
+      for (let i = 0; i < v.length; i++) R.a.push(v[i]);
+      if (k === 'measureText') { const c = R.real; c.save(); c.font = R.st.font; const m = c.measureText(v[0]); c.restore(); return m; }
+      return String(k).startsWith('create') ? grad : undefined;
+    })),
+    set: (_, k, v) => { R.st[k] = v; R.a.push(k, v); return true; }
+  }));
+}
+function termRefresh(now) {
+  const R = TERM.rec, real = TERM.ctx, B = R.b;
+  if (TERM.page === 'classes' || now - R.at > 30) { R.at = now; termDraw(now); return; }
+  const A = R.a;
+  A.length = 0; R.real = real; R.dry = true; TERM.ctx = R.px || termRecCtx();
+  try { termDraw(now); } finally { TERM.ctx = real; R.dry = false; }
+  let same = R.ok && A.length === B.length;
+  for (let i = 0; same && i < A.length; i++) if (A[i] !== B[i]) same = false;
+  if (same) return;
+  termDraw(now);
+  R.b = A; R.a = B; R.at = now;                                    // these calls are on the canvas now
+  R.ok = fontsReady(TC.mono, 700, 'Aa0') && fontsReady(TC.sans, 500, 'Aa0') && fontsReady(TC.sans, 600, 'Aa0') && fontsReady(TC.sans, 700, 'Aa0');
+}
 function termDraw(now) {
   const { ctx, cv } = TERM, W = TERM_LW, H = TERM_LH;
   TERM.hits.length = 0; TERM.lastDraw = now; TERM.dirty = false; TERM.sleepDrawn = false;
@@ -48491,6 +48613,8 @@ function termDraw(now) {
   g.addColorStop(0, 'rgba(0, 0, 0, 0)'); g.addColorStop(1, 'rgba(0, 0, 0, 0.3)');
   ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
   ctx.restore();
+  if (TERM.rec.dry) return;                                       // termRefresh's recording pass: nothing was painted
+  TERM.rec.ok = false;
   TERM.tex.needsUpdate = true;
   TERM.sleepDrawn = !TERM.awake && fontsReady(TC.mono, 700, 'OPCOM') && fontsReady(TC.sans, 600, 'Step closer to use');
 }
@@ -48960,7 +49084,8 @@ function termUpdate(dt) {
   if (TERM.confirm && now > TERM.confirm.until) { TERM.confirm = null; TERM.dirty = true; }
   if (TERM.flashId && now > TERM.flashUntil) { TERM.flashId = null; TERM.dirty = true; }
   if (TERM.dirty && !TERM.awake && TERM.sleepDrawn) { TERM.hits.length = 0; TERM.lastDraw = now; TERM.dirty = false; }   // PERF: asleep and already drawn asleep: the same picture
-  if (TERM.dirty || (TERM.awake && now - TERM.lastDraw > C.refresh)) termDraw(now);
+  if (TERM.dirty) termDraw(now);
+  else if (TERM.awake && now - TERM.lastDraw > C.refresh) termRefresh(now);
 }
 
 /* ============================================================================
@@ -52877,6 +53002,7 @@ function cshChunk() {
   C.lights_pars_begin += `
 #define CQC_CSH
 uniform vec4 uCsA[ ${N} ], uCsB[ ${N} ], uCsK;
+uniform vec3 uCsL, uCsH;
 uniform vec2 uCsX;
 `;
   C.aomap_fragment += `
@@ -52884,6 +53010,7 @@ uniform vec2 uCsX;
 if ( uCsK.x > 0.5 ) {
   mat3 csVR = transpose( mat3( viewMatrix ) );
   vec3 csP = csVR * ( geometryPosition - viewMatrix[ 3 ].xyz ), csN = csVR * geometryNormal;
+  if ( all( greaterThan( csP, uCsL ) ) && all( lessThan( csP, uCsH ) ) ) {   // 4.17: outside every capsule's reach (ceilings, far walls): nothing to add up
   float csAo = 1.0, csSh = 0.0;
   for ( int i = 0; i < ${N}; i ++ ) {
     if ( float( i ) >= uCsK.y ) break;
@@ -52912,13 +53039,14 @@ if ( uCsK.x > 0.5 ) {
   reflectedLight.indirectSpecular *= mix( 1.0, csAm, 0.7 );
   reflectedLight.directDiffuse *= csDs;
   reflectedLight.directSpecular *= csDs;
+  }
 }
 #endif
 `;
   for (const k in CSH.u) { const v = CSH.u[k].value; if (v && v.clone) v.clone = function () { return this; }; }
   CSH.u.uCsA.value.clone = CSH.u.uCsB.value.clone = undefined;
   for (const k of ['standard', 'physical', 'lambert', 'phong', 'toon']) if (L[k]) {
-    L[k].uniforms.uCsK = CSH.u.uCsK; L[k].uniforms.uCsA = CSH.u.uCsA; L[k].uniforms.uCsB = CSH.u.uCsB;
+    L[k].uniforms.uCsK = CSH.u.uCsK; L[k].uniforms.uCsA = CSH.u.uCsA; L[k].uniforms.uCsB = CSH.u.uCsB; L[k].uniforms.uCsL = CSH.u.uCsL; L[k].uniforms.uCsH = CSH.u.uCsH;
   }
 }
 // Whose capsules a drawn object is (a man's, a prop's): set on the root when it is first chosen (CSH.ver re-reads the cache)
@@ -52934,6 +53062,10 @@ function cshTag(root, w) { if (root && root.userData.cqcCs !== w) { root.userDat
 function cshPut(a, b, r, str) {
   const i = CSH.n; if (i >= CSH.N) return false;
   CSH.u.uCsA.value[i].set(a.x, a.y, a.z, r); CSH.u.uCsB.value[i].set(b.x, b.y, b.z, str);
+  const L = CSH.u.uCsL.value, H = CSH.u.uCsH.value, w = Math.max(4.48 * r, r + 1.2) + 0.01, v = 4.48 * r + 0.01;   // the box round every capsule's reach (the shader's own per-capsule limits, 1 cm over)
+  if (!i) { L.set(1e9, 1e9, 1e9); H.set(-1e9, -1e9, -1e9); }
+  L.x = Math.min(L.x, a.x - w, b.x - w); L.z = Math.min(L.z, a.z - w, b.z - w); L.y = Math.min(L.y, Math.min(a.y, b.y) - Math.max(2.61, v));
+  H.x = Math.max(H.x, a.x + w, b.x + w); H.z = Math.max(H.z, a.z + w, b.z + w); H.y = Math.max(H.y, a.y + v, b.y + v);
   CSH.n++; return true;
 }
 // Once a frame, at the main scene's first draw: the nearest men (4 capsules each) and loose props (one each) to your eyes.
@@ -52990,6 +53122,19 @@ function cshTick() {
 // shadows, the grime field and the room fill (CQC_SAFE), and if that fails too without its own shader patch. Logged in the
 // crash log line.
 const SHG = { on: !/[?&]shguard=off\b/.test(QS), seen: new WeakSet(), bad: new Set(), at: 0, n: 0, fixed: 0, ext: null, log: '' };
+// opt: at the title: programs that linked are marked now (two driver round trips each: hundreds of them in the first second of play
+// was a hitch). A failed one is not marked: shgTick finds, reports and rebuilds it as always.
+function shgSeenTitle() {
+  if (!SHG.on || gameStarted) return;
+  const gl = renderer.getContext();
+  if (gl.isContextLost()) return;
+  if (SHG.ext === null) SHG.ext = gl.getExtension('KHR_parallel_shader_compile') || false;
+  for (const pg of renderer.info.programs) {
+    const P = pg.program; if (!P || SHG.seen.has(P)) continue;
+    if (SHG.ext && !gl.getProgramParameter(P, SHG.ext.COMPLETION_STATUS_KHR)) continue;
+    if (gl.getProgramParameter(P, gl.LINK_STATUS)) SHG.seen.add(P);
+  }
+}
 function shgTick(now) {
   if (!SHG.on || now < SHG.at) return;
   SHG.at = now + 1000;
@@ -55223,7 +55368,7 @@ const PHYS_NAN = { n: 0, seen: new Set() };
 // and the panic leaves its body set borrowed: every later physics call then throws "recursive use of an object detected"
 // (the game kept running but physics was gone). Removed handles are kept; a call on one returns a harmless value instead,
 // and a second removal is skipped. ?dev logs each place that did it once.
-const PHYS_DEAD = { on: !/[?&]deadguard=off\b/.test(QS), b: new Set(), c: new Set(), n: 0, seen: new Set() };
+const PHYS_DEAD = { on: !/[?&]deadguard=off\b/.test(QS), n: 0, seen: new Set() };   // PERF: a removed body / collider carries .cqcDead (were two Sets of handles that only grew, looked up on every physics call)
 // 4.01 FASTSHAPE (?fastshape=off): Rapier's world.intersectionWithShape (one hit) called the filter predicate on EVERY
 // collider whenever nothing intersected (measured: 2907 predicate calls for a query in empty space, 4 when it hit), so a
 // gun / hand clip check in free air cost a full scan. The many-hits version walks the spatial index (0 calls in empty
@@ -55239,7 +55384,8 @@ function physFastShape() {
 }
 function physDeadGuard() {
   if (!PHYS_DEAD.on || !RAPIER.RigidBody || !RAPIER.Collider) return;
-  const Db = PHYS_DEAD.b, Dc = PHYS_DEAD.c, dev = /[?&]dev\b/.test(QS);
+  const dev = /[?&]dev\b/.test(QS);
+  RAPIER.RigidBody.prototype.cqcDead = false; RAPIER.Collider.prototype.cqcDead = false;   // Rapier keeps one JS object per handle until it is removed
   const V3 = () => ({ x: 0, y: 0, z: 0 }), Q4 = () => ({ x: 0, y: 0, z: 0, w: 1 });
   const vec = new Set(['translation', 'nextTranslation', 'linvel', 'angvel', 'localCom', 'worldCom', 'userForce', 'userTorque', 'halfExtents', 'principalInertia', 'effectiveInvMass', 'invPrincipalInertiaSqrt', 'heightfieldScale']);
   const quat = new Set(['rotation', 'nextRotation', 'principalInertiaLocalFrame']);
@@ -55260,8 +55406,8 @@ function physDeadGuard() {
       P[m] = function (a, b, c, d) { if (deadOf(this)) { note(kind, m); return def(); } return f.call(this, a, b, c, d); };   // fixed args: no array per call (hot path)
     }
   };
-  wrap(RAPIER.RigidBody.prototype, Db, 'body', (o) => Db.has(o.handle));
-  wrap(RAPIER.Collider.prototype, Dc, 'collider', (o) => Dc.has(o.handle));
+  wrap(RAPIER.RigidBody.prototype, null, 'body', (o) => o.cqcDead);
+  wrap(RAPIER.Collider.prototype, null, 'collider', (o) => o.cqcDead);
   // joints: removing a body removes its joints with it, and a method on a removed joint (door motor, ragdoll limit) panics Rapier the same way
   const jdead = (o) => { try { return !o.rawSet || !o.rawSet.contains(o.handle); } catch (e) { return true; } };
   const jseen = new Set();
@@ -55275,17 +55421,17 @@ function physDeadGuard() {
   }
   const rb = world.removeRigidBody, rc = world.removeCollider, rj = world.removeImpulseJoint, cc = world.createCollider, cj = world.createImpulseJoint;
   world.removeRigidBody = function (b) {
-    if (!b || Db.has(b.handle)) { note('world', 'removeRigidBody'); return; }
-    if (!b.isValid()) { Db.add(b.handle); note('world', 'removeRigidBody'); return; }
+    if (!b || b.cqcDead) { note('world', 'removeRigidBody'); return; }
+    if (!b.isValid()) { b.cqcDead = true; note('world', 'removeRigidBody'); return; }
     const n = b.numColliders();
-    for (let i = 0; i < n; i++) { const c = b.collider(i); if (c) Dc.add(c.handle); }
-    Db.add(b.handle);
+    for (let i = 0; i < n; i++) { const c = b.collider(i); if (c) c.cqcDead = true; }
+    b.cqcDead = true;
     return rb.call(this, b);
   };
   world.removeCollider = function (c, wake) {
-    if (!c || Dc.has(c.handle)) { note('world', 'removeCollider'); return; }
-    if (!c.isValid()) { Dc.add(c.handle); note('world', 'removeCollider'); return; }
-    Dc.add(c.handle);
+    if (!c || c.cqcDead) { note('world', 'removeCollider'); return; }
+    if (!c.isValid()) { c.cqcDead = true; note('world', 'removeCollider'); return; }
+    c.cqcDead = true;
     return rc.call(this, c, wake);
   };
   world.removeImpulseJoint = function (j, wake) {
@@ -55293,11 +55439,11 @@ function physDeadGuard() {
     return rj.call(this, j, wake);
   };
   world.createCollider = function (desc, body) {
-    if (body && Db.has(body.handle)) { note('world', 'createCollider'); return null; }
+    if (body && body.cqcDead) { note('world', 'createCollider'); return null; }
     return cc.call(this, desc, body);
   };
   world.createImpulseJoint = function (p, b1, b2, wake) {
-    if ((b1 && Db.has(b1.handle)) || (b2 && Db.has(b2.handle))) { note('world', 'createImpulseJoint'); return null; }
+    if ((b1 && b1.cqcDead) || (b2 && b2.cqcDead)) { note('world', 'createImpulseJoint'); return null; }
     return cj.call(this, p, b1, b2, wake);
   };
   // 2.77: queries. A removed collider / body given as an exclude is dropped; a removed one asked about (contact pair) answers
@@ -55320,7 +55466,7 @@ function physDeadGuard() {
     }
     return w;
   };
-  const isDead = (o) => (o instanceof RAPIER.Collider && Dc.has(o.handle)) || (o instanceof RAPIER.RigidBody && Db.has(o.handle));
+  const isDead = (o) => o.cqcDead === true;
   const pairs = new Set(['contactPair', 'intersectionPair', 'contactPairsWith', 'intersectionPairsWith', 'castCollider']);
   for (const m of ['castRay', 'castRayAndGetNormal', 'intersectionsWithRay', 'intersectionWithShape', 'intersectionsWithShape', 'projectPoint', 'projectPointAndGetFeature',
     'intersectionsWithPoint', 'castShape', 'castCollider', 'collidersWithAabbIntersectingAabb', 'contactPair', 'intersectionPair', 'contactPairsWith', 'intersectionPairsWith']) {
@@ -57196,9 +57342,15 @@ function updateContact() {
     n++;
   };
   // Loose things: props, tables, dropped guns and magazines.
-  for (const p of props) {
+  for (let pi = 0; pi < props.length; pi++) {
+    const p = props[pi];
     if (!p.inWorld || !p.body || p.kinematic || p.holders.length || !p.root.visible) continue;
     const asleep = p.body.isSleeping();                              // PERF Task 9: a sleeping body has not moved: its last pose (each Rapier read makes a JS object)
+    if (!asleep) { if (p._ucK) p._ucK = null; }
+    else if (p._ucK) {                                               // opt: asleep and worked out already: the same quad (or none) until it wakes
+      const U = p._ucK, hh = p.half;
+      if (U[8] === hh.x && U[9] === hh.y && U[10] === hh.z) { if (U[7] > 0) add(U[0], U[1], U[2], U[3], U[4], U[5], U[6]); continue; }
+    }
     const t = asleep && p._ucT ? p._ucT : (p._ucT = p.body.translation());
     if ((t.x - hx) * (t.x - hx) + (t.z - hz) * (t.z - hz) > R2) continue;
     const r = asleep && p._ucR ? p._ucR : (p._ucR = p.body.rotation());
@@ -57220,11 +57372,13 @@ function updateContact() {
       p.p10Support = hit ? t.y - p10Toi(hit) : 0;
     }
     const gap = Math.max(0, t.y - ey - p.p10Support);
-    if (gap > C.lift) continue;
+    if (gap > C.lift) { if (asleep) p._ucK = new Float64Array([0, 0, 0, 0, 0, 0, 0, 0, h.x, h.y, h.z]); continue; }
     const fade = 1 - gap / C.lift;
     let s = C.prop * fade * clamp(0.4 + ey * 4, 0.4, 1);
     if (p.table) s *= 0.6;
-    add(t.x, p.p10Support, t.z, 2 * eu + C.pad + gap, 2 * ew + C.pad + gap, Math.atan2(-uz, ux), s);
+    const ucA = Math.atan2(-uz, ux);
+    if (asleep) p._ucK = new Float64Array([t.x, p.p10Support, t.z, 2 * eu + C.pad + gap, 2 * ew + C.pad + gap, ucA, s, 1, h.x, h.y, h.z]);
+    add(t.x, p.p10Support, t.z, 2 * eu + C.pad + gap, 2 * ew + C.pad + gap, ucA, s);
   }
   // Fixed pieces in visible rooms: crates, lockers, cabinets, shelving, desks.
   const RA = roomsArr();
@@ -57232,12 +57386,18 @@ function updateContact() {
     const room = RA[ri];
     if (!room.active || !room.group.visible || !room.cover) continue;
     const o = room.origin;
-    for (const rec of room.cover.list) {
+    const CL = room.cover.list;
+    for (let ci = 0; ci < CL.length; ci++) {
+      const rec = CL[ci];
       if (rec.type === 'crate') { if (rec.broken || rec.base) continue; }
       else if (rec.type !== 'soft' && rec.type !== 'hard') continue;   // step 17: columns too
-      const f = rec.f, sz = rec.s;
-      if (!f || !sz || (sz.y0 || 0) > 0.05) continue;              // wall-hung pieces don't touch the floor
-      add(rWX(room, f.x), o.y, rWZ(room, f.z), 2 * sz.hx + C.pad, 2 * sz.hz + C.pad, (f.ry || 0) + rYaw(room), C.furniture);
+      let U = rec._uc;                                             // opt: room-local place and size, worked out once per piece
+      if (U === undefined) {
+        const f = rec.f, sz = rec.s;
+        U = rec._uc = !f || !sz || (sz.y0 || 0) > 0.05 ? null : new Float64Array([f.x, f.z, 2 * sz.hx + C.pad, 2 * sz.hz + C.pad, f.ry || 0]);   // wall-hung pieces don't touch the floor
+      }
+      if (!U) continue;
+      add(rWX(room, U[0]), o.y, rWZ(room, U[1]), U[2], U[3], U[4] + rYaw(room), C.furniture);
     }
   }
   // Him: boots and the shadow of his body; a body on the floor.
@@ -57403,6 +57563,7 @@ function soundAt(pos, fn, o = null) {
   audio.delay = A.speedOfSound ? dist2 / 343 : 0;
   try { fn(dist2, occl); } finally { audio.dest = null; audio.verbDest = null; audio.echoDest = null; audio.delay = 0; }
 }
+const _lsV = { L: null, v: new Float64Array(9) };                 // the listener values last written
 function updateListener() {
   const L = audio.ctx.listener;
   _p10.a.setFromMatrixPosition(camera.matrixWorld);
@@ -57410,9 +57571,18 @@ function updateListener() {
   _p10.b.set(0, 0, -1).applyQuaternion(_p10.q);
   _p10.c.set(0, 1, 0).applyQuaternion(_p10.q);
   if (L.positionX) {
-    L.positionX.value = _p10.a.x; L.positionY.value = _p10.a.y; L.positionZ.value = _p10.a.z;
-    L.forwardX.value = _p10.b.x; L.forwardY.value = _p10.b.y; L.forwardZ.value = _p10.b.z;
-    L.upX.value = _p10.c.x; L.upY.value = _p10.c.y; L.upZ.value = _p10.c.z;
+    const V = _lsV, a = _p10.a, b = _p10.b, c = _p10.c;           // opt: each AudioParam written only when its value changes
+    if (V.L !== L) { V.L = L; V.v.fill(NaN); }
+    const v = V.v;
+    if (v[0] !== a.x) L.positionX.value = v[0] = a.x;
+    if (v[1] !== a.y) L.positionY.value = v[1] = a.y;
+    if (v[2] !== a.z) L.positionZ.value = v[2] = a.z;
+    if (v[3] !== b.x) L.forwardX.value = v[3] = b.x;
+    if (v[4] !== b.y) L.forwardY.value = v[4] = b.y;
+    if (v[5] !== b.z) L.forwardZ.value = v[5] = b.z;
+    if (v[6] !== c.x) L.upX.value = v[6] = c.x;
+    if (v[7] !== c.y) L.upY.value = v[7] = c.y;
+    if (v[8] !== c.z) L.upZ.value = v[8] = c.z;
   } else {
     L.setPosition(_p10.a.x, _p10.a.y, _p10.a.z);
     L.setOrientation(_p10.b.x, _p10.b.y, _p10.b.z, _p10.c.x, _p10.c.y, _p10.c.z);
@@ -63587,7 +63757,7 @@ async function xboxWarm(say0) {
     };
     try {
       vmSetup();
-      const keys = Array.from(new Set(Object.values(VM.byType)));
+      const keys = vmRigKeys();
       const loads = Promise.all(keys.map(async (k) => {
         const V = await vmLoad(k); if (!V || !V.base) return;
         try { if (renderer.extensions.has('KHR_parallel_shader_compile')) await renderer.compileAsync(V.base, VM.cam, VM.scene); else renderer.compile(V.base, VM.cam, VM.scene); } catch (e) { /* compiles when it shows */ }
@@ -63686,7 +63856,7 @@ async function pcWarm(title) {
   const comp = async (root) => { try { const p = renderer.compileAsync(root, VM.cam, VM.scene); await Promise.race([p, new Promise((r) => setTimeout(r, 4000))]); PCW.n++; } catch (e) { /* compiles when it shows */ } };
   try {
     vmSetup();
-    for (const k of Array.from(new Set(Object.values(VM.byType)))) {
+    for (const k of vmRigKeys()) {
       if (gone()) break;
       if (VM.bad[k]) continue;
       let V = null; try { V = await vmLoad(k); } catch (e) { V = null; }
@@ -63777,6 +63947,7 @@ async function titlePreload() {
     if (!LITE.xbox) await tpreFinal();                             // 2.96: Xbox: never the whole scene at once (crash log: GPU reset here); the Start warm-up compiles one object at a time
                                                                    // what was made after the load (bench parts, outfits, ...) in both outputs + the post chain's own shaders
     partsOut();
+    try { shgSeenTitle(); } catch (e) { /* read in play */ }
     mark('final');
   } catch (e) { console.warn('[title preload]', e); }
   TPRE.busy = false; mark('done');
@@ -63803,6 +63974,9 @@ function tpreParts() {
     if (typeof ubInit === 'function') { ubInit(); if (ubOn()) for (const k of ['m203', 'gp25', 'vfgl', 'baym9', 'bay6h4', 'm433p', 'vog']) { try { tmp.push(ubTpl(k).clone()); } catch (e) { /* made at first use */ } } }
     if (AKMA.ready) { try { akmKit(); tmp.push(stkTpl('akStock', akmStockSpec).clone()); } catch (e) { /* made at first fit */ } }
     if (DRUM.on) for (const t of Object.keys(DRUM.T)) { try { const q = createMag(t, DRUM.T[t].cap, true); if (q) props0.push(q); } catch (e) { /* made at first use */ } }
+    // opt: caches a spare enemy gun with a random build filled in play (55-60 ms each): the M4's part templates, each gun's rail cloud (not once you have pressed Start)
+    if (M4A.ready && !gameStarted) for (const k of Object.keys(M4_PART_ID)) { try { m4Info(k); } catch (e) { /* made at first use */ } }
+    if (!gameStarted) for (const q of props) if (q.item && q.item.kind === 'gun' && q.item.model && !q.removing) { try { railCloud(q.item); } catch (e) { /* made at first use */ } }
   } catch (e) { console.warn('[title preload] parts', e); }
   const g = new THREE.Group(); g.position.set(0, -50, 0);
   for (const o of tmp) g.add(o);
@@ -64886,6 +65060,22 @@ function gltfParse(GLTFLoader, buffer) {
 }
 /* Studio build: the six gun models live next to this page (models/*.glb) instead of 28 MB of base64 in it.
    An embedded copy still wins if a page carries one. */
+// opt: the load's models start downloading together when the kit build begins (they were fetched one after another, after the
+// textures); the loaders below take the running request. The soldier follows when the guns are in. Not on low memory.
+const GLB_PRE = new Map(), GLB_ASKED = new Set();
+function glbBuf(url) {
+  GLB_ASKED.add(url);
+  const p = GLB_PRE.get(url);
+  if (p) { GLB_PRE.delete(url); return p; }
+  return netBuf(url);
+}
+function glbPrefetch() {
+  if (LOWMEM.on || LITE.xbox) return;
+  const start = (u) => { if (GLB_ASKED.has(u) || GLB_PRE.has(u)) return null; const p = netBuf(u); p.catch(() => { /* its loader reports it */ }); GLB_PRE.set(u, p); return p; };
+  const own = (id) => !document.getElementById(id), urls = ['m1911-glb', 'g17-glb', 'm4-glb', 'akmn-glb', 'awp-glb'].filter(own).map((id) => './models/' + id + '.glb');
+  for (const K of [G17A, M1911A, AKMA]) if (K.on) urls.push(K.url);
+  Promise.allSettled(urls.map(start)).then(() => { if (own('enemy-soldier') && !rleanMap()) start('./models/enemy-soldier.glb'); });
+}
 async function glbData(id) {
   const el = document.getElementById(id);
   if (el && el.textContent.trim()) {
@@ -64895,7 +65085,7 @@ async function glbData(id) {
     return bin.buffer;
   }
   if (LOWMEM.on && !/[?&]fullmodels\b/.test(QS)) { try { return await netBuf('./models/lite/' + id + '.glb'); } catch (e) { /* not there: the full one */ } }   // Xbox: the same models with 512 px textures (models/lite)
-  return await netBuf('./models/' + id + '.glb');   // slow-link pass: retried with backoff, bytes counted
+  return await glbBuf('./models/' + id + '.glb');   // slow-link pass: retried with backoff, bytes counted
 }
 async function m1911Load() {
   const bin = { buffer: await glbData('m1911-glb') };
@@ -65746,7 +65936,7 @@ function g17Measure() {
 /* --- the kit: the packed models + the built parts --- */
 async function g17AttLoad() {
   if (!G17A.on || G17A.ready || !EXTG.g17.ready) return;
-  const ab = await netBuf(G17A.url);   // slow-link pass
+  const ab = await glbBuf(G17A.url);   // slow-link pass
   const { GLTFLoader } = await import('three/addons/loaders/GLTFLoader.js');
   const gltf = await gltfParse(GLTFLoader, ab);
   for (const name of ['dot', 'dotGlass', 'canMD3', 'canSB100', 'comp']) {
@@ -67944,7 +68134,7 @@ function akmRailPose(side, z, P, Q) {
 async function akmAttLoad() {
   if (!AKMA.on || AKMA.ready || !X64.akmn.ready) return;
   akmPrepare();
-  const ab = await netBuf(AKMA.url);   // slow-link pass
+  const ab = await glbBuf(AKMA.url);   // slow-link pass
   const { GLTFLoader } = await import('three/addons/loaders/GLTFLoader.js');
   const gltf = await gltfParse(GLTFLoader, ab);
   for (const name of AKM_NODES) {
@@ -68562,7 +68752,7 @@ function m19Measure() {
 /* --- the kit: the packed models + the built parts --- */
 async function m19AttLoad() {
   if (!M1911A.on || M1911A.ready || !M1911.ready || !G17A.ready) return;
-  const ab = await netBuf(M1911A.url);   // slow-link pass
+  const ab = await glbBuf(M1911A.url);   // slow-link pass
   const { GLTFLoader } = await import('three/addons/loaders/GLTFLoader.js');
   const gltf = await gltfParse(GLTFLoader, ab);
   for (const name of ['can45', 'comp45']) {
@@ -72948,9 +73138,9 @@ function stealthMeter(dt) {
       document.body.appendChild(d); S.dom = d; S.domB = d.querySelector('#smBack'); S.domF = d.querySelector('#smFill');
     }
     if (S.vr) S.vr.visible = false;
-    if (k < 0.01) { if (S.dom.style.display !== 'none') S.dom.style.display = 'none'; return; }
+    if (k < 0.01) { if (S.dDisp !== 'none') { S.dDisp = 'none'; S.dom.style.display = 'none'; } return; }
     const R = Math.min(window.innerWidth, window.innerHeight) * (min ? 0.43 : 0.34), x = -Math.sin(ang) * R, y = -Math.cos(ang) * R;
-    if (S.dom.style.display !== 'block') S.dom.style.display = 'block';   // each value written only when its string changes (same strings as before)
+    if (S.dDisp !== 'block') { S.dDisp = 'block'; S.dom.style.display = 'block'; }   // each value written only when its string changes (same strings as before)
     const tf = `translate(${x}px, ${y}px) rotate(${-ang}rad) scale(${min ? 0.7 : 1})`, da = `${k} 1`, op = String(clamp(0.25 + k * 0.75) * (min ? 0.7 : 1));
     if (tf !== S.dTf) { S.dom.firstChild.style.transform = tf; S.dTf = tf; }
     if (col !== S.dCol) { S.domB.setAttribute('stroke', col); S.domF.setAttribute('stroke', col); S.dCol = col; }
@@ -72958,7 +73148,7 @@ function stealthMeter(dt) {
     if (op !== S.dOp) { S.dom.style.opacity = op; S.dOp = op; }
     return;
   }
-  if (S.dom) S.dom.style.display = 'none';
+  if (S.dom && S.dDisp !== 'none') { S.dDisp = 'none'; S.dom.style.display = 'none'; }
   if (!S.vr) {                                                        // headset: a chevron on a ring 26 deg off the view axis
     const g = new THREE.Group(), sh = new THREE.Shape([[-0.014, -0.004], [0, 0.008], [0.014, -0.004], [0.014, 0.0], [0, 0.012], [-0.014, 0.0]].map(([x, y]) => new THREE.Vector2(x, y)));
     S.vrMat = new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0, depthTest: false, depthWrite: false, toneMapped: false });

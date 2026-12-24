@@ -301,11 +301,12 @@ if (zN.y > 0.6) {                                                            // 
 } else {                                                                     // walls: streaks from the ceiling, rising damp
   float al = dot(vWPos.xz, vec2(-zN.z, zN.x));
   // water runs: a photographed streak pattern (one fetch; channel by 1.7 m stretch of wall), only where the leak source is wet
-  vec3 stx = texture(uStreak, vec2(al * 0.24, (zlh - uFtf) * 0.2)).rgb; float sel = zcN(vec2(al * 0.6, 4.2));
-  float run = sel < 0.33 ? stx.r : (sel < 0.66 ? stx.g : stx.b);
-  float src = zhm ? zmk.b : zcF(vec2(al * 0.35, vWPos.y * 0.05) + 9.1);
+  vec3 stx = texture(uStreak, vec2(al * 0.24, (zlh - uFtf) * 0.2)).rgb;
+  float src = zhm ? zmk.b : zcF(vec2(al * 0.35, vWPos.y * 0.05) + 9.1), run = 0.0;
+  if (src > (zbase ? 0.3 : 0.42)) { float sel = zcN(vec2(al * 0.6, 4.2)); run = sel < 0.33 ? stx.r : (sel < 0.66 ? stx.g : stx.b); }   // a dry source: streak and salt are 0 whatever the run
   float streak = smoothstep(0.05, 0.3, run) * smoothstep(zbase ? 0.3 : 0.42, zbase ? 0.45 : 0.58, src) * (0.35 + 0.65 * smoothstep(0.4, 2.4, zlh));
-  float rise = 1.0 - smoothstep(0.06, (zbase ? 1.15 : 0.22) + zcN(vec2(al * 1.3, 2.0)) * (zbase ? 0.6 : 0.3), zlh);
+  float rise = 0.0;
+  if (zlh < (zbase ? 1.76 : 0.53)) rise = 1.0 - smoothstep(0.06, (zbase ? 1.15 : 0.22) + zcN(vec2(al * 1.3, 2.0)) * (zbase ? 0.6 : 0.3), zlh);   // above its highest reach it is 0
   zwet = max(zwet, max(streak * 0.85, rise * (zbase ? 0.85 : 0.6 * smoothstep(0.35, 0.6, zleak))));
   zsalt = smoothstep(0.04, 0.12, run) * (1.0 - smoothstep(0.12, 0.3, run)) * smoothstep(0.42, 0.58, src) + rise * (1.0 - rise) * 1.6;   // salt bloom at the run edges
 }
@@ -315,7 +316,7 @@ if (vWPos.y < uWaterY + 0.08 && vWPos.y > uWaterY - 1.2 && abs(zN.y) < 0.5) {   
 }
 zwet = clamp(zwet, 0.0, 1.0);
 diffuseColor.rgb *= mix(1.0, 0.42 + 0.5 * (1.0 - zpo), zwet * max(zpo, 0.25));
-diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.78, 0.76, 0.72) * (0.7 + 0.3 * zcN(vWPos.xz * 9.0 + vWPos.y * 9.0)), clamp(zsalt, 0.0, 1.0) * zpo * 0.35);
+if (zsalt > 0.0) diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.78, 0.76, 0.72) * (0.7 + 0.3 * zcN(vWPos.xz * 9.0 + vWPos.y * 9.0)), clamp(zsalt, 0.0, 1.0) * zpo * 0.35);
 diffuseColor.rgb *= mix(vec3(1.0), vec3(0.72, 0.62, 0.48), zstain * zpo);
 vec4 zsg = vec4(0.0);
 if (vLay == 10 || vLay == 11) { zsg = texture2D(uSign, vSU); if (vLay == 10) { if (zsg.a < 0.35) discard; diffuseColor.rgb = zsg.rgb; } else diffuseColor.rgb = zsg.rgb; zwet = 0.0; zpud = 0.0; zorm = vec3(1.0, vLay == 10 ? 0.8 : 0.3, 0.5); zwn = zN; }
@@ -325,11 +326,11 @@ float zao = zlm.b;
 // a dark band at the foot of walls, and dust settled on ledges, duct tops and capitals (faces up, off the floor)
 float zgrime = 0.0;
 if (vLay != 10 && vLay != 11 && vLay != 8 && vLay != 9) {
-  float gn = zhm ? zmk.a : zcF(vWPos.xz * 1.7 + vWPos.y * 2.3), gn2 = zcN(vWPos.xz * 7.0 + vWPos.y * 5.0);
+  float gn = zhm ? zmk.a : zcF(vWPos.xz * 1.7 + vWPos.y * 2.3);
   zgrime = smoothstep(0.92, 0.45, zao) * (0.55 + 0.45 * gn);                  // corners, under things, inside recesses
   if (abs(zN.y) < 0.5) zgrime = max(zgrime, (1.0 - smoothstep(0.02, 0.12 + 0.22 * gn, zlh)) * 0.8);   // kick marks and mop line at the wall foot
   if (zN.y > 0.6 && zlh < 0.05) zgrime = max(zgrime, smoothstep(0.95, 0.6, zao) * 0.6 * gn);         // floor dirt drifts along the walls
-  zgrime *= 0.7 + 0.3 * gn2;
+  if (zgrime > 0.0) zgrime *= 0.7 + 0.3 * zcN(vWPos.xz * 7.0 + vWPos.y * 5.0);
   diffuseColor.rgb *= mix(vec3(1.0), vec3(0.6, 0.56, 0.5), clamp(zgrime, 0.0, 1.0) * (1.0 - zpud));
   if (zN.y > 0.6 && zlh > 0.35 && zlh < uFtf - 0.6) {                        // dust on ledges
     float du = smoothstep(0.3, 0.7, zcF(vWPos.xz * 3.1 + 1.3)) * 0.55 * (1.0 - zwet);
@@ -388,10 +389,10 @@ if (vWPos.y < uWaterY - 0.03 && uTorchOn > 0.5 && vWNrm.y > 0.7) {
     vec4 ld = texture2D(uLD, luv) * 2.0 - 1.0;
     vec3 zgn = normalize(vWNrm); vec3 zda = abs(zgn);
     vec3 ta, tb; if (zda.x >= zda.y && zda.x >= zda.z) { ta = vec3(0, 0, 1); tb = vec3(0, 1, 0); } else if (zda.y >= zda.z) { ta = vec3(1, 0, 0); tb = vec3(0, 0, 1); } else { ta = vec3(1, 0, 0); tb = vec3(0, 1, 0); }
-    vec3 dN = ta * ld.x + tb * ld.y, dB = ta * ld.z + tb * ld.w;
-    dN += zgn * sqrt(max(0.0, 1.0 - dot(dN, dN))); dB += zgn * sqrt(max(0.0, 1.0 - dot(dB, dB)));
+    vec3 dN = ta * ld.x + tb * ld.y;
+    dN += zgn * sqrt(max(0.0, 1.0 - dot(dN, dN)));
     zn *= clamp(max(dot(zns, dN), 0.0) / max(dot(zgn, dN), 0.2), 0.25, 1.75);
-    zb *= clamp(max(dot(zns, dB), 0.0) / max(dot(zgn, dB), 0.2), 0.25, 1.75);
+    if (uBlack > 0.0) { vec3 dB = ta * ld.z + tb * ld.w; dB += zgn * sqrt(max(0.0, 1.0 - dot(dB, dB))); zb *= clamp(max(dot(zns, dB), 0.0) / max(dot(zgn, dB), 0.2), 0.25, 1.75); }   // zb is multiplied by uBlack below
   }
   irradiance = (zn * uFlick * zRK * (1.0 - uBlack) * ${WARM} + zb * uBlack * ${EMG}) * uLMK * mix(1.0, zorm.r, 0.75) + vec3(0.003);
   vec3 zfake = irradiance * (0.06 + 0.14 * zwet + 0.7 * zpud) * mix(1.0, zao, 0.5);   // no probe yet: a guess at the room's light
@@ -503,11 +504,11 @@ export function propHook(mat) {
     sh.fragmentShader = grade(probeFrag(sh.fragmentShader)).replace('#include <common>', '#include <common>\n' + GRADE_U + '\n' + ROOMK_GLSL + '\nuniform float uBlack, uFlick, uLMK; varying vec2 vPL; varying vec3 vZW; varying vec3 vRW, vRN;')
       .replace('#include <map_fragment>', '#include <map_fragment>\nzcPW = vZW;')
       .replace('#include <lights_fragment_maps>', `#include <lights_fragment_maps>
-float zRK = zcRoomK(vRW, normalize(vRN));
 if (vPL.x >= 0.0) irradiance = (vPL.x * uFlick * zRK * (1.0 - uBlack) * ${WARM} + vPL.y * uBlack * ${EMG}) * uLMK + vec3(0.003);   // unbaked (floors 200-400): no light value, the scene's own
 radiance = mix(irradiance * mix(0.12, 0.7, metalnessFactor), radiance, uPrK);`)
       .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
-totalEmissiveRadiance *= (1.0 - uBlack) * uFlick * zcRoomK(vRW, normalize(vRN));`);   // glowing parts (fluorescent tubes): off in a blackout, flicker with the mains
+float zRK = zcRoomK(vRW, normalize(vRN));   // once a pixel: the baked light below uses it too
+totalEmissiveRadiance *= (1.0 - uBlack) * uFlick * zRK;`);   // glowing parts (fluorescent tubes): off in a blackout, flicker with the mains
   };
   mat.customProgramCacheKey = () => 'zc-prop-5';
 }

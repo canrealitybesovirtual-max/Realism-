@@ -341,10 +341,11 @@ if (require.main === module) (async () => {
     await page.goto(url, { waitUntil: 'domcontentloaded', timeout: 120000 });
     await page.waitForFunction(() => window.__cqcDev && window.__cqcDev.isReady && window.__cqcDev.isReady(), null, { timeout: 600000, polling: 1000 });
     console.log(`[autorun] ${tsec()} game loaded`);
-    { const pc = await page.$('#playPC'); if (pc && await pc.isVisible()) await pc.click(); }
+    await page.waitForFunction(() => { const b = document.getElementById('boot0'); return !b || b.hidden || getComputedStyle(b).display === 'none'; }, null, { timeout: 300000, polling: 200 }).catch(() => {});   // the start-up screen covers the buttons
+    const press = (sel) => page.evaluate((q) => { const b = document.querySelector(q); if (b && b.offsetParent) setTimeout(() => b.click(), 0); return !!(b && b.offsetParent); }, sel);   // a scripted click: the start may hold the page longer than a click's own time limit
+    await press('#playPC');
     await page.waitForTimeout(500);
-    const solo = await page.$('[data-play="solo"]');
-    if (solo && await solo.isVisible()) await solo.click();
+    await press('[data-play="solo"]');
     await page.waitForFunction(() => window.__cqcDev.isStarted(), null, { timeout: 120000 });
     console.log(`[autorun] ${tsec()} started`);
     let cdp = null; if (arg('cpuprof')) { cdp = await page.context().newCDPSession(page); await cdp.send('Profiler.enable'); await cdp.send('Profiler.setSamplingInterval', { interval: 250 }); await cdp.send('Profiler.start'); }

@@ -120,12 +120,15 @@ function pageSetup() {
   await page.goto(url, { waitUntil: 'domcontentloaded', timeout: 120000 });
   await page.waitForFunction(() => window.__cqcDev && window.__cqcDev.isReady && window.__cqcDev.isReady(), null, { timeout: 900000, polling: 250 });
   const tReady = Date.now() - t0;
-  { const pc = await page.$('#playPC'); if (pc && await pc.isVisible()) await pc.click(); } await sleep(400);
-  const solo = await page.$('[data-play="solo"]'); if (solo && await solo.isVisible()) await solo.click();
+  await page.waitForFunction(() => { const b = document.getElementById('boot0'); return !b || b.hidden || getComputedStyle(b).display === 'none'; }, null, { timeout: 300000, polling: 100 }).catch(() => {});   // the start-up screen (title preload) covers the buttons
+  const tTitle = Date.now() - t0;
+  const press = (sel) => page.evaluate((q) => { const b = document.querySelector(q); if (b && b.offsetParent) b.click(); }, sel);   // a scripted click: the start may hold the page for a while
+  await press('#playPC'); await sleep(400);
+  await press('[data-play="solo"]');
   await page.waitForFunction(() => window.__cqcDev.isStarted(), null, { timeout: 300000, polling: 250 });
   const tStart = Date.now() - t0;
   await sleep(12000);                                           // background warm-ups, room 1 build
-  res.load = { readyS: +(tReady / 1000).toFixed(1), startedS: +(tStart / 1000).toFixed(1), MB: +(netw.bytes / 1048576).toFixed(1), requests: netw.req,
+  res.load = { readyS: +(tReady / 1000).toFixed(1), titleS: +(tTitle / 1000).toFixed(1), startedS: +(tStart / 1000).toFixed(1), MB: +(netw.bytes / 1048576).toFixed(1), requests: netw.req,
     byTypeMB: Object.fromEntries(Object.entries(netw.byType).map(([k, v]) => [k, +(v / 1048576).toFixed(2)]).sort((a, b) => b[1] - a[1])) };
   console.log('[profile] load', JSON.stringify(res.load));
   await page.evaluate(pageSetup);

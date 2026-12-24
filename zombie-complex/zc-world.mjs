@@ -323,6 +323,7 @@ function makeDoorLabels(qs) {
   return { mesh, qs, cell, pl, ca, m: new THREE.Matrix4() };
 }
 const _jv = new THREE.Vector3(); window.__zcJD = JD; JD.close = d => { d.cur = d.tgt = 0; for (const l of d.leaves) poseLeaf(d, l); };
+function jdUp(a, k) { if (!k) return; a.clearUpdateRanges(); a.addUpdateRange(0, k); a.needsUpdate = true; }   // only the packed part goes up (as doorPack); nothing drawn, nothing sent
 function jailTick(dt, cam) {
   if (!JD.meshes.length) return;
   let ch = JD.dirty; JD.dirty = false;
@@ -334,12 +335,12 @@ function jailTick(dt, cam) {
       if (!q.s || (im.userData.both ? false : q.s !== (im.userData.far ? 2 : 1))) continue;
       im.setMatrixAt(n, q.l.jm); pl.setXY(n, leafL[2 * q.l.i], leafL[2 * q.l.i + 1]); n++;
     }
-    im.count = n; im.visible = n > 0; im.instanceMatrix.needsUpdate = true; pl.needsUpdate = true;
+    im.count = n; im.visible = n > 0; jdUp(im.instanceMatrix, n * 16); jdUp(pl, n * 2);
   }
   const L = JD.lab; if (L) { let n = 0;
     for (let i = 0; i < L.qs.length; i++) { const q = L.qs[i]; if (!q.lab) continue;
       L.m.multiplyMatrices(q.l.jm, q.lm); L.mesh.setMatrixAt(n, L.m); L.pl.setXY(n, leafL[2 * q.l.i], leafL[2 * q.l.i + 1]); L.ca.setXY(n, L.cell[2 * i], L.cell[2 * i + 1]); n++; }
-    L.mesh.count = n; L.mesh.visible = n > 0; L.mesh.instanceMatrix.needsUpdate = true; L.pl.needsUpdate = true; L.ca.needsUpdate = true; }
+    L.mesh.count = n; L.mesh.visible = n > 0; jdUp(L.mesh.instanceMatrix, n * 16); jdUp(L.pl, n * 2); jdUp(L.ca, n * 2); }
 }
 for (const lv of levels) lv.cells.forEach((c, i) => { cellAcc[lv.base + i] = c; cellName[lv.base + i] = c.n; });
 
@@ -347,7 +348,8 @@ for (const lv of levels) lv.cells.forEach((c, i) => { cellAcc[lv.base + i] = c; 
 // segment, stair hall) has a fixed number = its global cell index + 1 (ROOMS.md lists them). A tag floats at 2.05 m in
 // the middle of each cell, drawn while the cell is drawn; L (desktop) or the left controller's Y button shows / hides them.
 const ROOMNO = { on: !!opt.labels, tags: [] };
-{ const CW = 128, CH = 64, COLS = 16, cv = document.createElement('canvas'); cv.width = CW * COLS; cv.height = CH * Math.ceil(N / COLS);
+if (!opt.noNpc) { const CW = 128, CH = 64, COLS = 16, cv = document.createElement('canvas');   // CQC (noNpc) never shows them
+  cv.width = CW * COLS; cv.height = CH * Math.ceil(N / COLS);
   const g2 = cv.getContext('2d'); g2.textAlign = 'center'; g2.textBaseline = 'middle'; g2.font = 'bold 44px sans-serif';
   for (let g = 0; g < N; g++) { const x = (g % COLS) * CW, y = Math.floor(g / COLS) * CH;
     g2.fillStyle = '#c8102e'; g2.beginPath(); g2.roundRect(x + 4, y + 4, CW - 8, CH - 8, 12); g2.fill(); g2.strokeStyle = '#fff'; g2.lineWidth = 3; g2.stroke();
