@@ -135,7 +135,7 @@ async function start(vr, override, xrReq) {
   const frustum = new THREE.Frustum(), viewProj = new THREE.Matrix4();
   scene.matrixAutoUpdate = false;   // it never moves; while three thinks it may, the matrices of all that stands still under it are multiplied anew with it
   scene.onBeforeRender = (r, s, cam) => { if (!(cam.layers.mask & 1)) return;   // (a mirror's own car: a layer of its own)
-    frustum.setFromProjectionMatrix(viewProj.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse)); stage.cull(frustum); chunks.cull(frustum); };
+    frustum.setFromProjectionMatrix(viewProj.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse)); stage.cull(frustum); chunks.cull(frustum); car.crew?.cull(frustum); };
   let camMode = vr ? 0 : Math.max(0, ['cockpit', 'chase', 'bonnet'].indexOf(params.get('cam') || settings.camera)); const CAMS = ['cockpit', 'chase', 'bonnet'];
   // preload the start area before the clock starts
   const walkOn = (!apK && !params.has('auto') && !params.has('mpauto')) || params.has('prestage');   // walk round the car before the start (tests go straight to the countdown)
