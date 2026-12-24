@@ -111,7 +111,7 @@ export function makeClutter(THREE, scene, P, T, M, mergeGeometries, WU = null) {
           if (!PL.some(p => P.inObb(p, x, z, 0.3 + (p.pave || 0)))) { ok = true; x -= -uz * 0.2 * sd; z -= ux * 0.2 * sd; break; } }
         if (!ok || Math.abs(z) < P.CANAL.wharf + 0.5 || P.TREES.some(t => Math.hypot(t.p[0] - x, t.p[1] - z) < 1.15) || (T.houseDoors ?? []).some(dd => Math.hypot(dd.o[0] + dd.r[0] * (dd.s0 + dd.s1) / 2 - x, dd.o[1] + dd.r[1] * (dd.s0 + dd.s1) / 2 - z) < 2.2)) continue;
         grates.push({ x, z, y: P.terrainY(x, z), yaw: Math.atan2(ux, uz) }); } } }
-  inst(new THREE.PlaneGeometry(0.32, 0.6).rotateX(-Math.PI / 2), wets(new THREE.MeshLambertMaterial({ map: gt, polygonOffset: true, polygonOffsetFactor: 0, polygonOffsetUnits: -3 }), 0.35, true), grates,
+  inst(new THREE.PlaneGeometry(0.32, 0.6).rotateX(-Math.PI / 2), wets(Object.assign(new THREE.MeshLambertMaterial({ map: gt, polygonOffset: true, polygonOffsetFactor: 0, polygonOffsetUnits: -3 }), { defines: { SN_GND: '0.35' } }), 0.35, true), grates,
     (t, pp, qq, ss) => { pp.set(t.x, t.y + 0.005, t.z); qq.setFromAxisAngle(new THREE.Vector3(0, 1, 0), t.yaw); ss.set(1, 1, 1); }, null, false);
 
   // ------------------------------------------------ cast-iron manhole covers down the middle of the streets, every 30-40 m
@@ -126,7 +126,7 @@ export function makeClutter(THREE, scene, P, T, M, mergeGeometries, WU = null) {
       for (let t = 9 + hs(a[0], b[1]) * 10; t < L - 6; t += 30 + hs(t, a[0]) * 10) { const x = a[0] + (b[0] - a[0]) * t / L + (hs(t, 3) - 0.5) * 1.2, z = a[1] + (b[1] - a[1]) * t / L;
         if (Math.abs(z) < P.CANAL.wharf + 1 || PL.some(pl => P.inObb(pl, x, z, 0.5)) || P.BRIDGES?.some?.(br => Math.abs(x - (br.x ?? 1e9)) < 6)) continue;
         holes.push({ x, z, y: P.terrainY(x, z) + 0.006, yaw: hs(x, z) * 6.28 }); } } }
-  inst(new THREE.CircleGeometry(0.33, 12).rotateX(-Math.PI / 2), wets(new THREE.MeshLambertMaterial({ map: mhTex, polygonOffset: true, polygonOffsetFactor: 0, polygonOffsetUnits: -3 }), 0.35, true), holes,
+  inst(new THREE.CircleGeometry(0.33, 12).rotateX(-Math.PI / 2), wets(Object.assign(new THREE.MeshLambertMaterial({ map: mhTex, polygonOffset: true, polygonOffsetFactor: 0, polygonOffsetUnits: -3 }), { defines: { SN_GND: '0.35' } }), 0.35, true), holes,
     (t, pp, qq, ss) => { pp.set(t.x, t.y, t.z); qq.setFromAxisAngle(new THREE.Vector3(0, 1, 0), t.yaw); ss.set(1, 1, 1); }, null, false);
 
   // ------------------------------------------------ the church clock: a painted dial over the rose on the west front, hands on the time

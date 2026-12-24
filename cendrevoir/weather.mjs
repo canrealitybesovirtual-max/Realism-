@@ -184,7 +184,7 @@ export function makeWeather(THREE, o) {
     // the rain and what it does
     addS(air.copy(scene.fog.color).multiplyScalar(1.2), glow, nightK * 1.2);
     const vx = o.wind?.x ?? 1.9, vz = o.wind?.z ?? -0.7;
-    if (WU) { WU.uWet.value = W.wet; addS(WU.uWetSky.value.copy(scene.fog.color), glow, nightK * 1.1); WU.uMir.value.copy(scene.fog.color); WU.uRainI.value = I; WU.uRT.value = (WU.uRT.value + dt) % 8192;
+    if (WU) { WU.uWet.value = W.wet; addS(WU.uWetSky.value.copy(scene.fog.color), glow, nightK * 1.1); WU.uMir.value.copy(scene.fog.color).multiplyScalar(1 - 0.35 * (W.storm ?? 0)); WU.uRainI.value = I; WU.uRT.value = (WU.uRT.value + dt) % 8192;
       const bl = Math.hypot(vx, vz) || 1, G = WU.uGustB.value; G.x = vx / bl; G.y = vz / bl; G.z += dt * (6 + 9 * W.wind); G.w = Math.min(1, W.wind * 1.25) * Math.min(1, I * 3); }
     wu.uRain.value = I;
     sky2 && (W.flash = sky2.update(dt, { murk: rf, mist: Math.min(1, k * 1.25), storm: W.storm, cell: W.cell, gone: W.gone, fog: scene.fog.color, sun: sun.color, nightK, flashes: o.flashes?.() !== false, from: [-0.93, 0.36] }));

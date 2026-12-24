@@ -76,7 +76,7 @@ export function makeGrass(THREE, scene, P, T, uTime, opts = {}) {
   mat.onBeforeCompile = sh => {
     Object.assign(sh.uniforms, U);
     if (opts.WIND) Object.assign(sh.uniforms, { uWind: opts.WIND.U.uWind, uWi: opts.WIND.U.uWi, uMe: opts.WIND.U.uMe });
-    sh.vertexShader = (opts.WIND ? opts.WIND.GLSL : '') + `uniform sampler2D uGrassMap; uniform vec4 uGB; uniform vec2 uGN; uniform vec3 uGP; uniform vec2 uGH; uniform float uTime; uniform vec4 snA; attribute vec2 aCell; varying float vTint, vFar;
+    sh.vertexShader = (opts.WIND ? opts.WIND.GLSL : '') + `uniform sampler2D uGrassMap; uniform vec4 uGB; uniform vec2 uGN; uniform vec3 uGP; uniform vec2 uGH; uniform float uTime; uniform vec4 snA, snE; attribute vec2 aCell; varying float vTint, vFar;
       vec3 gAt(vec2 p) {                              // ground height and grass, bilinear by hand (the map is nearest-sampled 16-bit)
         vec2 f = (p - uGB.xy) * uGB.zw * uGN - 0.5, i = floor(f), w = f - i; vec3 r = vec3(0.0);
         for (int k = 0; k < 4; k++) { vec2 o = vec2(float(k - (k / 2) * 2), float(k / 2)); vec4 t = texture2D(uGrassMap, (i + o + 0.5) / uGN);
@@ -94,14 +94,15 @@ export function makeGrass(THREE, scene, P, T, uTime, opts = {}) {
       vec3 lp = position; lp.xz = mat2(ca, -sa, sa, ca) * lp.xz; lp.xz *= (0.8 + h3 * 0.5) * ${W0.toFixed(1)}; lp.y *= sc;
       lp.xz *= step(0.001, k);
       float sway = uv.y * uv.y * k; ${opts.WIND ? 'float li = windLift(windAt(wp).x, 5.0); vec3 br = brushAt(vec3(wp.x, gd.x + 0.08, wp.y)); lp.xz += uWi.zw * (sway * (0.075 * li + 0.02 * li * sin(uTime * 2.9 + wp.x * 0.8 + wp.y * 0.5))) + vec2(0.012) * sway * (0.4 + li) * sin(uTime * 5.1 + wp.x * 3.0) + br.xz * (0.09 * sway); lp.y *= 1.0 - 0.4 * length(br.xz);' : 'lp.xz += vec2(0.03, 0.018) * sway * sin(uTime * 2.3 + wp.x * 0.8 + wp.y * 0.5);'}
-      vec3 transformed = vec3(wp.x, gd.x + 0.005, wp.y) + lp; transformed.y -= snA.x * 0.85;   // the snow lies round the blades: only their tips stand out
+      float sd = mix(snA.x, max(snE.x, snA.x), clamp((gd.x - 8.0) / 380.0, 0.0, 1.0)); lp *= 1.0 - smoothstep(0.008, 0.045, sd) * step(gh(wc + 63.1), 0.955);   // snow lays the grass flat: only a dead stalk here and there still stands out
+      vec3 transformed = vec3(wp.x, gd.x + 0.005, wp.y) + lp; transformed.y -= sd * 0.85;
       float pt = sin(wp.x * 0.21 + sin(wp.y * 0.13) * 2.0) * sin(wp.y * 0.17 - wp.x * 0.05);     // patches of yellowing grass
       vTint = smoothstep(0.25, 0.85, pt) * 0.6 + h2 * 0.15;${O ? '\n      { vec2 q = (floor((wp - uGB.xy) * uGB.zw * uGN) + 0.5) / uGN; vTint = mix(vTint * 0.9 + 0.12 * gd.z, 2.0, step(0.5, texture2D(uGrassMap, q).a)); }\n vMapUv = vec2((clamp(uv.x, 0.02, 0.98) + step(0.9 - 0.16 * smoothstep(0.1, 0.7, pt), gh(wc + 77.7))) * 0.5, uv.y);' : ''}`);
     sh.fragmentShader = 'varying float vTint, vFar;\n' + sh.fragmentShader
       .replace('#include <map_fragment>', '#include <map_fragment>\n diffuseColor.rgb *= mix(vec3(1.0), vec3(1.25, 1.1, 0.62), min(vTint, 1.0)) * 0.7; ' + (O ? 'diffuseColor.rgb *= 1.0 + 0.55 * vFar; ' : '') + (O ? ' diffuseColor.rgb = mix(vec3(dot(diffuseColor.rgb, vec3(0.3, 0.6, 0.1))), diffuseColor.rgb, 0.72) * vec3(1.08, 0.98, 0.95); /*sward*/ if (vTint > 1.5) { diffuseColor.rgb = vec3(0.33, 0.265, 0.13) * clamp(0.62 + 5.0 * diffuseColor.g, 0.6, 1.25); /*straw*/ }' : '/*sward*/'))
       .replace('#include <normal_fragment_begin>', '#include <normal_fragment_begin>\n normal = normalize(vNormal); nonPerturbedNormal = normal;');
   };
-  mat.customProgramCacheKey = () => 'grass4' + (lite ? 'l' : '') + (O ? 'o' : '');
+  mat.customProgramCacheKey = () => 'grass5' + (lite ? 'l' : '') + (O ? 'o' : '');
   // is there any lawn within reach of the patch? (squares of 4 m that hold some; down on the quays and in most streets there is none)
   const Q = 4, QX = Math.ceil(NX * C / Q), QZ = Math.ceil(NZ * C / Q), lawn = new Uint8Array(QX * QZ);
   for (let j = 0; j < NZ; j++) for (let i = 0; i < NX; i++) if (data[(j * NX + i) * 4 + 2] > 0) lawn[Math.floor(j * C / Q) * QX + Math.floor(i * C / Q)] = 1;

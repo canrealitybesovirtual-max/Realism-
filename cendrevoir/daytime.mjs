@@ -26,14 +26,14 @@ export function sunTimes(doy) { let a = 11 * 60, b = 16 * 60; while (a > 3 * 60 
 // (October's sun never passes 38 degrees; the high sun of the summer half of the year has its own key)
 const KEYS = [
   { e: -16, top: 0x060a16, hor: 0x141d30, glow: 0x141d30, gk: 0.0, sun: 0x000000, sunI: 0, hs: 0x4a5c8a, hg: 0x1c1c26, hI: 1.0, exp: 1.45 },
-  { e: -8, top: 0x111a33, hor: 0x2b3450, glow: 0x553a4a, gk: 0.25, sun: 0x000000, sunI: 0, hs: 0x5c6c94, hg: 0x2e2e38, hI: 1.3, exp: 1.3 },
+  { e: -8, top: 0x111a33, hor: 0x2b3450, glow: 0x553a4a, gk: 0.25, sun: 0x000000, sunI: 0, hs: 0x5c6c94, hg: 0x34343e, hI: 1.65, exp: 1.3 },
   { e: -6, top: 0x1a2542, hor: 0x46466a, glow: 0x86505a, gk: 0.4, sun: 0x000000, sunI: 0, hs: 0x717ea4, hg: 0x45434a, hI: 1.75, exp: 1.22 },      // (the street is still easily read half an hour after sunset; the lamps win only from here on)
   { e: -3.5, top: 0x2a3858, hor: 0x76687a, glow: 0xc4604a, gk: 0.55, sun: 0xff6a3a, sunI: 0, hs: 0x929ab6, hg: 0x5e5654, hI: 2.1, exp: 1.14 },
   { e: 0, top: 0x4a6086, hor: 0xc99c80, glow: 0xf08a4e, gk: 0.75, sun: 0xff8a48, sunI: 0.8, hs: 0xadb5c8, hg: 0x6e6258, hI: 1.9, exp: 1.08 },
   { e: 6, top: 0x6681a2, hor: 0xd6c8b6, glow: 0xf2b27a, gk: 0.35, sun: 0xffc58e, sunI: 1.8, hs: 0xb9c3d3, hg: 0x766c60, hI: 1.7, exp: 1.05 },
   { e: 16, top: 0x6f88a3, hor: 0xc4ccd0, glow: 0xe8dccb, gk: 0.12, sun: 0xffe3c4, sunI: 2.2, hs: 0xc3cedb, hg: 0x7a7266, hI: 1.7, exp: 1.05 },
   { e: 40, top: 0x6f88a3, hor: 0xc4ccd0, glow: 0xe8dccb, gk: 0.12, sun: 0xffe3c4, sunI: 2.2, hs: 0xc3cedb, hg: 0x7a7266, hI: 1.7, exp: 1.05 },
-  { e: 63, top: 0x5c80a8, hor: 0xc0ccd4, glow: 0xe8e2d8, gk: 0.08, sun: 0xffeeda, sunI: 2.6, hs: 0xbccbdd, hg: 0x7c7666, hI: 1.72, exp: 1.02 },
+  { e: 63, top: 0x5c80a8, hor: 0xc0ccd4, glow: 0xe8e2d8, gk: 0.08, sun: 0xffeeda, sunI: 3.1, hs: 0xbccbdd, hg: 0x8a8272, hI: 1.95, exp: 1.12 },
 ];
 const SPEEDS = [[1 / 60, 'real time'], [0.5, 'x30'], [2, 'x120'], [8, 'x480']];
 

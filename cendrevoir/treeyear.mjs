@@ -73,7 +73,7 @@ export function makeTreeYear(THREE, o) {
     const im = g.getImageData(0, 0, CW * 4, CW).data, lev = []; let w = CW * 4, h = CW, A = new Float32Array(w * h), C = new Float32Array(w * h), cov = 0;
     for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { const i = ((h - 1 - y) * w + x) * 4, a = im[i + 3] / 255; A[y * w + x] = a > 0.42 ? 1 : 0; C[y * w + x] = a > 0.05 ? im[i] / 255 : 0.72; cov += A[y * w + x]; } cov /= w * h;
     for (let L = 0; ; L++) {
-      let k = 1; if (L) { const v = [...A].sort((a, b) => b - a), t = v[Math.min(v.length - 1, Math.max(0, Math.floor(v.length * Math.min(0.6, cov * Math.max(0.24, Math.pow(0.74, L))))))]; k = t > 0.001 ? 0.5 / t : 4; }
+      let k = 1; if (L) { const v = [...A].sort((a, b) => b - a), t = v[Math.min(v.length - 1, Math.max(0, Math.floor(v.length * Math.min(0.6, cov * Math.max(0.2, Math.pow(0.66, L))))))]; k = t > 0.001 ? 0.5 / t : 4; }
       const d = new Uint8Array(w * h * 4); for (let i = 0; i < w * h; i++) { const c = Math.round(C[i] * 255); d[i * 4] = d[i * 4 + 1] = d[i * 4 + 2] = c; d[i * 4 + 3] = Math.min(255, Math.round(A[i] * k * 255)); }
       lev.push({ data: d, width: w, height: h }); if (w === 1 && h === 1) break;
       const w2 = Math.max(1, w >> 1), h2 = Math.max(1, h >> 1), A2 = new Float32Array(w2 * h2), C2 = new Float32Array(w2 * h2);
@@ -136,6 +136,7 @@ export function makeTreeYear(THREE, o) {
   }
   const inst = (geo, mat, im, col) => { const n = new THREE.InstancedMesh(geo, mat, im.count); n.instanceMatrix.array.set(im.instanceMatrix.array); if (col != null) { const c = new THREE.Color(), b = new THREE.Color(col); for (let i = 0; i < im.count; i++) n.setColorAt(i, c.copy(b).multiplyScalar(0.88 + 0.24 * h1(i, 5.5))); } n.computeBoundingSphere(); n.castShadow = n.receiveShadow = true; scene.add(n); return n; };
   function set(S) {
+    { const b = Math.max(0, 1 - Math.abs(S.sd - 108) / 22); M.twig.color.setRGB(1 - 0.12 * b, 1 + 0.06 * b, 1 - 0.3 * b); }   // the buds break: a haze of green over the twigs in the middle of April
     SPECIES.forEach((s, i) => { const c = S.leafc[s]; U.uSA.value[i].set(S.leaf[s], c.w, c.m, S.bloom[s] ?? 0); U.uS0.value[i].set(...c.A); U.uS1.value[i].set(...c.B); });
     for (const c of crowns) {
       const lf = S.leaf[c.kind], bare = lf < 0.985; c.im.visible = lf > 0.003 || (S.bloom[c.kind] ?? 0) > 0.01;

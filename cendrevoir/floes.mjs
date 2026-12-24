@@ -4,7 +4,7 @@
 const TAU = 6.283, cl = (x, a = 0, b = 1) => Math.max(a, Math.min(b, x)), sm = (a, b, x) => { const t = cl((x - a) / (b - a)); return t * t * (3 - 2 * t); };
 export function floeK(c) { return (c.fl ?? 0) * sm(0.15, 1.6, c.fd) * (1 - sm(7, 11, c.fd)); }        // how much drifts: none while the sheet still holds from wall to wall
 export function makeFloes(THREE, scene, o) {
-  const { P, WATER, LOCK, BOATS, lite } = o, C = P.CANAL, N = lite ? 30 : 60, KIND = 5, X0 = -104, X1 = C.lock.x0 - 1.2; let sd = 5077; const r = () => (sd = (sd * 16807) % 2147483647) / 2147483647;
+  const { P, WATER, LOCK, BOATS, lite } = o, C = P.CANAL, N = lite ? 40 : 100, KIND = 5, X0 = -104, X1 = C.lock.x0 - 1.2; let sd = 5077; const r = () => (sd = (sd * 16807) % 2147483647) / 2147483647;
   const mat = new THREE.MeshLambertMaterial({ vertexColors: true }); mat.defines = { SN_OFF: 1 };
   const shape = () => { const n = 7 + Math.floor(r() * 4), p = [], c = [], a0 = r() * TAU, R = Array.from({ length: n }, (_, i) => { const a = a0 + (i + (r() - 0.5) * 0.7) / n * TAU, q = 0.72 + 0.3 * r(); return [Math.cos(a) * q, Math.sin(a) * q * 0.8]; });
     const ice = [0.2, 0.245, 0.25], rim = [0.36, 0.41, 0.42], snow = [0.68, 0.71, 0.74], wet = [0.12, 0.155, 0.155], v = (x, y, z, k) => { p.push(x, y, z); c.push(...k); };
@@ -14,7 +14,7 @@ export function makeFloes(THREE, scene, o) {
       v(a[0], 0.016, a[1], ice); v(b[0], 0.016, b[1], ice); v(b[0] * 0.97, -0.05, b[1] * 0.97, wet); v(a[0], 0.016, a[1], ice); v(b[0] * 0.97, -0.05, b[1] * 0.97, wet); v(a[0] * 0.97, -0.05, a[1] * 0.97, wet); }
     const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(p, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(c, 3)); g.computeVertexNormals(); return g; };
   const per = Math.ceil(N / KIND), ims = Array.from({ length: KIND }, () => { const im = new THREE.InstancedMesh(shape(), mat, per); im.frustumCulled = false; im.matrixAutoUpdate = false; im.receiveShadow = true; im.count = 0; im.visible = false; im.name = 'floes'; scene.add(im); return im; });
-  const F = Array.from({ length: N }, (_, i) => ({ x: X0 + (X1 - X0) * r(), z: (r() * 2 - 1) * 4.2, vx: 0, vz: 0, a: r() * TAU, w: (r() - 0.5) * 0.06, r: 0.22 + 0.95 * Math.pow(r(), 1.7), h: (i + 0.5) / N, k: i % KIND, s: 0, dip: 0 }));
+  const F = Array.from({ length: N }, (_, i) => ({ x: X0 + (X1 - X0) * r(), z: (r() * 2 - 1) * 4.2, vx: 0, vz: 0, a: r() * TAU, w: (r() - 0.5) * 0.06, r: 0.26 + 1.05 * Math.pow(r(), 1.6), h: (i + 0.5) / N, k: i % KIND, s: 0, dip: 0 }));
   const M4 = new THREE.Matrix4(), Q = new THREE.Quaternion(), E = new THREE.Euler(), S = new THREE.Vector3(), V = new THREE.Vector3(), prev = new Map(), st = { on: 0, F, ims };
   const edge = x => C.water - 0.05;
   function update(dt, pos, cold) {

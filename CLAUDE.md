@@ -5209,3 +5209,14 @@ Lab (6 guns): grip R/L fires, off-angle grips settle, barrel grab can't fire, re
 - speedtest.mjs (in test.mjs): rays through trees equal plain rays, quiet colliders and door leaves end where they should.
 - Measured headless, before > after: main script while loading 38.5 > 15 s, JS heap 1280 > 703 MB, steps over 12 ms on eight walks 288 > 133, garbage 40-52 > 12-22 MB/s, dirty physics step 37 > 6 ms, new shader programs at first sight of 11 places about 95 > 20.
 - Left: a room's own materials (17 draws a view), 375 MB of geometry kept in CPU copies, cheaper far shapes for animals, moss and leaves.
+
+## Cendrevoir: seasons and weather, second pair of eyes (corrections; headset and real phone check needed)
+- grass.mjs (key grass5): snow over about 4 cm lays the grass flat; only one tuft in twenty stands out as a dead stalk (whole meadows and the castle ward were grey confetti before). The hill's own depth (snE.x) counts there.
+- snowplan.mjs `ribbon(..., wob)`: ploughed ways run straight (wobble 0.2), foot trails still wander. snowheaps.mjs `put(..., along)`: heaps beside a ploughed way are long low banks turned along it (list entry [6] = width), rougher, white when fresh; dirt comes only with age.
+- clutter.mjs: drain grates and manhole covers are ground (SN_GND), bare where the way is cleared (they were white discs).
+- floes.mjs: 100 floes (40 on phone and Quest), larger; 0.13 ms a frame headless. The rowboat pushes through them.
+- daytime.mjs: the key for a sun over 40 degrees is brighter (June noon was no lighter than October), and twilight at -8 degrees a little lighter. October unchanged.
+- weather.mjs: in a thunderstorm puddles mirror the dark sky (uMir x (1 - 0.35 storm)); they shone almost white.
+- treeyear.mjs: twigs thin out more with distance, and turn a hazy green as the buds break in mid April (they read as dead leaves). season.mjs: April and May lawns less saturated.
+- uplands.mjs `season`: Haut-Val's barrels follow the town's flower boxes (heather, pansies, geraniums from mid-May).
+- Left: you walk through snow heaps; no floes below the lock; apple trees are only starting to flower on 15 April (full around the 25th).

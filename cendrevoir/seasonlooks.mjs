@@ -24,7 +24,7 @@ export function wireSeasons(THREE, SEAS, o) {
     // the churchyard's chrysanthemums: from late September, on nearly every grave at All Saints', frosted away by the new year
     if (GRAVES) for (const m of GRAVES.mums) sift(m, (i, h) => i < GRAVES.potsNow ? h < A.mum : A.mum > 1 && h < (A.mum - 1) / 1.45);
     some(Y.pumpkins, A.pumpkin);
-    REEDS.season(S, sift); some(WEBS.im, A.web); for (const m of WEEDS.ims) some(m, A.weed); CROPS?.season(S, S.day); o.PLOTCROPS?.season(S, S.day); o.OUTSIDE?.season(S);
+    REEDS.season(S, sift); some(WEBS.im, A.web); for (const m of WEEDS.ims) some(m, A.weed); CROPS?.season(S, S.day); o.PLOTCROPS?.season(S, S.day); o.OUTSIDE?.season(S); o.UPL?.season(S);
     // creatures
     STORKS.season(S.storks); SWANS.season(S.cygnets); NLIFE.season(A.bat, A.moth); FISH.season(A.frog > 0.3 && A.pad > 0.3); BUGS.Y.wasp = A.wasp; BUGS.Y.butterfly = A.butterfly; MURM.k = A.starling;
     const { a, b } = sunShift(S.day); BUGS.Y.up = Math.max(0, -a) * 0.8; BUGS.Y.down = Math.max(0, b) * 0.8; VFOG.k = S.fog; VFOG.late = a; DEW.k = S.dew; DEW.late = a; DRIPS.leaf = S.leaf.plane;
