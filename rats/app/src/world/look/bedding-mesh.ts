@@ -197,8 +197,8 @@ export function beddingMesh(kind: Kind, h: Housing, field: Bedding): Strewn {
   return { geometry: pile.build(), bare, fixed };
 }
 
-/** The lip of the tray: how high it is over the table, and how far inside the wire. */
-const RIM = { y: 0.0226, inward: 0.007 } as const;
+/** How far inside the wire the lip of the tray stands. */
+const INWARD = 0.007;
 /** One vertex on every point of the field, and a skirt round it where the pile leans against the bars, down to the lip of the tray. */
 function surface(pile: Pile, field: Bedding, y: number): void {
   const { nx, nz } = field;
@@ -212,9 +212,9 @@ function surface(pile: Pile, field: Bedding, y: number): void {
     const cells = (at ? nz : nx) - 1;
     const skirt = sheet(cells, 2, (u, v, o) => {
       const t = Math.round((at ? sign : -sign) * (u - 0.5) * cells + cells / 2);
-      const inward = v > 0.9 ? RIM.inward : 0;
+      const inward = v > 0.9 ? INWARD : 0;
       const across = (sign < 0 ? (at ? CAGE.x0 : CAGE.z0) : at ? CAGE.x1 : CAGE.z1) - sign * inward;
-      o.set(at ? across : X(t), v ? CAGE.y + RIM.y : y, at ? Z(t) : across);
+      o.set(at ? across : X(t), v ? CAGE.y + CAGE.lip : y, at ? Z(t) : across);
     });
     // The picture runs on over the edge, and only the upper row moves with the field.
     pile.add(skirt, () => undefined, white, -1, p => [p.x, p.z, BED.surface, p.y < y - 1e-4 ? 1 : 0], at ? [sign, 0] : [0, sign], y);
@@ -271,6 +271,6 @@ export function contactShade(placed: readonly Placed[], h: Housing, out: Uint8Ar
         open *= 1 - solid * (d <= 0 ? 1 : (1 - d / reach) ** 2);
       }
       if (h.divider) open *= 1 - 0.12 * Math.exp(-(((z - DIVIDER_Z) / 0.01) ** 2));
-      out[j * nx + i] = Math.round(255 * Math.max(0.12, open));
+      out[j * nx + i] = Math.round(255 * Math.max(0.3, open));
     }
 }

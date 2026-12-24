@@ -23,18 +23,22 @@ import { THIN } from './litter';
 /** Pieces drawn at most: how many as a finely rounded dome (those that look largest) and how many altogether. Only the nearest ones in view
  *  are; beyond them the picture of the same pieces on the surface takes over. */
 const MOST: Record<QualityLevel, readonly [fine: number, all: number]> = {
-  low: [40, 280],
+  low: [40, 340],
   medium: [90, 780],
   high: [200, 1500],
   ultra: [420, 3200],
 };
-/** Weak devices look at every so many-th piece only: they lie sparser there, but reach farther. */
+/** Weak devices look at every so many-th piece only: they lie sparser there, but reach farther. Those along the wire all stay: they break the edge. */
 const SPARSE = { low: 3, medium: 1, high: 1, ultra: 1 } as const;
 /** Half size of a crumb and of a larger flake in metres, and how close they lie. Torn paper is mostly crumbs, one in twelve is a flake. */
 const CRUMB = [0.0013, 0.0056] as const;
 const FLAKE = [0.0056, 0.0098] as const;
 const FLAKES = 0.08;
 const PITCH = 0.0068;
+/** Pieces along the wire: how many altogether, how many of them lie out on the table and how many on the lip of the tray. */
+const ALONG = 1700,
+  SPILT = 60,
+  LIP = 420;
 /** The first so many of the sixteen baked shapes are crumbs. */
 const CRUMBS = 11;
 /** A piece's dome: rings this far from its crown, in radians, of so many points. What lies lower is buried. */
@@ -100,6 +104,8 @@ export class Fluff {
   private all = new Float32Array(0);
   private free = new Uint8Array(0);
   private count = 0;
+  /** From this piece on they lie along the wire. */
+  private strewn = 0;
   private far = new Float32Array(0);
   private readonly bins = new Uint16Array(BINS);
   private readonly fine: Domes;
@@ -149,17 +155,21 @@ export class Fluff {
         const pz = Math.min(Math.max(z + rng.range(-e, e), CAGE.z0 + s), CAGE.z1 - s);
         piece(px, flake ? rng.range(-0.0016, 0.0012) : rng.range(-0.0022, 0.0012) - s * 0.2, pz, s, flake);
       }
+    this.strewn = out.length / PER;
     const along = 2 * (CAGE.x1 - CAGE.x0 + CAGE.z1 - CAGE.z0);
-    for (let k = 0; k < 1200; k++) {
+    for (let k = 0; k < ALONG; k++) {
       const t = rng() * along;
-      const spilt = k < 44;
-      const flake = rng() < FLAKES * 2;
+      const spilt = k < SPILT;
+      const lip = !spilt && k < SPILT + LIP;
+      const flake = rng() < FLAKES * (lip ? 3 : 2);
       const s = size(flake) * 0.9;
-      // Inward from the wire; what rats kick over the lip lies a hand's breadth out at most.
-      const inward = spilt ? -(0.012 + rng() ** 2 * 0.034) : rng() ** 2.2 * 0.022;
+      // Inward from the wire. What rats kick over the lip lies a hand's breadth out at most; more of it is caught on the lip, half out between
+      // the bars, so that the pile has no ruled edge.
+      const inward = spilt ? -(0.012 + rng() ** 2 * 0.034) : lip ? 0.006 - rng() ** 1.6 * 0.0095 : rng() ** 2.2 * 0.022;
       const [x, z] = edge(t, inward);
       if (spilt) piece(x, CAGE.y + s * 0.4, z, s, flake);
-      else piece(x, rng.range(-0.0035, 0.0035), z, s, flake);
+      else if (lip) piece(x, CAGE.y + CAGE.lip + s * 0.35 + rng() ** 2 * 0.006, z, s, flake);
+      else piece(x, rng.range(-0.006, 0.0035), z, s, flake);
     }
     this.all = new Float32Array(out);
     this.count = out.length / PER;
@@ -199,13 +209,13 @@ export class Fluff {
     const tall = r.getRenderTarget()?.height ?? r.domElement.height;
     // Seen smaller than a few pixels a piece is no better than its picture.
     const reach = Math.min(2.4, (tall * p[5]! * FLAKE[0]) / 5);
-    const { all, free, far, count, bed, step } = this;
+    const { all, free, far, count, strewn, bed, step } = this;
     const [mostFine, most] = this.most;
     const level = this.u.uLevel.value;
     const spread = Math.max(p[0]!, p[5]!) * 0.014;
     bins.fill(0);
     let n = 0;
-    for (let i = 0; i < count; i += step) {
+    for (let i = 0; i < count; i += i < strewn ? step : 1) {
       far[i] = -1;
       if (!free[i]) continue;
       const k = i * PER;
@@ -234,7 +244,7 @@ export class Fluff {
     }
     const limit = (reach * last) / BINS;
     bins.fill(0);
-    for (let i = 0; i < count; i += step) {
+    for (let i = 0; i < count; i += i < strewn ? step : 1) {
       if (far[i]! < 0) continue;
       if (far[i]! >= limit) {
         far[i] = -1;
@@ -251,7 +261,7 @@ export class Fluff {
     let big = BINS;
     for (let sum = 0; big > enough && sum + bins[big - 1]! <= mostFine; ) sum += bins[--big]!;
     fine.ready = coarse.ready = 0;
-    for (let i = 0; i < count; i += step) if (far[i]! >= 0) (far[i]! * BINS >= big ? fine : coarse).put(all, i * PER);
+    for (let i = 0; i < count; i += i < strewn ? step : 1) if (far[i]! >= 0) (far[i]! * BINS >= big ? fine : coarse).put(all, i * PER);
     fine.sent();
     coarse.sent();
     this.u.uReach.value = limit;

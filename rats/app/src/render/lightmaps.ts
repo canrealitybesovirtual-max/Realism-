@@ -8,6 +8,12 @@ import { BOUNCE_HOURS } from './daylight';
  */
 export const LAYERS = ['day', 'pendant', 'ceiling', 'vanity', ...BOUNCE_HOURS.map(h => `sun_${Math.round(h * 10)}`)] as const;
 const MAIN = 4;
+/**
+ * By day the boards, the rug and the cage table throw their brown on everything near them, and the eye takes most of that for granted: it sees
+ * a white sheet, not a tan one. Share of the colour of bounced light that is kept, for the sky's layer and for the sun's. The walls' light map
+ * has been through some of this already (encode.py); lamplight keeps all its colour.
+ */
+const KEEP = { walls: [1, 0.6], room: [0.6, 0.45], moving: [0.4, 0.35] } as const;
 
 export interface LightMeta {
   /** Largest irradiance stored per layer and atlas. */
@@ -25,16 +31,17 @@ const VERT = /* glsl */ `varying vec2 vUv; void main() { vUv = uv; gl_Position =
 const FRAG = /* glsl */ `
 varying vec2 vUv;
 uniform sampler2D tMain[ 4 ]; uniform sampler2D tSun[ 2 ];
-uniform vec3 wMain[ 4 ]; uniform vec3 wSun[ 2 ];
+uniform vec3 wMain[ 4 ]; uniform vec3 wSun[ 2 ]; uniform vec2 uKeep;
 // RGBM on square roots: smooth walls stay free of banding in 8 bits.
 vec3 dec( vec4 t ) { return t.rgb * t.rgb * ( t.a * t.a ); }
+vec3 pale( vec3 e, float keep ) { return mix( vec3( dot( e, vec3( 0.2126, 0.7152, 0.0722 ) ) ), e, keep ); }
 void main() {
-  vec3 e = dec( texture2D( tMain[ 0 ], vUv ) ) * wMain[ 0 ];
+  vec3 e = pale( dec( texture2D( tMain[ 0 ], vUv ) ), uKeep.x ) * wMain[ 0 ];
   if ( wMain[ 1 ].r > 0.0 ) e += dec( texture2D( tMain[ 1 ], vUv ) ) * wMain[ 1 ];
   if ( wMain[ 2 ].r > 0.0 ) e += dec( texture2D( tMain[ 2 ], vUv ) ) * wMain[ 2 ];
   if ( wMain[ 3 ].r > 0.0 ) e += dec( texture2D( tMain[ 3 ], vUv ) ) * wMain[ 3 ];
-  if ( wSun[ 0 ].r > 0.0 ) e += dec( texture2D( tSun[ 0 ], vUv ) ) * wSun[ 0 ];
-  if ( wSun[ 1 ].r > 0.0 ) e += dec( texture2D( tSun[ 1 ], vUv ) ) * wSun[ 1 ];
+  if ( wSun[ 0 ].r > 0.0 ) e += pale( dec( texture2D( tSun[ 0 ], vUv ) ), uKeep.y ) * wSun[ 0 ];
+  if ( wSun[ 1 ].r > 0.0 ) e += pale( dec( texture2D( tSun[ 1 ], vUv ) ), uKeep.y ) * wSun[ 1 ];
   gl_FragColor = vec4( e, 1.0 );
 }`;
 
@@ -109,7 +116,15 @@ export class LightMaps {
     this.black.needsUpdate = true;
     this.loader.setOptions({ premultiplyAlpha: 'none', colorSpaceConversion: 'none', imageOrientation: 'none' });
     this.grid = new ProbeGrid(meta.probes);
-    this.sh = new Float32Array(meta.probes.n[0] * meta.probes.n[1] * meta.probes.n[2] * 27);
+    const size = (this.sh = new Float32Array(meta.probes.n[0] * meta.probes.n[1] * meta.probes.n[2] * 27)).length;
+    for (let l = 0; l < LAYERS.length; l++) {
+      if (l > 0 && l < MAIN) continue;
+      const keep = KEEP.moving[l ? 1 : 0];
+      for (let i = l * size; i < (l + 1) * size; i += 3) {
+        const y = probes[i] * 0.2126 + probes[i + 1] * 0.7152 + probes[i + 2] * 0.0722;
+        for (let c = 0; c < 3; c++) probes[i + c] = y + (probes[i + c] - y) * keep;
+      }
+    }
     const mk = () => {
       const rt = new THREE.WebGLRenderTarget(4, 4, {
         type: THREE.HalfFloatType,
@@ -135,6 +150,7 @@ export class LightMaps {
         tSun: { value: [this.black, this.black] },
         wMain: { value: [0, 1, 2, 3].map(() => new THREE.Vector3()) },
         wSun: { value: [new THREE.Vector3(), new THREE.Vector3()] },
+        uKeep: { value: new THREE.Vector2(1, 1) },
       },
     });
     this.smooth = new THREE.ShaderMaterial({
@@ -287,6 +303,7 @@ export class LightMaps {
       need = r.shadowMap.needsUpdate;
     r.shadowMap.autoUpdate = false;
     r.shadowMap.needsUpdate = false;
+    (u.uKeep.value as THREE.Vector2).fromArray(a ? KEEP.room : KEEP.walls);
     this.quad.material = this.sum;
     r.setRenderTarget(this.draft);
     r.render(this.quad, this.cam);
@@ -339,15 +356,21 @@ export class LightMaps {
     g.texture.needsUpdate = true;
   }
 
-  /** Irradiance at a point on a surface facing n, from the summed grid (nearest probe). */
+  /**
+   * Irradiance at a point on a surface facing n, from the summed grid (nearest probe). A reading taken inside a mattress or under a table top
+   * is dark and stands for nobody: the first one in the open above it is meant.
+   */
   irradiance(p: THREE.Vector3, n: THREE.Vector3, out: THREE.Color): THREE.Color {
     const g = this.grid,
       b = g.boundingBox,
-      r = g.resolution;
+      r = g.resolution,
+      sh = this.sh;
     const ix = Math.round(THREE.MathUtils.clamp((p.x - b.min.x) / (b.max.x - b.min.x), 0, 1) * (r.x - 1));
-    const iy = Math.round(THREE.MathUtils.clamp((p.y - b.min.y) / (b.max.y - b.min.y), 0, 1) * (r.y - 1));
+    let iy = Math.round(THREE.MathUtils.clamp((p.y - b.min.y) / (b.max.y - b.min.y), 0, 1) * (r.y - 1));
     const iz = Math.round(THREE.MathUtils.clamp((p.z - b.min.z) / (b.max.z - b.min.z), 0, 1) * (r.z - 1));
-    const o = (iz * r.y * r.x + iy * r.x + ix) * 27;
+    const row = r.x * 27;
+    let o = (iz * r.y * r.x + iy * r.x + ix) * 27;
+    for (; iy < r.y - 1 && sh[o + 1] < 0.2 * sh[o + row + 1]; iy++) o += row;
     return out.setRGB(this.channel(o, n), this.channel(o + 1, n), this.channel(o + 2, n));
   }
   private channel(o: number, { x, y, z }: THREE.Vector3): number {

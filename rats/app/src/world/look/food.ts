@@ -37,7 +37,7 @@ export function foodHeap(): { geometry: BufferGeometry; /** index count after ea
       [0, e],
     ] as const;
     return shaped(
-      turned(profile, 8),
+      turned(profile, 12),
       p => {
         const out = Math.hypot(p.x, p.z);
         if (out < 1e-4) return;

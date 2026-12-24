@@ -14,7 +14,7 @@ os.makedirs(f'{work}/pack', exist_ok=True)
 D = np.load(f'{work}/room.npz')
 COLS = ('v', 'n', 'base', 'uv', 'uv1', 't', 'm')
 HID = {k: D[f'hidden/all/{k}'] for k in COLS}
-RINGS = dict(sheet=99, pillow=2, blanket=3, weave=2, velvet=2, moulding=1, wall=1)
+RINGS = dict(sheet=99, pillow=2, blanket=3, weave=2, velvet=2, moulding=1, wall=1, rug=1)
 key = lambda v: [tuple(x) for x in np.round(v * 2e4).astype(int)]
 
 
@@ -181,6 +181,34 @@ def rounded(q, longest, rounds=2):
     return q
 
 
+def soften(q, times=6):
+    """Creases of the thrown cloth were sharp as in folded paper. Its points move toward the mean of their neighbours and half-way back (Taubin's
+    smoothing keeps the size), hems along the hem only, and the normals follow."""
+    v, t = q['v'].copy(), q['t']
+    weld = np.unique(np.round(v, 5), axis=0, return_inverse=True)[1].reshape(-1); n = weld.max() + 1
+    p = np.zeros((n, 3)); p[weld] = v
+    E = np.sort(weld[np.concatenate([t[:, [0, 1]], t[:, [1, 2]], t[:, [2, 0]]])], 1); E = E[E[:, 0] != E[:, 1]]
+    uniq, used = np.unique(E, axis=0, return_counts=True)
+    hem = np.zeros(n, bool); hem[uniq[used == 1].ravel()] = True
+    keep = (used == 1) | ~(hem[uniq[:, 0]] & hem[uniq[:, 1]])
+    a, b = uniq[keep].T; rim = used[keep] == 1
+    to_a, to_b = ~hem[a] | rim, ~hem[b] | rim                     # a point of the hem listens to the hem alone
+    count = np.zeros(n); np.add.at(count, a[to_a], 1); np.add.at(count, b[to_b], 1)
+    was = p.copy()
+    for k in range(times * 2):
+        s = np.zeros((n, 3)); np.add.at(s, a[to_a], p[b[to_a]]); np.add.at(s, b[to_b], p[a[to_b]])
+        p += (.55 if k % 2 == 0 else -.4) * np.where(count[:, None] > 0, s / np.maximum(count, 1)[:, None] - p, 0)
+    off = p - was; far = np.linalg.norm(off, axis=1, keepdims=True)
+    p = was + off * np.minimum(1, .012 / np.maximum(far, 1e-9))   # never through what lies under it
+    q['v'] = p[weld]
+    fn = np.cross(q['v'][t[:, 1]] - q['v'][t[:, 0]], q['v'][t[:, 2]] - q['v'][t[:, 0]]); acc = np.zeros((n, 3))
+    for k in range(3): np.add.at(acc, weld[t[:, k]], fn)
+    m = acc[weld] / (np.linalg.norm(acc[weld], axis=1, keepdims=True) + 1e-12)
+    q['n'] = np.where(((m * q['n']).sum(1) < 0)[:, None], -m, m)
+    print('softened by up to %.1f mm, %.1f mm in the mean' % (far.max() * 1000, far.mean() * 1000))
+    return q
+
+
 def cloth_uv(q, period):
     """The sheet and the white pillows have no usable texture scale: planar-map them from their own surface."""
     n = np.abs(q['n'])
@@ -203,7 +231,7 @@ for q, c in ((sheet, (.86, .85, .83)), (pillow, (.84, .81, .77)), (blanket, lin(
     q['c'] = np.tile(c, (len(q['v']), 1))
 meshes['sheet'] = sheet                                    # smooth percale, no weave texture
 del sheet['c']
-b_, p_, w_ = rounded(blanket, .045, 1), pillow, rounded(weave, .028)
+b_, p_, w_ = rounded(blanket, .045, 1), pillow, soften(rounded(weave, .028))
 s = uv_period(pillow) / max(uv_period(weave), 1e-6)
 if s > 3 or s < .3: pillow['uv'] *= s
 meshes['linen'] = join([b_, p_, w_])

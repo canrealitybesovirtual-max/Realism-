@@ -1,8 +1,10 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import type { LampId, RoomMap, Stage } from '../core/types';
+import { SASHES } from './lights';
 import { roomMaterial, reflective, type RoomUniforms } from './roomMaterial';
 import { velvet } from './velvet';
+import { EYE } from '../world/look/wire';
 
 /** Everything static in the room, built from the packed model: about twenty draw calls. */
 export interface Room {
@@ -14,6 +16,8 @@ export interface Room {
   fixtures: Stage['fixtures'];
   display: THREE.Mesh<THREE.BufferGeometry, THREE.MeshPhysicalMaterial>;
   textures: THREE.Texture[];
+  /** LevelSpec.whole of the quality in use. */
+  whole: { value: number };
 }
 
 const LAMP_OF: Record<LampId, string> = { pendant: 'lamp_pendant', ceiling: 'lamp_ceiling', vanity: 'lamp_vanity' };
@@ -22,9 +26,9 @@ type P = THREE.MeshPhysicalMaterialParameters;
 
 /** Surface recipes. `atlas` 0 = shell light map, 1 = floor and furniture, null = none. */
 const LOOK: Record<string, { atlas: 0 | 1 | null; p: P; maps?: string; bump?: number }> = {
-  wall: { atlas: 0, p: { color: col(0.86, 0.85, 0.828), roughness: 0.78 } },
-  moulding: { atlas: 0, p: { color: col(0.875, 0.866, 0.846), roughness: 0.48 } },
-  joinery: { atlas: 0, p: { color: col(0.865, 0.856, 0.836), roughness: 0.34 } },
+  wall: { atlas: 0, p: { color: col(0.82, 0.81, 0.79), roughness: 0.78 } },
+  moulding: { atlas: 0, p: { color: col(0.835, 0.826, 0.807), roughness: 0.48 } },
+  joinery: { atlas: 0, p: { color: col(0.825, 0.816, 0.797), roughness: 0.34 } },
   floor: { atlas: 1, maps: 'bnr', bump: 0.55, p: { color: col(1.25, 1.12, 1.0), roughness: 1.15, clearcoat: 0.2, clearcoatRoughness: 0.2 } },
   rug: {
     atlas: 1,
@@ -47,12 +51,12 @@ const LOOK: Record<string, { atlas: 0 | 1 | null; p: P; maps?: string; bump?: nu
     },
   },
   metal: { atlas: null, p: { color: 0xffffff, vertexColors: true, metalness: 1, roughness: 0.2 } },
-  sheet: { atlas: 1, p: { color: col(0.84, 0.83, 0.81), roughness: 0.86, sheen: 0.25, sheenRoughness: 0.5, sheenColor: col(0.4, 0.4, 0.4) } },
+  sheet: { atlas: 1, p: { color: col(0.93, 0.92, 0.9), roughness: 0.86, sheen: 0.25, sheenRoughness: 0.5, sheenColor: col(0.4, 0.4, 0.4) } },
   linen: {
     atlas: 1,
     maps: 'bn',
     bump: 0.8,
-    p: { color: 0xffffff, vertexColors: true, roughness: 0.95, sheen: 0.35, sheenRoughness: 0.6, sheenColor: col(0.35, 0.33, 0.3) },
+    p: { color: col(1.1, 1.1, 1.09), vertexColors: true, roughness: 0.95, sheen: 0.35, sheenRoughness: 0.6, sheenColor: col(0.35, 0.33, 0.3) },
   },
   marble: { atlas: 1, maps: 'b', p: { color: 0xffffff, roughness: 0.07 } },
   lacquer: { atlas: 1, p: { color: col(0.78, 0.775, 0.76), roughness: 0.38, clearcoat: 1, clearcoatRoughness: 0.05 } },
@@ -63,16 +67,6 @@ const LOOK: Record<string, { atlas: 0 | 1 | null; p: P; maps?: string; bump?: nu
 };
 /** Cheap enough and flat enough to leave out of the sun's shadow map. */
 const NO_SHADOW = new Set(['wall', 'moulding', 'floor', 'rug', 'print', 'laptop', 'marble']);
-
-/** Solid parts of the window in its plane: y from, to, z from, to; a few millimetres in from their edges. */
-const SASHES = [
-  [0.0, 2.9, -1.258, -1.109],
-  [0.0, 2.9, -0.43, -0.226],
-  [0.0, 2.9, 0.503, 0.707],
-  [0.0, 2.9, 1.387, 1.535],
-  [0.0, 0.103, -1.2, 1.5],
-  [2.748, 2.9, -1.2, 1.5],
-] as const;
 
 export function buildRoom(gltf: THREE.Object3D, u: RoomUniforms, maps: [THREE.Texture, THREE.Texture], map: RoomMap): Room {
   const group = new THREE.Group();
@@ -88,7 +82,8 @@ export function buildRoom(gltf: THREE.Object3D, u: RoomUniforms, maps: [THREE.Te
     return m;
   };
   const shiny: THREE.MeshStandardMaterial[] = [],
-    textures = new Set<THREE.Texture>();
+    textures = new Set<THREE.Texture>(),
+    whole = { value: 0 };
 
   for (const [name, m] of by) {
     // Bake the dequantisation transform out of the hierarchy: one flat list of static meshes.
@@ -118,9 +113,12 @@ export function buildRoom(gltf: THREE.Object3D, u: RoomUniforms, maps: [THREE.Te
     // Metal and the laptop have no light map: the probe grid lights them like moving things.
     m.material = look.atlas === null ? reflective(mat, u) : roomMaterial(mat, u, maps[look.atlas], look.atlas === 0);
     if (name === 'velvet') velvet(mat);
+    if (name === 'floor') laid(mat);
+    if (look === LOOK.laptop) anodised(mat);
     shiny.push(mat);
     m.receiveShadow = true;
     m.castShadow = !NO_SHADOW.has(name);
+    if (m.geometry.userData.full) sparse(m, m.geometry.userData.full as number, whole);
     for (const t of [mat.map, mat.normalMap, mat.roughnessMap, mat.metalnessMap])
       if (t) {
         textures.add(t);
@@ -144,7 +142,12 @@ export function buildRoom(gltf: THREE.Object3D, u: RoomUniforms, maps: [THREE.Te
     get(LAMP_OF[id]).material = g;
   }
   const tv = get('tvglass');
-  tv.material = reflective(new THREE.MeshPhysicalMaterial({ color: col(0.004, 0.004, 0.0045), roughness: 0.09, clearcoat: 0, name: 'tv glass' }), u);
+  // What stands out in the screen is the cage: laid onto the wall behind it, it would show twice its size. So the room ends at the cage here.
+  const nearer = { value: new THREE.Vector3(-2.4, u.uBoxMin.value.y, u.uBoxMin.value.z) };
+  tv.material = reflective(new THREE.MeshPhysicalMaterial({ color: col(0.004, 0.004, 0.0045), roughness: 0.09, clearcoat: 0, name: 'tv glass' }), {
+    ...u,
+    uBoxMin: nearer,
+  });
   shiny.push(tv.material as THREE.MeshStandardMaterial);
   const display = get('display') as Room['display'];
   display.material = reflective(
@@ -159,18 +162,14 @@ export function buildRoom(gltf: THREE.Object3D, u: RoomUniforms, maps: [THREE.Te
     u,
   );
   // The film curve lifts and flattens the picture; a steeper one here keeps print on the page readable.
-  const compile = display.material.onBeforeCompile;
-  display.material.onBeforeCompile = (s, r) => {
-    compile.call(display.material, s, r);
-    s.fragmentShader = s.fragmentShader.replace(
-      '#include <emissivemap_fragment>',
-      `#include <emissivemap_fragment>
-#ifdef USE_EMISSIVEMAP
+  after(
+    display.material,
+    'display1',
+    'emissivemap_fragment',
+    `#ifdef USE_EMISSIVEMAP
   totalEmissiveRadiance *= pow( emissiveColor.rgb, vec3( 0.45 ) );
 #endif`,
-    );
-  };
-  display.material.customProgramCacheKey = () => 'display1';
+  );
   shiny.push(display.material);
 
   // Triangles nobody can see were left out of the model, and here and there a hairline is open between the pieces. Behind the walls and their
@@ -228,7 +227,51 @@ export function buildRoom(gltf: THREE.Object3D, u: RoomUniforms, maps: [THREE.Te
     stool: proxy('stool'),
     bed: [proxy('bed')],
   };
-  return { group, get, shiny, lampGlass, fixtures, display, textures: [...textures] };
+  return { group, get, shiny, lampGlass, fixtures, display, textures: [...textures], whole };
+}
+
+/** How far off a piece that goes all round the room counts as: some of it is always near, most of it is not. */
+const ROUND = 2;
+/**
+ * The index of a rich piece holds all its triangles and behind them a third as many over the same points (tools/room/pack.mjs). Mirrors, shadows
+ * and reflections draw the few, the eye does so from afar.
+ */
+function sparse(m: THREE.Mesh, full: number, whole: { value: number }): void {
+  const g = m.geometry,
+    few = g.index!.count - full,
+    box = new THREE.Box3().setFromObject(m);
+  g.setDrawRange(full, few);
+  m.onBeforeRender = (_r, _s, camera) => {
+    const away = box.containsPoint(camera.position) ? ROUND : box.distanceToPoint(camera.position);
+    if (camera.name === EYE && away < whole.value) g.setDrawRange(0, full);
+  };
+  m.onAfterRender = () => g.setDrawRange(full, few);
+}
+
+/** Adds lines after a chunk of a material that has its own shader already. */
+function after(m: THREE.Material, key: string, chunk: string, lines: string): void {
+  const compile = m.onBeforeCompile;
+  m.onBeforeCompile = (s, r) => {
+    compile.call(m, s, r);
+    s.fragmentShader = s.fragmentShader.replace(`#include <${chunk}>`, `#include <${chunk}>\n${lines}`);
+  };
+  m.customProgramCacheKey = () => key;
+}
+/** Every board of the floor leans its own way, so a low sun lit some to the edge and skipped the next. Trodden and waxed they lie almost level. */
+function laid(m: THREE.Material): void {
+  const compile = m.onBeforeCompile;
+  m.onBeforeCompile = (s, r) => {
+    compile.call(m, s, r);
+    s.vertexShader = s.vertexShader.replace(
+      '#include <beginnormal_vertex>',
+      '#include <beginnormal_vertex>\nobjectNormal = normalize( mix( vec3( 0.0, 1.0, 0.0 ), objectNormal, 0.2 ) );',
+    );
+  };
+  m.customProgramCacheKey = () => 'floor1';
+}
+/** The laptop's picture has no colour where it is bare metal, and black metal mirrors nothing: its shell is grey anodised aluminium. */
+function anodised(m: THREE.Material): void {
+  after(m, 'laptop1', 'metalnessmap_fragment', 'diffuseColor.rgb = mix( diffuseColor.rgb, vec3( 0.33, 0.335, 0.35 ), metalnessFactor * step( diffuseColor.g, 0.004 ) );');
 }
 
 /** Packed 16-bit positions and normals back to floats in room space. */

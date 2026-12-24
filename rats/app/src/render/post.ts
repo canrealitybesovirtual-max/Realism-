@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { FXAAShader } from 'three/addons/shaders/FXAAShader.js';
 
 /**
- * HDR picture chain: multisampled scene -> ambient occlusion from depth -> depth of field at half size -> bloom -> grade, tone map,
+ * HDR picture chain: multisampled scene -> ambient occlusion from depth -> depth of field of the shaded picture at half size -> bloom -> grade, tone map,
  * dither -> dust -> edge filter for what multisampling cannot catch (glints on gold rods, wires against the window).
  * Low quality never comes here: it draws straight to the canvas.
  */
@@ -19,12 +19,13 @@ uniform float uNear, uFar;
 float viewZ( float d ) { return uNear * uFar / ( uFar - d * ( uFar - uNear ) ); }`;
 
 const AO = /* glsl */ `
-varying vec2 vUv; uniform highp sampler2D tDepth; uniform vec2 uTexel, uProj; uniform float uRadius;
+varying vec2 vUv; uniform sampler2D tSrc; uniform highp sampler2D tDepth; uniform vec2 uTexel, uProj; uniform float uRadius;
 ${DEPTH}
 vec3 pos( vec2 uv ) { float z = viewZ( texture2D( tDepth, uv ).r ); return vec3( ( uv * 2.0 - 1.0 ) * uProj * z, - z ); }
 void main() {
   vec3 p = pos( vUv );
-  if ( - p.z > 9.0 ) { gl_FragColor = vec4( 1.0 ); return; }
+  // Cage wire (alpha above one, see wire.ts) stands free: shade between bars finer than these pixels would only be blots.
+  if ( - p.z > 9.0 || texture2D( tSrc, vUv ).a > 1.25 ) { gl_FragColor = vec4( 1.0, - p.z, 0.0, 1.0 ); return; }
   // Normal from whichever neighbour lies on the same surface.
   vec3 r = pos( vUv + vec2( uTexel.x, 0.0 ) ) - p, l = p - pos( vUv - vec2( uTexel.x, 0.0 ) ),
     u = pos( vUv + vec2( 0.0, uTexel.y ) ) - p, d = p - pos( vUv - vec2( 0.0, uTexel.y ) );
@@ -87,6 +88,17 @@ void main() {
   gl_FragColor = vec4( c, uMix );
 }`;
 
+/** What occlusion does to a colour. It belongs to the scene, so it is there before the lens blurs it: laid over the blurred picture it would draw
+ *  every outline back in. */
+const SHADED = /* glsl */ `
+uniform sampler2D tAo; uniform float uAoOn;
+vec3 shaded( vec3 c, float a ) {
+  // Bright things (lamps, sky) hide their own occlusion.
+  a = mix( a, 1.0, smoothstep( 1.5, 5.0, dot( c, vec3( 0.2126, 0.7152, 0.0722 ) ) ) );
+  // In a crease between pale surfaces the light goes on bouncing: white plaster hardly darkens, wood and fur do (Jimenez 2016).
+  vec3 k = clamp( c * toneMappingExposure * 0.85, 0.05, 0.88 );
+  return c * max( vec3( a ), ( ( a * ( 2.0404 * k - 0.3324 ) - 4.7951 * k + 0.6417 ) * a + 2.7552 * k + 0.6903 ) * a );
+}`;
 const COC = /* glsl */ `
 uniform float uAperture, uFocus, uMaxCoc;
 float coc( float z ) { return clamp( uAperture * ( z - uFocus ) / max( z, 0.02 ), - uMaxCoc, uMaxCoc ); }`;
@@ -94,12 +106,13 @@ float coc( float z ) { return clamp( uAperture * ( z - uFocus ) / max( z, 0.02 )
  *  surface as the nearest are averaged, and bright specks count for less, or a glint would open into a ring of dots. */
 const DOF_PRE = /* glsl */ `
 varying vec2 vUv; uniform sampler2D tSrc; uniform highp sampler2D tDepth; uniform vec2 uTexel; uniform float uMost;
-${DEPTH}${COC}
+uniform float toneMappingExposure;
+${DEPTH}${COC}${SHADED}
 void main() {
-  vec4 s[ 4 ]; float least = 1e3;
+  vec4 s[ 4 ]; float least = 1e3, wire = 0.0;
   for ( int i = 0; i < 4; i ++ ) {
-    vec2 uv = vUv + ( vec2( float( i & 1 ), float( i >> 1 ) ) - 0.5 ) * uTexel;
-    s[ i ] = vec4( texture2D( tSrc, uv ).rgb, viewZ( texture2D( tDepth, uv ).r ) );
+    vec2 uv = vUv + ( vec2( float( i & 1 ), float( i >> 1 ) ) - 0.5 ) * uTexel; vec4 c = texture2D( tSrc, uv );
+    s[ i ] = vec4( c.rgb, viewZ( texture2D( tDepth, uv ).r ) ); wire += 0.25 * clamp( c.a - 1.0, 0.0, 1.0 );
     least = min( least, s[ i ].a );
   }
   vec4 sum = vec4( 0.0 );
@@ -108,24 +121,31 @@ void main() {
     sum += vec4( s[ i ].rgb * k, k );
   }
   sum.rgb /= sum.a;
+  if ( uAoOn > 0.5 ) sum.rgb = shaded( sum.rgb, mix( texture2D( tAo, vUv ).r, 1.0, wire ) );
   // A lamp far beyond white opens into a disc of its own colour, not into a hole burnt in the picture.
   gl_FragColor = vec4( sum.rgb * min( 1.0, uMost / max( sum.r, max( sum.g, sum.b ) ) ), coc( least ) / uMaxCoc );
 }`;
 const DOF = /* glsl */ `
 varying vec2 vUv; uniform sampler2D tSrc; uniform vec2 uTexel; uniform float uMaxCoc;
+// Is it blurred by more than a pixel for lying in front of the focus? What is sharp throws no veil: a white coat would wear a halo.
+float ahead( float a, float edge ) { return smoothstep( 0.5 * edge, 1.5 * edge, a ); }
 // Golden-angle disc over the half-size picture: its samples touch each other, so the disc is whole without any noise.
 // Each sample counts where its own blur reaches this pixel, so sharp things never bleed outward.
 void main() {
-  vec4 c = texture2D( tSrc, vUv ); float c0 = abs( c.a ), edge = uTexel.y / uMaxCoc;
-  vec3 far = c.rgb, near = vec3( 0.0 ); float wf = 1.0, wn = 0.0;
+  vec4 c = texture2D( tSrc, vUv ); float c0 = abs( c.a ), edge = uTexel.y / uMaxCoc, least = 4.0 / float( TAPS );
+  // How far this pixel itself lies in front of the focus. The rim of such a thing is see-through in a real lens: behind it goes whatever
+  // of the background the disc still finds beside it, or the blur would stop dead at the outline.
+  float front = smoothstep( edge, 3.0 * edge, - c.a );
+  float wf = mix( 1.0, 1e-3, front ), wn = ahead( - c.a, edge ) / max( c.a * c.a, least );
+  vec3 far = c.rgb * wf, near = c.rgb * wn;
   for ( int i = 1; i < TAPS; i ++ ) {
     float d = sqrt( float( i ) / float( TAPS ) ), a = float( i ) * 2.39996323;
     vec4 s = texture2D( tSrc, vUv + vec2( cos( a ) * uTexel.x / uTexel.y, sin( a ) ) * d * uMaxCoc );
     float reach = s.a > c.a ? min( c0, abs( s.a ) ) : abs( s.a );
-    float k = smoothstep( - edge, edge, reach - d );
+    float k = mix( smoothstep( - edge, edge, reach - d ), smoothstep( 0.25, 0.7, ( s.a - c.a ) / max( c0, 1e-3 ) ), front );
     far += s.rgb * k; wf += k;
     // In front of the focus the light of a point is spread over its own disc: a wire becomes a faint veil, a paw stays solid.
-    float kn = smoothstep( - edge, edge, - s.a - d ) / max( s.a * s.a, 4.0 / float( TAPS ) );
+    float kn = ahead( - s.a, edge ) * smoothstep( - edge, edge, - s.a - d ) / max( s.a * s.a, least );
     near += s.rgb * kn; wn += kn;
   }
   float cover = clamp( wn / float( TAPS ), 0.0, 1.0 );
@@ -149,10 +169,10 @@ void main() {
 }`;
 
 const FINAL = /* glsl */ `
-varying vec2 vUv; uniform sampler2D tSrc, tAo, tBloom, tDof, tPre; uniform highp sampler2D tDepth;
-uniform vec2 uTexel, uAoTexel; uniform float uAoOn, uBloom, uDofOn, uTime, uVignette;
+varying vec2 vUv; uniform sampler2D tSrc, tBloom, tDof, tPre; uniform highp sampler2D tDepth;
+uniform vec2 uTexel, uAoTexel; uniform float uBloom, uDofOn, uTime, uVignette;
 #include <tonemapping_pars_fragment>
-${DEPTH}${COC}
+${DEPTH}${COC}${SHADED}
 // The blurred half-size picture laid over the sharp one: near an outline only blur of the pixel's own side is taken.
 vec3 focused( vec3 sharp ) {
   float c0 = coc( viewZ( texture2D( tDepth, vUv ).r ) ), own = c0 / uMaxCoc;
@@ -164,7 +184,13 @@ vec3 focused( vec3 sharp ) {
     sum += d * q; w += q;
   }
   sum /= w;
-  return mix( sharp, sum.rgb, max( smoothstep( uTexel.y * 0.4, uTexel.y * 1.8, abs( c0 ) ), sum.a ) );
+  // Hair covers only part of a pixel, but its depth is all its own or all that of what lies behind: taken alone it would cut the outline of a
+  // sharp coat into steps. So the change from sharp to blurred is that of the pixel and those round it.
+  float soft = 0.0;
+  for ( int y = -1; y <= 1; y ++ ) for ( int x = -1; x <= 1; x ++ )
+    soft += smoothstep( uTexel.y * 0.4, uTexel.y * 1.8, abs( coc( viewZ( texture2D( tDepth, vUv + vec2( float( x ), float( y ) ) * uTexel ).r ) ) ) );
+  // Under the veil of something in front the half-size picture is background and veil in one already.
+  return mix( sharp, sum.rgb, max( soft / 9.0, smoothstep( 0.0, 0.3, sum.a ) ) );
 }
 float aoAt( vec2 uv ) {
   // Joint upsample of the half-size occlusion. A pixel whose own surface none of the four saw takes the darkest: along an outline that is
@@ -176,16 +202,9 @@ float aoAt( vec2 uv ) {
   return mix( least, s / w, smoothstep( 0.0, 0.12, w ) );
 }
 void main() {
-  vec3 c = texture2D( tSrc, vUv ).rgb;
+  vec4 lit = texture2D( tSrc, vUv ); vec3 c = lit.rgb;
+  if ( uAoOn > 0.5 ) c = shaded( c, mix( aoAt( vUv ), 1.0, clamp( lit.a - 1.0, 0.0, 1.0 ) ) );
   if ( uDofOn > 0.5 ) c = focused( c );
-  if ( uAoOn > 0.5 ) {
-    float a = aoAt( vUv ), l = dot( c, vec3( 0.2126, 0.7152, 0.0722 ) );
-    // Bright things (lamps, sky) hide their own occlusion.
-    a = mix( a, 1.0, smoothstep( 1.5, 5.0, l ) );
-    // In a crease between pale surfaces the light goes on bouncing: white plaster hardly darkens, wood and fur do (Jimenez 2016).
-    vec3 k = clamp( c * toneMappingExposure * 0.85, 0.05, 0.88 );
-    c *= max( vec3( a ), ( ( a * ( 2.0404 * k - 0.3324 ) - 4.7951 * k + 0.6417 ) * a + 2.7552 * k + 0.6903 ) * a );
-  }
   if ( uBloom > 0.0 ) c = mix( c, texture2D( tBloom, vUv ).rgb, uBloom );
   vec2 q = ( vUv - 0.5 ) * vec2( 1.0, 0.82 ); c *= 1.0 - uVignette * smoothstep( 0.12, 0.55, dot( q, q ) );
   gl_FragColor = sRGBTransferOETF( vec4( CustomToneMapping( max( c, vec3( 0.0 ) ) ), 1.0 ) );
@@ -218,6 +237,8 @@ export class Post {
   private focus = 1;
   private strength = 0;
   private frame = 0;
+  /** Share of the glow round bright things. In a white room by day a full one would lay a veil over every dark. */
+  glow = 1;
 
   constructor(private r: THREE.WebGLRenderer) {
     const rt = (o: THREE.RenderTargetOptions = {}) => new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, depthBuffer: false, ...o });
@@ -242,7 +263,7 @@ export class Post {
         ...extra,
       });
     this.mats = {
-      ao: mk(AO, { tDepth: null, uProj: new THREE.Vector2(), uRadius: 0.16 }, { defines: { SLICES: 2, STEPS: 4 } }),
+      ao: mk(AO, { tSrc: null, tDepth: null, uProj: new THREE.Vector2(), uRadius: 0.16 }, { defines: { SLICES: 2, STEPS: 4 } }),
       blur: mk(AO_BLUR, { tAo: null, uDir: new THREE.Vector2() }),
       down: mk(DOWN, { tSrc: null, uFirst: 0, uKnee: 1 }),
       up: mk(
@@ -250,7 +271,17 @@ export class Post {
         { tSrc: null, uMix: 0.6 },
         { blending: THREE.CustomBlending, blendSrc: THREE.SrcAlphaFactor, blendDst: THREE.OneMinusSrcAlphaFactor, transparent: true },
       ),
-      pre: mk(DOF_PRE, { tSrc: null, tDepth: null, uAperture: 0, uFocus: 1, uMaxCoc: MAX_COC, uMost: 1 }),
+      pre: mk(DOF_PRE, {
+        tSrc: null,
+        tDepth: null,
+        tAo: this.ao[0].texture,
+        uAoOn: 0,
+        toneMappingExposure: 1,
+        uAperture: 0,
+        uFocus: 1,
+        uMaxCoc: MAX_COC,
+        uMost: 1,
+      }),
       dof: mk(DOF, { tSrc: this.pre.texture, uMaxCoc: MAX_COC }, { defines: { TAPS: 32 } }),
       fill: mk(DOF_FILL, { tDof: this.dof.texture, tPre: this.pre.texture, uMaxCoc: MAX_COC }, { defines: { TAPS: 32 } }),
       final: mk(FINAL, {
@@ -387,6 +418,7 @@ export class Post {
         ax = 1 / this.ao[0].width,
         ay = 1 / this.ao[0].height,
         t = Math.tan((cam.fov * Math.PI) / 360);
+      u.tSrc.value = this.scene.texture;
       u.uTexel.value.set(ax, ay);
       u.uProj.value.set(t * cam.aspect, t);
       this.pass(M.ao, this.ao[0]);
@@ -408,6 +440,8 @@ export class Post {
       u.uAperture.value = f.uAperture.value = this.aperture;
       u.uMaxCoc.value = f.uMaxCoc.value = M.dof.uniforms.uMaxCoc.value = M.fill.uniforms.uMaxCoc.value = wide;
       u.uMost.value = BRIGHTEST / r.toneMappingExposure;
+      u.uAoOn.value = this.o.ao ? 1 : 0;
+      u.toneMappingExposure.value = r.toneMappingExposure;
       this.pass(M.pre, this.pre);
       M.dof.uniforms.uTexel.value.set(1 / this.dof.width, 1 / this.dof.height);
       M.fill.uniforms.uTexel.value.copy(M.dof.uniforms.uTexel.value);
@@ -438,7 +472,7 @@ export class Post {
     f.uTexel.value.set(tx, ty);
     f.uAoTexel.value.set(1 / this.ao[0].width, 1 / this.ao[0].height);
     f.uAoOn.value = this.o.ao ? 1 : 0;
-    f.uBloom.value = this.o.bloom;
+    f.uBloom.value = this.o.bloom * this.glow;
     f.uDofOn.value = dof ? 1 : 0;
     f.uTime.value = this.frame = (this.frame + 1) % 251;
     f.toneMappingExposure.value = r.toneMappingExposure;

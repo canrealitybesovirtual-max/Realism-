@@ -11,8 +11,8 @@ const tools = resolve(process.env.NODE_TOOLS), here = dirname(fileURLToPath(impo
 const req = createRequire(tools + '/'), imp = async n => import(pathToFileURL(req.resolve(n)).href);
 const esm = async (n, f) => import(pathToFileURL(resolve(tools, 'node_modules', n, f)).href);   // packages without a CommonJS entry
 const { NodeIO } = await imp('@gltf-transform/core'), ext = await imp('@gltf-transform/extensions'), fn = await imp('@gltf-transform/functions');
-const { MeshoptEncoder } = await imp('meshoptimizer'), { encodeToKTX2 } = await esm('ktx2-encoder', 'dist/node/index.js'), sharp = (await imp('sharp')).default;
-await MeshoptEncoder.ready;
+const { MeshoptEncoder, MeshoptSimplifier } = await imp('meshoptimizer'), { encodeToKTX2 } = await esm('ktx2-encoder', 'dist/node/index.js'), sharp = (await imp('sharp')).default;
+await Promise.all([MeshoptEncoder.ready, MeshoptSimplifier.ready]);
 const io = new NodeIO().registerExtensions(ext.ALL_EXTENSIONS).registerDependencies({ 'meshopt.encoder': MeshoptEncoder });
 const doc = await io.read(`${work}/pack/room.glb`);
 
@@ -33,6 +33,28 @@ for (const t of doc.getRoot().listTextures()) {
 doc.createExtension(ext.KHRTextureBasisu).setRequired(true);
 await doc.transform(fn.prune({ keepAttributes: true, keepLeaves: true }),
   fn.meshopt({ encoder: MeshoptEncoder, level: 'high', quantizePosition: 16, quantizeNormal: 10, quantizeTexcoord: 16, quantizeColor: 8, quantizationVolume: 'mesh' }));
+// Cloth, plaster and gold hold most of the triangles. A second, sparser set over the same points follows the full one in the index:
+// mirrors, shadows and weak devices draw that (render/room.ts). Share of the triangles to keep at least, how far a point may move (as a share of
+// the piece's size), and how far a normal, a place in the light map and one in the cloth's own picture may.
+const SPARSE = { linen: [.25, 1.2e-3], sheet: [.2, 1.6e-3], moulding: [.3, 2.2e-4], metal: [.4, 6e-5] }, TURN = { NORMAL: .3, TEXCOORD_1: .0008, TEXCOORD_0: .02 };
+for (const mesh of doc.getRoot().listMeshes()) {
+  const want = SPARSE[mesh.getName()] ?? SPARSE[mesh.listPrimitives()[0].getMaterial()?.getName()]; if (!want) continue;
+  const [prim] = mesh.listPrimitives(), index = prim.getIndices(), full = new Uint32Array(index.getArray()), at = prim.getAttribute('POSITION'), n = at.getCount();
+  const place = new Float32Array(n * 3), rest = Object.keys(TURN).filter(k => prim.getAttribute(k)).map(k => [prim.getAttribute(k), want[1] / TURN[k]]), wide = rest.reduce((a, [r]) => a + r.getElementSize(), 0), side = new Float32Array(n * wide), e = [];
+  for (let i = 0; i < n; i++) {
+    at.getElement(i, e); place.set(e.slice(0, 3), i * 3); let o = i * wide;
+    for (const [r] of rest) { r.getElement(i, e); for (let c = 0; c < r.getElementSize(); c++) side[o++] = e[c]; }
+  }
+  // Points that meet another at the same place but lie elsewhere in the light map: those borders must stay (2 = protect), or a triangle
+  // reaches over the gap between two pieces of the map and draws a black slit.
+  const lit = prim.getAttribute('TEXCOORD_1'), met = new Map(), keep = new Uint8Array(n), apart = (i, j) => { const u = lit.getElement(i, []), v = lit.getElement(j, []); return Math.hypot(u[0] - v[0], u[1] - v[1]) > 1e-4; };
+  for (let i = 0; lit && i < n; i++) { const k = place.subarray(i * 3, i * 3 + 3).join(), j = met.get(k); if (j === undefined) met.set(k, i); else if (apart(i, j)) keep[i] = keep[j] = 2; }
+  const weight = rest.flatMap(([r, w]) => Array(r.getElementSize()).fill(w));
+  const [sparse, error] = MeshoptSimplifier.simplifyWithAttributes(full, place, 3, side, wide, weight, keep, Math.floor(full.length * want[0] / 3) * 3, want[1], ['Permissive', 'Prune']);
+  const both = new (n > 65535 ? Uint32Array : Uint16Array)(full.length + sparse.length); both.set(full); both.set(sparse, full.length);
+  index.setArray(both); prim.setExtras({ full: full.length });
+  console.log(mesh.getName(), full.length / 3, '->', sparse.length / 3, 'triangles, error', error.toExponential(1));
+}
 const dst = resolve(here, '../../public/assets/room');
 await io.write(`${dst}/room.glb`, doc);
 await import('../transcoder.mjs');      // the texture transcoder, changed to run without 'unsafe-eval'

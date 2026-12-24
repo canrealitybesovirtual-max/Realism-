@@ -172,7 +172,9 @@ export class Curtains {
         .replace('#include <common>', `#include <common>\n${VERT_PARS}`)
         .replace(
           '#include <begin_vertex>',
-          'vec3 transformed = position; vec3 unusedN = vec3( 1.0, 0.0, 0.0 ); drape( transformed, unusedN ); vClothPos = transformed;',
+          // Its hem reaches through the floor here, or the sun slips under it and scribbles the folds on the boards.
+          `vec3 transformed = position; vec3 unusedN = vec3( 1.0, 0.0, 0.0 ); drape( transformed, unusedN ); vClothPos = transformed;
+  if ( position.y < 0.05 ) transformed.y -= 0.1;`,
         );
     };
     d.customProgramCacheKey = () => 'clothdepth1';

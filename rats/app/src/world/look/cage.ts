@@ -1,30 +1,15 @@
-import {
-  CylinderGeometry,
-  Group,
-  InstancedBufferAttribute,
-  InstancedMesh,
-  LatheGeometry,
-  Matrix4,
-  Mesh,
-  MeshDepthMaterial,
-  Quaternion,
-  Vector2,
-  Vector3,
-  type BufferGeometry,
-  type Object3D,
-} from 'three';
+import { Group, Matrix4, Quaternion, Vector3, type BufferGeometry, type Mesh, type Object3D } from 'three';
 import type { Housing } from '../../core/types';
-import wires from '../data/wires.json';
+import measured from '../data/wires.json';
 import { CAGE, DECK, DIVIDER_Z, cageFloor, cageTop, deckTop } from '../kinds';
 import { PERCH_R, perches } from '../layout';
 import { at, lin } from './bucket';
 import { metric, moved, rbox, rod, turned } from './forms';
 import type { Materials } from './materials';
 import { STEEL, type Buckets } from './parts';
+import { STOUT, bar, bead, wires, type Bar } from './wire';
 import { deck, longRamp } from './wooden';
 
-/** Bars as [x0,y0,z0, x1,y1,z1, radius] in the frame rat_cage.glb was modelled in. */
-type Bar = [number, number, number, number, number, number, number];
 const bars = (a: readonly number[]): Bar[] => {
   const out: Bar[] = [];
   for (let i = 0; i < a.length; i += 7) out.push(a.slice(i, i + 7) as Bar);
@@ -35,71 +20,6 @@ export const CAGE_MATRIX = new Matrix4().makeRotationY(Math.PI / 2).setPosition(
 /** Heights of the stiffening bars that run round the outside, and how far out they lie from the uprights they are welded to. */
 const BANDS = [0.1343, 0.2697];
 const OUT = 0.0025;
-
-const bar = (): BufferGeometry => new CylinderGeometry(1, 1, 1, 8, 1, true).translate(0, 0.5, 0);
-/** Bead of metal where two bars were spot welded: a short swelling along the upright. */
-const bead = (): BufferGeometry =>
-  new LatheGeometry(
-    BEAD.map(([r, y]) => new Vector2(r, y)),
-    5,
-  );
-const BEAD = [
-  [0.5, 0],
-  [1, 0.5],
-  [0.5, 1],
-] as const;
-
-/** Between the bars of a wall, and the thinnest bar that belongs to the frame rather than to the mesh. */
-const PITCH = 0.0126;
-const STOUT = 0.0015;
-/**
- * How long a bar stays in the picture as the cage gets smaller: every second one goes first (0), then every fourth (1) and so on, while those
- * that stay take over their share of the metal. So a far cage still shows wires instead of an even grey pane. The frame (9) always stays.
- * With it, the way its neighbours lie, since a wall seen from the side is crowded much sooner than one seen from the front.
- */
-function rank(b: Bar): [x: number, y: number, z: number, rank: number] {
-  const rise = Math.abs(b[1] - b[4]);
-  const upright = rise > 0.002;
-  const front = Math.abs(b[2]) > 0.29 && Math.abs(b[2] - b[5]) < 0.02;
-  const level = Math.abs(b[0] - b[3]) > 0.02;
-  // Along x on the long walls, along z on the ends, and across whichever way a bar of the roof runs.
-  const way = upright ? (front ? 0 : 2) : front ? 1 : level ? 2 : 0;
-  // The beads of the welds go with the upright they sit on.
-  if (b[6] > STOUT && (rise < 0.002 || rise > 0.02)) return [0, 0, 0, 9];
-  const i = Math.abs(Math.round(b[way]! / PITCH)) % 8;
-  return [+(way === 0), +(way === 1), +(way === 2), i === 0 ? 3 : i === 4 ? 2 : i % 2 === 0 ? 1 : 0];
-}
-
-/** The bars' own shadow material: shared with plain meshes, three would look its program up again at every change between the two. */
-const barDepth = new MeshDepthMaterial();
-function mesh(unit: BufferGeometry, list: readonly Bar[], m: Materials): InstancedMesh {
-  const g = new InstancedMesh(unit, m.wire, list.length);
-  g.name = 'wire';
-  unit.setAttribute('aRank', new InstancedBufferAttribute(new Float32Array(list.flatMap(rank)), 4));
-  const a = new Vector3();
-  const d = new Vector3();
-  const q = new Quaternion();
-  const up = new Vector3(0, 1, 0);
-  const M = new Matrix4();
-  const s = new Vector3();
-  list.forEach((b, i) => {
-    a.set(b[0], b[1], b[2]);
-    d.set(b[3], b[4], b[5]).sub(a);
-    const l = d.length();
-    q.setFromUnitVectors(up, d.normalize());
-    g.setMatrixAt(i, M.compose(a, q, s.set(b[6], l, b[6])));
-  });
-  g.castShadow = g.receiveShadow = true;
-  g.customDepthMaterial = barDepth;
-  g.renderOrder = 6;
-  g.computeBoundingSphere();
-  g.frustumCulled = true;
-  // The bar's least width depends on how many pixels tall the picture is.
-  g.onBeforeRender = r => {
-    m.u.uRes.value = r.getRenderTarget()?.viewport.w ?? r.domElement.height;
-  };
-  return g;
-}
 
 /** Moves the bands that were modelled in the plane of the uprights to the outside, where they are welded on. */
 function outside(b: Bar): Bar {
@@ -118,9 +38,9 @@ function outside(b: Bar): Bar {
 /** A bead at every crossing of an upright and a band. */
 function welds(list: readonly Bar[]): Bar[] {
   const out: Bar[] = [];
-  const long = list.filter(b => b[6] > 0.0015 && Math.abs(b[1] - b[4]) < 0.001);
+  const long = list.filter(b => b[6] > STOUT && Math.abs(b[1] - b[4]) < 0.001);
   for (const u of list) {
-    if (u[6] > 0.0015 || Math.abs(u[0] - u[3]) + Math.abs(u[2] - u[5]) > 0.001) continue;
+    if (u[6] > STOUT || Math.abs(u[0] - u[3]) + Math.abs(u[2] - u[5]) > 0.001) continue;
     for (const b of long) {
       if (b[1] < u[1] + 0.004 || b[1] > u[4] - 0.004) continue;
       const alongX = Math.abs(b[2] - b[5]) < 0.001;
@@ -138,7 +58,7 @@ function welds(list: readonly Bar[]): Bar[] {
 
 /** Every fixed bar for this housing: the measured cage, a second storey of the same mesh, and the divider. */
 export function cageBars(h: Housing, m: Materials): Group {
-  const all = bars(wires.cage),
+  const all = bars(measured.cage),
     list: Bar[] = [],
     S = CAGE.storey,
     roof = (b: Bar): boolean => b[1] > 0.39 && b[4] > 0.39 && Math.abs(b[1] - b[4]) < 0.01;
@@ -173,9 +93,9 @@ export function cageBars(h: Housing, m: Materials): Group {
   }
   const placed = list.map(outside);
   const g = new Group();
-  const beads = mesh(bead(), welds(placed), m);
+  const beads = wires(bead(), welds(placed), m.wire, m.u);
   beads.castShadow = false;
-  g.add(mesh(bar(), placed, m), beads);
+  g.add(wires(bar(), placed, m.wire, m.u), beads);
   g.matrixAutoUpdate = false;
   g.matrix.copy(CAGE_MATRIX);
   return g;
@@ -186,8 +106,8 @@ export const DOOR_SHUT = Math.PI / 2;
 export function cageDoor(m: Materials): Group {
   const D = CAGE.door,
     g = new Group(),
-    list = bars(wires.door).map(b => [b[0] + 0.1162, b[1], b[2] - 0.307, b[3] + 0.1162, b[4], b[5] - 0.307, b[6]] as Bar);
-  g.add(mesh(bar(), list, m));
+    list = bars(measured.door).map(b => [b[0] + 0.1162, b[1], b[2] - 0.307, b[3] + 0.1162, b[4], b[5] - 0.307, b[6]] as Bar);
+  g.add(wires(bar(), list, m.wire, m.u));
   g.name = 'cage_door';
   g.position.set(D.hingeX, CAGE.y, D.hingeZ);
   g.rotation.y = DOOR_SHUT;

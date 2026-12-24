@@ -43,6 +43,9 @@ vec3 mainLightDir() {
   for ( int i = 0; i < 5; i ++ ) { vec3 v = uSrc[ i ].xyz - vRoomPos; float q = dot( v, v ); l += v * inversesqrt( q ) * uSrc[ i ].w / ( q + 0.35 ); }
   return normalize( l + vec3( 0.0, 1e-5, 0.0 ) );
 }
+// The picture of the room knows nothing of what stands between a floor board and the lamp it mirrors: at full strength lamps and window lie on
+// the boards as loose bright planks, before the stool and under the desk as well. So what is far brighter than the walls is held back.
+vec3 dulled( vec3 c ) { return c * 1.3 / ( 1.0 + dot( c, vec3( 0.2126, 0.7152, 0.0722 ) ) / uEnvE ); }
 `;
 
 /** Profiles finer than a pixel would break up into dashes: from afar they melt into the wall, as they do for the eye. */
@@ -80,7 +83,7 @@ export function roomMaterial<T extends THREE.MeshStandardMaterial>(m: T, u: Room
 		#if UNROLLED_LOOP_INDEX == 0
 		${direct}
 		#else
-		keyShadow = mix( 1.0, directLight.color.g / max( 1e-6, directionalLight.color.g ), saturate( dot( nonPerturbedNormal, directLight.direction ) * 6.0 ) );
+		if ( directionalLight.color.g > 1e-6 ) keyShadow = mix( 1.0, directLight.color.g / directionalLight.color.g, saturate( dot( nonPerturbedNormal, directLight.direction ) * 6.0 ) );
 		#if NUM_DIR_LIGHT_SHADOWS > 1
 		// A big soft source: the shadow melts away with the distance behind the thing that throws it, and before the map ends.
 		vec3 kc = vDirectionalShadowCoord[ 1 ].xyz / vDirectionalShadowCoord[ 1 ].w;
@@ -107,12 +110,12 @@ export function roomMaterial<T extends THREE.MeshStandardMaterial>(m: T, u: Room
     maps = swap(
       maps,
       'radiance += iblRadiance;',
-      'float specOcc = mix( 1.0, sqrt( roomOcc ), mix( 0.9, 0.75, material.roughness ) );\n\tradiance += iblRadiance * specOcc;',
+      'float specOcc = mix( 1.0, sqrt( roomOcc ), mix( 0.9, 0.75, material.roughness ) );\n\tradiance += dulled( iblRadiance ) * specOcc;',
     );
     maps = swap(
       maps,
       'clearcoatRadiance += getIBLRadiance( geometryViewDir, geometryClearcoatNormal, material.clearcoatRoughness );',
-      'clearcoatRadiance += getIBLRadiance( geometryViewDir, geometryClearcoatNormal, material.clearcoatRoughness ) * specOcc;',
+      'clearcoatRadiance += dulled( getIBLRadiance( geometryViewDir, geometryClearcoatNormal, material.clearcoatRoughness ) ) * specOcc;',
     );
     s.fragmentShader = s.fragmentShader
       .replace('#include <common>', `#include <common>\n${base}\n${PARS}`)

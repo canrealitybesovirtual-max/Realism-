@@ -21,6 +21,8 @@ export const CAGE = {
   /** Bedding surface and bare tray above the table top. */
   bed: 0.024,
   tray: 0.0065,
+  /** Lip of the tray. */
+  lip: 0.0226,
   /** Edges of the table top around it. */
   table: { x0: -2.893, x1: -2.187, z0: -0.567, z1: 0.567 },
 } as const;

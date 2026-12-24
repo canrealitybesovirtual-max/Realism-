@@ -20,6 +20,7 @@ import { Post } from './post';
 import { AutoQuality, DETAIL_LAYER, guessLevel, LEVELS } from './quality';
 import { Beam, KeyLight } from './lights';
 import { CAGE as FOOT } from '../world/kinds';
+import { EYE } from '../world/look/wire';
 
 export interface StageOptions {
   /** Folder of the room assets, with a trailing slash. */
@@ -43,6 +44,7 @@ const LAMP: Record<LampId, { c: THREE.Color; power: number; glass: number; pos: 
 const SHADE_SHOWN = 2.1;
 /** Brightest a patch of sun on wood is shown, in exposed light: the grain of the boards stays, and white cloth in the same sun just whitens. */
 const SUN_SHOWN = 1.7;
+const UP = new THREE.Vector3(0, 1, 0);
 /** Mean surface irradiance each lamp group gives the room, as a share of a bright day's. */
 const LAMP_SHARE: Record<LampId, number> = { pendant: 0.055, ceiling: 0.26, vanity: 0.035 };
 const PROBE_DIM: Record<LampId, number> = { pendant: 0.15, ceiling: 0.6, vanity: 0.1 };
@@ -122,6 +124,7 @@ export async function createStage(canvas: HTMLCanvasElement, opts: StageOptions 
   const lens = new THREE.Vector3(),
     scene = new THREE.Scene(),
     camera = new THREE.PerspectiveCamera(62, 1, 0.02, 40);
+  camera.name = EYE;
   camera.position.set(0.2, 1.6, 1.1);
   camera.lookAt(-2.2, 0.95, -0.1);
   camera.layers.enable(DETAIL_LAYER);
@@ -223,12 +226,12 @@ export async function createStage(canvas: HTMLCanvasElement, opts: StageOptions 
     for (const id of LAMP_IDS) lampLevel(id, s.room.lamps[id], dt);
     // How much of the window the cloth leaves free. A closed curtain still glows, and eyes used to the dark get more from it.
     const o = curtains.open,
-      cloth = 0.1 + 0.2 * day.night,
+      cloth = 0.13 + 0.17 * day.night,
       free = cloth + (1 - cloth) * Math.pow(o, 0.8);
     // Through closed cloth the day comes in the colour of the cloth.
     tmp.copy(day.sky).multiplyScalar(free);
-    tmp.g *= 1 - 0.05 * (1 - o);
-    tmp.b *= 1 - 0.14 * (1 - o);
+    tmp.g *= 1 - 0.12 * (1 - o);
+    tmp.b *= 1 - 0.24 * (1 - o);
     lights.set(0, tmp);
     for (let i = 0; i < 3; i++) {
       const id = LAMP_IDS[i],
@@ -245,12 +248,17 @@ export async function createStage(canvas: HTMLCanvasElement, opts: StageOptions 
     lights.fill = 0.24 * day.night * (1 - Math.max(lamp.pendant, lamp.ceiling, 0.5 * lamp.vanity));
     into = THREE.MathUtils.smoothstep(day.dir.x, 0.03, 0.16);
     bounceWeights(day.beamHour, bounce);
-    for (let i = 0; i < 6; i++) lights.set(4 + i, tmp.copy(day.beam).multiplyScalar(bounce[i] * Math.pow(o, 0.9)));
+    // The eye takes some of the sun's warmth for white: patches of sun stay golden, the light they throw about tints the walls less.
+    const sun = lum(day.beam);
+    flat.setRGB(sun, sun, sun).lerp(day.beam, 0.85);
+    for (let i = 0; i < 6; i++) lights.set(4 + i, tmp.copy(flat).multiplyScalar(bounce[i] * Math.pow(o, 0.9)));
 
     // Sunlit white paint is far brighter than the room. Held back like the garden, a sun patch keeps its grain instead of clipping.
     const patch = day.beam.g * into * 0.25 * Math.max(exposure, 0);
     sunHeld = SUN_SHOWN / (patch + SUN_SHOWN);
-    beam.aim(day.dir, tmp.copy(day.beam).multiplyScalar(into * sunHeld), 1 + 0.9 * day.night, moved || first, dt, spec.sunEvery);
+    // Drawn curtains meet: the shadow map is too coarse for the seam between them and would strew specks of light along the wall.
+    const slit = THREE.MathUtils.smoothstep(o, 0, 0.1);
+    beam.aim(day.dir, tmp.copy(day.beam).multiplyScalar(into * sunHeld * slit), 1 + 0.9 * day.night, moved || first, dt, spec.sunEvery);
     view.update(day, time);
     // The lamps' share of uSrc is set above: sources for the normal-map response and for the light that moving things block.
     uni.uSrc.value[0].set(WINDOW.x, WINDOW.y, WINDOW.z, lum(day.sky) * free * 2.4);
@@ -260,17 +268,35 @@ export async function createStage(canvas: HTMLCanvasElement, opts: StageOptions 
     return out.setRGB(c.r, c.g * (0.72 + 0.28 * k), c.b * (0.4 + 0.6 * k));
   }
 
+  /** Would the beam reach this place through the open window? Posts and curtains are not asked. */
+  function sunAt(p: THREE.Vector3): boolean {
+    const t = (WINDOW.x - p.x) / Math.max(day.dir.x, 1e-3),
+      y = p.y + day.dir.y * t,
+      z = p.z + day.dir.z * t;
+    return y > 0 && y < 2.86 && z > -1.21 && z < 1.49;
+  }
+
   function adapt(dt: number, s: GameState): void {
     // The eye opens up in the dark, but not all the way: night should look like night.
     const level = lights.level() / dayMean + 0.01 * day.beam.g * into * curtains.open + 1e-4;
-    const want = (3.9 + 0.35 * day.day) / (dayMean * (Math.pow(level, 0.76) + 0.02));
+    // A sun patch in the room makes the eye close a little; early in the morning the light is soft without one.
+    const soft = Math.max(into, 0.85 - 0.5 * THREE.MathUtils.smoothstep(day.altitude, 15, 50));
+    let want = (3.9 + (4.1 - 2.3 * soft * day.day) * day.day) / (dayMean * (Math.pow(level, 0.76) + 0.02));
+    // Looking closely by day the eye settles on what it looks at: the far end of the room is dim, and a pale coat in the low sun is not.
+    if (focusAmt > 0.01 && day.day > 0) {
+      v.copy(camera.position).addScaledVector(fwd, Math.min(focusAt, 1.5));
+      const there = lum(lights.irradiance(v, UP, flat)) + (sunAt(v) ? lum(day.beam) * into * sunHeld * curtains.open * 0.7 : 0);
+      const fit = 7 / Math.max(there, 1e-6);
+      want *= Math.pow(THREE.MathUtils.clamp(fit / want, 0.5, 1.5), 0.55 * focusAmt * day.day);
+    }
     const rush = 1 + Math.min(3, s.time.speed / 400); // dusk in five seconds: the eye keeps up
     exposure = exposure < 0 ? want : exposure * Math.pow(want / exposure, 1 - Math.exp(-dt * (want < exposure ? 3.2 : 1.1) * rush));
     renderer.toneMappingExposure = exposure;
-    uni.uKnee.value = exposure / 4.6;
+    uni.uKnee.value = exposure / (4.6 + 1.4 * day.day);
+    post.glow = 1 - 0.55 * day.day;
     // Two exposures in one picture: the garden is held back until it reads, instead of burning out behind the room.
     const k = exposure * (day.sky.g + 0.4 * day.beam.g * 0.15);
-    view.held = 2.4 / (k + 2.1);
+    view.held = (2.4 + 3 * day.day * (1 - day.dusk)) / (k + 2.1);
     // From dusk on, a lamp-lit room is far brighter than the garden: the glass turns dark and gives the room back.
     const lamps = 1 - (dayMean * lum(day.sky)) / Math.max(lights.level(), 1e-9);
     view.held *= 1 / (1 + day.dusk * (0.6 + 9 * THREE.MathUtils.clamp(lamps, 0, 1)));
@@ -301,6 +327,7 @@ export async function createStage(canvas: HTMLCanvasElement, opts: StageOptions 
     if ((sun || near) && !first) warmShadows();
     probes.resize(spec.cube);
     dust.count(spec.dust);
+    room.whole.value = spec.whole;
     mirror.scale = spec.mirror;
     mirror.every = spec.mirrorEvery;
     post.configure({ samples: spec.samples, ao: spec.ao, bloom: spec.bloom, dof: spec.dof });

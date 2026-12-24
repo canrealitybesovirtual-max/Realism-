@@ -25,6 +25,8 @@ export interface LevelSpec {
   /** Seconds between refreshes of the sun's shadow map while nothing forces one. */
   sunEvery: number;
   anisotropy: number;
+  /** Metres within which cloth, plaster and gold show all their triangles; farther off, in mirrors and in shadows they do with a third. */
+  whole: number;
 }
 export const LEVELS: Record<QualityLevel, LevelSpec> = {
   low: {
@@ -44,6 +46,7 @@ export const LEVELS: Record<QualityLevel, LevelSpec> = {
     dust: 300,
     sunEvery: 0.5,
     anisotropy: 4,
+    whole: 0,
   },
   medium: {
     dpr: 1.5,
@@ -62,6 +65,7 @@ export const LEVELS: Record<QualityLevel, LevelSpec> = {
     dust: 700,
     sunEvery: 0.1,
     anisotropy: 4,
+    whole: 1.2,
   },
   high: {
     dpr: 1.5,
@@ -80,6 +84,7 @@ export const LEVELS: Record<QualityLevel, LevelSpec> = {
     dust: 1300,
     sunEvery: 0.03,
     anisotropy: 8,
+    whole: 4,
   },
   ultra: {
     dpr: 2,
@@ -98,6 +103,7 @@ export const LEVELS: Record<QualityLevel, LevelSpec> = {
     dust: 1800,
     sunEvery: 0,
     anisotropy: 16,
+    whole: 9,
   },
 };
 const ORDER: QualityLevel[] = ['low', 'medium', 'high', 'ultra'];

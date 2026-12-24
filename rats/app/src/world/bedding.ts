@@ -12,9 +12,12 @@ const L = CAGE.z1 - CAGE.z0;
 export const BED_CELL = { x: W / (NX - 1), z: L / (NZ - 1) } as const;
 /** The layer is never scraped thinner than this above the table, nor heaped higher over its level. */
 const LEAST = CAGE.tray + 0.002;
-const MOST = 0.026;
-/** How high it is banked round things that stand in it. */
+const MOST = 0.04;
+/** How high it lies under the round flanks of a tunnel. */
 const BANK = 0.0095;
+/** How far from a thing the pile has forgotten it, and where between the two it is lowest: rats walk round things, close along their sides. */
+const APART = 0.075;
+const TRACK = { at: 0.032, deep: 0.0045, wide: 0.017 } as const;
 
 const smooth = (t: number): number => {
   const k = Math.min(1, Math.max(0, t));
@@ -22,8 +25,8 @@ const smooth = (t: number): number => {
 };
 
 /**
- * Height of the bedding over the cage tray. How it was heaped in (`rest`: uneven, deeper along the walls and in the corners, banked up round
- * whatever stands in it, low in front of doorways) and what the rats did to it since (`dug`: hollows, heaps and trodden paths, slowly
+ * Height of the bedding over the cage tray. How it was heaped in (`rest`: rolling, thin in places, banked up along the wire and in the
+ * corners, worn low round whatever stands in it and in front of doorways) and what the rats did to it since (`dug`: hollows, heaps and trodden paths, slowly
  * slumping back). The drawn surface has a vertex on every point of this field.
  */
 export class Bedding {
@@ -47,11 +50,12 @@ export class Bedding {
     }
     this.base = cageFloor(h) - CAGE.y;
     const inside = placed.filter(p => p.item.zone === 'cage' && p.y < cageFloor(h) + 0.02 && GROUNDED.has(p.kind));
-    const now = `${h.bedding}${h.divider}${inside.map(p => [p.kind, p.item.variant, p.x, p.z, p.yaw].join()).join(';')}`;
+    const spouts = placed.filter(p => p.kind === 'waterBottle' && p.y < cageFloor(h) + 0.02);
+    const now = `${h.bedding}${h.divider}${[...inside, ...spouts].map(p => [p.kind, p.item.variant, p.x, p.z, p.yaw].join()).join(';')}`;
     if (now === this.seen) return;
     this.seen = now;
     for (let j = 0; j < NZ; j++)
-      for (let i = 0; i < NX; i++) this.rest[j * NX + i] = heaped(CAGE.x0 + i * BED_CELL.x, CAGE.z0 + j * BED_CELL.z, h, inside);
+      for (let i = 0; i < NX; i++) this.rest[j * NX + i] = heaped(CAGE.x0 + i * BED_CELL.x, CAGE.z0 + j * BED_CELL.z, h, inside, spouts);
     this.add();
   }
   /** Fresh or raked bedding lies as it was heaped in. */
@@ -129,39 +133,54 @@ export class Bedding {
   }
 }
 
+/** Inward from the wire: where a rat stands that drinks. */
+const SPOUT = 0.05;
 /** What stands in the bedding with a foot of its own. */
 const GROUNDED: ReadonlySet<string> = new Set(['foodBowl', 'wheel', 'tunnel', 'nestBox', 'chewBlock', 'digBox', 'lever', 'gap']);
 
 /** Height over the level where nobody has walked yet. */
-function heaped(x: number, z: number, h: Housing, placed: readonly Placed[]): number {
+function heaped(x: number, z: number, h: Housing, placed: readonly Placed[], spouts: readonly Placed[]): number {
   const ex = Math.min(x - CAGE.x0, CAGE.x1 - x);
   const ez = Math.min(z - CAGE.z0, CAGE.z1 - z, h.divider ? Math.abs(z - DIVIDER_Z) : 9);
   const e = Math.min(ex, ez);
-  const uneven = 0.0048 * noise3(x * 8.5 + 3, z * 8.5, 5) + 0.0034 * noise3(x * 21, z * 21 + 7, 2);
-  const wall = Math.exp(-(((e - 0.016) / 0.032) ** 2)) * (0.0075 + 0.0055 * noise3(x * 13, z * 13, 9));
-  const corner = 0.0085 * Math.exp(-(ex * ex + ez * ez) / 0.0045);
-  let y = uneven + wall + corner;
-  // Level with the lip of the tray at the very edge.
-  y *= smooth(e / 0.014) * 0.85 + 0.15;
-  let bank = 0;
+  let y = -0.0015 + 0.0105 * noise3(x * 8 + 3, z * 8, 5) + 0.0062 * noise3(x * 17, z * 17 + 7, 2) + 0.0026 * noise3(x * 34, z * 34, 4);
+  // Kicked up against the wire: a crest that wanders to and fro and dies down here and there, sloping off to the bars.
+  const crest = 0.024 + 0.009 * noise3(x * 9, z * 9, 11);
+  const wide = e < crest ? 0.026 : 0.034;
+  y += Math.exp(-(((e - crest) / wide) ** 2)) * Math.max(0.002, 0.0125 + 0.0125 * noise3(x * 7, z * 7, 9));
+  y += 0.02 * Math.exp(-(ex * ex + ez * ez) / 0.006) * (1 + 0.4 * noise3(x * 12, z * 12, 6));
+  // At the bars themselves the pile leans on them, never far from the lip of the tray. The door swings out over a low sill.
+  y *= 0.4 + 0.6 * smooth(e / 0.016);
+  const d = CAGE.door;
+  y = Math.min(y, 0.003 + 0.5 * Math.hypot(CAGE.x1 - x, Math.max(0, d.z0 - z, z - d.z1)));
+  // Rats sit to drink: it is packed down there, and the spout stays free.
+  for (const p of spouts) {
+    const off = Math.hypot(x - p.x - Math.sin(p.yaw) * SPOUT, z - p.z - Math.cos(p.yaw) * SPOUT);
+    y = Math.min(y, 0.001 + 0.35 * Math.max(0, off - 0.03));
+  }
   let near = 0;
+  let by = 0;
   for (const p of placed) {
-    const b = p.boxes[0]!;
-    const d = p.kind === 'gap' ? Math.min(...p.boxes.map(q => distXZ(q, x, z))) : distXZ(b, x, z);
-    if (d > 0.055) continue;
-    near = Math.max(near, smooth(1 - d / 0.055));
-    bank = Math.max(bank, d > 0 ? BANK * Math.exp(-((d / 0.02) ** 2)) * (0.85 + 0.35 * noise3(x * 30, z * 30, 3)) : under(p, x, z));
+    const d = p.kind === 'foodBowl' ? Math.hypot(x - p.x, z - p.z) - D.bowl.r : Math.min(...(p.kind === 'gap' ? p.boxes : [p.boxes[0]!]).map(q => distXZ(q, x, z)));
+    if (d > APART) continue;
+    // A few crumbs high against its foot, so that no seam shows.
+    const foot = 0.003 + 0.0024 * noise3(x * 30, z * 30, 3);
+    let here = d > 0 ? foot * Math.exp(-((d / 0.014) ** 2)) - TRACK.deep * Math.exp(-(((d - TRACK.at) / TRACK.wide) ** 2)) : under(p, x, z, d, foot);
+    if (p.kind === 'tunnel' && d > 0) here += BANK * 0.7 * Math.exp(-((d / 0.02) ** 2));
     for (const k of p.keep) {
       // Rats keep their doorsteps clear.
       const open = smooth(1 - Math.max(0, distXZ(k, x, z)) / 0.022);
-      if (d > 0 && open > 0) bank = Math.min(bank, BANK * (1 - open) + 0.001 * open);
+      if (d > 0 && open > 0) here = Math.min(here, here * (1 - open) + 0.001 * open);
     }
+    const w = smooth(1 - Math.max(0, d) / APART);
+    by = near > 0 ? (by * near + here * w) / (near + w) : here;
+    near = Math.max(near, w);
   }
-  return y + (bank - y) * near;
+  return y + (by - y) * near;
 }
-/** Under a thing it lies flat, out of sight; only below the round flanks of a tunnel does it show. */
-function under(p: Placed, x: number, z: number): number {
-  if (p.kind !== 'tunnel') return -0.004;
+/** Under a thing it lies flat, out of sight, and falls away only well inside its edge; below the round flanks of a tunnel it shows. */
+function under(p: Placed, x: number, z: number, d: number, foot: number): number {
+  if (p.kind !== 'tunnel') return foot + (-0.004 - foot) * smooth((-d - 0.013) / 0.02);
   const u = Math.abs((x - p.x) * Math.cos(p.yaw) - (z - p.z) * Math.sin(p.yaw));
   const r = D.tunnel.r;
   return Math.min(BANK, r - Math.sqrt(Math.max(0, r * r - u * u)) - 0.0012);

@@ -161,10 +161,12 @@ export function daylightAt(hour: number, d: Daylight): Daylight {
     .lerp(BLUE_HOUR, blue * 0.8)
     .lerp(NIGHT, night)
     .multiplyScalar(total * 0.6);
-  // Indoors the eye forgives dusk most of its blue: full strength beside a warm lamp turns white paint mauve.
+  // Indoors the eye forgives dusk most of its blue: full strength beside a warm lamp turns white paint mauve. While the sun stands in the
+  // room its warmth is what the eye goes by, and what only the sky lights looks a little cool beside it.
+  const beside = smooth(12.6, 15.5, hour) * smooth(0, 9, alt);
   d.sky
-    .copy(tmp)
-    .lerp(tmp2, warm * 0.42)
+    .setRGB(1.012 - 0.03 * beside, 1, 0.95 + 0.04 * beside)
+    .lerp(tmp2, warm * 0.2)
     .lerp(DUSK_INDOORS, blue * 0.8)
     .lerp(NIGHT_INDOORS, night)
     .multiplyScalar(total);

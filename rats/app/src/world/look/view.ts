@@ -109,7 +109,7 @@ export class View {
     this.treats = new InstancedMesh(treatForm(), m.solid, MAX_TREATS);
     this.treats.count = 0;
     this.treats.castShadow = this.treats.receiveShadow = true;
-    this.treats.customDepthMaterial = new MeshDepthMaterial(); // see barDepth in cage.ts
+    this.treats.customDepthMaterial = new MeshDepthMaterial(); // see barDepth in wire.ts
     this.treats.frustumCulled = false;
     this.root.add(this.treats);
   }

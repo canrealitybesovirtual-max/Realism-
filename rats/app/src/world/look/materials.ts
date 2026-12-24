@@ -14,6 +14,7 @@ import {
 import type { Bedding } from '../bedding';
 import { NOISE, SHADE, type Live, type Shader } from './glsl';
 import { fluffShader, litterShader } from './litter';
+import { wireMaterial } from './wire';
 import { CARD_STRIP, FINE_TILE, TILE, type Litter, type Textures } from './textures';
 
 /** Close-up relief of a surface: its tile, how strongly it tilts the light and how much it darkens pores and gaps. */
@@ -282,36 +283,7 @@ export function makeMaterials(t: Textures, bedding: Bedding): Materials {
             diffuseColor.a=clamp(mix(.4+.4*rim,.86,wall)+vLine*.3,0.,1.);`,
   );
 
-  const wire = new MeshStandardMaterial({ name: 'wire', color: 0xb4b7ba, metalness: 1, roughness: 0.34, transparent: true });
-  // A bar never gets thinner than about a pixel: past that distance it stays one pixel wide and fades instead, so the cage does not shimmer.
-  // Where bars would lie closer than three pixels, some of them hand their share over to the others (see `rank` in cage.ts).
-  wire.onBeforeCompile = (s: Shader) => {
-    s.uniforms.uRes = u.uRes;
-    s.vertexShader = s.vertexShader
-      .replace('#include <common>', '#include <common>\nattribute vec4 aRank; uniform float uRes; varying float vCover; varying float vAlong;')
-      .replace(
-        '#include <begin_vertex>',
-        `vec3 transformed=position; vCover=1.; vAlong=position.y*length(instanceMatrix[1].xyz);
-        {
-          vec4 c=modelViewMatrix*(instanceMatrix*vec4(0.,position.y,0.,1.));
-          float w=projectionMatrix[2][3]<-.5?-c.z:1., px=2.*max(w,.01)/(projectionMatrix[1][1]*uRes);
-          float r=length(instanceMatrix[0].xyz), k=max(1.,.62*px/r);
-          transformed.xz*=k; vCover=1./k;
-          vec3 side=mat3(modelViewMatrix)*aRank.xyz;
-          float crowd=max(0.,log2(3.*px/(.0126*max(.08,length(cross(side,normalize(c.xyz)))))));
-          // The frame is what the eye makes out first: it keeps more of its weight than its width alone would give it.
-          if(aRank.w>8.) vCover=max(vCover,mix(vCover,.62,min(1.,crowd)));
-          else vCover=min(.9,vCover*exp2(min(crowd,3.)))*clamp(aRank.w+1.-crowd,0.,1.);
-        }`,
-      );
-    s.fragmentShader = s.fragmentShader
-      .replace('#include <common>', `#include <common>\nvarying float vCover; varying float vAlong;\n${NOISE}`)
-      .replace(
-        '#include <roughnessmap_fragment>',
-        'float roughnessFactor=roughness*(.8+.45*vn(vec3(vAlong*300.,1.,2.))); diffuseColor.a*=vCover;',
-      );
-  };
-  wire.customProgramCacheKey = () => 'rat-wire';
+  const wire = wireMaterial(u);
 
   let litter: Litter | null = null;
   let laid: Litter | null = null;

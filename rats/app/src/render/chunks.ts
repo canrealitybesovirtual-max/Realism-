@@ -48,7 +48,7 @@ export function installChunks(): void {
 		float beamShadow( sampler2DShadow map, vec3 c, float perMetre ) {
 			float past = max( 0.0, c.z * ${(BEAM.far - BEAM.near).toFixed(3)} + ${(BEAM.near - BEAM.off).toFixed(3)} );
 			float wide = ( 0.004 + 0.0052 * past ) * perMetre, fine = 0.0035 * perMetre, back = ${(0.55 / (BEAM.far - BEAM.near)).toFixed(4)};
-			float phi = interleavedGradientNoise( gl_FragCoord.xy ) * PI2, open = 0.0, near = 0.0;
+			float phi = interleavedGradientNoise( gl_FragCoord.xy ) * 0.8, open = 0.0, near = 0.0;
 			for ( int i = 0; i < 8; i ++ ) open += texture( map, vec3( c.xy + vogelDiskSample( i, 8, phi ) * wide, c.z - back ) );
 			if ( open < 0.01 ) return 0.0;
 			// Wires a hand away draw lines: taken without the noise, which on a pale coat would be a weave.
@@ -68,6 +68,15 @@ export function installChunks(): void {
 				return seen ? beamShadow( shadowMap, vec3( c.xy, c.z + shadowBias ), - shadowRadius ) : 0.0;
 			}
 			float shadow = 1.0;`,
+  );
+  // The soft shadow of moving things: eight looks at the map, not five, and turned by one gap between them instead of all the way round. That
+  // still hides the steps, and leaves no weave on a pale coat or a food pellet.
+  const looks = (n: number, whole: string, turn: string): string => `float phi = interleavedGradientNoise( gl_FragCoord.xy ) * ${turn};
+				shadow = ( ${Array.from({ length: n }, (_, i) => `texture( shadowMap, vec3( shadowCoord.xy + vogelDiskSample( ${i}, ${n}, phi ) * radius, shadowCoord.z ) )`).join(' + ')} ) * ${whole};`;
+  must(
+    'shadowmap_pars_fragment',
+    `float radius = shadowRadius * texelSize.x; ${looks(5, '0.2', 'PI2')}`,
+    `float radius = shadowRadius * texelSize.x; ${looks(8, '0.125', '0.8')}`,
   );
   must(
     'lights_fragment_maps',
@@ -91,7 +100,10 @@ export function installChunks(): void {
 vec3 CustomToneMapping( vec3 color ) {
   float l = dot( color, vec3( 0.2126, 0.7152, 0.0722 ) );
   color = max( vec3( 0.0 ), mix( vec3( l ), color, 1.1 ) );
-  color = pow( AgXToneMapping( color ), vec3( 1.52 ) ) * 1.13;
+  color = AgXToneMapping( color );
+  // Harder paper deepens colour as well as shade. In the darks only the shade is wanted: a dim corner is dark, not navy blue or brown.
+  l = dot( color, vec3( 0.2126, 0.7152, 0.0722 ) );
+  color = mix( color * pow( l, 0.52 ), pow( color, vec3( 1.52 ) ), 0.25 + 0.75 * smoothstep( 0.02, 0.3, l ) ) * 1.13;
   // The print: lights a breath warmer than shadows.
   l = dot( color, vec3( 0.2126, 0.7152, 0.0722 ) );
   color *= mix( vec3( 1.0 ), vec3( 1.012, 1.0, 0.965 ), smoothstep( 0.0, 0.35, l ) );

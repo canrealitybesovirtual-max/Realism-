@@ -2,6 +2,16 @@ import * as THREE from 'three';
 import { BEAM } from './chunks';
 import type { LightMaps } from './lightmaps';
 
+/** Solid parts of the window in its plane: y from, to, z from, to; a few millimetres in from their edges. */
+export const SASHES = [
+  [0.0, 2.9, -1.258, -1.109],
+  [0.0, 2.9, -0.43, -0.226],
+  [0.0, 2.9, 0.503, 0.707],
+  [0.0, 2.9, 1.387, 1.535],
+  [0.0, 0.103, -1.2, 1.5],
+  [2.748, 2.9, -1.2, 1.5],
+] as const;
+
 const WIN = { x: 1.8, y0: 0.0, y1: 2.86, z0: -1.21, z1: 1.49 };
 
 /**
@@ -92,6 +102,8 @@ function frameGeometry(): THREE.BufferGeometry {
   quad(WIN.y1, R, -R, R);
   quad(WIN.y0, WIN.y1, -R, WIN.z0);
   quad(WIN.y0, WIN.y1, WIN.z1, R);
+  // The sun must not find the hairlines between posts and rails either.
+  for (const [y0, y1, z0, z1] of SASHES) quad(y0, y1, z0, z1);
   return new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute(q, 3));
 }
 
