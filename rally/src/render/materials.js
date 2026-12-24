@@ -136,7 +136,7 @@ async function texArray(names, srgb) {
   const t = new THREE.DataArrayTexture(data, S, S, imgs.length); t.userData.means = means;
   t.format = THREE.RGBAFormat; t.type = THREE.UnsignedByteType; t.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace;
   t.wrapS = t.wrapT = THREE.RepeatWrapping; t.generateMipmaps = true; t.minFilter = THREE.LinearMipmapLinearFilter; t.magFilter = THREE.LinearFilter;
-  t.anisotropy = ASSET.maxAniso; t.needsUpdate = true; return t;
+  t.anisotropy = ASSET.maxAniso; t.needsUpdate = true; if (ASSET.up) { ASSET.up(t); t.image.data = null; } return t;   // on the GPU now, not in the first driven frame
 }
 const blankArray = v => { const t = new THREE.DataArrayTexture(new Uint8Array(8 * 4).fill(v), 1, 1, 8); t.needsUpdate = true; return t; };
 export let groundReady = Promise.resolve();

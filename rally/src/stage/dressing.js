@@ -25,7 +25,7 @@ import { buildNotes } from '../pacenotes.js';
 import { finishS, stopS } from './finish.js';
 import { LOOK } from '../render/look.js';
 import { noiseTex, dirtOf } from '../render/materials.js';
-import { ASSET } from '../render/assets.js';
+import { ASSET, image, send } from '../render/assets.js';
 const ASSET_Q = () => (ASSET.q === 'lo' ? 'lo' : 'hi');
 
 const DRESS = 41;   // own rng stream (src/gen/rng.js STREAM ids stop at 10): adding dressing moves nothing else
@@ -230,11 +230,10 @@ export function planStage(world, road) {
 }
 
 // ==================================================================================== geometry ======
-const texL = new THREE.TextureLoader();
 const texCache = new Map();
 function ptex(path, srgb) {
   if (texCache.has(path)) return texCache.get(path);
-  const t = texL.load(BASE + path); t.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace; t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = 4;
+  const t = image(BASE + path); t.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace; t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = 4;
   texCache.set(path, t); return t;
 }
 function toFloat(g) {
@@ -263,7 +262,7 @@ function loadProp(name, lod) {
       if (mat.map) mat.map.anisotropy = 4;
       parts.push({ geo, mat });
     }
-    return parts;
+    send([...by.keys()]); return parts;
   }));
   return propCache.get(key);
 }

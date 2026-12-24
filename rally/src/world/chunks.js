@@ -35,19 +35,21 @@ const BLK = 4, BN = CHUNK / LOD_STEP[2] + 1;                      // far blocks:
 const SLOT_V = BN * BN + 4 * (BN - 1), SLOT_I = (BN - 1) ** 2 * 6 + 4 * (BN - 1) * 12;   // grid + skirt ring (src/gen/chunk.js)
 const STAGE_BYTES = 110 * 1024;   // near-chunk upload per frame
 const posKey = (x, z) => Math.round(x * 20) * 1e7 + Math.round(z * 20);
+const sunNow = () => (LOOK.skyInfo?.sunI > 0 ? LOOK.sunDir.toArray() : null);   // no sun under a closed deck, no shade
+// The workers can start as soon as the sky is up (src/main.js): each loads its modules and lays the road while the page is
+// still at the vegetation and the car. ready: that is done; got(result): set by Chunks
+export const startWorkers = (world, q) => Array.from({ length: q.workers }, () => {
+  const w = new Worker(new URL('../gen/worker.js', import.meta.url), { type: 'module' }); w.busy = 0;
+  w.ready = new Promise(res => { w.onmessage = e => (e.data.type === 'ready' ? res(e.data.ms) : w.got(e.data)); });
+  w.onerror = e => console.error('worker', e.message); w.postMessage({ type: 'init', world, sun: sunNow() }); return w;
+});
 export class Chunks {
-  constructor(scene, world, mats, lib, q) {
+  constructor(scene, world, mats, lib, q, workers) {
     Object.assign(this, { scene, world, mats, lib, q });
     this.live = new Map(); this.pending = new Map(); this.cache = new Map(); this.inbox = [];
     this.gen = 0; this.stats = { gen: 0, genMs: 0, buildMs: 0, live: 0, instances: 0, queued: 0 };
-    this.focus = new THREE.Vector3(); this.workers = [];
-    const n = q.workers, sun = LOOK.skyInfo?.sunI > 0 ? LOOK.sunDir.toArray() : null;   // no sun under a closed deck, no shade
-    this.ready = Promise.all(Array.from({ length: n }, () => new Promise(res => {
-      const w = new Worker(new URL('../gen/worker.js', import.meta.url), { type: 'module' });
-      w.busy = 0; w.onmessage = e => { if (e.data.type === 'ready') { this.roadMs = e.data.ms; res(); } else if (e.data.type === 'far') this.onFar(e.data); else this.onChunk(w, e.data); };
-      w.onerror = e => console.error('worker', e.message); w.postMessage({ type: 'init', world, sun });
-      this.workers.push(w);
-    })));
+    this.focus = new THREE.Vector3(); this.workers = workers; const sun = sunNow();
+    this.ready = Promise.all(workers.map(w => { w.got = d => (d.type === 'far' ? this.onFar(d) : this.onChunk(w, d)); return w.ready; })).then(ms => { this.roadMs = ms[0]; });
     this.colliders = new Map();   // chunk key -> obstacle list for physics (src/world/solids.js)
     this.near = []; this.nearX = this.nearZ = 1e9;   // the ones around the car (obstacles())
     this.felled = new Map(); this.falling = []; this.fallT = 0;   // stems the car has flattened: position key -> { dx, dz, a }

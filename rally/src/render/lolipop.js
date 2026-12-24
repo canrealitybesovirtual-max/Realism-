@@ -20,6 +20,7 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { U } from './materials.js';
+import { image } from './assets.js';
 import { LOOK } from './look.js';
 import { leafLook, barkGLSL, footGLSL, depthGLSL, isFoot, treeSnow, skyLoad, SHAPE_GLSL, SHAPE_VERT } from './treelook.js';
 import { birchCrown, birchFeet, addPart, thinTwigs } from './treetrunk.js';
@@ -32,10 +33,10 @@ const vu = () => VEG.VU || VU0;   // shared with veg.js (snow cover set per biom
 const DEF_BANDS = { tree: [40, 95, Infinity], sap: [30, 70] };
 
 // ---------- textures ----------
-const tl = new THREE.TextureLoader(), TEX = new Map();
+const TEX = new Map();
 function tex(name, q, { srgb = false, flip = false, clamp = false } = {}) {
   const key = name + q + srgb + flip; if (TEX.has(key)) return TEX.get(key);
-  const t = tl.load(`${BASE}tex/${q}/${name}.webp`); t.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace; t.flipY = flip;
+  const t = image(`${BASE}tex/${q}/${name}.webp`, flip); t.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace;
   t.wrapS = t.wrapT = clamp ? THREE.ClampToEdgeWrapping : THREE.RepeatWrapping; t.anisotropy = 4; TEX.set(key, t); return t;
 }
 
@@ -292,7 +293,7 @@ export async function loadLolipopLibrary(q = {}, opts = {}) {
   const tq = q.texQ || 'hi', lite = tq === 'lo', ms = q.msaa > 0, s = q.lodScale || 1;
   const man = opts.manifest || await fetch(BASE + 'manifest.json').then(r => r.json());
   const band = opts.band || ((key, list) => DEF_BANDS[key].map((d, i) => ({ d: d * s * (q.treeScale ?? 1), parts: list[i] || [] })));
-  // one material set per species (shared by every tree: the packs share their atlases)
+  // one material set per species (shared by every tree: the packs share their atlases); the game has its merged ones
   const mats = {};
   const matsFor = (sp, m) => mats[sp] || (mats[sp] = (() => {
     const birch = sp === 'birch';
@@ -308,21 +309,22 @@ export async function loadLolipopLibrary(q = {}, opts = {}) {
   const questLods = lite ? await Promise.all([fetch(BASE + 'quest.json').then(r => (r.ok ? r.json() : null)), fetch(BASE + 'quest.bin').then(r => (r.ok ? r.arrayBuffer() : null))])
     .then(([json, bin]) => (json && bin ? { json, idx: new Uint32Array(bin) } : null)).catch(() => null) : null;
   // a LOD file's parts with the Quest index buffers swapped in (same vertices; roles bark / leaf, one primitive each)
-  const questParts = async (file, rec) => (await loadParts(file)).map(p => {
+  const questParts = async (file, rec) => (await load(file)).map(p => {
     const r = rec.parts.find(x => x && x.role === p.role); if (!r) return p;
-    const a = questLods.idx.subarray(r.o, r.o + r.n), n = p.geo.attributes.position.count;
-    p.all = p.geo.index.array; p.geo.setIndex(new THREE.BufferAttribute(n < 65536 ? Uint16Array.from(a) : a.slice(), 1)); return p;
+    const a = questLods.idx.subarray(r.o, r.o + r.n), geo = p.geo.clone();   // the file's own parts stay as they are: both tiers may be cut from one file
+    geo.setIndex(new THREE.BufferAttribute(geo.attributes.position.count < 65536 ? Uint16Array.from(a) : a.slice(), 1)); return { ...p, geo, all: p.geo.index.array };
   });
   const lib = {};
   await Promise.all(Object.entries(man.trees).map(async ([id, t]) => {
-    const M = matsFor(t.kind, t.mats), part = p => ({ geo: p.geo, mat: p.role === 'bark' ? M.bark : M.leaf, shadow: true, role: p.role, all: p.all, ridge: p.ridge });
-    const fir = t.kind === 'fir', lods = fir ? [0, 1, 2].map(L => firParts(id, t, L, opts.snowy).map(part)) : await Promise.all([0, 1, 2].map(L => load(t.files[L]).then(ps => ps.map(part))));
+    const M = opts.merge ? {} : matsFor(t.kind, t.mats), part = p => ({ geo: p.geo, mat: p.role === 'bark' ? M.bark : M.leaf, shadow: true, role: p.role, all: p.all, ridge: p.ridge });
+    const fir = t.kind === 'fir', lod = L => (fir ? firParts(id, t, L, opts.snowy).map(part) : load(t.files[L]).then(ps => ps.map(part)));   // made or fetched only when a tier is cut from it
     // tier0 / tier1 are separate part lists (separate geometry objects: the pool sets per-band instance attributes)
     // Quest ('lo'): the lighter index buffers of tools/build_veg_lolipop_quest.mjs (quest.json: q0 over LOD1, or LOD2
     // where LOD1 is over 8k triangles; q1 over LOD2; cards and bark simplified, about 55 % / 27 % of the pack's LODs)
     const Q = !fir && lite && questLods && questLods.json.trees[id];
-    let tier0 = Q ? (await questParts(t.files[Q.q0.lod], Q.q0)).map(part) : fir ? lods[lite ? 1 : 0] : lite ? (await loadParts(t.files[(t.tris?.[1] || 0) > 8000 ? 2 : 1])).map(part) : lods[0];
-    let tier1 = Q ? (await questParts(t.files[Q.q1.lod], Q.q1)).map(part) : fir ? firParts(id, t, lite ? 2 : 1).map(part) : lods[2];
+    let [tier0, tier1] = await Promise.all([Q ? questParts(t.files[Q.q0.lod], Q.q0).then(ps => ps.map(part)) : lod(!lite ? 0 : !fir && (t.tris?.[1] || 0) > 8000 ? 2 : 1),
+      Q ? questParts(t.files[Q.q1.lod], Q.q1).then(ps => ps.map(part)) : fir ? firParts(id, t, lite ? 2 : 1).map(part) : lod(2)]);
+    const lods = opts.merge ? null : await Promise.all([0, 1, 2].map(lod));   // the tools' sheets show them (tools/lolipopsheet.html)
     if (opts.merge) {   // one draw per tier (bark + foliage), see mergedMaterials
       const MM = merged[t.kind] || (merged[t.kind] = mergedMaterials({ ...t.mats, tq }, t.kind === 'birch', ms, man.cutoff ?? 0.4, opts.winter));
       const one = (ps, L) => [{ geo: mergeParts(ps, t.kind === 'birch' ? t : null, opts.snowy, opts.winter, L), mat: MM.mat, depthMat: MM.depth, shadow: true }];

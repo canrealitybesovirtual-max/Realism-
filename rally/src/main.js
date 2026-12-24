@@ -3,12 +3,12 @@ import * as THREE from 'three';
 import { makeWorld, worldCode, BIOMES, WEATHER, MODS, surfaceOf } from './gen/world.js';
 import { buildRoad, DS } from './gen/road.js';
 import { pickProfile } from './quality.js';
-import { ASSET } from './render/assets.js';
-import { terrainMaterial, roadMaterial, U } from './render/materials.js';
+import { ASSET, assetsIn } from './render/assets.js';
+import { terrainMaterial, roadMaterial, groundReady, U } from './render/materials.js';
 import { makeSky, sunFor } from './render/sky.js';
 import { installFog, setupLook, prepObject, addShadowOnly, lookUpdate, render, LOOK, makeContactShadow } from './render/look.js';
 import { buildVegLib } from './render/veg.js';
-import { Chunks } from './world/chunks.js';
+import { Chunks, startWorkers } from './world/chunks.js';
 import { Vehicle, CAR } from './car/vehicle.js';
 import { buildCar, CARS } from './car/carModel.js';
 import { Headlights } from './car/lights.js';
@@ -89,7 +89,7 @@ async function start(vr, override, xrReq) {
   renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = +(params.get('exp') || 0.9); renderer.outputColorSpace = THREE.SRGBColorSpace;
   renderer.shadowMap.enabled = q.shadows > 0; renderer.shadowMap.type = THREE.PCFSoftShadowMap; renderer.shadowMap.autoUpdate = true;
   renderer.xr.enabled = true; renderer.xr.setReferenceSpaceType('local'); renderer.xr.setFramebufferScaleFactor(+(params.get('fb') || q.fbScale));   // ?fb= override (emulator tests)
-  document.body.appendChild(renderer.domElement);
+  document.body.appendChild(renderer.domElement); ASSET.up = t => renderer.initTexture(t);
   // the stage map board (src/ui/mapboard.js): in the headset from the first second of loading, then beside the car in the pre-stage
   const board = new MapBoard(); board.info(LS.title.textContent, LS.meta.textContent);
   { const mark = LS.mark.bind(LS); LS.mark = (name, frac, next) => { mark(name, frac, next); if (name !== 'first frames') board.progress(frac, next || ''); }; }
@@ -105,6 +105,7 @@ async function start(vr, override, xrReq) {
   installFog(LOOK.sunDir, world.mods.relief > 1.5 ? 0.006 : 0.009, q.cascades);
   const sky = makeSky(scene, renderer, B, world.weather, q, world.biome);
   setupLook(renderer, scene, camera, q, sky);
+  const workers = startWorkers(world, q);
   const tRoad = performance.now(); const road = net?.road || buildRoad(world); const roadMs = performance.now() - tRoad;
   const smap = stageMap(road, buildNotes(road)); LS.map(smap); board.map(smap); LS.mark('road', 0.12, 'Trees and ground cover');
   const carP = buildCar(world.seedText, { id: sel.car, lite: !!q.carLite });   // lite (Quest): cockpit-visible exterior only, LOD1 cabin in the chase view   // the car loads while the vegetation and terrain build
@@ -112,11 +113,15 @@ async function start(vr, override, xrReq) {
   const lib = await buildVegLib(renderer, q, world); LS.mark('vegetation', 0.35, 'Terrain around the start');
   // coarser shadow cascades draw the next LOD of each caster (look.js CasterSets)
   for (const t of Object.values(lib)) if (Array.isArray(t) && t[0] && t[1]) t[0].forEach((p, j) => { const lo = t[1][j]; if (p?.geo && lo?.geo && lo.geo !== p.geo) LOOK.casterLod.set(p.geo, { geo: lo.geo, mat: lo.mat }); });
-  const chunks = new Chunks(scene, world, mats, lib, q); chunks.onAdd = prepObject; if (chunks.veg) LOOK.near?.addPool(chunks.veg);   // shadows from the unculled vegetation lists
+  const chunks = new Chunks(scene, world, mats, lib, q, workers); chunks.onAdd = prepObject; if (chunks.veg) LOOK.near?.addPool(chunks.veg);   // shadows from the unculled vegetation lists
   const stage = new Stage(scene, world, road, q, { onAdd: prepObject, chunks });   // src/stage/: start / finish, boards, posts, bales, tape (loads in parallel)
   await chunks.ready; LS.mark('terrain workers', 0.5, 'The car');
   const veh = new Vehicle(world, road, chunks, sel.drive); if (params.has('at')) veh.resetTo(+params.get('at'));
   applySetup(veh); startDamage(veh); applyAssists(veh, settings);   // the garage's tuning and upgrades (src/car/setup.js), driver aids
+  // The ground around the start is generated and built while the car, the dressing and the shaders load: it is there when they
+  // are, and its shaders compile with the rest instead of in the first frames
+  chunks.cone.b.set(veh.forward.x, veh.forward.z).normalize();
+  const early = setInterval(() => { if (!chunks.streaming) chunks.update(veh.p, veh.v, 8); }, 16);
   const car = await carP; applyLook(car, carLook()); LS.mark('car', 0.62, 'Stage dressing'); scene.add(car.root); prepObject(car.root); addShadowOnly(car.shadowOnly, car.root);   // src/car/carModel.js: GLB car (?car=fabia|rallycar)
   const contact = makeContactShadow(undefined, undefined, car.wheels); contact.position.set(0, -CAR.cogH + 0.02, 0); car.root.add(contact);   // sky occlusion under the floor
   if (net?.role === 'codriver' && car.eye) { car.eye.x *= -1; car.otherSeat = true; }   // co-driver: the other seat of the driver's car (no driver-seat cockpit culling)
@@ -148,7 +153,9 @@ async function start(vr, override, xrReq) {
   const applyAudio = () => { if (audio.out) audio.out.gain.value = 0.5 * settings.volume; pace.on = settings.voice; pace.setVolume(settings.volume * settings.volVoice); pace.leadK = settings.paceTiming;
     if (audio.dry) audio.dry.gain.value = settings.volAmbient; audio.mix = { engine: settings.volEngine, effects: settings.volEffects }; }; applyAudio();   // engine / effects mix: read by src/fx/audio.js
   await stage.ready.catch(e => console.warn('stage dressing', e)); LS.mark('stage dressing', 0.8, 'Compiling shaders');
-  await renderer.compileAsync(scene, camera).catch(e => console.warn('shader precompile', e)); LS.mark('shaders', 0.9, 'Streaming the terrain near the start');
+  if (!vr && LOOK.composer) renderer.setRenderTarget(LOOK.composer.renderTarget1);   // the shaders for where the picture is drawn: before the composer's passes there is no tone mapping (all of them were made twice)
+  const shaders = renderer.compileAsync(scene, camera).catch(e => console.warn('shader precompile', e)); if (!vr) renderer.setRenderTarget(null);
+  await Promise.all([shaders, groundReady, assetsIn()]); LS.mark('shaders', 0.9, 'Streaming the terrain near the start');
   Object.assign(G, { audio, stage, pace, mirrors, mats, fx, weather, sky, board, view, getCam: () => camMode });   // tests (tools/tests/matrix.cjs)
   onSettings(k => { applyAudio(); if (k === 'camera' && !renderer.xr.isPresenting) camMode = Math.max(0, CAMS.indexOf(settings.camera));
     applyAssists(veh, settings, k); applyHud($('hud')); if (k === 'seatY' || k === 'seatZ') view.applySeat(); });
@@ -239,6 +246,7 @@ async function start(vr, override, xrReq) {
    // VR: the pause menu as an in-world panel
   if (vr) await vrs.enter(xrReq);
   // ---- loop
+  clearInterval(early);
   let last = performance.now(), fpsT = 0, frames = 0, fps = 0, frameMs = 0;
   const sp = new THREE.Vector3(), camW = new THREE.Vector3();
   const mpCtx = { pace, note, audio, get loaded() { return chunks.live.size > 12 && chunks.stats.queued === 0; } };   // multiplayer stage phases (src/net/net.js)

@@ -13,7 +13,7 @@
 // Band d = maximum camera distance for that band (metres, before q.lodScale).
 import * as THREE from 'three';
 import { U } from './materials.js';
-import { model } from './assets.js';
+import { model, image, bitmap } from './assets.js';
 import { LOOK } from './look.js';
 import { KIND } from '../gen/chunk.js';
 import { loadLolipopLibrary } from './lolipop.js';
@@ -54,11 +54,10 @@ function snowify(m, kind = 'card') {
   return m;
 }
 const treeSnowify = (m, o) => treeSnow(m, { uSnowCov: VU.uSnowCov, uSnow: U.uSnow, uWetV: U.uWet }, o);
-const tl = new THREE.TextureLoader();
 const TEX = new Map();
 export function vtex(name, { srgb = false, flip = false, q }) {
   const key = name + srgb + flip; if (TEX.has(key)) return TEX.get(key);
-  const t = tl.load(`${BASE}tex/${q}/${name}.webp`); t.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace; t.flipY = flip;
+  const t = image(`${BASE}tex/${q}/${name}.webp`, flip); t.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace;
   t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = 4; TEX.set(key, t); return t;
 }
 async function bin(name) { const [j, b] = await Promise.all([fetch(BASE + name + '.json').then(r => r.json()), fetch(BASE + name + '.bin').then(r => r.arrayBuffer())]); return [j, b]; }
@@ -306,13 +305,14 @@ async function attachImpostors(renderer, lib, q, only, winter) {
   const J = await fetch(BASE + 'tex/imp/imp.json').then(r => r.json());
   const list = Object.entries(lib).map(([k, L]) => { const b = L.bands?.[L.bands.length - 1]; return [k, b && b.d === Infinity && J.trees[k] && b.parts.find(x => x.imp)]; }).filter(x => x[1]);
   const names = list.map(x => x[0]).filter(k => !only || only.includes(k)), n = names.length; if (!n) return;
-  const tl2 = new THREE.TextureLoader(), load = p => Promise.all(names.map(k => tl2.loadAsync(`${BASE}tex/imp/${winter ? 'winter/' : ''}${k}_${p}.webp`)));
-  const pos = new THREE.Vector3(), arr = (imgs, srgb) => {
-    const { width, height } = imgs[0].image, t = new THREE.DataArrayTexture(null, width, height, n); t.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace;
-    t.minFilter = THREE.LinearMipmapLinearFilter; t.magFilter = THREE.LinearFilter; t.generateMipmaps = true; t.wrapS = t.wrapT = THREE.ClampToEdgeWrapping; t.anisotropy = 4;
-    t.flipY = false; t.premultiplyAlpha = false; t.source.dataReady = false; t.needsUpdate = true;
-    imgs.forEach((im, j) => { pos.set(0, 0, j); renderer.copyTextureToTexture(im, t, null, pos); }); return t; };
-  const cA = arr(await load('c'), true), nA = arr(await load('n'), false), dT = await tl2.loadAsync(`${BASE}tex/imp/detail.webp`); dT.wrapS = dT.wrapT = THREE.RepeatWrapping;
+  const pos = new THREE.Vector3(), arr = async (p, srgb) => { let t, left = n;
+    await Promise.all(names.map(async (k, j) => { const im = await bitmap(`${BASE}tex/imp/${winter ? 'winter/' : ''}${k}_${p}.webp`);
+      if (!t) { t = new THREE.DataArrayTexture(null, im.width, im.height, n); t.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace;
+        t.minFilter = THREE.LinearMipmapLinearFilter; t.magFilter = THREE.LinearFilter; t.generateMipmaps = true; t.wrapS = t.wrapT = THREE.ClampToEdgeWrapping; t.anisotropy = 4;
+        t.flipY = false; t.premultiplyAlpha = false; t.source.dataReady = false; t.needsUpdate = true; renderer.initTexture(t); }
+      t.generateMipmaps = --left === 0; pos.set(0, 0, j); renderer.copyTextureToTexture(new THREE.Texture(im), t, null, pos); im.close(); }));   // the mips once, after the last layer (they are made for the whole array)
+    return t; };
+  const [cA, nA] = await Promise.all([arr('c', true), arr('n', false)]), dT = image(`${BASE}tex/imp/detail.webp`); dT.wrapS = dT.wrapT = THREE.RepeatWrapping;
   const A = names.map(k => { const t = J.trees[k], g = LEAF[t.sp]; return new THREE.Vector4(t.r, t.h, g.det, g.trans); });
   const mat = treeSnowify(impostorArrayMaterial(cA, nA, dT, A, J.my, q, winter), { bark: 'tlBark', open: 'imOp_', baked: winter }), depthMat = impostorArrayMaterial(cA, nA, dT, A, J.my, q, winter, true), geo = quad();
   for (const [k, p] of list) Object.assign(p, { geo, mat, depthMat, layer: Math.max(0, names.indexOf(k)) });
@@ -566,7 +566,7 @@ const WINDY = { fern: [0.18, 0.02], shrub: [0.012, 0.015], grass: [0.55, 0.0], s
 export async function buildVegLib(renderer, q, world) {
   const tq = q.texQ || 'hi', s = q.lodScale || 1, ms = q.msaa > 0, lite = tq === 'lo';
   const B = BIOMES[world?.biome || 'forest'], desert = world?.biome === 'desert'; setSward(world?.biome);
-  const [TJ, TB] = await bin('trees'), [PJ, PB] = await bin('props');
+  const [[TJ, TB], [PJ, PB], PQ] = await Promise.all([bin('trees'), bin('props'), lite ? bin('props_quest').then(([j, b]) => ({ j, idx: new Uint32Array(b) })).catch(() => null) : null]);
   const lib = {}, mats = new Map(); VU.uSnowCov.value = B.snow ? 0.9 : 0;
   const band = (key, list) => BANDS[key].map((d, i) => ({ d: d * s * (key === 'grass' || key === 'cover' || key === 'fern' || key === 'small' || key === 'litter' || (lite && key === 'shrub') ? (q.groundScale ?? 1) : key === 'tree' ? (q.treeScale ?? 1) : 1), parts: list[i] || [] }));
   // ---- trees (tools/build_sprays.mjs) ----
@@ -608,9 +608,7 @@ export async function buildVegLib(renderer, q, world) {
     snowify(m, p.cut ? 'card' : 'wood');
     mats.set(k, m); return m; };
   // Quest: the far band of grass / ferns / shrubs draws simpler index buffers over the same LOD1 vertices
-  // (tools/build_veg_lolipop_quest.mjs -> props_quest.*: grass blades ~2 triangles instead of 4, fronds ~45 %)
-  const PQ = lite ? await Promise.all([fetch(BASE + 'props_quest.json').then(r => (r.ok ? r.json() : null)), fetch(BASE + 'props_quest.bin').then(r => (r.ok ? r.arrayBuffer() : null))])
-    .then(([j, b]) => (j && b ? { j, idx: new Uint32Array(b) } : null)).catch(() => null) : null;
+  // (PQ: tools/build_veg_lolipop_quest.mjs -> props_quest.*: grass blades ~2 triangles instead of 4, fronds ~45 %)
   for (const [kind, [id, grp]] of Object.entries(PROP_K)) {
     const P = PJ.props[id]; if (!P) continue;
     const ground = kind === 'weed' ? PMEAN.weed : PMEAN[grp] || null, q1 = PQ?.j.props[id];
