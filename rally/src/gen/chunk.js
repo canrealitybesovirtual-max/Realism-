@@ -1,6 +1,6 @@
 // One spatial chunk: terrain grid (+ skirts), road ribbon, vegetation instances.
 // Pure (no three.js), runs in the generation worker. All output is typed arrays.
-import { height, deckY } from './terrain.js';
+import { height, roadAt, deckY } from './terrain.js';
 import { nearest, at, DS } from './road.js';
 import { fbm, noise2 } from './noise.js';
 import { rand, rngAt, STREAM, hash } from './rng.js';
@@ -251,7 +251,7 @@ export function treeField(w, road, ox, oz) {
   // shrinks the cell (area / trees) and keeps the per-cell chance; the tree count then scales with the modifier
   // (gen-6; at trees <= 1 the grid and every tree are those of gen-5)
   const tk = Math.max(1, w.mods.trees), tc = TC / Math.sqrt(tk), tm = Math.ceil(TM * TC / tc);
-  const i0 = Math.floor(ox / tc) - tm, j0 = Math.floor(oz / tc) - tm, ni = Math.ceil(CHUNK / tc) + 1 + 2 * tm, cells = new Array(ni * ni);
+  const i0 = Math.floor(ox / tc) - tm, j0 = Math.floor(oz / tc) - tm, ni = Math.ceil(CHUNK / tc) + 1 + 2 * tm, shade = new Float64Array(ni * ni * 7);
   const list = [];
   for (let b = 0; b < ni; b++) for (let a = 0; a < ni; a++) {
     const i = i0 + a, j = j0 + b, r = rngAt(w.seed, STREAM.TREES, i, j);
@@ -266,7 +266,7 @@ export function treeField(w, road, ox, oz) {
       * (1 + 0.55 * young - 0.2 * old);
     if (desert) dens = 0.012;
     if (p > dens) continue;
-    height(w, road, x, z, info); const rd = info.dist > 1e8 ? 1e9 : Math.abs(info.d) - info.hw;
+    const rd = roadAt(road, x, z, info) ? Math.abs(info.d) - info.hw : 1e9;
     if (rd < 3.2 + r.next() * 3.5) continue;
     const d = 1.5, gx = (height(w, road, x + d, z) - height(w, road, x - d, z)) / (2 * d), gz = (height(w, road, x, z + d) - height(w, road, x, z - d)) / (2 * d);
     const sl = Math.max(Math.abs(gx), Math.abs(gz)); if (sl > 0.95) continue;
@@ -289,9 +289,9 @@ export function treeField(w, road, ox, oz) {
     const gl = Math.hypot(gx, gz) || 1, lean = Math.min(0.075, sl * 0.11) + r.next() * 0.012, la = r.next() * 6.283;
     const lx = -gx / gl * lean + Math.cos(la) * 0.012, lz = -gz / gl * lean + Math.sin(la) * 0.012;
     const t = { k, x, z, gx, gz, sc, is: is || sc, rot: r.next() * 6.283, tint: 0.86 + r.next() * 0.26, fm, lx, lz, snag };
-    cells[b * ni + a] = t; list.push(t);
+    list.push(t); const rc = 0.9 * sc + 0.35, rs = 3.1 * sc; shade.set([snag ? 1 : 2, x, z, rc * rc, rs * rs, 0.085 * sc, Math.min(1, sc)], (b * ni + a) * 7);
   }
-  return { i0, j0, ni, tc, cells, list, dens0 };
+  return { i0, j0, ni, tc, shade, list, dens0 };   // shade: what treeShade() reads of the tree in each cell: 0 none, 1 dead, 2 living; x, z, squared radii of the contact and of the crown, its weight, its size up to 1
 }
 // Canopy of the stand around (x, z) for the horizon mesh (src/gen/worker.js 'far', drawn beyond the streamed
 // radius): the expectation of treeField's trees from the same fields (forest mask, clumps, groups, clearings,
@@ -314,13 +314,13 @@ export function standCanopy(w, x, z, slope, out = [0, 0]) {
 // out: contact, crown shade, and how much a place is inside the stand (living trees within ~8 m by nearness: ~0.6 for
 // one tree 4 m away, 2 in a common stand, 4 and more in a dense one); the same, young trees counting by their size
 function treeShade(TF, x, z, lod, out) {
-  let c = 0, s = 0, st = 0, sz = 0; const ci = Math.floor(x / TF.tc) - TF.i0, cj = Math.floor(z / TF.tc) - TF.j0, R = Math.ceil(2 * TC / TF.tc);   // 8 m around
-  for (let b = cj - R; b <= cj + R; b++) { if (b < 0 || b >= TF.ni) continue;
-    for (let a = ci - R; a <= ci + R; a++) { if (a < 0 || a >= TF.ni) continue; const t = TF.cells[b * TF.ni + a]; if (!t) continue;
-      const d2 = (t.x - x) ** 2 + (t.z - z) ** 2, rc = 0.9 * t.sc + 0.35, rs = 3.1 * t.sc;
-      if (lod === 0) c += 0.2 * Math.exp(-d2 / (rc * rc));
-      if (!t.snag) { s += 0.085 * t.sc * Math.exp(-d2 / (rs * rs)); const e = Math.exp(-d2 / 30); st += e; sz += e * Math.min(1, t.sc); }
-    } }
+  let c = 0, s = 0, st = 0, sz = 0; const ci = Math.floor(x / TF.tc) - TF.i0, cj = Math.floor(z / TF.tc) - TF.j0, R = Math.ceil(2 * TC / TF.tc), S = TF.shade;   // 8 m around
+  for (let b = Math.max(0, cj - R), b1 = Math.min(TF.ni - 1, cj + R); b <= b1; b++) for (let o = (b * TF.ni + Math.max(0, ci - R)) * 7, o1 = (b * TF.ni + Math.min(TF.ni - 1, ci + R)) * 7; o <= o1; o += 7) {
+    const g = S[o]; if (!g) continue;
+    const dx = S[o + 1] - x, dz = S[o + 2] - z, d2 = dx * dx + dz * dz;
+    if (lod === 0) c += 0.2 * Math.exp(-d2 / S[o + 3]);
+    if (g > 1) { s += S[o + 5] * Math.exp(-d2 / S[o + 4]); const e = Math.exp(-d2 / 30); st += e; sz += e * S[o + 6]; }
+  }
   out[0] = c; out[1] = s; out[2] = st; out[3] = sz; return out;
 }
 function veg(w, road, ox, oz, lod, TF, HG) {
@@ -339,7 +339,7 @@ function veg(w, road, ox, oz, lod, TF, HG) {
     const y = height(w, road, x, z, info) + dy, uy = Math.sqrt(Math.max(0.2, 1 - ux * ux - uz * uz)); upEuler(ry, ux, uy, uz, E);
     lists[k].push(x - ox, y, z - oz, E[0], sc, E[1], E[2], tint, fmv);
   };
-  const roadD = (x, z) => { height(w, road, x, z, info); return info.dist > 1e8 ? 1e9 : Math.abs(info.d) - info.hw; };
+  const roadD = (x, z) => roadAt(road, x, z, info) ? Math.abs(info.d) - info.hw : 1e9;
   const steep = (x, z, d = 1.5) => { const h0 = height(w, road, x + d, z), h1 = height(w, road, x - d, z), h2 = height(w, road, x, z + d), h3 = height(w, road, x, z - d); return Math.max(Math.abs(h0 - h1), Math.abs(h2 - h3)) / (2 * d); };
   const dens0 = TF.dens0, dry = B.dryness, snowy = B.snow > 0, desert = dry > 0.8;
   const pineShare = (x, z) => Math.min(1, Math.max(0, 0.45 + fbm(w.seed + 141, x / 300, z / 300, 3) * 0.9 + (w.biome === 'mountain' || w.biome === 'mud' ? 0.35 : 0) - (snowy ? 0.5 : 0)));
@@ -361,19 +361,20 @@ function veg(w, road, ox, oz, lod, TF, HG) {
     const r = rngAt(w.seed, STREAM.ROCKS, i, j), x = (i + r.next()) * UC, z = (j + r.next()) * UC;
     if (!inside(x, z)) continue;
     const fm = forestMask(w, x, z), rd = roadD(x, z); if (rd < 2.2) continue;
-    const edge = fm > 0.15 && fm < 0.75 ? 1 : 0, verge = rd < 12 ? 1 : 0, rockiness = 0.5 + fbm(w.seed + 121, x / 140, z / 140, 2), st = steep(x, z);
-    const p = r.next(), rot = r.next() * 6.283, cov = canopy(x, z), light = 1 - cov;
+    const edge = fm > 0.15 && fm < 0.75 ? 1 : 0, verge = rd < 12 ? 1 : 0, rockiness = 0.5 + fbm(w.seed + 121, x / 140, z / 140, 2);
+    const p = r.next(), rot = r.next() * 6.283;
     if (desert) {
       if (p < 0.18) put(K.scrub, x, z, rot, 0.8 + r.next() * 1.0, r, 0.9 + r.next() * 0.2, 0.1, scrubOwn(rot));
       else if (p < 0.24 * rockiness) put(K.boulder, x, z, rot, 0.5 + r.next() * r.next() * 1.8, r, 0.85 + r.next() * 0.3, 0.3, 0);
       else if (p < 0.30) put(K.quiver, x, z, rot, 1 + r.next() * 1.5, r, 1, 1.2, 0);
       continue;
     }
+    const light = 1 - canopy(x, z);
     // light-loving regrowth: gaps and clearings in the forest, forest edges, and a dense wall of young
     // trees / bushes on the road cut (sun reaches it from the road side)
     const cut = rd > 3 && rd < 15 ? sm(15, 6, rd) * (0.2 + 0.8 * fm) : 0;   // edge regrowth where the road cuts through forest
     const sapP = Math.min(0.85, dens0 * (0.35 * fm * light * light + 0.25 * edge + 0.75 * cut) * (snowy ? 0.7 : 1));
-    if (p < sapP && st < 0.8) {
+    if (p < sapP && steep(x, z) < 0.8) {
       const pine = r.next() < pineShare(x, z), n = 1 + (r.next() < 0.45 + 0.4 * cut ? 1 : 0) + (r.next() < 0.3 * cut ? 1 : 0);   // regrowth comes in groups
       for (let m = 0; m < n; m++) {
         const xs = x + (m ? (r.next() - 0.5) * 3.2 : 0), zs = z + (m ? (r.next() - 0.5) * 3.2 : 0);
@@ -392,7 +393,7 @@ function veg(w, road, ox, oz, lod, TF, HG) {
       }
       continue; }
     let q = p - sapP;
-    if (q < 0.10 * rockiness) { const v = r.next(); put(st > 0.4 || !fm ? K.rock : v < 0.33 ? K.mossRock : v < 0.66 ? K.mossRock2 : K.mossRock3, x, z, rot, 0.45 + r.next() * r.next() * 1.4, r, 0.85 + r.next() * 0.3, 0.5, fm); continue; }
+    if (q < 0.10 * rockiness) { const v = r.next(); put(!fm || steep(x, z) > 0.4 ? K.rock : v < 0.33 ? K.mossRock : v < 0.66 ? K.mossRock2 : K.mossRock3, x, z, rot, 0.45 + r.next() * r.next() * 1.4, r, 0.85 + r.next() * 0.3, 0.5, fm); continue; }
     q -= 0.10 * rockiness;
     const forest = fm > 0.35 && dens0 > 0.25, oldF = sm(-0.05, 0.45, fbm(w.seed + 181, x / 160, z / 160, 2));
     const logP = forest ? 0.09 + 0.08 * oldF + 0.04 * verge : 0;   // fallen wood: more in old stands
@@ -400,7 +401,7 @@ function veg(w, road, ox, oz, lod, TF, HG) {
     q -= logP;
     if ((forest || verge) && q < 0.035 + 0.06 * verge) { put(K.stump, x, z, rot, 0.45 + r.next() * 0.45, r, 0.9 + r.next() * 0.2, 0.06, fm); continue; }
     q -= (forest || verge) ? 0.035 + 0.06 * verge : 0;
-    if (verge && st > 0.25 && q < 0.05) { put(K.roots, x, z, rot, 0.8 + r.next() * 0.5, r, 0.9, 0.3, fm); continue; }
+    if (verge && q < 0.05 && steep(x, z) > 0.25) { put(K.roots, x, z, rot, 0.8 + r.next() * 0.5, r, 0.9, 0.3, fm); continue; }
     if ((edge || verge) && q < 0.05 + 0.03 * light && !snowy) { put(r.next() < 0.5 ? K.shrub : K.shrub2, x, z, rot, 0.6 + r.next() * 0.7, r, 0.85 + r.next() * 0.3, 0.1, fm); continue; }
     if (forest && q < 0.14 + 0.05 * oldF) put(K.deadTree, x, z, rot, 1.0 + r.next() * 1.4, r, 0.9 + r.next() * 0.2, 0.12, fm);
   }
@@ -413,11 +414,11 @@ function veg(w, road, ox, oz, lod, TF, HG) {
   if (!desert && nearest(road, ox + CHUNK / 2, oz + CHUNK / 2, {}, 64 + 0.71 * CHUNK).dist < 64 + 0.71 * CHUNK) for (let j = Math.floor(oz / 2); j < Math.floor((oz + CHUNK) / 2); j++) for (let i = Math.floor(ox / 2); i < Math.floor((ox + CHUNK) / 2); i++) {
     const r = rngAt(w.seed, STREAM.VEG, i, j, 13), x = (i + r.next()) * 2, z = (j + r.next()) * 2, u = r.next(), mtn = w.biome === 'mountain';
     const tn = fbm(w.seed + 197, x / 13, z / 13, 2), most = (0.2 + 0.8 * sm(-0.38, 0, tn)) * (mtn ? 0.6 : 1); if (u > most || !inside(x, z)) continue;
+    const rd = roadD(x, z); if (rd < 2.6 || rd > 80) continue;   // (the road is looked for within 64 m)
     const st = treeShade(TF, x, z, 1, SH)[2], deep = sm(2.6, 5.5, st), edge = Math.max(sm(0.08, 0.7, st), 0.45 * sm(0.35, 0.8, forestMask(w, x, z)));
     const core = sm(-0.12, 0.24, tn) * sm(0.25, 0.8, edge);   // 0 skirt of the thicket .. 1 its heart
     let P = most * edge * (1 - 0.55 * deep);
     if (u > P) continue;
-    const rd = roadD(x, z); if (rd < 2.6 || rd > 80) continue;   // (the road is looked for within 64 m)
     const kv = info.dist < 1e8 ? road.curv[info.i] * info.d : 0, inner = kv > 0 && rd < 18 ? sm(0.004, 0.014, Math.abs(road.curv[info.i])) : 0;
     P *= sm(1.8, 7, rd) * (1 - 0.6 * sm(42, 78, rd)) * (1 - 0.45 * inner); if (u > P || steep(x, z) > 0.9) continue;
     const v = r.next(), g = fbm(w.seed + 199, x / 19, z / 19, 2) + (r.next() - 0.5) * 0.3, cap = Math.min(0.75 + 0.3 * Math.max(0, rd - 3), 2.6 - 1.7 * inner);
@@ -472,14 +473,15 @@ function veg(w, road, ox, oz, lod, TF, HG) {
   for (let j = Math.floor(oz / GC); j < Math.floor((oz + CHUNK) / GC); j++) for (let i = Math.floor(ox / GC); i < Math.floor((ox + CHUNK) / GC); i++) {
     const r = rngAt(w.seed, STREAM.VEG, i, j), x = (i + r.next()) * GC, z = (j + r.next()) * GC;
     if (!inside(x, z)) continue;
-    const p = r.next(), fm = forestMask(w, x, z), rd = roadD(x, z), rot = r.next() * 6.283, tint = 0.88 + r.next() * 0.24;
+    const p = r.next(), rd = roadD(x, z), rot = r.next() * 6.283, tint = 0.88 + r.next() * 0.24;
     if (rd < 0.45 + r.next() * 0.5 || rd > 95) continue;   // (further out than any cover band reaches from the road)
-    const clumpN = fbm(w.seed + 133, x / 9, z / 9, 2), sl = Math.hypot(...grad(x, z, GR));
+    const fm = forestMask(w, x, z), clumpN = fbm(w.seed + 133, x / 9, z / 9, 2);
     if (snowy) {   // grass tips and twigs through the snow, in patches
       if (p < 0.02) put(K.branches, x, z, rot, 0.6 + r.next() * 0.6, r, 1, 0.1, fm); else if (p < 0.032) put(K.twigs, x, z, rot, 0.8 + r.next(), r, 1, 0.1, fm);
       else if (rd > 1.6 && r.next() < 0.015 + 0.4 * sm(0.1, 0.5, clumpN)) cover(r, x, z, rd, r.next() < 0.6 ? CV.bunch : CV.seed, r.next() * 0.5, 0.2 + r.next() * 0.22, tint);
       continue;
     }
+    grad(x, z, GR); const sl = Math.hypot(GR[0], GR[1]);
     if (desert) {   // bunch grass in loose colonies, stones between
       if (sl > 0.75) continue;
       const col = 0.03 + 0.42 * sm(0.0, 0.5, clumpN);

@@ -121,44 +121,76 @@ export function buildRoad(w) {
     if (surface === 'mixed') { const m = fbm(w.seed + 89, s / 1500, 4.4, 2); sf = m > 0.25 ? SURF.asphalt : m < -0.3 ? SURF.mud : SURF.gravel; }
     surf[n] = sf;
   }
+  const len = new Float64Array(N - 1); for (let n = 0; n < N - 1; n++) len[n] = Math.hypot(ptsX[n + 1] - ptsX[n], ptsZ[n + 1] - ptsZ[n]);
   // ---- 4. spatial index ----------------------------------------------------------------
-  const grid = new Map(); const gk = (cx, cz) => ((cx + 32768) << 16) | (cz + 32768);
+  const grid = new Map(); const gk = (cx, cz) => ((cx + 8192) << 14) | (cz + 8192);   // small enough for V8 to keep it out of the heap
   for (let n = 0; n < N - 1; n++) {
     const x0 = Math.min(ptsX[n], ptsX[n + 1]), x1 = Math.max(ptsX[n], ptsX[n + 1]), z0 = Math.min(ptsZ[n], ptsZ[n + 1]), z1 = Math.max(ptsZ[n], ptsZ[n + 1]);
     for (let cx = Math.floor(x0 / CELL); cx <= Math.floor(x1 / CELL); cx++) for (let cz = Math.floor(z0 / CELL); cz <= Math.floor(z1 / CELL); cz++) {
       const kk = gk(cx, cz); let a = grid.get(kk); if (!a) grid.set(kk, a = []); a.push(n);
     }
   }
-  const road = { N, L: (N - 1) * DS, x: ptsX, z: ptsZ, y, heading: head, curv: kS, width, bank, surf, grid, gk };
+  const road = { N, L: (N - 1) * DS, x: ptsX, z: ptsZ, y, heading: head, curv: kS, width, bank, surf, grid, gk, len, near: null, last: 0 };   // len: of each segment; near, last: nearest()
   let minX = 1e9, maxX = -1e9, minZ = 1e9, maxZ = -1e9; for (let n = 0; n < N; n++) { minX = Math.min(minX, ptsX[n]); maxX = Math.max(maxX, ptsX[n]); minZ = Math.min(minZ, ptsZ[n]); maxZ = Math.max(maxZ, ptsZ[n]); }
   road.bounds = [minX, minZ, maxX, maxZ];
   return road;
 }
 function smooth(a, r) { const n = a.length, o = new Float32Array(n); let s = 0, c = 0; for (let i = 0; i < Math.min(n, r); i++) { s += a[i]; c++; } for (let i = 0; i < n; i++) { if (i + r < n) { s += a[i + r]; c++; } if (i - r - 1 >= 0) { s -= a[i - r - 1]; c--; } o[i] = s / c; } return o; }
 
+// The segments indexed within r cells of cell (cx, cz), in the order they are searched (of two at the same distance the
+// first one counts), each once, as runs [first, last, first, last, ..]. Kept per cell for the usual reach: thousands of
+// questions come from the same few cells. null: none.
+const REACH = 64, NONE = [];
+function runsAround(road, cx, cz, r) {
+  const usual = r === REACH / CELL, key = road.gk(cx, cz);
+  if (usual) {
+    if (!road.near) { road.near = new Map(); for (const k of road.grid.keys()) { const x = (k >> 14) - 8192, z = (k & 16383) - 8192; for (let a = -r; a <= r; a++) for (let b = -r; b <= r; b++) road.near.set(road.gk(x + a, z + b), NONE); } }
+    const l = road.near.get(key); if (l !== NONE) return l;   // undefined: no road near
+  }
+  const seen = new Set(), o = [];
+  for (let a = -r; a <= r; a++) for (let b = -r; b <= r; b++) { const l = road.grid.get(road.gk(cx + a, cz + b)); if (l) for (const n of l) { if (seen.has(n)) continue; seen.add(n); if (o[o.length - 1] === n - 1) o[o.length - 1] = n; else o.push(n, n); } }
+  if (usual) road.near.set(key, o); return o;
+}
+// Neighbouring samples are DS apart, so past a segment d too far away the next d / DS are too far as well: no look at those.
+const HOP = DS + 0.01;   // (float32 positions)
+// The nearest of these runs of segments, into `out`; returns its squared distance. Only answers up to `most` m away are of use.
+function find(road, runs, x, z, most, out) {
+  const X = road.x, Z = road.z; let best = 1e18, n = -1, t = 0, far = (most + HOP) ** 2;
+  for (let k = 0; k < runs.length; k += 2) for (let i = runs[k], e = runs[k + 1]; i <= e; i++) {
+    const ax = X[i], az = Z[i], vv = (ax - x) * (ax - x) + (az - z) * (az - z);
+    if (vv > far) { i += (Math.sqrt(vv) - most) / HOP - 1 | 0; continue; }
+    const ex = X[i + 1] - ax, ez = Z[i + 1] - az;
+    let u = ((x - ax) * ex + (z - az) * ez) / (ex * ex + ez * ez); u = u < 0 ? 0 : u > 1 ? 1 : u;
+    const px = ax + ex * u - x, pz = az + ez * u - z, dd = px * px + pz * pz;
+    if (dd < best) { best = dd; n = i; t = u; const d = Math.sqrt(dd); if (d < most) { most = d; far = (d + HOP) ** 2; } }
+  }
+  if (n < 0) { out.i = -1; out.dist = 1e9; return best; }
+  const ex = X[n + 1] - X[n], ez = Z[n + 1] - Z[n];
+  out.i = n; out.t = t; out.s = (n + t) * DS; out.cx = X[n] + ex * t; out.cz = Z[n] + ez * t;
+  out.dist = Math.sqrt(best);
+  out.d = ((x - out.cx) * -ez + (z - out.cz) * ex) / road.len[n];   // left of travel = +
+  return best;
+}
 // Nearest point of the centreline to (x,z) within `reach` m. Writes into `out`:
 // {i (segment), t, s (m along), d (signed lateral, + = left), cx, cz (closest point), dist}.
-// `hint` (a segment index) makes repeated physics queries a short local search.
-export function nearest(road, x, z, out, reach = 40, hint = -1) {
-  let best = 1e18, bi = -1, bt = 0;
-  const test = n => {
-    if (n < 0 || n >= road.N - 1) return;
-    const ax = road.x[n], az = road.z[n], ex = road.x[n + 1] - ax, ez = road.z[n + 1] - az;
-    let t = ((x - ax) * ex + (z - az) * ez) / (ex * ex + ez * ez); t = t < 0 ? 0 : t > 1 ? 1 : t;
-    const px = ax + ex * t - x, pz = az + ez * t - z, dd = px * px + pz * pz;
-    if (dd < best) { best = dd; bi = n; bt = t; }
-  };
-  if (hint >= 0) { for (let n = hint - 12; n <= hint + 12; n++) test(n); if (best > 64) { best = 1e18; bi = -1; } }
-  if (bi < 0) {
-    const r = Math.ceil(reach / CELL), cx = Math.floor(x / CELL), cz = Math.floor(z / CELL);
-    for (let a = -r; a <= r; a++) for (let b = -r; b <= r; b++) { const l = road.grid.get(road.gk(cx + a, cz + b)); if (l) for (const n of l) test(n); }
+// `hint` (a segment index) makes repeated physics queries a short local search. `most`: the caller has no use for a point
+// farther away than this (what it gets then is only sure to be farther away, too).
+const hinted = [0, 0];
+export function nearest(road, x, z, out, reach = 40, hint = -1, most = Infinity) {
+  if (hint >= 0) { hinted[0] = Math.max(0, hint - 12); hinted[1] = Math.min(road.N - 2, hint + 12); if (find(road, hinted, x, z, Infinity, out) <= 64) return out; }
+  const r = Math.ceil(reach / CELL), l = runsAround(road, Math.floor(x / CELL), Math.floor(z / CELL), r); if (!l) { out.i = -1; out.dist = 1e9; return out; }
+  // questions come from neighbouring places: the last answer bounds this one from the start (within r cells it is among the runs)
+  const n = road.last, dx = road.x[n] - x, dz = road.z[n] - z, d = Math.sqrt(dx * dx + dz * dz);
+  find(road, l, x, z, d < most && d <= r * CELL ? d : most, out); road.last = Math.max(0, out.i); return out;
+}
+// The sample nearest to (x, z) within REACH that lies 120 m or more along the stage from s (another leg), or -1.
+export function otherLeg(road, x, z, s) {
+  const l = runsAround(road, Math.floor(x / CELL), Math.floor(z / CELL), REACH / CELL), past = Math.ceil((s + 120) / DS) - 2; let best = REACH * REACH, d = REACH, bi = -1;
+  if (l) for (let k = 0; k < l.length; k += 2) for (let n = l[k]; n <= l[k + 1]; n++) {
+    if (Math.abs(n * DS - s) < 120) { if (n < past) n = past; continue; }
+    const dd = (road.x[n] - x) ** 2 + (road.z[n] - z) ** 2; if (dd < best) { best = dd; d = Math.sqrt(dd); bi = n; } else n += (Math.sqrt(dd) - d) / HOP | 0;
   }
-  if (bi < 0) { out.i = -1; out.dist = 1e9; return out; }
-  const n = bi, ex = road.x[n + 1] - road.x[n], ez = road.z[n + 1] - road.z[n], len = Math.hypot(ex, ez);
-  out.i = n; out.t = bt; out.s = (n + bt) * DS; out.cx = road.x[n] + ex * bt; out.cz = road.z[n] + ez * bt;
-  out.dist = Math.sqrt(best);
-  out.d = ((x - out.cx) * -ez + (z - out.cz) * ex) / len;   // left of travel = +
-  return out;
+  return bi;
 }
 // Interpolate a per-sample array at segment i, t.
 export const at = (arr, i, t) => arr[i] + (arr[Math.min(i + 1, arr.length - 1)] - arr[i]) * t;
