@@ -43,6 +43,7 @@ const P = {
   heart: 'M12 19s-7-4.2-7-9.3A3.7 3.7 0 0 1 12 7.6a3.7 3.7 0 0 1 7 2.1C19 14.8 12 19 12 19z',
   walls: 'M5 5h14v14H5zM5 12h7M12 12v7M12 5v3',
   desktop: 'M5.5 5.5h5v5h-5zM13.5 5.5h5v5h-5zM5.5 13.5h5v5h-5zM13.5 13.5h5v5h-5z',
+  laptop: 'M6.2 6h11.6a.9.9 0 0 1 .9.9v8.1H5.3V6.9a.9.9 0 0 1 .9-.9zM3.4 18.2h17.2',
   power: 'M8 6.9a7 7 0 1 0 8 0M12 4.5V12',
 };
 export type IconName = keyof typeof P;

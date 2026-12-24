@@ -3,8 +3,9 @@ import { useMemo } from 'preact/hooks';
 import { DAY, type Rat } from '../../core/types';
 import { expectedLitter } from '../../sim/breeding';
 import { ageDays, SEPARATE_DAY } from '../../sim/lifecycle';
-
+import { tooYoung } from '../advice';
 import { useApp } from '../ctx';
+import { fitDivider, fitText } from '../divider';
 import { litterMixed, littersOf, MILESTONES, type Litter } from '../events';
 import { forecast, type Outcome } from '../forecast';
 import { Icon } from '../icons';
@@ -155,18 +156,21 @@ function Planner() {
         <button
           class="btn"
           onClick={() => {
-            const go = () => app.run(app.commands.setDivider(!apart), apart ? 'The divider is out. They can meet.' : 'The divider is in.');
+            const go = () =>
+              apart
+                ? app.run(app.commands.setDivider(false), 'The divider is out. They can meet.')
+                : app.run(fitDivider(app), 'The divider is in.');
             if (apart && !sound)
               app.ask({
                 title: 'Let them meet anyway?',
-                body: 'There are warnings about this pair. Every female and male in the cage will be together, not only these two.',
+                body: `There are warnings about this pair. Every female and male in the cage will be together, not only these two. ${tooYoung(does, s.time.bio)}`,
                 yes: 'Take the divider out',
                 onYes: go,
               });
             else go();
           }}
         >
-          {apart ? 'Take the divider out' : 'Put the divider in'}
+          {apart ? 'Take the divider out' : fitText(s)}
         </button>
       </section>
       <section class="wide">
@@ -237,11 +241,8 @@ function LitterCard({ l }: { l: Litter }) {
         <div class="call">
           <Icon name="warn" size={20} />
           <p>{age >= 35 ? 'The boys and girls can have pups of their own now.' : 'The boys and girls must be apart by five weeks.'}</p>
-          <button
-            class="btn small"
-            onClick={() => app.run(app.commands.setDivider(true), 'The divider is in. Females one side, males the other.')}
-          >
-            Put the divider in
+          <button class="btn small" onClick={() => app.run(fitDivider(app), 'The divider is in. Females one side, males the other.')}>
+            {fitText(s)}
           </button>
         </div>
       )}

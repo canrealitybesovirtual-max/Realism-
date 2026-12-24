@@ -118,6 +118,19 @@ function shift(a: Agent, to: Vector3, face: Vector3, secs: number): boolean {
   a.mover.settle(to, q.normalize(), UP, secs);
   return true;
 }
+/** Walk round to a place beside a mate `b` and face it; only the last bit is a shuffle. False when it did not get there. */
+function* sideUp(a: Agent, b: Agent, d: { over: boolean }, to: Vector3, face: Vector3): Script<boolean> {
+  if (!floor(a, to) || !openWay(b, to)) return false;
+  const spot = to.clone(),
+    at = face.clone();
+  if (a.body.pos.distanceTo(spot) > 0.035 && !(yield* a.go(spot, { gait: 'amble', near: 0.025, until: () => d.over }))) return false;
+  if (d.over) return false;
+  yield* a.turn(at, 4);
+  if (d.over || !shift(a, spot, at, 0.5)) return false;
+  a.set('walk', { power: 0.2 });
+  yield () => d.over || !a.mover.busy;
+  return !d.over && a.body.pos.distanceTo(spot) < 0.04;
+}
 /** Walk up to another rat, following if it moves. */
 export function* approach(a: Agent, b: Agent, dist: number, o: GoOpts = {}): Script<boolean> {
   for (let i = 0; i < 4; i++) {
@@ -156,9 +169,9 @@ export function* greet(a: Agent, b: Agent): Script {
       for (const m of b.rat.places) if (m.kind === 'food' && m.zone === a.zone) remember(a, 'food', p.set(m.x, m.y, m.z), 0.2 * m.value);
     if (r.chance(0.5)) {
       p.copy(b.body.pos).addScaledVector(b.body.fwd, -0.13 * b.size);
-      if (shift(a, p, b.body.pos, 0.9)) {
+      b.set('idle', { power: 0.3 });
+      if (yield* sideUp(a, b, d, p, b.body.pos)) {
         a.set('sniff', { partner: b.id, look: b.body.pos, power: 0.8 });
-        b.set('idle', { power: 0.3 });
         yield* wait(a, d, r.range(2, 4));
       }
     }
@@ -177,17 +190,18 @@ function beside(g: Agent, t: Agent): number {
   for (let k = 1; k >= -1; k -= 2) {
     q.crossVectors(t.body.up, t.body.fwd).multiplyScalar(near * k * 0.0575 * (g.size + t.size));
     p.copy(neck).add(q).addScaledVector(t.body.fwd, 0.012);
-    if (floor(g, p)) return near * k;
+    if (floor(g, p) && openWay(t, p)) return near * k;
   }
   return 0;
 }
 export function* allogroom(a: Agent, b: Agent): Script {
   const { hub } = a,
     r = hub.rng;
+  // (Should it come to nothing it does not try again at once.)
+  a.lately['allogroom'] = Math.max(0.7, a.lately['allogroom'] ?? 0);
   if (!(yield* approach(a, b, 0.21, { gait: 'walk' }))) return;
   if (!open(b) || !beside(a, b)) {
     // Not now, or no room to sit next to it: a sniff has to do.
-    a.lately['allogroom'] = 0.6;
     yield* a.pose('sniff', r.range(0.9, 2), { look: b.body.pos, partner: b.id });
     return;
   }
@@ -197,10 +211,7 @@ export function* allogroom(a: Agent, b: Agent): Script {
       t = b;
     for (let turn = 0; turn < 2; turn++) {
       const side = beside(g, t);
-      if (!side || !shift(g, p, neck, 0.7)) return;
-      g.set('walk', { power: 0.2, partner: t.id });
-      yield* wait(a, d, 0.7);
-      if (d.over) return;
+      if (!side || !(yield* sideUp(g, t, d, p, neck))) return;
       const secs = r.range(10, 26);
       g.set('allogroom', { partner: t.id, power: r.range(0.5, 0.9), side, dur: secs });
       t.set('groomed', { partner: g.id, power: 0.4, side: -side, dur: secs });
@@ -422,7 +433,7 @@ export function* meet(a: Agent, b: Agent): Script {
       warm(a, b, -0.004);
     } else {
       p.copy(b.body.pos).addScaledVector(b.body.fwd, -0.13 * b.size);
-      if (shift(a, p, b.body.pos, 1.1)) {
+      if (yield* sideUp(a, b, d, p, b.body.pos)) {
         a.set('sniff', { partner: b.id, look: b.body.pos, power: 0.9 });
         yield* wait(a, d, r.range(1, 2.4));
       }
@@ -487,7 +498,7 @@ export function* makeWay(a: Agent, b: Agent): Script {
     side = q.crossVectors(b.body.up, b.body.fwd).dot(p.subVectors(a.body.pos, b.body.pos)) > 0 ? 1 : -1;
   for (const s of [side, -side]) {
     to.copy(a.body.pos).addScaledVector(q.crossVectors(b.body.up, b.body.fwd), s * 0.11);
-    if (hub.world.project(to, a.zone, hub.hit, 0.04)) {
+    if (hub.world.project(to, a.zone, hub.hit, 0.04) && Math.abs(hub.hit.pos.y - a.body.pos.y) < 0.03) {
       yield* a.go(hub.hit.pos, { gait: 'walk' });
       break;
     }

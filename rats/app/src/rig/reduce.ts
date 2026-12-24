@@ -9,9 +9,14 @@ export interface Span {
 
 /**
  * Coarser versions of a mesh that use its own vertices: only the index changes, so skin, coat and shadow of a rat share one set of
- * vertices, weights and morphs. Folds and the turn of the surface count as much as its place.
+ * vertices, weights and morphs. Folds and the turn of the surface count as much as its place. So does the joint each point moves about
+ * (its bones' joints, by their shares): a mesh that is true at rest but coarse where the bones change over tears the coat off the skin
+ * in every fold.
  */
-export async function reducer(g: THREE.BufferGeometry): Promise<(index: ArrayLike<number>, triangles: number, slack: number) => Uint32Array> {
+export async function reducer(
+  g: THREE.BufferGeometry,
+  joints: readonly { at: readonly [number, number, number] }[],
+): Promise<(index: ArrayLike<number>, triangles: number, slack: number) => Uint32Array> {
   await MeshoptSimplifier.ready;
   const floats = (name: string): Float32Array => {
     const a = g.getAttribute(name),
@@ -20,16 +25,35 @@ export async function reducer(g: THREE.BufferGeometry): Promise<(index: ArrayLik
     return out;
   };
   const at = floats('position'),
-    normal = floats('normal');
+    normal = floats('normal'),
+    bone = g.getAttribute('skinIndex'),
+    share = g.getAttribute('skinWeight'),
+    n = bone.count,
+    more = new Float32Array(n * 6);
+  let lo = Infinity,
+    hi = -Infinity;
+  for (let i = 0; i < n; i++) {
+    for (let c = 0; c < 3; c++) more[i * 6 + c] = normal[i * 3 + c]!;
+    for (let k = 0; k < 4; k++) {
+      const j = joints[bone.getComponent(i, k)]!.at,
+        w = share.getComponent(i, k);
+      for (let c = 0; c < 3; c++) more[i * 6 + 3 + c]! += j[c]! * w;
+    }
+    lo = Math.min(lo, at[i * 3 + 2]!);
+    hi = Math.max(hi, at[i * 3 + 2]!);
+  }
+  // The simplifier measures places against the longest side of the mesh, everything else as it is. A millimetre between joints moves the
+  // skin far more in a fold than a millimetre of its own.
+  const metre = 8 / (hi - lo);
   /** slack: how far the new surface may leave the old one, metres. Whichever limit is met first ends it. */
   return (index, triangles, slack) =>
     MeshoptSimplifier.simplifyWithAttributes(
       Uint32Array.from(index),
       at,
       3,
-      normal,
-      3,
-      [0.4, 0.4, 0.4],
+      more,
+      6,
+      [0.4, 0.4, 0.4, metre, metre, metre],
       null,
       Math.min(triangles * 3, index.length),
       slack,

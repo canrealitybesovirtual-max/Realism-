@@ -167,7 +167,7 @@ export function repair(raw: Record<string, unknown>): { state: GameState; mended
     seen: map(() => bool(true)),
     settings: obj<GameState['settings']>({
       quality: one(['auto', 'low', 'medium', 'high', 'ultra'] as const, 'auto'), volume: unit(d.volume), muted: bool(d.muted), sensitivity: num(d.sensitivity, 0.05, 10), invertY: bool(d.invertY), fov: num(d.fov, 30, 120),
-      reducedMotion: bool(d.reducedMotion), leftHanded: bool(d.leftHanded), units: one(['metric', 'imperial'] as const, d.units), hints: bool(d.hints),
+      reducedMotion: bool(d.reducedMotion), leftHanded: bool(d.leftHanded), units: one(['metric', 'imperial'] as const, d.units), hints: bool(d.hints), largeText: bool(d.largeText),
     }),
   })(raw, '', mended);
 

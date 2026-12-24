@@ -33,6 +33,12 @@ export function lidSwing(p: Placed): number {
   return STRAIGHT + Math.min(LEAN, Math.asin(Math.max(0, room - 0.004) / LID.deep));
 }
 
+/** Middle of the front edge of the roof when it stands open by this angle. */
+export function lidEdge(p: Placed, angle: number, out: Vector3): Vector3 {
+  const w = LID.z + Math.cos(angle) * LID.deep;
+  return out.set(lx(p.x, p.yaw, 0, w), p.y + LID.y + Math.sin(angle) * LID.deep, lz(p.z, p.yaw, 0, w));
+}
+
 /** Who sits on the roof. */
 export function onLid(p: Placed, state: GameState): Rat | null {
   for (const id in state.rats) {

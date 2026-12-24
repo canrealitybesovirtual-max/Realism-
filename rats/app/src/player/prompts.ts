@@ -109,7 +109,7 @@ export class Prompts {
       t = c.aim,
       r = c.state.rats[id]!;
     if (c.mode === 'lean') this.add('E', `Set ${n} down in the cage`, () => a.setDown('cage'));
-    else if (t.kind === 'cage' || (t.zone === null && a.nearCage())) this.add('E', `Put ${n} back in the cage`, () => a.setDown('cage'));
+    else if ((t.kind === 'cage' && t.distance < 2.4) || (t.zone === null && a.nearCage())) this.add('E', `Put ${n} back in the cage`, () => a.setDown('cage'));
     else if (t.zone && t.zone !== 'cage' && t.distance < 2.6 && c.aim.spot.distanceTo(c.stage.camera.position) < 2.1)
       this.add('E', `Set ${n} down on the ${t.zone}`, () => a.setDown(t.zone!));
     if (!a.carry.shoulder && r.trust >= RIDES - 0.04) this.add('F', `Let ${n} sit on your shoulder`, () => c.start(a.carry.toShoulder()));
@@ -180,14 +180,20 @@ export class Prompts {
       if (item.kind === 'nestBox') {
         this.add('E', item.lid ? 'Close the lid' : 'Lift the lid', () => a.lid(item));
         this.add('R', FILL.nestBox!, () => a.refill(item));
-        this.add('F', move, () => a.moveItem(item));
+        // A pup or a sleeper one sees in there can be taken out from here.
+        if (item.lid && rat) this.pick(a, rat);
+        else this.add('F', move, () => a.moveItem(item));
       } else if (FILL[item.kind]) {
         this.add('E', FILL[item.kind]!, () => a.refill(item));
         if (open) this.add('R', move, () => a.moveItem(item));
       } else this.add('E', move, () => a.moveItem(item));
     } else {
       door('E');
-      if (open && rat) this.pick(a, rat);
+      if (open && rat) {
+        this.pick(a, rat);
+        const den = a.den(rat);
+        if (den) this.add('R', 'Look into the nest box', () => a.lid(den));
+      }
     }
     if (a.carry.shoulder) this.add('F', `Take ${nameOf(c, a.carry.shoulder)} in your hands`, () => c.start(a.carry.fromShoulder()));
     door('C');

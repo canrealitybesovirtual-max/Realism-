@@ -10,7 +10,6 @@ interface Probe {
   cube: THREE.WebGLCubeRenderTarget;
   cams: THREE.PerspectiveCamera[];
   out: THREE.WebGLRenderTarget | null;
-  old: THREE.WebGLRenderTarget | null;
   use: (t: THREE.WebGLRenderTarget) => void;
   /** Mean light of the room when the picture in use, and the one in the making, were taken. */
   level: number;
@@ -32,11 +31,13 @@ export class ReflectionProbes {
   private job = -1; // probe * 7 + step
   private done = -1;
   private since = 99;
-  private size = 128;
+  private worn = false;
 
+  /** `size`: pixels along the edge of a face. Shaders are made for one size, so another size is another set of probes. */
   constructor(
     private renderer: THREE.WebGLRenderer,
     private scene: THREE.Scene,
+    private size: number,
   ) {
     this.pmrem = new THREE.PMREMGenerator(renderer);
   }
@@ -49,23 +50,26 @@ export class ReflectionProbes {
       c.updateMatrixWorld();
       return c;
     });
-    this.list.push({ pos, cube: this.target(this.size), cams, out: null, old: null, use, level: 1, next: 1 });
+    this.list.push({ pos, cube: this.target(this.size), cams, out: null, use, level: 1, next: 1 });
   }
   private target(n: number): THREE.WebGLCubeRenderTarget {
     return new THREE.WebGLCubeRenderTarget(n, { type: THREE.HalfFloatType, generateMipmaps: false, minFilter: THREE.LinearFilter });
   }
-  resize(n: number): void {
-    if (n === this.size) return;
-    this.size = n;
+  /** Every picture has been taken once. */
+  get ready(): boolean {
+    return this.list.every(p => p.out);
+  }
+  /** Hands the pictures to the things that show them. Until then the set only takes them. */
+  wear(): void {
+    this.worn = true;
+    for (const p of this.list) if (p.out) p.use(p.out);
+  }
+  dispose(): void {
     for (const p of this.list) {
       p.cube.dispose();
-      p.cube = this.target(n);
-      p.old ??= p.out;
-      p.out = null;
-    } // the old picture stays up until the new one is taken
-    this.done = -1;
-    this.job = -1;
-    this.since = 99;
+      p.out?.dispose();
+    }
+    this.pmrem.dispose();
   }
   /** The unfiltered photograph of the room (mirror fallback). */
   raw(i: number): THREE.CubeTexture {
@@ -95,10 +99,8 @@ export class ReflectionProbes {
       r.shadowMap.needsUpdate = need;
     } else {
       p.out = this.pmrem.fromCubemap(p.cube.texture, p.out);
-      p.use(p.out);
+      if (this.worn) p.use(p.out);
       p.level = p.next;
-      p.old?.dispose();
-      p.old = null;
     }
   }
   /** version: counter of the baked light; urgent: a lamp was switched, follow it closely; level: mean light of the room. */

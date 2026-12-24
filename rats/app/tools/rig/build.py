@@ -5,7 +5,7 @@ import numpy as np
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 from PIL import Image
-import eyes, mesh, morphs, mouth, pose, skeleton, surface, textures, weights, whiskers, rigdata
+import eyes, mesh, morphs, mouth, pose, shape, skeleton, surface, textures, weights, whiskers, rigdata
 
 MORPHS = ['blink_l', 'blink_r', 'pup', 'fat', 'thin', 'belly', 'newborn']
 LIDS = {'0': 6, '1': 4, '2': 2}                                # lid rows per level of detail
@@ -46,6 +46,7 @@ def mirror(a):
 def main(work):
     os.makedirs(work, exist_ok=True)
     rat = mesh.Rat(os.path.join(HERE, '../../assets-src/street_rat.glb'))
+    shape.living(rat)
     eye, R = eyes.fit(rat)
     names, par, J, tip = skeleton.build(rat, eye)
     I = {k: i for i, k in enumerate(names)}

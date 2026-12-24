@@ -4,7 +4,7 @@
  * age=days (one for all, or a list)   seed=n   gap=m between rats   row=n per row
  * view=face|three|side|back|top|front|rear or eye=x,y,z&at=x,y,z   d=distance m   fov   focus rat i=0
  * light=neutral|evening|low   or   stage (real room) with hour, lamps=vanity,..., q=quality, fur=quality of the rats alone
- * act=behaviour id   t=seconds simulated before the shot (rats fur=low: no shells)   touch=1|2   speed=m/s   portraits=size   hud=1   run=1
+ * act=behaviour id   hold=pellet, treat,...   t=seconds simulated before the shot (rats fur=low: no shells)   touch=1|2   speed=m/s   portraits=size   hud=1   run=1
  */
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
@@ -71,7 +71,7 @@ if (q.has('portraits')) {
   label.textContent = `${((performance.now() - at) / names.length).toFixed(0)} ms each`;
   Object.assign(window, { ready: true });
 } else {
-  const act: Act = { id: (q.get('act') ?? 'idle') as BehaviourId, t: 0, dur: 60, power: 0.7, look: null, partner: null, holding: null, side: 1 };
+  const act: Act = { id: (q.get('act') ?? 'idle') as BehaviourId, t: 0, dur: 60, power: 0.7, look: null, partner: null, holding: (q.get('hold') as Act['holding']) ?? null, side: 1 };
   const rts: RatRuntime[] = [], views: RatView[] = [], gap = num('gap', 0.16), yaw = num('yaw', 0), speed = num('speed', 0);
   names.forEach((_, i) => {
     const { rat, morph } = makeRat(i), row = num('row', 99), x = (i % row - (Math.min(row, names.length) - 1) / 2) * gap, back = Math.floor(i / row) * -0.3, p = new THREE.Vector3(x * Math.cos(yaw) + back * Math.sin(yaw), 0, -x * Math.sin(yaw) + back * Math.cos(yaw)).add(place), f = new THREE.Vector3(Math.sin(yaw), 0, Math.cos(yaw)), up = new THREE.Vector3(0, 1, 0);

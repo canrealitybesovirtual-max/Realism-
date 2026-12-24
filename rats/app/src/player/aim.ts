@@ -5,6 +5,10 @@ import { CAGE, MAZE, MAZE_X0, MAZE_Z0, cageFloor, cageTop } from '../world/kinds
 import { insideOutline, type Plan } from './collide';
 
 export type AimKind = 'rat' | 'door' | 'item' | 'cage' | 'laptop' | 'bed' | 'stool' | 'lamp' | 'curtains' | 'maze' | 'ground' | null;
+/** One is walked there and seated, so the two places the game is played from can be chosen from anywhere in the room. */
+const ANYWHERE = 6,
+  /** What is only touched or picked up has to be within a step or two. */
+  NEAR = 2.4;
 const OPEN_ZONES = ['floor', 'bed', 'desk'] as const;
 
 export class Aim {
@@ -35,11 +39,12 @@ export class Aim {
       add = (o: Object3D | null, kind: AimKind, far: number, lamp: LampId | null = null): void => {
         if (o) this.things.push({ o, kind, lamp, far });
       };
-    add(f.laptop, 'laptop', 2.6);
+    add(f.laptop, 'laptop', ANYWHERE);
     add(f.stool, 'stool', 2.2);
     for (const o of f.bed) add(o, 'bed', 2.2);
     for (const o of f.curtains) add(o, 'curtains', 2.6);
-    for (const id of ['pendant', 'ceiling', 'vanity'] as const) for (const o of f.lamps[id]) add(o, 'lamp', id === 'ceiling' ? 2.2 : 2.8, id);
+    for (const id of ['pendant', 'ceiling', 'vanity'] as const)
+      for (const o of f.lamps[id]) add(o, 'lamp', id === 'ceiling' ? 2.2 : 2.8, id);
     // Rats behind the bed or under the desk cannot be pointed at through it.
     this.walls = stage.map.boxes
       .filter(b => b.solid && !/cage/i.test(b.name))
@@ -62,7 +67,7 @@ export class Aim {
       cam = this.stage.camera;
     ray.setFromCamera(this.ndc.set(x, y), cam);
     ray.near = 0;
-    ray.far = close ? 3 : 6;
+    ray.far = close ? 3 : ANYWHERE;
     this.kind = null;
     this.rat = null;
     this.item = null;
@@ -78,7 +83,9 @@ export class Aim {
       if (behind?.item) hit = behind;
       ray.near = 0;
     }
-    if (hit && (close || hit.distance < 2.4)) {
+    let wall = Infinity;
+    if (!close) for (const b of this.walls) wall = Math.min(wall, enter(o, d, b.min, b.max));
+    if (hit && (close || hit.distance < NEAR || (hit.distance < wall && (hit.kind !== 'item' || hit.item?.zone === 'cage')))) {
       this.kind = hit.kind;
       this.item = hit.item;
       this.distance = hit.distance;
@@ -92,7 +99,12 @@ export class Aim {
         (t.o as Mesh).raycast(ray, n as never);
         let best: { distance: number; point: Vector3 } | null = null;
         for (const h of n) if (!best || h.distance < best.distance) best = h;
-        if (best && best.distance < t.far && best.distance < this.distance + (t.kind === 'bed' ? 0 : 0.05)) {
+        if (
+          best &&
+          best.distance < t.far &&
+          (t.far < ANYWHERE || best.distance < wall) &&
+          best.distance < this.distance + (t.kind === 'bed' ? 0 : 0.05)
+        ) {
           this.kind = t.kind;
           this.lamp = t.lamp;
           this.item = null;
@@ -101,8 +113,6 @@ export class Aim {
         }
       }
     // Rats last: they win over whatever they sit on, in or in front of.
-    let wall = Infinity;
-    if (!close) for (const b of this.walls) wall = Math.min(wall, enter(o, d, b.min, b.max));
     let found: RatId | null = null,
       away = Math.min(ray.far, wall),
       miss = slack;

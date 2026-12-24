@@ -2,10 +2,11 @@
 import type { ComponentChildren } from 'preact';
 import { useRef } from 'preact/hooks';
 import type { Settings as S } from '../../core/types';
+import { forgets } from '../../save/keep';
+import { keepCopy } from '../copy';
 import { useApp } from '../ctx';
 import { Icon } from '../icons';
 import { Segmented } from '../parts';
-import { dayNumber } from '../text';
 import { Win } from '../win';
 
 function Row({ title, note, children }: { title: string; note?: string; children: ComponentChildren }) {
@@ -53,20 +54,11 @@ export function Settings() {
       <output>{text(s[k])}</output>
     </span>
   );
-  const flip = (k: 'muted' | 'invertY' | 'reducedMotion' | 'leftHanded' | 'hints', label: string, inverse = false) => (
+  const flip = (k: 'muted' | 'invertY' | 'reducedMotion' | 'leftHanded' | 'hints' | 'largeText', label: string, inverse = false) => (
     <button class="switch" role="switch" aria-checked={s[k] !== inverse} aria-label={label} onClick={() => set(k, !s[k])}>
       <i />
     </button>
   );
-  const save = () => {
-    const url = URL.createObjectURL(new Blob([app.onExport()], { type: 'application/json' })),
-      a = document.createElement('a');
-    a.href = url;
-    a.download = `small-hours-day-${dayNumber(state.time.bio)}.json`;
-    a.click();
-    setTimeout(() => URL.revokeObjectURL(url), 10000);
-    app.toast('Your save is in your downloads.');
-  };
   const load = async () => {
     const f = file.current!.files?.[0];
     file.current!.value = '';
@@ -108,6 +100,7 @@ export function Settings() {
           <Row title="Reduced motion" note="No camera sway, and calmer transitions.">
             {flip('reducedMotion', 'Reduced motion')}
           </Row>
+          <Row title="Larger text">{flip('largeText', 'Larger text')}</Row>
         </section>
         <section>
           <h3>Sound</h3>
@@ -140,8 +133,15 @@ export function Settings() {
         </section>
         <section>
           <h3>Your save</h3>
-          <Row title="Keep a copy" note="The game saves by itself in this browser. A copy is safe if the browser is ever cleared.">
-            <button class="btn small" onClick={save}>
+          <Row
+            title="Keep a copy"
+            note={
+              forgets()
+                ? 'The game saves by itself, but Safari deletes that after seven days of browsing without a visit here. A copy stays yours.'
+                : 'The game saves by itself in this browser. A copy is safe if the browser is ever cleared.'
+            }
+          >
+            <button class="btn small" onClick={() => void keepCopy(app)}>
               Export
             </button>
           </Row>

@@ -32,6 +32,7 @@ import { createCommands } from '../sim/commands';
 import { morphOf } from '../sim/lifecycle';
 import { createUi, type GameUi } from '../ui/ui';
 import { createWorld, type WorldExtras } from '../world/world';
+import { Awake } from './awake';
 import { Footsteps } from './footsteps';
 import { showAll } from './warm';
 
@@ -66,6 +67,7 @@ export class Game {
   readonly views = new Map<RatId, RatView>();
   private readonly steps: Footsteps;
   private readonly around: Around;
+  private awake: Awake | null = null;
   private readonly rng;
   private audio: Audio | null = null;
   private left = 0;
@@ -123,6 +125,7 @@ export class Game {
       quality: state.settings.quality,
       hour: (state.time.bio / 3600) % 24,
       samples: () => things!.samples(),
+      dress: q => things!.materials.setFine(q !== 'low'),
       onProgress: p => o.onProgress(0.6 * p, 'Opening the curtains'),
     });
     stage.resize(innerWidth, innerHeight, devicePixelRatio);
@@ -302,6 +305,7 @@ export class Game {
       this.audio = null;
       console.warn('No sound:', e);
     }
+    this.awake = new Awake();
     this.ui.begin();
     this.player.enter('walk');
   }
@@ -335,6 +339,7 @@ export class Game {
     }
     const dt = Math.min(LONGEST, Math.max(0, ms / 1000));
     this.simulate(dt);
+    this.awake?.update(dt, this.state.time.speed > 0);
     const drawn = this.draw(dt);
     // Frames without a picture say nothing about how fast this device draws.
     if (!this.dark) this.stage.frame(drawn && this.quiet < SETTLED ? ms : Infinity, this.state);
@@ -387,7 +392,7 @@ export class Game {
       stage.setLaptopImage(ui.idleScreen);
     }
     stage.update(this.undrawn, state);
-    if (!stage.render()) return false;
+    stage.render();
     this.undrawn = 0;
     return true;
   }

@@ -241,7 +241,8 @@ export class Post {
   glow = 1;
 
   constructor(private r: THREE.WebGLRenderer) {
-    const rt = (o: THREE.RenderTargetOptions = {}) => new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, depthBuffer: false, ...o });
+    const rt = (o: THREE.RenderTargetOptions = {}) =>
+      new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, depthBuffer: false, ...o });
     this.ao = [rt({ format: THREE.RGFormat }), rt({ format: THREE.RGFormat })];
     this.pre = rt();
     this.dof = rt();
@@ -319,6 +320,11 @@ export class Post {
   configure(o: PostOptions): void {
     const rebuild = o.samples !== this.o.samples;
     this.o = { ...o };
+    this.define(o);
+    if (rebuild) this.build();
+  }
+  /** The switches that make another shader. */
+  define(o: Pick<PostOptions, 'ao' | 'dof'>): void {
     const a = this.mats.ao,
       slices = o.ao === 2 ? 3 : 2,
       steps = o.ao === 2 ? 6 : 4;
@@ -333,7 +339,6 @@ export class Post {
         d.defines!.TAPS = taps;
         d.needsUpdate = true;
       }
-    if (rebuild) this.build();
   }
   resize(w: number, h: number): void {
     if (w === this.w && h === this.h) return;
@@ -375,14 +380,13 @@ export class Post {
     return this.scene;
   }
   /** Makes the shaders of the chain ready. */
-  async warm(): Promise<void> {
-    const wait = Object.values(this.mats).map(m => {
+  warm(): void {
+    for (const m of Object.values(this.mats)) {
       this.quad.material = m;
       this.r.setRenderTarget(m === this.mats.edges ? null : this.graded);
-      return this.r.compileAsync(this.quad, this.cam);
-    });
+      this.r.compile(this.quad, this.cam);
+    }
     this.r.setRenderTarget(null);
-    await Promise.all(wait);
   }
 
   private pass(m: THREE.ShaderMaterial, to: THREE.WebGLRenderTarget | null): void {

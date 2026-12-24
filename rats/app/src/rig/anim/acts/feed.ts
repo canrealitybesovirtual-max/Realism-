@@ -2,6 +2,7 @@ import type { ActDef, Ctx } from '../ctx';
 import { clamp, hash, lerp, noise, ss, TAU } from '../math';
 import { C, F, paw, type Pose } from '../pose';
 import { curl, face, loaf, reach, sit, stance, tuck } from '../postures';
+import { stir } from './stir';
 
 /** Rise until the mouth can be about y metres up at z ahead; the last bit is done by the mouth reach. */
 function riseTo(p: Pose, y: number, z: number): number {
@@ -24,23 +25,25 @@ export function sitWith(c: Ctx, p: Pose, low: number, jaw: number): void {
   sit(p, 1, 0.05 + 0.05 * noise(c.u * 0.2, 5));
   // Short arms and a big head: a young one bows down to its hands.
   const bow = c.morph.pup * (1 - low);
-  p[C.nx]! += 0.06 * (1 - low) - 0.16 * low + 0.35 * bow;
-  p[C.dx]! += 0.06 * (1 - low) - 0.1 * low + 0.3 * bow;
+  p[C.nx]! += 0.35 * bow - 0.16 * low;
+  p[C.dx]! += 0.2 * (1 - low) - 0.1 * low + 0.3 * bow;
   // The hands shuffle the piece round, one after the other, every second or so.
   const small = c.holding === 'treat' ? 0.0012 : 0,
     tw = c.t * 0.85,
     n = Math.floor(tw),
     dir = hash(n) < 0.5 ? -1 : 1,
-    roll = dir * Math.sin(Math.PI * ss(tw - n, 0.55, 1)) * 0.003;
+    roll = dir * Math.sin(Math.PI * ss(tw - n, 0.55, 1)) * 0.0021;
   for (let i = 0; i < 2; i++) {
     const r = i ? -roll : roll;
-    face(p, i, 1, 0.0092 - small - 0.4 * r, -0.035 + r + 0.0006 * jaw, 0.0478 - 0.6 * r, -0.35, -0.55, -0.95);
+    face(p, i, 1, 0.0066 - small - 0.4 * r, -0.0325 + r + 0.0006 * jaw, 0.0468 - 0.6 * r, -0.85, -0.25, -1.35);
     const o = paw(i);
     p[o + F.head] = 1 - low;
-    p[o + F.x] = (0.0092 - small - 0.4 * r) * (i ? -1 : 1);
+    p[o + F.x] = (0.0066 - small - 0.4 * r) * (i ? -1 : 1);
     p[o + F.y] = 0.003 + r;
     p[o + F.z] = 0.062 - 0.6 * r;
-    curl(p, i, 0.75 + 40 * r);
+    curl(p, i, 1 + 40 * r);
+    // Elbows out: the upper arms lie against the cheeks and no daylight shows between jaw and arm.
+    p[o + F.out] = 0.45;
   }
 }
 
@@ -92,7 +95,7 @@ const eat: ActDef = {
 };
 
 /**
- * Tongue on the ball of the spout, 6-7 laps a second in bouts, throat bobbing. It stands under it on stretched hind legs, neck and chin up:
+ * Tongue on the ball of the spout, 6-7 laps a second in bouts, jaw and head going along with every one. It stands under it on stretched hind legs, neck and chin up:
  * the head alone gives three centimetres, the trunk rises for the rest.
  */
 const drink: ActDef = {
@@ -100,24 +103,44 @@ const drink: ActDef = {
   pose(c, p) {
     const y = c.hasLook ? c.look.y : 0.05,
       up = riseTo(p, y - 0.043 - 0.25 * Math.max(0, y - 0.09), c.hasLook ? c.look.z : 0.11),
-      pause = c.soft(4, noise(c.u * 0.42, 21) < -0.52 ? 1 : 0, 9),
-      th = (c.m[6]! += TAU * 6.5 * c.dt),
-      l = Math.sin(th),
-      on = 1 - pause;
-    p[C.mouth] = 1 - 0.12 * pause;
+      // A few seconds of laps, a moment to swallow, and again; every other time the head comes away and it looks and sniffs about.
+      stop = c.seq(0, c.vary(20, 1.8, 3.6), (was, n) => {
+        c.after = was ? 0 : 1;
+        return was ? c.vary(20 + n, 2, 4.8) : c.vary(20 + n, 0.35, 0.7) + (c.rnd(60 + n) < 0.45 ? c.vary(80 + n, 0.7, 1.4) : 0);
+      }),
+      about = c.soft(12, stop && c.m[2]! > 0.75 ? 1 : 0, 9),
+      pause = c.soft(4, stop, 16),
+      on = 1 - pause,
+      th = (c.m[6]! += TAU * (6.6 + 0.35 * noise(c.u * 0.8, 22)) * c.dt),
+      // Out fast and curling round the ball, back slower.
+      l = Math.sin(th + 0.35 * Math.sin(th)),
+      gulp = pause * Math.max(0, Math.sin(TAU * 3.1 * c.m[1]!)) * (1 - ss(c.m[1]!, 0.35, 0.65));
+    p[C.mouth] = 1 - 0.7 * about;
     p[C.look] = 0;
-    p[C.idle] = 0.12;
-    p[C.sniff] = 0.08;
-    p[C.lid] = 0.22;
+    p[C.idle] = 0.12 + 0.75 * about;
+    p[C.sniff] = 0.08 + 0.5 * about;
+    p[C.lid] = 0.24 * on + 0.05;
     const chin = ss(y, 0.03, 0.075);
-    p[C.dx]! -= 0.36 * chin + 0.06;
-    p[C.nx]! -= 0.2 * chin;
+    p[C.dx]! -= 0.36 * chin + 0.06 - 0.3 * about;
+    p[C.nx]! -= 0.2 * chin - 0.12 * about;
     p[C.hy]! += 0.006 * chin;
-    p[C.hz]! += 0.006 * chin;
+    p[C.hz]! += 0.006 * chin - 0.004 * about;
+    p[C.ny]! += (c.rnd(100 + c.m[3]!) - 0.5) * 1.7 * about;
+    if (c.hasLook) {
+      // The ball lies on the tongue, not on the teeth: the mouth is held just behind it and dips into every lap.
+      c.look.y -= 0.0033 * (chin - 1) + 0.0012 * on * (1 - l) + 0.005 * pause + 0.006 * about;
+      c.look.z -= 0.0045 + 0.0016 * on * (1 - l) + 0.007 * pause + 0.008 * about;
+    }
     for (let i = 2; i < 4; i++) stance(p, i, 0.002, -0.008 * chin);
-    p[C.jaw]! += 0.12 + on * 0.1 * l;
-    p[C.lick]! += on * ss(l, -0.4, 0.7);
+    p[C.jaw]! += on * (0.13 + 0.1 * l) + 0.09 * gulp;
+    p[C.lick]! += on * ss(l, -0.5, 0.6) + 0.7 * gulp;
+    p[C.dx]! -= 0.03 * on * l - 0.05 * gulp;
     p[C.ux]! += 0.006 * on * l;
+    p[C.nosex]! += 0.05 * on * l;
+    p[C.whisk]! += 0.1 * on + 0.05 * on * l;
+    p[C.earFlat] = 0.12 * on;
+    p[C.rz]! += 0.03 * noise(c.u * 0.3, 23);
+    p[C.hx]! += 0.002 * noise(c.u * 0.22, 24);
     // Higher spouts: the hands come up, one now and then on the bottle or bars.
     const f = ss(up, 0.12, 0.3);
     if (f > 0)
@@ -396,6 +419,7 @@ const nurse: ActDef = {
     p[C.look] = 0.25;
     p[C.idle] = 0.25;
     p[C.sniff] = 0.12;
+    stir(c, p, 0.8 * (1 - lick));
     p[C.jaw]! += lick * (0.1 + 0.07 * l);
     p[C.lick]! += lick * ss(l, -0.2, 0.8);
   },

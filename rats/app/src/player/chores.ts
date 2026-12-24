@@ -1,8 +1,9 @@
 /** Hand work round the cage and the room: its door, food and water, fresh bedding, lamps and curtains, and the small signs that go with a cue. */
 import { Vector3 } from 'three';
 import { CAGE } from '../world/kinds';
+import { lidEdge, lidSwing } from '../world/lid';
 import type { LampId, PlacedItem, TrickId } from '../core/types';
-import { fromEye, level, say, until, wait, type Ctx, type Task } from './ctx';
+import { fromEye, level, say, sound, until, wait, type Ctx, type Task } from './ctx';
 import { POINT, type Limb } from './hand/limb';
 import { DOOR, WALL } from './reach';
 import { smooth } from './rig';
@@ -52,6 +53,37 @@ export function* door(c: Ctx, open: boolean): Task {
   }
 }
 
+/** Fingers under the front edge of the roof of a nest box, up with it and away; or they tip it shut again. */
+export function* lid(c: Ctx, item: PlacedItem, open: boolean): Task {
+  const m = c.main,
+    at = c.space.placed.find(o => o.item.id === item.id);
+  if (!at || !c.state.housing.doorOpen) return void say(c, c.world.setLid(item.id, open, c.state));
+  c.props.show(m.arm, null);
+  const swing = lidSwing(at),
+    along = (): void => {
+      const t = c.world.lidOf(item.id);
+      lidEdge(at, swing * t * t * (3 - 2 * t), p).y += 0.012;
+      m.into(c.space, p, POINT.pads, v.set(-0.2, 1, 0), 0.1, item.id);
+    };
+  try {
+    m.pose = 'hook';
+    m.haste = 9;
+    m.top = 0.8;
+    along();
+    yield* until(() => m.gap < 0.03, 1.8);
+    if (!c.state.items.includes(item) || !say(c, c.world.setLid(item.id, open, c.state))) {
+      // Two fingers on the wood, for whoever sits on it.
+      m.pose = 'point';
+      yield* wait(0.35);
+      return;
+    }
+    m.haste = 16;
+    for (let t = 0; t < 0.5; t += yield) along();
+  } finally {
+    m.rest();
+  }
+}
+
 /** Food into the bowl, water into the bottle, paper into the nest. */
 export function* fill(c: Ctx, item: PlacedItem): Task {
   const m = c.main;
@@ -76,7 +108,10 @@ export function* fill(c: Ctx, item: PlacedItem): Task {
       yield* until(() => m.gap < 0.03, 1.8);
       m.pose = 'relaxed';
     }
-    if (say(c, c.commands.refill(item.id))) yield* wait(0.45);
+    if (!say(c, c.commands.refill(item.id))) return;
+    // (Pellets and water are heard in the rules, paper only here.)
+    if (item.kind === 'nestBox') c.bus.emit('sound', { id: 'rustle', pos: [p.x, p.y, p.z], gain: 0.6, pitch: 1 });
+    yield* wait(0.45);
   } finally {
     m.rest();
   }
@@ -110,7 +145,7 @@ export function* sweep(c: Ctx): Task {
           c.world.rake();
           c.ui().toast('Clean and dry again.', 'care');
         }
-        if (t < 0.03) c.bus.emit('sound', { id: 'rustle', pos: [p.x, p.y, p.z], gain: 0.45, pitch: 0.85 + 0.1 * i });
+        if (t < 0.03) sound(c, 'rustle', p, 0.6);
       }
   } finally {
     m.rest();

@@ -59,9 +59,16 @@ export function local(): Backend {
   };
 }
 
+/** When all else is refused: only for as long as the tab is open. The newest save also goes into the tab's name, which outlives a reload. */
 export function memory(): Backend {
-  const m = new Map<string, string>();
-  return { kind: 'memory', read: async (k) => m.get(k) ?? null, write: async (e) => { for (const k in e) m.set(k, e[k]!); }, clear: async () => m.clear() };
+  const m = new Map<string, string>(), tab = typeof window === 'undefined' ? { name: '' } : window;
+  if (tab.name.startsWith(PREFIX)) m.set('current', tab.name.slice(PREFIX.length));
+  return {
+    kind: 'memory',
+    read: async (k) => m.get(k) ?? null,
+    write: async (e) => { for (const k in e) m.set(k, e[k]!); if (e.current) tab.name = PREFIX + e.current; },
+    clear: async () => { m.clear(); tab.name = ''; },
+  };
 }
 
 /** The best storage this browser allows. Private windows and blocked cookies can take away any of them. */

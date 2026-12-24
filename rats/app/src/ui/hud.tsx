@@ -4,6 +4,8 @@ import { SPEEDS, type Alert, type AlertKind, type PlayerMode, type Prompt, type 
 import { useApp } from './ctx';
 import { ALERT_ICON, Icon } from './icons';
 import { MazeCard } from './mazeCard';
+import type { MazeTale } from './mazeTale';
+import type { Place } from './nav';
 import { DayCurve, Segmented } from './parts';
 import { ago, clock, dayNumber, hourOf, hourWord, plural, SPEED_NOTE, SPEED_SHORT, SPEED_WORD } from './text';
 
@@ -24,12 +26,12 @@ export interface HudProps {
   /** upright and narrow */ narrow: boolean;
   mode: PlayerMode;
   pop: Pop;
-  maze: { running: RatId | null; since: number; at: number | null };
+  maze: { running: RatId | null; since: number; at: number | null; tale: MazeTale };
   hint: string | null;
   setTool(t: ToolId): void;
   setPop(p: Pop): void;
   pickRun(k: number | null): void;
-  onSettings(): void;
+  /** To the laptop, straight at a page when one is given. */ visit(p: Place | null): void;
   closeHint(): void;
   dropNotice(id: number): void;
 }
@@ -110,7 +112,7 @@ function walkMenu(e: KeyboardEvent) {
 
 const PICTURE: readonly { v: Settings['quality']; text: string }[] = [
   { v: 'auto', text: 'Auto' },
-  { v: 'low', text: 'Light' },
+  { v: 'low', text: 'Low' },
   { v: 'medium', text: 'Medium' },
   { v: 'high', text: 'High' },
 ];
@@ -145,7 +147,12 @@ function QuickMenu({ onAll }: { onAll(): void }) {
         />
       </div>
       <span class="qlabel">Picture</span>
-      <Segmented label="Picture quality" value={s.quality === 'ultra' ? 'high' : s.quality} options={PICTURE} onChange={v => set('quality', v)} />
+      <Segmented
+        label="Picture quality"
+        value={s.quality === 'ultra' ? 'high' : s.quality}
+        options={PICTURE}
+        onChange={v => set('quality', v)}
+      />
       <button class="btn small" onClick={onAll}>
         All settings, on the laptop
       </button>
@@ -153,7 +160,7 @@ function QuickMenu({ onAll }: { onAll(): void }) {
   );
 }
 
-function TimeBar({ short, open, setOpen, onSettings }: { short: boolean; open: Pop; setOpen(p: Pop): void; onSettings(): void }) {
+function TimeBar({ short, open, setOpen, visit }: { short: boolean; open: Pop; setOpen(p: Pop): void; visit: HudProps['visit'] }) {
   const app = useApp(),
     s = app.getState(),
     bio = s.time.bio,
@@ -222,6 +229,9 @@ function TimeBar({ short, open, setOpen, onSettings }: { short: boolean; open: P
         >
           <Icon name={s.settings.muted ? 'silent' : 'settings'} />
         </button>
+        <button class="iconbtn" aria-label="To the laptop" title="To the laptop" onClick={() => visit(null)}>
+          <Icon name="laptop" />
+        </button>
       </div>
       {open === 'speed' && (
         <div class="pop paces" role="menu" aria-label="How fast time passes" onKeyDown={walkMenu}>
@@ -241,7 +251,7 @@ function TimeBar({ short, open, setOpen, onSettings }: { short: boolean; open: P
         <QuickMenu
           onAll={() => {
             setOpen('');
-            onSettings();
+            visit({ app: 'settings' });
           }}
         />
       )}
@@ -344,10 +354,10 @@ export function Hud(p: HudProps) {
   return (
     <div class={`hud in-${p.mode} ${p.narrow ? 'narrow' : ''}`}>
       <div class="top-line">
-        <TimeBar short={p.small || maze} open={p.pop} setOpen={p.setPop} onSettings={p.onSettings} />
+        <TimeBar short={p.small || maze} open={p.pop} setOpen={p.setPop} visit={p.visit} />
         <div class="below">
           {p.hint && (
-            <div class="hint" role="note">
+            <div class="hint" role="status">
               <p>{p.hint}</p>
               <button class="iconbtn" aria-label="Got it" onClick={p.closeHint}>
                 <Icon name="close" size={18} />

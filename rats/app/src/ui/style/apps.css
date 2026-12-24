@@ -1409,7 +1409,7 @@ button.kin:hover {
 }
 .slider input {
   appearance: none;
-  width: min(230px, 48vw);
+  width: min(230px, 48vw / var(--scale));
   height: 44px;
   background: none;
   cursor: pointer;

@@ -46,14 +46,17 @@ function levelled(ctx: BaseAudioContext, threshold: number, knee: number, ratio:
   return [c, g];
 }
 
-/** Real rats in a real room are so quiet that a phone or a laptop's speakers would lose them: everything together is brought up by 8 dB. */
-const LIFT = 2.5;
+/**
+ * Real rats in a real room are so quiet that a laptop's speakers would lose them: everything together is brought up by 10 dB, on a phone by 14.
+ * Leaning in to a lively cage then sits near -28 and -24 LUFS: under the usual -24 and -18 for games, because this one is meant to be quiet.
+ */
+const LIFT = 3.2, LIFT_PHONE = 5;
 
 export function buildGraph(ctx: BaseAudioContext, phone: boolean): Graph {
   const mix = new GainNode(ctx), wet = new GainNode(ctx, { gain: REF * 0.62 }), flat = new GainNode(ctx, { gain: 1 }), bed = new GainNode(ctx);
   const verb = new ConvolverNode(ctx, { disableNormalization: true, buffer: roomImpulse(ctx) });
   const [comp, compOut] = levelled(ctx, -20, 14, 3, 0.006, 0.22, MAKEUP_GENTLE), volume = new GainNode(ctx, { gain: 0 }), [lim, limOut] = levelled(ctx, -4, 3, 20, 0.001, 0.08, MAKEUP_LIMIT);
   flat.connect(mix); bed.connect(mix); wet.connect(verb).connect(mix);
-  mix.connect(comp); compOut.connect(new GainNode(ctx, { gain: LIFT })).connect(volume).connect(lim); limOut.connect(ctx.destination);
+  mix.connect(comp); compOut.connect(new GainNode(ctx, { gain: phone ? LIFT_PHONE : LIFT })).connect(volume).connect(lim); limOut.connect(ctx.destination);
   return { ctx, dry: mix, wet, flat, bed, volume, hrtf: !phone };
 }

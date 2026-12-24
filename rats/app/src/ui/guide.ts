@@ -11,6 +11,8 @@ interface Now {
   minds: Minds;
   /** seconds of play so far, and since the present way of looking began */ awake: number;
   here: number;
+  /** seconds a treat has been held out in vain, and how many there were then */ held: number;
+  treats: number;
 }
 interface Step {
   id: string;
@@ -41,7 +43,8 @@ function hidden({ s, minds }: Now): boolean {
   for (const rt of minds.runtimes.values()) {
     if (rt.rat.where !== 'cage') return false;
     const { x, y, z } = rt.body.pos;
-    if (!s.items.some(i => (i.kind === 'nestBox' || i.kind === 'tunnel') && Math.hypot(i.x - x, i.z - z) < 0.15 && y < i.y + 0.13)) return false;
+    if (!s.items.some(i => (i.kind === 'nestBox' || i.kind === 'tunnel') && Math.hypot(i.x - x, i.z - z) < 0.15 && y < i.y + 0.13))
+      return false;
     any = true;
   }
   return any;
@@ -112,6 +115,15 @@ const STEPS: readonly Step[] = [
       } and let them come to you.`,
   },
   {
+    // Holding out a treat and nobody coming: that is how it goes with rats who do not know the hand yet.
+    id: 'shy',
+    points: true,
+    when: ({ s, held }) => held > 14 && s.housing.doorOpen,
+    over: ({ held }) => !held,
+    text: t =>
+      `A strange hand is a worry at first. Hold it quite still near them, or ${t ? '' : 'press E to '}leave the treat there and watch them find it.`,
+  },
+  {
     id: 'clicker',
     points: true,
     when: ({ p }) => p.tool === 'clicker' && p.mode === 'lean',
@@ -134,9 +146,11 @@ const STEPS: readonly Step[] = [
   },
   {
     id: 'desk',
+    points: true,
     when: ({ s, p, awake }) => awake > 110 && people(s) && (p.mode === 'walk' || p.mode === 'lean'),
     done: ({ s, p }) => p.mode === 'laptop' && people(s),
-    text: () => 'The laptop on the desk has food, toys, the vet, and a page for each of your rats.',
+    text: t =>
+      `The laptop has food, toys, the vet, and a page for each of your rats. ${t ? 'Tap' : 'Click'} it on the desk, or its button up here.`,
   },
   {
     id: 'time',
@@ -167,7 +181,7 @@ export function createGuide(): Guide {
     closed = false,
     fingers = false,
     mode = '';
-  const now = { awake: 0, here: 0 } as Now,
+  const now = { awake: 0, here: 0, held: 0, treats: 0 } as Now,
     /** Where one stood and looked when one began to walk. */ stood = { x: 0, z: 0, yaw: 0 };
   /** Said but not yet done: how often, and when it may be said again. */
   const said = new Map<string, { times: number; next: number }>();
@@ -202,7 +216,8 @@ export function createGuide(): Guide {
       stood.x = pos[0];
       stood.z = pos[2];
       stood.yaw = yaw;
-    } else if (mode === 'walk' && (Math.hypot(pos[0] - stood.x, pos[2] - stood.z) > 0.25 || Math.abs(yaw - stood.yaw) > 0.25)) s.seen['look'] = true;
+    } else if (mode === 'walk' && (Math.hypot(pos[0] - stood.x, pos[2] - stood.z) > 0.25 || Math.abs(yaw - stood.yaw) > 0.25))
+      s.seen['look'] = true;
   };
   return {
     get text() {
@@ -219,6 +234,10 @@ export function createGuide(): Guide {
       now.p = p;
       now.minds = minds;
       if (!busy) now.awake += dt;
+      const treats = s.economy.stock.treat ?? 0;
+      if (treats < now.treats && now.held) s.seen['shy'] = true;
+      now.held = p.tool === 'treat' && p.mode === 'lean' && treats === now.treats ? now.held + dt : 0;
+      now.treats = treats;
       if (!s.seen['look']) walked(dt, s, p);
       else if (p.mode !== mode) {
         mode = p.mode;
@@ -237,8 +256,7 @@ export function createGuide(): Guide {
       }
       rest -= dt;
       if (rest > 0 || busy || !s.settings.hints) return false;
-      for (const k of STEPS)
-        if (!s.seen[k.id] && now.awake >= (said.get(k.id)?.next ?? 0) && k.when(now)) return show(k, s, touch);
+      for (const k of STEPS) if (!s.seen[k.id] && now.awake >= (said.get(k.id)?.next ?? 0) && k.when(now)) return show(k, s, touch);
       rest = 1;
       return false;
     },

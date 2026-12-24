@@ -82,10 +82,10 @@ export function drift(a: Agent, dt: number, bio: number): void {
 
 /** How far tiredness falls in one sleep. */
 const SWING = 0.55;
-/** Share of time this rat would spend asleep at this hour: four fifths of the day, a third of the busy hours. */
+/** Share of time this rat would spend asleep at this hour: well over three quarters of the day, a third of the busy hours. */
 export function sleepShare(a: Agent): number {
   const m = a.rt.morph,
-    s = lerp(0.94, 0.3, a.hub.lively),
+    s = lerp(0.68, 0.3, a.hub.lively * a.hub.lively),
     more = (m.stage === 'pup' ? 0.16 : m.stage === 'senior' ? 0.14 : m.stage === 'juvenile' ? 0.05 : 0) + 0.12 * a.low + 0.05 * m.belly;
   return clamp(s + more, 0.2, 0.9);
 }

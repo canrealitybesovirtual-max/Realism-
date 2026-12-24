@@ -21,10 +21,12 @@ Royalty Free items: check BlenderKit's licence page before selling the game or s
 
 # Sounds (`app/public/assets/sfx`, built by `app/tools/sfx.py`)
 Each source page was checked for the CC0 deed on 2026-12-23. The sounds not listed (paw resonances, landings, wheel, bottle ball, peeps, field crickets, interface notes, room tone, reverb) are synthesised by us.
+- trackpad: "Mac Book Pro Track Pad Click.aif by MegaPenguin13", CC0 1.0. https://freesound.org/s/118206/
 - pouring food: "Sunflower seed pour.wav by xenognosis", CC0 1.0. https://freesound.org/s/137243/
 - squeaks and chirps: "ratSqueak.wav by Zabuhailo", CC0 1.0. https://freesound.org/s/143125/
 - chewing: "rat gnawing a rusk.wav by Zabuhailo", CC0 1.0. https://freesound.org/s/143250/
 - bruxing: "ratbrux.wav by Reitanna", CC0 1.0. https://freesound.org/s/219140/
+- filling the bottle: "water_bottle_fill.wav by j1987", CC0 1.0. https://freesound.org/s/335755/
 - paper rustle: "Tissue Paper .wav by zmadyun", CC0 1.0. https://freesound.org/s/344244/
 - lamp switch: "Bedside Lamp Switch by PotatokingXII", CC0 1.0. https://freesound.org/s/352866/
 - sniffing: "Sniffing Dog.wav by ritaclare", CC0 1.0. https://freesound.org/s/353107/
@@ -42,13 +44,16 @@ Each source page was checked for the CC0 deed on 2026-12-23. The sounds not list
 - distant crickets: "Nebraska Crickets by rifualk", CC0 1.0. https://freesound.org/s/648470/
 - steps in bedding, digging: "Animal Footsteps by IENBA", CC0 1.0. https://freesound.org/s/658429/
 - curtain: "curtains drawn.wav by vestibule-door", CC0 1.0. https://freesound.org/s/668998/
+- lid of the nest box: "Little Wooden Box Opening And Closing by arduenn", CC0 1.0. https://freesound.org/s/676420/
 - daytime outside: "suburban background atmo with garden and birds by Garuda1982", CC0 1.0. https://freesound.org/s/691629/
 - scratching, washing: "Petting-scratching a cat by Sadiquecat", CC0 1.0. https://freesound.org/s/695629/
 - squeals: "20240319_142259_1 distressed rat by macohibs", CC0 1.0. https://freesound.org/s/728086/
+- two fingers on the roof: "SingleKnock_Wood by NoisyRedFox", CC0 1.0. https://freesound.org/s/742356/
 - sneezes: "Kitten sneezes by RavenWolfProds", CC0 1.0. https://freesound.org/s/742465/
 - lapping, licking while washing: "01 cat drinking by lake_constance", CC0 1.0. https://freesound.org/s/791359/
 - pups: "Rodents - Brown Rats; Several Babies Squeaking, Close Perspective by TheKingOfGeeks360", CC0 1.0. https://freesound.org/s/841571/
 - footsteps on the rug: "Footsteps on Carpet by justamudkip", CC0 1.0. https://freesound.org/s/853599/
+- laptop keys: "Typing on Laptop Keyboard #2 by justamudkip", CC0 1.0. https://freesound.org/s/853602/
 
 # Interface code and fonts (bundled)
 - Preact 11: MIT, Jason Miller and contributors. https://preactjs.com

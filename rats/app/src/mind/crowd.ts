@@ -3,6 +3,7 @@ import type { BehaviourId, Where } from '../core/types';
 import type { Agent } from './agent';
 import type { Hub } from './hub';
 import { wander } from './places';
+import { CAGE } from '../world/kinds';
 import { makeWay } from './social';
 import { clamp, len, ramp, toward } from './util';
 
@@ -68,6 +69,9 @@ class Trunk {
   give = 1;
   /** How far it may still be shifted in this step (m): what it walked itself, and a little. */
   slack = 0;
+  /** How far others have shifted it in the last moment (m), and who did. */
+  shifted = 0;
+  by: Agent | null = null;
   /** The mate it is climbing over, how that lifts and tips it, and whether somebody is climbing over this one. */
   over: Agent | null = null;
   begun = false;
@@ -94,6 +98,7 @@ class Trunk {
     this.reach = NOSE * s;
     this.give = readiness(a);
     this.ridden = false;
+    this.shifted *= Math.exp(-dt / 0.35);
     this.slack =
       Math.min(a.body.pos.distanceTo(a.body.prevPos) + NOSE * s * a.body.fwd.distanceTo(a.body.prevFwd), 0.02) * 1.2 + HURRY * dt;
     for (let k = 0; k < BALLS; k++) this.r[k] = THICK[k]! * s * (k === 2 || k === 3 || k === 4 ? stout : 1);
@@ -166,8 +171,11 @@ export function separate(hub: Hub, dt: number): void {
     }
     if (calm) break;
   }
-  for (const a of L) clamber(a, dt);
-  for (const a of L) if (a.body.mode === 'ground' && (a.mover.phase === 'turn' || Math.abs(a.body.turn) > 0.4)) swing(a, dt);
+  for (const a of L) {
+    clamber(a, dt);
+    stepAside(a);
+  }
+  for (const a of L) if (a.body.mode === 'ground' && a.mover.phase !== 'path' && (a.mover.phase === 'turn' || Math.abs(a.body.turn) > 0.4)) swing(a, dt);
 }
 const close = (a: Agent, b: Agent): boolean => {
   const A = trunkOf(a),
@@ -274,6 +282,14 @@ function clamber(a: Agent, dt: number): void {
   } else a.rt.mount = m;
 }
 
+/** Pushed along further than one leans: whoever was only standing about walks off instead of being slid over the floor. */
+function stepAside(a: Agent): void {
+  const t = trunkOf(a);
+  if (t.shifted < 0.022 || !t.by) return;
+  t.shifted = 0;
+  if (a.duet || a.hold > 1 || a.asleep || a.packed || a.mover.busy || a.body.mode !== 'ground' || ROOTED.has(a.act.id)) return;
+  a.begin('makeWay', 1, makeWay(a, t.by));
+}
 /** One pair: true while they still had to be moved. */
 function press(a: Agent, b: Agent, key: number, dt: number, last: boolean): boolean {
   const A = trunkOf(a),
@@ -361,6 +377,8 @@ function press(a: Agent, b: Agent, key: number, dt: number, last: boolean): bool
     if (B.give > 0) shove(b, -tx * way, 0, -tz * way);
   }
   was[key] = Math.max(free, free + rest);
+  A.by = b;
+  B.by = a;
   return true;
 }
 /** Move a body so that its flesh `arm` ahead of the middle goes `by` metres along (x, y, z). Returns how far it went. */
@@ -379,14 +397,24 @@ function yieldTo(a: Agent, t: Trunk, x: number, y: number, z: number, by: number
     by0 = B.pos.y,
     bz = B.pos.z;
   if (!shove(a, x * push, y * push, z * push)) return 0;
+  a.pressed = a.hub.clock;
   if (lever > 0) {
     const turn = clamp((push * arm * side) / k, -0.06, 0.06);
     f.addScaledVector(left, turn);
     f.addScaledVector(B.up, -f.dot(B.up)).normalize();
   }
   t.lay(a);
-  a.mover.jostle(B.pos.x - bx, B.pos.y - by0, B.pos.z - bz);
-  t.slack -= len(B.pos.x - bx, B.pos.y - by0, B.pos.z - bz) + push * lever;
+  if (a.mover.shifting) {
+    // The place it is easing to goes along, where there is floor for it.
+    const h = a.hub.hit,
+      to = a.mover.touchdown;
+    p.set(to.x + B.pos.x - bx, to.y, to.z + B.pos.z - bz);
+    const floor = a.hub.world.project(p, a.zone, h, 0.04) && Math.abs(h.pos.y - to.y) < 0.03;
+    a.mover.jostle(B.pos.x - bx, B.pos.y - by0, B.pos.z - bz, floor ? h.pos : null);
+  }
+  const went = len(B.pos.x - bx, B.pos.y - by0, B.pos.z - bz);
+  t.shifted += went;
+  t.slack -= went + push * lever;
   return (B.pos.x - bx) * x + (B.pos.y - by0) * y + (B.pos.z - bz) * z + push * lever;
 }
 /** Shift a body along what it stands on, sliding along whatever is in the way. False when it cannot give at all. */
@@ -422,17 +450,26 @@ function shove(a: Agent, x: number, y: number, z: number): boolean {
 }
 
 /** The ends that sweep, as `project` keeps them clear of a wall. */
-const ENDS = [NOSE - 0.012, -RUMP + 0.036] as const;
+const ENDS = [NOSE - 0.012, -RUMP + 0.036] as const,
+  /** How far they stay off the wire (m). */
+  WIRE = 0.012;
 /** Turning, nose and rump sweep out a circle: near a wall the whole body moves off it as far as they need. */
 function swing(a: Agent, dt: number): void {
   const B = a.body,
     h = a.hub.hit,
     s = a.size;
   if (B.up.y < 0.9 || a.cover > 0.95) return;
+  // (In the cage that is the wire. Over an edge or a dish a nose may hang, and round smaller things the body bends.)
+  const wired = a.zone === 'cage';
   let x = 0,
     z = 0;
   for (const l of ENDS) {
     p.copy(B.pos).addScaledVector(B.fwd, l * s);
+    if (wired) {
+      x += clamp(p.x, CAGE.x0 + WIRE, CAGE.x1 - WIRE) - p.x;
+      z += clamp(p.z, CAGE.z0 + WIRE, CAGE.z1 - WIRE) - p.z;
+      continue;
+    }
     if (!a.hub.world.project(p, a.zone, h, 0.08) || Math.abs(h.pos.y - B.pos.y) > 0.03) continue;
     x += h.pos.x - p.x;
     z += h.pos.z - p.z;
@@ -498,6 +535,8 @@ export function lookAhead(a: Agent, dt: number): number {
   // Somebody's paws are on its back: it stands still for them.
   if (trunkOf(a).ridden) return 0;
   if (m.phase === 'aim') return landing(a) ? 1 : 0;
+  // Whoever sits before its nose is not in its way when it is about to turn round.
+  if (m.behind > 1.2) return atDoor(a);
   if (!(a.duet && CONTACT.has(a.act.id))) {
     left.crossVectors(B.up, B.fwd);
     let first = 1e9,
@@ -699,7 +738,7 @@ function moveOver(o: Agent, a: Agent): boolean {
       q.copy(h.pos);
     }
   if (!found) return false;
-  o.mover.settle(q, B.fwd, B.up, 0.5 + 9 * q.distanceTo(B.pos));
+  o.mover.settle(q, B.fwd, B.up, 0.5 + 14 * q.distanceTo(B.pos));
   if (o.asleep) o.set('rest', { power: 0.3 });
   return true;
 }

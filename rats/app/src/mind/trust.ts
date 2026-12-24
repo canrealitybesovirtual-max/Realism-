@@ -4,6 +4,8 @@ import { swallow } from './daily';
 import { remember } from './memory';
 import { quietSpot, refuge } from './places';
 import { SMELL } from './scent';
+import { SIGHT } from '../sim/care';
+import { DEED, deedsOf } from '../sim/diary';
 import { clamp, len } from './util';
 
 /** The ladder of trust, from watching out of the nest to riding on your shoulder. */
@@ -22,13 +24,23 @@ export function stepOf(a: Agent): Step {
 }
 export const dares = (a: Agent, s: Step): boolean => nerve(a) >= FROM[STEPS.indexOf(s)]!;
 
-/** Good moments add up slowly; many in a row count for less than a few now and again. */
-export function gain(a: Agent, by: number): void {
+/** Good moments add up slowly; many in a row count for less than a few now and again. `most`: no further than that by this alone. */
+export function gain(a: Agent, by: number, most = 1): void {
   const t = a.rat.trust;
+  if (t >= most) return;
   a.rat.trust = clamp(
     t + by * a.fresh * Math.pow(1 - t, 0.8) * (0.75 + 0.3 * a.rat.personality.bold + 0.3 * a.rat.personality.social) * (1 - 0.5 * a.fear),
+    0,
+    most,
   );
   a.fresh = Math.max(0.12, a.fresh * (1 - Math.min(0.09, by * 4)));
+}
+/** It did this with you, and will tell: for the diary, and for a judge who has to pick it up one day. */
+export function did(a: Agent, what: keyof typeof DEED): void {
+  const { marks } = a.hub.state,
+    key = deedsOf(a.id);
+  marks[key] = (marks[key] ?? 0) | DEED[what];
+  a.rat.handled += what === 'smelt' ? 0.25 : what === 'held' ? 1 : 0.5;
 }
 /** Frights go deep, deepest where little trust had grown yet. */
 export function lose(a: Agent, by: number): void {
@@ -148,7 +160,7 @@ export function* visitor(a: Agent, away: boolean, near: (out: Vector3) => boolea
       return;
     }
   }
-  if (!a.asleep) gain(a, 0.004);
+  if (!a.asleep) gain(a, 0.004, SIGHT);
   a.needs.curiosity = clamp(a.needs.curiosity - 0.15);
 }
 
@@ -242,6 +254,7 @@ export function* meetHand(a: Agent): Script {
   yield* a.pose('sniff', keen ? r.range(0.12, 0.4) : r.range(0.7, step === 'sniff' ? 2.4 : 1.3), { look: o.pos, power: 1 });
   if (!o.active) return;
   gain(a, 0.013);
+  did(a, 'smelt');
   a.learner.habituate('hand', 0.1);
   // One that has had its fill sniffs at it and lets it be.
   const wants =
@@ -301,7 +314,10 @@ export function* enjoyTreat(a: Agent): Script {
         h.users.add(a.id);
         yield* a.go(h.pos.clone(), { gait: 'run', as: 'carry', holding: 'treat' });
       } else if (quietSpot(a, spot)) yield* a.go(spot, { gait: 'run', as: 'carry', holding: 'treat' });
-    } else gain(a, 0.006);
+    } else {
+      gain(a, 0.006);
+      if (hub.nav(a.zone)) did(a, 'beside');
+    }
     const secs = r.range(3.5, 6);
     a.set('eat', { holding: 'treat', power: 0.8, dur: secs });
     let beat = 0;

@@ -1,9 +1,9 @@
 /** Keeper's advice, worked out from who really lives in the cage. Each line is one plain fact and what to do. */
-import type { GameState, Rat, Sex } from '../core/types';
+import { DAY, type GameState, type Rat, type Sex } from '../core/types';
 import { BOTTLE_ML } from '../sim/catalog';
 import { CAGE_LIMIT, residents } from '../sim/housing';
-import { SEPARATE_DAY } from '../sim/lifecycle';
-import { ageDays, listWords, plural, them } from './text';
+import { BREED_FROM_DAY, SEPARATE_DAY } from '../sim/lifecycle';
+import { ageDays, ageOf, listWords, plural, span, them } from './text';
 
 /** `mix`: grown females and males would share one home. */
 export interface Advice {
@@ -13,6 +13,11 @@ export interface Advice {
 }
 
 const isIntact = (r: Rat, now: number, sex: Sex) => r.sex === sex && !r.neutered && ageDays(r, now) >= SEPARATE_DAY;
+/** Females and males who could have pups with each other. */
+export const mixed = (s: GameState): boolean => {
+  const all = Object.values(s.rats);
+  return (['f', 'm'] as const).every(sex => all.some(r => isIntact(r, s.time.bio, sex)));
+};
 export const cageLimit = (s: GameState) => CAGE_LIMIT[s.housing.cage];
 
 /** Days a full bottle should last when somebody forgets, and grown rats' thirst (ml a day, about a tenth of their weight). */
@@ -30,6 +35,21 @@ export function bottleAdvice(s: GameState, coming = 0): Advice | null {
       `${plural(many, 'rat')} drink one bottle dry in less than ${DRY} days, and a spout can jam. ` +
       (spare ? 'Hang the second one from your cupboard.' : 'A second bottle is good insurance.'),
   };
+}
+
+/** Females who can conceive already but are not ready to carry a litter: who, how young, and how long to wait. Empty when there are none. */
+export function tooYoung(rats: readonly Rat[], now: number): string {
+  const girls = rats.filter(r => isIntact(r, now, 'f') && ageDays(r, now) < BREED_FROM_DAY).sort((a, b) => b.born - a.born);
+  if (!girls.length) return '';
+  const [last] = girls,
+    many = girls.length > 1,
+    age = ageOf(last!, now),
+    alike = girls.every(r => ageOf(r, now) === age);
+  return (
+    `${listWords(girls.map(r => r.name))} ${many ? 'are' : 'is'} only ${alike ? age : `${ageOf(girls[girls.length - 1]!, now)} or less`} old. ` +
+    `${many ? 'They' : 'She'} could conceive already, but ${many ? 'are' : 'is'} too young to carry a litter safely: ` +
+    `keep ${many ? 'them' : 'her'} apart from males for another ${span(last!.born + BREED_FROM_DAY * DAY - now)}, until ${many ? 'they are' : 'she is'} four months old.`
+  );
 }
 
 /** What bringing `news` home would mean for the group. */
@@ -64,7 +84,7 @@ export function groupAdvice(s: GameState, news: readonly Rat[]): Advice[] {
         tone: 'warn',
         text:
           `Females and males together will have pups within weeks${withWhom}. ` +
-          'Fit the divider or have the males neutered unless you want a litter.',
+          (tooYoung(all, now) || 'Fit the divider or have the males neutered unless you want a litter.'),
       });
     }
   }

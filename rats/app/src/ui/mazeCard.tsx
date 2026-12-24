@@ -2,16 +2,18 @@
 import type { MazeRun, RatId } from '../core/types';
 import { runsHere } from '../player/pegs';
 import { useApp } from './ctx';
+import type { MazeTale } from './mazeTale';
 import { Portrait } from './parts';
-import { cap, plural, they } from './text';
+import { plural } from './text';
 
 /** Bars that fit on the card. */
 const SHOWN = 12;
 const secs = (n: number): string => `${n < 10 ? n.toFixed(1) : Math.round(n)} s`;
 /** "12 s", and "0.8 s" for small steps. */
 const gain = (n: number): string => (n < 3 ? `${n.toFixed(1)} s` : `${Math.round(n)} s`);
-export const runText = (r: MazeRun): string =>
-  `${r.length.toFixed(1)} m, ${r.errors === 0 ? 'no wrong turn' : r.errors === 1 ? 'one wrong turn' : plural(r.errors, 'wrong turn')}`;
+const way = (metres: number, errors: number): string =>
+  `${metres.toFixed(1)} m, ${errors === 0 ? 'no wrong turn' : errors === 1 ? 'one wrong turn' : plural(errors, 'wrong turn')}`;
+export const runText = (r: MazeRun): string => way(r.length, r.errors);
 
 /** What a run means beside the ones before it. */
 export function compare(runs: readonly MazeRun[], k: number): string {
@@ -25,7 +27,14 @@ export function compare(runs: readonly MazeRun[], k: number): string {
   return `${than}Best so far: ${secs(runs[best]!.seconds)} on run ${best + 1}.`;
 }
 
-export function MazeCard({ running, since, at, onPick }: { running: RatId | null; since: number; at: number | null; onPick(k: number | null): void }) {
+interface Props {
+  running: RatId | null;
+  since: number;
+  at: number | null;
+  tale: MazeTale;
+  onPick(k: number | null): void;
+}
+export function MazeCard({ running, since, at, tale, onPick }: Props) {
   const app = useApp(),
     s = app.getState(),
     here = runsHere(s),
@@ -45,18 +54,12 @@ export function MazeCard({ running, since, at, onPick }: { running: RatId | null
     <section class="mazecard" aria-label="Maze runs">
       <header>
         <Portrait of={rat.id} size={48} />
-        <div role="status">
+        <div>
           <b>{run ? `${rat.name}: ${secs(run.seconds)}` : `${rat.name} is on the way`}</b>
-          <small>{run ? runText(run) : `${since} s`}</small>
+          <small>{run ? runText(run) : `${since} s, ${way(tale.walked, tale.wrong)}`}</small>
         </div>
       </header>
-      <p>
-        {run
-          ? compare(runs, k!)
-          : runs.length
-            ? `Run ${runs.length + 1}. Last time ${they(rat.sex)} needed ${secs(runs[runs.length - 1]!.seconds)}.`
-            : `${cap(they(rat.sex))} has never seen this maze, and ${they(rat.sex)} smells the food only from close by.`}
-      </p>
+      <p role="status">{run ? compare(runs, k!) : tale.line(rat, runs.length)}</p>
       {(shown.length > 1 || (running && shown.length > 0)) && (
         <ol class="runbars">
           {shown.map((r, i) => (

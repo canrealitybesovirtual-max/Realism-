@@ -41,7 +41,9 @@ export function wander(a: Agent, out: Vector3, reach = 1, least = 0.09): boolean
       r() * 0.55 -
       0.9 * a.stale(h.pos) -
       0.9 * dread(a, h.pos) -
-      Math.max(0, d - reach) * 1.2;
+      Math.max(0, d - reach) * 1.2 -
+      // Rather on than back the way it came.
+      0.3 * (1 - a.body.fwd.dot(p.subVectors(h.pos, a.body.pos)) / d);
     for (const o of hub.list) if (o !== a && o.zone === a.zone && o.body.pos.distanceTo(h.pos) < 0.11) s -= 0.5;
     if (s > top) {
       top = s;

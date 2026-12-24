@@ -25,6 +25,8 @@ export const C = {
   dx: n++,
   dy: n++,
   dz: n++,
+  /** Bunched up, 0..1: the neck folded away between the shoulders, the spine closer together, belly and jowls spread. */
+  bunch: n++,
   jaw: n++,
   lick: n++,
   nosex: n++,

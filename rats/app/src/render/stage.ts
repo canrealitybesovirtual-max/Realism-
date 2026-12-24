@@ -30,6 +30,8 @@ export interface StageOptions {
   hour?: number;
   /** Things that may come into the room later: their shaders are made ready together with those of the room. */
   samples?: () => THREE.Object3D;
+  /** Puts the shader switches of a level on everything that is not the stage's own, or takes them back. */
+  dress?: (q: QualityLevel) => void;
   onProgress?: (share: number) => void;
 }
 
@@ -56,10 +58,26 @@ const WINDOW = new THREE.Vector3(1.8, 1.45, 0.14);
 const TOO_FAST = 2000,
   CALM_HOUR = 10.5,
   CALM_TIME = 1.8;
+/** Milliseconds of a frame that may go into making shaders while somebody plays. */
+const SLICE = 5;
 
 /** Places in LAYERS of the sun hours that have any weight. */
 function sunLayers(weights: Float32Array): number[] {
   return [0, 1, 2, 3, 4, 5].filter(i => weights[i] > 0).map(i => 4 + i);
+}
+
+/** Two things with the same name are drawn by the same shader: what three looks at in a mesh when it picks one. */
+function shaderOf(o: THREE.Mesh): string {
+  const { attributes: a, morphAttributes: m } = o.geometry,
+    x = o as unknown as THREE.InstancedMesh & THREE.SkinnedMesh;
+  return [
+    [o.material].flat().map(k => k.uuid),
+    o.type,
+    !!x.isInstancedMesh && !!x.instanceColor,
+    Object.keys(a).map(k => k + a[k].itemSize),
+    Object.keys(m).map(k => k + m[k as 'position']!.length),
+    o.receiveShadow,
+  ].join();
 }
 
 export async function createStage(canvas: HTMLCanvasElement, opts: StageOptions = {}): Promise<Stage> {
@@ -142,19 +160,28 @@ export async function createStage(canvas: HTMLCanvasElement, opts: StageOptions 
   scene.add(stand.group);
   room.shiny.push(stand.brass);
   room.fixtures.lamps.pendant.push(stand.touch);
+  // Straight to the canvas (low) there is no grain from the picture chain: the walls have their own, or smooth light shows its 8-bit steps.
+  for (const m of room.shiny) m.dithering = true;
   const beam = new Beam(scene),
     key = new KeyLight(scene, room.group, [curtains.heavy, stand.group]);
   const contact = new ContactShade(scene);
   const px = { value: 700 };
   const dust = new Dust(LEVELS.ultra.dust, beam.light, px);
-  const probes = new ReflectionProbes(renderer, scene);
-  probes.add(CAGE, t => {
-    scene.environment = t.texture;
-  });
-  probes.add(ROOM_EYE, t => {
-    for (const m of room.shiny) m.envMap = t.texture;
-    view.glassMaterial.envMap = t.texture;
-  });
+  const photographs = (size: number): ReflectionProbes => {
+    const p = new ReflectionProbes(renderer, scene, size);
+    p.add(CAGE, t => {
+      scene.environment = t.texture;
+    });
+    p.add(ROOM_EYE, t => {
+      for (const m of room.shiny) m.envMap = t.texture;
+      view.glassMaterial.envMap = t.texture;
+    });
+    return p;
+  };
+  let probes = photographs(spec.cube),
+    /** Those of the level that is on its way, if it wants another size. */
+    coming: ReflectionProbes | null = null;
+  probes.wear();
   const mirror = new WallMirror(room.get('mirror'), -1.956, () => probes.raw(1), ROOM_EYE, uni.uBoxMin.value, uni.uBoxMax.value);
   const post = new Post(renderer);
   // The probes see dimmer lamps, or smeared over a coarse reflection they would whiten every polished board; and no laptop screen,
@@ -164,7 +191,8 @@ export async function createStage(canvas: HTMLCanvasElement, opts: StageOptions 
   };
   for (const id of LAMP_IDS)
     room.get(`lamp_${id}`).onBeforeRender = (_r, _s, cam) => {
-      room.lampGlass[id].emissiveIntensity = LAMP[id].glass * lamp[id] * lamp[id] * ((cam as THREE.PerspectiveCamera).fov < 0 ? PROBE_DIM[id] : 1);
+      room.lampGlass[id].emissiveIntensity =
+        LAMP[id].glass * lamp[id] * lamp[id] * ((cam as THREE.PerspectiveCamera).fov < 0 ? PROBE_DIM[id] : 1);
     };
 
   // ── state that follows the clock and the switches
@@ -177,13 +205,21 @@ export async function createStage(canvas: HTMLCanvasElement, opts: StageOptions 
     v = new THREE.Vector3(),
     fwd = new THREE.Vector3();
   const lamp: Record<LampId, number> = { pendant: 0, ceiling: 0, vanity: 0 };
-  const light: Stage['light'] = { keyDir: new THREE.Vector3(1, 0.3, 0), keyColor: new THREE.Color(), ambient: new THREE.Color(), day: 1, atCage: 1 };
+  const light: Stage['light'] = {
+    keyDir: new THREE.Vector3(1, 0.3, 0),
+    keyColor: new THREE.Color(),
+    ambient: new THREE.Color(),
+    day: 1,
+    atCage: 1,
+  };
   const dayMean = meta.mean.day;
   for (const id of LAMP_IDS) {
     LAMP[id].power = (LAMP_SHARE[id] * dayMean) / meta.mean[id];
     LAMP[id].glass = LAMP[id].power * (id === 'pendant' ? meta.emit.pendant : 1);
   }
-  let holding = false,
+  /** Shaders for another level are on their way, and the level that is ready to be put on with the next picture. */
+  let making = false,
+    next: QualityLevel | null = null,
     sweep = 0,
     calm = 0,
     time = 0,
@@ -307,16 +343,15 @@ export async function createStage(canvas: HTMLCanvasElement, opts: StageOptions 
   }
 
   /** Draws the shadow maps once into being: a lit material cannot be drawn without them. */
+  const plain = new THREE.MeshBasicMaterial(),
+    dot = new THREE.WebGLRenderTarget(1, 1);
   function warmShadows(): void {
-    const t = new THREE.WebGLRenderTarget(1, 1);
     renderer.shadowMap.needsUpdate = true;
-    scene.overrideMaterial = new THREE.MeshBasicMaterial();
-    renderer.setRenderTarget(t);
+    scene.overrideMaterial = plain;
+    renderer.setRenderTarget(dot);
     renderer.render(scene, camera);
     renderer.setRenderTarget(null);
-    scene.overrideMaterial.dispose();
     scene.overrideMaterial = null;
-    t.dispose();
   }
 
   function apply(q: QualityLevel): void {
@@ -325,55 +360,103 @@ export async function createStage(canvas: HTMLCanvasElement, opts: StageOptions 
     const sun = beam.size(spec.sun),
       near = key.size(spec.key);
     if ((sun || near) && !first) warmShadows();
-    probes.resize(spec.cube);
     dust.count(spec.dust);
     room.whole.value = spec.whole;
     mirror.scale = spec.mirror;
     mirror.every = spec.mirrorEvery;
     post.configure({ samples: spec.samples, ao: spec.ao, bloom: spec.bloom, dof: spec.dof });
     const an = Math.min(spec.anisotropy, renderer.capabilities.getMaxAnisotropy());
-    // Straight to the canvas there is no grain from the picture chain: the walls get their own, or smooth light shows its 8-bit steps.
-    for (const m of room.shiny)
-      if (m.dithering === spec.post) {
-        m.dithering = !spec.post;
-        m.needsUpdate = true;
-      }
     for (const t of room.textures)
       if (t.anisotropy !== an) {
         t.anisotropy = an;
         t.needsUpdate = true;
       }
   }
-  /** Shaders for the canvas and for the pictures before it differ. They are made while the last picture stays on the screen. */
-  async function shaders(): Promise<void> {
-    const wait: Promise<unknown>[] = [post.warm()],
-      samples = opts.samples?.();
-    for (const to of spec.post ? [post.target] : [post.target, null]) {
-      renderer.setRenderTarget(to);
-      wait.push(renderer.compileAsync(scene, camera));
-      if (samples) wait.push(renderer.compileAsync(samples, camera, scene));
+  /**
+   * Makes the shaders of a level ready, a few in every frame, while the present level goes on being drawn. Those for the canvas and those
+   * for the pictures before it differ. Resolves once the graphics chip has them all.
+   */
+  async function shaders(q: QualityLevel): Promise<void> {
+    const to = LEVELS[q].post ? [post.target] : [post.target, null],
+      kinds = new Map<string, THREE.Mesh>(),
+      lamps: THREE.Object3D[] = [],
+      gather = (o: THREE.Object3D): void => {
+        if ((o as THREE.Mesh).material) kinds.set(shaderOf(o as THREE.Mesh), o as THREE.Mesh);
+      },
+      pause = (): Promise<unknown> => new Promise(f => setTimeout(f, 12));
+    if (LEVELS[q].cube !== spec.cube) {
+      coming = photographs(LEVELS[q].cube);
+      while (!coming.ready) await pause();
     }
-    renderer.setRenderTarget(null);
-    await Promise.all(wait);
+    const dress = (x: QualityLevel): void => {
+      opts.dress?.(x);
+      if (coming) (x === q ? coming : probes).wear();
+    };
+    scene.traverse(gather);
+    opts.samples?.().traverse(gather);
+    scene.traverseVisible(o => {
+      if ((o as THREE.Light).isLight || (o as { isLightProbeGrid?: boolean }).isLightProbeGrid) lamps.push(o);
+    });
+    // The scene with nothing in it but its light: three looks through all of it anew for every shader.
+    const lit = Object.assign(Object.create(scene) as THREE.Scene, {
+        traverseVisible: (f: (o: THREE.Object3D) => void) => lamps.forEach(f),
+      }),
+      things = [...kinds.values()];
+    post.define(LEVELS[q]);
+    post.warm();
+    post.define(spec);
+    for (let i = 0; i < things.length; ) {
+      dress(q);
+      const until = performance.now() + SLICE;
+      do {
+        const mesh = things[i],
+          one = { traverse: (f: (o: THREE.Object3D) => void) => f(mesh), traverseVisible: () => {} } as unknown as THREE.Object3D,
+          own = mesh.material;
+        for (const t of to) {
+          renderer.setRenderTarget(t);
+          renderer.compile(one, camera, lit);
+        }
+        // Larger shadow maps are drawn into being with this one.
+        mesh.material = plain;
+        renderer.setRenderTarget(dot);
+        renderer.compile(one, camera, lit);
+        mesh.material = own;
+      } while (++i < things.length && performance.now() < until);
+      renderer.setRenderTarget(null);
+      dress(level);
+      await pause();
+    }
+    while (renderer.info.programs!.some(p => !(p as unknown as { isReady(): boolean }).isReady())) await pause();
   }
   async function change(q: QualityLevel): Promise<void> {
     if (q === level) {
       stage.resize(width, height, dpr);
       return;
     }
-    const need = LEVELS[q].lightmap,
-      had = spec.lightmap;
-    holding = true;
-    apply(q);
-    listeners.forEach(f => f(q));
+    making = true;
     try {
-      await shaders();
-    } finally {
-      holding = false;
-      stage.resize(width, height, dpr); // not before: it wipes the picture on the screen
+      await shaders(q);
+    } catch (e) {
+      console.warn('Shaders ahead of time:', e); // they are then made when first drawn
     }
+    making = false;
+    next = q;
+  }
+  /** From one picture to the next: the new size wipes the canvas, so this comes right before it is drawn again. */
+  function swap(q: QualityLevel): void {
+    const had = spec.lightmap;
+    next = null;
+    apply(q);
+    if (coming) {
+      coming.wear();
+      probes.dispose();
+      probes = coming;
+      coming = null;
+    }
+    listeners.forEach(f => f(q));
+    stage.resize(width, height, dpr);
     // The running set stays until the new one is in; if it cannot be fetched (offline) the room simply keeps it.
-    if (need !== had) await lights.load(need, sunLayers(bounce)).catch(() => undefined);
+    if (spec.lightmap !== had) void lights.load(spec.lightmap, sunLayers(bounce)).catch(() => undefined);
   }
 
   const stage: Stage = {
@@ -422,7 +505,7 @@ export async function createStage(canvas: HTMLCanvasElement, opts: StageOptions 
       }
     },
     update(dt, state) {
-      if (holding) return;
+      if (next) swap(next);
       time += dt;
       if (!rested && time > 5) {
         rested = true;
@@ -460,16 +543,15 @@ export async function createStage(canvas: HTMLCanvasElement, opts: StageOptions 
         warmShadows();
         probes.flush(lights.version, lights.level());
         first = false;
-      } else probes.update(dt, lights.version, urgent > 0, lights.level());
+      } else (coming && !coming.ready ? coming : probes).update(dt, lights.version, urgent > 0, lights.level());
       scene.environmentIntensity = probes.gain(0, lights.level());
       const shine = probes.gain(1, lights.level());
       for (const m of room.shiny) m.envMapIntensity = shine;
       view.glassMaterial.envMapIntensity = shine * view.held; // what the pane mirrors is held back with what it shows
     },
     render() {
-      if (holding) return false;
       camera.updateMatrixWorld();
-      px.value = (height * dpr * auto.scale) / (2 * Math.tan((camera.fov * Math.PI) / 360));
+      px.value = renderer.domElement.height / (2 * Math.tan((camera.fov * Math.PI) / 360));
       mirror.render(renderer, scene, camera, renderer.domElement.width, renderer.domElement.height);
       if (spec.post) {
         dust.over(post.lens(lens), post.depth, camera);
@@ -482,13 +564,11 @@ export async function createStage(canvas: HTMLCanvasElement, opts: StageOptions 
         renderer.render(dust.scene, camera);
         renderer.autoClear = true;
       }
-      return true;
     },
     resize(w, h, ratio) {
       width = Math.max(1, w);
       height = Math.max(1, h);
       dpr = ratio;
-      if (holding) return;
       const k = Math.min(ratio, spec.dpr) * auto.scale;
       renderer.setPixelRatio(k);
       renderer.setSize(width, height, false);
@@ -497,7 +577,7 @@ export async function createStage(canvas: HTMLCanvasElement, opts: StageOptions 
       camera.updateProjectionMatrix();
     },
     frame(ms, state) {
-      if (holding) return;
+      if (making || next) return;
       const q = state.settings.quality;
       if (q !== 'auto') {
         if (q !== level) {

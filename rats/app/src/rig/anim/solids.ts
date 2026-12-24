@@ -40,6 +40,10 @@ export interface Hole {
 type Two = readonly [number, number];
 type Axis = 0 | 1 | 2;
 
+/** How far inside its edge the way past a board may still cross it (m). */
+const CORNER = 0.0015;
+const out = (x: number, way: number, a: number, b: number): boolean => (x < a && way < a + CORNER) || (x > b && way > b - CORNER);
+
 /** A flat board, `half` thick to each side of the plane `axis = c`. It may have an opening, or be a round disc. */
 export class Panel implements Solid {
   private readonly i: Axis;
@@ -65,7 +69,8 @@ export class Panel implements Solid {
   }
   push(r: number): boolean {
     const { axis: k, c, half, lo, hi, i, j } = this,
-      side = O[k]! < c ? -1 : 1,
+      // (From within the doorway itself it may go either way.)
+      side = (Math.abs(O[k]! - c) < half ? P[k]! : O[k]!) < c ? -1 : 1,
       d = (P[k]! - c) * side - half;
     if (d >= r) return false;
     // Where the way from O to P meets the face decides whether it goes through the board or past its edge.
@@ -87,6 +92,8 @@ export class Panel implements Solid {
     const a = u - mid(u, lo[0], hi[0]),
       b = w - mid(w, lo[1], hi[1]);
     if (a === 0 && b === 0) {
+      // One that hangs down past the edge may cut its corner a little.
+      if (d < 0 && (out(P[i]!, u, lo[0], hi[0]) || out(P[j]!, w, lo[1], hi[1]))) return this.rim(r);
       P[k] = c + side * (half + r);
       return true;
     }
@@ -142,7 +149,9 @@ export class Tube implements Solid {
     const x = T[0]!,
       h = T[1]! - this.y,
       d2 = x * x + h * h;
-    if (this.within ? h > 0.5 * this.inner : d2 > this.inner * this.inner) return false;
+    // (What hangs out over the rim of a wheel is not on its floor, whoever stands in it.)
+    const far = this.within ? this.outer + 0.012 : this.inner;
+    if (d2 > far * far || (this.within && h > 0.5 * this.inner)) return false;
     const u = Math.min(Math.abs(x), 0.96 * this.inner);
     return raise(this.y - Math.sqrt(this.inner * this.inner - u * u));
   }

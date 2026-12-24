@@ -29,6 +29,8 @@ export interface Link {
 }
 
 const CLIMB_COST = 1.7;
+/** Half the width a small pup squeezes through (m). */
+const PUP = 0.016;
 /** Leaning the search toward the goal: at worst this much longer a way, for a third of the cells looked at. */
 const LEAN = 1.12;
 /** What setting out (finding both ends, looking straight across) counts for in cells looked at. */
@@ -189,6 +191,35 @@ export class Graph {
         for (let l = links[n] ?? null; l; l = l.next) visit(l.to, 0);
       }
       if (area >= enough) for (const n of part) this.main[n] = 1;
+    }
+  }
+  /** What not even a pup can get to is no place at all: nobody is ever set down or pushed into a pocket behind the wheel. */
+  close(): void {
+    const { main, owner, patches, links } = this,
+      seen = main.slice(),
+      stack: number[] = [];
+    for (let n = 0; n < this.nodes; n++) if (seen[n]) stack.push(n);
+    const visit = (n: number): void => {
+      const q = patches[owner[n]!]!;
+      if (!seen[n] && q.clr[n - q.base]! >= q.need(PUP)) {
+        seen[n] = 1;
+        stack.push(n);
+      }
+    };
+    while (stack.length) {
+      const n = stack.pop()!,
+        q = patches[owner[n]!]!,
+        k = n - q.base,
+        i = k % q.nx;
+      if (i > 0) visit(n - 1);
+      if (i < q.nx - 1) visit(n + 1);
+      if (k >= q.nx) visit(n - q.nx);
+      if (k < q.clr.length - q.nx) visit(n + q.nx);
+      for (let l = links[n] ?? null; l; l = l.next) visit(l.to);
+    }
+    for (let n = 0; n < this.nodes; n++) {
+      const q = patches[owner[n]!]!;
+      if (!seen[n] && q.stand) q.clr[n - q.base] = Math.min(q.clr[n - q.base]!, 0);
     }
   }
   /** Is this spot part of the connected world? */
@@ -432,6 +463,11 @@ export class Graph {
       if (l) {
         this.push(l.ua, l.va);
         this.straighten(q, radius, crowd);
+        // Over a rod it goes straight, not some steps along it first.
+        if (q.thin && arrived && this.pn === 2 && Math.abs(this.pv[1]! - this.pv[0]!) < 0.07) {
+          this.pv[0] = (this.pv[0]! + this.pv[1]!) / 2;
+          this.pn = 1;
+        }
         this.emit(q, arrived);
         q = l.b;
         arrived = l;

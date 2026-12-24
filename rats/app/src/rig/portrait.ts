@@ -180,7 +180,7 @@ export class Studio {
     // Pictures all show the animal the same size: a pup is held closer to the lens.
     b.setLevel(0);
     b.dress(rat.coat, m);
-    b.setMorphs(m, 1 - m.eyesOpen, 1 - m.eyesOpen, 0.4, 0);
+    b.setMorphs(m, 1 - m.eyesOpen, 1 - m.eyesOpen, 0.4, 0, 0);
     this.pose(b, m, rat.coat.dumbo);
     b.root.updateMatrixWorld(true);
     b.setLimbs(true);

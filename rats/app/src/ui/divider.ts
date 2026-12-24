@@ -28,6 +28,12 @@ export function dividerNeeds(s: GameState): Need | null {
 /** What the divider needs and costs, as part of a sentence: "a second bottle, $6". */
 export const needText = (n: Need): string => `${n.text}, ${money(n.price)}`;
 
+/** On the button that fits it: "Put the divider in", with the price when something has to be bought for it. */
+export const fitText = (s: GameState): string => {
+  const need = dividerNeeds(s);
+  return `Put the divider in${need ? `, ${money(need.price)} with ${need.text}` : ''}`;
+};
+
 /** Buys what is missing and fits the divider, `kept` dollars being spoken for. Says why when it cannot be done, and then nothing has changed. */
 export function fitDivider(app: AppCtx, kept = 0): string | null {
   const s = app.getState(),

@@ -67,7 +67,7 @@ describe('the shop and the cupboard', () => {
   it('refills, with the sound of it', () => {
     const k = kit(4), sounds: SoundEvent[] = []; k.bus.on('sound', (e) => sounds.push(e));
     const b = item(k, 'waterBottle'); b.amount = 3; b.wear = 0.8;
-    expect(k.cmd.refill(b.id)).toBeNull(); expect(b.amount).toBe(250); expect(b.wear).toBe(0); expect(sounds[0]!.id).toBe('pour');
+    expect(k.cmd.refill(b.id)).toBeNull(); expect(b.amount).toBe(250); expect(b.wear).toBe(0); expect(sounds[0]!.id).toBe('water');
     k.s.economy.stock['food'] = 0; item(k, 'foodBowl').amount = 0; expect(k.cmd.refill(item(k, 'foodBowl').id)).toMatch(/empty/);
     expect(k.cmd.refill(item(k, 'wheel').id)).toMatch(/does not need/);
   });

@@ -5,6 +5,7 @@ import { Ctx } from './ctx';
 import { AskDialog, MomentDialog, type Moment } from './dialogs';
 import { Hud, type Notice, type Pop } from './hud';
 import { Laptop } from './laptop';
+import type { MazeTale } from './mazeTale';
 import type { Place } from './nav';
 import { RatPanel, type CardState } from './ratPanel';
 
@@ -15,7 +16,7 @@ export interface View {
   mode: PlayerMode;
   /** what hangs open under the clock */ pop: Pop;
   /** the maze: who runs, for how many seconds, and which run the card is turned to */
-  maze: { running: RatId | null; since: number; at: number | null };
+  maze: { running: RatId | null; since: number; at: number | null; tale: MazeTale };
   started: boolean;
   laptop: boolean;
   place: Place | null;
@@ -31,7 +32,7 @@ export interface View {
 export interface Actions {
   go(p: Place | null): void;
   closeRat(): void;
-  /** Walks over to the laptop and opens it there. */ visit(p: Place): void;
+  /** Walks over to the laptop and opens it there. */ visit(p: Place | null): void;
   setTool(t: ToolId): void;
   setPop(p: Pop): void;
   pickRun(k: number | null): void;
@@ -63,7 +64,7 @@ export function App({ v, a, ctx }: { v: View; a: Actions; ctx: AppCtx }) {
             setTool={a.setTool}
             setPop={a.setPop}
             pickRun={a.pickRun}
-            onSettings={() => a.visit({ app: 'settings' })}
+            visit={a.visit}
             closeHint={a.closeHint}
             dropNotice={a.dropNotice}
           />

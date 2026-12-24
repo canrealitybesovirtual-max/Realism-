@@ -1,6 +1,23 @@
 /** What the parts of the player share. One object, filled in by `createPlayer`, handed to every part. */
 import { Vector3 } from 'three';
-import type { Bus, Commands, GameState, Minds, PlayerMode, RatId, RatView, Rng, Stage, ToolId, Ui, World } from '../core/types';
+import type {
+  Bus,
+  Commands,
+  GameState,
+  Minds,
+  NavHit,
+  PlayerMode,
+  RatId,
+  RatView,
+  Rng,
+  SoundEvent,
+  Stage,
+  SurfaceKind,
+  ToolId,
+  Ui,
+  Where,
+  World,
+} from '../core/types';
 import type { WorldExtras } from '../world/world';
 import type { Aim } from './aim';
 import type { Limb } from './hand/limb';
@@ -51,11 +68,21 @@ export interface Ctx {
   readonly busy: boolean;
 }
 
+/** 0..1 how far one looks down through the roof of the cage: hands then come from before its door, never from where the eyes are. */
+export const above = (c: Ctx): number => (c.mode === 'lean' ? c.lean.above : 0);
 export const nameOf = (c: Ctx, id: RatId): string => c.state.rats[id]?.name ?? 'The rat';
 export const say = (c: Ctx, text: string | null): boolean => {
   if (text) c.ui().toast(text);
   return !text;
 };
+const HIT: NavHit = { pos: new Vector3(), normal: new Vector3(), surface: 'bedding' };
+/** What a place in the room is made of, for the ear. */
+export const surfaceAt = (c: Ctx, p: Vector3, zone: Where): SurfaceKind =>
+  c.world.project(p, zone, HIT, 0.12) ? HIT.surface : zone === 'cage' ? 'bedding' : zone === 'bed' ? 'fabric' : zone === 'floor' ? 'floor' : 'wood';
+/** A short sound of a hand at work. */
+export function sound(c: Ctx, id: SoundEvent['id'], at: Vector3, gain: number, surface: SurfaceKind = 'bedding'): void {
+  c.bus.emit('sound', { id, pos: [at.x, at.y, at.z], gain, pitch: 1, surface });
+}
 export function* wait(seconds: number): Task {
   let t = 0;
   while (t < seconds) t += yield;

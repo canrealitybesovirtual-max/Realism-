@@ -28,15 +28,15 @@ import type { WorldExtras } from '../world/world';
 import { CAGE } from '../world/kinds';
 import { Aim } from './aim';
 import { Carrying } from './carrying';
-import { curtains, door, fill, lamp, sign, sweep } from './chores';
-import { fromEye, say, until, wait, type Ctx, type Task } from './ctx';
+import { curtains, door, fill, lamp, lid, sign, sweep } from './chores';
+import { fromEye, say, sound, until, wait, type Ctx, type Task } from './ctx';
 import type { Limb } from './hand/limb';
 import { Props } from './hand/props';
 import { Eyes } from './eyes';
 import { Hands } from './hands';
 import { Input } from './input';
 import { Mazing } from './mazing';
-import { Placing } from './placing';
+import { Placing, standsOn } from './placing';
 import { Prompts, CUES } from './prompts';
 import { CageSpace } from './reach';
 import { Lean } from './lean';
@@ -62,6 +62,8 @@ export interface FullPlayer extends Player {
   /** Rats out of the cage right now, and the way to bring them all home. */
   readonly roaming: number;
   carryHome(): void;
+  /** Whom the close view follows. */
+  readonly watched: RatId | null;
   dispose(): void;
 }
 
@@ -78,7 +80,7 @@ export class Act {
   readonly carry: Carrying;
   readonly placing: Placing;
   readonly maze: Mazing;
-  private readonly eyes: Eyes;
+  readonly eyes: Eyes;
   readonly prompts = new Prompts();
   private readonly hands: Hands;
   trick: TrickId = 'come';
@@ -88,6 +90,8 @@ export class Act {
   private sincePrompt = 1;
   private pick: PlacedItem | null = null;
   private pickFor = 0;
+  /** The nest box one asked to look into. */
+  private peering: PlacedItem | null = null;
   /** The thing the pointer was last moved onto, where the pointer was then, and when. */
   private under: PlacedItem | null = null;
   private overX = 9;
@@ -271,6 +275,8 @@ export class Act {
     } else if (m === 'maze') {
       this.maze.enter();
     }
+    // Clothes rustle when one sits down, on the bed or before the laptop.
+    if (m === 'sit' || (m === 'laptop' && was !== 'sit')) sound(c, 'rustle', c.stage.camera.position, 0.5, 'fabric');
     this.look(0);
     rig.begin(S?.reducedMotion ?? false);
     c.input.letGo();
@@ -282,6 +288,7 @@ export class Act {
   private shutLids(): void {
     const { c } = this;
     this.away = 0;
+    this.peering = null;
     for (const i of c.state.items) if (i.lid) c.world.setLid(i.id, false, c.state);
   }
   /** Seconds since the last look at the lids, away from the cage: one may have waited for a rat to climb off it, and opened only then. */
@@ -297,8 +304,15 @@ export class Act {
       carry.after ?? touching.company,
       this.hands.bound && this.hands.there ? c.main.side : 0,
       touching.offering,
+      this.nest(),
     );
     if (c.mode === 'maze') this.maze.frame(c.rig.want, c.stage.camera.aspect, dt);
+  }
+  /** The nest box whose lid is up and into which one looks, unless hands need the picture for something else. */
+  private nest(): string | null {
+    const { c, carry, placing } = this,
+      i = this.peering;
+    return i?.lid && c.mode === 'lean' && !placing.now && !carry.holding && !carry.after && c.tool !== 'broom' ? i.id : null;
   }
   sit(s: Seat): void {
     this.eyes.seat = s;
@@ -364,9 +378,12 @@ export class Act {
       this.click();
       return;
     }
+    // (A quick finger can be gone again before a frame has seen it.)
+    if (touch && c.tool === 'treat' && c.mode === 'lean') this.touching.show();
     if (a.kind === 'rat' && a.rat) {
       const id = a.rat;
-      c.selected = c.selected === id ? null : id;
+      // (With a treat in hand it says who may have it, again and again.)
+      c.selected = c.selected === id && c.tool !== 'treat' ? null : id;
       return;
     }
     if (c.mode === 'lean') {
@@ -463,7 +480,8 @@ export class Act {
       c.world.setDoor(open, c.state);
       return;
     }
-    if (!this.start(door(c, open))) c.world.setDoor(open, c.state);
+    // (Never shut on an arm that is still at work in there.)
+    if (!this.start(door(c, open)) && !this.hands.busy) c.world.setDoor(open, c.state);
   }
   refill(i: PlacedItem): void {
     this.start(fill(this.c, i));
@@ -492,7 +510,9 @@ export class Act {
   putAway(id: string): void {
     this.placing.stop();
     this.pick = this.under = null;
-    say(this.c, this.c.commands.store(id));
+    const { c } = this,
+      i = c.state.items.find(o => o.id === id);
+    if (say(c, c.commands.store(id)) && i) sound(c, 'lift', v.set(i.x, i.y, i.z), 0.6, standsOn(c, i.kind, i.zone, v));
   }
   leaveTreat(): void {
     const { c } = this,
@@ -506,15 +526,19 @@ export class Act {
   }
   /** Lift the roof of a nest box, or close it again. */
   lid(i: PlacedItem): void {
-    const { c } = this;
+    const { c } = this,
+      open = !i.lid;
     this.wake();
     this.pick = i;
     this.pickFor = 6;
-    say(c, c.world.setLid(i.id, !i.lid, c.state));
+    // One who has a lid lifted wants to see what is under it.
+    this.peering = open ? i : null;
+    if (!this.start(lid(c, i, open))) say(c, c.world.setLid(i.id, open, c.state));
     this.sincePrompt = 9;
   }
   chosen(): PlacedItem | null {
-    return this.c.tool === 'hand' ? (this.pick ?? this.under) : null;
+    // Looking into a nest box, that is what the buttons are about until something else is picked.
+    return this.c.tool === 'hand' ? (this.pick ?? this.under ?? (this.nest() ? this.peering : null)) : null;
   }
   /** The view follows the rats, so things drift past under a pointer that rests: only one it was moved onto counts, and only for a while. */
   private hover(): void {
@@ -535,6 +559,12 @@ export class Act {
     const { selected, state } = this.c;
     for (const id of [selected, this.overRat]) if (id && state.rats[id]?.where === 'cage') return id;
     return null;
+  }
+  /** The closed nest box that a rat is in, or null. */
+  den(id: RatId): PlacedItem | null {
+    const rt = this.c.minds().runtimes.get(id),
+      at = rt && this.touching.home(rt.body.pos);
+    return (at?.kind === 'nestBox' && this.c.state.items.find(i => i.id === at.item.id && !i.lid)) || null;
   }
   /** Within a few steps of the cage and turned to it, more or less. */
   beforeCage(): boolean {
@@ -715,6 +745,8 @@ export class Act {
     if (c.mode === 'laptop') {
       if (!this.opened && rig.arrived > 0.82) {
         this.opened = true;
+        // A finger on the trackpad wakes the screen.
+        c.bus.emit('sound', { id: 'key', pos: null, gain: 1, pitch: 1 });
         ui.openLaptop();
       } else if (this.opened && !ui.laptopOpen) this.enter('walk');
       if (rig.arrived > 0.5) this.screen.send(ui);
@@ -728,6 +760,7 @@ export class Act {
     if (c.mode !== 'lean' && (this.away += dt) > 1) this.shutLids();
     this.pickFor = Math.max(0, this.pickFor - dt);
     if (this.pick && (!this.pickFor || !state.items.includes(this.pick))) this.pick = null;
+    if (this.peering && !state.items.includes(this.peering)) this.peering = null;
     if (c.selected && !state.rats[c.selected]) c.selected = null;
     this.hands.update(dt);
     if (c.mode === 'maze') this.maze.update(dt);
@@ -798,6 +831,9 @@ export function createPlayer(o: PlayerOptions): FullPlayer {
     },
     showRuns: runs => a.maze.showRuns(runs),
     carryHome: () => a.home(),
+    get watched() {
+      return c.mode === 'lean' ? a.eyes.watching.who : null;
+    },
     dispose: () => a.dispose(),
   };
 }

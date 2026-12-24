@@ -22,6 +22,21 @@ export const ADULT: Morph = {
 export const STAGES: Record<string, Morph> = {
   adult: ADULT,
   senior: { ...ADULT, scale: 1.08, fat: -0.4, grey: 1, coordination: 0.62, energy: 0.5, stage: 'senior' },
+  newborn: {
+    ...ADULT,
+    scale: 0.27,
+    head: 1.46,
+    ears: 0.3,
+    legs: 0.62,
+    tail: 0.42,
+    pup: 1,
+    fur: 0,
+    pink: 1,
+    eyesOpen: 0,
+    coordination: 0.05,
+    energy: 0.15,
+    stage: 'pup',
+  },
   pup: {
     ...ADULT,
     scale: 0.44,

@@ -117,7 +117,7 @@ export function showBar(r: Rat, bio: number): string | null {
   if (ageDays(r, bio) < 56) return `${r.name} is too young. Rats can be shown from eight weeks.`;
   if (r.pregnancy) return `${r.name} is expecting and should stay at home.`;
   if (r.illness) return `${r.name} is not well. Shows only take healthy rats.`;
-  if (r.trust < 0.3) return `${r.name} does not trust hands enough yet. A strange judge would frighten ${r.sex === 'f' ? 'her' : 'him'}.`;
+  if (r.trust < 0.3 || r.handled < 2) return `${r.name} does not trust hands enough yet. A strange judge would frighten ${r.sex === 'f' ? 'her' : 'him'}.`;
   return null;
 }
 
@@ -133,7 +133,7 @@ function invitation(s: GameState, bus: Bus): void {
   for (const id in s.rats) {
     const r = s.rats[id]!;
     if (!showBar(r, now)) best = !best || judge(r, now).total > judge(best, now).total ? r : best;
-    else if (!showBar({ ...r, trust: 1 }, now)) shy = !shy || r.trust > shy.trust ? r : shy;
+    else if (!showBar({ ...r, trust: 1, handled: 9 }, now)) shy = !shy || r.trust > shy.trust ? r : shy;
   }
   // Whoever lets two invitations pass gets one only now and then.
   const unanswered = (s.marks['unanswered'] = (s.marks['unanswered'] ?? 0) + 1);

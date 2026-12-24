@@ -3,7 +3,7 @@ import { say } from './alerts';
 import { cross } from './genetics';
 import { breedingStops, liveTogether } from './housing';
 import {
-  ageDays, buckFertility, clamp, doeFertility, drawLitter, gestation, meanLitter, menopauseDay, MONTH, PUBERTY_F, PUBERTY_M, receptive, WEANED_DAY,
+  ageDays, BREED_FROM_DAY, buckFertility, clamp, doeFertility, drawLitter, gestation, meanLitter, menopauseDay, MONTH, PUBERTY_F, PUBERTY_M, receptive, WEANED_DAY,
 } from './lifecycle';
 import { freshName } from './names';
 import { litterCoi } from './pedigree';
@@ -49,7 +49,7 @@ export function matingHour(s: GameState, rng: Rng, bus: Bus): void {
     }
     if (!mate || rng() > buckFertility(ageDays(mate, bio))) continue;
     conceive(s, doe, mate, rng);
-    say(bus, 'info', `${doe.name} and ${mate.name} have been very close tonight. There may be pups in about three weeks.`, id);
+    say(bus, 'info', `${doe.name} and ${mate.name} have been very close tonight. There may be pups in about three weeks.${ageDays(doe, bio) < BREED_FROM_DAY ? ` ${doe.name} is very young for it, so see that she eats well and has quiet.` : ''}`, id);
   }
 }
 export function conceive(s: GameState, doe: Rat, buck: Rat, rng: Rng): void {

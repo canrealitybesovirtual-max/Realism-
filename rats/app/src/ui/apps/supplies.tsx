@@ -11,7 +11,7 @@ import {
   type CatalogEntry,
   type StockKey,
 } from '../../sim/catalog';
-import { bottleAdvice, cageLimit } from '../advice';
+import { bottleAdvice, cageLimit, mixed, tooYoung } from '../advice';
 import { CagePlan } from '../cagePlan';
 import { useApp } from '../ctx';
 import { dividerNeeds, fitDivider } from '../divider';
@@ -141,7 +141,8 @@ function Cage() {
   const cupboard = (Object.keys(KIND_ART) as ItemKind[]).filter(k => (stock[k] ?? 0) > 0 && k !== 'treat' && !k.startsWith('maze'));
   const inIt = Object.values(s.rats).filter(r => r.where === 'cage').length,
     need = h.divider ? null : dividerNeeds(s),
-    thirst = bottleAdvice(s);
+    thirst = bottleAdvice(s),
+    open = () => app.run(app.commands.setDivider(false), 'The divider is out.');
   return (
     <div class="cagepage">
       <CagePlan
@@ -211,9 +212,18 @@ function Cage() {
           role="switch"
           aria-checked={h.divider}
           onClick={() =>
-            h.divider
-              ? app.run(app.commands.setDivider(false), 'The divider is out.')
-              : app.run(fitDivider(app), 'The divider is in. Females one side, males the other.')
+            !h.divider
+              ? app.run(fitDivider(app), 'The divider is in. Females one side, males the other.')
+              : mixed(s)
+                ? app.ask({
+                    title: 'Take the divider out?',
+                    body: `Females and males would live together and have pups within weeks, often ten at a time. ${tooYoung(Object.values(s.rats), s.time.bio)}`,
+                    yes: 'Take it out',
+                    no: 'Leave it in',
+                    danger: true,
+                    onYes: open,
+                  })
+                : open()
           }
         >
           <i>{h.divider && <Icon name="check" size={16} />}</i>

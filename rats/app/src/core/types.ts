@@ -179,6 +179,7 @@ export interface MazeState { layout: number; runs: MazeRun[] }
 export interface Settings {
   quality: 'auto' | 'low' | 'medium' | 'high' | 'ultra';
   volume: number; muted: boolean; sensitivity: number; invertY: boolean; fov: number; reducedMotion: boolean; leftHanded: boolean; units: 'metric' | 'imperial'; hints: boolean;
+  /** Everything written is a size bigger. */ largeText: boolean;
 }
 
 export const SAVE_VERSION = 2;
@@ -270,6 +271,8 @@ export interface RatRuntime {
   mood: { fear: number; joy: number; arousal: number; sleepiness: number };
   /** World points it is attending to. */
   gaze: THREE.Vector3 | null;
+  /** Where the leap it gathers for, or is in, comes down. */
+  leap?: THREE.Vector3 | null;
   /** The place it is in, as its paws, flanks and tail feel it. Without it the ground is the plane under the body. */
   around?: Surroundings;
   /** Mates within reach of its body right now, kept by the minds. */
@@ -425,7 +428,11 @@ export interface Minds {
  */
 export interface SoundEvent {
   id: 'step' | 'chew' | 'brux' | 'squeak' | 'squeal' | 'chirp' | 'sniff' | 'scratch' | 'lap' | 'bottle' | 'dig' | 'wheel' | 'land' | 'rustle' | 'sneeze' | 'lever'
-    | 'door' | 'clicker' | 'treat' | 'pour' | 'footfall' | 'switch' | 'curtain' | 'key' | 'chime' | 'coin' | 'birth' | 'groom';
+    | 'door' | 'doorShut' | 'clicker' | 'treat' | 'pour' | 'footfall' | 'switch' | 'curtain' | 'key' | 'chime' | 'coin' | 'birth' | 'groom'
+    /** incisors on wood; the roof of a nest box; two fingers knocking on it; water into the bottle; a key of the laptop */
+    | 'gnaw' | 'lidOpen' | 'lidShut' | 'tap' | 'water' | 'type'
+    /** a thing put down on `surface`, or taken up from it */
+    | 'place' | 'lift';
   pos: [number, number, number] | null;   // null = not positional (interface)
   gain: number; pitch: number; surface?: SurfaceKind;
 }
@@ -477,8 +484,7 @@ export interface Stage {
   /** Shallow depth of field: metres to the focus plane, null = off. */
   setFocus(metres: number | null): void;
   update(dt: number, state: GameState): void;
-  /** False while there is no new picture: shaders for another quality are being made. */
-  render(): boolean;
+  render(): void;
   resize(w: number, h: number, dpr: number): void;
   /** Shift quality from measured frame times when settings.quality is 'auto'. */
   frame(ms: number, state: GameState): void;

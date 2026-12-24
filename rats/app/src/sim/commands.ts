@@ -138,7 +138,7 @@ export function createCommands(getState: () => GameState, bus: Bus, rng: Rng, no
       if (!it) return 'It is not there any more.';
       if (it.kind === 'waterBottle') {
         fillBottle(it);
-        bus.emit('sound', { id: 'pour', pos: [it.x, it.y, it.z], gain: 0.5, pitch: 1.2 });
+        bus.emit('sound', { id: 'water', pos: [it.x, it.y, it.z], gain: 0.5, pitch: 1 });
       } else if (it.kind === 'foodBowl') {
         if (it.amount > BOWL_G - 1 && it.wear < 0.6) return 'The bowl is already full.';
         if (stockOf(s, 'food') <= 0) return 'The food bag is empty. Order more pellets on the laptop.';
@@ -176,6 +176,7 @@ export function createCommands(getState: () => GameState, bus: Bus, rng: Rng, no
         addStock(s, BEDDING_STOCK[kind], -1);
       }
       h.bedding = kind; h.beddingClean = 1;
+      bus.emit('sound', { id: 'rustle', pos: [-2.54, 0.85, 0.45], gain: 0.6, pitch: 0.9, surface: 'bedding' });
       changed('housing');
       return null;
     },

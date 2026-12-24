@@ -8,7 +8,7 @@ import { makeRng } from './rng';
 import { DAY, HOUR, SAVE_VERSION, type GameState, type ItemKind, type PlacedItem, type Settings } from './types';
 
 export const defaultSettings = (): Settings => ({
-  quality: 'auto', volume: 0.8, muted: false, sensitivity: 1, invertY: false, fov: 62, reducedMotion: false, leftHanded: false, units: 'metric', hints: true,
+  quality: 'auto', volume: 0.8, muted: false, sensitivity: 1, invertY: false, fov: 62, reducedMotion: false, leftHanded: false, units: 'metric', hints: true, largeText: false,
 });
 
 /**

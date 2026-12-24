@@ -1,7 +1,8 @@
 import type { ActDef, Ctx } from '../ctx';
 import { bearing, clamp, hash, lerp, noise, ss, TAU } from '../math';
 import { C, F, paw, type Pose } from '../pose';
-import { curl, face, loaf, reach, sit, stance, tuck } from '../postures';
+import { curl, face, loaf, sit, stance, tuck } from '../postures';
+import { stir } from './stir';
 
 /** Side of the head along a stroke, in head axes: 0 nose tip, 1/3 whisker pad, 2/3 eye, 1 behind the ear. */
 const PATH: readonly (readonly [number, number, number])[] = [
@@ -70,13 +71,11 @@ export function lickFlank(c: Ctx, p: Pose, k: number, side: number, t: number, f
   c.tip.set(0, -0.0262, 0.0501);
   c.mark.set(side * lerp(0.036, 0.04, far), 0.052 + 0.012 * creep, lerp(-0.012, -0.062, far) + 0.004 * nod);
   p[C.fold] = 0.92 * k;
-  // Hands off the floor: folded loosely under the chest, the near one drawn in out of the way of the head.
-  const near = side > 0 ? 0 : 1,
-    hold = ss(k, 0.15, 0.9);
-  tuck(p, 1 - near, hold, 0.012, 0.01, 0.036, 1.4, -0.1, 0);
-  tuck(p, near, hold, 0.009, 0.004, 0.036 + 0.002 * noise(t * 1.3, 8), 1.3, -0.25, 0);
-  curl(p, 1 - near, 0.55);
-  curl(p, near, 0.6);
+  // The near hand lies in the fur beside the muzzle and parts it, kneading a little; the rat props itself on the other.
+  const near = side > 0 ? 0 : 1;
+  face(p, near, ss(k, 0.15, 0.9), 0.011, -0.034 + 0.0016 * noise(t * 1.3, 8), 0.048, -1.25, 0, -0.35);
+  curl(p, near, 0.3);
+  stance(p, 1 - near, -0.004 * k, -0.006 * k);
 }
 
 /** The cephalocaudal chain: paws licked, quick ellipses over the nose (6-7 Hz), single strokes, big strokes over the ears, then the flank. */
@@ -107,9 +106,9 @@ const groomFace: ActDef = {
     sit(p, 0.92 * up + 0.52 * body, 0.06);
     const bow = c.soft(8, phase === OVERHEAD ? 1 : phase === SINGLE ? 0.55 : phase === ELLIPSE ? 0.3 : 0, 16);
     // Upright enough to have both hands free, the chin drawn in to them.
-    p[C.rx]! -= up * 0.12;
-    p[C.nx]! += up * (0.12 + 0.12 * bow + 0.2 * c.morph.pup);
-    p[C.dx]! += up * (0.32 + 0.1 * bow + 0.15 * c.morph.pup);
+    p[C.rx]! -= up * 0.18;
+    p[C.nx]! += up * (0.2 + 0.12 * bow + 0.2 * c.morph.pup);
+    p[C.dx]! += up * (0.5 + 0.1 * bow + 0.15 * c.morph.pup);
     p[C.look]! *= 0.12;
     p[C.idle]! *= 0.35;
     p[C.sniff] = 0.2;
@@ -140,6 +139,7 @@ const groomFace: ActDef = {
       far += wo * amp;
       ph += wo * ((ov + (i ? 0.03 : 0)) % 1);
       wipe(p, i, k, ph / Math.max(0.001, we + ws + wo), far / sum);
+      p[q + F.out] = 0.4 * k;
       // Licking: paws held at the mouth, turned a little against each other.
       const L = wl / sum,
         tw = 0.0022 * Math.sin(TAU * 1.6 * c.t + i * 2.4);
@@ -280,77 +280,141 @@ const brux: ActDef = {
     p[C.look] = 0.45;
     p[C.earFlat] = 0.15;
     p[C.dx]! += 0.05;
+    stir(c, p, 0.7);
   },
 };
 
-/** Nibbling another rat's fur: head and neck, then along the back; one or both forepaws steady it. */
+/**
+ * Nibbling another rat's fur: a run of quick little bites that creeps along, a lift of the nose to the next spot, and so from the nape down the back and home again;
+ * now and then it stops to chew and to sniff over what it has done. A forepaw rests on the other.
+ */
 const allogroom: ActDef = {
   ease: 0.4,
   pose(c, p) {
-    const u = 0.5 + 0.5 * noise(c.u * 0.28, 11),
-      nib = Math.sin(TAU * 6.2 * c.t) * ss(noise(c.u * 0.8, 12), -0.55, -0.2);
-    p[C.look] = 0;
-    p[C.idle] = 0.2;
-    p[C.sniff] = 0.35;
-    p[C.lid] = 0.3;
+    const m = c.m;
+    // 0 bites, 1 moves on, 2 looks over its work. m[16]: how far down the back it is, m[17]: which way it goes.
+    if (!m[17]) {
+      m[16] = 0.5 * c.rnd(50);
+      m[17] = 1;
+    }
+    const at = c.seq(0, c.vary(20, 0.8, 1.6), (was, n) => {
+        if (was) {
+          c.after = 0;
+          return c.vary(20 + n, 0.8, 2.2);
+        }
+        const to = m[16]! + m[17]! * c.vary(120 + n, 0.12, 0.3);
+        if (to > 1 || to < 0) m[17] = -m[17]!;
+        m[16] = clamp(to);
+        c.after = c.rnd(220 + n) < 0.3 ? 2 : 1;
+        return c.after === 2 ? c.vary(320 + n, 0.6, 1.3) : 0.28;
+      }),
+      on = c.soft(4, at ? 0 : 1, 18),
+      over = c.soft(6, at === 2 ? 1 : 0, 10),
+      th = (m[8]! += TAU * (7.6 + 0.8 * noise(c.u * 0.9, 12)) * c.dt),
+      nib = Math.sin(th) * on,
+      chew = over * Math.sin(TAU * 4.6 * c.t);
+    p[C.look] = 0.25 * over;
+    p[C.idle] = 0.15 + 0.5 * over;
+    p[C.sniff] = 0.15 + 0.5 * over;
+    p[C.lid] = 0.32 - 0.22 * over;
+    p[C.jaw]! += 0.1 + 0.08 * nib + 0.05 * chew;
+    p[C.lick]! += 0.5 * ss(nib, 0.1, 0.8);
+    p[C.nosex]! += 0.06 * nib;
+    p[C.whisk]! += 0.12 * on + 0.05 * nib;
     if (!c.hasPartner) {
-      if (c.hasLook) p[C.mouth] = 0.9;
-      else p[C.nx]! += 0.2;
+      // A hand held out.
+      if (c.hasLook) {
+        c.look.y += 0.0012 * nib + 0.006 * (1 - on);
+        c.look.x += 0.006 * (c.soft(18, m[16]!, 9) - 0.5);
+        p[C.mouth] = 0.9 - 0.3 * over;
+      } else p[C.nx]! += 0.2;
       p[C.nx]! += 0.03 * nib;
-      p[C.jaw]! += 0.08 + 0.05 * nib;
-      p[C.lick]! += 0.7 * ss(nib, -0.2, 0.7);
       return;
-    } // a hand held out
-    // Work point: skin over the nape or back of the partner.
-    const x = lerp(c.pHead.x, c.pBack.x, u),
-      y = lerp(c.pHead.y + 0.014, c.pBack.y, u),
-      z = lerp(c.pHead.z, c.pBack.z, u),
-      d = Math.hypot(x, z) || 1;
-    c.look.set(x - (x / d) * 0.008, y + 0.001 * nib, z - (z / d) * 0.008);
+    }
+    // The spot: skin over the nape or back of the partner.
+    const u = c.soft(18, clamp(m[16]! + 0.05 * m[17]! * (at ? 0 : m[1]!)), 11),
+      lx = c.pBack.x - c.pHead.x,
+      lz = c.pBack.z - c.pHead.z,
+      k = lerp(0.12, 1.15, u),
+      x = c.pHead.x + lx * k,
+      // (On the near side of its spine: over the top of it there is no reaching.)
+      near = lerp(0.012, 0.018, Math.min(1, k)),
+      y = lerp(c.pHead.y + 0.01, c.pBack.y - 0.003, Math.min(1, k)),
+      z = c.pHead.z + lz * k,
+      d = Math.hypot(x, z) || 1,
+      along = 1 / (Math.hypot(lx, lz) || 1);
+    // Every bite combs a few hairs through the teeth, against the lie of the coat.
+    const comb = 0.0022 * nib - 0.004 * m[17]! * (1 - on) * (1 - over),
+      up = 0.0012 * nib + c.soft(20, at === 2 ? 0.009 : at ? 0.0035 : 0, 7);
+    c.look.set(x - (x / d) * (near + 0.006 * over) - lx * along * comb, y + up, z - (z / d) * (near + 0.006 * over) - lz * along * comb);
     c.hasLook = true;
-    p[C.mouth] = 0.95;
+    p[C.mouth] = 0.95 - 0.12 * over;
     const yaw = bearing(x, z, 0.9);
     p[C.ly]! += yaw * 0.25;
     p[C.uy]! += yaw * 0.3;
     p[C.ny]! += yaw * 0.25;
     p[C.rx]! -= 0.12;
-    p[C.nx]! += 0.1;
-    p[C.dx]! += 0.3;
+    p[C.nx]! += 0.1 + 0.03 * nib;
+    p[C.dx]! += 0.3 + 0.025 * nib;
+    p[C.dz]! += 0.16 * noise(c.u * 0.45, 15) * on;
     // Close up it rises over the other and works downward on the fur, instead of pushing its face through it.
-    const over = c.soft(6, clamp((0.14 - Math.hypot(d, y - 0.04)) / 0.035), 5);
-    p[C.rx]! -= 0.36 * over;
-    p[C.hz]! -= 0.018 * over;
-    p[C.hy]! += 0.004 * over;
-    p[C.lx]! += 0.12 * over;
-    p[C.nx]! += 0.34 * over;
-    p[C.dx]! += 0.42 * over;
-    p[C.jaw]! += 0.1 + 0.07 * nib;
-    p[C.lick]! += 0.6 * ss(nib, 0, 0.8);
-    p[C.nx]! += 0.02 * nib;
-    const i = x > 0 ? 0 : 1,
-      on = c.soft(4, noise(c.u * 0.3, 14) > -0.25 ? 1 : 0, 6);
-    reach(p, i, on, Math.abs(x) * 0.62 + 0.008, y * 0.62 + 0.006, z * 0.68 + 0.012, -0.5, 0, -0.3);
-    curl(p, i, 0.4);
+    const high = c.soft(10, clamp((0.14 - Math.hypot(d, y - 0.04)) / 0.035), 5);
+    // Over one of its own size it stands up and leans on it with its hands; over a small one it stays on all fours.
+    const lean = c.soft(12, high > 0.4 && y > 0.042 ? 1 : 0, 5);
+    p[C.rx]! -= lerp(0.36, 0.55, lean) * high;
+    p[C.hz]! -= 0.018 * high;
+    p[C.hy]! += 0.008 * high + 0.002 * noise(c.u * 0.35, 16);
+    p[C.lx]! += 0.12 * high;
+    p[C.nx]! += lerp(0.34, 0.1, lean) * high;
+    p[C.dx]! += 0.36 * high;
+    // The hand on that side rests on the other and kneads a little; the second one helps for a while, or is held up against the chest.
+    const knead = noise(c.u * 1.4, 17),
+      far = Math.max(0.04, d - 0.03);
+    for (let i = 0; i < 2; i++) {
+      const s = i ? -1 : 1,
+        o = paw(i),
+        on = (i === 0) === x > 0 ? 1 : c.soft(14, noise(c.u * 0.22, 14) > -0.1 ? 1 : 0, 6);
+      tuck(p, i, lean, 0.012, 0.02, 0.066, lerp(0.5, -0.5, on), 0, -0.3 * on);
+      p[o + F.body] = 1 - on;
+      p[o + F.x] = lerp(p[o + F.x]!, (x / d) * far + (z / d) * 0.015 * s, on);
+      p[o + F.y] = lerp(p[o + F.y]!, y * 0.6 + 0.002 * knead * s, on);
+      p[o + F.z] = lerp(p[o + F.z]!, (z / d) * far - (x / d) * 0.015 * s, on);
+      curl(p, i, 0.4 + 0.12 * knead);
+    }
   },
 };
-/** Being groomed: flattens, offers the neck, eyes half shut. */
+/** Being groomed: it sinks where it stands, holds out the spot, and its eyes fall half shut; every few seconds it offers another. */
 const groomed: ActDef = {
   ease: 0.6,
   pose(c, p) {
     const s = c.hasPartner ? (c.pHead.x > 0 ? 1 : -1) : c.side,
-      melt = ss(c.t, 0, 2.5);
+      melt = ss(c.t, 0, 2.5),
+      turn = c.t * 0.21 + c.rnd(3),
+      n = Math.floor(turn),
+      tilt = c.soft(4, lerp(0.14, 0.42, hash(n * 7 + 1)), 3.2),
+      way = c.soft(6, lerp(-0.12, 0.3, hash(n * 7 + 2)), 3.2),
+      drop = c.soft(8, lerp(0.08, 0.3, hash(n * 7 + 3)), 2.6),
+      sway = noise(c.u * 0.33, 4);
     loaf(p, 0.7 + 0.5 * melt);
-    p[C.nx]! += 0.22 * melt;
-    p[C.dx]! += 0.12;
-    p[C.nz]! -= s * 0.2 * melt;
-    p[C.dz]! -= s * 0.25 * melt;
-    p[C.dy]! -= s * 0.14 * melt;
-    p[C.lid] = 0.45 + 0.35 * melt * (0.6 + 0.4 * noise(c.u * 0.3, 2));
+    // Pressed down and rocked by the teeth in its coat.
+    const tug = (0.5 + 0.5 * noise(c.u * 0.8, 5)) * Math.sin(TAU * 7.6 * c.t);
+    p[C.nx]! += drop * melt + 0.006 * tug;
+    p[C.dx]! += 0.12 + 0.012 * Math.sin(TAU * 2.1 * c.t);
+    p[C.nz]! -= s * (0.5 * tilt * melt - 0.008 * tug);
+    p[C.dz]! -= s * 0.6 * tilt * melt;
+    p[C.dy]! -= s * way * melt;
+    p[C.hx]! += s * 0.0025 * melt * (1 + sway) + 0.0004 * tug;
+    p[C.rz]! -= s * 0.05 * melt * (1 + sway);
+    p[C.uz]! -= 0.03 * melt * sway;
+    p[C.lid] = 0.4 + 0.46 * melt * (0.65 + 0.35 * noise(c.u * 0.4, 2)) + 0.25 * ss(noise(c.u * 0.3, 6), 0.3, 0.6);
     p[C.look] = 0.1;
-    p[C.idle] = 0.25;
-    p[C.sniff] = 0.12;
-    p[C.earFlat] = 0.35 * melt;
-    p[C.dx]! += 0.012 * Math.sin(TAU * 2.1 * c.t);
+    p[C.idle] = 0.4;
+    p[C.sniff] = 0.18;
+    p[C.breath] = 1.25;
+    p[C.earFlat] = 0.3 * melt + 0.08 * sway;
+    p[C.whisk]! -= 0.06 * melt;
+    // Teeth ground together softly: that is a rat that is happy.
+    p[C.jaw]! += 0.03 * ss(noise(c.u * 0.25, 7), 0.1, 0.4) * (1 + Math.sin(TAU * 8 * c.t));
   },
 };
 export const GROOM = { groomFace, groomFlank, scratch, brux, allogroom, groomed };

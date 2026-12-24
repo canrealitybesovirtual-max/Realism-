@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { DAY, HOUR, type Alert, type GameState, type HomeRequest, type Rat } from '../src/core/types';
 import { takeOver } from '../src/save/windows';
 import { advance, timeAway } from '../src/sim/care';
+import { deedsOf } from '../src/sim/diary';
 import { die } from '../src/sim/family';
 import { fallIll } from '../src/sim/health';
 import { fittings, sideOf } from '../src/sim/housing';
@@ -273,7 +274,9 @@ describe('the first days', () => {
       for (let d = 0; d < 14; d++) {
         refill(k);
         for (const r of Object.values(k.s.rats)) {
+          // (Handled every evening, that is.)
           r.trust = Math.min(0.9, r.trust + 0.03);
+          k.s.marks[deedsOf(r.id)] = 15;
           r.needs.company = 0.2;
         }
         for (let h = 0; h < 24; h++) advance(k.s, HOUR, k.rng, k.bus, true);
@@ -339,6 +342,7 @@ describe('coming back', () => {
     k.s.economy.visits.nextBio = k.s.time.bio;
     const [r] = Object.values(k.s.rats) as [Rat];
     r.trust = 0.8;
+    r.handled = 5;
     k.cmd.enterShow(r.id);
     k.s.economy.shows.nextBio = k.s.time.bio + HOUR;
     timeAway(k.s, k.s.time.savedAt + 2 * 86400e3, k.rng, k.bus);

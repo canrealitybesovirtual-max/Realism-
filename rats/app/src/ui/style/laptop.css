@@ -34,7 +34,7 @@
   background-image: linear-gradient(#4b3f66, #8e586d);
 }
 .sky-noon {
-  background-image: linear-gradient(#3b5c78, #56798c);
+  background-image: linear-gradient(#3b5c78, #4a6b7e);
 }
 .sky-evening {
   background-image: linear-gradient(#3a2d4f, #8c4a63);
@@ -394,11 +394,19 @@
   .osbar {
     padding: 0 4px;
   }
-  .osbar:has(.barnews button) :is(.purse, .oclock) {
+  /* The money is what a purchase is about: only the clock makes room for the news. */
+  .osbar:has(.barnews button) .oclock {
     display: none;
+  }
+  .osbar .purse,
+  .osbar .oclock {
+    padding: 0 6px;
   }
   .barnews button {
     padding-inline: 9px;
+  }
+  .barnews .icon {
+    display: none;
   }
   .win {
     border-radius: 16px 16px 0 0;

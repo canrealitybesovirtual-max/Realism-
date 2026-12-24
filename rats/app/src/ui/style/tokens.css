@@ -42,6 +42,8 @@
   --safe-r: env(safe-area-inset-right, 0px);
   --safe-b: env(safe-area-inset-bottom, 0px);
   --safe-l: env(safe-area-inset-left, 0px);
+  /* The insets are given in real pixels, whatever size the text is. */
+  --scale: 1;
   --ease: cubic-bezier(0.25, 0.8, 0.35, 1);
   position: absolute;
   inset: 0;
@@ -53,6 +55,9 @@
   font: 400 15px/1.45 var(--text);
   font-variant-numeric: lining-nums;
   text-align: left;
+}
+.mount {
+  zoom: var(--scale);
 }
 /* Vollkorn's old-style 1 reads as an I, and the font shorthand would switch lining figures off again. */
 .sh *,

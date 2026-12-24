@@ -150,6 +150,19 @@ vec3 earColour( vec3 c ) {
   return c * ( 0.88 + 0.24 * down ) + 0.035 * down * ( 1.0 - 0.6 * dark );
 }
 
+/**
+ * The loose skin of a newborn: rolls round the neck and where the limbs join, fine broken creases across the back.
+ * x: how deep in a crease 0..1, y: slope of the skin along the body, toward the tail.
+ */
+vec2 wrinkles( vec3 p ) {
+  float bend = smoothstep( 0.40, 0.60, vForm.x ) * ( 1.0 - vRegion.w );
+  float warp = texture( uNoise3, p * 12.0 + uSeed.xyz ).x * 7.0, gaps = texture( uNoise3, p * vec3( 38.0, 38.0, 26.0 ) + uSeed.yzx ).y;
+  float neck = bend * smoothstep( 0.022, 0.034, p.z ) * ( 1.0 - smoothstep( 0.052, 0.062, p.z ) );
+  vec2 at = vec2( p.z * 640.0 + warp, p.z * 1850.0 + warp * 2.6 ), s = max( sin( at ), 0.0 ), s3 = s * s * s;
+  vec2 deep = vec2( 0.75 * neck, smoothstep( 0.40, 0.70, gaps ) * ( 0.17 + 0.42 * bend ) * ( 1.0 - 0.7 * smoothstep( 0.056, 0.068, p.z ) ) );
+  return vec2( min( 1.0, dot( s3 * s, deep ) ), dot( s3 * cos( at ) * 4.0, deep ) );
+}
+
 /** Bare skin: ears, paws, tail, nose leather, and the whole body of a newborn. */
 vec3 skinColour( vec4 m, float tone ) {
   float bare = uAge.z;
@@ -162,14 +175,14 @@ vec3 skinColour( vec4 m, float tone ) {
     vec3 q = vRest + uSeed.xyz * 0.37;
     float flush = texture( uNoise3, q * 14.0 ).y;
     // Thin skin: blood gathers in the limbs, the muzzle and the folds; fine vessels run over the flanks.
-    vec4 fold = texture( uNoise3, q * vec3( 20.0, 20.0, 78.0 ) );
     float vein = 1.0 - smoothstep( 0.0, 0.055, abs( texture( uNoise3, q * vec3( 31.0, 44.0, 31.0 ) ).z - 0.5 ) );
-    vec3 raw = mix( vec3( 0.60, 0.240, 0.225 ), vec3( 0.74, 0.415, 0.380 ), flush * 0.65 + fold.w * 0.35 );
+    vec3 raw = mix( vec3( 0.60, 0.240, 0.225 ), vec3( 0.74, 0.415, 0.380 ), flush );
     raw = mix( raw, vec3( 0.66, 0.150, 0.135 ), 0.45 * max( vRegion.w, vRegion.z * 0.7 ) );
     raw = mix( raw, vec3( 0.60, 0.17, 0.20 ), 0.22 * vein );
-    // The band of milk in the stomach of a well-fed pup.
-    float milk = 1.0 - smoothstep( 0.004, 0.019, distance( vec3( vRest.x, vRest.y, vRest.z * 0.75 + ( flush - 0.5 ) * 0.008 ), vec3( 0.024, 0.034, -0.002 ) ) );
-    raw = mix( raw, vec3( 0.88, 0.66, 0.53 ), milk * 0.46 * smoothstep( 0.35, 1.0, bare ) );
+    raw = mix( raw, vec3( 0.52, 0.125, 0.12 ), 0.55 * wrinkles( vRest ).x );
+    // The milk in the stomach of a well-fed pup: a pale band behind the ribs, on its left.
+    float milk = 1.0 - smoothstep( 0.006, 0.021, distance( vec3( vRest.xy, vRest.z * 0.62 + vRest.y * 0.3 + ( flush - 0.5 ) * 0.008 ), vec3( 0.031, 0.036, 0.007 ) ) );
+    raw = mix( raw, vec3( 0.90, 0.72, 0.60 ), milk * 0.70 * smoothstep( 0.35, 1.0, bare ) );
     c = mix( c, raw, bare );
   }
   // The pattern is written in the skin before the hair is through.

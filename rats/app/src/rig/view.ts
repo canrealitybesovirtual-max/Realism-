@@ -133,7 +133,7 @@ class View implements RatView, Share {
       const partner = rt.act.partner ? others(rt.act.partner) : null;
       this.animator.update(rt, alpha, Math.min(0.1, this.wait), this.out, partner);
       this.wait = 0;
-      this.body.setMorphs(rt.morph, this.out.morphs.blinkL, this.out.morphs.blinkR, this.out.morphs.breath, this.out.morphs.lick ?? 0);
+      this.body.setMorphs(rt.morph, this.out.morphs.blinkL, this.out.morphs.blinkR, this.out.morphs.breath, this.out.morphs.lick ?? 0, this.out.morphs.bunch ?? 0);
       this.root.updateWorldMatrix(true, true);
       this.body.setLimbs(ppm > LIMBS_FROM);
     }

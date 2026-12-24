@@ -29,7 +29,7 @@ for (let i = 0; i < 4; i++) {
 
 export interface AnimatorOut {
   /** Eyelids 0..1, chest fill 0..1; `lick` (tongue out, 0..1) is written too, for the morph of that name on the mouth mesh. */
-  morphs: { blinkL: number; blinkR: number; breath: number; lick?: number };
+  morphs: { blinkL: number; blinkR: number; breath: number; lick?: number; bunch?: number };
   /** Placed in the world here: position, rotation and scale. */
   root: THREE.Object3D;
 }
@@ -155,6 +155,7 @@ export class Animator {
   private lookPitch = 0;
   private lookIn = 0;
   /** Trunk and head before reaching for a mark, and the reach on top. */
+  private bunch = 0;
   private readonly free = new Float64Array(C.jaw);
   private readonly fix = new Float64Array(C.jaw * 2);
   private readonly fix2 = new Float64Array(C.jaw * 2);
@@ -521,12 +522,15 @@ export class Animator {
     tp.up = p[C.tailUp]! - 0.75 * p[C.rx]! + amp * (0.12 + 0.12 * g.bound);
     tp.side = p[C.tailSide]! - 0.6 * p[C.ry]! + clamp(this.turn * 0.1, -0.3, 0.3) * amp + 0.1 * amp * g.sway(0.3);
     tp.curl = p[C.tailCurl]! + 0.03 * amp * g.sway(0.05) + 0.02 * idle * life.drift(6, 0.2);
+    // Carried in a bow, now to this side and now to that; dropped, it lies in one. A ruler of a tail is a dead rat's.
+    tp.curl += 0.14 * (1 - p[C.tailHold]!) * Math.sin(4 * life.drift(7, 0.04));
     tp.curlX = p[C.tailCurlX]! + 0.028 * amp;
     if (this.around && mode === 'ground') {
       const k = this.tailRoom(dt) * (1 - amp);
       tp.side -= 0.5 * k;
       tp.curl -= 0.28 * k;
-      tp.hold = Math.max(tp.hold, 0.4 * Math.abs(k));
+      // (Laid there on purpose, and then let go.)
+      tp.hold = Math.max(tp.hold, 0.4 * Math.abs(k), 0.8 * ss(Math.abs(this.coil[1]!), 0.05, 0.4) * (1 - amp));
     }
     v.copy(this.rig.off[TAIL1]!).applyQuaternion(Q[PELVIS]!).add(P[PELVIS]!);
     this.tail.update(dt, f, v, Q[PELVIS]!, tp, m.tail, grounded || mode === 'ride', carried ? null : this.around, rt.near);
@@ -537,6 +541,7 @@ export class Animator {
     out.morphs.blinkR = life.blinkR;
     out.morphs.breath = clamp(life.breath);
     out.morphs.lick = clamp(p[C.lick]!);
+    out.morphs.bunch = this.bunch;
   }
 
   /** What it carries goes where its teeth and palms have come to. */
@@ -681,6 +686,7 @@ export class Animator {
     at.y += p[C.hy]!;
     at.z += p[C.hz]!;
     P[0]!.copy(off[PELVIS]!).applyQuaternion(Q[0]!).negate().add(at);
+    this.bunch = clamp(p[C.bunch]!);
     let prev = 0;
     for (let k = 0; k < CHAIN.length; k++) {
       const i = CHAIN[k]!,
@@ -690,9 +696,14 @@ export class Animator {
       if (b < 0) L[i]!.identity();
       else eulerQ(clamp(p[b]! * h, l[0]!, l[1]!), clamp(p[b + 1]! * h, l[2]!, l[3]!), clamp(p[b + 2]! * h, l[4]!, l[5]!), L[i]!);
       Q[i]!.copy(Q[prev]!).multiply(L[i]!);
-      if (k > 0) P[i]!.copy(off[i]!).applyQuaternion(Q[prev]!).add(P[prev]!);
+      if (k > 0) P[i]!.copy(off[i]!).multiplyScalar(this.link(i)).applyQuaternion(Q[prev]!).add(P[prev]!);
       prev = i;
     }
+  }
+
+  /** Share of its full length a joint of the trunk keeps from the one before it. A rat's neck stands upright in the loose skin of its shoulders. */
+  private link(i: number): number {
+    return i === NECK || i === HEAD ? 1 - 0.38 * this.bunch : i > PELVIS && i <= S4 ? 1 - 0.1 * this.bunch : 1;
   }
 
   private gaze(rt: RatRuntime, p: Pose, dt: number): void {
@@ -859,14 +870,19 @@ export class Animator {
     this.coilIn -= dt;
     if (this.coilIn < 0) {
       this.coilIn = 0.3;
-      const l = this.gap(0.07, -0.12),
-        r = this.gap(-0.07, -0.12),
+      const l = this.room(0.07),
+        r = this.room(-0.07),
         was = this.coilTo;
       this.coilTo = this.gap(0, -0.17) < 0.008 ? 0 : Math.abs(l - r) < 0.01 && was ? was : l <= r ? 1 : -1;
     }
+    if (!this.placed) this.coil[0] = this.coilTo;
     return spring(this.coil, 0, this.coilTo, 3.5, dt);
   }
 
+  /** What is in the way on one side: behind the hips, and more so beside them, where a tail would be laid. */
+  private room(x: number): number {
+    return this.gap(x, -0.12) + 2 * this.gap(0.65 * x, -0.075) + this.gap(1.1 * x, -0.06);
+  }
   /** How far a point on the floor behind the hips lies beyond a wall. */
   private gap(x: number, z: number): number {
     this.toWorld(t.set(x, 0.012, z), v);
@@ -950,8 +966,8 @@ export class Animator {
       const most = this.placed ? 40 * dt : 9;
       this.turnTo(limb.iu, limb.qu, most);
       this.turnTo(limb.il, limb.ql, most);
-      this.turnTo(limb.ifoot, limb.qf, most * 1.3);
-      this.turnTo(limb.itoe, limb.qt, most * 1.3);
+      this.turnTo(limb.ifoot, limb.qf, most * 1.28);
+      this.turnTo(limb.itoe, limb.qt, most * 1.28);
     }
   }
 
@@ -1005,7 +1021,7 @@ export class Animator {
     B[0]!.position.copy(this.P[0]!);
     B[0]!.quaternion.copy(this.Q[0]!);
     for (let i = 1; i < TAIL1; i++) {
-      B[i]!.position.copy(off[i]!);
+      B[i]!.position.copy(off[i]!).multiplyScalar(this.link(i));
       B[i]!.quaternion.copy(L[i]!);
     }
     B[HEAD]!.scale.setScalar(m.head);

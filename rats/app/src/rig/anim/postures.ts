@@ -47,15 +47,16 @@ export const curl = (p: Pose, i: number, c: number): void => {
  * 1 = up on the hind feet with a straight back.
  */
 export function sit(p: Pose, k: number, tall: number): void {
-  p[C.rx]! -= k * lerp(1.06, 1.1, tall);
-  p[C.hy]! += k * lerp(-0.03, 0.003, tall);
-  p[C.hz]! += k * lerp(-0.004, -0.011, tall);
-  p[C.lx]! += k * lerp(0.76, -0.28, tall);
-  p[C.ux]! += k * lerp(0, -0.14, tall);
-  p[C.nx]! += k * lerp(0.4, 0.32, tall);
-  p[C.dx]! += k * lerp(0.5, 0.54, tall);
-  for (let i = 2; i < 4; i++) stance(p, i, lerp(0.011, 0.005, tall) * k, lerp(0.02, 0.008, tall) * k);
-  for (let i = 2; i < 4; i++) p[paw(i) + F.out]! += lerp(0.35, 0, tall) * k;
+  p[C.rx]! -= k * lerp(.74, 1.1, tall);
+  p[C.hy]! += k * lerp(-.034, 0.003, tall);
+  p[C.hz]! += k * lerp(.002, -0.011, tall);
+  p[C.lx]! += k * lerp(.63, -0.28, tall);
+  p[C.ux]! += k * lerp(.52, -0.14, tall);
+  p[C.nx]! += k * lerp(-.45, 0.32, tall);
+  p[C.dx]! += k * lerp(.30, 0.54, tall);
+  p[C.bunch]! += k * lerp(1, 0.3, tall);
+  for (let i = 2; i < 4; i++) stance(p, i, lerp(.008, 0.005, tall) * k, lerp(.005, 0.008, tall) * k);
+  for (let i = 2; i < 4; i++) p[paw(i) + F.out]! += lerp(.2, 0, tall) * k;
   p[C.tailHold]! += 0.1 * k;
 }
 /** Forepaws hanging in front of the chest, wrists loose. */

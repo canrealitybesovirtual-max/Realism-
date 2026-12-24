@@ -14,6 +14,8 @@ export interface StoreOptions {
   now?: () => number;
   /** Another window wants to go on from here: save now. */
   flush?: () => Promise<void>;
+  /** The first save of this visit is down. */
+  first?: () => void;
 }
 
 /**
@@ -22,9 +24,9 @@ export interface StoreOptions {
  */
 export function createStore(options: StoreOptions = {}): SaveStore {
   const say = options.say ?? (() => undefined), now = options.now ?? Date.now;
-  let where: Backend | null = null, last: string | null = null, olderAt = 0, refused: string | null = null, busy: Promise<void> = Promise.resolve(), pending = 0;
+  let where: Backend | null = null, last: string | null = null, olderAt = 0, refused: string | null = null, written = false, busy: Promise<void> = Promise.resolve(), pending = 0;
   const ready: Promise<Backend> = (options.backend ?? bestBackend)().then((b) => {
-    if (b.kind === 'memory') say('This browser does not let the game keep a save here. Use Export in the settings before you close the page.');
+    if (b.kind === 'memory') say('This browser does not let the game keep a save. Your home lasts as long as this tab: use Export in the settings before you close it.');
     return (where = b);
   });
 
@@ -56,6 +58,8 @@ export function createStore(options: StoreOptions = {}): SaveStore {
     }
     try { await (where ?? (await ready)).write(entries); }
     catch (e) { throw new SaveError((e as DOMException)?.name === 'QuotaExceededError' ? 'There is no room left on this device to save the game. Free some space, or use Export in the settings.' : 'The game could not be saved just now. It will try again shortly.'); }
+    if (!written) options.first?.();
+    written = true;
     last = text;
   };
 

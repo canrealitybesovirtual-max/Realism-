@@ -120,7 +120,7 @@ class Bake:
         r, z = self.rat, self.rat.P[:, 2]
         per = dict(head=.40, jaw=.28, nose=.12, whisk=.16, ear=.10, eye=.1, neck=.72, spine4=.86, spine3=.94, spine2=1, spine1=1, pelvis=1, scapula=.84,
                    humerus=.60, radius=.30, hand=.08, fingers=.05, femur=.88, tibia=.46, foot=.10, toes=.05, tail1=.72, root=0)
-        k = np.array([per.get(n.rstrip('_lr') if n[-2:] in ('_l', '_r') else n, .12) for n in self.I])
+        k = np.array([per.get(n[:-2] if n[-2:] in ('_l', '_r') else n, .12) for n in self.I])
         v = self.W @ k
         h, _ = height(r.P)
         v *= np.where(self.s.limb < .5, .66 + .34 * st(.05, .4, h), 1)

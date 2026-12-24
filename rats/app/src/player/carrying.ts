@@ -331,9 +331,11 @@ export class Carrying {
   }
   /** From wherever it is in the cage, up a little, to the door and out. */
   private *out(): Task {
-    const y = clamp(this.pos.y + 0.05, DOOR.y0 + 0.035, DOOR.y1 - 0.09);
-    this.goal.set(this.pos.x, Math.max(y, this.pos.y + 0.03), this.pos.z);
-    yield* until(() => this.pos.y > this.goal.y - 0.02, 0.7);
+    // (Out of an open nest box over its walls.)
+    const deep = this.c.space.openNest(this.pos),
+      y = deep ? DOOR.y1 - 0.09 : clamp(this.pos.y + 0.05, DOOR.y0 + 0.035, DOOR.y1 - 0.09);
+    this.goal.set(this.pos.x, deep ? y + 0.06 : Math.max(y, this.pos.y + 0.03), this.pos.z);
+    yield* until(() => this.pos.y > this.goal.y - 0.02, 1.2);
     this.pace = 0.5;
     this.goal.set(WALL - 0.09, y, doorZ);
     // Lined up with the opening is enough: the next move carries on from there without a stop.

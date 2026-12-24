@@ -6,6 +6,7 @@ import type { CoatLook, Morph, QualityLevel, RatFactory } from '../core/types';
 import type { RigInfo } from './animator';
 import type { LevelCost } from './budget';
 import { setCoat } from './coat';
+import { bends } from './folds';
 import { LIMBS, noiseTextures } from './fur';
 import { ratMaterials, type RatMaterials, type SharedUniforms } from './material';
 import { Studio } from './portrait';
@@ -152,10 +153,11 @@ export async function loadRatAssets(
     g.setAttribute('lie', new THREE.BufferAttribute(new Int8Array(bin, extra.lie, n * 4), 4, true));
     g.setAttribute('region', new THREE.BufferAttribute(new Uint8Array(bin, extra.region, n * 4), 4, true));
     g.setAttribute('form', new THREE.BufferAttribute(new Uint8Array(bin, extra.form, n * 4), 4, true));
+    bends(g, src.index!.array);
     const all = src.index!.array,
       hair = extra.indices ? (extra.wide ? new Uint32Array(bin, extra.index!, extra.indices) : new Uint16Array(bin, extra.index!, extra.indices)) : null,
       mesh = MESH[i]!,
-      reduce = await reducer(src);
+      reduce = await reducer(src, rig.joints);
     const { index, spans } = join([reduce(all, ...mesh.skin), reduce(all, ...mesh.shade), ...mesh.fur.map(f => reduce(hair!, ...f))], n);
     g.setIndex(index);
     const eyes = part('eyes').geometry,
@@ -347,7 +349,7 @@ export class RatBody {
     // Hair length: rex is short and stands off, old coats are thinner.
     u.uFur.value.w = Math.max(0, m.fur) * (1 - 0.12 * coat.rex) * (1 - 0.08 * m.grey);
     u.uHair.value.w = 1 - 0.26 * m.grey;
-    u.uWhisk.value = 0.34 + 0.66 * Math.min(1, Math.max(0, 1 - m.pink) * 0.5 + m.ears * 0.5);
+    u.uWhisk.value = 0.14 + 0.86 * Math.min(1, Math.max(0, 1 - m.pink) * 0.6 + m.ears * 0.4);
     const inv = (name: string, sx: number, sy: number, sz: number) => {
       const i = this.skeleton.bones.indexOf(this.bones[name]!),
         p = this.at.get(name)!;
@@ -393,18 +395,18 @@ export class RatBody {
     ).multiply(toJoint.makeTranslation(-p.x, -p.y, -p.z));
   }
 
-  /** breath swells the chest a little; lids and tongue come from the animator. */
-  setMorphs(m: Morph, blinkL: number, blinkR: number, breath: number, lick: number): void {
+  /** breath swells the chest a little; lids and tongue come from the animator. bunch: a trunk that is folded up spreads at the belly and the neck. */
+  setMorphs(m: Morph, blinkL: number, blinkR: number, breath: number, lick: number, bunch: number): void {
     const w = this.weights,
       k = this.assets.morphs,
-      f = m.fat + breath * 0.075;
+      f = m.fat + breath * 0.075 + bunch * (0.8 - 0.4 * Math.max(0, m.fat));
     w[k.blink_l!] = blinkL;
     w[k.blink_r!] = blinkR;
     w[k.pup!] = m.pup;
     w[k.newborn!] = m.pink;
     w[k.fat!] = Math.max(0, f);
     w[k.thin!] = Math.max(0, -f);
-    w[k.belly!] = Math.min(1, m.belly + breath * 0.03);
+    w[k.belly!] = Math.min(1, m.belly + breath * 0.03 + bunch * 0.55);
     w[k.lick!] = lick;
     this.mats.uniforms.uPup.value.y = 0.5 * (blinkL + blinkR);
     this.mats.uniforms.uPup.value.z = 1 - m.eyesOpen;

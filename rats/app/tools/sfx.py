@@ -69,7 +69,13 @@ def rate(x, k):
 
 def cut(i, a, b, lo=0, hi=0, k=1.0, fa=0.003, fb=0.015):
     x = band(load(i)[int(a * SR):int(b * SR)], lo, hi)
-    return fade(rate(x, k) if k != 1 else x, fa, fb)
+    if k != 1: x = rate(x, k)
+    return fade(band(x, 0, hi) if hi and k > 1 else x, fa, fb)      # played faster it would hiss: the upper limit holds for what is heard
+
+def tame(x, over=11, by=0.25, win=0.004):
+    """Hold single hard cracks back: what stands more than `over` dB above the usual level of the loud moments grows only `by` as fast."""
+    n = int(win * SR) | 1; e = np.sqrt(np.convolve(x * x, np.hanning(n) / np.hanning(n).sum(), 'same') + 1e-14); e = np.maximum.reduce([np.roll(e, k) for k in (-n // 2, 0, n // 2)])
+    top = np.sqrt((x * x).mean()) * 10 ** (over / 20); g = np.minimum(1, (e / top) ** (by - 1)); return x * np.convolve(g, np.ones(n) / n, 'same')
 
 def denoise(x, noise, amount=1.6):
     """Spectral gate with a noise print from a quiet stretch of the same recording."""
@@ -91,6 +97,11 @@ def loud(x):
     n = int(0.05 * SR); c = np.concatenate([[0], np.cumsum(y)])
     e = (c[n:] - c[:-n]).max() / n if len(y) > n else c[-1] / n
     return 10 * np.log10(e + 1e-14)
+
+def soften(x, crest=19):
+    """Round off needle peaks: nothing rises more than `crest` dB above the level of the loudest 50 ms. Ticks stay ticks, but close by they no longer prick."""
+    top = 10 ** ((loud(x) + crest) / 20); n = int(0.0012 * SR) | 1; e = np.abs(np.pad(x, n))
+    e = np.lib.stride_tricks.sliding_window_view(np.pad(e, n // 2), n).max(1); g = np.convolve(np.minimum(1, top / np.maximum(e, 1e-9)), np.hanning(n) / np.hanning(n).sum(), 'same'); return x * g[n:-n]
 
 def ticks(i, a, b, lo=900, gap=0.09, above=14, count=99):
     """Onset times of separate impacts, loudest first choice kept in time order."""
@@ -145,7 +156,7 @@ takes['chirp'] = [peep(rnd(2150, 2700), rnd(3500, 4400), rnd(0.075, 0.115), rnd(
 PUP = load(841571); quiet = PUP[int(4.5 * SR):int(5.3 * SR)]; pup = denoise(PUP, quiet)
 takes['pup'] = [fade(band(pup[int(a * SR):int(b * SR)], 2000, 11000), 0.006, 0.03) for a, b in
     [(1.46, 1.62), (1.66, 1.82), (1.86, 2.03), (2.10, 2.30), (3.32, 3.50), (3.58, 3.86), (3.94, 4.16)]]
-takes['sneeze'] = [cut(742465, a, b, 500, 11000, k, 0.004, 0.05) for a, b, k in [(3.80, 3.97, 1.5), (0.36, 0.60, 2.0), (1.06, 1.30, 1.9), (2.42, 2.62, 2.1)]]
+takes['sneeze'] = [cut(742465, a, b, 450, 8000, k, 0.004, 0.05) for a, b, k in [(3.80, 3.97, 1.5), (0.36, 0.60, 2.0), (1.06, 1.30, 1.9), (2.42, 2.62, 2.1)]]
 
 # ── paws: one real claw tick each, coloured by what it lands on ──────────
 CLAW = 569255
@@ -177,16 +188,16 @@ def step(kind, j):
 for s, many in (('wire', 9), ('metal', 7), ('plastic', 9), ('wood', 9), ('floor', 7), ('card', 7), ('bedding', 14), ('fabric', 7)):
     takes['step.' + s] = [step(s, 3 * j) for j in range(many)]
 
-def land(hard, j):
+def land(hard, j, on='fabric'):
     """A 300 g body arriving: four paws within 25 ms and a low soft thump."""
     n = int(0.22 * SR); out = np.zeros(n); t = np.arange(n) / SR
     f = rnd(95, 125) if hard else rnd(70, 95)
-    out += 0.8 * np.sin(2 * np.pi * (f * t - 60 * t * t)) * np.exp(-t / (0.028 if hard else 0.04)) * (1 - np.exp(-t / 0.002))
-    out[:int(0.09 * SR)] += (0.5 if hard else 0.42) * pad(150, 900 if hard else 600, 0.09)
+    out += (0.8 if hard else 0.5) * np.sin(2 * np.pi * (f * t - 60 * t * t)) * np.exp(-t / (0.028 if hard else 0.04)) * (1 - np.exp(-t / 0.002))
+    out[:int(0.09 * SR)] += (0.5 if hard else 0.6) * pad(150 if hard else 180, 900, 0.09)
     for k in range(4):
-        x = step('plastic' if hard else 'fabric', j * 5 + k); a = int(rnd(0, 0.028) * SR); out[a:a + len(x)] += (0.5 if hard else 0.4) * x
+        x = step('plastic' if hard else on, j * 5 + k); a = int(rnd(0, 0.028) * SR); out[a:a + len(x)] += (0.5 if hard else 0.4) * x
     return fade(out, 0.001, 0.05)
-takes['land.hard'] = [land(True, j) for j in range(4)]; takes['land.soft'] = [land(False, j) for j in range(4)]
+takes['land.hard'] = [land(True, j) for j in range(4)]; takes['land.soft'] = [land(False, j) for j in range(4)]; takes['land.bedding'] = [land(False, j, 'bedding') for j in range(5)]
 
 # ── things the rats and the player handle ────────────────────────────────
 takes['rustle.paper'] = [cut(344244, a, a + d, 350, 10000, 1, 0.04, 0.12) for a, d in [(0.5, 0.42), (1.5, 0.55), (2.6, 0.5), (4.4, 0.45), (5.6, 0.6), (6.7, 0.5)]]
@@ -229,6 +240,17 @@ def curtain(a, b, c):
     out = x.copy(); s = int(0.2 * SR); m = min(len(y), len(out) - s); out[s:s + m] += y[:m]; return out
 takes['curtain'] = [curtain(8.0, 0.08, 0.62), curtain(10.1, 0.80, 1.35), curtain(12.3, 0.08, 0.62)]
 
+# The roof of the nest box: a small wooden lid lifted off or laid down, and two fingers tapped on it.
+takes['lid.open'] = [cut(676420, a, b, 120, 4500, 0.9, 0.02, 0.10) for a, b in [(8.88, 9.32), (11.36, 11.76), (16.28, 16.64), (19.02, 19.46), (27.34, 27.74)]]
+takes['lid.shut'] = [cut(676420, t - 0.12, t + 0.24, 120, 4500, 0.9, 0.03, 0.12) for t in (7.66, 15.07, 17.82, 20.43, 23.34, 28.84)]                 # wood meets wood 0.13 s in
+KNOCK = cut(742356, 0.03, 0.17, 120, 4500, 1.15, 0.002, 0.06)
+def tap():
+    out = np.zeros(int(0.42 * SR))
+    for t, g in ((0, 1), (rnd(0.14, 0.18), rnd(0.6, 0.85))): x = rate(KNOCK, rnd(0.94, 1.08)); a = int(t * SR); m = min(len(x), len(out) - a); out[a:a + m] += g * x[:m]
+    return fade(out, 0.002, 0.05)
+takes['tap'] = [tap() for _ in range(4)]
+takes['water'] = [tame(cut(335755, a, a + 2.1, 150, 6000, 1, 0.12, 0.6)) for a in (1.50, 3.65, 6.10)]                                       # poured into a bottle, gulp by gulp
+
 # ── interface: felt-tipped mallets on small wooden bars ──────────────────
 def bar(f, dur=0.9, g=1.0):
     x = modes([f, 3.93 * f, 9.4 * f], [0.20 * (440 / f) ** 0.5, 0.045, 0.012], [1, 0.16, 0.03], dur)
@@ -239,8 +261,8 @@ def tune(notes):
     for f, t, g in notes: x = bar(f, 0.9, g); a = int(t * SR); out[a:a + len(x)] += x
     return fade(out, 0.002, 0.2)
 G4, A4, B4, D5, E5, G5 = 392.0, 440.0, 493.9, 587.3, 659.3, 784.0
-takes['key'] = [fade(bar(f, 0.12, 0.8) * np.exp(-np.arange(int(0.12 * SR)) / SR / 0.018) + 0.5 * np.pad(unit(band(tick(j), 0, 4500)), (0, int(0.12 * SR)))[:int(0.12 * SR)], 0.001, 0.03)
-                for j, f in enumerate((330, 349, 311, 340))]
+takes['key'] = [cut(118206, t - 0.004, t + 0.07, 250, 6500, 1, 0.001, 0.04) for t in (2.76, 4.85, 6.92, 10.83, 12.83, 18.29)]            # a trackpad pressed
+takes['type'] = [cut(853602, t - 0.006, t + 0.075, 200, 6500, 1, 0.002, 0.04) for t in (1.38, 2.19, 2.84, 3.28, 3.71, 4.82, 5.18, 5.67, 5.91, 6.12)]   # keys of a laptop
 takes['chime'] = [tune([(G4, 0, 0.8), (D5, 0.13, 1)]), tune([(A4, 0, 0.8), (E5, 0.13, 1)])]
 takes['coin'] = [tune([(B4, 0, 0.9), (G5, 0.08, 0.7)]), tune([(D5, 0, 0.9), (G5, 0.08, 0.7)])]
 def birth(order):
@@ -250,7 +272,22 @@ def birth(order):
 takes['birth'] = [birth((0, 3, 4)), birth((1, 5, 2))]
 
 # ── sounds that go on ────────────────────────────────────────────────────
-loops['chew'] = wrap(band(load(143250)[int(4.6 * SR):int(12.4 * SR)], 350, 11000), 0.12)          # a rat gnawing a rusk
+RUSK = tame(band(load(143250), 350, 9500))                                                      # a rat gnawing a rusk
+loops['chew'] = wrap(RUSK[int(2.95 * SR):int(15.9 * SR)], 0.12)
+
+BITE = [t for t in ticks(143250, 2.9, 16, 900, 0.1, 12, 40)]
+def gnaw():
+    """The incisors drawn over wood: runs of five to seven strokes a second, each a dry scrape in the block's own low voice."""
+    out = np.zeros(int(11.0 * SR)); t = 0.05
+    while t < 10.4:
+        end = min(t + rnd(0.7, 2.2), 10.6); hz = rnd(5.0, 7.0)
+        while t < end:
+            b = BITE[rng.integers(len(BITE))]; x = unit(fade(RUSK[int((b - 0.03) * SR):int((b + 0.05) * SR)], 0.012, 0.03)); x = rate(x, rnd(0.8, 1.1))
+            block = modes([rnd(380, 450), rnd(690, 860), rnd(1180, 1480), rnd(2000, 2500)], [0.007, 0.005, 0.004, 0.003], [1, 0.8, 0.6, 0.35], 0.05)       # the teeth meet it elsewhere each time
+            x = 0.55 * unit(conv(x, block)) + 0.45 * unit(band(np.pad(x, (0, len(block))), 0, 4200)); place(out, x, t, rnd(0.35, 1) ** 1.3); t += rnd(0.88, 1.14) / hz
+        t += rnd(0.25, 0.9)
+    return out
+loops['gnaw'] = tame(gnaw())
 
 GR = load(219140)                                                                              # a rat bruxing: single grinds of the incisors
 grind = [unit(fade(band(GR[int(a * SR):int(b * SR)], 1100, 12000), 0.0015, 0.008)) for a, b in [(0.050, 0.062), (0.190, 0.202), (0.2285, 0.242), (0.281, 0.297), (0.307, 0.3195)]]
@@ -267,13 +304,13 @@ def brux():
 loops['brux'] = brux()
 
 FUR = [t for t in ticks(695629, 7.3, 11.9, 2500, 0.2, 3, 16)]
-stroke = [unit(cut(695629, t - 0.06, t + 0.06, 900, 11000, 1.7, 0.012, 0.02)) for t in FUR]
+stroke = [unit(cut(695629, t - 0.06, t + 0.06, 900, 7000, 1.7, 0.012, 0.02)) for t in FUR]
 def scratch():
-    out = np.zeros(int(4.2 * SR)); t = 0.0
-    while t < 3.9:
+    out = np.zeros(int(8.4 * SR)); t = 0.0
+    while t < 8.1:
         end = t + rnd(0.6, 1.1); hz = rnd(11.5, 13.5); k = 0
-        while t < min(end, 4.05):
-            x = stroke[rng.integers(len(stroke))]; place(out, x * np.exp(-np.linspace(0, rnd(1.2, 2.6), len(x))), t, rnd(0.45, 1) * (1 if k else 0.6)); place(out, tick(rng.integers(24)), t + 0.02, rnd(0.03, 0.12)); t += rnd(0.93, 1.07) / hz; k += 1
+        while t < min(end, 8.25):
+            x = stroke[rng.integers(len(stroke))]; place(out, x * np.exp(-np.linspace(0, rnd(1.2, 2.6), len(x))), t, rnd(0.45, 1) * (1 if k else 0.6)); place(out, tick(rng.integers(24)), t + 0.02, rnd(0.03, 0.10)); place(out, pad(130, 650, 0.04), t + 0.012, rnd(0.18, 0.34)); t += rnd(0.93, 1.07) / hz; k += 1
         t += rnd(0.18, 0.45)
     return out
 loops['scratch'] = scratch()
@@ -296,9 +333,13 @@ def lap():
 loops['lap'] = lap()
 
 def sniff():
-    s = band(load(353107)[int(0.56 * SR):int(2.02 * SR)], 1400, 10000); s = s / np.sqrt(np.convolve(s * s, np.ones(8820) / 8820, 'same') + 1e-7)
-    out = np.zeros(int(4.4 * SR))
-    for t, k, g in ((0.0, 1.45, 1.0), (1.25, 1.6, 0.8), (2.3, 1.38, 1.0), (3.45, 1.7, 0.7)): place(out, fade(rate(s, k), 0.05, 0.08), t, g)
+    """Bursts of quick breaths, in and out, six to ten a second, with rests; every burst from another place and at another pace."""
+    s = band(load(353107)[int(0.56 * SR):int(2.02 * SR)], 1200, 7500); s = s / np.sqrt(np.convolve(s * s, np.ones(8820) / 8820, 'same') + 1e-7)
+    out = np.zeros(int(10.5 * SR)); t = 0.02
+    while t < 9.8:
+        k = rnd(1.05, 1.75); d = min(rnd(0.55, 1.4), len(s) / SR); a = rnd(0, len(s) / SR - d); x = rate(s[int(a * SR):int((a + d) * SR)], k)
+        if t + len(x) / SR > 10.4: break
+        place(out, fade(band(x, 0, 7500), 0.05, 0.08), t, rnd(0.6, 1)); t += len(x) / SR + rnd(0.15, 0.8)
     return out
 loops['sniff'] = sniff()
 
@@ -321,7 +362,7 @@ loops['groom'] = groom()
 SHRED = [t for t in ticks(658429, 11.8, 23, 700, 0.16, 5, 30)]
 def dig():
     """Both forepaws raking, 8-9 strokes a second for about a second, then a breath and a push."""
-    bed = wrap(band(load(541229)[int(28.5 * SR):int(34.3 * SR)], 400, 9000), 0.3); bed *= 0.05 / np.sqrt((bed * bed).mean()); out = 0.35 * bed; t = 0.0; n = len(out) / SR
+    bed = wrap(band(load(541229)[int(28.5 * SR):int(34.3 * SR)], 400, 9000), 0.3); bed *= 0.05 / np.sqrt((bed * bed).mean()); out = 0.35 * np.tile(bed, 2); t = 0.0; n = len(out) / SR
     while t < n - 0.25:
         end = min(t + rnd(0.7, 1.3), n - 0.2); hz = rnd(7.8, 9.2)
         while t < end: a = rng.choice(SHRED); place(out, 0.3 * unit(cut(658429, a - 0.045, a + 0.055, 450, 9000, rnd(1.0, 1.2), 0.012, 0.025)), t, rnd(0.6, 1)); t += rnd(0.92, 1.08) / hz
@@ -349,11 +390,12 @@ def pack():
     click = np.zeros(int(0.2 * SR)); click[int(0.1 * SR)] = 0.9; push(click)       # decoders add different leading silence: this mark says how much
     push(np.zeros(int(0.1 * SR)))
     for name, xs in takes.items():
-        xs = [x * 10 ** (-loud(x) / 20) for x in xs]; k = 0.7 / max(np.abs(x).max() for x in xs)
+        xs = [soften(x) for x in xs]; xs = [x * 10 ** (-loud(x) / 20) for x in xs]; k = 0.7 / max(np.abs(x).max() for x in xs)
         sprite['takes'][name] = {'db': round(20 * np.log10(k), 1), 'at': []}
         for x in xs:
             sprite['takes'][name]['at'].append([round(t, 4), round(len(x) / SR, 4)]); push(x * k); push(np.zeros(int(GUARD * SR)))
     for name, x in loops.items():
+        x = soften(x, 20)
         k = 0.7 / np.abs(x).max(); g = int(GUARD * SR); y = x * k; push(np.concatenate([y[-g:], y, y[:g]]))
         a = t - len(x) / SR - GUARD; sprite['loops'][name] = {'db': round(loud(y), 1), 'at': [round(a, 5), round(len(x) / SR, 5)]}; push(np.zeros(int(GUARD * SR)))
     return np.concatenate(parts), sprite
@@ -388,7 +430,7 @@ def loopfile(name, x):
 
 if __name__ == '__main__':
     out = f'{APP}/public/assets/sfx'; os.makedirs(out, exist_ok=True)
-    x, sprite = pack(); mp3(x, f'{out}/sfx.mp3', 112)
+    x, sprite = pack(); mp3(x, f'{out}/sfx.mp3', 96)
     day = level(outdoor(691629, 30, 45, 120, 9000), -27)                                       # garden and street of a German suburb
     street = level(outdoor(403489, 20, 40, 60, 1800), -30)                                    # a quiet street at night
     evening = level(crickets(46.0), -36)

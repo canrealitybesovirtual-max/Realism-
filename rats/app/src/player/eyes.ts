@@ -1,13 +1,13 @@
 /** Where one looks from: turns the mode, the pointer and the rats into what the camera should show, and keeps the right thing sharp. */
 import { Vector3 } from 'three';
 import type { GameState, RatId } from '../core/types';
-import { CAGE } from '../world/kinds';
+import { CAGE, D } from '../world/kinds';
 import type { Ctx } from './ctx';
 import { POINT } from './hand/limb';
 import { Ease } from './ease';
 import type { Side } from './hand/model';
 import { Lens } from './lens';
-import type { Needs } from './lean';
+import { NEAR_BED, type Needs, type Nest } from './lean';
 import { SEATS, clamp, facing, fovFor, introView, mazeView, smooth, type Seat } from './rig';
 import { Sight } from './sight';
 import { Watching } from './watching';
@@ -25,7 +25,8 @@ export class Eyes {
   readonly watching = new Watching();
   private readonly lens: Lens;
   private readonly sight = new Sight();
-  private readonly needs: Needs = { hands: false, whole: false, still: false, hold: false, arm: null, side: 0 };
+  private readonly taken = { right: 0, bottom: 0 };
+  private readonly needs: Needs = { hands: false, whole: false, still: false, hold: false, arm: null, side: 0, held: null, nest: null };
   private focus = 0;
   /** Whose eyes are sharp (or that it is the hand), how far the focus still is from them, and how fast it moves, metres a second. */
   private sharp: RatId | null = null;
@@ -38,6 +39,7 @@ export class Eyes {
   /** Looking hard at something from where one sits: 0 at ease, 1 as closely as eyes can. */
   private peer = 0;
   private readonly angle = new Ease(0.76);
+  private readonly nest: Nest = { at: new Vector3(), yaw: 0 };
   private readonly arm = { hand: new Vector3(), wrist: new Vector3(), door: new Vector3(), side: 1, there: false };
 
   constructor(private readonly c: Ctx) {
@@ -74,9 +76,9 @@ export class Eyes {
   /**
    * What the mode wants the camera to show. `hands`: they are at work; `whole`: the cage as a whole matters; `who`: the rat it is about,
    * which is the chosen one unless a hand is busy with another; `side`: the hand that cannot be changed now, 1 the right one; `offering`:
-   * a treat or an open hand is held out.
+   * a treat or an open hand is held out; `nest`: the open nest box one looks into.
    */
-  aim(dt: number, hands: boolean, whole: boolean, who: RatId | null, side: Side | 0, offering: boolean): void {
+  aim(dt: number, hands: boolean, whole: boolean, who: RatId | null, side: Side | 0, offering: boolean, nest: string | null): void {
     if ((this.sinceCard += dt) > 0.25) this.card();
     const { c } = this,
       { rig, walker, lean } = c,
@@ -117,6 +119,9 @@ export class Eyes {
         // Between two treats the hand is gone for a moment, the picture is not.
         this.waits = offered ? WAITS : whole || c.busy || !hands ? 0 : Math.max(0, this.waits - dt);
         n.hold = this.waits > 0;
+        n.held = offered && main?.shown ? main.point(POINT.palm, this.arm.hand) : null;
+        n.nest = nest && c.world.nestView(nest, this.nest.at, v) ? this.nest : null;
+        if (n.nest) this.nest.yaw = Math.atan2(v.z, v.x);
         n.arm = main?.inCage && main.shown ? this.arm : null;
         if (n.arm) {
           main.point(POINT.palm, this.arm.hand);
@@ -125,7 +130,10 @@ export class Eyes {
           this.arm.side = main.side;
           this.arm.there = main.gap < 0.05;
         }
-        lean.update(dt, c.state.housing, this.watching.shot, this.sight, n, c.cover, a);
+        // On an upright phone the buttons stand on the lower part of a picture that one looks at for long.
+        this.taken.right = c.cover.right;
+        this.taken.bottom = c.cover.bottom + (n.nest && c.input.touch && a < 1 ? 0.2 : 0);
+        lean.update(dt, c.state.housing, this.watching.shot, this.sight, n, this.taken, a);
         lean.view(w, a);
         break;
       }
@@ -183,10 +191,15 @@ export class Eyes {
       .set(CAGE.x + 0.1, CAGE.y + 0.12, CAGE.z)
       .sub(cam.position)
       .dot(at);
+    const { nest } = this.needs;
     // The one that is followed is sharp, or the doorway it will come out of. When one looks away from it, the nearest in the middle of the picture is.
     let best = 1e9,
       sharp: RatId | null = null;
-    if (!lean || !shot.empty || holding)
+    if (lean && nest && !holding) {
+      v.copy(nest.at).y += NEAR_BED;
+      want = v.sub(cam.position).dot(at);
+      sharp = 'nest';
+    } else if (!lean || !shot.empty || holding)
       for (const [id, view] of c.views()) {
         const rt = c.minds().runtimes.get(id),
           followed = lean && id === who;
@@ -214,7 +227,7 @@ export class Eyes {
     this.slip *= Math.exp(-dt * 3.2);
     const was = this.focus;
     this.focus = want + this.slip;
-    if (dt > 0) this.pull += (clamp(was ? (this.focus - was) / dt : 0, -0.6, 0.6) - this.pull) * (1 - Math.exp(-dt * 10));
+    if (dt > 0) this.pull += (clamp(was ? (this.focus - was) / dt : 0, -1.6, 1.6) - this.pull) * (1 - Math.exp(-dt * 18));
     c.stage.setFocus(Math.max(0.1, this.focus + this.pull * STAGE_LAG));
     this.lens.set(this.focus, this.soft < 0.02 ? 0 : this.soft);
     if (!lean) return;
@@ -222,6 +235,7 @@ export class Eyes {
     const b = who ? c.minds().runtimes.get(who)?.body : undefined,
       holds = b?.mode === 'climb' && b.pos.x > CAGE.x1 - 0.06;
     this.grip += ((holds ? 1 : 0) - this.grip) * (1 - Math.exp(-dt * 3));
-    this.lens.past(shot.empty ? null : v.copy(shot.at).applyMatrix4(cam.matrixWorldInverse), 0.55 * shot.width, this.grip);
+    const seen = nest?.at ?? (shot.empty ? null : shot.at);
+    this.lens.past(seen && v.copy(seen).applyMatrix4(cam.matrixWorldInverse), nest ? D.nest.x / 2 : 0.55 * shot.width, this.grip);
   }
 }

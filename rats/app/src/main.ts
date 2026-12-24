@@ -5,6 +5,7 @@ import type { GameState } from './core/types';
 import { Game } from './game/game';
 import { patientFetch } from './game/net';
 import { autosave, type Autosave } from './save/autosave';
+import { keep } from './save/keep';
 import { createStore } from './save/store';
 import { createStart } from './ui/start';
 
@@ -27,6 +28,7 @@ const store = createStore({
     else late.push(text);
   },
   flush: async () => saving?.now(),
+  first: () => void keep().catch(() => undefined),
 });
 
 const progress = (text?: string): void => {
@@ -52,11 +54,20 @@ patientFetch(n => {
 /** Puts another home in place of this one. Loading it afresh is the surest way to leave nothing of the old one behind. */
 async function moveInto(next: GameState): Promise<void> {
   saving?.stop();
-  saving = null;
   game?.stop();
-  await store.save(next);
+  try {
+    await store.save(next);
+  } catch (e) {
+    // Nothing was replaced: life goes on here.
+    if (saving) keepSaving();
+    game?.start();
+    throw e;
+  }
   location.reload();
 }
+const keepSaving = (): void => {
+  saving = autosave(() => game?.state ?? null, store, bus);
+};
 
 /** The graphics are gone for good in this page: keep the home safe and begin the page again. */
 async function comeBack(): Promise<void> {
@@ -85,6 +96,8 @@ async function boot(): Promise<void> {
     found = params.has('fresh') ? null : await store.load();
   const seed = params.has('seed') ? Number(params.get('seed')) : hash32(`${Date.now()} ${performance.now()}`) >>> 1;
   const state = found ?? newGame(seed);
+  // What the device already knows about its owner need not be asked again.
+  if (!found) state.settings.reducedMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
 
   game = await Game.load({
     canvas: document.getElementById('view') as HTMLCanvasElement,
@@ -105,7 +118,7 @@ async function boot(): Promise<void> {
         return e instanceof Error ? e.message : 'That file could not be opened.';
       }
     },
-    onNewGame: () => void moveInto(newGame(hash32(`${Date.now()}`) >>> 1)),
+    onNewGame: () => void moveInto(newGame(hash32(`${Date.now()}`) >>> 1)).catch((e: Error) => game?.ui.toast(e.message)),
     onDark: () => void comeBack(),
   });
   const g = game;
@@ -114,7 +127,7 @@ async function boot(): Promise<void> {
   g.start();
   await start.ready(found !== null);
   g.begin();
-  saving = autosave(() => state, store, bus);
+  keepSaving();
   for (const text of late.splice(0)) g.ui.toast(text);
   if (g.news) g.ui.away(g.news.lines, g.news.ratId);
 }

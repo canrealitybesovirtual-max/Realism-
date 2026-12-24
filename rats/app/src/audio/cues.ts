@@ -15,7 +15,7 @@ export class Cues {
   constructor(private readonly bus: Bus) {
     const onLaptop = (t: EventTarget | null): t is Element => t instanceof Element && !!t.closest('.laptop');
     document.addEventListener('pointerdown', (e) => { if (onLaptop(e.target) && e.target.closest(PRESSABLE)) this.play('key', 1, 1); }, { passive: true });
-    document.addEventListener('keydown', (e) => { if (!e.repeat && e.target instanceof HTMLInputElement) this.play('key', 0.6, 1.25); }, { passive: true });
+    document.addEventListener('keydown', (e) => { if (!e.repeat && e.target instanceof HTMLInputElement) this.play('type', 0.6, 1); }, { passive: true });
     // A birth has its own sound, and a death is told in silence.
     bus.on('alert', (e) => { if (e.kind !== 'birth' && e.kind !== 'death' && e.kind !== 'money') this.news(); });
     bus.on('mazeDone', () => this.news());

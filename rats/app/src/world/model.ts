@@ -264,7 +264,7 @@ export class WorldModel {
       const see = (y: number, hy: number, d: number): void => {
         if (d < 0.01 && y - hy > p.y + 0.05 && y - hy < p.y + 0.3)
           c = Math.max(c, 0.72); // a roof
-        else if (d < 0.09 && y + hy > p.y + 0.06 && y - hy < p.y + 0.05) near = Math.max(near, 1 - d / 0.09); // a side to press against
+        else if (d < 0.09 && y + hy > p.y + 0.06 && y - hy < p.y + 0.05) near = Math.max(near, 1 - Math.max(0, d) / 0.09); // a side to press against
       };
       for (const i of this.placed) if (i.item.zone === zone) for (const b of i.boxes) see(b.y, b.hy, distXZ(b, p.x, p.z));
       if (zone === 'cage') {
@@ -350,7 +350,7 @@ export class WorldModel {
       case 'chew':
         if (!it || it.wear >= 1) return 0;
         it.wear = Math.min(1, it.wear + dt / 9000);
-        this.pulse('chew', a);
+        this.pulse('gnaw', a);
         return 1;
       case 'treat': {
         if (!it) return 0;
@@ -387,14 +387,14 @@ export class WorldModel {
   }
   /** When each place in use was last heard, so that two rats gnawing at once are both heard. */
   private readonly pulses = new Map<string, number>();
-  private pulse(id: 'dig' | 'chew', a: Affordance): void {
+  private pulse(id: 'dig' | 'gnaw', a: Affordance): void {
     if (this.clock - (this.pulses.get(a.id) ?? -1) > 0.25) {
       this.pulses.set(a.id, this.clock);
       this.sound(id, a.focus, 0.7, 1);
     }
   }
   private sound(
-    id: 'bottle' | 'lever' | 'rustle' | 'door' | 'wheel' | 'dig' | 'chew' | 'treat' | 'pour',
+    id: 'bottle' | 'wheel' | 'lever' | 'rustle' | 'door' | 'doorShut' | 'lidOpen' | 'lidShut' | 'tap' | 'dig' | 'gnaw' | 'treat',
     p: Vector3,
     gain: number,
     pitch: number,
@@ -407,7 +407,7 @@ export class WorldModel {
     state.housing.doorOpen = open;
     const d = CAGE.door;
     this.t.set(CAGE.x1, (d.y0 + d.y1) / 2, (d.z0 + d.z1) / 2);
-    this.sound('door', this.t, 1, open ? 1 : 0.92);
+    this.sound(open ? 'door' : 'doorShut', this.t, 1, 1);
     this.sync(state);
     this.bus.emit('changed', { what: 'housing' });
   }
@@ -433,7 +433,7 @@ export class WorldModel {
     if (open) p.item.lid = true;
     else delete p.item.lid;
     this.t.set(p.x, p.y + D.nest.h, p.z);
-    this.sound('door', this.t, 0.4, open ? 0.72 : 0.66);
+    this.sound(open ? 'lidOpen' : 'lidShut', this.t, 0.4, 1);
     this.house = '';
     this.sync(state);
     this.bus.emit('disturb', { what: 'lid', itemId: id, open, pos: [p.x, p.y + 0.05, p.z] });
@@ -444,7 +444,7 @@ export class WorldModel {
   private tap(p: Placed, who: Rat): void {
     this.offerRoof(p.item.id, 0);
     this.t.set(p.x, p.y + D.nest.h, p.z);
-    this.sound('lever', this.t, 0.4, 0.7);
+    this.sound('tap', this.t, 0.4, 1);
     const [x, z] = wayDown(p, this.placed, who.pos[0], who.pos[2]);
     const to: [number, number, number] = [x, p.item.zone === 'cage' ? this.floorAt('cage', x, z) : p.y, z];
     const pos: [number, number, number] = [p.x, p.y + D.nest.h, p.z];

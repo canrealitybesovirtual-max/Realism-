@@ -245,6 +245,8 @@ function rescue(s: GameState, r: Rat, f: Fittings, bus: Bus): void {
 }
 
 // ─────────────────────────────── once a day
+/** As far as trust goes in a rat that has only ever seen and heard you: not quite far enough to come and smell a hand. */
+export const SIGHT = 0.16;
 function daily(s: GameState, f: Fittings, rng: Rng, bus: Bus, mode: Mode): void {
   const bio = s.time.bio, crowd = crowding(s);
   for (const id in s.rats) {
@@ -256,8 +258,8 @@ function daily(s: GameState, f: Fittings, rng: Rng, bus: Bus, mode: Mode): void 
       const kind = dailyRisk(s, r, f, crowd, rng);
       if (kind) fallIll(r, kind, bio);
     }
-    // While days fly past you still sit with them a little. That earns a nodding trust, never a close one.
-    if (!mode.live && r.trust < 0.45) r.trust = Math.min(0.45, r.trust + 0.004);
+    // While days fly past you still sit with them a little: they get used to the sight of you, and no more.
+    if (!mode.live && r.trust < SIGHT) r.trust = Math.min(SIGHT, r.trust + 0.004);
   }
   if (!mode.safe) catchMites(s, rng);
   if (!mode.live) {

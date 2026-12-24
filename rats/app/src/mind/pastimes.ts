@@ -80,7 +80,7 @@ export function* wheel(a: Agent): Script {
     if (B.mode === 'wheel') {
       B.mode = 'ground';
       B.speed = 0;
-      a.mover.settle(out, f.set(-Math.sin(yaw), 0, -Math.cos(yaw)), u.set(0, 1, 0), 0.6);
+      a.mover.settle(out, f.set(-Math.sin(yaw), 0, -Math.cos(yaw)), u.set(0, 1, 0), 0.6, true);
       if (a.act.id === 'wheel' || a.act.id === 'sniff') a.set('walk', { power: 0.3 });
     }
     a.leave();
@@ -193,7 +193,7 @@ export function* tunnel(a: Agent): Script {
   if (!(yield* a.visit(w, { gait: 'trot' }))) return;
   a.leave();
   const inside = w.focus.clone(),
-    far = inside.clone().multiplyScalar(2).sub(w.pos);
+    far = inside.clone().multiplyScalar(2).sub(w.pos).setY(w.pos.y);
   for (let i = 0, n = r.int(1, 3); i < n; i++) {
     const to = i % 2 ? w.pos : far;
     if (!hub.world.project(to, a.zone, hub.hit, 0.12)) break;

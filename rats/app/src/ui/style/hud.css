@@ -97,6 +97,20 @@
   .when .daycurve {
     display: none;
   }
+  /* A narrow phone, or larger text on any: the buttons move closer together, so that all of them stay on the page. */
+  .timebar {
+    max-width: 100%;
+  }
+  .when {
+    padding-right: 2px;
+  }
+  .timebar .pace {
+    padding: 0 5px;
+  }
+  .timebar .iconbtn {
+    flex: 0 1 44px;
+    min-width: 34px;
+  }
 }
 .pace:hover {
   background: var(--raise);
@@ -148,7 +162,7 @@
   top: 60px;
   left: 0;
   min-width: 210px;
-  max-height: calc(100dvh - 88px - var(--safe-t));
+  max-height: calc(100dvh / var(--scale) - 88px - var(--safe-t));
   overflow-y: auto;
   scrollbar-width: none;
   padding: 6px;
@@ -194,7 +208,7 @@
   background: var(--soft);
 }
 .news {
-  width: min(370px, calc(100vw - 28px));
+  width: min(370px, calc(100vw / var(--scale) - 28px));
 }
 .news li button {
   display: flex;
@@ -784,7 +798,7 @@ kbd {
     position: fixed;
     right: calc(14px + var(--safe-r));
     bottom: calc(76px + var(--safe-b));
-    width: min(400px, 48vw);
+    width: min(400px, 48vw / var(--scale));
     justify-items: end;
   }
   .hud.in-maze:not(.narrow) .below .notices {

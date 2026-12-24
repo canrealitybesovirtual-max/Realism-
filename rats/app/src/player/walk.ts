@@ -2,6 +2,7 @@
 import { Vector3 } from 'three';
 import type { Bus, Minds, RoomMap, SurfaceKind } from '../core/types';
 import { BODY_R, planOf, slide, standable, type Plan } from './collide';
+import { Ease } from './ease';
 
 export const EYE = 1.62,
   EYE_LOW = 0.92;
@@ -33,8 +34,7 @@ export class Walker {
   yaw = 0;
   pitch = 0;
   readonly plan: Plan;
-  /** Standing or crouched, eased. */
-  height = EYE;
+  private readonly rise = new Ease(EYE);
   speed = 0;
   private vx = 0;
   private vz = 0;
@@ -49,6 +49,14 @@ export class Walker {
   ) {
     this.plan = planOf(map);
     this.pos.y = map.floorY;
+  }
+
+  /** Standing or crouched, or on the way. */
+  get height(): number {
+    return this.rise.x;
+  }
+  set height(y: number) {
+    this.rise.set(y);
   }
 
   stand(x: number, z: number): void {
@@ -67,8 +75,7 @@ export class Walker {
   move(dt: number, s: Steps, minds: Minds): void {
     const want = s.eye || (s.low ? EYE_LOW : EYE),
       was = this.height;
-    this.height += (want - was) * (1 - Math.exp(-dt * 5));
-    if (Math.abs(want - this.height) < 1e-3) this.height = want;
+    this.rise.to(want, 0.85, dt);
     // The head tips along, so that what one looks at stays where it is in the view, unless one has turned away from it.
     if (s.watch && was !== this.height) {
       const dx = s.watch.x - this.pos.x,

@@ -15,11 +15,13 @@ import './style/laptop.css';
 import './style/apps.css';
 import './style/dialogs.css';
 import { App, type Actions, type View } from './app';
+import { keepCard } from './copy';
 import type { AppCtx, UiOptions } from './ctx';
 import type { Moment } from './dialogs';
 import { createGuide } from './guide';
 import { TOOLS, type Notice } from './hud';
 import { createIdleScreen } from './idle';
+import { MazeTale } from './mazeTale';
 import type { Place } from './nav';
 import { pictureOf } from './parts';
 
@@ -54,7 +56,8 @@ export interface GameUi extends Ui {
   dispose(): void;
 }
 
-const FADE_AFTER = 4.5,
+const LARGE = 1.18,
+  FADE_AFTER = 4.5,
   /** Seconds a line stays: the answer to a press goes sooner than news. */ SAID_FOR = 4,
   NOTICE_FOR = 7,
   MAX_NOTICES = 3,
@@ -80,7 +83,7 @@ export function createUi(o: UiOptions): GameUi {
     narrow: false,
     mode: 'intro',
     pop: '',
-    maze: { running: null, since: 0, at: null },
+    maze: { running: null, since: 0, at: null, tale: new MazeTale() },
     started: false,
     laptop: false,
     place: null,
@@ -100,6 +103,8 @@ export function createUi(o: UiOptions): GameUi {
     calm = 0,
     idleOn = false,
     whole = false,
+    /** Larger text: everything is laid out for a smaller page and drawn that much bigger. */
+    scale = 1,
     laptopEl: HTMLElement | null = null;
   const rect = { x: 0, y: 0, w: 0, h: 0 };
   const touchUi = () => {
@@ -189,10 +194,10 @@ export function createUi(o: UiOptions): GameUi {
     const zoom = Math.min(1.9, Math.max(1, Math.min(w / 1180, hh / 720)));
     laptopEl.classList.toggle('full', !real);
     whole = !real;
-    st.left = `${x / zoom}px`;
-    st.top = `${y / zoom}px`;
-    st.width = `${w / zoom}px`;
-    st.height = `${hh / zoom}px`;
+    st.left = `${x / zoom / scale}px`;
+    st.top = `${y / zoom / scale}px`;
+    st.width = `${w / zoom / scale}px`;
+    st.height = `${hh / zoom / scale}px`;
     st.setProperty('zoom', String(zoom));
   };
   const openLaptop = (at?: Place) => {
@@ -347,8 +352,8 @@ export function createUi(o: UiOptions): GameUi {
     if (e.type === 'pointerdown' || !document.pointerLockElement) wake();
   };
   const onSize = () => {
-    const narrow = innerWidth < 620,
-      small = narrow || innerHeight < 480;
+    const narrow = innerWidth < 620 * scale,
+      small = narrow || innerHeight < 480 * scale;
     if (narrow !== v.narrow || small !== v.small) {
       v.narrow = narrow;
       v.small = small;
@@ -362,7 +367,7 @@ export function createUi(o: UiOptions): GameUi {
     const left = v.touch && o.getState().settings.leftHanded;
     stickEl.hidden = !v.touch || !v.started || v.mode !== 'walk';
     stickEl.style.left = left ? `${innerWidth - 96}px` : '96px';
-    stickEl.style.top = `${innerHeight - 104 - docked}px`;
+    stickEl.style.top = `${innerHeight - 104 - docked * scale}px`;
     el.classList.toggle('lefty', left);
   }
   const fontReady = () => {
@@ -380,7 +385,9 @@ export function createUi(o: UiOptions): GameUi {
   const settings = () => {
     const s = o.getState().settings;
     el.classList.toggle('still', s.reducedMotion);
-    restStick();
+    scale = s.largeText ? LARGE : 1;
+    el.style.setProperty('--scale', String(scale));
+    onSize();
   };
   const offs = [
     o.bus.on('alert', e => {
@@ -417,6 +424,7 @@ export function createUi(o: UiOptions): GameUi {
   let minute = -1,
     speed = -1,
     alerts = -1,
+    played = 0,
     sinceDraw = 1,
     sincePanel = 0,
     idleMinute = -1,
@@ -514,6 +522,7 @@ export function createUi(o: UiOptions): GameUi {
     },
     update(dt, s: GameState) {
       const p = o.player();
+      played += dt;
       sinceDraw += dt;
       sincePanel += dt;
       sinceIdle += dt;
@@ -555,10 +564,16 @@ export function createUi(o: UiOptions): GameUi {
         v.maze.running = running;
         v.maze.since = ran = 0;
         dirty = true;
+        const at = running && o.minds().runtimes.get(running)?.body.pos;
+        if (at) v.maze.tale.begin(at, s);
       }
-      if (running && s.time.speed && Math.floor((ran += dt)) !== v.maze.since) {
-        v.maze.since = Math.floor(ran);
-        dirty = true;
+      if (running && s.time.speed) {
+        const rt = o.minds().runtimes.get(running);
+        if (rt && v.maze.tale.follow(dt, rt.body.pos, rt.act.id)) dirty = true;
+        if (Math.floor((ran += dt)) !== v.maze.since) {
+          v.maze.since = Math.floor(ran);
+          dirty = true;
+        }
       }
       if (dot !== v.dot) {
         v.dot = dot;
@@ -593,6 +608,11 @@ export function createUi(o: UiOptions): GameUi {
       if (v.started && sincePhoto > PHOTO_EVERY) {
         sincePhoto = 0;
         takePhoto(s);
+        // On one's feet, between two things to do.
+        if (mode === 'walk' && !v.ask && !v.moment && (v.ask = keepCard(ctx, played))) {
+          document.exitPointerLock?.();
+          dirty = true;
+        }
       }
       calm += dt;
       if (guide.pointing || v.pop) calm = 0;

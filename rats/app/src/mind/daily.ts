@@ -1,6 +1,7 @@
 import { Vector3 } from 'three';
 import type { Affordance } from '../core/types';
 import { foodPerDay, waterPerDay } from '../sim/care';
+import { bedOf, nestling } from '../sim/diary';
 import type { Agent, Script } from './agent';
 import { openSpot, roomFor } from './crowd';
 import { isNursing, nursery, pupsOf } from './family';
@@ -12,6 +13,7 @@ import { clamp, ramp, toward } from './util';
 /** Rates of `World.use`: grams and millilitres per second. */
 const GRAMS = 0.018,
   ML = 0.032;
+const q = new Vector3();
 
 // ─────────────────────────────── little things in between
 /** What a rat does while it does nothing: scan, sniff, scratch an itch, shift. Never twice the same for long. */
@@ -116,6 +118,7 @@ export function* eat(a: Agent): Script {
       if (r.chance((0.35 + (others ? 0.3 : 0) + 0.25 * a.wary) * k) && quietSpot(a, spot)) {
         a.leave();
         yield* a.go(spot, { gait: 'trot', as: 'carry', holding: 'pellet' });
+        if (nestling(hub.state, a.rat.pos, a.zone) === 'nest box') hub.state.marks['stash'] = hub.state.time.bio;
       }
       yield* eatHeld(a);
       if (n.hunger > enough && r.chance(0.5 * k)) yield* a.pose('groomFace', r.range(1.6, 3.2), { power: 0.5 });
@@ -183,7 +186,7 @@ export function bedPick(a: Agent): Affordance | null {
   const hot = a.needs.warmth < 0.12 ? 0.12 : 0,
     shelter = 0.5 - 0.6 * ramp(a.trust, 0.25, 0.7);
   return best(a, 'sleep', (o, d) => {
-    let s = 0.55 * o.value() + shelter * a.hub.coverOf(o) - 0.22 * d + (a.home === o.id ? 0.18 : 0) + a.hub.rng.range(0, 0.22);
+    let s = 0.55 * o.value() + shelter * Math.min(1, 1.35 * a.hub.coverOf(o)) - 0.22 * d + (a.home === o.id ? 0.18 : 0) + a.hub.rng.range(0, 0.22);
     for (const f of a.hub.list)
       if (f !== a && f.zone === a.zone && (o.users.has(f.id) || (f.asleep && f.body.pos.distanceTo(o.pos) < 0.16))) {
         const like = a.rat.bonds[f.id]?.affinity ?? -0.15;
@@ -192,6 +195,9 @@ export function bedPick(a: Agent): Affordance | null {
     return a.wary > 0.4 && a.hub.coverOf(o) < 0.8 ? s - 0.6 : s;
   });
 }
+/** Who lies against it. */
+const bedfellow = (a: Agent): Agent | undefined =>
+  a.hub.list.find((o) => o !== a && o.zone === a.zone && o.packed && o.body.pos.distanceTo(a.body.pos) < 0.13 * a.size);
 export function* sleep(a: Agent): Script {
   const { hub } = a,
     r = hub.rng,
@@ -232,30 +238,63 @@ export function* sleep(a: Agent): Script {
     if (a.rt.mood.joy > 0.2 && a.fear < 0.1 && r.chance(0.4)) yield* brux(a, r.range(2.5, 6) * k);
     a.asleep = true;
     a.sleptAt = hub.clock;
+    hub.state.marks[bedOf(a.id)] = hub.state.time.bio;
     // At dusk they get up although they could sleep on; at noon they sleep themselves out.
     const early = r.range(0.06, 0.14),
       rested = (): boolean => n.sleep <= early + 0.2 * hub.lively;
     while (!rested()) {
-      const mate = a.hub.list.find((o) => o !== a && o.zone === a.zone && o.packed && o.body.pos.distanceTo(a.body.pos) < 0.13 * a.size);
+      const mate = bedfellow(a);
       a.set(mate ? 'sleepPile' : n.warmth > 0.3 || r.chance(0.6) ? 'sleepCurl' : 'sleepFlat', {
         partner: mate?.id ?? null,
         power: 0.1,
         side: r.chance(0.5) ? 1 : -1,
       });
-      const until = r.range(90, 300) / Math.pow(hub.pace, 0.3);
+      const until = r.range(85, 190) / Math.pow(hub.pace, 0.1);
       // (Asked to shuffle over, it lies down anew.)
       yield () => a.act.t > until || rested() || (a.act.id === 'rest' && !a.mover.busy);
-      if (!rested() && r.chance(0.5)) {
-        a.mover.spin(r.range(-0.9, 0.9), 1);
-        yield () => !a.mover.busy;
-      } // shifts in its sleep
+      if (rested() || a.act.t <= until) continue;
+      if (!(yield* stir(a, bed ? at : a.body.pos.clone()))) break;
+      bed?.users.add(a.id);
     }
     a.asleep = false;
     yield* wakeUp(a);
   } finally {
     a.asleep = a.packed = false;
+    delete hub.state.marks[bedOf(a.id)];
     a.leave();
   }
+}
+/**
+ * Rats sleep in short bouts. Every so often one surfaces, lifts its head, sees to some small thing and drops off again: it turns over,
+ * scratches, washes, climbs over to the other side of its friend, or goes for a sip and comes back to bed. (False when it cannot get back.)
+ */
+function* stir(a: Agent, bed: Vector3): Script<boolean> {
+  const { hub } = a,
+    r = hub.rng,
+    k = r();
+  a.asleep = false;
+  yield* a.pose('rest', r.range(2, 5) * hub.short, { power: 0.3 });
+  if (k < 0.16) yield* scratch(a);
+  else if (k < 0.34) yield* a.pose(r.chance(0.5) ? 'groomFace' : 'groomFlank', r.range(3, 7), { side: r.chance(0.5) ? 1 : -1, power: 0.5 });
+  else if (k < 0.42) yield* a.pose('yawn', 1.8);
+  else if (k < 0.62) {
+    const mate = bedfellow(a),
+      w = r.range(0, 6.28),
+      to = mate
+        ? mate.body.pos.clone().multiplyScalar(2).sub(a.body.pos)
+        : new Vector3(bed.x + Math.sin(w) * 0.05 * a.size, bed.y, bed.z + Math.cos(w) * 0.05 * a.size);
+    // (Only to another place in the same bed.)
+    if (hub.world.project(to, a.zone, hub.hit, 0.03) && Math.abs(hub.hit.pos.y - a.body.pos.y) < 0.02 && hub.world.cover(hub.hit.pos, a.zone) > a.cover - 0.2)
+      yield* a.go(hub.hit.pos, { gait: 'creep' });
+  } else if (k < 0.74 && a.needs.thirst > 0.22) {
+    a.packed = false;
+    yield* drink(a);
+    if (!(yield* a.go(bed, { gait: 'amble' }))) return false;
+    a.packed = true;
+  }
+  yield* a.turn(q.set(r.range(-1, 1), 0, r.range(-1, 1)).add(a.body.pos), 1.6);
+  yield* a.pose('rest', r.range(2, 5) * hub.short, { power: 0.2 });
+  return (a.asleep = true);
 }
 /** Yawn, stretch, wash, and then the day can begin. */
 export function* wakeUp(a: Agent): Script {
@@ -303,7 +342,8 @@ const SEAT = 0.06;
 function* flatter(a: Agent): Script {
   const { hub, body, zone } = a,
     to = new Vector3();
-  if (body.mode !== 'ground' || !hub.nav(zone) || roomFor(hub, zone, body.pos, SEAT)) return;
+  // (In the nest there is always room to sit.)
+  if (body.mode !== 'ground' || !hub.nav(zone) || (a.cover > 0.8 && body.surface === 'bedding') || roomFor(hub, zone, body.pos, SEAT)) return;
   if (!openSpot(hub, zone, body.pos, SEAT, to, 0.18)) {
     const bed = best(a, 'sleep', (_o, d) => (d < 0.3 ? -d : NO));
     if (!bed) return;

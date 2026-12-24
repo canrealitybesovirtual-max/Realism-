@@ -1,16 +1,18 @@
-import type { SoundEvent } from '../core/types';
+import type { PlacedItem, SoundEvent } from '../core/types';
 import { REF, type Graph } from './graph';
-import { dbGain, LOOP_LEVEL, loopOf, shotFor, type LoopName, type Shot } from './mix';
+import { dbGain, isLoop, LOOP_LEVEL, loopOf, OPEN, shellAt, shotFor, type LoopName, type Shot } from './mix';
 
 type OneShotId = Parameters<typeof shotFor>[0];
-interface Voice { gain: GainNode; pan: PannerNode | null; src: AudioBufferSourceNode | null; until: number; score: number; }
+interface Voice { gain: GainNode; wall: BiquadFilterNode | null; pan: PannerNode | null; src: AudioBufferSourceNode | null; until: number; score: number; }
 interface Loop extends Voice {
   name: LoopName; x: number; y: number; z: number; from: number; dur: number;
-  gainNow: number; rateNow: number; target: number; rate: number; last: number; hold: number; born: number;
+  gainNow: number; rateNow: number; target: number; rate: number; last: number; hold: number; born: number; cut: number;
 }
 
 const DROP_DB = -72;      // quieter than this at the listener is not worth a voice
 const STEAL = 0.007;      // seconds to duck a voice that is taken over
+/** How long a sound that goes on lasts when it is reported only once: a groomed rat grinds its teeth for a moment, not for one tick. */
+const ONCE = 0.55, ONCE_BRUX = 1.5;
 
 /** A fixed set of voices. Nothing is created per sound except the source node Web Audio insists on. */
 export class Voices {
@@ -19,16 +21,18 @@ export class Voices {
   private readonly loops: Loop[] = [];
   private readonly lastAt = new Map<string, number>();
   private readonly lastTake = new Map<unknown, number>();
-  private readonly shot: Shot = { takes: [], db: 0, rate: 1, vary: 0, priority: 0, gap: 0 };
+  private readonly shot: Shot = { takes: [], db: 0, rate: 1, vary: 0, priority: 0, gap: 0, delay: 0 };
   private seed = 0x2f6e2b1;
   /** Listener position, kept by the owner. */
   lx = 0; ly = 1.6; lz = 0;
+  /** What stands about, kept by the owner: a rat in the nest box is heard through its wood. */
+  items: readonly PlacedItem[] = [];
 
   constructor(private readonly g: Graph, private readonly buffer: AudioBuffer, private readonly shift: number, shots: number, loops: number) {
     for (let i = 0; i < shots; i++) this.shots.push(this.voice(true));
     for (let i = 0; i < 4; i++) this.flats.push(this.voice(false));
     for (let i = 0; i < loops; i++) {
-      const rest = { x: 0, y: 0, z: 0, from: 0, dur: 1, gainNow: 0, rateNow: 1, target: 0, rate: 1, last: 0, hold: 0.5, born: 0 };
+      const rest = { x: 0, y: 0, z: 0, from: 0, dur: 1, gainNow: 0, rateNow: 1, target: 0, rate: 1, last: 0, hold: 0.5, born: 0, cut: OPEN.cut };
       this.loops.push({ ...this.voice(true), name: 'sniff', ...rest });
     }
   }
@@ -38,12 +42,13 @@ export class Voices {
 
   private voice(positioned: boolean): Voice {
     const gain = new GainNode(this.g.ctx, { gain: 0 });
-    let pan: PannerNode | null = null;
+    let pan: PannerNode | null = null, wall: BiquadFilterNode | null = null;
     if (positioned) {
       pan = new PannerNode(this.g.ctx, { panningModel: this.g.hrtf ? 'HRTF' : 'equalpower', distanceModel: 'inverse', refDistance: REF, rolloffFactor: 1, maxDistance: 50 });
-      gain.connect(pan).connect(this.g.dry); gain.connect(this.g.wet);
+      wall = new BiquadFilterNode(this.g.ctx, { type: 'lowpass', frequency: OPEN.cut, Q: -3 });
+      gain.connect(wall); wall.connect(pan).connect(this.g.dry); wall.connect(this.g.wet);
     } else gain.connect(this.g.flat);
-    return { gain, pan, src: null, until: 0, score: -999 };
+    return { gain, wall, pan, src: null, until: 0, score: -999 };
   }
 
   private rnd(): number { this.seed = (Math.imul(this.seed, 1664525) + 1013904223) >>> 0; return this.seed / 4294967296; }
@@ -52,11 +57,11 @@ export class Voices {
 
   play(e: SoundEvent): void {
     if (e.gain <= 0) return;
-    if (e.id in LOOP_LEVEL) { if (e.pos) this.sustain(e.id as LoopName, e.pos, e.gain, e.pitch); return; }
+    if (isLoop(e.id)) { if (e.pos) this.sustain(e.id, e.pos, e.gain, e.pitch); return; }
     const s = shotFor(e.id as OneShotId, e.pitch, e.surface, this.shot), now = this.g.ctx.currentTime;
     const since = now - (this.lastAt.get(e.id) ?? -9);
     if (since < s.gap) return;
-    const p = e.pos, near = p ? REF / this.distance(p[0], p[1], p[2]) : REF, db = s.db + 20 * Math.log10(e.gain);
+    const p = e.pos, near = p ? REF / this.distance(p[0], p[1], p[2]) : REF, shell = p ? shellAt(this.items, p[0], p[1], p[2]) : OPEN, db = s.db + shell.db + 20 * Math.log10(e.gain);
     const here = db + 20 * Math.log10(near / REF);
     if (here < DROP_DB - s.priority * 2) return;
     const v = this.take(p ? this.shots : this.flats, now, s.priority * 12 + here);
@@ -68,12 +73,12 @@ export class Voices {
     this.lastTake.set(s.takes, i);
     const [at, dur] = s.takes[i] as [number, number];
     const rate = Math.min(2.5, Math.max(0.4, s.rate * (1 + s.vary * (this.rnd() - 0.5)))), level = dbGain(db + (s.vary ? 3 : 0) * (this.rnd() - 0.5)) / (p ? REF : 1);
-    const src = new AudioBufferSourceNode(this.g.ctx, { buffer: this.buffer, playbackRate: rate }), busy = v.until > now, t = busy ? now + STEAL : now;
+    const src = new AudioBufferSourceNode(this.g.ctx, { buffer: this.buffer, playbackRate: rate }), busy = v.until > now, t = now + Math.max(busy ? STEAL : 0, s.delay);
     const a = v.gain.gain;
     a.cancelScheduledValues(now);
-    if (busy) { a.setTargetAtTime(0, now, STEAL / 4); v.src?.stop(t); }
+    if (busy) { a.setTargetAtTime(0, now, STEAL / 4); v.src?.stop(now + STEAL); }
     a.setValueAtTime(level, t);
-    if (p) place(v.pan!, p[0], p[1], p[2]);
+    if (p) { place(v.pan!, p[0], p[1], p[2]); v.wall!.frequency.setValueAtTime(shell.cut, t); }
     v.src?.disconnect();
     src.connect(v.gain); src.start(t, at + this.shift, dur);
     v.src = src; v.until = t + dur / rate; v.score = s.priority * 12 + here;
@@ -99,10 +104,10 @@ export class Voices {
       const d = Math.hypot(o.x - p[0], o.y - p[1], o.z - p[2]);
       if (d < best) { best = d; l = o; }
     }
-    const near = REF / this.distance(p[0], p[1], p[2]);
+    const near = REF / this.distance(p[0], p[1], p[2]), shell = shellAt(this.items, p[0], p[1], p[2]);
     // The wheel reports metres a second; the recording is of one metre a second.
     const rate = name === 'wheel' ? Math.min(2.4, Math.max(0.3, pitch)) ** 0.8 : Math.min(1.7, Math.max(0.6, pitch));
-    const at = loopOf(name), full = dbGain(LOOP_LEVEL[name] - at.db) * Math.min(gain, 2) / REF;
+    const at = loopOf(name), full = dbGain(LOOP_LEVEL[name] + shell.db - at.db) * Math.min(gain, 2) / REF;
     let t = now;
     if (l) l.hold = Math.min(1, Math.max(0.28, 0.6 * l.hold + 0.4 * 2.4 * (now - l.last), (now - l.last) * 1.5));
     else {
@@ -113,7 +118,7 @@ export class Voices {
         this.end(free, now); t = now + 0.02;
       }
       l = free;
-      l.name = name; l.born = t; l.hold = 0.55; l.gainNow = 0; l.from = at.at[0]! + this.shift; l.dur = at.at[1]!;
+      l.name = name; l.born = t; l.hold = name === 'brux' ? ONCE_BRUX : ONCE; l.gainNow = 0; l.from = at.at[0]! + this.shift; l.dur = at.at[1]!;
       l.rateNow = rate * (0.94 + 0.12 * this.rnd());
       if (t === now) l.gain.gain.cancelScheduledValues(now);
       l.gain.gain.setValueAtTime(0, t);
@@ -121,6 +126,7 @@ export class Voices {
       src.connect(l.gain); src.start(t, l.from + this.rnd() * l.dur);
       l.src = src;
     }
+    if (shell.cut !== l.cut) { l.wall!.frequency.setTargetAtTime(shell.cut, t, l.target === 0 ? 0.001 : 0.08); l.cut = shell.cut; }
     // Glide to where it is now; two heads close together share one sound between them.
     const k = l.target === 0 ? 1 : 0.35;
     if (Math.abs(l.x - p[0]) + Math.abs(l.y - p[1]) + Math.abs(l.z - p[2]) > 0.002 || k === 1) {

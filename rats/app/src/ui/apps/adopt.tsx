@@ -1,7 +1,7 @@
 /** Breeder and rescue listings, and one page per rat with honest housing advice. */
 import { useState } from 'preact/hooks';
 import type { Listing } from '../../core/types';
-import { groupAdvice, type Advice } from '../advice';
+import { groupAdvice, tooYoung, type Advice } from '../advice';
 import { stageOf } from '../../sim/lifecycle';
 import { useApp } from '../ctx';
 import { dividerNeeds, fitDivider, needText } from '../divider';
@@ -175,10 +175,11 @@ function Detail({ l }: { l: Listing }) {
       return;
     }
     const need = dividerNeeds(s),
+      young = tooYoung([...Object.values(s.rats), ...list.map(x => x.rat)], now),
       cost = list.reduce((n, x) => n + x.price, 0);
     app.ask({
       title: 'Females and males together?',
-      body: `Left together they will have pups within weeks, often ten at a time. The divider splits the cage in two halves. ${lonely(list)}${
+      body: `Left together they will have pups within weeks, often ten at a time. ${young && `${young} `}The divider splits the cage in two halves. ${lonely(list)}${
         need ? ` It needs ${needText(need)}.` : ''
       }`,
       yes: need ? `Fit the divider for ${money(need.price)}` : 'Fit the divider',

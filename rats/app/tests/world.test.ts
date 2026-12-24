@@ -372,8 +372,12 @@ describe('nest box', () => {
     const box = byKind(k.s, 'nestBox');
     const roof = (): boolean => k.w.affordances('cage').some(a => a.itemId === box.id && a.kind === 'perch');
     expect(roof()).toBe(true);
+    const bed = new Vector3(box.x, box.y + 0.02, box.z);
+    expect(k.w.cover(bed, 'cage')).toBeGreaterThan(0.85);
     expect(k.w.setLid(box.id, true, k.s)).toBeNull();
     expect(box.lid).toBe(true);
+    // Whoever lies in there is out in the open now, and a hand may go to it.
+    expect(k.w.cover(bed, 'cage')).toBeLessThan(0.75);
     expect(roof()).toBe(false);
     settle(k);
     expect(k.w.lidOf(box.id)).toBe(1);

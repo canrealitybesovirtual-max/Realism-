@@ -3,7 +3,7 @@ import { Raycaster, Vector3 } from 'three';
 import type { RatId, RatView } from '../core/types';
 import { CAGE, D } from '../world/kinds';
 import type { Placed } from '../world/layout';
-import { fromEye, level, type Ctx } from './ctx';
+import { above, fromEye, level, sound, surfaceAt, type Ctx } from './ctx';
 import { POINT } from './hand/limb';
 import { DOOR, WALL, doorZ } from './reach';
 import { clamp, smooth } from './rig';
@@ -36,24 +36,38 @@ const p = new Vector3(),
   rump = new Vector3();
 
 /**
- * Lower corner of the view on the writing hand's side, at a comfortable distance, for things held ready. Zooming in leaves the hand where it is,
- * and in a tall narrow picture it is held farther off, or it would fill half the width.
+ * Lower corner of the view on the writing hand's side, at a comfortable distance, for things held ready. Zooming in leaves the hand where it is
+ * as long as it can still be seen there, in a tall narrow picture it is held farther off, or it would fill half the width, and an open card
+ * leaves it the corner of what is still free. With the wire close before one's nose it is held nearer, at the same place in the picture.
  */
 export function corner(c: Ctx, right: number, down: number, out: Vector3, side = c.main.side): Vector3 {
   const cam = c.stage.camera,
     lean = c.mode === 'lean',
+    aside = lean ? c.cover.right : 0,
+    under = lean ? c.cover.bottom : 0,
     off = 1 + 0.35 * smooth(1, 0.5, cam.aspect),
-    far = (lean ? 0.44 : 0.38) * off,
-    h = far * Math.tan((Math.max(cam.fov, 34) * Math.PI) / 360);
-  fromEye(c, Math.min(0.24, h * cam.aspect * right) * side, 0, far, out);
+    // Leaning in, an arm stretched toward the wire takes the least of the picture.
+    room = lean ? (cam.position.x - WALL) / Math.max(0.3, Math.sin(cam.rotation.y)) - 0.1 : 0,
+    far = lean ? clamp(room, 0.28, 0.62) : 0.38 * off,
+    h = far * Math.tan((Math.max(cam.fov, 34) * Math.PI) / 360),
+    // Half the height of the picture out there, as it is.
+    r = far * Math.tan((cam.fov * Math.PI) / 360),
+    x = Math.min(0.24, Math.min(h * right, r * Math.max(right, 0.8)) * cam.aspect * (1 - Math.abs(aside))),
+    y = Math.min(0.2 * off, Math.min(h * down, r * Math.max(down, 0.8)) * (1 - under));
+  fromEye(c, x * side - r * cam.aspect * aside, 0, far, out);
   // Below the middle of the picture as it is seen, also when looking down.
-  return out.setY(cam.position.y + far * Math.tan(cam.rotation.x) - Math.min(0.2 * off, h * down));
+  out.setY(cam.position.y + far * Math.tan(cam.rotation.x) - y + r * under);
+  const wire = WALL + 0.045 - cam.position.x;
+  if (lean && wire < 0 && out.x < WALL + 0.045 && out.y < c.space.top + 0.06) out.sub(cam.position).multiplyScalar(Math.max(0.6, wire / (out.x - cam.position.x))).add(cam.position);
+  return out;
 }
 
 export class Touching {
   /** Open hand laid down: where, or null. */
   private laid: Vector3 | null = null;
   private laidIn = false;
+  /** The hand has come to rest there. */
+  private settled = false;
   private offered = false;
   private empty = 0;
   /** Rat under the hand. */
@@ -91,6 +105,7 @@ export class Touching {
     this.c.wake();
     (this.laid ??= new Vector3()).copy(at);
     this.laidIn = inCage;
+    this.settled = false;
   }
   takeBack(): void {
     this.laid = null;
@@ -272,13 +287,9 @@ export class Touching {
       // The view may drift while the pointer rests: the hand then stays with the rat or the spot it was shown.
       if (!to.on || ((!touch || pressed) && Math.hypot(x - to.x, y - to.y) > 0.012)) {
         to.on = false;
-        if (a.zone !== 'cage' || (touch && !pressed)) return 'near';
-        to.on = true;
-        to.x = x;
-        to.y = y;
-        to.rat = a.kind === 'rat' ? a.rat : null;
-        to.at.copy(a.spot).y += 0.034;
-        if (a.kind === 'item' && a.item && a.point.y > a.spot.y + 0.05) to.at.copy(a.point).y += 0.03;
+        if (touch && !pressed) return 'near';
+        this.show();
+        if (!to.on) return 'near';
       }
       if (to.rat && c.views().has(to.rat) && c.state.rats[to.rat]?.where === 'cage') this.beforeNose(to.rat, to.at);
       out.copy(to.at);
@@ -293,7 +304,8 @@ export class Touching {
       return 'bars';
     }
     this.target.on = false;
-    if (c.mode !== 'walk' && c.mode !== 'sit') return 'near';
+    // (One who is still on the way there does not bend down for what the eye happens to pass.)
+    if ((c.mode !== 'walk' && c.mode !== 'sit') || c.rig.arrived < 0.95) return 'near';
     if (a.kind === 'rat' && a.rat && c.state.rats[a.rat]?.where !== 'cage' && within(c, a.point)) {
       this.beforeNose(a.rat, out);
       return 'out';
@@ -304,6 +316,18 @@ export class Touching {
       return 'out';
     }
     return 'near';
+  }
+  /** The rat or the spot in the cage that the pointer is on, or that a finger has just tapped, is where the treat goes. */
+  show(): void {
+    const a = this.c.aim,
+      to = this.target;
+    if (a.zone !== 'cage') return;
+    to.on = true;
+    to.x = a.ndc.x;
+    to.y = a.ndc.y;
+    to.rat = a.kind === 'rat' ? a.rat : null;
+    to.at.copy(a.spot).y += 0.034;
+    if (a.kind === 'item' && a.item && a.point.y > a.spot.y + 0.05) to.at.copy(a.point).y += 0.03;
   }
   /** A little in front of its nose, so that it has to want it. */
   private beforeNose(id: RatId, out: Vector3): void {
@@ -341,10 +365,13 @@ export class Touching {
   private ready(low: number): void {
     const { c } = this,
       m = c.main;
+    if (above(c)) return m.rest();
     m.top = 1.5;
     if (this.inside(m.at)) m.haste = 6;
-    // (On a touch screen it waits lower: until a finger shows it where to go, it is only in the way.)
-    corner(c, 0.62, 0.56, p).y -= low + (c.input.touch && c.mode === 'lean' ? 0.05 : 0);
+    // (On a touch screen it waits lower: until a finger shows it where to go, it is only in the way. Meant for one rat it is wanted in the picture.)
+    const cam = c.stage.camera;
+    const more = c.input.touch && c.mode === 'lean' ? (c.tool === 'clicker' || c.selected ? 0.005 : 0.05) * (1 - c.cover.bottom) : 0;
+    corner(c, 0.62, 0.56, p).y -= (low + more) * (c.mode === 'lean' ? Math.min(1, cam.fov / 34) : 1);
     level(c, -0.32 * m.side, 0.22, 1, f);
     m.to(p, POINT.pinch, f, v.set(0, 1, 0).addScaledVector(level(c, 1, 0, 0, w), 0.35 * m.side));
   }
@@ -358,6 +385,7 @@ export class Touching {
       this.ready(0);
       return;
     }
+    if (above(c)) return m.rest();
     m.pose = 'grip';
     c.props.show(m.arm, 'brush');
     m.top = 1.5;
@@ -391,6 +419,10 @@ export class Touching {
       f.y = -0.04;
       m.to(p, KNUCKLES, f, DOWN);
     }
+    if (!this.settled && m.gap < 0.015) {
+      this.settled = true;
+      sound(c, 'rustle', at, 0.35, this.laidIn ? 'bedding' : surfaceAt(c, at, c.aim.zone ?? 'bed'));
+    }
     if (m.gap < 0.12 && this.apart(at) < 1.6) {
       m.point(POINT.palm, w);
       w.y += 0.006;
@@ -414,7 +446,7 @@ export class Touching {
     return within(c, p, 0.12) || r.where === 'hand' || r.where === 'shoulder' ? null : 'far';
   }
   /** The box or the tunnel round a point in the cage, or null in the open. */
-  private home(at: Vector3): Placed | null {
+  home(at: Vector3): Placed | null {
     const { space, world } = this.c;
     for (const o of space.placed)
       if ((o.kind === 'nestBox' || o.kind === 'tunnel') && Math.hypot(o.x - at.x, o.z - at.z) < 0.15 && at.y < o.y + 0.13)

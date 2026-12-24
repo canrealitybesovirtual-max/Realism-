@@ -41,9 +41,10 @@ def seeds(n, *rules, base=0., hint=1e-7):
     return v, c
 
 
-def chain(P, J, idx, half, end=None, reach=None):
+def chain(P, J, idx, half, end=None, reach=None, sink=None):
     """Split along a bone chain. Returns weights (n, len(idx)); joint k>0 blends bone k-1 into k over `half[k]` metres.
-    `reach[k]` = (near, far) distance from bones k.. beyond which its skin belongs to the bone before (belly behind a leg)."""
+    `reach[k]` = (near, far) distance from bones k.. beyond which its skin belongs to the bone before (belly behind a leg).
+    `sink[k]` = how far past joint k the change-over lies: the upper shank of a rat hides in the loose skin of its haunch."""
     out = np.ones((len(P), len(idx)))
     for k in range(1, len(idx)):
         a, b = J[idx[k - 1]], J[idx[k]]
@@ -51,7 +52,7 @@ def chain(P, J, idx, half, end=None, reach=None):
         c = J[idx[k + 1]] if k + 1 < len(idx) else (end if end is not None else b + d0)
         d1 = (c - b) / np.linalg.norm(c - b)
         n = (d0 + d1) / np.linalg.norm(d0 + d1)
-        t = ramp((P - b) @ n / half[k])
+        t = ramp(((P - b) @ n - (sink[k] if sink else 0)) / half[k])
         if reach and reach[k]:
             near, far = reach[k]
             pts = [J[i] for i in idx[k:]] + [end]
@@ -94,10 +95,17 @@ def build(rat, names, J, tip):
     left = x > 0
 
     # ── trunk, head and tail along the midline
+    deep = 1 - np.clip((y - .020) / .035, 0, 1)                                    # 1 along the belly, 0 from half-way up
     fwd = chain(P, J, [I[k] for k in ('pelvis', 'spine1', 'spine2', 'spine3', 'spine4', 'neck', 'head')],
-                [0, .015, .016, .016, .015, .013, .012])
+                [0, .015, .016, .016, .015, .013 * (1 + .8 * deep), .012 * (1 + .8 * deep)])
+    # The belly hangs from pubis and breastbone, not from single vertebrae: a round back shortens all of it evenly and folds none of it.
+    loin, rib = np.clip((z + .064) / .052, 0, 1), np.clip((z + .022) / .052, 0, 1)
+    slung = np.zeros_like(fwd); slung[:, 0] = 1 - loin; slung[:, 2] = loin - rib; slung[:, 4] = rib
+    trunk4 = fwd[:, :5].sum(1, keepdims=True)
+    fwd[:, :5] += deep[:, None] * (slung[:, :5] * trunk4 - fwd[:, :5])
     tail = [I['pelvis']] + [I[f'tail{i}'] for i in range(1, 13)]
-    back = chain(P, J, tail, [0, .0135, .011] + [.0085] * 10, tip)
+    # Each joint of the tail bends almost the whole of both its neighbours: a string of twelve sticks would show its corners.
+    back = chain(P, J, tail, [0, .0135, .0140] + [.0155] * 10, tip)
     trunk = np.zeros_like(W)
     for k, c in zip(('pelvis', 'spine1', 'spine2', 'spine3', 'spine4', 'neck', 'head'), fwd.T):
         trunk[:, I[k]] = c
@@ -110,13 +118,13 @@ def build(rat, names, J, tip):
     d, t = seg_dist(P, j('femur_l'), j('tibia_l'))
     ds, _ = seg_dist(P, j('tibia_l'), j('foot_l'))
     v, c = seeds(n,
-                 (~left | (np.abs(x) < .006), 0, 1e-2),
-                 (left & leg & (x > .027) & (d < .021) & (t > .35), .9, 2e-4),
-                 (left & leg & (y < .0150) & (x > .0125), .96, 3e-4), (left & leg & (y < .0125), 1, 1e-1),
-                 (z > -.020, 0, 1e-2), (y > .077, 0, 1e-2), (z < -.085, 0, 1e-2))
+                 (~left, 0, 1e-2), (np.abs(x) < .003, .16, 3e-5),
+                 (left & leg & (x > .027) & (d < .021) & (t > .35), .9, 1e-4),
+                 (left & leg & (y < .0145) & (x > .0125), .9, 5e-5), (left & leg & (y < .0110), 1, 1e-1),
+                 (z > -.004, 0, 1e-2), (y > .077, 0, 1e-2), (z < -.085, 0, 1e-2))
     hind = F.solve(v, c)
-    hc = chain(P, J, [I['femur_l'], I['tibia_l'], I['foot_l'], I['toes_l']], [0, .0115, .0075, .0036],
-               j('toes_l') + [0, 0, .01], [None, (.0105, .019), (.0075, .014), None])
+    hc = chain(P, J, [I['femur_l'], I['tibia_l'], I['foot_l'], I['toes_l']], [0, .0100, .0075, .0036],
+               j('toes_l') + [0, 0, .01], [None, (.0105, .019), (.0075, .014), None], [0, .0090, 0, 0])
 
     # ── front leg and shoulder blade
     arm = rat.has(mesh.FORELEG['l'] + mesh.HAND['l']) | (rat.has(mesh.CLAWS) & left & (z > 0))

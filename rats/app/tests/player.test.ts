@@ -15,7 +15,7 @@ import { PARTS, Sight, partsOf } from '../src/player/sight';
 import { Watching, type Shot } from '../src/player/watching';
 import { house } from './mindkit';
 import { Walker } from '../src/player/walk';
-import { CAGE, cageTop } from '../src/world/kinds';
+import { CAGE, D, cageTop } from '../src/world/kinds';
 import { dist3 } from '../src/world/shapes';
 
 const map = mapJson as unknown as RoomMap,
@@ -122,13 +122,14 @@ describe('the camera', () => {
       width: 0.2,
       height: 0.07,
       pace: 0,
+      leap: false,
       hidden: false,
       empty: false,
       parts: PARTS.map(() => new Vector3(-2.5, 0.87, CAGE.z - 0.15)),
       chosen: false,
       others: [],
     },
-    needs: Needs = { hands: false, whole: false, still: false, hold: false, arm: null, side: 0 },
+    needs: Needs = { hands: false, whole: false, still: false, hold: false, arm: null, side: 0, held: null, nest: null },
     eye = new Vector3(),
     at = new Vector3(),
     S = 1 / 60;
@@ -481,6 +482,54 @@ describe('a hand in the cage', () => {
     expect(jump).toBeLessThan(0.05);
   }, 30000);
 
+  it('goes into an open nest box over its walls, and out again', () => {
+    const state = newGame(1),
+      box = state.items.find(i => i.kind === 'nestBox')!,
+      space = new CageSpace(),
+      camera = new PerspectiveCamera(),
+      elbow = new Vector3(),
+      tip = new Vector3(),
+      at = new Vector3(),
+      arm = {
+        root: { visible: false },
+        bend: () => undefined,
+        place: (_a: Vector3, _t: unknown, e: Vector3) => void elbow.copy(e),
+      } as unknown as Arm;
+    box.lid = true;
+    space.sync(1, state);
+    camera.position.set(-1.6, 1.4, 0.45);
+    camera.rotation.set(-0.4, Math.PI / 2, 0, 'YXZ');
+    camera.updateMatrixWorld();
+    const rim = box.y + D.nest.h;
+    for (const [dx, dz] of [
+      [0, 0],
+      [0.02, 0.05],
+      [-0.03, -0.05],
+    ] as const) {
+      const l = new Limb(arm, 1),
+        goal = new Vector3(box.x + dx, box.y + 0.05, box.z + dz);
+      let over = 9;
+      for (let i = 0; i < 480; i++) {
+        if (i < 240) l.into(space, goal, POINT.pads);
+        else l.rest();
+        l.update(1 / 60, camera, space);
+        if (!l.shown) continue;
+        if (i === 239) expect(l.point(POINT.pads, tip).distanceTo(goal)).toBeLessThan(0.02);
+        l.point(new Vector3(-0.02, -0.01, -0.13), tip);
+        for (const to of [tip, elbow])
+          for (let k = 0; k <= 20; k++) {
+            at.lerpVectors(l.at, to, k / 20);
+            // (The front of the box looks into the room: its long side lies along z.)
+            const x = Math.abs(at.z - box.z) - D.nest.x / 2,
+              z = Math.abs(at.x - box.x) - D.nest.z / 2;
+            if (Math.max(x, z) < 0 && Math.max(x, z) > -D.nest.t) over = Math.min(over, at.y - rim);
+          }
+      }
+      expect(l.shown).toBe(false);
+      expect(over).toBeGreaterThan(0);
+    }
+  });
+
   it('holds out a treat without lying across the picture', () => {
     const state = newGame(1),
       space = new CageSpace(),
@@ -514,10 +563,10 @@ describe('a hand in the cage', () => {
           pos = new Vector3(CAGE.x1 - 0.3, space.floor, CAGE.z0 + z * (CAGE.z1 - CAGE.z0)),
           parts = [0.02, 0.045, -0.015, -0.06, -0.1].map(l => pos.clone().addScaledVector(fwd, l).setY(space.floor + 0.04)),
           at = parts[2]!,
-          shot: Shot = { at, facing: fwd, width: 0.2, height: 0.07, pace: 0, hidden: false, empty: false, parts, chosen: false, others: [] },
+          shot: Shot = { at, facing: fwd, width: 0.2, height: 0.07, pace: 0, leap: false, hidden: false, empty: false, parts, chosen: false, others: [] },
           treat = parts[1]!.clone().addScaledVector(fwd, 0.03),
           forearm = { hand: new Vector3(), wrist: new Vector3(), door: new Vector3(), side: 1, there: false },
-          asks: Needs = { hands: true, whole: false, still: false, hold: true, arm: null, side: 0 },
+          asks: Needs = { hands: true, whole: false, still: false, hold: true, arm: null, side: 0, held: null, nest: null },
           view: View = { x: 0, y: 0, z: 0, yaw: Math.PI / 2, pitch: 0, fov: 50 };
         let hand = new Limb(arm, 1);
         lean.enter(CAGE.z);

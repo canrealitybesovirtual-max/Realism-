@@ -1,11 +1,11 @@
 /** Moving something in the cage: a ghost shows where it will come to rest, soft green where it fits and red where it does not. */
 import { BufferGeometry, Color, DoubleSide, Group, Mesh, MeshStandardMaterial, Vector3 } from 'three';
-import type { ItemKind, PlacedItem } from '../core/types';
+import type { ItemKind, PlacedItem, SurfaceKind, Where } from '../core/types';
 import type { Placed } from '../world/layout';
 import { ballForm, bottleGlass, build, Buckets, hammockCloth, paddle, treatForm, wheelRotor } from '../world/look/things';
 import { D } from '../world/kinds';
 import { DETAIL_LAYER } from '../render/quality';
-import type { Ctx } from './ctx';
+import { sound, surfaceAt, type Ctx } from './ctx';
 
 export const ITEM_NAME: Record<ItemKind, string> = {
   foodBowl: 'food bowl',
@@ -31,6 +31,10 @@ export const ITEM_NAME: Record<ItemKind, string> = {
 const FITS = new Color(0.42, 0.78, 0.5),
   NOT = new Color(0.95, 0.32, 0.24),
   p = new Vector3();
+
+/** These hang on the bars; everything else stands on what is there. */
+const HANGS: ReadonlySet<ItemKind> = new Set(['waterBottle', 'hammock', 'rope', 'shelf']);
+export const standsOn = (c: Ctx, kind: ItemKind, zone: Where, at: Vector3): SurfaceKind => (HANGS.has(kind) ? 'wire' : surfaceAt(c, at, zone));
 
 export class Placing {
   /** What is being moved. */
@@ -115,9 +119,11 @@ export class Placing {
     const { c, now, spot } = this;
     if (!now) return null;
     if (!spot || !this.fits) return `The ${ITEM_NAME[now.kind]} does not fit there.`;
-    const why = c.commands.move(now.id, spot.x, spot.y, spot.z, spot.yaw);
+    // (Asked before it stands there, or it would be heard standing on itself.)
+    const under = standsOn(c, now.kind, now.zone, p.set(spot.x, spot.y, spot.z)),
+      why = c.commands.move(now.id, spot.x, spot.y, spot.z, spot.yaw);
     if (!why) {
-      c.bus.emit('sound', { id: 'land', pos: [spot.x, spot.y, spot.z], gain: 0.5, pitch: 0.8, surface: 'bedding' });
+      sound(c, 'place', p.set(spot.x, spot.y, spot.z), 0.6, under);
       this.stop();
     }
     return why;

@@ -1,6 +1,7 @@
 import { rmSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { defineConfig, type Plugin } from 'vite';
+import { PATCHED, patchThree } from './src/render/patchThree.ts';
 
 /** Kept in `public` for the asset tools and the lab pages; the game reads the compressed copies. */
 const NOT_SHIPPED = ['detail.webp', 'normal.webp', 'orm.webp', 'masks.webp', 'flow.webp', 'flow.ktx2'].map(f => `assets/rat/${f}`);
@@ -23,10 +24,14 @@ function trim(): Plugin {
   };
 }
 
+/** Mends three on its way into the game: once here for the build, once for the copy the development server makes. */
+const mend: Plugin = { name: 'mend-three', transform: (code, id) => (PATCHED.test(id) ? { code: patchThree(code), map: null } : null) };
+
 // The built game is committed to rats/play (the site is served as plain files, no build step).
 export default defineConfig({
   base: './',
   build: { outDir: '../play', emptyOutDir: true, target: 'es2022', chunkSizeWarningLimit: 2000 },
   worker: { format: 'es' },
-  plugins: [trim()],
+  optimizeDeps: { rolldownOptions: { plugins: [mend] } },
+  plugins: [mend, trim()],
 });

@@ -1,6 +1,7 @@
 import type { Vector3 } from 'three';
 import type { Stimulus } from '../core/types';
-import { DIVIDER_Z } from '../world/kinds';
+import { CAGE, DIVIDER_Z } from '../world/kinds';
+import { SIGHT } from '../sim/care';
 import { sideOf } from '../sim/housing';
 import type { Agent } from './agent';
 import { fidget } from './daily';
@@ -55,7 +56,7 @@ export function sense(a: Agent, dt: number): void {
   if (near > 0.3) {
     if (p.stir < 0.2) {
       a.learner.habituate('you', dt * 0.006);
-      if (r.trust < 0.32 && !a.asleep) gain(a, dt * 0.00035 * near);
+      if (!a.asleep) gain(a, dt * 0.00035 * near, SIGHT);
     } else if (p.speed > 1.3) a.learner.sensitise('you', dt * 0.02);
   }
   const o = hub.offer;
@@ -192,6 +193,17 @@ export function grabbed(a: Agent, gentle: boolean): void {
 }
 
 /** The divider went in, or something was set down on top of it: put the rat where it belongs. */
+/** Whatever pushed it there: a rat of the cage that finds itself beyond the wire is back on the nearest floor at once. */
+export function bringIn(a: Agent): void {
+  const { hub } = a,
+    { pos: P, mode } = a.body,
+    h = hub.hit;
+  if (a.zone !== 'cage' || a.hold === 3 || (mode !== 'ground' && mode !== 'climb')) return;
+  if (Math.max(CAGE.x0 - P.x, P.x - CAGE.x1, CAGE.z0 - P.z, P.z - CAGE.z1) < 0.01) return;
+  if (!hub.world.project(P, a.zone, h)) return;
+  a.drop();
+  a.place(h.pos, h.normal);
+}
 export function unstick(a: Agent): void {
   const { hub } = a,
     B = a.body,

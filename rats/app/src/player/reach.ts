@@ -4,7 +4,7 @@
  */
 import { Matrix4, Quaternion, Vector3 } from 'three';
 import type { GameState } from '../core/types';
-import { CAGE, cageFloor, cageTop } from '../world/kinds';
+import { CAGE, D, cageFloor, cageTop } from '../world/kinds';
 import { cageParts, Layout, type Grounds, type Placed } from '../world/layout';
 import { dist3, type Box } from '../world/shapes';
 import { FOREARM } from './hand/model';
@@ -12,6 +12,8 @@ import { clamp, smooth } from './rig';
 
 export const WALL = CAGE.x1,
   DOOR = CAGE.door;
+/** How steeply the fingers point down into an open box. */
+const OVER_WALLS = 1.4;
 /** Sleeve and hand radii, and how far fingertips reach beyond the wrist. */
 const SLEEVE = 0.041,
   HAND = 0.022,
@@ -24,6 +26,7 @@ export interface Grip {
   turn: Quaternion;
   /** where the arm passes the door */ via: Vector3;
   /** 1 = the point asked for, less = as near as the arm gets */ share: number;
+  /** top of the walls to go over on the way there and back, 0 = none */ over: number;
   /** where the way in was last searched for, and how many frames ago */ asked: Vector3;
   age: number;
 }
@@ -32,6 +35,7 @@ export const grip = (): Grip => ({
   turn: new Quaternion(),
   via: new Vector3(WALL, doorY, doorZ),
   share: 1,
+  over: 0,
   asked: new Vector3(),
   age: 99,
 });
@@ -52,6 +56,15 @@ export function handTurn(fingers: Vector3, back: Vector3, out: Quaternion): Quat
   Y.normalize();
   X.crossVectors(Y, Z);
   return out.setFromRotationMatrix(M.makeBasis(X, Y, Z));
+}
+
+/** Over the floor of a nest box, whatever the height. */
+function within(o: Placed, p: Vector3): boolean {
+  const c = Math.cos(o.yaw),
+    s = Math.sin(o.yaw),
+    x = p.x - o.x,
+    z = p.z - o.z;
+  return Math.abs(x * c - z * s) < D.nest.x / 2 && Math.abs(x * s + z * c) < D.nest.z / 2;
 }
 
 export class CageSpace {
@@ -99,6 +112,13 @@ export class CageSpace {
    * then settles for less far when furniture is in the way, unless it `must` be there.
    */
   reach(target: Vector3, local: Vector3, back: Vector3, slope: number, side: number, out: Grip, skip: string | null = null, must = false): boolean {
+    // Into a nest box whose lid is up one reaches from above, over its walls.
+    const nest = this.openNest(target);
+    out.over = nest ? nest.y + D.nest.h : 0;
+    if (nest) {
+      skip = nest.item.id;
+      slope = Math.max(slope, OVER_WALLS);
+    }
     // The search is only made anew now and then; in between the same way in serves for a target that glides along.
     if (out.age++ < 7 && out.asked.distanceToSquared(target) < 4e-4) {
       v.set(WALL - 0.13, clamp(out.via.y, this.floor + 0.05, 1.05), out.via.z).lerp(target, out.share);
@@ -122,7 +142,12 @@ export class CageSpace {
           f.set(0, 0, -TIPS * 0.8)
             .applyQuaternion(q)
             .add(w);
-          const c = Math.min(this.clear(w, e.set(WALL + 0.02, y, z), SLEEVE, skip), this.clear(w, f, HAND, skip) + 0.004, this.funnel(w, y, z)),
+          const c = Math.min(
+              this.clear(w, e.set(WALL + 0.02, y, z), SLEEVE, skip),
+              this.clear(w, f, HAND, skip) + 0.004,
+              this.funnel(w, y, z),
+              nest ? this.overWall(nest, w, e) : 1,
+            ),
             score = Math.min(c, 0.012) - Math.abs(y - old) * 0.05 - Math.abs(z - oldZ) * 0.05 + (doorZ - z) * side * 0.3 - y * 0.12;
           if (c > 0 ? score + 1 > best : score > best) {
             best = c > 0 ? score + 1 : score;
@@ -136,6 +161,23 @@ export class CageSpace {
     }
     out.share = bestShare;
     return best > 0 && bestShare === 1;
+  }
+  /** How far a sleeve from a wrist over an open nest box to the door stays above the wall that it crosses. */
+  private overWall(o: Placed, a: Vector3, b: Vector3): number {
+    const top = o.y + D.nest.h + SLEEVE;
+    for (let k = 0; k < 12; k++) {
+      t.lerpVectors(a, b, k / 12);
+      if (!within(o, t)) return t.y - top;
+    }
+    return 0;
+  }
+  /** The nest box with its lid up that a point is in, or null. */
+  openNest(p: Vector3): Placed | null {
+    for (const o of this.placed) {
+      if (o.kind !== 'nestBox' || !o.item.lid || p.y > o.y + D.nest.h) continue;
+      if (within(o, p)) return o;
+    }
+    return null;
   }
   private pose(
     target: Vector3,
@@ -183,6 +225,21 @@ export class CageSpace {
 }
 const q = new Quaternion(),
   e = new Vector3();
+
+/** How far to move a point that is nearer than `near` to the cage or its table, or in it, by the shortest way out: over the front, an end or the top. */
+export function wayOut(p: Vector3, near: number, top: number, out: Vector3): Vector3 {
+  out.set(0, 0, 0);
+  const front = WALL + near - p.x,
+    up = top + near - p.y,
+    left = p.z - CAGE.z0 + near,
+    right = CAGE.z1 + near - p.z,
+    least = Math.min(front, up, left, right);
+  if (least <= 0) return out;
+  if (least === front) out.x = front;
+  else if (least === up) out.y = up;
+  else out.z = least === left ? -left : right;
+  return out;
+}
 
 /** Moves `b` so that the straight piece from `a` to `b` passes the door `inset` clear of its frame; `both` moves the piece as a whole. */
 export function thread(a: Vector3, b: Vector3, inset: number, both: boolean): void {

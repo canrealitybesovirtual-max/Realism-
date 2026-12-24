@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { BEND_VERT } from './folds';
 
 /**
  * Fur geometry and light. The coat is a stack of shells grown out of the skinned, morphed body in the vertex shader. When fur is on,
@@ -116,11 +117,12 @@ export function noiseTextures(): { hash: THREE.DataTexture; smooth: THREE.Data3D
 
 /** Vertex side, shared by the skin (SHELLS undefined), the shells and the shadow caster (FUR_DEPTH). */
 export const FUR_VERT_PARS = /* glsl */ `
-attribute vec4 lie;
+attribute vec4 lie, along, beside;
 uniform vec4 uFur, uHair, uTouch, uTouchDir, uAge;
 uniform vec3 uSway; uniform float uEdge;
+uniform vec4 uEyeAt;
 #ifndef FUR_DEPTH
-  uniform vec4 uEyeAt; uniform vec3 uPup;
+  uniform vec3 uPup;
   attribute vec4 region, form;
   uniform highp sampler3D uNoise3;
   varying vec3 vRest, vRestN, vHairT;
@@ -131,15 +133,8 @@ uniform vec3 uSway; uniform float uEdge;
 /** After three's skinning: `transformed` and `objectNormal` are in model space. */
 export const FUR_VERT = /* glsl */ `
 {
-  vec3 fN = normalize( objectNormal );
-  #ifdef USE_SKINNING
-    vec3 fD = ( skinMatrix * vec4( lie.xyz, 0.0 ) ).xyz;
-  #else
-    vec3 fD = lie.xyz;
-  #endif
-  float part = length( fD ) + 1e-5;                   // a head scaled up in a pup carries its hair with it
+  ${BEND_VERT}
   float len = lie.w * uFur.w * part;
-  fD /= part;
   vec3 toHand = transformed - uTouch.xyz;
   float press = uTouchDir.w * exp( - dot( toHand, toHand ) / ( uTouch.w * uTouch.w ) );
   float rexy = uAge.x;
@@ -167,18 +162,25 @@ export const FUR_VERT = /* glsl */ `
     transformed -= fN * 0.0012 * uEdge * ( 1.0 - min( 1.0, grown * 3.0 ) );
   #else
     float h = 0.0;
-    transformed -= fN * H * 0.52;
+    // Well under the lowest shell: that is a coarser mesh and would otherwise dip through the skin, in a fold or while the coat fades in.
+    // Not beside the eye, or the ball would come through behind the lid.
+    float deep = smoothstep( 0.0005, 0.0060, distance( vec3( abs( position.x ), position.yz ), uEyeAt.xyz ) - uEyeAt.w );
+    transformed -= fN * ( H * mix( 0.45, 0.80, deep ) + 0.0008 * deep * min( 1.0, len * 6.0 ) * min( 1.0, grown * 6.0 ) );
     #ifdef FUR_DEPTH
       transformed -= fN * H * 0.30;
     #endif
   #endif
   #ifndef FUR_DEPTH
+    transformedNormal = normalMatrix * fN; vNormal = normalize( transformedNormal );
     float lean = mix( T, uFur.z, 1.0 - grown ), up = mix( H, uFur.y, 1.0 - grown );
     vec3 hairT = normalize( fN * up * ( 1.40 - 0.80 * h ) * 0.8 + fD * lean * ( 0.55 + 0.9 * h ) + fN * 1e-6 );
     vHairT = normalize( normalMatrix * hairT );
     vRest = position; vRestN = normal; vRestLie = vec4( lie.xyz, grown ); vRegion = region; vForm = form; vSkinUv = uv;
     vShell = vec4( h, len, press, transformed.y );
     #if ! defined( SHELLS ) && defined( USE_SKINNING )
+      // There is no hair in the ear: here this is the way its cup opens.
+      vec3 opens = normalMatrix * mat3( skinMatrix ) * vec3( sign( position.x ) * 0.76, 0.0, 0.65 );
+      vHairT = normalize( mix( vHairT, normalize( opens ), smoothstep( 0.4, 0.8, region.x ) ) );
       // Until a pup's eyes open its lids are one smooth skin over the ball, without a slit.
       vec3 eyeC = vec3( sign( position.x ) * uEyeAt.x, uEyeAt.yz );
       float sealed = uPup.z * ( 1.0 - smoothstep( 0.0003, 0.0034, distance( position, eyeC ) - uEyeAt.w ) );
@@ -202,17 +204,17 @@ float thinness() {
   return texture( uNoise3, vRest * 9.0 + uSeed.xyz ).w * 0.75 + texture( uNoise3, vRest * 41.0 + uSeed.yzx ).w * 0.25;
 }
 /** Hair roots on one grid: returns the coverage of this fragment at height h, and the four numbers of the hair that covers it. */
-float strand( vec2 q, vec2 dir, float cell, float h, float keep, float footprint, float seed, inout vec4 who, inout float best ) {
+float strand( vec2 q, vec2 dir, float cell, float h, float slide, float keep, float footprint, float seed, inout vec4 who, inout float best ) {
   vec2 g = q / cell + seed * 17.0;
   vec4 r = texelFetch( uHash, ivec2( floor( g ) ) & 255, 0 );
   vec2 d = fract( g ) - 0.5 - ( r.xy - 0.5 ) * 0.56;
-  // A hair that leans is cut by the shell in a long ellipse.
+  // A hair that leans is cut by the shell in a long ellipse, long enough to meet the cut of the next shell: gaps would turn it into dots.
   float a = dot( d, dir ), b = dot( d, vec2( - dir.y, dir.x ) );
   float reach = ( r.w > 0.80 ? mix( 0.82, 1.0, r.z ) : mix( 0.40, 0.86, r.z ) ) * keep;
   float thin = 1.0 - h / max( reach, 1e-3 );
   if ( thin <= 0.0 ) return 0.0;
-  float e = length( vec2( a * 0.34, b ) );
   float w = ( 0.225 + 0.10 * uSoft ) * sqrt( min( 1.0, thin * 1.6 ) );
+  float e = length( vec2( a * min( 0.34, w * cell / slide ), b ) );
   float cover = clamp( ( w - e ) / footprint + 0.5, 0.0, 1.0 );
   if ( cover > best ) { best = cover; who = r; }
   return cover;
@@ -233,9 +235,11 @@ float coatStrands( float h, out vec4 who ) {
   float coarse = smoothstep( 0.16, 0.62, vShell.y );
   // Each spacing is turned its own way, so no rows of roots show where hair points at the eye.
   const mat2 R1 = mat2( 0.921, 0.389, -0.389, 0.921 ), R2 = mat2( 0.565, 0.825, -0.825, 0.565 ), R3 = mat2( 0.208, 0.978, -0.978, 0.208 );
-  float a = strand( R2 * q, R2 * d, c * 2.0, h, k * mix( f, 1.0, coarse ), 0.30, 1.37, who, best ), wide = f * coarse;
-  if ( wide < 0.98 ) a = max( a, strand( R1 * q, R1 * d, c, h, k * ( 1.0 - wide ), 0.40, 0.0, who, best ) );
-  if ( wide > 0.02 ) a = max( a, strand( R3 * q, R3 * d, c * 4.0, h, k * wide, 0.28, 2.71, who, best ) );
+  // Half the way the hair goes sideways from one shell to the next, and some more.
+  float slide = 0.62 * uFur.z * vShell.y * ( 0.55 + 0.9 * h ) / uHair.z + 1e-6;
+  float a = strand( R2 * q, R2 * d, c * 2.0, h, slide, k * mix( f, 1.0, coarse ), 0.30, 1.37, who, best ), wide = f * coarse;
+  if ( wide < 0.98 ) a = max( a, strand( R1 * q, R1 * d, c, h, slide, k * ( 1.0 - wide ), 0.40, 0.0, who, best ) );
+  if ( wide > 0.02 ) a = max( a, strand( R3 * q, R3 * d, c * 4.0, h, slide, k * wide, 0.28, 2.71, who, best ) );
   return a;
 }
 /**
@@ -266,7 +270,7 @@ float coatStrokes( out vec4 who ) {
  */
 export const FUR_LIGHT_PARS = /* glsl */ `
 #define LIMBS ${LIMBS}
-float gFur, gThin, gHairAo, gGloss; vec3 gT;
+float gFur, gThin, gHairAo, gGloss, gCup = 0.0; vec3 gT, gAround;
 uniform vec4 uLimb[ LIMBS * 2 ];
 /** The fragment in the room, and the share of the room's light its own limbs and head leave it. */
 vec3 gAt; float gOpen;
@@ -335,15 +339,21 @@ void RE_Direct_Rat(
     float k = 1.0 - gFur;
     vec3 w = mix( vec3( 0.30, 0.10, 0.07 ), vec3( 0.22, 0.13, 0.11 ), gThin );   // blood reddens the edge of the shade; a thin ear has no depth for it
     vec3 soft = max( vec3( 0.0 ), ( nl + w ) / ( ( 1.0 + w ) * ( 1.0 + w ) ) );
+    // Down in the cup of the ear only light from in front of it arrives; the shadow of the room's lamps is too soft to know that.
+    float cup = gCup > 0.0 ? mix( 1.0, smoothstep( gCup - 0.6, gCup, dot( gT, L ) ), min( 1.0, gCup * 4.0 ) ) : 1.0;
+    soft *= cup;
     soft += gThin * THROUGH * clamp( 0.15 - nl, 0.0, 1.0 );
     reflectedLight.directDiffuse += k * C * albedo * RECIPROCAL_PI * soft;
-    reflectedLight.directSpecular += k * C * max( nl, 0.0 ) * BRDF_GGX( L, V, geometryNormal, material );
+    reflectedLight.directSpecular += k * C * cup * max( nl, 0.0 ) * BRDF_GGX( L, V, geometryNormal, material );
   }
 }
-/** Hair mirrors the whole ring of the room round it, faintly, and strongly at its edge: without that a black coat is a hole in the picture. */
+/**
+ * Hair mirrors the whole ring of the room round it, faintly, and strongly at its edge: without that a black coat is a hole in the picture.
+ * What it mirrors comes from all sides, so the side turned from the lamp has nearly as much of it.
+ */
 float ringSheen( vec3 n, vec3 v ) {
   float tv = dot( gT, v ), rim = 1.0 - clamp( dot( n, v ), 0.0, 1.0 );
-  return sqrt( max( 0.0, 1.0 - tv * tv ) ) * ( 0.052 + 0.13 * rim * rim * rim ) * gGloss * sqrt( max( gHairAo, 0.0 ) );
+  return sqrt( max( 0.0, 1.0 - tv * tv ) ) * ( 0.09 + 0.13 * rim * rim * rim ) * gGloss * sqrt( max( gHairAo, 0.0 ) );
 }
 void RE_IndirectDiffuse_Rat(
   const in vec3 irradiance, const in vec3 geometryPosition, const in vec3 geometryNormal, const in vec3 geometryViewDir,
@@ -355,7 +365,7 @@ void RE_IndirectDiffuse_Rat(
   // The down on an ear does the same.
   a += gThin * 0.10 * rim * rim * rim;
   reflectedLight.indirectDiffuse += gOpen * irradiance * a * RECIPROCAL_PI * mix( vec3( 1.0 ), hairFill( a ), gFur );
-  reflectedLight.indirectSpecular += gOpen * gFur * 0.80 * irradiance * RECIPROCAL_PI * ringSheen( geometryNormal, geometryViewDir );
+  reflectedLight.indirectSpecular += gOpen * gFur * 0.80 * gAround * RECIPROCAL_PI * ringSheen( geometryNormal, geometryViewDir );
 }
 void RE_IndirectSpecular_Rat(
   const in vec3 radiance, const in vec3 irradiance, const in vec3 clearcoatRadiance, const in vec3 geometryPosition,

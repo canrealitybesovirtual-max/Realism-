@@ -9,7 +9,7 @@ import { makeBus } from '../src/core/bus';
 import { HOUR, type GameState, type SoundEvent, type SurfaceKind } from '../src/core/types';
 
 const CAGE: [number, number, number] = [-2.54, 0.9, 0];
-const state = { seed: 1, time: { bio: 20 * HOUR, speed: 1, savedAt: 0 }, room: { lamps: {}, curtains: 1 }, settings: { volume: 0.8, muted: false }, economy: { money: 0 } } as unknown as GameState;
+const state = { seed: 1, time: { bio: 20 * HOUR, speed: 1, savedAt: 0 }, room: { lamps: {}, curtains: 1 }, settings: { volume: 0.8, muted: false }, economy: { money: 0 }, items: [] } as unknown as GameState;
 const camera = new THREE.PerspectiveCamera();
 const stand = (d: number) => { camera.position.set(CAGE[0] + d, CAGE[1], CAGE[2]); camera.lookAt(...CAGE); camera.updateMatrixWorld(); };
 stand(1);
@@ -23,16 +23,17 @@ type Cue = [SoundEvent['id'], number, SurfaceKind?];
 const cues: [string, Cue, number?][] = [
   ...(['wire', 'metal', 'plastic', 'wood', 'floor', 'card', 'bedding', 'fabric'] as const).map((s): [string, Cue, number] => [`walk on ${s}`, ['step', 1, s], 90]),
   ['squeak', ['squeak', 1]], ['chirp', ['chirp', 1]], ['pup', ['squeak', 1.5]], ['squeal', ['squeal', 1]], ['sneeze', ['sneeze', 1]],
-  ...(['chew', 'brux', 'lap', 'scratch', 'dig', 'sniff', 'groom'] as const).map((s): [string, Cue, number] => [s, [s, 1], 200]),
-  ['bottle', ['bottle', 1], 700], ['wheel slow', ['wheel', 0.5], 120], ['wheel fast', ['wheel', 1.6], 120],
+  ['chew', ['chew', 1.1], 200], ...(['brux', 'lap', 'scratch', 'dig', 'sniff', 'groom'] as const).map((s): [string, Cue, number] => [s, [s, 1], 200]),
+  ['gnaw wood', ['gnaw', 1], 200], ['bottle', ['bottle', 1], 700], ['wheel slow', ['wheel', 0.5], 120], ['wheel fast', ['wheel', 1.6], 120],
   ['land hard', ['land', 1, 'plastic']], ['land soft', ['land', 1, 'fabric']], ['rustle', ['rustle', 1]], ['cloth', ['rustle', 1, 'fabric']], ['nest', ['rustle', 1, 'bedding']], ['treat', ['treat', 1]],
-  ['lever', ['lever', 1]], ['door', ['door', 1]], ['clicker', ['clicker', 1]], ['pour', ['pour', 1]], ['footfall', ['footfall', 1, 'floor']], ['footfall rug', ['footfall', 1, 'rug']],
+  ['lever', ['lever', 1]], ['door', ['door', 1]], ['door shut', ['doorShut', 1]], ['lid open', ['lidOpen', 1]], ['lid shut', ['lidShut', 1]], ['tap on the lid', ['tap', 1]], ['water', ['water', 1]], ['type', ['type', 1]],
+  ...(['bedding', 'fabric', 'wood', 'wire', 'metal'] as const).flatMap((s): [string, Cue][] => [[`put on ${s}`, ['place', 1, s]], [`take off ${s}`, ['lift', 1, s]]]), ['clicker', ['clicker', 1]], ['pour', ['pour', 1]], ['footfall', ['footfall', 1, 'floor']], ['footfall rug', ['footfall', 1, 'rug']],
   ['switch', ['switch', 1]], ['curtain', ['curtain', 1]], ['key', ['key', 1]], ['chime', ['chime', 1]], ['coin', ['coin', 1]], ['birth', ['birth', 1]],
 ];
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 for (const [text, [id, pitch, surface], every] of cues) {
   const b = document.createElement('button'); b.textContent = text; $('board').append(b);
-  b.onclick = () => { const go = () => bus.emit('sound', { id, pos: ['key', 'chime', 'coin'].includes(id) ? null : CAGE, gain: 1, pitch, surface }); go(); if (every) { const t = setInterval(go, every); setTimeout(() => clearInterval(t), 3000); } };
+  b.onclick = () => { const go = () => bus.emit('sound', { id, pos: ['key', 'type', 'chime', 'coin'].includes(id) ? null : CAGE, gain: 1, pitch, surface }); go(); if (every) { const t = setInterval(go, every); setTimeout(() => clearInterval(t), 3000); } };
 }
 const dials = () => { state.time.bio = Number($<HTMLInputElement>('hour').value) * HOUR; $('hourText').textContent = $<HTMLInputElement>('hour').value; stand(Number($<HTMLInputElement>('dist').value)); state.room.curtains = Number($<HTMLInputElement>('curtains').value); };
 for (const id of ['hour', 'dist', 'curtains']) $(id).oninput = dials;
@@ -40,7 +41,7 @@ dials();
 
 type Heard = [t: number, id: SoundEvent['id'], pos: [number, number, number] | null, gain: number, pitch: number, surface: SurfaceKind | null];
 /** What the running game really emitted, and where the ears were: [t, position, forward, up] whenever they moved. */
-interface Trace { seconds: number; seed: number; bio0: number; speed: number; curtains: number; ev: Heard[]; cam: number[][]; phone?: boolean; dry?: boolean; }
+interface Trace { items?: GameState['items']; seconds: number; seed: number; bio0: number; speed: number; curtains: number; ev: Heard[]; cam: number[][]; phone?: boolean; dry?: boolean; }
 interface Cued { t: number; every?: number; until?: number; id: SoundEvent['id']; pitch?: number; gain?: number; surface?: SurfaceKind; flat?: boolean; }
 interface Scene { seconds: number; hour: number | null; distance: number; events: Cued[]; phone?: boolean; curtains?: number; }
 
@@ -51,6 +52,7 @@ async function renderTrace(s: Trace): Promise<string> {
   g.volume.gain.value = volumeGain(0.8, false);
   const get = async (n: string) => ctx.decodeAudioData(await (await fetch(`/assets/sfx/${n}.mp3`)).arrayBuffer());
   const buffer = await get('sfx'), v = new Voices(g, buffer, leadIn(buffer), s.phone ? 10 : 18, s.phone ? 5 : 8), l = ctx.listener;
+  v.items = s.items ?? [];
   const beds = s.dry ? null : { day: await get('day'), evening: await get('evening'), street: await get('street'), rain: await get('rain') };
   const amb = beds && new Ambience(g, async (n: BedName) => beds[n]);
   const st = { ...state, seed: s.seed, time: { ...state.time, speed: s.speed }, room: { ...state.room, curtains: s.curtains } };
@@ -98,4 +100,4 @@ function renderScene(s: Scene): Promise<string> {
     cam: [[0, CAGE[0] + s.distance, CAGE[1], CAGE[2], -1, 0, 0, 0, 1, 0]],
   });
 }
-Object.assign(window, { renderScene, renderTrace, ready: true });
+Object.assign(window, { renderScene, renderTrace, state, bus, ready: true });

@@ -5,12 +5,12 @@ import type { Agent, Script } from './agent';
 import { fidget } from './daily';
 import { appetite, paid } from './training';
 import { SMELL } from './scent';
-import { clamp, len, lerp } from './util';
+import { clamp, len, lerp, ramp } from './util';
 
 const N = MAZE.n,
   DX = [1, 0, -1, 0],
   DZ = [0, 1, 0, -1];
-/** Openings between the cells of the board, start and goal, and the true distance to the goal (for keeping score, never shown to the rat). */
+/** Openings between the cells of the board, start and goal, and the way there is to the goal through them (for keeping score, and for how its smell spreads). */
 export class MazeMap {
   readonly open = new Uint8Array(N * N * 4);
   start = 0;
@@ -302,8 +302,11 @@ export function* runMaze(a: Agent, map: MazeMap, onDone: (run: MazeRun, news: Ma
       ex = gi - (c % N),
       ez = gj - Math.floor(c / N),
       away = Math.max(1, len(ex, ez)),
+      // The food smells along the open ways, faintly; the longer it searches, the better it reads that.
+      drift = 0.1 + 1.1 * ramp(hub.clock - from, 10, 50),
       pull = (k: number): number =>
-        Math.max(0, DX[k]! * dir.x + DZ[k]! * dir.z) * gx + (inSight(map, c, k) ? 1.5 : 0) + (bearing * (DX[k]! * ex + DZ[k]! * ez)) / away,
+        Math.max(0, DX[k]! * dir.x + DZ[k]! * dir.z) * gx + (inSight(map, c, k) ? 1.5 : 0) + (bearing * (DX[k]! * ex + DZ[k]! * ez)) / away +
+        (map.open[c * 4 + k] && map.far[step(c, k)]! < map.far[c]! ? drift : 0),
       d = L.choose(c, map.open, came, pull, nerve, r);
     let ways = 0;
     for (let k = 0; k < 4; k++) ways += map.open[c * 4 + k]!;
@@ -331,7 +334,7 @@ export function* runMaze(a: Agent, map: MazeMap, onDone: (run: MazeRun, news: Ma
       astray = false;
     }
     a.mover.append(centre(n, at), 'wood');
-    a.setPace('walk', lerp(1.05, 2.6, sure) * r.range(0.9, 1.12));
+    a.setPace('walk', lerp(1.6, 2.6, sure) * r.range(0.9, 1.12));
     c = n;
     came = d;
     // Decide about the next cell a little before reaching this one, so that it never stops without a reason.

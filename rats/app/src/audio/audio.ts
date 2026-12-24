@@ -13,6 +13,13 @@ async function bytes(name: string): Promise<ArrayBuffer> {
   return r.arrayBuffer();
 }
 
+/** The world outside has nothing above 9 kHz: kept at 24 kHz it takes half the memory (about 9 MB a recording). */
+function decodeSmall(ctx: AudioContext, data: ArrayBuffer): Promise<AudioBuffer> {
+  let small: BaseAudioContext = ctx;
+  try { small = new OfflineAudioContext(2, 1, 24000); } catch { /* old Safari only knows the common rates */ }
+  return small.decodeAudioData(data);
+}
+
 /** All sound in the game: listens to `sound` events, keeps the ears on the camera and the outside on the clock. */
 export function createAudio(bus: Bus): Audio {
   const phone = matchMedia('(pointer: coarse)').matches;
@@ -29,10 +36,22 @@ export function createAudio(bus: Bus): Audio {
     voices = new Voices(g, buffer, leadIn(buffer), phone ? 10 : 18, phone ? 5 : 8);
   };
 
-  const wake = () => { if (ctx && ctx.state !== 'running' && ctx.state !== 'closed' && !document.hidden) void ctx.resume().catch(() => undefined); };
-  document.addEventListener('visibilitychange', () => { if (document.hidden) void ctx?.suspend().catch(() => undefined); else wake(); });
-  // Phones take the sound away for calls and headphones; the next touch brings it back.
-  addEventListener('pointerdown', wake, { passive: true });
+  let stood = -1, lastWake = 0;
+  const wake = () => {
+    if (!ctx || ctx.state === 'closed' || document.hidden) return;
+    if (ctx.state !== 'running') { void ctx.resume().catch(() => undefined); return; }
+    // iPhones can come back "running" with a clock that stands still (WebKit 263627): stopping it and starting it again is the cure.
+    const now = performance.now();
+    if (now - lastWake < 500) return;
+    lastWake = now;
+    if (ctx.currentTime === stood) { const c = ctx; void c.suspend().then(() => c.resume()).catch(() => undefined); }
+    stood = ctx.currentTime;
+  };
+  const sleep = () => { stood = -1; void ctx?.suspend().catch(() => undefined); };
+  document.addEventListener('visibilitychange', () => { if (document.hidden) sleep(); else wake(); });
+  addEventListener('pageshow', wake);
+  // Phones take the sound away for calls, headphones and other apps; the next touch brings it back. A finger counts when it is lifted, a mouse when it is pressed.
+  for (const k of ['pointerdown', 'pointerup', 'touchend', 'keydown'] as const) addEventListener(k, wake, { passive: true, capture: true });
 
   bus.on('sound', (e: SoundEvent) => { if (voices && ctx!.state === 'running' && volume > 0) voices.play(e); });
 
@@ -43,7 +62,7 @@ export function createAudio(bus: Bus): Audio {
       if (typeof AudioContext === 'undefined') return;
       ctx = new AudioContext({ latencyHint: 'interactive' });
       graph = buildGraph(ctx, phone);
-      ambience = new Ambience(graph, async (n: BedName) => ctx!.decodeAudioData(await bytes(n)));
+      ambience = new Ambience(graph, async (n: BedName) => decodeSmall(ctx!, await bytes(n)));
       void load(ctx, graph);
       wake();
     },
@@ -52,6 +71,7 @@ export function createAudio(bus: Bus): Audio {
       if (!ctx || !graph || ctx.state !== 'running') return;
       const v = volumeGain(state.settings.volume, state.settings.muted);
       if (v !== volume) { graph.volume.gain.setTargetAtTime(v, ctx.currentTime, volume < 0 ? 0.4 : 0.03); volume = v; }
+      if (voices) voices.items = state.items;
       hear(ctx.listener, camera, voices);
       ambience!.update(state);
       voices?.update();

@@ -32,7 +32,9 @@ export function createRat(o: NewRat, bio: number, rng: Rng): Rat {
     personality: personalityOf(o.genome, o.sex, rng),
     weight: at(days), adultWeight, weights,
     needs: calmNeeds(rng), health: clamp(o.health ?? rng.range(0.92, 1)), illness: null,
-    trust: clamp(o.trust ?? 0.1), handled: 0, scares: 0, bonds: {}, places: [], learn: null, skills: {},
+    trust: clamp(o.trust ?? 0.1),
+    // (One that comes to you tame has known hands elsewhere.)
+    handled: o.source !== 'bred' && (o.trust ?? 0) > 0.3 ? 4 : 0, scares: 0, bonds: {}, places: [], learn: null, skills: {},
     pregnancy: null, lastLitter: NEVER, neutered: false,
     where: 'cage', pos: o.pos ?? [0, 0, 0], yaw: rng.range(-Math.PI, Math.PI),
     source: o.source, acquired: bio, showWins: 0,

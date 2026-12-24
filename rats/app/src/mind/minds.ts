@@ -9,10 +9,11 @@ import type { CueTrick } from './learning';
 import { centre, MazeMap, runMaze } from './maze';
 import { knowHome } from './memory';
 import { drift, settleMood } from './needs';
-import { askedOff, emitScents, grabbed, hear, sense, settledIn, uncovered, unstick } from './senses';
+import { bedOf } from '../sim/diary';
+import { askedOff, bringIn, emitScents, grabbed, hear, sense, settledIn, uncovered, unstick } from './senses';
 import { growTogether } from './social';
 import { answer, appetite, isCue, lesson, paid, record, timed } from './training';
-import { enjoyTreat, gain, inHand, lose, onShoulder, setDown, stroked } from './trust';
+import { did, enjoyTreat, gain, inHand, lose, onShoulder, setDown, stroked } from './trust';
 import { clamp, ease } from './util';
 
 export type { Deps } from './hub';
@@ -92,6 +93,7 @@ class RatMinds implements Minds {
       hub.agents.set(id, a);
       hub.list.push(a);
       this.runtimes.set(id, a.rt);
+      delete state.marks[bedOf(id)];
       if (hub.world.project(a.body.pos, a.zone, hub.hit)) a.place(hub.hit.pos, hub.hit.normal);
       unstick(a);
       knowHome(a);
@@ -164,18 +166,20 @@ class RatMinds implements Minds {
       }
       if ((this.tick + i * 5) % 15 === 0) {
         sense(a, dt * 15);
+        bringIn(a);
         a.learner.tick(hub.clock);
         a.reshape();
       }
       if (hub.nav(a.zone) && (a.idle || hub.clock > a.thinkAt)) {
         a.thinkAt = hub.clock + hub.rng.range(0.45, 0.8);
         if (a.hold < 2) think(a);
-        if (a.id === hub.host.id && hub.clock < hub.host.until && bio > FIRST_EVENING[0] && bio < BEDTIME) stayInView(a);
+        if (a.id === hub.host.id && hub.clock < hub.host.until && state.time.bio > FIRST_EVENING[0] && state.time.bio < BEDTIME) stayInView(a);
       }
       a.run(dt, bio);
       a.mover.clear = a.mover.busy ? lookAhead(a, dt) : 1;
       if (B.mode === 'held' || B.mode === 'ride') this.carry(a, dt);
       else if (B.mode !== 'wheel') a.mover.step(dt);
+      a.rt.leap = a.mover.leaping;
       if ((this.tick + i * 7) % 7200 === 0) {
         a.learner.forget(state.time.bio);
         record(a);
@@ -321,6 +325,7 @@ class RatMinds implements Minds {
         const v = appetite(a);
         paid(a, v);
         gain(a, 0.022);
+        did(a, 'took');
         a.bored = Math.max(0, a.bored - 0.12);
         if (a.hold < 3) a.begin('treated', 2, this.treated(a));
         break;
@@ -338,7 +343,7 @@ class RatMinds implements Minds {
         a.begin('held', 3, inHand(a));
         a.body.mode = 'held';
         if (a.fear > 0.35 && hub.rng.chance(0.7)) hub.sound(s.gentle ? 'squeak' : 'squeal', a.body.pos, 0.5 + 0.5 * a.fear, 1.05);
-        if (s.gentle) a.rat.handled++;
+        if (s.gentle) did(a, 'held');
         break;
       }
       case 'held': {
@@ -402,8 +407,7 @@ class RatMinds implements Minds {
   private wakeFrom(a: Agent): void {
     a.drop();
     a.leave();
-    a.mover.stop();
-    if (a.mover.phase === 'air') a.mover.phase = 'idle';
+    a.mover.phase = 'idle';
     if (this.mazeRat === a.id) this.mazeRat = null;
   }
   private hold(a: Agent, at: Vector3, steady: number, yaw: number | null): void {

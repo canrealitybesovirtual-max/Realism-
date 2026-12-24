@@ -15,7 +15,7 @@ def strand(root, d, bend, L, r0, seg, sides):
     d = d / np.linalg.norm(d)
     bend = bend - d * (bend @ d); bend /= np.linalg.norm(bend)
     t = np.linspace(0, 1, seg + 1) ** .85
-    k = .75                                                       # radians turned by the tip; the curl gathers toward the end
+    k = .60                                                       # radians turned by the tip; the curl gathers toward the end
     ang = k * t ** 1.7
     step = np.diff(t, prepend=0) * L
     dirs = np.cos(ang)[:, None] * d + np.sin(ang)[:, None] * bend
@@ -51,10 +51,10 @@ def build(rat, names, detail, rng):
                 yy += .0004
                 t, b, x = surface.ray_x(rat.P, rat.T, yy, z)
             L = LENGTH[c] * rng.uniform(.88, 1.08) * (1 - .10 * abs(r - 2))
-            back = np.radians(np.interp(c, [0, 6], [38, 4]) + rng.normal(0, 4))    # rear hairs sweep back, front ones stand out and forward
+            back = np.radians(np.interp(c, [0, 6], [24, -18]) + rng.normal(0, 4))  # a fan as wide as the body: rear hairs swept a little back, front ones forward
             up = np.radians(lift * np.interp(c, [0, 6], [1, .7]) + rng.normal(0, 3))
             d = np.array([np.cos(back) * np.cos(up), np.sin(up), -np.sin(back) * np.cos(up)])
-            bend = np.array([-.25, -.75 + .15 * r, -.85])
+            bend = np.array([-.2, -.8 + .15 * r, -.6])
             hairs.append((c, L, 'whisk', (t, b), d, bend))
     for group, bone in ((ABOVE_EYE, 'head'), (CHEEK, 'head')):
         for p, L, d in group:

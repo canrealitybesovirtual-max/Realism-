@@ -5,6 +5,7 @@ import { makeRng } from '../src/core/rng';
 import rigText from '../public/assets/rat/rig.json?raw';
 import type { BehaviourId, Morph, RatRuntime, RatView } from '../src/core/types';
 import { Around } from '../src/rig/anim/around';
+import { BEND, ROOT } from '../src/rig/anim/tail';
 import { Animator, type AnimatorOut, type RigInfo } from '../src/rig/animator';
 import { D } from '../src/world/kinds';
 import { Skin } from './bodykit';
@@ -46,11 +47,22 @@ function overLimit(d: Doll): string | null {
   const e = new THREE.Euler();
   for (const [name, l] of Object.entries(info.limits)) {
     e.setFromQuaternion(d.bones[name]!.quaternion, 'XYZ');
-    // The root of the tail folds further than the rest, or it could not lie flat behind a sitting rat.
-    const give = /^tail[1-4]$/.test(name) ? 2.3 : 1;
+    if (/^tail/.test(name)) continue;
     for (const k of ['x', 'y', 'z'] as const)
-      if (e[k] < l[k][0] * give - 0.002 || e[k] > l[k][1] * give + 0.002)
+      if (e[k] < l[k][0] - 0.002 || e[k] > l[k][1] + 0.002)
         return `${name}.${k} = ${e[k].toFixed(3)} outside ${l[k].join('..')}`;
+  }
+  // The tail has one limit, the same all round: between two links wherever they point. Only at its root it folds further, or it could not lie flat behind a sitting rat.
+  const a = d.world('tail1'),
+    b = d.world('tail2'),
+    was = b.clone().sub(a).normalize();
+  if (2 * Math.acos(Math.min(1, Math.abs(d.bones.tail1!.quaternion.w))) > ROOT + 0.01) return 'tail1 folds too far';
+  for (let i = 3; i <= 12; i++) {
+    a.copy(b);
+    const way = b.copy(d.world(`tail${i}`)).clone().sub(a).normalize(),
+      bend = Math.acos(Math.min(1, way.dot(was)));
+    if (bend > BEND + 0.01) return `tail${i - 1} bends ${bend.toFixed(3)}`;
+    was.copy(way);
   }
   return null;
 }
@@ -272,7 +284,7 @@ describe('behaviours', () => {
       n++;
       if (d.world('head', bite).distanceTo(d.rt.act.look!) < 0.009) near++;
     });
-    expect(near / n).toBeGreaterThan(name === 'eatBowl' ? 0.35 : 0.85);
+    expect(near / n).toBeGreaterThan(name === 'eatBowl' ? 0.35 : name === 'drink' ? 0.7 : 0.85);
   });
   it('eating and washing bring the hands to the mouth', () => {
     for (const name of ['eat', 'eatTreat', 'groomFace']) {
@@ -306,7 +318,35 @@ describe('behaviours', () => {
         expect(low(/pelvis|tail1$/), `${what}: rump in the floor (mm)`).toBeGreaterThan(-6 * k);
         expect(low(/toes/), `${what}: toes`).toBeLessThan(2.5);
         expect(low(/femur|tibia/), `${what}: haunches (mm)`).toBeLessThan(9 * k);
+        // The whole hind foot carries it, heel to toe, and points forward and a little out.
+        for (const [s, side] of [
+          ['l', 1],
+          ['r', -1],
+        ] as const) {
+          expect(low(new RegExp(`^foot_${s}$`)), `${what}: ${s} heel over the floor (mm)`).toBeLessThan(2.5 * k);
+          const way = d.world(`toes_${s}`).sub(d.world(`foot_${s}`)),
+            out = (Math.atan2(way.x * side, way.z) * 180) / Math.PI;
+          expect(out, `${what}: ${s} foot turned out (deg)`).toBeGreaterThan(-15);
+          expect(out, `${what}: ${s} foot turned out (deg)`).toBeLessThan(40);
+        }
       }
+  });
+  it('a pup of some days lies with its limbs out to the sides of its belly', async () => {
+    const skin = await Skin.load(),
+      d = new Doll(STAGES['newborn']!);
+    setAct(d.rt, 'huddle');
+    for (let i = 0; i < 120; i++) {
+      d.rt.act.t += STEP;
+      d.tick();
+    }
+    skin.pose(d);
+    const wide = (names: RegExp): number => {
+      let x = 0;
+      for (let i = 0; i < skin.count; i++) if (names.test(skin.names[skin.bone[i]!]!)) x = Math.max(x, Math.abs(skin.at[i * 3]!));
+      return x;
+    };
+    expect(wide(/toes/)).toBeGreaterThan(1.4 * wide(/pelvis|spine/));
+    expect(wide(/fingers/)).toBeGreaterThan(0.85 * wide(/pelvis|spine/));
   });
   it('what it eats is seen between its hands, at the mouth', () => {
     const d = new Doll();

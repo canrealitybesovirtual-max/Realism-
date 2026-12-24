@@ -430,7 +430,9 @@ export function think(a: Agent): void {
     idle = a.idle;
   if (a.hold >= 2) return;
   const r = hub.rng,
-    dozed = a.asleep ? hub.clock - a.sleptAt : 0;
+    // (Stirring in its sleep it is as good as asleep.)
+    abed = a.asleep || (a.goal === 'sleep' && a.sleptAt > a.since),
+    dozed = abed ? hub.clock - a.sleptAt : 0;
   let top = 0;
   for (let i = 0; i < GOALS.length; i++) {
     const g = GOALS[i]!;
@@ -440,7 +442,7 @@ export function think(a: Agent): void {
     }
     let s = g.want(a);
     if (s > 0) s = Math.max(0, s * r.range(0.88, 1.12));
-    if (s > 0.35 && g.rouses && a.asleep) s += 1.6;
+    if (s > 0.35 && g.rouses && abed) s += 1.6;
     score[i] = s;
     if (s > top) top = s;
   }
@@ -449,7 +451,7 @@ export function think(a: Agent): void {
       t = hub.clock - a.since,
       now = Math.max(cur ? cur.want(a) : 0, a.drive * Math.exp(-t / 25)),
       // Once at something it stays with it; once asleep, only an empty belly gets it up in the first minutes.
-      bar = Math.max(now, 0.3) + 0.24 + 0.35 * Math.exp(-t / 18) + (a.hold === 1 ? 0.2 : 0) + (a.asleep ? (dozed < NAP ? 0.9 : 0.45) : 0);
+      bar = Math.max(now, 0.3) + 0.24 + 0.35 * Math.exp(-t / 18) + (a.hold === 1 ? 0.2 : 0) + (abed ? (dozed < NAP ? 0.9 : 0.45) : 0);
     if (top < bar) return;
   } else if (top < 0.08) {
     a.begin('idle', 0, daily.fidget(a));
@@ -477,7 +479,7 @@ export function think(a: Agent): void {
 /** You have only just sat down to watch: the last one in view turns back at the nest, and goes on with its rounds. */
 export function stayInView(a: Agent): void {
   const { hub } = a;
-  if (a.hold >= 2 || a.duet || a.fear > 0.3 || a.rat.needs.sleep > 0.6) return;
+  if (a.hold >= 2 || a.fear > 0.3 || a.rat.needs.sleep > 0.6) return;
   if (hub.world.cover(a.mover.busy ? a.mover.goal : a.body.pos, a.zone) < 0.8) return;
   for (const o of hub.list) if (o !== a && o.zone === a.zone && o.cover < 0.8 && o.goal !== 'hide') return;
   a.begin('explore', 1, daily.explore(a));

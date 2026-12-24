@@ -6,6 +6,7 @@ import { Vector3 } from 'three';
 import type { ItemKind, RatRuntime, RatView } from '../core/types';
 import { CAGE, D } from '../world/kinds';
 import type { Placed } from '../world/layout';
+import { LID } from '../world/lid';
 import { dist3, type Box } from '../world/shapes';
 import { hammockSag } from '../world/surfaces';
 import type { CageSpace } from './reach';
@@ -28,6 +29,7 @@ interface Hollow {
   readonly z: number;
   readonly c: number;
   readonly s: number;
+  /** A nest box with its roof up. */ readonly open: boolean;
 }
 
 /** Fills in where the parts of a rat are. */
@@ -66,7 +68,7 @@ export class Sight {
     for (const p of space.placed) {
       if (p.kind !== 'wheel' && p.kind !== 'tunnel' && p.kind !== 'nestBox' && p.kind !== 'hammock') continue;
       own.add(p.item.id);
-      this.hollows.push({ kind: p.kind, x: p.x, y: p.y, z: p.z, c: Math.cos(p.yaw), s: Math.sin(p.yaw) });
+      this.hollows.push({ kind: p.kind, x: p.x, y: p.y, z: p.z, c: Math.cos(p.yaw), s: Math.sin(p.yaw), open: !!p.item.lid });
       if (p.kind === 'wheel' || p.kind === 'nestBox') side += Math.cos(p.yaw) * (p.kind === 'wheel' ? 2 : 1);
     }
     this.side = Math.sign(side);
@@ -142,7 +144,7 @@ export class Sight {
   private shell(h: Hollow, from: Vector3, to: Vector3): boolean {
     const a = local(h, from, this.a),
       b = local(h, to, this.b);
-    if (h.kind === 'nestBox') return house(a, b);
+    if (h.kind === 'nestBox') return house(a, b, h.open);
     if (h.kind === 'hammock') return cloth(a, b);
     if (h.kind === 'tunnel') return pipe(a, b, D.tunnel.r, D.tunnel.r - 0.003, -D.tunnel.len / 2, D.tunnel.len / 2);
     const { hub, r, w, back } = D.wheel;
@@ -178,8 +180,8 @@ function disc(a: Vector3, b: Vector3, y: number, r: number, z: number): boolean 
   const t = (z - a.z) / (b.z - a.z || 1e-9);
   return t > 0 && t < 1 && Math.hypot(a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t - y) < r;
 }
-/** Through the panels of the nest box, but for its doorway. */
-function house(a: Vector3, b: Vector3): boolean {
+/** Through the panels of the nest box, but for its doorway; its roof lies on it or stands up behind it. */
+function house(a: Vector3, b: Vector3, open: boolean): boolean {
   const { x: X, z: Z, h, holeX, holeW, holeH } = D.nest;
   for (let i = -1; i < 2; i += 2) {
     const tx = (i * X * 0.5 - a.x) / (b.x - a.x || 1e-9),
@@ -190,15 +192,17 @@ function house(a: Vector3, b: Vector3): boolean {
     }
     if (tz > 0 && tz < 1) {
       const y = a.y + (b.y - a.y) * tz,
-        x = a.x + (b.x - a.x) * tz,
-        side = Math.abs(x - holeX);
+        x = a.x + (b.x - a.x) * tz;
+      if (open && i < 0 && y >= h && y < h + LID.deep && Math.abs(x) < LID.half) return true;
+      const side = Math.abs(x - holeX);
       if (y <= 0 || y >= h || Math.abs(x) >= X / 2) continue;
       // The doorway is round at the top.
       const arch = SILL + holeH - holeW / 2,
-        open = i > 0 && y > SILL && side < holeW / 2 && (y < arch || Math.hypot(side, y - arch) < holeW / 2);
-      if (!open) return true;
+        hole = i > 0 && y > SILL && side < holeW / 2 && (y < arch || Math.hypot(side, y - arch) < holeW / 2);
+      if (!hole) return true;
     }
   }
+  if (open) return false;
   const t = (h - a.y) / (b.y - a.y || 1e-9);
   return t > 0 && t < 1 && Math.abs(a.x + (b.x - a.x) * t) < X / 2 && Math.abs(a.z + (b.z - a.z) * t) < Z / 2;
 }

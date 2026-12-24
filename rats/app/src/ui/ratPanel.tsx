@@ -7,18 +7,7 @@ import type { Player, PlayerMode, Rat, RatId, TrickId } from '../core/types';
 import { useApp } from './ctx';
 import { Icon } from './icons';
 import { Meter, Portrait } from './parts';
-import {
-  HealthLine,
-  isNewborn,
-  NameEdit,
-  NeedsList,
-  PupLines,
-  SkillList,
-  SocialLines,
-  TrustLine,
-  useClick,
-  WHERE_WORD,
-} from './ratFacts';
+import { HealthLine, isNewborn, NameEdit, NeedsList, PupLines, SkillList, SocialLines, TrustLine, useClick, WHERE_WORD } from './ratFacts';
 import { ageOf, sexWord, TRICK_SHORT } from './text';
 
 const CUES: readonly TrickId[] = ['come', 'spin', 'stand', 'fetch', 'jump', 'lever'];
@@ -41,8 +30,14 @@ interface Props {
   onDock(px: number, state: CardState): void;
 }
 
-/** Metres over which a word and an open hand still reach a rat. */
+/** Metres over which a word and an open hand still reach a rat on the loose. */
 const REACH = 1.6;
+/**
+ * Whether one can train this rat from here. Leaning in the whole cage is within reach, whichever end of it the rat is at; standing before it
+ * there is a wall of wire between the hand and the rat.
+ */
+export const within = (rat: Rat, mode: PlayerMode, at: { x: number; z: number } | undefined, you: readonly number[]): boolean =>
+  rat.where === 'cage' ? mode === 'lean' : !!at && mode !== 'maze' && Math.hypot(at.x - you[0]!, at.z - you[2]!) < REACH;
 
 /** The line under the name. In a lesson the answer to the cue already stands with the cues, so only what follows it is said here. */
 function sayOf(line: string, did: string | null | undefined) {
@@ -60,7 +55,8 @@ function Lesson({ rat, player }: { rat: Rat; player: Player }) {
   return (
     <div class="lesson">
       <p role="status">
-        {l?.did ? <b>{l.did}.</b> : <span>Knows the click: {click.word.toLowerCase()}.</span>} {tired ? 'Time for a break: a little and often teaches most.' : l?.timing ? `${l.timing}.` : l?.did ? '' : click.next}
+        {l?.did ? <b>{l.did}.</b> : <span>Knows the click: {click.word.toLowerCase()}.</span>}{' '}
+        {tired ? 'Time for a break: a little and often teaches most.' : l?.timing ? `${l.timing}.` : l?.did ? '' : click.next}
       </p>
       <div class="cues" role="group" aria-label="Give a cue">
         {CUES.map(t => (
@@ -92,10 +88,10 @@ export function RatPanel({ id, form, small, mode, onClose, onVet, onPage, onDock
   const player = app.player(),
     now = s.time.bio,
     newborn = isNewborn(rat, now),
-    at = app.minds().runtimes.get(id)?.body.pos,
-    // Standing before the cage there is a wall of wire between the hand and the rat: first one leans in.
-    near = !!at && mode !== 'maze' && (mode !== 'walk' || rat.where !== 'cage') && Math.hypot(at.x - s.player.pos[0], at.z - s.player.pos[2]) < REACH,
-    training = near && !newborn && (player.tool === 'clicker' || player.tool === 'treat'),
+    training =
+      within(rat, mode, app.minds().runtimes.get(id)?.body.pos, s.player.pos) &&
+      !newborn &&
+      (player.tool === 'clicker' || player.tool === 'treat'),
     says = sayOf(app.minds().describe(id), training ? app.minds().lesson?.(id)?.did : null);
 
   const down = (e: PointerEvent) => {

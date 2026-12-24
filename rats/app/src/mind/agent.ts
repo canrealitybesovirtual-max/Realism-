@@ -15,6 +15,8 @@ export type Script<T = void> = Generator<Tick, T, void>;
 /** 0 idle hands, 1 ordinary, 2 busy (a need or a person), 3 cannot be interrupted. */
 export type Hold = 0 | 1 | 2 | 3;
 export type Gait = 'creep' | 'amble' | 'walk' | 'trot' | 'run' | 'flee';
+/** In no hurry. */
+const CALM: ReadonlySet<Gait> = new Set(['creep', 'amble', 'walk', 'trot']);
 /** Metres per second for a grown rat. Walking rats do 0.1-0.3, a gallop is about 1. */
 const PACE: Record<Gait, [number, number]> = {
   creep: [0.075, 1.2],
@@ -102,6 +104,10 @@ export class Agent {
   packed = false;
   passing = 0;
   blocked = 0;
+  /** When it was last on its way somewhere. */
+  movedAt = -1e9;
+  /** When another body last leaned on this one. */
+  pressed = -1e9;
   /** Grams in the mouth or paws. */
   mouthful = 0;
   lastMeal = -1e9;
@@ -308,7 +314,7 @@ export class Agent {
   *sniff(seconds: number, look: Vector3 | null = null, power = 0.6): Script {
     yield* this.pose('sniff', seconds, { look, power });
   }
-  *turn(to: Vector3, rate = 4.5): Script {
+  *turn(to: Vector3, rate = 3): Script {
     v.subVectors(to, this.body.pos);
     v.addScaledVector(this.body.up, -v.dot(this.body.up));
     if (v.lengthSq() < 1e-8 || v.angleTo(this.body.fwd) < 0.09) return;
@@ -348,7 +354,7 @@ export class Agent {
     }
     if (to !== yaw) yield* this.turnYaw(to, 3.5);
   }
-  *turnYaw(yaw: number, rate = 4.5): Script {
+  *turnYaw(yaw: number, rate = 3): Script {
     yield* this.turn(new Vector3(Math.sin(yaw), 0, Math.cos(yaw)).add(this.body.pos), rate);
   }
 
@@ -379,8 +385,6 @@ export class Agent {
           other !== this &&
           about.length < AVOID.length &&
           other.zone === this.zone &&
-          other !== this.duet?.a &&
-          other !== this.duet?.b &&
           other.body.speed < 0.05 &&
           other.body.pos.distanceToSquared(to) > 0.012
         ) {
@@ -396,8 +400,10 @@ export class Agent {
     }
     const p = this.hub.world.path(this.body.pos, to, this.zone, o);
     if (this.search.waiting) return null;
-    if (p) this.mover.follow(p);
-    return !!p;
+    // (The nearest place to stand may be on the floor below: that is not where it wanted to go.)
+    if (!p || Math.abs(p[p.length - 1]!.pos.y - to.y) > 0.08) return false;
+    this.mover.follow(p);
+    return true;
   }
   /** Close to a place, and no wall in between. */
   private beside(to: Vector3, near: number): boolean {
@@ -412,6 +418,7 @@ export class Agent {
       patience = hub.list.length < CROWDED ? 0.9 : 0.5;
     let waited = 0;
     try {
+      if (this.mover.bound) yield () => !this.mover.bound;
       for (let tries = 0; tries < 5; tries++) {
         if (this.body.pos.distanceTo(goal) < 0.006 || (near > 0 && this.beside(goal, near))) return true;
         const wire = o.climb ?? false;
@@ -419,6 +426,8 @@ export class Agent {
         if (way === null) yield () => (way = this.route(goal, wire)) !== null;
         if (!way) return false;
         this.setPace(o.gait ?? 'walk', hub.rng.range(0.86, 1.14));
+        // It has only just got here: before it turns back it looks about.
+        if (!tries && !this.duet && CALM.has(o.gait ?? 'walk') && hub.clock - this.movedAt < 1.5 && this.mover.behind > 1.4) this.mover.wait = hub.rng.range(0.9, 2);
         this.blocked = 0;
         const version = hub.world.version,
           from = hub.clock;
@@ -426,8 +435,9 @@ export class Agent {
           rest = -1,
           legs = 0;
         yield (dt) => {
+          this.movedAt = hub.clock;
           const m = this.mover,
-            free = m.motion !== 'air' && m.motion !== 'aim' && m.motion !== 'land';
+            free = m.motion !== 'air' && m.motion !== 'aim' && m.motion !== 'land' && m.motion !== 'still';
           this.wear(o);
           if (free && ((near > 0 && this.beside(goal, near)) || o.until?.())) {
             quit = true;
@@ -439,7 +449,7 @@ export class Agent {
             rest = m.rest;
             legs = 0;
           } else if ((legs += this.body.speed * dt) > 0.03) {
-            if (rest - m.rest < 0.4 * legs) this.blocked = 1;
+            if (rest - m.rest < 0.4 * legs && hub.clock - this.pressed < 0.3) this.blocked = 1;
             rest = m.rest;
             legs = 0;
           }
@@ -466,13 +476,13 @@ export class Agent {
   /** While on the way, look like what the legs are doing. */
   private wear(o: GoOpts): void {
     const m = this.mover.motion;
-    let id: BehaviourId = m === 'climb' ? 'climb' : m === 'squeeze' ? 'squeeze' : m === 'aim' || m === 'air' ? 'jump' : 'walk';
+    let id: BehaviourId = m === 'still' ? 'sniff' : m === 'climb' ? 'climb' : m === 'squeeze' ? 'squeeze' : m === 'aim' || m === 'air' ? 'jump' : 'walk';
     if (o.as && id === 'walk') id = o.as;
-    if (this.act.id !== id)
+    if (this.act.id !== id || (m === 'still' && this.act.partner))
       this.set(id, {
         power: clamp(this.mover.pace),
         holding: o.holding ?? null,
-        partner: o.partner ?? null,
+        partner: m === 'still' ? null : (o.partner ?? null),
         look: o.look ?? (id === 'jump' ? this.mover.goal : null),
       });
   }
@@ -510,7 +520,7 @@ export class Agent {
       this.leave();
       return false;
     }
-    if (a.kind !== 'climb' && Math.abs(a.focus.x - a.pos.x) + Math.abs(a.focus.z - a.pos.z) > 0.015) yield* this.turnYaw(a.yaw);
+    if (a.kind !== 'climb' && a.kind !== 'perch' && Math.abs(a.focus.x - a.pos.x) + Math.abs(a.focus.z - a.pos.z) > 0.015) yield* this.turnYaw(a.yaw);
     return true;
   }
   /** Give up every claim. */
@@ -548,7 +558,6 @@ export class Agent {
   /** Put the body somewhere at once (moved by hand, taken out of a wall). */
   place(p: Vector3, up?: Vector3): void {
     const B = this.body;
-    this.mover.stop();
     this.mover.phase = 'idle';
     B.pos.copy(p);
     B.prevPos.copy(p);

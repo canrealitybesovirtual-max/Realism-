@@ -15,6 +15,7 @@ export interface Shot {
   /** Metres from side to side, and from the ground to the ears. */ width: number;
   height: number;
   /** 0..1 how fast it is going about. */ pace: number;
+  /** It gathers for a leap or is in the air: `at` runs ahead to where it comes down, and the picture has room for both ends. */ leap: boolean;
   /** The one it follows is in a hide and cannot be seen: `at` is the way out and `facing` where that looks. */ hidden: boolean;
   /** Nobody is to be seen: the whole cage, then. `at` is still about where one of them is. */ empty: boolean;
   /** Its head, nose, shoulders, middle and rump (see `PARTS`). */ readonly parts: readonly Vector3[];
@@ -69,6 +70,9 @@ const SHOWS = 0.45,
 const PATIENCE = 1.8,
   AWAY = 5,
   AT_HOME = 25;
+/** Shorter hops are not followed, and how far toward the landing the view goes at once. */
+const HOP = 0.1,
+  AHEAD = 0.65;
 /** Seconds a face in the doorway of the nest box holds the view by itself. */
 const PEEP = 8;
 
@@ -80,6 +84,7 @@ export class Watching {
     width: 0.2,
     height: 0.07,
     pace: 0,
+    leap: false,
     hidden: false,
     empty: true,
     parts: PARTS.map(() => new Vector3()),
@@ -159,7 +164,7 @@ export class Watching {
     const rt = this.who ? all.get(this.who) : undefined;
     shot.empty = !rt;
     if (!rt) {
-      this.hiding = shot.hidden = false;
+      this.hiding = shot.hidden = shot.leap = false;
       shot.pace = 0;
       for (const o of all.values())
         if (o.rat.where === 'cage') {
@@ -250,11 +255,19 @@ export class Watching {
       else shot.facing.normalize();
     }
     // One that stands up to look about is as tall as it is long.
-    const tall = Math.max(0.07 * s, head.y - b.pos.y + 0.025 * s);
-    shot.height += (tall - shot.height) * (jump ? 1 : 1 - Math.exp(-dt * 6));
+    let tall = Math.max(0.07 * s, head.y - b.pos.y + 0.025 * s);
     shot.width = 0.2 * s;
+    // Where a leap goes is known before it starts: the eyes are there first.
+    const to = rt.leap;
+    shot.leap = !this.hiding && !!to && to.distanceTo(b.pos) > HOP;
+    if (shot.leap) {
+      shot.at.lerp(this.door.copy(to!).setY(to!.y + 0.032 * s), AHEAD);
+      shot.width += 0.8 * Math.abs(to!.z - b.pos.z);
+      tall += 0.6 * Math.abs(to!.y - b.pos.y);
+    }
+    shot.height += (tall - shot.height) * (jump ? 1 : 1 - Math.exp(-dt * 6));
     // Two that are together belong in one picture.
-    if (!shot.chosen && !this.peeping) {
+    if (!shot.chosen && !this.peeping && !shot.leap) {
       let near: RatRuntime | null = null,
         d = TOGETHER;
       for (const o of minds.runtimes.values()) {

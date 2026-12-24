@@ -1,7 +1,8 @@
 import type { ActDef, Ctx } from '../ctx';
 import { clamp, hash, lerp, noise, ss, TAU } from '../math';
 import { C, F, paw, type Pose } from '../pose';
-import { asleep, curl, loaf, stance, tuck } from '../postures';
+import { stir } from './stir';
+import { asleep, curl, loaf, reach, stance, tuck } from '../postures';
 
 /** Dream twitches: short bursts in paws, whiskers and tail tip, minutes of nothing between. */
 function dream(c: Ctx, p: Pose, k: number): void {
@@ -105,16 +106,50 @@ const sleepFlat: ActDef = {
     p[C.ny]! += s * 0.12 * down;
     p[C.dz]! += s * 0.12 * down;
     p[C.rz]! += s * 0.06 * down;
-    for (let i = 0; i < 2; i++)
-      (tuck(p, i, down, 0.027 + 0.006 * hash(i + 3), 0.031, 0.062 + (i ? 0.012 : 0) * one, 0.12, 0.35, 0), curl(p, i, 0.25));
-    for (let i = 2; i < 4; i++)
-      (tuck(p, i, down, 0.045, 0.036, (i === 2) === (one === 1) ? -0.078 : -0.035, 0.1, 0.6, 0.15), curl(p, i, 0.1));
+    // All four lie on the ground: a sleeping rat holds nothing up.
+    for (let i = 0; i < 2; i++) {
+      reach(p, i, down, 0.027 + 0.006 * hash(i + 3), 0.004, 0.066 + (i ? 0.01 : 0) * one, 0, 0.35, 0);
+      curl(p, i, 0.12);
+    }
+    for (let i = 2; i < 4; i++) {
+      reach(p, i, down, 0.047, 0.0045, (i === 2) === (one === 1) ? -0.075 : -0.04, 0, 0.6, 0);
+      p[paw(i) + F.out] = 0.5 * down;
+    }
     asleep(p, sleep);
     p[C.lid] = Math.max(p[C.lid]!, 0.4 * down);
     p[C.breath] = 1 + 0.3 * sleep;
     dream(c, p, sleep);
   },
 };
+/**
+ * The first days, before the legs carry: flat on a round belly, bent like a comma, arms and legs lying out to the sides and the tail
+ * straight behind. Now and then one of them rows or twitches.
+ */
+function splayed(c: Ctx, p: Pose, k: number): void {
+  const bent = c.side * lerp(0.1, 0.45, c.rnd(11));
+  p[C.hy]! -= 0.012 * k;
+  p[C.rx]! += 0.34 * k;
+  p[C.lx]! -= 0.38 * k;
+  p[C.ux]! -= 0.26 * k;
+  p[C.nx]! += 0.22 * k;
+  p[C.ly]! += 0.5 * bent * k;
+  p[C.uy]! += 0.5 * bent * k;
+  p[C.ny]! += 0.7 * bent * k;
+  for (let i = 0; i < 4; i++) {
+    const hind = i > 1,
+      row = ss(noise(c.u * 0.23 + i * 13, 50), 0.15, 0.55),
+      a = row * noise(c.u * 1.6 + i * 7, 51),
+      lie = c.rnd(12 + i);
+    // Hands reach the ground beside the chest, no further; hind legs lie like a frog's, the knee out.
+    if (hind) reach(p, i, k, 0.053 + 0.003 * a, 0.005 + 0.003 * row, lerp(-0.046, -0.062, lie) + 0.012 * a, 0, lerp(0.6, 1.1, lie), 0);
+    else reach(p, i, k, 0.036 + 0.002 * a, 0.004 + 0.004 * row, lerp(0.056, 0.04, lie) + 0.012 * a, 0, lerp(0.4, 1.2, lie), 0);
+    if (hind) p[paw(i) + F.out] = 0.7 * k;
+    curl(p, i, 0.1 * lie);
+  }
+  p[C.tailCurl] = lerp(p[C.tailCurl]!, 0.03 * bent, k);
+  p[C.tailSide]! += 0.6 * (c.rnd(16) - 0.5) * k;
+  p[C.tailHold] = lerp(p[C.tailHold]!, 0.6, k);
+}
 /** Pups and cold rats packed together, awake or dozing. */
 const huddle: ActDef = {
   ease: 0.8,
@@ -142,6 +177,8 @@ const huddle: ActDef = {
       p[C.nx]! += 0.12 * noise(c.u * 0.6, 44);
       p[C.ny]! += 0.2 * noise(c.u * 0.5, 45);
     }
+    stir(c, p, 0.75 * (1 - 0.6 * doze) * (1 - c.morph.pink));
+    if (c.morph.pink > 0) splayed(c, p, c.morph.pink);
   },
 };
 /** Sitting quietly folded up, eyes drifting shut, ears still working. */
@@ -161,6 +198,7 @@ const rest: ActDef = {
     p[C.earFlat] = 0.12 * deep;
     p[C.lx]! += 0.08 * deep;
     p[C.ux]! += 0.08 * deep;
+    stir(c, p, 1 - 0.45 * deep);
   },
 };
 /** Tips over onto one side and lets everything go. */
@@ -199,6 +237,7 @@ const flop: ActDef = {
     p[C.sniff] = 0.3 * (1 - limp);
     p[C.breath] = 1.2;
     p[C.tailHold] = 0.12;
+    stir(c, p, 0.7 * limp);
   },
 };
 

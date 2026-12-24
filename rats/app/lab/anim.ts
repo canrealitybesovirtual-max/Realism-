@@ -128,9 +128,9 @@ class Actor {
       blink_r: m.blinkR,
       lick: m.lick ?? 0,
       pup: r.pup,
-      fat: Math.max(0, r.fat) + 0.1 * m.breath,
-      thin: Math.max(0, -r.fat),
-      belly: r.belly,
+      fat: Math.max(0, r.fat + 0.075 * m.breath + 0.5 * (m.bunch ?? 0)),
+      thin: Math.max(0, -r.fat - 0.075 * m.breath - 0.5 * (m.bunch ?? 0)),
+      belly: Math.min(1, r.belly + 0.35 * (m.bunch ?? 0)),
     };
     for (const s of this.meshes)
       for (const [k, i] of Object.entries(s.morphTargetDictionary ?? {})) s.morphTargetInfluences![i] = w[k] ?? 0;
@@ -154,7 +154,8 @@ function prop(kind: Scenario['prop'], look: THREE.Vector3 | null): void {
   const steel = plain(0xc8c8c8, 0.3, 1),
     l = look ?? new THREE.Vector3();
   if (kind === 'spout') {
-    add(new THREE.CylinderGeometry(0.004, 0.004, 0.09), steel, l.x, l.y + 0.04, l.z + 0.02).rotation.x = 0.45;
+    add(new THREE.CylinderGeometry(0.004, 0.004, 0.09), steel, l.x, l.y + 0.043, l.z + 0.02).rotation.x = 0.45;
+    add(new THREE.SphereGeometry(0.0034, 16, 12), steel, l.x, l.y, l.z);
   }
   if (kind === 'lever') {
     add(new THREE.BoxGeometry(0.04, 0.004, 0.03), steel, l.x, l.y - 0.003, l.z + 0.008);
@@ -203,6 +204,8 @@ interface SheetOptions {
   span?: number;
   follow?: boolean;
   lift?: number;
+  /** Joint to look at instead of the whole rat. */
+  on?: string;
 }
 const cam = new THREE.PerspectiveCamera(24, 1, 0.02, 6),
   at = new THREE.Vector3();
@@ -230,12 +233,13 @@ function advance(sc: Scenario): void {
   sim.t += STEP;
   actors.forEach((a, i) => a.update(STEP, actors[1 - i]?.view ?? null));
 }
-function shoot(dir: string, span: number, x: number, y: number, w: number, h: number, lift: number): void {
+function shoot(dir: string, span: number, x: number, y: number, w: number, h: number, lift: number, on?: string): void {
   const [yaw, pitch] = DIR[dir]!.map((d) => (d * Math.PI) / 180) as [number, number],
     b = actors[0]!.rt.body,
     dist = span / 2 / Math.tan((12 * Math.PI) / 180) / (w / h);
   at.copy(b.pos).addScaledVector(b.up, 0.042 * lift);
-  if (actors[1]) at.lerp(actors[1].rt.body.pos, 0.45);
+  if (on) actors[0]!.bones[on]!.getWorldPosition(at);
+  else if (actors[1]) at.lerp(actors[1].rt.body.pos, 0.45);
   cam.aspect = w / h;
   cam.updateProjectionMatrix();
   cam.position
@@ -298,7 +302,7 @@ async function sheet(o: SheetOptions): Promise<string> {
   for (let i = 0; i < n; i++) {
     const to = t0 + ((t1 - t0) * i) / Math.max(1, n - 1);
     while (sim.t < to) advance(sc);
-    views.forEach((d, j) => shoot(d, (o.span ?? 0.3) * scale, i * w, (views.length - 1 - j) * h, w, h, (o.lift ?? 1) * scale));
+    views.forEach((d, j) => shoot(d, (o.span ?? 0.3) * scale, i * w, (views.length - 1 - j) * h, w, h, (o.lift ?? 1) * scale, o.on));
     lows.push(lowest());
   }
   return renderer.domElement.toDataURL('image/png');

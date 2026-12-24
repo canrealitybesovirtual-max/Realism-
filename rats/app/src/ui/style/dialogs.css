@@ -2,8 +2,8 @@
   pointer-events: auto;
   border: 0;
   padding: 26px 28px 22px;
-  width: min(440px, calc(100vw - 32px));
-  max-height: calc(100dvh - 32px);
+  width: min(440px, calc(100vw / var(--scale) - 32px));
+  max-height: calc(100dvh / var(--scale) - 32px);
   overflow: auto;
   border-radius: 20px;
   background: var(--bg);
@@ -25,7 +25,7 @@
   gap: 12px;
 }
 .modal.wide {
-  width: min(480px, calc(100vw - 32px));
+  width: min(480px, calc(100vw / var(--scale) - 32px));
   padding-top: 34px;
 }
 .moment {
@@ -81,7 +81,7 @@
   background: var(--accent);
 }
 .modal:has(.row > :nth-child(3)) {
-  width: min(530px, calc(100vw - 32px));
+  width: min(530px, calc(100vw / var(--scale) - 32px));
 }
 .modal .row:has(> :nth-child(3)) {
   flex-wrap: wrap;
@@ -89,7 +89,7 @@
 /* a phone on its side: the picture stands beside the words, and the answer is always in view */
 @media (max-height: 479px) {
   .modal {
-    width: min(600px, calc(100vw - 32px));
+    width: min(600px, calc(100vw / var(--scale) - 32px));
     padding: 20px 24px 18px;
   }
   .modal .row {

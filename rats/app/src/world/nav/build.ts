@@ -94,6 +94,8 @@ export function buildZone(zone: Where, placed: readonly Placed[], h: Housing, gr
   for (const f of b.later) f();
   hops(b);
   if (b.floor) g.survey(b.floor, 120);
+  // (A cell of the maze that is walled off is meant to be.)
+  if (zone === 'cage') g.close();
   return g;
 }
 

@@ -1,13 +1,14 @@
 /** The two hands: which of them does the work, what they are busy with, and what each does in a frame. */
-import { Vector3 } from 'three';
+import { Object3D, Vector3 } from 'three';
 import type { RatId } from '../core/types';
+import { CAGE } from '../world/kinds';
 import type { Carrying } from './carrying';
-import { level, type Ctx, type Task } from './ctx';
+import { above, level, type Ctx, type Task } from './ctx';
 import { Limb, POINT } from './hand/limb';
 import { loadHand } from './hand/model';
 import type { Placing } from './placing';
 import { WALL, doorZ } from './reach';
-import { smooth } from './rig';
+import { smooth, wrap } from './rig';
 import { Touching, corner } from './touching';
 
 const UP = new Vector3(0, 1, 0),
@@ -23,6 +24,7 @@ export class Hands {
   private model: { dispose(): void } | null = null;
   private dead = false;
   private task: Task | null = null;
+  private readonly trunk = new Object3D();
   /** What follows the present task. */
   private then: (() => void) | null = null;
   private signing: Task | null = null;
@@ -97,7 +99,7 @@ export class Hands {
   /** The hand sign that goes with a cue. */
   sign(with_: (hand: Limb) => Task): void {
     const { c, touching } = this;
-    if (!this.limbs || this.carry.holding || this.task) return;
+    if (!this.limbs || this.carry.holding || this.task || above(c)) return;
     this.signing?.return();
     this.signing = with_(c.tool === 'hand' && !touching.lying && !touching.petting ? c.main : c.off);
   }
@@ -174,7 +176,23 @@ export class Hands {
     carry.update(dt);
     placing.update(dt);
     this.clicker(dt);
-    for (const l of this.limbs) l.update(dt, c.stage.camera, c.space);
+    this.stand();
+    for (const l of this.limbs) l.update(dt, this.trunk, c.space);
+  }
+  /** The arms hang from where the eyes are, but for one who looks down through the roof of the cage: then they stay before its door. */
+  private stand(): void {
+    const { trunk } = this,
+      { stage } = this.c,
+      { position, rotation } = stage.camera,
+      k = above(this.c);
+    trunk.position.copy(position);
+    trunk.rotation.set(rotation.x, rotation.y, 0, 'YXZ');
+    if (k) {
+      trunk.position.lerp(v.set(WALL + 0.45, CAGE.y + 0.62, doorZ + 0.1), k);
+      trunk.rotation.x *= 1 - k;
+      trunk.rotation.y += wrap(Math.PI / 2 - rotation.y) * k;
+    }
+    trunk.updateMatrixWorld();
   }
   private work(dt: number): void {
     if (!this.task!.next(dt).done) return;
@@ -192,7 +210,7 @@ export class Hands {
       return;
     }
     this.offUp -= dt;
-    if (this.offUp <= 0 || c.tool === 'clicker') {
+    if (this.offUp <= 0 || c.tool === 'clicker' || above(c)) {
       this.offUp = 0;
       o.rest();
       return;

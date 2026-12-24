@@ -53,20 +53,24 @@ export class Rig {
   private t = 1;
   private T = 1;
   private first = true;
-  /** How far the eye keeps from the wire. */
+  /** How far the eye keeps from the wire, and how far past the ends of the cage and over its top it still gives way. */
   private apart = APART;
+  private round = ROUND;
 
   /** A new mode has filled in `want`; travel there from wherever the camera is. */
   begin(quick: boolean): void {
     const { now, want, off, rate } = this;
     if (this.first) return;
     for (const k of KEYS) off[k] = k === 'yaw' ? wrap(now[k] - want[k]) : now[k] - want[k];
-    // The speed the camera had carries over, but only what one could still call calm.
+    // The speed the camera had carries over, but only what one could still call calm, and little of it away from where one goes.
     const far = Math.hypot(off.x, off.y, off.z),
       turn = Math.abs(off.yaw) + Math.abs(off.pitch);
     this.T = quick ? 0.3 : clamp(0.5 + 0.38 * far + 0.36 * turn, 0.55, 2.1);
     this.t = 0;
-    for (const k of KEYS) rate[k] = quick || k === 'fov' ? 0 : clamp(this.live[k], -1.2, 1.2);
+    for (const k of KEYS) {
+      const most = this.live[k] * off[k] > 0 ? 0.6 : 1.2;
+      rate[k] = quick || k === 'fov' ? 0 : clamp(this.live[k], -most, most);
+    }
   }
   /** 0..1 how much of the journey is done. */
   get arrived(): number {
@@ -76,7 +80,8 @@ export class Rig {
   /** `close`: leaning in, the eye may come right up to the wire. */
   update(dt: number, camera: PerspectiveCamera, housing: Housing, close = false): void {
     const { want, now, was, off, rate, T } = this;
-    this.apart = close ? 0 : Math.min(APART, this.apart + dt * 0.12);
+    this.apart = close ? 0.028 : Math.min(APART, this.apart + dt * 0.12);
+    this.round = close ? 0.04 : Math.min(ROUND, this.round + dt * 0.25);
     for (const k of KEYS) was[k] = now[k];
     this.t += dt;
     const t = Math.min(this.t, T),
@@ -95,7 +100,7 @@ export class Rig {
       now[k] = want[k] + d;
     }
     now.yaw = wrap(now.yaw);
-    outOfTheCage(now, housing, this.apart);
+    outOfTheCage(now, housing, this.apart, this.round);
     if (dt > 0 && !this.first) for (const k of KEYS) this.live[k] = (k === 'yaw' ? wrap(now[k] - was[k]) : now[k] - was[k]) / dt;
     this.first = false;
     camera.position.set(now.x, now.y, now.z);
@@ -113,11 +118,11 @@ const APART = 0.09;
  * The eye stays outside the wire, whatever way it takes, `m` metres away from it. It only ever gives way toward the room, and does so
  * less and less past the ends and over the top of the cage, so that a way round a corner stays round.
  */
-function outOfTheCage(v: View, h: Housing, m: number): void {
+function outOfTheCage(v: View, h: Housing, m: number, round: number): void {
   const x1 = CAGE.x1 + m,
     out = Math.min(v.z - CAGE.z0, CAGE.z1 - v.z, cageTop(h) - v.y);
-  if (v.x >= x1 || v.x < CAGE.x0 - 0.1 || v.y < CAGE.y - 0.3 || out < -ROUND) return;
-  v.x += (x1 - v.x) * smooth(-ROUND, 0, out);
+  if (v.x >= x1 || v.x < CAGE.x0 - 0.1 || v.y < CAGE.y - 0.3 || out < -round) return;
+  v.x += (x1 - v.x) * smooth(-round, 0, out);
 }
 const ROUND = 0.3;
 
