@@ -5166,3 +5166,16 @@ Lab (6 guns): grip R/L fires, off-angle grips settle, barrel grab can't fire, re
 - voile.mjs: curtains also swing across the doorway (attribute aT) and answer a light breeze; seen straight on they looked still. Hotel shower cabins dimmer again.
 - eggs.mjs counts again when the calendar jumps (eggs from October lay there in January).
 - Town map: only shops inside the walls are numbered (the mill had a number and no dot); `NUDGE` keeps names off each other.
+
+## Cendrevoir: the animals, second pass (corrections; headset check needed)
+- The game stopped with an error the moment the swans finished a piece of bread (`d.tgt` null in swans.mjs). Fixed; faunatest.mjs now feeds them to the last crumb and sends the hire cruiser through the family.
+- fauna.mjs: `makeWakes(THREE, K, n, arm, name)` = the ripples behind ducks and swans, in the colour of the sky they mirror (`FAUNA.water`, set each frame in index.html): the old ones were white and glowed at night. `hulls(boats)` = how each boat moves: `ahead(d, reach)` a boat is coming, `hit(x, z, pad)`, `clear(d, dt, ...)` eases a swimmer out of a hull (they used to jump over a metre).
+- Ducks keep 0.5 m from each other and 0.95 m from swans (`LIFE.swans`), and fly up before the cruiser; swans go over to the side and let it by.
+- `FAUNA.sees(x, z)` = is that spot in the picture. Cats, the spaniel, the woodpecker and the yard dog go in or come out behind your back; watched, the yard dog backs into his kennel on his feet (pose `creep`, `D.place(k)`) and comes out again when it is dry.
+- `FAUNA.fright` / `FAUNA.scared(x, y, z, r)`: anything thrown or kicked (BODIES.live, faster than 1.7 m/s) puts up pigeons, ducks and crows and sends cats off.
+- The woodpecker is on the shared kit (species `woodpecker`, 1476 triangles, one draw instead of about 25): belly 4.7 cm off the bark, pitch -1.58, bill to the trunk; it hitches up, pecks, looks round, flies in bounds. In at night and in rain. `CORV.WP.w` is its state.
+- Crows only come down on open soil: they used to land on shed and greenhouse roofs and sink through them (`room` / `open` in corvids.mjs compare with outland.mjs groundY).
+- Bats: a real hand wing with three fingers, ears, 35 cm (serotine); their rounds are shrunk at load until they miss every house (`NLIFE.at`, `NLIFE.B`) and they lift over the bridges.
+- Fish are dark olive from above (they were nearly white) and dim at night. Wasps have a waist, a yellow face, bands, legs and feelers.
+- The horse's mane is one fall of hair from the crest with a ragged hem (fermebeasts.mjs `D.mane`); single tufts stood off the neck like ribs when it grazed, and a slab stuck out at the withers.
+- Left: one level of detail, no snow on the kennel's roof.

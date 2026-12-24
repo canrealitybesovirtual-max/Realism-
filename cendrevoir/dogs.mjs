@@ -67,7 +67,9 @@ export function makeDogs(THREE, scene, P, T, CLUT) {
     bakeParts(THREE, [K], { movers: [] });
     K.updateMatrixWorld(true); const w = new THREE.Vector3(), D = mk(YD, 'sphinx', 0, y0, 0, K.rotation.y, POSES.beauceron.rest), cl = new THREE.Vector3(), was = new THREE.Vector3(9, 9, 9);
     // in the rain he lies in his kennel with only his head and paws out of the door
-    D.shelter = inn => { w.set(inn ? 0 : 0.15, inn ? 0.08 : 0, inn ? KD / 2 - 0.36 : KD / 2 + 0.62); K.localToWorld(w); D.x = w.x; D.y = w.y; D.z = w.z; was.set(9, 9, 9); };
+    // k 0 = out in front, 1 = in; watched, he goes there on his feet, backwards, low through the door, and comes out the same way
+    D.k = 0; D.place = k => { const e = Math.min(1, k * 2.2); w.set(0.15 * (1 - e), 0.08 * Math.max(0, Math.min(1, (k - 0.55) * 5)), KD / 2 + 0.62 - 0.98 * k); K.localToWorld(w); D.x = w.x; D.y = w.y; D.z = w.z; };
+    D.shelter = inn => { D.k = inn ? 1 : 0; D.place(D.k); was.set(9, 9, 9); };
     // the chain hangs from the collar's ring, wherever the neck is
     D.chain = c => { cl.copy(c); K.worldToLocal(cl); if (cl.distanceTo(was) < 0.012) return; was.copy(cl); lay(cl.clone(), D.inn ? 0.45 : 0); };
     dogs.push(D); D.shelter(false); }
@@ -75,14 +77,15 @@ export function makeDogs(THREE, scene, P, T, CLUT) {
   const col = new THREE.Vector3(), PS = { side: POSES.spaniel, sphinx: POSES.beauceron };
   function update(dt, pos, rain = 0) {
     for (const d of dogs) { d.t += dt; const q = d.q, R = PS[d.kind], sp = d.kind === 'side';
-      const dist = Math.hypot(pos.x - d.x, pos.z - d.z), inn = rain > 0.05; if (inn !== !!d.inn && dist > 14) { d.inn = inn; if (d.shelter) d.shelter(inn); }   // out of the rain while you are not by: the spaniel is let in, the yard dog goes into his kennel
+      const dist = Math.hypot(pos.x - d.x, pos.z - d.z), inn = rain > 0.05; if (inn !== !!d.inn) { const unseen = dist > 14 || (dist > 3 && !K0.sees(d.x, d.z)); if (unseen) { d.inn = inn; if (d.shelter) d.shelter(inn); } else if (d.shelter && (d.wet = (d.wet ?? 0) + dt) > (inn ? 1.5 : 6)) { d.inn = inn; d.wet = 0; } } else d.wet = 0;
+      const going = d.place && d.k !== (d.inn ? 1 : 0); if (going) { d.gt = (d.gt ?? 0) + dt; if (d.gt > 0.9) { d.k = Math.max(0, Math.min(1, d.k + (d.inn ? 1 : -1) * dt * 0.34)); d.place(d.k); } } else d.gt = 0;   // out of the rain while you are not by: the spaniel is let in, the yard dog goes into his kennel
       if (sp && d.inn) { d.S.hide(0); d.S.end(pos.x, pos.z); continue; }
       const close = dist < (sp ? 4 : 7) && Math.abs(pos.y - d.y) < 1.5;   // pos: the player's feet
       d.stay = Math.max(0, Math.min(sp ? 3.4 : 2.2, d.stay + (close && dist < (sp ? 2.6 : 3.6) ? dt : -dt * 0.5))); if (d.stay > (sp ? 3 : 1.6) && !d.inn) d.up = 1; else if (!close) d.up = 0;
-      const p = d.up ? 'stand' : close ? (sp ? 'up' : 'sphinx') : sp ? 'side' : 'rest'; q.rate = p === 'side' || p === 'rest' ? 1.3 : 2.6; if ((d.bl -= dt) < -0.13) d.bl = 2.5 + (d.t * 7.3 % 4); q.pose = R[p]; if (d.bl < 0 && close) { d.R ??= new Float64Array(q.pose.length); d.R.set(q.pose); d.R[31] = 7; q.pose = d.R; }
+      const p = going ? 'creep' : d.up ? 'stand' : close ? (sp ? 'up' : 'sphinx') : sp ? 'side' : 'rest'; q.rate = p === 'side' || p === 'rest' ? 1.3 : 2.6; if ((d.bl -= dt) < -0.13) d.bl = 2.5 + (d.t * 7.3 % 4); q.pose = R[p]; if (d.bl < 0 && close) { d.R ??= new Float64Array(q.pose.length); d.R.set(q.pose); d.R[31] = 7; q.pose = d.R; }
       // the head turns to you; his tail thumps on the step, or sweeps when he stands
       let hy = 0, hp = 0; if (close) { const a = Math.atan2(pos.x - d.x, pos.z - d.z) - d.yaw; hy = Math.max(-1.35, Math.min(1.35, Math.atan2(Math.sin(a), Math.cos(a)))); hp = -Math.max(-0.2, Math.min(0.7, Math.atan2(pos.y + 1.55 - d.y - (d.up ? 0.6 : 0.35), Math.max(0.7, dist)))) * 0.8; }
-      d.hy = ease(d.hy, hy, dt * 3); d.hp = ease(d.hp, hp, dt * 3); d.look = ease(d.look, close ? 1 : 0, dt * 2); q.hy = d.hy; q.hp = d.hp; q.hr = close ? 0.16 * Math.max(0, Math.sin(d.t * 0.5)) : 0; q.jaw = close && !sp ? 0.1 + 0.05 * Math.sin(d.t * 14) : 0;
+      d.hy = ease(d.hy, hy, dt * 3); d.hp = ease(d.hp, hp, dt * 3); d.look = ease(d.look, close ? 1 : 0, dt * 2); q.hy = d.hy * (going ? 0.3 : 1); q.hp = d.hp * (going ? 0.3 : 1); q.hr = close ? 0.16 * Math.max(0, Math.sin(d.t * 0.5)) : 0; q.jaw = close && !sp ? 0.1 + 0.05 * Math.sin(d.t * 14) : 0;
       const w = close ? Math.sin(d.t * (sp ? 13 : 8)) * d.look * (sp ? 0.55 : d.up ? 0.4 : 0.2) : 0; for (let k = 0; k < 4; k++) q.ts[k] = w * (sp ? 0.5 : 0.45); q.tu[0] = d.up && !sp ? 0.7 * d.look : 0; q.tu[1] = q.tu[0] * 0.4;
       q.breath = Math.sin(d.t * (close ? 3 : 1.6)) * (sp ? 1.6 : 2); q.x = d.x; q.y = d.y; q.z = d.z; q.yaw = d.yaw; d.S.quad(0, q, dt);
       if (d.chain && dist < 60) { const m = d.S.B[3]; at(m, 0, 0.555, 0.32, col3); col.set(d.x + col3[0], d.y + col3[1], d.z + col3[2]); d.chain(col); } d.S.end(pos.x, pos.z);

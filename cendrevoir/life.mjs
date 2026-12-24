@@ -3,7 +3,7 @@
 // within a few metres (or run at them) and the flock bursts up with a clatter of wings, climbs to the chimneys round the square,
 // sits out rain and night there and glides back down. Crumbs on the ground bring them walking (index.html LIFE.crumbs).
 import { WATER } from './watersim.mjs';
-import { fauna, COL } from './fauna.mjs';
+import { fauna, COL, makeWakes, hulls } from './fauna.mjs';
 const wrap = a => Math.atan2(Math.sin(a), Math.cos(a)), ease = (a, b, k) => a + (b - a) * Math.min(1, k), PI = Math.PI;
 export function makeLife(THREE, scene, P, T, groundY, sfx = {}, boats = []) {
   const K = fauna(THREE, scene);
@@ -59,7 +59,7 @@ export function makeLife(THREE, scene, P, T, groundY, sfx = {}, boats = []) {
   function fly(b, dt) {                                         // up steeply and across, then down; high over the eaves until it is near
     const q = b.q, [tx, ty, tz] = b.tgt, dx = tx - b.x, dz = tz - b.z, hd = Math.hypot(dx, dz), up = b.st === 'up', yw = up ? ty + Math.min(1.2, hd * 0.25) : ty + Math.min(Math.max(1, b.from - ty + 0.8), hd * 0.85), dy = yw - b.y, l = Math.hypot(hd, ty - b.y);
     const vh = Math.min(8.5, hd * 1.6 + 0.12) * (up ? Math.min(1, 0.25 + b.t * 0.6) : 1), k = Math.min(1, dt * (2.4 + 9 * Math.max(0, 1 - l / 3) * (b.t > 1 ? 1 : 0))), h = hd || 1; b.vx += (dx / h * vh - b.vx) * k; b.vz += (dz / h * vh - b.vz) * k; b.vy += (Math.max(-3.6, Math.min(up ? 4.6 : 2, dy * 2.2 + (up && hd > 3 ? 0.6 : 0))) - b.vy) * Math.min(1, dt * 4);
-    b.x += b.vx * dt; b.y += b.vy * dt; b.z += b.vz * dt; const v = Math.hypot(b.vx, b.vz); if (v > 0.35) { const d = wrap(Math.atan2(b.vx, b.vz) - b.yaw), w = d * Math.min(1, dt * 6); b.yaw += w; b.bank = ease(b.bank ?? 0, Math.max(-0.7, Math.min(0.7, -w / Math.max(dt, 1e-3) * 0.25)), dt * 5); }
+    b.x += b.vx * dt; b.y += b.vy * dt; b.z += b.vz * dt; const v = Math.hypot(b.vx, b.vz); if (v > 0.35) { const d = wrap(Math.atan2(b.vx, b.vz) - b.yaw), w = Math.max(-7 * dt, Math.min(7 * dt, d * Math.min(1, dt * 6))); b.yaw += w; b.bank = ease(b.bank ?? 0, Math.max(-0.7, Math.min(0.7, -w / Math.max(dt, 1e-3) * 0.25)), dt * 5); }
     const land = Math.max(0, 1 - l / 1.9) * (b.t > 1 ? 1 : 0), glide = !up && l > 5 && b.vy < -0.4 && Math.sin(b.t * 0.9 + b.ph) > -0.35; b.gl = ease(b.gl ?? 0, glide ? 1 : 0, dt * 5);
     const w = b.t * (up && b.t < 1.4 ? 56 : 44) + b.ph, a = 1 - b.gl; q.f1 = Math.sin(w) * (0.95 - 0.25 * land) * a + 0.12 + 0.42 * b.gl; q.f2 = Math.sin(w - 0.9) * 0.45 * a - 0.1 * b.gl; q.tw = Math.cos(w) * -0.25 * a; q.pitch = ease(q.pitch, 0.34 - Math.max(-0.5, Math.min(0.75, b.vy * 0.13)) * (b.gl > 0.5 ? 0.3 : 1) - land * 0.85, dt * 9); q.roll = b.bank ?? 0; q.fan = ease(q.fan, up && b.t < 0.9 ? 0.8 : land, dt * 8); q.tail = land * 0.5; q.legs = land > 0.35 ? 0 : 1; q.air = true; q.open = ease(q.open, 1, dt * 14);
     const st = 1 - land * 0.6; q.nk[0] = 0.5 * st; q.nk[1] = 0.2; q.nk[2] = 0; q.nk[3] = -0.2; q.nk[4] = -0.35 - 0.4 * st; q.hy = q.hr = q.hz = q.crouch = 0; q.y = b.y;
@@ -69,7 +69,7 @@ export function makeLife(THREE, scene, P, T, groundY, sfx = {}, boats = []) {
     if ((tick -= dt) < 0) { tick = 0.6; crumbs.length = 0; api.crumbs?.(crumbs); for (const f of crumbs) if (!f.gone) for (const s of spots) { if (Math.hypot(f.x - s.c[0], f.z - s.c[1]) > s.r + 10) continue; for (const b of s.flock) if (b.st === 'ground' && !b.food && Math.abs(f.y - b.y) < 0.4 && Math.hypot(f.x - b.x, f.z - b.z) < 13 && rnd() < 0.4 && s.flock.filter(o => o.food === f).length < 9) b.food = f; } }
     for (const s of spots) {
       if (rain > 0.25 && s.flock.some(b => b.st === 'ground')) scare(s, s.c[0], s.c[1]);
-      const d = Math.hypot(pos.x - s.c[0], pos.z - s.c[1]);
+      const d = Math.hypot(pos.x - s.c[0], pos.z - s.c[1]), F = K.fright; if (F.t > 0 && Math.hypot(F.x - s.c[0], F.z - s.c[1]) < s.r + 14) for (const b of s.flock) if (b.st === 'ground' && K.scared(b.x, b.y, b.z, 1.8)) { scare(s, F.x, F.z); break; }
       if (d < s.r + 18) for (const b of s.flock) if (b.st === 'ground' && Math.hypot(pos.x - b.x, pos.z - b.z) < (running ? 6 : b.food ? 1.4 : 3.2) && Math.abs(pos.y - b.y) < 2.5) { scare(s, pos.x, pos.z); break; }
       if (sfx.coo && d < 14 && rnd() < dt * 0.15 && s.flock.some(b => b.st === 'ground')) sfx.coo(s.c[0], s.c[1]);
     }
@@ -92,7 +92,7 @@ export function makeLife(THREE, scene, P, T, groundY, sfx = {}, boats = []) {
     ducks.update(dt, pos, running, rain);
   }
   const ducks = makeDucks(THREE, scene, P, K, sfx, boats);
-  const api = { update, birds, ducks: ducks.list, freeze: ducks.freeze, crumbs: null }; return api;
+  const api = { update, birds, ducks: ducks.list, freeze: ducks.freeze, crumbs: null, set swans(l) { ducks.swans = l; } }; return api;
 }
 
 // ------------------------------------------------ ducks on the canal (step 8b)
@@ -110,31 +110,21 @@ function makeDucks(THREE, scene, P, K, sfx, boats) {
   const count = { drake: list.filter(d => d.k === 'drake').length, hen: list.filter(d => d.k === 'hen').length }, S = { drake: K.add('drake', count.drake, { shadow: false, range: 140 }), hen: K.add('hen', count.hen, { shadow: false, range: 140 }) };
   { const n = { drake: 0, hen: 0 }, HC = [['#8a6c4a', '#33241a'], ['#7d6142', '#2c1f17'], ['#97795a', '#3d2b1f']], DC = [['#a3a09a', '#5a4c42'], ['#9b9892', '#52463d'], ['#aba8a1', '#61534a']]; list.forEach((d, j) => { d.i = n[d.k]++; d.j = j; const c = (d.k === 'hen' ? HC : DC)[d.i % 3]; S[d.k].color(d.i, COL(c[0]), COL(c[1]), 1 + j * 3.1, 0); }); }
   // the wake: a soft V of two ripple lines behind each duck, scaled by its speed
-  const wakeTex = (() => {
-    const cv = document.createElement('canvas'); cv.width = 64; cv.height = 64; const cx = cv.getContext('2d'), im = cx.createImageData(64, 64);
-    for (let y = 0; y < 64; y++) for (let x = 0; x < 64; x++) {
-      const u = (x - 32) / 32, v = y / 63, arm = Math.abs(Math.abs(u) - v * 0.62), a = Math.max(0, 1 - arm * 14) * (1 - v) * Math.min(1, v * 6) + Math.max(0, 1 - Math.abs(Math.abs(u) - v * 0.62 + 0.12) * 20) * (1 - v) * 0.45 * Math.min(1, v * 4);
-      im.data.set([235, 240, 242, Math.min(255, a * 200)], (y * 64 + x) * 4);
-    }
-    cx.putImageData(im, 0, 0); const t = new THREE.CanvasTexture(cv); t.colorSpace = THREE.SRGBColorSpace; return t;
-  })();
-  const wakes = new THREE.InstancedMesh(new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2).translate(0, 0, 0.5), new THREE.MeshBasicMaterial({ map: wakeTex, transparent: true, depthWrite: false, opacity: 0.55 }), list.length);
-  wakes.instanceMatrix.setUsage(THREE.DynamicDrawUsage); wakes.frustumCulled = false; wakes.renderOrder = 3; scene.add(wakes);
-  const M4 = new THREE.Matrix4(), Q = new THREE.Quaternion(), V = new THREE.Vector3(), Sc = new THREE.Vector3();
+  const WAKE = makeWakes(THREE, K, list.length, 0.62, 'duck wakes'), HU = hulls(boats);
   const clampX = x => Math.max(X0, Math.min(X1, x)), clampZ = z => Math.max(-ZM, Math.min(ZM, z));
   // frozen over (snow.mjs): they all crowd into the one hole they keep open
   const HOLE = [-6, 0.6], inHole = () => { const a = rnd() * 6.28, q = 2.7 * Math.sqrt(rnd()); return [HOLE[0] + Math.cos(a) * q, HOLE[1] + Math.sin(a) * q]; }; let hole = false;
   const freeze = on => { if (on !== hole) { hole = on; for (const d of list) { d.feed = null; d.wait = 0; if (on) { [d.x, d.z] = inHole(); d.st = 'swim'; d.y = Y; d.vy = 0; } d.tgt = null; } } return HOLE; };
-  function update(dt, pos, running, rain = 0) {
+  function update(dt, pos, running, rain = 0) { HU.tick(dt); const SW = api.swans;
     for (const d of list) {
       d.t += dt;
       const dx = d.x - pos.x, dz = d.z - pos.z, dh = Math.hypot(dx, dz), near = Math.hypot(dh, (pos.y - Y) * 0.8);
       if (d.st === 'swim' || d.st === 'flee') {
         if (d.feed?.gone) { d.feed = null; d.tgt = null; }
         if (d.feed && near < 0.9) d.feed = null;
-        const bold = d.feed ? 0.4 : 1;                                   // bread on the water: they come closer than they like
-        if (near < 2.3 * bold || (running && near < 6 * bold)) {                      // splash up and away along the canal
-          const dir = Math.sign(dx) || (rnd() < 0.5 ? -1 : 1), go = 30 + rnd() * 20;
+        const bold = d.feed ? 0.4 : 1, boat = HU.ahead(d, 4), start = K.scared(d.x, Y, d.z, 2);                                   // bread on the water: they come closer than they like
+        if (near < 2.3 * bold || (running && near < 6 * bold) || boat || start) {                      // splash up and away along the canal
+          const dir = boat ? -Math.sign(boat.vx || 1) : Math.sign(dx) || (rnd() < 0.5 ? -1 : 1), go = 30 + rnd() * 20;
           let tx = clampX(d.x + dir * go); if (Math.abs(tx - d.x) < 12) tx = clampX(d.x - dir * go);
           d.st = 'fly'; d.tgt = hole ? inHole() : [tx, clampZ((rnd() - 0.5) * 5)]; d.vy = 2.4; d.t = 0; d.dab = d.preen = 0; sfx.splash?.(d.x, d.z, 1); if (rnd() < 0.7) sfx.quack?.(d.x, d.z, d.k);
         } else if (near < 5.5 * bold && !hole) { d.st = 'flee'; d.tgt = [clampX(d.x + dx / dh * 6), clampZ(d.z + dz / dh * 3 - Math.sign(pos.z) * 2)]; d.dab = d.preen = 0; }
@@ -145,8 +135,10 @@ function makeDucks(THREE, scene, P, K, sfx, boats) {
           d.tgt = d.lead && lead !== d ? [clampX(lead.x + (rnd() - 0.5) * 2.5), clampZ(lead.z + (rnd() - 0.5) * 2)] : hole ? inHole() : [clampX(d.hx + (rnd() - 0.5) * 40), clampZ((rnd() - 0.5) * 7)]; if (hole) d.tgt = inHole();
         }
         // bread: each to its own side of it, bill in (afloat.mjs hands out the sides); no two in one place
-        let peck = false, hold = false; if (d.feed && d.st === 'swim') { const tx = d.feed.x + Math.cos(d.fa) * 0.52, tz = d.feed.z + Math.sin(d.fa) * 0.52, l = Math.hypot(tx - d.x, tz - d.z); d.wait = d.dab = d.preen = 0; d.tgt ??= [0, 0]; if (l > (d.hd ? 0.32 : 0.16)) { d.hd = false; d.tgt[0] = clampX(tx); d.tgt[1] = clampZ(tz); } else { hold = d.hd = true; d.tgt[0] = d.feed.x; d.tgt[1] = d.feed.z; if (Math.sin(d.yaw) * (d.x - d.feed.x) + Math.cos(d.yaw) * (d.z - d.feed.z) > 0.8 * Math.hypot(d.x - d.feed.x, d.z - d.feed.z)) { peck = true; d.feed.eat += dt * 0.03; if (rnd() < dt * 1.5) sfx.ring?.(d.feed.x, d.feed.z); } }
-          for (const q of list) if (q !== d && q.st !== 'fly') { const ax = d.x - q.x, az = d.z - q.z, a = Math.hypot(ax, az); if (a < 0.42 && a > 1e-3) { d.x += ax / a * (0.42 - a) * Math.min(1, dt * 5); d.z += az / a * (0.42 - a) * Math.min(1, dt * 5); } } }
+        let peck = false, hold = false; if (d.feed && d.st === 'swim') { const tx = d.feed.x + Math.cos(d.fa) * 0.52, tz = d.feed.z + Math.sin(d.fa) * 0.52, l = Math.hypot(tx - d.x, tz - d.z); d.wait = d.dab = d.preen = 0; d.tgt ??= [0, 0]; if (l > (d.hd ? 0.32 : 0.16)) { d.hd = false; d.tgt[0] = clampX(tx); d.tgt[1] = clampZ(tz); } else { hold = d.hd = true; d.tgt[0] = d.feed.x; d.tgt[1] = d.feed.z; if (Math.sin(d.yaw) * (d.x - d.feed.x) + Math.cos(d.yaw) * (d.z - d.feed.z) > 0.8 * Math.hypot(d.x - d.feed.x, d.z - d.feed.z)) { peck = true; d.feed.eat += dt * 0.03; if (rnd() < dt * 1.5) sfx.ring?.(d.feed.x, d.feed.z); } } }
+        // nobody swims through anybody: they ease apart, and give the swans more room
+        for (const q of list) if (q !== d && q.st !== 'fly') { const ax = d.x - q.x, az = d.z - q.z, a = Math.hypot(ax, az); if (a < 0.5 && a > 1e-3) { const k = (0.5 - a) * Math.min(1, dt * 4); d.x += ax / a * k; d.z += az / a * k; } }
+        if (SW && !SW.away) for (const q of SW) if (!q.gone) { const ax = d.x - q.x, az = d.z - q.z, a = Math.hypot(ax, az); if (a < 0.95 && a > 1e-3) { const k = Math.min((0.95 - a) * 4, 1.1) * dt; d.x += ax / a * k; d.z += az / a * k; } }
         d.peck = (d.peck ?? 0) + ((peck ? 1 : 0) - (d.peck ?? 0)) * Math.min(1, dt * 5);
         const want = hold ? 0 : d.feed && d.st === 'swim' ? 0.75 : d.st === 'flee' ? 1.1 : d.wait > 0 || d.dab > 0 || d.preen > 0 ? 0 : 0.38;
         if (d.wait > 0) d.wait -= dt; if (d.dab > 0) d.dab -= dt; if (d.preen > 0) d.preen -= dt;
@@ -154,17 +146,13 @@ function makeDucks(THREE, scene, P, K, sfx, boats) {
         if (want > 0 || hold) d.yaw += Math.max(-1, Math.min(1, da)) * dt * 2.2;
         d.sp += (want * Math.max(0, Math.cos(da)) - d.sp) * Math.min(1, dt * 1.8);
         d.x = clampX(d.x - Math.sin(d.yaw) * d.sp * dt); d.z = clampZ(d.z - Math.cos(d.yaw) * d.sp * dt); d.y = Y;
-        for (const b of boats) {                                          // keep clear of the boats' hulls
-          const c = Math.cos(b.yaw), sn = Math.sin(b.yaw), lx = (d.x - b.x) * c - (d.z - b.z) * sn, lz = (d.x - b.x) * sn + (d.z - b.z) * c, hx = b.len / 2 + 0.35, hz = b.beam / 2 + 0.3;
-          if (Math.abs(lx) < hx && Math.abs(lz) < hz) { const nz = (lz >= 0 ? 1 : -1) * hz, wx = b.x + lx * c + nz * sn, wz = b.z - lx * sn + nz * c;
-            if (Math.abs(wz) <= ZM) { d.x = wx; d.z = wz; } else { d.x = clampX(b.x + Math.sign(lx || 1) * (hx + 0.1) * c); } }
-        }
+        HU.clear(d, dt, 0.32, ZM, clampX); d.x = clampX(d.x); d.z = clampZ(d.z);
         if (d.st === 'swim' && rnd() < dt * 0.012) sfx.quack?.(d.x, d.z, d.k);
       } else if (d.st === 'fly') {                                         // low over the water, wings beating; glide in, splash down
         const ex = d.tgt[0] - d.x, ez = d.tgt[1] - d.z, l = Math.hypot(ex, ez), cruise = Y + (boats.some(b => Math.abs(d.x - b.x) < b.len / 2 + 4 && Math.abs(d.z - b.z) < b.beam / 2 + 1.2) ? 2.95 : 1.6);
-        const hs = Math.min(9, 2 + d.t * 9, l * 1.2 + 1.5); d.yaw += wrap(Math.atan2(-ex, -ez) - d.yaw) * Math.min(1, dt * 7);
+        const hs = Math.min(9, 2 + d.t * 9, l * 1.2 + 1.5); d.yaw += Math.max(-6, Math.min(6, wrap(Math.atan2(-ex, -ez) - d.yaw) * 7)) * dt;
         d.x += ex / (l || 1) * hs * dt; d.z += ez / (l || 1) * hs * dt;
-        const ty = l > 6 ? cruise : Y + (l / 6) * 1.6; d.vy += ((ty - d.y) * 3 - d.vy) * Math.min(1, dt * 4); d.y += d.vy * dt;
+        const ty = l > 6 ? cruise : Y + (l / 6) * 1.6; d.vy += ((ty - d.y) * 3 - d.vy) * Math.min(1, dt * 4); d.y += d.vy * dt; if (l < 2.5) d.y += (Y - d.y) * Math.min(1, dt * (3 - l) * 2.2);
         d.sp = hs;
         if (l < 0.3) { d.st = 'swim'; d.y = Y; d.sp = 0.6; d.t = 0; d.tgt = null; d.wait = 1.5; sfx.splash?.(d.x, d.z, 0.6); }
       }
@@ -176,10 +164,11 @@ function makeDucks(THREE, scene, P, K, sfx, boats) {
       const t0 = fly ? 0.75 - 0.3 * land : 0.3 * u - 0.4 * r + pk * 0.75 + sv, t1 = fly ? 0.35 : 0.2 * u - 0.5 * r + pk * 0.4, t2 = fly ? 0.1 : 0, t3 = fly ? -0.1 : 0.5 * r, t4 = fly ? -0.95 : 0.35 * r + pk * 0.25 - sv + (d.pr > 0.5 && !night ? 0.12 * Math.sin(d.t * 12) : 0); n[0] = ease(n[0], t0, kd * 2); n[1] = ease(n[1], t1, kd * 2); n[2] = ease(n[2], t2, kd); n[3] = ease(n[3], t3, kd); n[4] = ease(n[4], t4, kd * 2); q.hy = ease(q.hy, fly ? 0 : look + r * (d.i % 2 ? 2.7 : -2.7), kd);
       q.open = ease(q.open, fly ? 1 : 0, dt * (fly ? 14 : 6)); const w = d.t * 40 + d.ph; q.f1 = fly ? Math.sin(w) * 0.72 + 0.14 : ease(q.f1, 0.5, dt * 5); q.f2 = fly ? Math.sin(w - 0.9) * 0.35 : ease(q.f2, 0, dt * 5); q.tw = fly ? Math.cos(w) * -0.2 : 0; q.fan = land; q.legs = fly ? 1 : 3; S[d.k].bird(d.i, q, dt);
       const wk = fly ? 0 : Math.min(1, d.sp / 0.9);
-      Q.setFromAxisAngle(V.set(0, 1, 0), d.yaw); Sc.set(0.35 + wk * 1.4, 1, 0.3 + wk * 2.6 * (1 - 0.4 * WATER.k(d.x))); V.set(d.x, Y + 0.012 + WATER.h(d.x, d.z), d.z); wakes.setMatrixAt(d.j, M4.compose(V, Q, Sc.multiplyScalar(wk > 0.05 ? 1 : 0)));
+      WAKE.set(d.j, d.x, Y + 0.012 + WATER.h(d.x, d.z), d.z, d.yaw, wk > 0.05 ? 0.3 + wk * 1.1 : 0, 0.3 + wk * 2 * (1 - 0.4 * WATER.k(d.x)));
     }
     S.drake.end(pos.x, pos.z); S.hen.end(pos.x, pos.z);
-    wakes.instanceMatrix.needsUpdate = true;
+    WAKE.end(Math.abs(pos.z) < 60);
   }
-  return { update, list, freeze };
+  const api = { update, list, freeze, swans: null };
+  return api;
 }

@@ -13,14 +13,15 @@ export function makeInsects(THREE, scene, P) {
   const W = [];
   for (const s of spots) for (let i = 0; i < s.n; i++) W.push({ s, a: rnd() * 6.28, ph: rnd() * 100, land: 0, lx: 0, lz: 0, p: new THREE.Vector3(s.x, s.y + 0.3, s.z), hd: 0 });
   const wb = []; const add = (geo, col) => { const c = new THREE.Color(col); const n = geo.attributes.position.count, arr = new Float32Array(n * 3); for (let i = 0; i < n; i++) arr.set([c.r, c.g, c.b], i * 3); geo.setAttribute('color', new THREE.BufferAttribute(arr, 3)); wb.push(geo.toNonIndexed ? (geo.index ? geo.toNonIndexed() : geo) : geo); };
-  add(new THREE.SphereGeometry(0.0032, 5, 4).scale(1, 1, 1.25).translate(0, 0, -0.006), 0x2a2010);                 // head
-  add(new THREE.SphereGeometry(0.0035, 5, 4).scale(1, 1, 1.3).translate(0, 0, -0.001), 0x1c1810);                // thorax
-  for (let k = 0; k < 4; k++) add(new THREE.CylinderGeometry(0.0036 - k * 0.0006, 0.0034 - k * 0.0007, 0.0022, 6).rotateX(Math.PI / 2).translate(0, 0, 0.0035 + k * 0.0022), k % 2 ? 0x15120c : 0xe8b818);   // the striped abdomen
-  add(new THREE.ConeGeometry(0.0012, 0.002, 5).rotateX(Math.PI / 2).translate(0, 0, 0.0122), 0x15120c);
+  // 17 mm: yellow face, black thorax, a waist like a thread, the banded abdomen tapering to its sting, feelers and dangling legs (it flies backwards along -z: the head)
+  add(new THREE.SphereGeometry(0.0021, 6, 5).scale(1.15, 1, 0.8).translate(0, 0, -0.0072), 0x1c1810); add(new THREE.SphereGeometry(0.0017, 5, 4).scale(1, 1, 0.6).translate(0, -0.0004, -0.0084), 0xc79a22);
+  add(new THREE.SphereGeometry(0.0025, 6, 5).scale(1, 1, 1.35).translate(0, 0, -0.0028), 0x17140e); for (const s of [-1, 1]) add(new THREE.SphereGeometry(0.0006, 4, 3).translate(s * 0.0018, 0.0013, -0.0048), 0xc79a22);
+  { const R = [0.0009, 0.0024, 0.0029, 0.0028, 0.0023, 0.0014, 0.0003], Z = [0.0006, 0.0018, 0.0036, 0.0054, 0.0072, 0.0088, 0.0102]; for (let k = 0; k < 6; k++) { const zm = Z[k] + (Z[k + 1] - Z[k]) * 0.42, rm = R[k] + (R[k + 1] - R[k]) * 0.42; add(new THREE.CylinderGeometry(rm, R[k], zm - Z[k], 7, 1, true).rotateX(Math.PI / 2).translate(0, 0, (Z[k] + zm) / 2), 0x15120c); add(new THREE.CylinderGeometry(R[k + 1], rm, Z[k + 1] - zm, 7, 1, true).rotateX(Math.PI / 2).translate(0, 0, (zm + Z[k + 1]) / 2), 0xcf9f1c); } }
+  for (const s of [-1, 1]) { add(new THREE.CylinderGeometry(0.0002, 0.00025, 0.0036, 3).rotateX(-1.1).rotateY(-s * 0.5).translate(s * 0.0018, 0.001, -0.0102), 0x15120c); for (let k = 0; k < 3; k++) add(new THREE.CylinderGeometry(0.0002, 0.0003, 0.006, 3).rotateX(0.5 + k * 0.25).rotateZ(s * 0.45).translate(s * 0.0024, -0.0034, -0.0032 + k * 0.0024), 0x9a7a24); }
   const wgeo = mergeAll(THREE, wb), wmat = new THREE.MeshLambertMaterial({ vertexColors: true });
   const wim = new THREE.InstancedMesh(wgeo, wmat, W.length); wim.frustumCulled = false; scene.add(wim);
-  const wing = new THREE.PlaneGeometry(0.009, 0.0035).translate(0.0045, 0, 0).rotateX(-Math.PI / 2);
-  const wwm = new THREE.MeshBasicMaterial({ color: 0xc8ccd0, transparent: true, opacity: 0.35, depthWrite: false, side: THREE.DoubleSide });
+  const wing = new THREE.PlaneGeometry(0.0105, 0.0032).translate(0.0052, 0, 0).rotateX(-Math.PI / 2);
+  const wwm = new THREE.MeshBasicMaterial({ color: 0x6a5c42, transparent: true, opacity: 0.24, depthWrite: false, side: THREE.DoubleSide });
   const wwi = new THREE.InstancedMesh(wing, wwm, W.length * 2); wwi.frustumCulled = false; scene.add(wwi);
   // ---------------------------------------------------------------- the butterflies
   const SP = [{ n: 'red admiral' }, { n: 'small tortoiseshell' }, { n: 'speckled wood' }];

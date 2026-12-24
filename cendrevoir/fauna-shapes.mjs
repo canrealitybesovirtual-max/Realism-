@@ -156,6 +156,30 @@ const CROW = {
   glsl: `float f = pow(1.0 - abs(dot(V, N)), 2.0); c = c0.rgb * (0.75 + 0.5 * bn(q * vec3(85.0, 85.0, 26.0))) + vec3(0.012, 0.014, 0.03) * f * 2.0; if (R == 5 || R == 7) c *= 1.25; if (R == 3) c *= 0.85 + 0.3 * smoothstep(0.1, 0.4, abs(fract((q.z * 0.8 + q.y) * 38.0) - 0.5));`,
 };
 
+// great spotted woodpecker, a male: 23 cm with the bill, span 37, 80 g; it hangs upright on the bark, propped on its stiff pointed tail
+const WOODPECKER = {
+  cy: 0.068, foot: [0.05, 0.025], waddle: 0, gait: [0.04, 0.1], lift: 0.012,
+  body: [[-0.062, 0.0585, 0.0075, 0.0065], [-0.045, 0.062, 0.0195, 0.0165], [-0.015, 0.0665, 0.0285, 0.0265], [0.015, 0.0715, 0.031, 0.0305], [0.04, 0.078, 0.028, 0.029], [0.056, 0.084, 0.0205, 0.022], [0.064, 0.088, 0.01, 0.012]],
+  neck: [[0.083, 0.044, 0.0245, 0.0265], [0.088, 0.05, 0.0225, 0.0245], [0.092, 0.0545, 0.021, 0.0225], [0.095, 0.0575, 0.0196, 0.021], [0.098, 0.06, 0.0186, 0.0198], [0.1005, 0.062, 0.018, 0.019], [0.103, 0.064, 0.0174, 0.0184], [0.105, 0.0655, 0.017, 0.018], [0.107, 0.067, 0.0168, 0.0178]],
+  head: [[0.05, 0.1085, 0.0075, 0.0085], [0.0575, 0.111, 0.0148, 0.0152], [0.071, 0.1122, 0.0168, 0.0168], [0.084, 0.111, 0.0138, 0.0142], [0.092, 0.109, 0.0085, 0.0088]],
+  bill: [[0.088, 0.109, 0.0066, 0.006], [0.1, 0.1085, 0.0046, 0.0043], [0.112, 0.108, 0.0028, 0.003], [0.119, 0.1078, 0.0008, 0.002]], billC: '#3b3a3d',
+  eye: [0.0142, 0.1145, 0.08, 0.0024], iris: '#6a2018',
+  fold: [[0.05, 0.087, 0.02, 0.008, 0.004], [0.034, 0.082, 0.0275, 0.02, 0.0065], [0.005, 0.077, 0.0305, 0.024, 0.007], [-0.03, 0.0715, 0.025, 0.019, 0.006], [-0.06, 0.066, 0.014, 0.011, 0.004], [-0.085, 0.062, 0.007, 0.005, 0.0025], [-0.092, 0.06, 0.005, 0.002, 0.0015]],
+  wing: { p: [0.02, 0.088, 0.032], a: 0.068, b: 0.1, ca: 0.075, wz: 0.01, n: 6, pw: 0.014 },
+  tail: { p: [0.061, -0.048], l: 0.084, w: 0.011, fw: 0.0085, d: -0.01, fan: 2, n: 5, round: 0.4 },
+  leg: { x: 0.014, P0: [0.055, 0.004], P1: [0.028, -0.012], P2: [0.006, 0.004], toe: 0.017, r: [0.011, 0.004, 0.0024], c: '#5c5a54' },
+  glsl: `float fe = 0.84 + 0.3 * bn(q * vec3(260.0, 260.0, 110.0)), ax = abs(q.x); vec3 bk = c0.rgb, wh = vec3(0.68, 0.64, 0.55), rd = vec3(0.42, 0.03, 0.025); float up = q.y - 0.072 - max(q.z, -0.03) * 0.12;
+    if (R == 1) { c = mix(wh * vec3(0.92, 0.88, 0.8), bk, smoothstep(0.006, 0.012, up)); c = mix(c, rd, smoothstep(-0.024, -0.034, q.z) * smoothstep(0.004, -0.004, up)); }
+    else if (R == 2) { float cr = smoothstep(0.1195, 0.1215, q.y); c = mix(wh, bk, cr);                                              // white face, black crown
+      c = mix(c, bk, smoothstep(0.0025, 0.0012, abs(q.y - 0.1045 + (0.08 - q.z) * 0.12) - 0.0016) * step(0.006, ax));                       // the black bar from the bill to the nape
+      c = mix(c, bk, smoothstep(0.059, 0.0565, q.z) * step(0.098, q.y)); c = mix(c, bk, smoothstep(0.054, 0.049, q.z) * step(q.y, 0.1)); c = mix(c, rd, step(0.108, q.y) * smoothstep(0.063, 0.06, q.z) * smoothstep(0.012, 0.0105, ax)); c = mix(c, wh * 0.8, smoothstep(0.088, 0.09, q.z)); }
+    else if (R == 3) { c = bk; c = mix(c, wh, smoothstep(0.0, 0.003, 0.0095 - abs(q.y - 0.083 - (q.z - 0.012) * 0.25)) * smoothstep(0.0, 0.004, 0.021 - abs(q.z - 0.012))); float b = fract(q.z * 92.0); c = mix(c, wh, step(q.z, -0.018) * step(0.68, b) * smoothstep(0.079, 0.0755, q.y)); }
+    else if (R == 4) { float x = ax, d = 0.05 - q.z; c = bk; c = mix(c, wh, smoothstep(0.003, 0.0, abs(d - 0.045) - 0.013) * smoothstep(0.058, 0.052, x) * smoothstep(0.02, 0.026, x)); c = mix(c, wh, step(0.055, x) * step(0.6, fract((x + d * 0.4) * 62.0)) * smoothstep(0.022, 0.03, d) * 0.9); }
+    else if (R == 5) { c = wh * 0.72; c = mix(c, bk * 3.0, step(0.05, ax) * step(fract((ax + (0.05 - q.z) * 0.4) * 62.0), 0.55) * 0.8); }
+    else { c = ax > 0.0085 ? mix(bk, wh, step(0.45, fract(q.z * 75.0))) : bk; }
+    c *= fe;`,
+};
+
 // ================================================================ four legs: bones 0 hips, 1 loins, 2 chest, 3 neck, 4 head, 5 jaw, 6 7 ears, 8-11 tail, 12 eyelids, 13-24 legs (left fore, right fore, left hind, right hind)
 function quad(THREE, D) {
   const F = new Body(), bz = z => { const [a, b] = D.sp, w = D.sw; if (z < a - w) return [0]; if (z < a + w) return [0, 1, (z - a + w) / (2 * w)]; if (z < b - w) return [1]; if (z < b + w) return [1, 2, (z - b + w) / (2 * w)]; return [2]; };
@@ -242,7 +266,7 @@ const SQUIRREL = {
   gait: { s: [0.08, 0.1], rs: [0.2, 0.08], run: 0.5, rate: 7, min: 0.03, half: 0.04, duty: 0.55, off: [0, 0.1, 0.5, 0.6], ro: [0, 0.08, 0.5, 0.58], reach: 0.05, lift: 0.015 },
   glsl: `float hr = 0.74 + 0.5 * bn(q * vec3(330.0, 330.0, 110.0)); c = c0.rgb; if (R == 1) c = mix(c, c1.rgb, smoothstep(0.037, 0.03, q.y - max(0.0, q.z - 0.02) * 0.35)); else if (R == 2) c = mix(c, c1.rgb, smoothstep(0.083, 0.079, q.y)); else if (R == 3) c *= 0.9; else c *= 0.82 + 0.3 * bn(q * vec3(90.0, 90.0, 60.0)); c *= hr;`,
 };
-const Q = { cat: CAT, spaniel: SPANIEL, beauceron: BEAUCERON, squirrel: SQUIRREL }, Bd = { pigeon: PIGEON, drake: DRAKE, hen: HEN, swan: SWAN, cygnet: CYGNET, heron: HERON, stork: STORK, crow: CROW };
+const Q = { cat: CAT, spaniel: SPANIEL, beauceron: BEAUCERON, squirrel: SQUIRREL }, Bd = { pigeon: PIGEON, drake: DRAKE, hen: HEN, swan: SWAN, cygnet: CYGNET, heron: HERON, stork: STORK, crow: CROW, woodpecker: WOODPECKER };
 export const SHAPES = Object.fromEntries([...Object.keys(Bd).map(k => [k, T => bird(T, Bd[k])]), ...Object.keys(Q).map(k => [k, T => quad(T, Q[k])])]);
 
 // ================================================================ how the four-legged ones stand, sit and lie: rows for fauna.mjs quad() (in heights H for the hips' drop and shift, metres for the paws, radians for the rest)
@@ -255,7 +279,8 @@ export const POSES = {
   spaniel: { stand: row(SPANIEL, { pl: 1 }), side: row(SPANIEL, { dy: -0.535, roll: 1.42, nk: 0.45, hd: 0.1, mid: 0.1, fore: [0.31, 0.075, 0.27, 0], hind: [0.3, 0.07, -0.33, 0], side: 0.29, shut: 1 }),
     up: row(SPANIEL, { dy: -0.5, roll: 0.75, mt: -0.12, ct: -0.1, chest: -0.12, nk: -0.15, hd: 0.2, fore: [0.24, 0.01, 0.34, 1], hind: [0.3, 0.05, -0.2, 0.4], side: 0.05 }) },
   beauceron: { stand: row(BEAUCERON, { pl: 1 }), sphinx: row(BEAUCERON, { dy: -0.475, chest: 0.02, nk: 0.05, hd: 0.05, fore: [0.085, 0, 0.56, 1], hind: [0.16, 0, -0.1, 1], tu: [0.7, 0.45, 0.2, 0], ts: [0.15, 0.25, 0.3, 0.25] }),
-    rest: row(BEAUCERON, { dy: -0.475, chest: 0.08, nk: 0.92, hd: -0.62, fore: [0.1, 0, 0.56, 1], hind: [0.16, 0, -0.1, 1], tu: [0.7, 0.45, 0.2, 0], ts: [0.15, 0.25, 0.3, 0.25], shut: 1 }) },
+    rest: row(BEAUCERON, { dy: -0.475, chest: 0.08, nk: 0.92, hd: -0.62, fore: [0.1, 0, 0.56, 1], hind: [0.16, 0, -0.1, 1], tu: [0.7, 0.45, 0.2, 0], ts: [0.15, 0.25, 0.3, 0.25], shut: 1 }),
+    creep: row(BEAUCERON, { pl: 1, dy: -0.2, nk: 0.55, hd: -0.35, tu: [0.1, 0.1, 0, 0] }) },
   squirrel: { stand: row(SQUIRREL, { pl: 1, tu: [0.35, 0.2, -0.1, -0.2] }), run: row(SQUIRREL, { pl: 1, tu: [0.15, 0.05, -0.05, 0] }),
     sit: row(SQUIRREL, { dy: -0.2, pitch: -0.95, mid: 0.12, chest: 0.3, nk: 0.3, hd: 0.55, fore: [0.008, 0.075, 0.02, 0], hind: [0.03, 0, -0.012, 1], tu: [1.75, 0.55, 0.2, -1.1] }),
     cling: row(SQUIRREL, { nk: -0.35, hd: -0.2, fore: [0.034, 0, 0.07, 0.6], hind: [0.042, 0, -0.03, 0.4], tu: [0.02, 0, 0.1, 0.1] }) },

@@ -8,8 +8,9 @@
 // tail, hitches up the trunk in little jumps spiralling round it, pecks at the bark in bouts and now and then drums.
 // Near the top of the trunk it drops off and flies to the foot of the other oak with the bounding flight (a burst of
 // wing beats, wings shut, a dip). Come within 7 m and it slips round to the far side of the trunk; within 3 m it flies.
-// Trunk surfaces are found by rays at load, so it sits on the bark of the trees as drawn. Crows are instanced (one draw).
+// Trunk surfaces are found by rays at load, so it sits on the bark of the trees as drawn. Both birds: one instanced draw a species (fauna.mjs).
 import { fauna, COL } from './fauna.mjs';
+import { groundY as soil } from './outland.mjs';
 export function makeCorvids(THREE, scene, P, T) {
   let seed = 9173; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
   const V = (x, y, z) => new THREE.Vector3(x, y, z);
@@ -45,7 +46,9 @@ export function makeCorvids(THREE, scene, P, T) {
     if (Math.max(a[0].x, a[1].x, a[2].x) < gb[0] || Math.min(a[0].x, a[1].x, a[2].x) > gb[2] || Math.max(a[0].z, a[1].z, a[2].z) < gb[1] || Math.min(a[0].z, a[1].z, a[2].z) > gb[3]) continue;
     const d = (a[1].x - a[0].x) * (a[2].z - a[0].z) - (a[2].x - a[0].x) * (a[1].z - a[0].z); if (d < -1e-9) GT.push([a[0].x, a[0].z, a[0].y, a[1].x - a[0].x, a[1].z - a[0].z, a[1].y - a[0].y, a[2].x - a[0].x, a[2].z - a[0].z, a[2].y - a[0].y, d]); } }   // (faces up)
   const ground = (x, z) => { let y = -1e9; for (const t of GT) { const px = x - t[0], pz = z - t[1], u = (px * t[7] - pz * t[6]) / t[9], v = (pz * t[3] - px * t[4]) / t[9]; if (u < -1e-6 || v < -1e-6 || u + v > 1.000001) continue; const h = t[2] + u * t[5] + v * t[8]; if (h < 30 && h > y) y = h; } return y > -1e8 ? y : P.valleyY(x, z); };
-  const fieldSpot = () => { const [x, z] = gardenPts[Math.floor(rnd() * gardenPts.length)], dx = (rnd() - 0.5) * 3, dz = (rnd() - 0.5) * 3;
+  // open ground: nothing built on it (a shed's or a greenhouse's roof is the first thing under a ray there: crows came down on it and sank through)
+  const open = (x, z) => { const h = soil(x, z); return h === null || Math.abs(ground(x, z) - h) < 0.12; }, room = (x, z) => open(x, z) && open(x + 0.45, z) && open(x - 0.45, z) && open(x, z + 0.45) && open(x, z - 0.45);
+  const fieldSpot = () => { let x = 0, z = 0; for (let k = 0; k < 14; k++) { const g = gardenPts[Math.floor(rnd() * gardenPts.length)]; x = g[0] + (rnd() - 0.5) * 3; z = g[1] + (rnd() - 0.5) * 3; if (room(x, z)) break; } const dx = 0, dz = 0;
     return { x: x + dx, y: ground(x + dx, z + dz), z: z + dz, yaw: rnd() * 6.28, roof: false }; };
   const crows = [];
   if (ridges.length) {
@@ -60,7 +63,7 @@ export function makeCorvids(THREE, scene, P, T) {
   const turn = (c, to, r) => { const d = Math.atan2(Math.sin(to - c.yaw), Math.cos(to - c.yaw)); c.yaw += Math.sign(d) * Math.min(Math.abs(d), r); return Math.abs(d); };
   function updateCrows(dt, pos) {
     let scare = false;
-    if (pos) for (const c of crows) if (!c.roof && c.st !== 'fly' && Math.hypot(pos.x - c.x, pos.z - c.z) < 14 && Math.abs(pos.y - c.y) < 4) scare = true;
+    if (pos) for (const c of crows) if (!c.roof && c.st !== 'fly' && ((Math.hypot(pos.x - c.x, pos.z - c.z) < 14 && Math.abs(pos.y - c.y) < 4) || K.scared(c.x, c.y, c.z, 6))) scare = true;
     for (const c of crows) { const q = c.q; c.t -= dt; let dn = 0, bow = 0, land = 0;
       if (c.st === 'fly') {
         c.ft += dt; const f = Math.min(1, c.ft / c.fdur), s = f * f * (3 - 2 * f), ox = c.x, oy = c.y, oz = c.z, arc = Math.sin(f * Math.PI) * (2.5 + c.fdur * 0.6);
@@ -79,7 +82,7 @@ export function makeCorvids(THREE, scene, P, T) {
         if (scare) { crowFly(c, ridgeSpot()); continue; }
         if (c.t < 0) { c.t = 3 + rnd() * 8; if (rnd() < 0.08) { crowFly(c, ridgeSpot()); continue; } c.turn = c.yaw + (rnd() - 0.5) * 2; c.peck = rnd() < 0.5; }
         if (c.x < -55 || c.x > 55 || c.z > -149 || c.z < -175) { c.turn = Math.atan2(-c.x * 0.2, -162 - c.z); c.peck = false; } const off = turn(c, c.turn, dt * 1.8);
-        c.v = ease(c.v, c.peck || off > 1 ? 0 : 0.36, dt * 6); c.x += Math.sin(c.yaw) * c.v * dt; c.z += Math.cos(c.yaw) * c.v * dt; c.y = ease(c.y, ground(c.x, c.z), dt * 12);
+        c.v = ease(c.v, c.peck || off > 1 ? 0 : 0.36, dt * 6); if (c.v > 0.02 && !open(c.x + Math.sin(c.yaw) * 0.32, c.z + Math.cos(c.yaw) * 0.32)) { c.v = 0; c.turn = c.yaw + (c.i % 2 ? 1.3 : -1.3); } c.x += Math.sin(c.yaw) * c.v * dt; c.z += Math.cos(c.yaw) * c.v * dt; c.y = ease(c.y, ground(c.x, c.z), dt * 12);
         if (c.peck) { const u = (t * 0.85 + c.ph) % 1; dn = u < 0.34 ? Math.sin(u / 0.34 * Math.PI) : 0; } c.hy = Math.sin(t * 0.7 + c.ph) * 0.6;
       }
       c.dn = ease(c.dn, dn, dt * 18); c.bw = ease(c.bw, bow, dt * 14); const D = c.dn, b = c.bw, n = q.nk, u = (CB.A[c.i].ph * 2) % 1; q.hz = Math.min(1, c.v * 4) * 0.02 * (u < 0.6 ? 0.5 - u / 0.6 : (u - 0.6) / 0.4 - 0.5); q.pitch = ease(q.pitch, 0.76 * D + 0.42 * b, dt * 16); q.crouch = 0.08 * D; q.roll = ease(q.roll, 0, dt * 6);
@@ -106,82 +109,49 @@ export function makeCorvids(THREE, scene, P, T) {
       return { o, cy, rings }; });
     function ground0(x, z) { x += 1.5; ray.set(V(x, 40, z), DN); ray.far = 80; const h = ray.intersectObjects(meshesNear([[x, z]], 0.5), false).find(h => !h.object.material?.alphaTest); return h ? h.point.y : 9; }
     if (trunk.every(t => t.rings.length >= 6)) {
-      const G = new THREE.Group(); scene.add(G);
-      const M = c => new THREE.MeshLambertMaterial({ color: c });
-      const blk = M(0x111114), wht = M(0xece8de), buff = M(0xc8bba2), red = M(0xc0242a), gry = M(0x5a5a5e);
-      const add = (geo, mat, x, y, z, rx = 0, ry = 0, rz = 0) => { const m = new THREE.Mesh(geo, mat); m.position.set(x, y, z); m.rotation.set(rx, ry, rz); m.castShadow = true; G.add(m); return m; };
-      const S = (rx, ry, rz) => new THREE.SphereGeometry(1, 8, 6).scale(rx, ry, rz);
-      // frame: belly toward -z (the bark), up +y; the bird clings upright 4 cm off the bark
-      add(S(0.032, 0.07, 0.028), blk, 0, 0.0, 0.004);                                   // back
-      add(S(0.03, 0.062, 0.022), buff, 0, -0.005, -0.012);                              // buff underparts toward the bark
-      for (const s of [-1, 1]) add(S(0.01, 0.022, 0.012), wht, s * 0.026, 0.02, 0.012);  // white shoulder ovals
-      for (const s of [-1, 1]) add(S(0.008, 0.04, 0.01), M(0x1a1a1e), s * 0.029, -0.02, 0.01);   // barred flight feathers
-      for (const s of [-1, 1]) for (let k = 0; k < 4; k++) add(S(0.004, 0.003, 0.004), wht, s * 0.032, -0.005 - k * 0.012, 0.014);
-      add(S(0.018, 0.012, 0.014), red, 0, -0.07, -0.004);                               // red undertail
-      add(new THREE.BoxGeometry(0.028, 0.08, 0.006), blk, 0, -0.1, 0.004, 0.25);         // stiff tail, propped on the bark
-      const H = new THREE.Group(); H.position.set(0, 0.07, -0.004); G.add(H);           // head pivot (pecking)
-      const hm = (geo, mat, x, y, z, rx = 0) => { const m = new THREE.Mesh(geo, mat); m.position.set(x, y, z); m.rotation.x = rx; m.castShadow = true; H.add(m); return m; };
-      hm(S(0.022, 0.024, 0.024), wht, 0, 0.012, -0.004);                                 // white face
-      hm(S(0.019, 0.012, 0.022), blk, 0, 0.03, 0.002);                                   // black crown
-      hm(S(0.012, 0.007, 0.01), red, 0, 0.028, 0.017);                                   // red nape
-      for (const s of [-1, 1]) hm(new THREE.BoxGeometry(0.003, 0.006, 0.03), blk, s * 0.021, 0.006, -0.004, 0.5);   // black moustache bar
-      for (const s of [-1, 1]) hm(S(0.004, 0.004, 0.004), M(0x0a0a0a), s * 0.019, 0.017, -0.014);
-      const bk = hm(new THREE.ConeGeometry(0.0065, 0.03, 5).rotateX(-Math.PI / 2), gry, 0, 0.012, -0.036);    // chisel bill toward the bark
-      const WG = [-1, 1].map(s => { const w = new THREE.Group(); w.position.set(s * 0.025, 0.02, 0.01); G.add(w);
-        const m = new THREE.Mesh(new THREE.PlaneGeometry(0.17, 0.065).translate(s * 0.085, 0, 0), M(0x141418)); m.material.side = THREE.DoubleSide; w.add(m); w.visible = false; return w; });
-      void bk;
-      // where it is: tree i, ring r (height), angle index k (fractional)
-      const W2 = { tree: 0, r: 1, k: 3, st: 'climb', t: 1, peck: 0, drum: 0, fly: null };
-      const spot = (ti, r, k) => { const R = trunk[ti].rings, rr = Math.min(R.length - 1, Math.max(0, r)); const ring = R[rr];
-        let k0 = Math.floor(k) % 12, k1 = (k0 + 1) % 12; while (!ring[k0]) k0 = (k0 + 1) % 12; while (!ring[k1]) k1 = (k1 + 1) % 12;
-        const f = k - Math.floor(k), a = ring[k0], b = ring[k1]; return a.p.clone().lerp(b.p, f); };
-      const axis = (ti, y) => V(trunk[ti].o[0], y, trunk[ti].o[1]);
-      WP = { G, H, WG, W2, trunk };
-      WP.update = (dt, pos) => {
-        const w = W2; w.t -= dt;
+      const S = K.add('woodpecker', 1, { range: 80, shadow: false }); S.color(0, COL('#17171b'), [1, 1, 1], 1, 0);
+      const q = { x: 0, y: 0, z: 0, yaw: 0, pitch: -1.6, roll: 0, sc: 1, nk: [0, 0, 0, 0, 0], hy: 0, hr: 0, hz: 0, open: 0, f1: 0, f2: 0, tw: 0, fan: 0, tail: -0.12, legs: 1, crouch: 0, air: true, shk: 0 }, CY = 0.068, OUT = 0.047;   // the belly 4.7 cm off the bark: feet, bill and tail tip reach it
+      // where it is: tree, ring r (height), angle index k (fractional); (x, y, z) = the body's middle
+      const w = { tree: 0, r: 1, k: 3, st: 'climb', t: 1, hop: 0, look: 0, lt: 1, x: 0, y: 0, z: 0, ax: 0, az: 0, a: V(), b: V(), to: 0, kb: 0, ft: 0, dur: 1, op: 0 };
+      // the bark under it, and which way the trunk's axis lies; between two rings it goes from one to the next (it hitches up, it does not jump from ring to ring)
+      const spot = (ti, r, k) => { const R = trunk[ti].rings, r0 = Math.max(0, Math.min(R.length - 1, Math.floor(r))), fr = Math.max(0, Math.min(1, r - r0)); let x = 0, y = 0, z = 0;
+        for (const [ri, wr] of [[r0, 1 - fr], [Math.min(R.length - 1, r0 + 1), fr]]) { const ring = R[ri]; let k0 = Math.floor(k) % 12, k1 = (k0 + 1) % 12; while (!ring[k0]) k0 = (k0 + 11) % 12; while (!ring[k1]) k1 = (k1 + 1) % 12; const f = k - Math.floor(k), A = ring[k0].p, B = ring[k1].p; x += (A.x + (B.x - A.x) * f) * wr; y += (A.y + (B.y - A.y) * f) * wr; z += (A.z + (B.z - A.z) * f) * wr; }
+        const dx = trunk[ti].o[0] - x, dz = trunk[ti].o[1] - z, l = Math.hypot(dx, dz) || 1; w.ax = dx / l; w.az = dz / l; w.x = x - w.ax * OUT; w.y = y; w.z = z - w.az * OUT; };
+      function startFly(to) { { const o = trunk[w.tree].o; scene.userData.shake?.(o[0], o[1], 0.2); } w.a.set(w.x, w.y, w.z); w.kb = rnd() * 12; spot(to, 0.4, w.kb); w.b.set(w.x, w.y, w.z); w.to = to; w.st = 'fly'; w.ft = 0; w.dur = Math.max(1.6, w.a.distanceTo(w.b) / 6.5); w.x = w.a.x; w.y = w.a.y; w.z = w.a.z; }
+      WP = { w, q, S, trunk, startFly };
+      WP.update = (dt, pos, away) => {
+        w.t -= dt; const far = pos ? Math.hypot(pos.x - w.x, pos.z - w.z) : 1e9;
+        if (away && w.st !== 'fly') { if (!w.gone && (far > 14 || !K.sees(w.x, w.z))) w.gone = true; } else if (w.gone && (far > 14 || !K.sees(w.x, w.z))) w.gone = false;      // at night and in the rain it sits in its hole
+        if (w.gone) { S.hide(0); S.end(); return; }
         if (w.st !== 'fly' && pos) { const tp = trunk[w.tree], dd = Math.hypot(pos.x - tp.o[0], pos.z - tp.o[1]);
           if (dd < 3.2) startFly(1 - w.tree);
-          else if (dd < 7) { const away = Math.atan2(tp.o[0] - pos.x, tp.o[1] - pos.z), ka = ((away / (Math.PI * 2)) * 12 + 12) % 12;
-            let dk = ((ka - w.k + 18) % 12) - 6; w.k = (w.k + Math.sign(dk) * Math.min(Math.abs(dk), dt * 5) + 12) % 12; } }
-        if (w.st === 'climb') {
-          if (w.t < 0) {
-            if (w.r >= trunk[w.tree].rings.length - 1) { startFly(1 - w.tree); }
-            else if (rnd() < 0.25) { w.st = rnd() < 0.3 ? 'drum' : 'peck'; w.t = w.st === 'drum' ? 1.4 : 2 + rnd() * 4; }
-            else { w.r += 0.3; w.k = (w.k + (rnd() - 0.35) * 0.8 + 12) % 12; w.t = 0.35 + rnd() * 0.6; w.hop = 0.12; }
-          }
-        } else if (w.st === 'peck' || w.st === 'drum') { if (w.t < 0) { w.st = 'climb'; w.t = 0.5; } }
-        let hp = 0;
-        if (w.st === 'peck') hp = Math.max(0, Math.sin(w.t * 26)) * 0.45;
-        if (w.st === 'drum') hp = Math.max(0, Math.sin(w.t * 95)) * 0.35;
-        w.hop = Math.max(0, (w.hop ?? 0) - dt);
-        if (w.st === 'fly') {
-          const F = w.fly; F.t += dt; const f = Math.min(1, F.t / F.dur);
-          const P0 = F.a, P1 = F.b, x = P0.x + (P1.x - P0.x) * f, z = P0.z + (P1.z - P0.z) * f;
-          const cyc = (F.t * 2.2) % 1, burst = cyc < 0.45;                                   // bounding flight: beats, then a closed-wing dip
-          const y = P0.y + (P1.y - P0.y) * f + Math.sin(f * Math.PI) * 1.6 + (burst ? cyc * 0.35 : 0.16 - (cyc - 0.45) * 0.5);
-          G.position.set(x, y, z); G.rotation.set(0, Math.atan2(P1.x - P0.x, P1.z - P0.z) + Math.PI, 0); G.rotateX(-Math.PI / 2 + 0.15);   // belly down, head forward
-          for (const [s, wg] of [[1, WG[1]], [-1, WG[0]]]) { wg.visible = burst || f < 0.1; wg.rotation.y = s * Math.sin(F.t * 40) * 0.8; }
-          H.rotation.x = 0;
-          if (f >= 1) { w.tree = F.to; w.r = 0; w.k = F.k; w.st = 'climb'; w.t = 0.8; for (const wg of WG) wg.visible = false; }
-          return;
-        }
-        for (const wg of WG) wg.visible = false;
-        // on the bark: centre on the surface point, belly to the trunk (frame -z toward the axis), a small jump while hitching
-        const sp = spot(w.tree, Math.floor(w.r), w.k), up = Math.sin(Math.min(1, (0.12 - w.hop) / 0.12) * Math.PI) * 0.03 * (w.hop > 0 ? 1 : 0);
-        const toAx = axis(w.tree, sp.y).sub(sp).setY(0).normalize();
-        G.position.copy(sp).addScaledVector(toAx, -0.035); G.position.y += 0.06 + (w.r - Math.floor(w.r)) * 0.2 + up;
-        G.rotation.set(0, Math.atan2(-toAx.x, -toAx.z), 0); G.rotateX(0.12);           // leaning back a touch on the tail
-        H.rotation.x = -hp;
+          else if (dd < 7) { const aw = Math.atan2(tp.o[0] - pos.x, tp.o[1] - pos.z), ka = ((aw / (Math.PI * 2)) * 12 + 12) % 12, dk = ((ka - w.k + 18) % 12) - 6; if (Math.abs(dk) > 0.3) { w.k = (w.k + Math.sign(dk) * Math.min(Math.abs(dk), dt * 3) + 12) % 12; w.hop = Math.max(w.hop, 0.06); } } }   // round to the far side
+        if (w.st === 'climb' && w.t < 0) {
+          if (w.r >= trunk[w.tree].rings.length - 1.2) startFly(1 - w.tree);
+          else if (rnd() < 0.25) { w.st = rnd() < 0.2 ? 'drum' : 'peck'; w.t = w.st === 'drum' ? 0.7 : 2 + rnd() * 4; }
+          else { w.r1 = w.r + 0.28; w.k1 = w.k + (rnd() - 0.35) * 0.6; w.hop = 0.14; w.t = 0.45 + rnd() * 0.8; }
+        } else if ((w.st === 'peck' || w.st === 'drum') && w.t < 0) { w.st = 'climb'; w.t = 0.5; }
+        const n = q.nk;
+        if (w.st === 'fly') {                                       // bounding flight: a burst of beats, then the wings shut and a dip
+          w.ft += dt; const f = Math.min(1, w.ft / w.dur), e = f * f * (3 - 2 * f) * 0.35 + f * 0.65, dx = w.b.x - w.a.x, dz = w.b.z - w.a.z, cyc = (w.ft * 1.9) % 1, beat = cyc < 0.55 || f < 0.12 || f > 0.8, land = Math.max(0, (f - 0.82) / 0.18), off = Math.min(1, w.ft * 5), py = w.y;
+          w.x = w.a.x + dx * e; w.z = w.a.z + dz * e; w.y = w.a.y + (w.b.y - w.a.y) * e + Math.sin(f * Math.PI) * 1.3 + 0.16 * Math.sin(cyc * 6.283 - 0.6) * Math.sin(f * Math.PI); 
+          const lx = Math.atan2(dx, dz), D = Math.atan2(Math.sin(lx - q.yaw), Math.cos(lx - q.yaw)); q.yaw += D * Math.min(1, dt * 9);
+          w.op = ease(w.op, beat ? 1 : 0.12, dt * 16); const u = w.ft * 78; q.open = w.op; q.f1 = Math.sin(u) * 0.85 * w.op + 0.15; q.f2 = Math.sin(u - 0.9) * 0.4 * w.op; q.tw = Math.cos(u) * -0.2 * w.op; q.pitch = ease(q.pitch, land > 0 ? -1.35 * land : 0.12 - Math.max(-0.4, Math.min(0.5, (w.y - py) / Math.max(dt, 1e-3) * 0.12)), dt * (land > 0 ? 14 : 8)); q.fan = land; q.tail = 0; q.hy = 0; q.hz = 0;
+          n[0] = ease(n[0], 0.35 * off, dt * 9); n[1] = ease(n[1], 0.2 * off, dt * 9); n[2] = ease(n[2], 0, dt * 9); n[3] = ease(n[3], -0.1, dt * 9); n[4] = ease(n[4], -0.35 + 0.8 * land, dt * 9);
+          if (f >= 1) { w.tree = w.to; w.r = w.r1 = 0.4; w.k = w.k1 = w.kb; w.st = 'climb'; w.t = 0.8; }
+        } else {
+          if (w.hop > 0) { w.hop -= dt; const u = Math.min(1, dt / Math.max(w.hop + dt, dt)); if (w.r1 !== undefined) { w.r += (w.r1 - w.r) * u; w.k = (w.k + (w.k1 - w.k) * u + 24) % 12; w.k1 = w.hop > 0 ? w.k1 : w.k; } } else { w.r1 = w.r; w.k1 = w.k; }
+          spot(w.tree, w.r, w.k); const up = w.hop > 0 ? Math.sin(Math.min(1, w.hop / 0.14) * Math.PI) : 0, ph = w.st === 'peck' ? Math.max(0, Math.sin(w.t * 17)) * (Math.sin(w.t * 2.1) > -0.35 ? 1 : 0) : w.st === 'drum' ? 0.5 + 0.5 * Math.sin(w.t * 110) : 0, back = w.st === 'peck' ? 1 - ph : w.st === 'drum' ? 0.25 : 0.15;
+          if ((w.lt -= dt) < 0) { w.lt = 0.7 + rnd() * 2.2; w.look = rnd() < 0.5 ? 0 : (rnd() - 0.5) * 1.8; }
+          w.x -= w.ax * 0.012 * up; w.z -= w.az * 0.012 * up; const yw = Math.atan2(w.ax, w.az), D = Math.atan2(Math.sin(yw - q.yaw), Math.cos(yw - q.yaw)); q.yaw += Math.max(-9, Math.min(9, D * 14)) * dt;
+          q.open = ease(q.open, 0, dt * 9); w.op = q.open; q.f1 = ease(q.f1, 0.3, dt * 9); q.f2 = ease(q.f2, 0, dt * 9); q.tw = 0; q.fan = ease(q.fan, 0, dt * 9); q.tail = -0.12 - 0.12 * up; q.pitch = ease(q.pitch, -1.58 - 0.07 * back, dt * 16); q.hy = ease(q.hy, w.st === 'climb' ? w.look : 0, dt * 9);
+          n[0] = 0.24 - 0.2 * back; n[1] = 0.27 - 0.16 * back; n[2] = 0.3 - 0.05 * back; n[3] = 0.3; n[4] = 0.42 + 0.15 * back; }
+        q.x = w.x; q.y = w.y - CY; q.z = w.z; S.bird(0, q, dt); S.end(pos?.x, pos?.z);
       };
-      function startFly(to) {
-        const w = W2, a = G.position.clone(), k = rnd() * 12, b = spot(to, 0, k).add(V(0, 0.06, 0));
-        { const o = trunk[w.tree]?.o; if (o) scene.userData.shake?.(o[0], o[1], 0.35); } w.st = 'fly'; w.fly = { a, b, to, k, t: 0, dur: Math.max(1.5, a.distanceTo(b) / 7) };
-      }
-      WP.update(0, null);
     }
   }
   return {
     crows, ridges: ridges.length, WP,
-    update(dt, pos) { t += dt; if (NC) updateCrows(dt, pos); if (WP) WP.update(dt, pos); },
+    update(dt, pos, away) { t += dt; if (NC) updateCrows(dt, pos); if (WP) WP.update(dt, pos, away); },
   };
 }

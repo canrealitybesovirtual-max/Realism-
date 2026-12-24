@@ -40,11 +40,11 @@ export function makeCats(THREE, scene, P, groundY) {
     for (const c of cats) {
       const q = c.q, dx = pos.x - c.x, dz = pos.z - c.z, d = Math.hypot(dx, dz), near = Math.abs(pos.y - c.y) < 2.4;
       c.t += dt; let want = 0, pose = c.pose; q.air = false; q.hop = 0; q.stretch = 0; q.rate = 3;
-      const shy = rain > 0.05; if (shy !== !!c.hid && d > 12) c.hid = shy; if (shy && !c.hid && c.st === 'rest' && c.t > 3 && c.links[c.at].length) go(c, farthest(c, pos), 2.3);
+      const shy = rain > 0.05; if (shy !== !!c.hid && (d > 12 || (d > 3 && !KS.sees(c.x, c.z)))) c.hid = shy; if (shy && !c.hid && c.st === 'rest' && c.t > 3 && c.links[c.at].length) go(c, farthest(c, pos), 2.3);
       if (c.hid) { B.hide(c.i); continue; }
       if (c.st === 'rest') {
         if (near && d < 2.4 && c.pose === 'curl') { c.pose = 'loaf'; c.t = 0; }            // wakes up
-        if (near && (d < 1.3 || (running && d < 3.5)) && c.links[c.at].length) { go(c, farthest(c, pos), 2.3); c.t = 9; }          // runs off: to the spot farthest from you
+        if (((near && (d < 1.3 || (running && d < 3.5))) || KS.scared(c.x, c.y, c.z, 1.6)) && c.links[c.at].length) { go(c, farthest(c, pos), 2.3); c.t = 9; }          // runs off: to the spot farthest from you
         else if (c.t > c.tRest && c.links[c.at].length && !(near && d < 5)) go(c, c.links[c.at][Math.floor(rnd() * c.links[c.at].length)], 0.5);
       } else {                                                                              // on its feet: turn to the way, walk, jump the last step up or down
         const p = c.path, ex = p.b[0] - c.x, ez = p.b[1] - c.z, l = Math.hypot(ex, ez), run = p.v > 1; pose = run ? 'run' : 'walk'; q.rate = run ? 9 : 4;

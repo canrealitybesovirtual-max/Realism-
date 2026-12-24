@@ -44,13 +44,14 @@ export function makeFish(THREE, scene, P, boats = [], reeds = null, sfx = {}) {
         if (a < 0.02) discard;
         float depth = vD.x, vis = (0.35 + 0.65 * vV) * exp(-depth * 2.6) * (0.65 + 0.35 * uLight);
         float flank = body > 0.0 ? smoothstep(0.35, 1.0, ay / max(body, 0.001)) : 0.0;
-        vec3 c = mix(vC.rgb * 1.25, vec3(0.42, 0.47, 0.42), flank * 0.7);          // dark back, silvery-olive flanks
-        c = mix(c, vec3(0.55, 0.56, 0.5), max(fin * 1.6, aTail * 0.25));
+        vec3 c = mix(vC.rgb * 0.62, vec3(0.15, 0.17, 0.125), flank * 0.7);          // from above a fish is a dark olive back, its flanks a little paler (they were nearly white)
+        c = mix(c, vec3(0.2, 0.12, 0.08), max(fin * 1.2, aTail * 0.3));
         c *= 1.0 - 0.45 * smoothstep(0.03, 0.0, ay) * aBody;                          // the dark line of the back
         c *= 1.0 - 0.8 * smoothstep(0.022, 0.012, length(vec2(x - 0.9, ay - 0.075)));   // eyes
-        c = mix(c, vec3(0.1, 0.14, 0.13), clamp(depth * 1.6, 0.0, 0.7));
-        c += vec3(0.8, 0.82, 0.84) * vD.z * (1.0 - flank * 0.3) * aBody * uLight;  // a roach turning: a silver flash
+        c = mix(c, vec3(0.045, 0.06, 0.05), clamp(depth * 1.6, 0.0, 0.7)) * (0.25 + 0.75 * uLight);
+        c += vec3(0.5, 0.52, 0.53) * vD.z * (1.0 - flank * 0.3) * aBody * uLight;  // a roach turning: a silver flash
         gl_FragColor = vec4(c, a * 0.9 * vis);
+        #include <colorspace_fragment>
       }`,
   }), F.length);
   geo.setAttribute('aD', new THREE.InstancedBufferAttribute(aD, 4)); geo.setAttribute('aC', new THREE.InstancedBufferAttribute(aC, 4));

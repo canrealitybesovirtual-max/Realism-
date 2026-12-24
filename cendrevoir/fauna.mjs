@@ -135,6 +135,30 @@ function makeFauna(THREE, scene) {
   const _d = new THREE.Vector3(), E = { on: false, x: 0, z: 0, fx: 0, fz: 1, c: 0 };
   function inView(x, z) { if (!E.on || K.every) return true; const dx = x - E.x, dz = z - E.z, d = Math.hypot(dx, dz); return d < 4 || dx * E.fx + dz * E.fz > E.c * d; }
   function eye(cam) { cam.getWorldPosition(_d); E.x = _d.x; E.z = _d.z; cam.getWorldDirection(_d); const l = Math.hypot(_d.x, _d.z); E.on = l > 0.75; E.fx = _d.x / (l || 1); E.fz = _d.z / (l || 1); E.c = Math.cos(Math.min(2.6, Math.atan(Math.tan(cam.fov * 0.00873) * Math.max(1, cam.aspect || 1)) / Math.max(l, 0.75) + 0.44)); }
-  const K = { scene, add, all, U, eye, every: false, sun(dir, k) { sm.uniforms.uSun.value.set(dir.x, dir.y, dir.z, dir.y > 0.05 ? cl(k) : 0); } };
+  // can the eye see this spot (its picture, a little wider)? What comes and goes (in out of the rain) does it behind your back
+  const sees = (x, z) => { const e = K.every; K.every = false; const r = inView(x, z); K.every = e; return r; };
+  const K = { scene, add, all, U, eye, sees, every: false, fright: { t: 0, x: 0, y: 0, z: 0 }, scared(x, y, z, r) { const f = K.fright; return f.t > 0 && Math.hypot(f.x - x, f.z - z) < r && Math.abs(f.y - y) < 2.5; },   // something thrown or kicked goes by (index.html)
+    water: { r: 0.6, g: 0.65, b: 0.7 }, sun(dir, k) { sm.uniforms.uSun.value.set(dir.x, dir.y, dir.z, dir.y > 0.05 ? cl(k) : 0); } };
   return K;
+}
+
+// ------------------------------------------------ on the water: ripples behind a swimmer, and hulls
+// The wake: two feathered lines of small ripples opening at about 19 degrees each side, the colour of the sky they mirror (never brighter: white lines glowed at night)
+export function makeWakes(THREE, K, n, arm, name) {
+  const cv = document.createElement('canvas'); cv.width = cv.height = 64; const cx = cv.getContext('2d'), im = cx.createImageData(64, 64);
+  for (let y = 0; y < 64; y++) for (let x = 0; x < 64; x++) { const u = Math.abs((x - 31.5) / 32), v = y / 63, d = u - v * arm, crest = 0.5 + 0.5 * Math.sin((v * 1.0 + u * 0.75) * 58), a = Math.exp(-((d / (0.035 + 0.05 * v)) ** 2)) * (0.35 + 0.65 * crest) + 0.22 * Math.exp(-((u / Math.max(0.02, v * arm)) ** 2)) * (0.5 + 0.5 * Math.sin(v * 46)) * (v > 0.05 ? 1 : 0); im.data.set([255, 255, 255, Math.min(255, 235 * a * (1 - v) ** 1.4 * Math.min(1, v * 9))], (y * 64 + x) * 4); }
+  cx.putImageData(im, 0, 0); const t = new THREE.CanvasTexture(cv), m = new THREE.MeshBasicMaterial({ map: t, transparent: true, depthWrite: false, opacity: 0.42 }), W = new THREE.InstancedMesh(new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2).translate(0, 0, 0.5), m, n);
+  W.instanceMatrix.setUsage(THREE.DynamicDrawUsage); W.frustumCulled = false; W.renderOrder = 3; W.name = name; K.scene.add(W);
+  const M4 = new THREE.Matrix4(), Q = new THREE.Quaternion(), V = new THREE.Vector3(), S = new THREE.Vector3(), Y = new THREE.Vector3(0, 1, 0); let any = false;
+  return { mesh: W, set(i, x, y, z, yaw, w, l) { if (w > 0) any = true; Q.setFromAxisAngle(Y, yaw); W.setMatrixAt(i, M4.compose(V.set(x, y, z), Q, S.set(w, w > 0 ? 1 : 0, w > 0 ? l : 0))); }, end(near) { W.visible = any && near; any = false; if (W.visible) W.instanceMatrix.needsUpdate = true; m.color.setRGB(K.water.r, K.water.g, K.water.b); } };
+}
+// how each hull moves (once a frame), and a swimmer beside one: `ahead` = the side to make for when a boat is coming, `clear` eases it out of a hull instead of putting it elsewhere at once
+export function hulls(boats) {
+  const was = boats.map(b => ({ b, x: b.x, z: b.z, vx: 0, vz: 0 }));
+  return { tick(dt) { for (const b of boats) if (!was.some(w => w.b === b)) was.push({ b, x: b.x, z: b.z, vx: 0, vz: 0 }); if (dt > 0) for (const w of was) { const vx = (w.b.x - w.x) / dt, vz = (w.b.z - w.z) / dt, jump = Math.abs(vx) + Math.abs(vz) > 8; w.vx = jump ? 0 : w.vx + (vx - w.vx) * 0.1; w.vz = jump ? 0 : w.vz + (vz - w.vz) * 0.1; w.x = w.b.x; w.z = w.b.z; } },
+    hit(x, z, pad) { return was.some(({ b }) => { const c = Math.cos(b.yaw), s = Math.sin(b.yaw), dx = x - b.x, dz = z - b.z; return Math.abs(dx * c - dz * s) < b.len / 2 + pad && Math.abs(dx * s + dz * c) < b.beam / 2 + pad; }); },
+    ahead(d, reach) { for (const w of was) { const v = Math.hypot(w.vx, w.vz); if (v < 0.25) continue; const ex = d.x - w.b.x, ez = d.z - w.b.z, f = (ex * w.vx + ez * w.vz) / v; if (f > -w.b.len / 2 - 0.5 && f < w.b.len / 2 + reach && Math.abs(ez) < w.b.beam / 2 + 1.1) return w; } return null; },
+    clear(d, dt, pad, ZM, cx) { for (const w of was) { const b = w.b, c = Math.cos(b.yaw), sn = Math.sin(b.yaw), lx = (d.x - b.x) * c - (d.z - b.z) * sn, lz = (d.x - b.x) * sn + (d.z - b.z) * c, hx = b.len / 2 + pad, hz = b.beam / 2 + pad; if (Math.abs(lx) >= hx || Math.abs(lz) >= hz) continue;
+      const side = lz >= 0 ? 1 : -1; let tx = b.x + lx * c + side * hz * sn, tz = b.z - lx * sn + side * hz * c; if (Math.abs(tz) > ZM) { tx = cx(b.x + Math.sign(lx || 1) * (hx + 0.1) * c); tz = d.z; }
+      const ex = tx - d.x, ez = tz - d.z, l = Math.hypot(ex, ez), s = Math.min(l, dt * (1.1 + Math.hypot(w.vx, w.vz) * 1.4)); if (l > 1e-4) { d.x += ex / l * s; d.z += ez / l * s; } } } };
 }
