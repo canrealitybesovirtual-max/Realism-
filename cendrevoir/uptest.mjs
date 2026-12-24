@@ -3,7 +3,7 @@
 // closed, every way walked from end to end, the whole keep climbed, long random walks that never fall.
 import RAPIER from '../cqc/vendor/rapier/rapier.es.js';
 import { makeWalker } from './walk.mjs';
-import { UPLANES, REGION, regionAt, STREET, COURT, HOUSES } from './upplan.mjs';
+import { UPLANES, REGION, regionAt, STREET, COURT, HOUSES, DUG } from './upplan.mjs';
 import { upEdges, buildUp } from './upland.mjs';
 import { KEEP } from './castle.mjs';
 import { groundY, hsh } from './outland.mjs';
@@ -11,7 +11,7 @@ import { layoutLand } from './outlay.mjs';
 
 const W = await makeWalker(); W.world.step(); const O = layoutLand(), bad = [], fail = (...a) => bad.push(a.join(' ')), T = W.T;
 const ray = new RAPIER.Ray({ x: 0, y: 0, z: 0 }, { x: 0, y: -1, z: 0 }), cast = (x, y, z, l) => { ray.origin.x = x; ray.origin.y = y; ray.origin.z = z; return W.world.castRay(ray, l, false); };
-let n = 0; for (const R of [1, 2]) for (let x = -664; x < 190; x += 2.7) for (let z = -680; z < -298; z += 2.7) { if (regionAt(x, z) !== R) continue; n++; const y = groundY(x, z); if (y === null || y === undefined) { fail('hole at', x.toFixed(1), z.toFixed(1)); continue; } const h = cast(x, y + 0.3, z, 5); if (!h) fail('no ground under', x.toFixed(1), z.toFixed(1)); else if (h.timeOfImpact > 0.36) fail('the collider lies under the drawn ground', x.toFixed(1), z.toFixed(1), h.timeOfImpact.toFixed(2)); }
+let n = 0; for (const R of [1, 2]) for (let x = -664; x < 190; x += 2.7) for (let z = -680; z < -298; z += 2.7) { if (regionAt(x, z) !== R || (x > DUG[0] && x < DUG[2] && z > DUG[1] && z < DUG[3])) continue; n++; const y = groundY(x, z); if (y === null || y === undefined) { fail('hole at', x.toFixed(1), z.toFixed(1)); continue; } const h = cast(x, y + 0.3, z, 5); if (!h) fail('no ground under', x.toFixed(1), z.toFixed(1)); else if (h.timeOfImpact > 0.36) fail('the collider lies under the drawn ground', x.toFixed(1), z.toFixed(1), h.timeOfImpact.toFixed(2)); }
 const cap = new RAPIER.Capsule(0.5, 0.26), rot = { x: 0, y: 0, z: 0, w: 1 }; let ln = 0;
 for (const L of UPLANES) for (let q = 0; q + 1 < L.pts.length; q++) { const [ax, az] = L.pts[q], [bx, bz] = L.pts[q + 1], l = Math.hypot(bx - ax, bz - az); for (let s = 0; s < l; s += 1.2) { const x = ax + (bx - ax) * s / l, z = az + (bz - az) * s / l; if (x < STREET.x0 + 1 || z < COURT.z + 14 && L.id === 'cour') continue; ln++;
   const c = W.world.intersectionWithShape({ x, y: groundY(x, z) + 1.12, z }, rot, cap, undefined, undefined, W.pcol); if (c && c.userData !== 'land') fail('something in', L.id, 'at', x.toFixed(1), z.toFixed(1), c.userData); } }
@@ -23,6 +23,15 @@ go('castle lane up', [[122.2, -296], ...thin(by('chateau').pts), ...by('cour').p
   if (go('the wards', [[X(-9), Z(47)], [X(-9), Z(35)], [X(-6), Z(26.5)], [X(2), Z(24)], [X(2), Z(11)], [X(-6), Z(5)], [X(-6), Z(0)], [X(-6), Z(-2)], ...up, [X(-5.2), Z(-1.5)], [X(-7), Z(-3)], [X(-9), Z(0.3)], [X(-9), Z(-8)], [X(-5), Z(-8.5)]], null) && Math.abs(W.pos.y - COURT.y - KEEP.top) > 0.3) fail('the keep ends at', W.pos.y.toFixed(2)); console.log('  the top of the keep:', W.pos.y.toFixed(2));
   go('down the keep', [[X(-6), Z(-3)], [X(-5.2), Z(-1.5)], ...up.reverse(), [X(-6), Z(-1.7)], [X(-6), Z(4)]], COURT.y + KEEP.top + 0.3);
   go('the tasting room', [[-529.8, -401], [-529.8, -403.4], [-529.8, -406], [-530.4, -409.4], [-531.5, -409.2]]);
+  // the houses of Haut-Val you walk into (hvchurch.mjs, hvhouses.mjs), in their own frames: u along the front, v inward
+  const Y0 = STREET.y, end = (name, y) => { if (Math.abs(W.pos.y - Y0 - y) > 0.35) fail(name, 'ends at', (W.pos.y - Y0).toFixed(2), 'not', y); }, S = (u, v) => [-573 - u, -412.4 - v], B = (u, v) => [HOUSES[10].x + u, HOUSES[10].zf + v], C = (u, v) => [HOUSES[0].x - u, HOUSES[0].zf - v];
+  go('Saint-Urbain, to the altar', [S(-0.375, -3), S(-0.375, 1.5), S(0, 2.5), S(0, 8), S(0, 15.5), S(0, 17.6)]);
+  go('Saint-Urbain, up to the bells', [S(-0.375, -3), S(-0.375, 0.8), S(0, 1.02), S(1.68, 1.02), S(1.68, 4.3), S(-1.68, 4.3), S(-1.68, 1.05), S(1.65, 1.05), S(1.68, 4.35), S(-1.7, 4.4), S(-1.7, 1.0)]); end('the belfry', 9.3);
+  go('and down again', [S(-1.7, 1.0), S(-1.7, 4.4), S(1.68, 4.35), S(1.68, 1.05), S(-1.68, 1.05), S(-1.68, 4.3), S(0, 4.3), S(0, 6.6)], Y0 + 9.6); end('the organ loft', 3.42);
+  go('the Klipfels, upstairs', [B(3.0, -2.5), B(3.0, 1.9), B(2.4, 2.1), B(0.8, 2.1), B(2.4, 2.1), B(2.45, 7.55), B(1.0, 7.3), B(2.45, 7.4), B(2.4, 2.5), B(3.57, 2.6), B(3.57, 7.3), B(2.45, 7.5), B(0.9, 7.4), B(2.45, 7.5), B(2.45, 2.3), B(0.6, 2.2)]); end('the Klipfels\' bedroom', 3.0);
+  go('the Klipfels, down', [B(0.6, 2.2), B(2.45, 2.3), B(2.45, 7.4), B(3.57, 7.4), B(3.57, 2.3), B(3.0, 1.2), B(3.0, -2)], Y0 + 3.2); end('the street', 0);
+  go('the chai and its cellar', [C(-1.75, -3), C(-1.4, 0.9), C(-0.6, 2.2), C(0.55, 2.3), C(0.55, 5.9), C(0.55, 2.3), C(2.4, 1.05), C(3.66, 1.05), C(3.66, 5.9), C(2.7, 6.05), C(-0.75, 6.05), C(-0.75, 7.2), C(-0.75, 1.4)]); end('the cellar', -3.15);
+  go('up from the cellar', [C(-0.75, 1.4), C(-0.75, 6.05), C(2.7, 6.05), C(3.66, 5.95), C(3.66, 1.05), C(2.2, 1.05), C(1.0, 2.2), C(-0.9, 1.9), C(-1.6, 0.8), C(-1.75, -2.5)], Y0 - 2.9); end('the street', 0);
   go('the great hall', [[X(2), Z(8)], [X(9.1), Z(0.5)], [X(9.1), Z(-5)], [X(20), Z(-8)]]); go('the bastion', [[X(-3), Z(30)], [X(10), Z(24)], [X(30), Z(23)], [X(37), Z(25.5)]]); go('the chapel', [[X(-3), Z(30)], [X(9.5), Z(29)], [X(13), Z(29)], [X(20), Z(29)]]); }
 // the fences hold, at a run
 const run = (x, z, dx, dz, t) => { for (let i = 0; i < t * 60; i++) W.step(dx, dz, 1 / 60, 5.2); };

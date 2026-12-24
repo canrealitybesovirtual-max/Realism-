@@ -197,8 +197,8 @@ export function buildLand() {
     for (let m = 0; m < p.length; m++) {
       const a = p[Math.max(0, m - 1)], b = p[Math.min(p.length - 1, m + 1)], l = Math.hypot(b[0] - a[0], b[1] - a[1]), ux = (b[0] - a[0]) / l, uz = (b[1] - a[1]) / l;
       if (Math.hypot(...p[m]) > R1 + 6) { prev = null; continue; }
-      const row = SECTION.map(([o, h, dk]) => { const x = p[m][0] - uz * o, z = p[m][1] + ux * o, end = z < EDGE.zs + 3 && z > 90 ? ss((z - EDGE.zs) / 3) : 1; const bz = p[m][1] - brookZ(p[m][0]), dk1 = Math.abs(bz) < 12 && p[m][1] > 200 ? 1 - ss((Math.abs(bz) - 5.5) / 6) : 0; if (dk1) h = Math.max(h, mix(h, Math.abs(o) < 3 ? h : 0, dk1));   // over the brook the road rides on its bridge
-        return { x, z, y: mix(outH(x, z), brookY(p[m][0]) + 1.25, dk1) + (h < -0.7 ? h : (dk ? h * ditchK(x, z) + 0.03 * (1 - ditchK(x, z)) : h) * (h < 0 ? 1 : 0.35 + 0.65 * end)), o }; });
+      const row = SECTION.map(([o, h, dk]) => { const x = p[m][0] - uz * o, z = p[m][1] + ux * o, end = z < EDGE.zs + 3 && z > 90 ? ss((z - EDGE.zs) / 3) : 1; const bz = p[m][1] - brookZ(p[m][0]), dk1 = Math.abs(bz) < 12 && p[m][1] > 200 ? 1 - ss((Math.abs(bz) - 5.5) / 6) : 0; if (dk1) h = Math.max(h, mix(h, Math.abs(o) < 3 ? h : 0, dk1));   // over the brook the Colmar road rides on its bridge; the Sainte-Odile road goes down through a ford
+        return { x, z, y: mix(outH(x, z), brookY(p[m][0]) + (L.id === 'route-odile' ? Math.min(1.25, (Math.abs(bz) - 2.5) * 0.17) : 1.25), dk1) + (h < -0.7 ? h : (dk ? h * ditchK(x, z) + 0.03 * (1 - ditchK(x, z)) : h) * (h < 0 ? 1 : 0.35 + 0.65 * end)), o }; });
       const hs = row.map((v, i) => { const q = row[Math.max(0, i - 1)], r = row[Math.min(row.length - 1, i + 1)], sl = (r.y - q.y) / (Math.hypot(r.x - q.x, r.z - q.z) || 1), nl = Math.hypot(sl, 1); return [uz * sl / nl, 1 / nl, -ux * sl / nl]; });
       const cur = row.map((v, i) => { pos.push(v.x, v.y, v.z); nor.push(...hs[i]); return pos.length / 3 - 1; });
       if (prev) for (let i = 0; i + 1 < cur.length; i++) idx.push(prev[i], cur[i + 1], cur[i], prev[i], prev[i + 1], cur[i + 1]);

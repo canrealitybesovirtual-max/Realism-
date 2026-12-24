@@ -6,6 +6,7 @@ import { buildLanes } from './lanes.mjs';
 import { buildUp, upCell } from './upland.mjs';
 import { buildCastleNear } from './castle.mjs';
 import { buildVillageNear } from './hautval.mjs';
+import { buildOratory } from './hvoratory.mjs';
 import { buildMill } from './moulin.mjs';
 import { buildFerme } from './ferme-build.mjs';
 import { layoutFacades } from './facade-plan.mjs';
@@ -926,7 +927,7 @@ export function buildTown(THREE) {
   const ferme = buildFerme(A, cols, { hexRGB, groundAt: groundY });               // the farm outside the south-east gate (fermeplan.mjs)
   const HA = new Acc(), high = { parts: HA.parts, perch, ...buildWallWalk(HA, cols, P, { abox, hexRGB, gate: plots.find(p => p.lm?.waterArch) }) }; high.lamps.push(...up2.lamps); high.places = up2.places;   // the walk along the town wall (its own meshes: high.mjs)
   const lanes = [];                                                                  // passages, the well, yards, the orchard: after all colliders (below)
-  const VT = { windows: [], steps: [], shutters: [], vchim: [] }, castle = buildCastleNear(A), village = buildVillageNear(A, cols, buildHouses, { Acc, hexRGB, colBox, obox, abox, cyl, cone }, VT); interiors.push(...village.interiors); const mill = buildMill(A, cols, { hexRGB, colBox }); interiors.push(mill.interior);   // the ruin (castle.mjs) and Haut-Val (hautval.mjs)
+  const VT = { windows: [], steps: [], shutters: [], vchim: [] }, castle = buildCastleNear(A), village = buildVillageNear(A, cols, buildHouses, { Acc, hexRGB, colBox, obox, abox, cyl, cone }, VT); interiors.push(...village.interiors); buildOratory(A, cols, { hexRGB, colBox }); const mill = buildMill(A, cols, { hexRGB, colBox }); interiors.push(mill.interior);   // the ruin (castle.mjs) and Haut-Val (hautval.mjs)
   cols.push({ t: 'mesh', v: castle.solid, i: Uint32Array.from({ length: castle.solid.length / 3 }, (_, k) => k), tag: 'castle' }); { const U = buildUp(); cols.push({ t: 'mesh', v: U.pos, i: U.idx, tag: 'land' }); }
   buildFar(A);
   // the ground the streets stand on (the hill, the canal and the lock have their own)

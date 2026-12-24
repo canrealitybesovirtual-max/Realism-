@@ -9,7 +9,7 @@ import { farRadii } from './build.mjs';                                       //
 import * as P0 from './plan.mjs';
 import { LANES, RING, facetY, groundOf, laneAt, hsh, outH, rimR } from './outland.mjs';
 
-import { ss, mix, CX, CZ, STREET, COURT, UPLANES, REGION, inPoly, regionAt, HOUSES, SQUARE } from './upplan.mjs';
+import { ss, mix, CX, CZ, STREET, COURT, UPLANES, REGION, inPoly, regionAt, HOUSES, SQUARE, DUG } from './upplan.mjs';
 import { PYRE } from './feastplan.mjs';
 export { STREET, COURT, UPLANES, addUpLanes, REGION, inPoly, regionAt, HOUSES, SQUARE } from './upplan.mjs';
 
@@ -96,7 +96,12 @@ export function buildUp() {
     for (let a = 0; a < NR; a++) for (let b = 0; b < NK; b++) { const p = v(a, b), q = v(a, b + 1), r = v(a + 1, b + 1), s = v(a + 1, b); if ((a + b) & 1) l.push(p, q, r, p, r, s); else l.push(p, q, s, q, r, s); }
   }
   for (const l of [part[1], part[2]]) { for (let t = 0; t < l.length; t += 3) { const [a, b, c] = [l[t] * 3, l[t + 1] * 3, l[t + 2] * 3]; if ((pos[b + 2] - pos[a + 2]) * (pos[c] - pos[a]) - (pos[b] - pos[a]) * (pos[c + 2] - pos[a + 2]) < 0) { const q = l[t + 1]; l[t + 1] = l[t + 2]; l[t + 2] = q; } idx.push(l[t], l[t + 1], l[t + 2]); } }
-  const groundY = groundOf(pos, idx, -690, -720, 900, 440);
+  const groundY = groundOf(pos.slice(), idx.slice(), -690, -720, 900, 440);
+  // the hole over the press house's cellar: every triangle it touches keeps only what lies outside (groundY stays the whole ground)
+  { const cut = [], [x0, z0, x1, z1] = DUG, pl = [[0, 1, x0], [0, -1, -x1], [2, 1, z0], [2, -1, -z1]], put = q => { for (let i = 1; i + 1 < q.length; i++) for (const p of [q[0], q[i], q[i + 1]]) { cut.push(pos.length / 3); pos.push(p[0], p[1], p[2]); nor.push(0, 1, 0); } }; let w = 0;
+    for (let t = 0; t < idx.length; t += 3) { let q = [0, 1, 2].map(i => pos.slice(idx[t + i] * 3, idx[t + i] * 3 + 3)); if (pl.some(([a, s, d]) => q.every(p => p[a] * s <= d))) { idx[w++] = idx[t]; idx[w++] = idx[t + 1]; idx[w++] = idx[t + 2]; continue; }
+      for (const [a, s, d] of pl) { const inn = [], out = []; for (let i = 0; i < q.length; i++) { const p = q[i], r = q[(i + 1) % q.length], e = p[a] * s - d, f = r[a] * s - d; (e > 0 ? inn : out).push(p); if (e * f < 0) { const k = e / (e - f), m = p.map((v, j) => v + (r[j] - v) * k); inn.push(m); out.push(m); } } if (out.length > 2) put(out); q = inn; if (q.length < 3) break; } }
+    const n1 = part[1].length; idx.length = w; idx.push(...cut); part[2] = idx.slice(n1); }
   return _up = { pos: new Float32Array(pos), nor: new Float32Array(nor), idx: new Uint32Array(idx), part, groundY, tris: idx.length / 3 };
 }
 const near = (x, z) => z < -285 && z > -720 && x > -690 && x < 210;

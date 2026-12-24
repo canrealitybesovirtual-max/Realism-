@@ -49,3 +49,6 @@ export const HOUSES = (() => {
   return o;
 })();
 export const SQUARE = { x0: -585, z0: -433, x1: -551, z1: -391, fountain: [-560.5, -409.5], terrace: [-586, -396, -568.4, -388.6] };
+
+// the ground is open over the Schoenlebers' cellar and its stair (upland.mjs cuts it, hvhouses.mjs builds it): x0, z0, x1, z1
+export const DUG = [HOUSES[0].x - 4.4, HOUSES[0].zf - 8.9, HOUSES[0].x + 4.4, HOUSES[0].zf - 0.35];

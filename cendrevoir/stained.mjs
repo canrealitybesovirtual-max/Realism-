@@ -60,7 +60,7 @@ export function makeStainedLight(THREE, M, church, getDay, getSun, TILE) {
         #include <opaque_fragment>`);
     };
     const pk = mat.customProgramCacheKey?.bind(mat);
-    mat.customProgramCacheKey = () => (pk ? pk() : '') + '|stained' + key;
+    mat.customProgramCacheKey = () => (pk ? pk() : '') + '|stained' + key + N;
     mat.needsUpdate = true;
   };
   for (const k of ['i_flags', 'i_ashlar', 'i_oak', 'i_plain']) if (M[k]) patch(M[k], k);

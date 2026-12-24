@@ -113,6 +113,7 @@ import { makeSundial } from './sundial.mjs';
 import { makeDoorSigns } from './doorsigns.mjs';
 import { makeFascias } from './fascia.mjs';
 import { makeStainedLight } from './stained.mjs';
+import { makeHautVal } from './hvlife.mjs';
 import { makeSunPatches } from './sunpatch.mjs';
 import { makeHomeLights } from './homelight.mjs';
 import { makeMirrors } from './mirror.mjs';
@@ -284,6 +285,7 @@ function icull(x, y, z) {
       if (here && I !== here) { const [hx, hz, hnx, hnz] = here.front, q = I.rect; if (Math.max(q[0] * hnx, q[2] * hnx) + Math.max(q[1] * hnz, q[3] * hnz) - hx * hnx - hz * hnz < 0.5) continue; }
       const [ox, oz, nx, nz] = I.front, r = I.rect, dx = Math.max(r[0] - x, 0, x - r[2]), dz = Math.max(r[1] - z, 0, z - r[3]);
       if (dx < 0.6 && dz < 0.6 && Math.abs(y - I.floor) < (I.up ? 5.5 : I.tall ?? 3.2) || CAVE?.keep(I, x, y, z)) { on = true; break; }                                     // in it, or in its doorway
+      if (I.blind && !(I.door ??= LEAVES.filter(D => D.I === I)).some(D => D.ang !== 0 || D.want !== 0)) continue;   // no window you can look in at, and its door is shut
       if ((I.round || (x - ox) * nx + (z - oz) * nz > -0.05) && dx * dx + dz * dz < 3600) { on = true; break; }                      // in front of its windows, within 60 m
     }
     if (on !== e.on) { e.on = on; for (const m of e.m) m.visible = on; }
@@ -432,8 +434,8 @@ const BIRDH = makeBirdhouses(THREE, scene, P, T, TREE_CROWNS.list);   // nest bo
   for (let k = 0; k < 2; k++) parts.push(new THREE.BoxGeometry(1.8, 0.1, 0.03).rotateX(-0.25).translate(0, 0.62 + k * 0.17, 0.2 + k * 0.04));
   const ends = []; for (const x of [-0.8, 0.8]) { ends.push(new THREE.BoxGeometry(0.05, 0.45, 0.06).translate(x, 0.225, -0.18), new THREE.BoxGeometry(0.05, 0.85, 0.06).rotateX(-0.25).translate(x, 0.45, 0.22), new THREE.BoxGeometry(0.05, 0.05, 0.5).translate(x, 0.42, 0.0), new THREE.BoxGeometry(0.05, 0.04, 0.45).translate(x, 0.66, -0.05)); }
   const place = (b, k, p, q, s) => { p.set(b.p[0], b.y ?? 0, b.p[1]); q.setFromAxisAngle(yUp, Math.atan2(-b.face[0], -b.face[1])); s.set(1, 1, 1); };
-  instanced(mergeGeometries(parts), W, P.BENCHES, place);
-  instanced(mergeGeometries(ends), M.lamp, P.BENCHES, place);
+  instanced(mergeGeometries(parts), W, P.BENCHES.filter(b => !b.stone), place);
+  instanced(mergeGeometries(ends), M.lamp, P.BENCHES.filter(b => !b.stone), place);
   // mooring bollards: cast-iron mushroom head on a waisted post, black paint worn
   const bol = mergeGeometries([new THREE.CylinderGeometry(0.13, 0.16, 0.34, 8).translate(0, 0.17, 0), new THREE.CylinderGeometry(0.17, 0.12, 0.1, 8).translate(0, 0.39, 0), new THREE.SphereGeometry(0.17, 8, 3, 0, Math.PI * 2, 0, Math.PI / 2).scale(1, 0.35, 1).translate(0, 0.44, 0)]);
   instanced(bol, addDetail(THREE, new THREE.MeshLambertMaterial({ color: 0x4a4b4b }), 1, 3, 0.5), P.BOLLARDS, (b, k, p, q, s) => { p.set(b.p[0], b.y, b.p[1]); q.identity(); s.set(1, 1, 1); });
@@ -459,7 +461,7 @@ const buildMs = performance.now() - t0;
 // ---------------------------------------------------------------- physics: static town colliders + the walker
 const world = new RAPIER.World({ x: 0, y: -9.81, z: 0 });
 const ground = world.createRigidBody(RAPIER.RigidBodyDesc.fixed());
-const _q = new THREE.Quaternion(), UPCOL = new Map(), STALLCOLS = []; let UP = null, CAVE = null;
+const _q = new THREE.Quaternion(), UPCOL = new Map(), STALLCOLS = [], WORKCOLS = []; let UP = null, CAVE = null;
 const NOELCOLS = { fir: [], huts: [] };
 for (const c of T.colliders) {
   let d;
@@ -470,6 +472,7 @@ for (const c of T.colliders) {
   const col = world.createCollider(d, ground); if (c.up) { if (!UPCOL.has(c.up)) UPCOL.set(c.up, []); UPCOL.get(c.up).push(col); }
   if (c.tag === 'painted_wooden_chair_01') { const q = CHAIRS.list.find(k => Math.abs(k.e.p[0] - c.c[0]) + Math.abs(k.e.p[1] - c.c[2]) < 0.01); if (q) q.col = col; }      // (playthings.mjs: a light push moves it)
   if (c.tag === 'noel' || c.tag === 'chalet') { col.setEnabled(false); (c.tag === 'noel' ? NOELCOLS.fir : NOELCOLS.huts).push(col); }
+  if (c.tag.startsWith('vine work')) { col.setEnabled(false); WORKCOLS.push([+c.tag.slice(-1), col]); }   // the vineyard's work, in its season (hvlife.mjs)
   if (c.tag === 'market stall') STALLCOLS.push(col);       // taken away with the market (marketyear.mjs)
 }
 // ---------------------------------------------------------------- interior doors (step 9): hinged leaves that swing in
@@ -723,6 +726,7 @@ const VENTS = makeVents(THREE, scene, T, M, uvOf, TILE, groundAt);   // cellar v
 const STAIRS = makeStairs(THREE, scene, M, uvOf, TILE);   // the church's stair turret, inside and out: up to the tower gallery
 const GARG = makeGargoyles(THREE, scene, M, uvOf, TILE, groundAt);   // gargoyles on the church's buttresses and tower; they spout when it rains
 const STAIN = makeStainedLight(THREE, M, T.interiors.find(i => i.church), () => DAY, () => sun, TILE);   // the windows' colours on the church floor and pews
+const HVAL = makeHautVal(THREE, scene, { M, T, SHOPLIT, TILE, cols: WORKCOLS, day: () => DAY, sun: () => sun, pos: () => PL.pos });   // Haut-Val: its church windows' light, the school-mairie, the vineyard's year (hvlife.mjs)
 makeMirrors(THREE, SHOPLIT, T.interiors, M.water.userData.u.uSkyHor);   // the cafe's, the barber's and the shops' mirrors show their room
 const SUNP = makeSunPatches(THREE, SHOPLIT, T.interiors, () => DAY, () => sun);   // the sun through shop and house windows onto their floors
 const HOMEL = makeHomeLights(THREE, SHOPLIT, T, P);                        // which living rooms are lit of an evening (homelight.mjs)
@@ -819,7 +823,7 @@ OUTSIDE.st.farT = makeFarTown(THREE, scene, { M, box: [-125, -132, 125, 108], gr
 const ROLLS = makeRolls(THREE, { FALL, ground: FOLIAGE.under, wall: FOLIAGE.wall, level: x => LOCK.levelAt(x) });                                        // conkers and acorns kicked along
 const YEAR = wireSeasons(THREE, SEAS, { FOLIAGE, P, T, M, tex, scene, TREEY, CLUT, FACADE, VIBES, FALL, SHROOMS, GRAVES, REEDS, STORKS, SWANS, NLIFE, WEBS, BUGS, FISH, CROPS, WEEDS, GRASS, GRASSOUT, PLOTCROPS, OUTSIDE, VFOG, DEW, MURM, DRIPS, RUN, FURN, stallCols: STALLCOLS, dirty: () => { WEATHER.fall.R.dirty = true; sun.shadow.needsUpdate = true; renderer.shadowMap.needsUpdate = true; if (YEAR.MARKET.up && PL.pos.y < 2 && YEAR.MARKET.near(PL.pos.x, PL.pos.z)) teleport(PL.pos.x, -54.5, renderer.xr.isPresenting ? rig.rotation.y : PL.yaw); } });   // the calendar's year in the town and on the land
 const ADVENT = makeAdvent(THREE, { scene, P, T, M, tex, merge: mergeGeometries, leaves: LEAVES, MK: CLUT.market, cols: NOELCOLS, dirty: () => { WEATHER.fall.R.dirty = true; sun.shadow.needsUpdate = true; renderer.shadowMap.needsUpdate = true; } });   // garlands, the fir, wreaths, the market's chalets (late November to 6 January)
-SEAS.on((S, day) => ADVENT.set(day));
+SEAS.on((S, day) => ADVENT.set(day)); SEAS.on(S => HVAL.season(S.sd));
 const FEASTS = makeFeasts(THREE, scene, { P, T, WIND, SHOP, world, RAPIER, body: ground, PL, teleport, groundAt, busy: [...CLUT.potAll, ...CLUT.pkAll], lite: LITE, dirty: () => { WEATHER.fall.R.dirty = true; sun.shadow.needsUpdate = true; renderer.shadowMap.needsUpdate = true; } });   // the feasts of the year, each on its days (feastplan.mjs)
 SEAS.on((S, day) => FEASTS.set(day));
 const FIRE = makeFire(THREE, scene, { P, M, MT: FEASTS.MT, S: FEASTS.S, DAY, hemi, world, RAPIER, body: ground, PL, teleport, lite: LITE, say, groundY: (x, z) => landY(x, z) ?? upGroundY(x, z) }), _fe = { wind: { x: 0, z: 0 } };   // fireworks, and the burning discs of Lent
@@ -966,7 +970,7 @@ function step(dt) {
   nearDoor(dt); SHUTD.update(CAVE.level > 0); TOUCH.update();
   const _wet = Math.max(WEATHER.W.I, WEATHER.W.S * 0.7);                                      // snow sends the animals in as rain does, flurries do not
   LIFE.update(dt, PL.pos, speed > 4 && wish.lengthSq() > 0.1, Math.max(_wet, DAY.night() > 0.35 ? 1 : 0)); SWANS.update(dt, PL.pos); FISH.update(dt, PL.pos, Math.min(1, 0.3 + sun.intensity / 1.5)); BUGS.update(dt, PL.pos, DAY.D.min, Math.min(1.4, sun.intensity / 1.6), WEATHER.W.rain); DOGS.update(dt, PL.pos, _wet); SQUIR.update(dt, PL.pos, speed > 4 && wish.lengthSq() > 0.1, _wet); CATS.update(dt, PL.pos, speed > 4 && wish.lengthSq() > 0.1, _wet); STORKS.update(dt); HERONS.update(dt, PL.pos); CORV.update(dt, PL.pos); FOUNT.update(dt, Math.min(1, 0.22 + sun.intensity / 1.5), renderer.xr.isPresenting ? 900 : renderer.getDrawingBufferSize(_dbs).y / 2, M.water.userData.u.uSkyHor.value); NLIFE.update(dt, DAY.night() * (1 - Math.min(1, WEATHER.W.I * 2.5)), renderer.xr.isPresenting ? 900 : renderer.getDrawingBufferSize(_dbs).y / 2); MURM.update(dt, DAY.D.min, DAY.sunset(), scene.fog.color, WEATHER.W.k, WEATHER.W.rk); PUD.update(WEATHER.W.wet, Math.min(1, 0.22 + sun.intensity / 1.5)); MARELLE.update(dt, WEATHER.W.wet, SNOW.depth?.(37.2, 42.3) ?? 0); DRIPS.update(dt, camera, WEATHER.W.wet, WEATHER.W.I, M.water.userData.u.uSkyHor.value, COVER.open); WEBS.update(DAY.D.min, WEATHER.W.wet, Math.min(1, sun.intensity / 1.5)); DEW.update(DAY.D.min, DAY.D.el, WEATHER.W.rk, Math.min(1, sun.intensity / 1.5)); VFOG.update(dt, camera, DAY.D.min, WEATHER.W.mode, WEATHER.W.rk, scene.fog.color, sun.color, Math.max(0, Math.min(1, DAY.D.el / 8)));
-  DIAL.update(); STAIN.update(); SUNP.update();
+  DIAL.update(); STAIN.update(); HVAL.update(); SUNP.update();
   GARG.update(dt, WEATHER.W.I, WEATHER.W.wet, Math.min(1, 0.22 + sun.intensity / 1.5), xr ? 900 : renderer.getDrawingBufferSize(_dbs).y / 2);
   VIBES.update(dt, PL.pos, insideOf(PL.pos.x, PL.pos.z), grounded, xr ? 900 : renderer.getDrawingBufferSize(_dbs).y / 2);
   { const t = CAL.scrub(dt, (keys.has('BracketRight') ? 1 : 0) - (keys.has('BracketLeft') ? 1 : 0)); if (t) say(t); }   // [ ] held: the days run
@@ -1023,7 +1027,7 @@ addEventListener('pagehide', saveGame);
 const SIGHT = makeSight(THREE, scene, camera, renderer, P, T, { skip: [rig, SKYG], towns: TOWNS, off: QS.get('sight') === 'off' });   // leaves out of each picture what the houses hide
 const FARROOMS = makeFarRooms(THREE, scene, SIGHT.RM);
 renderer.setAnimationLoop(frame);
-window.__THREE = THREE; window.__cdv = { FEASTS, FIRE, FERME, FASC, MILL, PHYS, SIGHT, SHUTD, BOOK, BODIES, PLAY, PETANQUE, THROW, SWING, HIGH, SNOW, ADVENT, UPL, FOLIAGE, ROLLS, AFLOAT, HOTEL, SURF, WATER, DUNK, OUTSIDE, GATES, GRASSOUT, SEAS, YEAR, CAL, TREEY, UP, CAVE, FACADE, ITEMS, STREET, RUN, COVER, STORM, WIND, hemi, ICULL, RUST, MOSS, PUD, STAIRS, FOUNT, CORV, BUGS, FISH, SUNP, STAIN, STEPS, DSIGN, DIAL, GARG, VENTS, SET, saveGame, loadGame, MAP, SEATS, TABLE, FISHING, BELLS, GRAF, BIRDH, HFRONT, REEDS, SHROOMS, FALL, WEBS, DROPS, CRUISE, CIVIC, VANE, ROOFS, CROPS, GARD, SQUIR, DOGS, SWANS, LITTER, groundAt, FLAGS, SHUT, GRASS, DEW, VFOG, DRIPS, CONTR, MURM, POST, NLIFE, HERONS, STORKS, CATS, CLUT, MYSH, CLOUDS, WEATHER, SHOP, DAY, VIBES, LIFE, BOATS, ROW, LOCK, use, P, T, PL, LEAVES, toggleLeaf, M, sun, teleport, keys, renderer, scene, camera, world, frame, step, rig, XR, headW, setPose: (yaw, pitch) => { PL.yaw = yaw; PL.pitch = pitch; } };
+window.__THREE = THREE; window.__cdv = { HVAL, FEASTS, FIRE, FERME, FASC, MILL, PHYS, SIGHT, SHUTD, BOOK, BODIES, PLAY, PETANQUE, THROW, SWING, HIGH, SNOW, ADVENT, UPL, FOLIAGE, ROLLS, AFLOAT, HOTEL, SURF, WATER, DUNK, OUTSIDE, GATES, GRASSOUT, SEAS, YEAR, CAL, TREEY, UP, CAVE, FACADE, ITEMS, STREET, RUN, COVER, STORM, WIND, hemi, ICULL, RUST, MOSS, PUD, STAIRS, FOUNT, CORV, BUGS, FISH, SUNP, STAIN, STEPS, DSIGN, DIAL, GARG, VENTS, SET, saveGame, loadGame, MAP, SEATS, TABLE, FISHING, BELLS, GRAF, BIRDH, HFRONT, REEDS, SHROOMS, FALL, WEBS, DROPS, CRUISE, CIVIC, VANE, ROOFS, CROPS, GARD, SQUIR, DOGS, SWANS, LITTER, groundAt, FLAGS, SHUT, GRASS, DEW, VFOG, DRIPS, CONTR, MURM, POST, NLIFE, HERONS, STORKS, CATS, CLUT, MYSH, CLOUDS, WEATHER, SHOP, DAY, VIBES, LIFE, BOATS, ROW, LOCK, use, P, T, PL, LEAVES, toggleLeaf, M, sun, teleport, keys, renderer, scene, camera, world, frame, step, rig, XR, headW, setPose: (yaw, pitch) => { PL.yaw = yaw; PL.pitch = pitch; } };
 if (QS.has('nostart')) document.getElementById('start').style.display = 'none';
 </script>
 </body>

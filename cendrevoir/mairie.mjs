@@ -9,10 +9,10 @@ import { bakeParts } from './melt.mjs';
 import { WINDGLSL } from './wind.mjs';
 export const makeMairie = (THREE, scene, T, uW) => makeFront(THREE, scene, T, uW, MAIRIE);
 // a public building's front from a house door (T.houseDoors): C = { id, plaque, plaqueW, plaqueY, band (motto) at bandY, bandW,
-// flags ['fr', 'eu'] or ['fr'], board { title, col, sheets }, plaqueCol / plaqueInk for a painted panel, extra(G, at, yaw, d) }
+// flags ['fr', 'eu'] or ['fr'], base (the street's height, if not 0), out (how far the upper floor juts), board { title, col, sheets }, plaqueCol / plaqueInk for a painted panel, extra(G, at, yaw, d) }
 export function makeFront(THREE, scene, T, uW, C) {
   const d = (T.houseDoors ?? []).find(q => q.id === C.id); if (!d) return null;
-  const s = (d.s0 + d.s1) / 2, at = (ss, y, o) => new THREE.Vector3(d.o[0] + d.r[0] * ss + d.n[0] * o, y, d.o[1] + d.r[1] * ss + d.n[1] * o);
+  const s = (d.s0 + d.s1) / 2, at = (ss, y, o) => new THREE.Vector3(d.o[0] + d.r[0] * ss + d.n[0] * (o + (y > 2.6 ? C.out ?? 0 : 0)), y + (C.base ?? 0), d.o[1] + d.r[1] * ss + d.n[1] * (o + (y > 2.6 ? C.out ?? 0 : 0)));
   const G = new THREE.Group(); scene.add(G);
   const yaw = Math.atan2(d.n[0], d.n[1]);                                   // a plane facing out of the facade
   const text = (w, h, draw) => { const C = document.createElement('canvas'); C.width = w; C.height = h; draw(C.getContext('2d'), w, h); const t = new THREE.CanvasTexture(C); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4; return t; };

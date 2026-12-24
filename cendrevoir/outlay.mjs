@@ -2,10 +2,11 @@
 // allotments' sheds, the hay shelter, hives, the wayside cross, signs, barriers, milestones, benches, and every collider.
 // Everything takes its height from the drawn ground (groundY), its variety from hashes of its place.
 import { upEdges, plantUp, STREET, HOUSES, SQUARE, COURT } from './upland.mjs';
-import { LANES, FIELDS, KIND, PLOTS, VROW, LIMIT, NLIM, HEDGES, FENCES, hedgeRuns, fenceRuns, gapsOf, laneAt, groundY, hsh, EDGE, brookZ, towY, inTownBox, outH } from './outland.mjs';
+import { LANES, FIELDS, KIND, PLOTS, VROW, LIMIT, NLIM, HEDGES, FENCES, hedgeRuns, fenceRuns, gapsOf, laneAt, groundY, hsh, EDGE, brookZ, brookY, towY, inTownBox, outH } from './outland.mjs';
 
 import { nearMill, leatX, leatY, WEIR } from './moulinplan.mjs';
 import { nearFarm, farmGap } from './fermeplan.mjs';
+import { EMPRESS, WORK } from './hvplan.mjs';
 
 const lerp = (a, b, t) => a + (b - a) * t;
 let _p = null;
@@ -111,10 +112,13 @@ export function layoutLand() {
   sign({ id: 'dir-haut-val', x: -279.9, z: -299.9, blades: [['Haut-Val', '0,3', W], ['Cendrevoir', '0,5', E]] });
   sign({ id: 'haut-val', x: -506.8, z: -396.2, n: E, board: 'hautval' }); sign({ id: 'degustation', x: HOUSES[1].x + 6.9, z: -404.2, blades: [['Dégustation', '', W]] });
   // ---- the edge of the walk: barriers with their notices on the lanes, hedges and fences between them
+  const fordAt = () => { const L = LANES.find(l => l.id === 'route-odile'); let i = 1; while (L.pts[i][1] < brookZ(L.pts[i][0])) i++; const a = L.pts[i - 1], b = L.pts[i], l = Math.hypot(b[0] - a[0], b[1] - a[1]), t = (brookZ(a[0]) - a[1]) / (b[1] - a[1]), x = lerp(a[0], b[0], t); return { x, z: brookZ(x), y: brookY(x), t: [(b[0] - a[0]) / l, (b[1] - a[1]) / l] }; };
   const bar = (o) => { const L = o.w / 2; o.y = G(o.x, o.z); O.barriers.push(o); box(o.x, o.y + 0.6, o.z, L, 0.9, 0.12, o.yaw, 'barrier'); };
-  bar({ x: -95.9, z: 291.0, yaw: 0, w: 7.6, board: 'pont', n: N }); bar({ x: 110.9, z: 291.0, yaw: 0, w: 7.6, board: 'pont', n: N });
-  bar({ x: -299, z: -293.4, yaw: Math.PI / 2, w: 6.4, board: 'vendange', n: E }); bar({ x: STREET.x0 - 0.8, z: STREET.z, yaw: Math.PI / 2, w: 8.6, board: 'vendange', n: E }); bar({ x: 299, z: -297.2, yaw: Math.PI / 2, w: 7.6, board: 'vendange', n: W });
-  for (const sx of [-1, 1]) for (const sz of [-1, 1]) bar({ x: sx * 299, z: sz * 7.3, yaw: Math.PI / 2, w: 3.6, board: 'berge', n: sx < 0 ? E : W });
+  bar({ x: -95.9, z: 291.0, yaw: 0, w: 7.6, board: 'pont', n: N }); bar({ x: 110.9, z: 291.0, yaw: 0, w: 7.6, board: 'gue', n: N, kind: 'ford', ford: fordAt() });
+  bar({ x: -299, z: -293.4, yaw: Math.PI / 2, w: 6.4, board: 'eboulement', n: E, kind: 'slip' }); bar({ x: STREET.x0 - 0.8, z: STREET.z, yaw: Math.PI / 2, w: 8.6, board: 'exploitation', n: E, kind: 'farm' }); bar({ x: 299, z: -297.2, yaw: Math.PI / 2, w: 7.6, board: 'foret', n: W, kind: 'forest' });
+  for (const sx of [-1, 1]) for (const sz of [-1, 1]) bar({ x: sx * 299, z: sz * 7.3, yaw: Math.PI / 2, w: 3.6, n: sx < 0 ? E : W, ...(sx < 0 ? (sz < 0 ? { kind: 'poplar', board: 'arbre' } : { kind: 'pasture', board: 'pature' }) : sz < 0 ? { kind: 'chain', board: 'vnf' } : { board: 'berge' }) });   // no two ends closed the same way (hvways.mjs draws them)
+  for (const q of WORK) box(q.x, (q.street ? STREET.y : G(q.x, q.z)) + q.h[2] / 2, q.z, q.h[0], q.h[2] / 2, q.h[1], q.yaw, 'vine work ' + q.k, true);   // there in their season only (index.html)
+  { const [x, z] = EMPRESS.p, y = G(x, z), a = Math.atan2(...EMPRESS.face), c = Math.cos(a), s = Math.sin(a); for (const e of [-1, 1]) box(x + e * 0.98 * c, y + 0.9, z - e * 0.98 * s, 0.17, 1.1, 0.26, a, 'reposoir'); O.benches.push({ p: [x, z], face: EMPRESS.face, y, park: true, stone: true }); }
   O.castleGate = { x: 122.2, z: NLIM(122.2) - 0.1, w: 3.6 }; O.castleGate.y = G(O.castleGate.x, O.castleGate.z); O.castleGate.open = 2.96; { const g = O.castleGate, a = g.open, x = g.x - g.w / 2 + Math.cos(a) * g.w / 2, z = g.z - 0.1 - Math.sin(a) * g.w / 2; box(x, G(x, z) + 0.7, z, g.w / 2, 0.75, 0.05, a, 'field gate', true); for (const e of [-1, 1]) post(g.x + e * (g.w / 2 + 0.16), g.z, 0.16, 1.6, 'gate post'); }   // folded back against the vines: the way up to the castle is open
   const wall = (x0, z0, x1, z1) => { const L = Math.hypot(x1 - x0, z1 - z0); box((x0 + x1) / 2, 3, (z0 + z1) / 2, L / 2, 9, 0.3, Math.atan2(-(z1 - z0), x1 - x0), 'edge of the walk', true); };   // nobody climbs over the edge
   for (const s of [-1, 1]) { wall(s * 300.7, s < 0 ? -297.4 : -306, s * 300.7, -5); wall(s * 300.7, 5, s * 300.7, 292); }

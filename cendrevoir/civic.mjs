@@ -4,6 +4,7 @@
 // packaging, blue for paper, with their slots, labels and lifting knobs, a couple of bottles left beside the glass bank.
 import { bakeParts } from './melt.mjs';
 import { makeFront } from './mairie.mjs';
+import { makeVillageSchool } from './hvlife.mjs';
 // the school on Rue des Jardins (the big block south-west) and the gendarmerie on the south quay: public fronts like the
 // mairie's (plaque, the motto every French school must show, flags, a glazed notice board) plus their own details
 const SCHOOL = { id: 'ilot-o-s.0', plaque: 'ÉCOLE PRIMAIRE', plaqueW: 2.7, plaqueY: 3.75, bandY: 7.17, bandW: 9, flags: ['fr', 'eu'],
@@ -51,7 +52,7 @@ export function makeCivic(THREE, scene, P, T, uW) {
     const lm = new THREE.MeshBasicMaterial({ map: lt, color: 0xb8c8ff }), top = new THREE.MeshLambertMaterial({ color: 0x1a2438 });
     const box = new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.3, 0.3), [lm, lm, top, top, lm, lm]); box.position.copy(at(ls, 2.55, 0.42)); box.rotation.y = yaw; G.add(box);
   };
-  fronts.push(makeFront(THREE, scene, T, uW, SCHOOL), makeFront(THREE, scene, T, uW, GEND));
+  fronts.push(makeFront(THREE, scene, T, uW, SCHOOL), makeFront(THREE, scene, T, uW, GEND), makeVillageSchool(THREE, scene, T, uW));
   const G = new THREE.Group(); scene.add(G);
   const stone = new THREE.MeshLambertMaterial({ color: 0xcbbfa8 });
   // gate plaques: the gateway is drawn on the plot's north face (box[1]); the plaque left of the arch

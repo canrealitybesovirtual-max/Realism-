@@ -56,6 +56,7 @@ export const ROUTES = (() => {
     ['the farm: up the barn stair into the hay loft', [161.5, 173.2, 3.9], [[161.4, 174.6], [159.6, 174.9], [159.6, 180.2], [159.9, 181.9], [163, 186.2], [165.4, 186.2]], [6.7, 6.85]],
     ["the farm: through the stable behind the cows, out into the meadow and across it", [150, 186], [[156, 187], [157.7, 188.2], [157.7, 189.4], [160, 189.4], [168, 189.4], [173, 189.4], [186, 176], [215, 160]], [2, 6]],
     ['the farm: round the yard, the well, the cart shed, the hen house', [146, 183], [[146, 176], [149.4, 174.8], [153.6, 175], [153.6, 178.4], [153, 184], [147, 189.8], [140, 190], [138, 192.2], [140, 190], [146.6, 190], [150.3, 189.9], [150.6, 193]], [3.7, 3.8]],
+    ['from the wine road into the oratory of the vine and out again', [-70, -291.2, 0.6], [[-86, -290.6], [-86, -286.6], [-86, -290.8], [-104, -291.2]], [0.4, 0.75]],
     ['the towpath over the mill race', [-135, 6.9, -3], [[-160, 6.9]], [-3.25, -3.0]],
     ['wharf stair back up', [P.STAIRS[0].xs + run + 0.8, -6.2, -3.0], [[P.STAIRS[0].xs + run + 0.8, -7.95], [P.STAIRS[0].xs + 0.3, -7.95], [P.STAIRS[0].xs - 0.65, -8.0], [P.STAIRS[0].xs - 0.65, -11]], [-0.05, 0.2]],
     ['Pont-Neuf crossing', [0, -12], [[0, 12]], [-0.05, 0.2]],
