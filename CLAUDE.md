@@ -5156,3 +5156,13 @@ Lab (6 guns): grip R/L fires, off-angle grips settle, barrel grab can't fire, re
 - faunatest.mjs (in test.mjs): no NaN, 2600 triangles at most, planted feet do not stray, pigeons reach the roofs in the rain, sit at least 20 cm apart and come home.
 - Farm animals in shots with a detached camera need `FERME.S.all = true`.
 - Only animals in front of the eye are drawn (`FAUNA.eye(camera)`): set `FAUNA.every = true` for shots with a detached camera.
+
+## Cendrevoir: loose ends, second pass (corrections)
+- Food goes into a farm trough by hand: `FERME.troughAt` through ITEMS' option `trough` (useitems.mjs findPlace). Bread, fruit, greens or hay float along the trough's axis, the geese come and eat. Before, "Not in the water" refused it, so the trough was never fed.
+- kit.mjs `onStreet(F)` / `flank`: sides of town blocks that look onto a street, avenue or quay get window surrounds, belts, quoins or pilasters, cornice, plinth and window guards like their fronts, but no shops, shutters or balconies. Budget: town 238k triangles.
+- Shutter leaves have a mirrored atlas cell each (`sh0m`..`sh7m`, negative width; every use of a cell's width must keep its sign), so neighbouring leaves do not peel alike.
+- interior.mjs `mantel`: the chimneypieces have a real fire opening (splayed cheeks, fireback, dogs, laid logs). The plaster breast used to cover it, fire and all. Unlit on purpose: nobody is home.
+- Home mirrors take the wall colour of their room (the quad's vertex colour, `glaceSee(..., tint)`); upstairs rooms pass `wallCol` to buildInterior, so a chimney breast there matches its walls too.
+- voile.mjs: curtains also swing across the doorway (attribute aT) and answer a light breeze; seen straight on they looked still. Hotel shower cabins dimmer again.
+- eggs.mjs counts again when the calendar jumps (eggs from October lay there in January).
+- Town map: only shops inside the walls are numbered (the mill had a number and no dot); `NUDGE` keeps names off each other.

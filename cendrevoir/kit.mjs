@@ -16,6 +16,7 @@ export const AT = 256, CELL = { pane: [0, 0, 64, 96], door: [64, 0, 64, 96], pai
   // whole windows and doors (frame, glazing bars, panels drawn in), stretched over the opening
   winFr3: [0, 96, 36, 64], winFr4: [36, 96, 38, 74], winSash: [74, 96, 34, 66], winMul: [108, 96, 40, 34], winAtt: [148, 96, 26, 37], doorPan: [174, 96, 36, 88], doorPlank: [210, 96, 32, 68],
   sh0: [0, 184, 32, 72], sh1: [32, 184, 32, 72], sh2: [64, 184, 32, 72], sh3: [96, 184, 32, 72], sh4: [128, 184, 32, 72], sh5: [160, 184, 32, 72], sh6: [192, 184, 32, 72], sh7: [224, 184, 32, 72] };   // shutter leaves: louvred / plank / half-panel, fresh to peeled
+for (let i = 0; i < 8; i++) { const [x, y, w, h] = CELL['sh' + i]; CELL['sh' + i + 'm'] = [x + w, y, -w, h]; }                       // and mirrored: neighbours do not peel alike
 const SHUTTER = ['#566b4c', '#4b6375', '#7a3f35', '#6e6046', '#5b5f63', '#8b6f45', '#5f7c74', '#8aa3b5', '#a3b48e', '#c49a4a', '#3e5c6e', '#9b5a3c', '#c8c2b2', '#6f8f6a'];   // Alsace: sage, blue-grey, oxblood, ochre, pale blue, off-white
 const DOORCOL = ['#5c7065', '#6b5d50', '#744f49', '#4f6072', '#5d5c5a', '#84694c', '#706259'];
 const FASCIA = ['#4d675c', '#704843', '#4b5c70', '#55514c', '#85704e', '#606c54'];
@@ -62,7 +63,7 @@ export function buildHouses(A, cols, plots, doors, H) {
   // an atlas quad facing `face`: (s0..s1) x (y0..y1) at depth d, texture cell scaled at 32 px per metre (capped to the cell)
   function aquad(cell, F, s0, s1, y0, y1, d, col, face = F.out) {
     const [cx, cy, cw, ch] = CELL[cell], w = s1 - s0, h = y1 - y0; if (w < 1e-4 || h < 1e-4) return;
-    const u0 = cx / AT, u1 = (cx + Math.min(w * 32, cw)) / AT, v0 = 1 - (cy + ch) / AT, v1 = v0 + Math.min(h * 32, ch) / AT;
+    const u0 = cx / AT, u1 = (cx + Math.sign(cw) * Math.min(w * 32, Math.abs(cw))) / AT, v0 = 1 - (cy + ch) / AT, v1 = v0 + Math.min(h * 32, ch) / AT;
     const a = F.W(s0, y0, d), b = F.W(s0, y1, d), c = F.W(s1, y1, d), e = F.W(s1, y0, d);
     A.triUV('kit', a, b, c, [u0, v0], [u0, v1], [u1, v1], col, face); A.triUV('kit', a, c, e, [u0, v0], [u1, v1], [u1, v0], col, face);
   }
@@ -79,8 +80,8 @@ export function buildHouses(A, cols, plots, doors, H) {
     const P0 = F.W(s0, 0, 0), P1 = F.W(s1, 0, 0);
     if (faces.includes('l')) aquad(cell, G([P0[0], P0[2]], [F.n[0], F.n[1]], [-F.r[0], -F.r[1]]), d0, d1, y0, y1, 0, col);
     if (faces.includes('r')) aquad(cell, G([P1[0], P1[2]], [F.n[0], F.n[1]], [F.r[0], F.r[1]]), d0, d1, y0, y1, 0, col);
-    if (faces.includes('t')) { const [cx, cy] = CELL[cell], t = [(cx + 1) / AT, 1 - (cy + 2) / AT]; const a = F.W(s0, y1, d0), b = F.W(s1, y1, d0), c = F.W(s1, y1, d1), e = F.W(s0, y1, d1); A.triUV('kit', a, b, c, t, t, t, col, UP); A.triUV('kit', a, c, e, t, t, t, col, UP); }
-    if (faces.includes('b')) { const [cx, cy] = CELL[cell], t = [(cx + 1) / AT, 1 - (cy + 2) / AT]; const a = F.W(s0, y0, d0), b = F.W(s1, y0, d0), c = F.W(s1, y0, d1), e = F.W(s0, y0, d1); A.triUV('kit', a, b, c, t, t, t, col, DOWN); A.triUV('kit', a, c, e, t, t, t, col, DOWN); }
+    if (faces.includes('t')) { const [cx, cy, cw] = CELL[cell], t = [(cx + Math.sign(cw)) / AT, 1 - (cy + 2) / AT]; const a = F.W(s0, y1, d0), b = F.W(s1, y1, d0), c = F.W(s1, y1, d1), e = F.W(s0, y1, d1); A.triUV('kit', a, b, c, t, t, t, col, UP); A.triUV('kit', a, c, e, t, t, t, col, UP); }
+    if (faces.includes('b')) { const [cx, cy, cw] = CELL[cell], t = [(cx + Math.sign(cw)) / AT, 1 - (cy + 2) / AT]; const a = F.W(s0, y0, d0), b = F.W(s1, y0, d0), c = F.W(s1, y0, d1), e = F.W(s0, y0, d1); A.triUV('kit', a, b, c, t, t, t, col, DOWN); A.triUV('kit', a, c, e, t, t, t, col, DOWN); }
   }
 
   // ------------------------------------------------ a wall with rectangular holes under a top profile
@@ -202,6 +203,8 @@ export function buildHouses(A, cols, plots, doors, H) {
     // ---- the body: blind walls where a face is not a facade; under a passage the ceiling
     const facadeFaces = faces.filter(f => !plain && (f.exposed || f.front));
     for (const f of facadeFaces) drawn.add(f.key);
+    // does this side of the house look onto a street or a quay (its middle, 3 m out)? A corner block is dressed there as well
+    const onStreet = F => { const [x, , z] = F.W(0, 0, 3); return P.WAYS.some(w => /avenue|street|quay/.test(w.kind) && w.pts.some((b, i) => { if (!i) return false; const a = w.pts[i - 1], dx = b[0] - a[0], dz = b[1] - a[1], t = Math.max(0, Math.min(1, ((x - a[0]) * dx + (z - a[1]) * dz) / (dx * dx + dz * dz))); return Math.hypot(x - a[0] - dx * t, z - a[1] - dz * t) < w.w / 2 + 0.5; })); };
     const letter = f => f.sa ? (f.sa * 1 > 0 ? 'e' : 'w') : ((f.sb * fsg) > 0 ? 'n' : 's');
     const blind = faces.filter(f => !drawn.has(f.key)).map(letter).join('');
     const y0 = p.under > 0 ? p.under : yb;
@@ -215,7 +218,7 @@ export function buildHouses(A, cols, plots, doors, H) {
 
     // ---- facades
     for (const fc of facadeFaces) {
-      const F = fc.F, hw = F.hw, full = fc.front || !!lm, isGableEnd = gableFront ? !!fc.sb : roofT === 'gable' ? !!fc.sa : false;
+      const F = fc.F, hw = F.hw, full = fc.front || !!lm, flank = !full && p.style === 'block' && !(p.under > 0) && onStreet(F), isGableEnd = gableFront ? !!fc.sb : roofT === 'gable' ? !!fc.sa : false;
       const nb = Math.max(1, Math.round(2 * hw / K.bay)), bayC = i => -hw + (i + 0.5) * 2 * hw / nb;
       const myDoors = allDoors.filter(d => { const [x, z] = d.p; return P.inObb(p, x - d.n[0] * 0.2, z - d.n[1] * 0.2) && d.n[0] * F.n[0] + d.n[1] * F.n[1] > 0.9; });
       const street = p.pave > 0 ? 0.12 : Math.max(0, P.terrainY(...F.W(0, 0, 0.5).filter((v, i) => i !== 1)));
@@ -356,9 +359,9 @@ export function buildHouses(A, cols, plots, doors, H) {
           }
           else glazing(F, h, rd, frameCol, p.style === 'canal' ? 'sash' : p.style === 'cottage' ? 'mullion' : K.bars, d);
           if (p.style === 'cottage' && !attic) fbox('stone', F, (h.s0 + h.s1) / 2 - 0.05, (h.s0 + h.s1) / 2 + 0.05, h.y0, h.y1, d - rd, d, mulc(col, 1.05), 'olr');
-          const SL = { id: p.id, style: p.style, front: fc.front, full, o: F.o, r: F.r, n: F.n, s0: h.s0, s1: h.s1, y0: h.y0, y1: h.y1, d, rd, f: h.f, french: !!h.french, attic, loft: h.kind === 'loft', out: h.french ? 0 : !full ? 0.05 : timber ? 0 : 0.07 };
+          const SL = { id: p.id, style: p.style, front: fc.front, full, o: F.o, r: F.r, n: F.n, s0: h.s0, s1: h.s1, y0: h.y0, y1: h.y1, d, rd, f: h.f, french: !!h.french, attic, loft: h.kind === 'loft', out: h.french ? 0 : !full && !flank ? 0.05 : timber ? 0 : 0.07 };
           H.sills?.push(SL);                                          // pots and washing at the windows (facade-plan.mjs; no random draws)
-          if (!full) { fbox(dressMat, F, h.s0 - 0.04, h.s1 + 0.04, h.y0 - 0.06, h.y0, d, d + 0.05, dressCol, 'ot'); continue; }
+          if (!full && !flank) { fbox(dressMat, F, h.s0 - 0.04, h.s1 + 0.04, h.y0 - 0.06, h.y0, d, d + 0.05, dressCol, 'ot'); continue; }
           // sill
           if (!h.french && !timber) fbox(dressMat, F, h.s0 - 0.07, h.s1 + 0.07, h.y0 - 0.07, h.y0, d, d + 0.07, dressCol, 'otb');
           // dressings
@@ -385,32 +388,33 @@ export function buildHouses(A, cols, plots, doors, H) {
             fbox('stone', F, h.s1 + 0.04, h.s1 + 0.12, h.y1 - 0.12, h.y1 + 0.06, d, d + 0.07, mulc(col, 1.05), 'olrb');
           }
           // shutters, folded back against the wall
-          if ((hasShutters || (BK === 1 && h.f > 1 && h.f < levels.length - 1)) && !h.french && h.kind === 'win' && !attic) {
+          if (full && (hasShutters || (BK === 1 && h.f > 1 && h.f < levels.length - 1)) && !h.french && h.kind === 'win' && !attic) {
             // this house's shutters: louvred, plank or half-panel; painted this year, a few years back, or long ago (faded, peeling)
             const ag = shutHash(p.id + 'age'), ks = shutHash(p.id + 'kind'), set = ks < 0.55 ? [0, 1, 2] : ks < 0.8 ? [3, 4, 7] : [5, 6, 6];
             const shCell = 'sh' + set[ag < 0.36 ? 0 : ag < 0.76 ? 1 : 2], fade = ag < 0.36 ? 0 : ag < 0.76 ? 0.18 : 0.4;
             const shCol = (hasShutters ? shutterCol : C(['#8f9c93', '#a7a596', '#7f8f98', '#9a8f7c'][Math.floor(shutHash(p.id + 'sc') * 4)])).map((v, i) => v + ([0.62, 0.61, 0.58][i] - v) * fade);
+            const shOf = sg => shCell + (shutHash(p.id + 'mir' + Math.round(h.s0 * 10) + ':' + h.f + sg) < 0.5 ? 'm' : '');
             const gap = (K.dress === 'surround' && !timber) ? 0.15 : timber ? 0.17 : 0.03, sw = (h.s1 - h.s0) / 2 + 0.02;
             const hs = shutHash(p.id + ':' + Math.round(h.s0 * 10) + ':' + Math.round(h.y0 * 10)), hp = shutHash(p.id);
             SL.shut = H.shutters && hp < 0.42 && hs < 0.88 ? 2 : 1;                       // 2: closes at dusk (nothing may stand in its way)
             if (H.shutters && hp < 0.42 && hs < 0.88) {          // this house closes its shutters at dusk (shutters.mjs swings them on hinges)
               const tc = 1160 + shutHash(p.id + 'c') * 130 + hs * 6, to = 435 + shutHash(p.id + 'o') * 105 + hs * 8;
-              const leaf = (a0, a1, sh, sg, dh) => H.shutters.push({ o: F.o, r: F.r, n: F.n, s0: a0, s1: a1, y0: h.y0 - 0.01, y1: h.y1 + 0.01, d0: d + 0.005, d1: d + 0.04, sh, dh, sg, col: shCol, cell: CELL[shCell], tc, to });
+              const leaf = (a0, a1, sh, sg, dh) => H.shutters.push({ o: F.o, r: F.r, n: F.n, s0: a0, s1: a1, y0: h.y0 - 0.01, y1: h.y1 + 0.01, d0: d + 0.005, d1: d + 0.04, sh, dh, sg, col: shCol, cell: CELL[shOf(sg)], tc, to });
               leaf(h.s0 - gap - sw, h.s0 - gap, h.s0 - gap / 2, -1, d + 0.045);
               leaf(h.s1 + gap, h.s1 + gap + sw, h.s1 + gap / 2, 1, d + 0.057);
             } else {
-              abox(shCell, F, h.s0 - gap - sw, h.s0 - gap, h.y0 - 0.01, h.y1 + 0.01, d + 0.005, d + 0.04, shCol, 'olr');
-              abox(shCell, F, h.s1 + gap, h.s1 + gap + sw, h.y0 - 0.01, h.y1 + 0.01, d + 0.005, d + 0.04, shCol, 'olr');
+              abox(shOf(-1), F, h.s0 - gap - sw, h.s0 - gap, h.y0 - 0.01, h.y1 + 0.01, d + 0.005, d + 0.04, shCol, 'olr');
+              abox(shOf(1), F, h.s1 + gap, h.s1 + gap + sw, h.y0 - 0.01, h.y1 + 0.01, d + 0.005, d + 0.04, shCol, 'olr');
             }
           }
           // geraniums in a window box
-          if (!h.french && h.kind === 'win' && !attic && h.f > 0 && (BK ? shutHash(p.id + 'box' + Math.round(h.s0 * 10) + ':' + h.f) : r()) < boxP) {
+          if (full && !h.french && h.kind === 'win' && !attic && h.f > 0 && (BK ? shutHash(p.id + 'box' + Math.round(h.s0 * 10) + ':' + h.f) : r()) < boxP) {
             abox('paint', F, h.s0 - 0.02, h.s1 + 0.02, h.y0, h.y0 + 0.17, d + 0.07, d + 0.27, C(pick(r, BOXCOL)), 'olrtb');
             const wilt = shutHash(p.id + 'wilt') < 0.14 && shutHash(p.id + h.s0) < 0.75; SL.box = true;   // one house in seven has let its geraniums go (early October)
             abox('flower', F, h.s0, h.s1, h.y0 + 0.17, h.y0 + (wilt ? 0.29 : 0.36), d + 0.09, d + 0.25, wilt ? [0.62, 0.42, 0.2] : WHITE, 'olrt');
           }
           // French windows: wrought-iron guard (balcony floors get the balcony instead)
-          if (h.french && !(BALC && BALC.includes(h.f) && levels.length >= 5)) {
+          if (h.french && !(full && BALC && BALC.includes(h.f) && levels.length >= 5)) {
             SL.guard = true;
             for (const side of [1, -1]) aquad('grille', F, h.s0, h.s1, h.y0 + 0.05, h.y0 + 0.95, d + 0.07, C('#2a2d30'), side > 0 ? F.out : F.inn);
             fbox('metal', F, h.s0, h.s1, h.y0 + 0.93, h.y0 + 0.97, d + 0.055, d + 0.09, WHITE, 'ot');
@@ -497,7 +501,7 @@ export function buildHouses(A, cols, plots, doors, H) {
         }
       }
       // ---- bands: plinth, belt courses, cornice (full facades)
-      if (full && !(p.under > 0)) {
+      if ((full || flank) && !(p.under > 0)) {
         const pt = P.PLINTH + 0.35, cuts = holes.filter(h => h.y0 < pt).map(h => [h.s0 - (h.kind === 'shop' ? 0.32 : 0.18), h.s1 + (h.kind === 'shop' ? 0.32 : 0.18)]).sort((a, b) => a[0] - b[0]);
         let s = -hw;
         for (const [a, b] of [...cuts, [hw, hw]]) { if (a - s > 0.05) fbox('stone', F, s, a, y0, pt, 0, 0.05, mulc(dressCol, 0.82), 'ot' + (s > -hw + 1e-3 || eL ? 'l' : '') + (a < hw - 1e-3 || eR ? 'r' : '')); s = Math.max(s, b); }
@@ -511,14 +515,14 @@ export function buildHouses(A, cols, plots, doors, H) {
           H.vents.push({ o: F.W(sc, 0, 0.05), r: F.R, n: F.out, w, y0: street + 0.13, y1: vt, col: mulc(dressCol, 0.82), kind: (k2 => k2 < 0.62 ? 0 : k2 < 0.86 ? 1 : 2)((Math.imul(k, 2654435761) >>> 0) / 4294967296) });
         });
       }
-      if (full && K.belt) for (const L of levels) if (L.f > 0 && L.y > (p.under || 0)) fbox(dressMat, F, -hw, hw, L.y - 0.08, L.y + 0.08, 0, 0.045, dressCol, ends('otb'));
-      if (full && BK && nb > 1) {                        // chained corners, or flat pilasters between the bays, from the first floor to the cornice
+      if ((full || flank) && K.belt) for (const L of levels) if (L.f > 0 && L.y > (p.under || 0)) fbox(dressMat, F, -hw, hw, L.y - 0.08, L.y + 0.08, 0, 0.045, dressCol, ends('otb'));
+      if ((full || flank) && BK && nb > 1) {                        // chained corners, or flat pilasters between the bays, from the first floor to the cornice
         const ya = levels[1].y + 0.08, yb = e - 0.34;
         if (BK === 2) { const step = nb > 4 ? 2 : nb, w = 0.17; for (let i = 0; i <= nb; i += step) for (const s of [Math.max(-hw + w, Math.min(hw - w, -hw + i * 2 * hw / nb))]) {
           for (let f = 1; f < levels.length; f++) { const a = levels[f].y + 0.08, b = f + 1 < levels.length ? levels[f + 1].y - 0.08 : yb; fbox(dressMat, F, s - w, s + w, a, b, 0, 0.035, dressCol, 'olr'); fbox(dressMat, F, s - w - 0.03, s + w + 0.03, b - 0.2, b - 0.1, 0.03, 0.055, dressCol, 'olrtb'); } } }
         else for (const sg of [-1, 1]) for (let y = ya, i = 0; y < yb - 0.05; i++) { const h = Math.min(0.42, yb - y), w = i % 2 ? 0.3 : 0.46; if (!levels.some(L => L.y - 0.08 < y + h && L.y + 0.08 > y && L.f > 1)) fbox(dressMat, F, sg > 0 ? hw - w : -hw, sg > 0 ? hw : -hw + w, y + 0.012, y + h - 0.012, 0, 0.03, mulc(dressCol, 0.96 + 0.08 * shutHash(p.id + i + sg)), 'o' + (sg > 0 ? (eR ? 'lr' : 'l') : (eL ? 'lr' : 'r')) + (i % 2 ? '' : 'b')); y += h; }
       }
-      if (full && K.cornice && !(gableFront && fc.sb)) {
+      if ((full || flank) && K.cornice && !(gableFront && fc.sb)) {
         fbox(dressMat, F, -hw, hw, e - 0.34, e - 0.22, 0, 0.08, dressCol, ends('ob'));
         fbox(dressMat, F, -hw, hw, e - 0.22, e, 0, 0.2, dressCol, ends('otb'));
       } else if (full && p.style === 'canal' && fc.sb && !jetty) fbox('stone', F, -hw, hw, e - 0.1, e + 0.02, 0, 0.05, dressCol, ends('otb'));

@@ -62,20 +62,22 @@ export function makeMap(THREE, P, T, camera) {
   for (const gt of C.gates) { g.fillStyle = '#9cb8bd'; g.fillRect(X(gt[0]) - 1, Y(-C.water), (gt[1] - gt[0]) * S + 2, C.water * 2 * S); }
   // ---- names: squares and courts upright, streets along their line
   const label = (txt, x, y, a = 0, sz = 13, it = false, col = ink) => { g.save(); g.translate(x, y); g.rotate(a); g.font = `${it ? 'italic ' : ''}${sz}px Georgia, serif`; g.textAlign = 'center'; g.textBaseline = 'middle'; g.lineWidth = 3; g.strokeStyle = 'rgba(242,232,210,0.9)'; g.strokeText(txt, 0, 0); g.fillStyle = col; g.fillText(txt, 0, 0); g.restore(); };
-  for (const s of P.SPACES) if (s.rect && s.name && !/walk|apron|lane/.test(s.kind)) { const w = (s.rect[2] - s.rect[0]) * S; label(s.name, X((s.rect[0] + s.rect[2]) / 2), Y((s.rect[1] + s.rect[3]) / 2), 0, w > 160 ? 14 : 11, false); }
+  const NUDGE = { 'jardin-villa': [0, 5.5], 'montee-belvedere': [0, -8], 'ruelle-du-puits': [5, 7], 'cour-fontaine': [-2, 3], 'passage-fontaine': [2, 1.5] };                                          // metres: names that ran into each other
+  const nud = id => NUDGE[id] ?? [0, 0];
+  for (const s of P.SPACES) if (s.rect && s.name && !/walk|apron|lane/.test(s.kind)) { const w = (s.rect[2] - s.rect[0]) * S; label(s.name, X((s.rect[0] + s.rect[2]) / 2 + nud(s.id)[0]), Y((s.rect[1] + s.rect[3]) / 2 + nud(s.id)[1]), 0, w > 160 ? 14 : 11, false); }
   for (const w of P.WAYS) {
     let best = 0, bk = 0; for (let k = 1; k < w.pts.length; k++) { const L = Math.hypot(w.pts[k][0] - w.pts[k - 1][0], w.pts[k][1] - w.pts[k - 1][1]); if (L > best) { best = L; bk = k; } }
     const [a, b] = [w.pts[bk - 1], w.pts[bk]]; let ang = Math.atan2(b[1] - a[1], b[0] - a[0]); if (ang > Math.PI / 2) ang -= Math.PI; if (ang < -Math.PI / 2) ang += Math.PI;
     if (w.kind === 'passage') continue; const f = w.kind === 'quay' ? 0.3 : 0.5;
-    label(w.name, X(a[0] + (b[0] - a[0]) * f), Y(a[1] + (b[1] - a[1]) * f), ang, w.kind === 'alley' || w.kind === 'path' ? 9 : 11, true);
+    label(w.name, X(a[0] + (b[0] - a[0]) * f + nud(w.id)[0]), Y(a[1] + (b[1] - a[1]) * f + nud(w.id)[1]), ang, w.kind === 'alley' || w.kind === 'path' ? 9 : 11, true);
   }
   label('Canal du Val', X(-50), Y(0), 0, 12, true, '#2e4a55');
   for (const b of P.BRIDGES) label(b.name, X(b.x), Y(C.wharf + 3.4), 0, 9, true);
   { const c = P.CHURCH; label('Église Saint-Val', X(c.x0 + 34), Y(c.zc - 14), 0, 12, false, '#5a2a20'); }
-  for (const p of T.plots) if (p.landmark && p.name && !/eglise|porte/.test(p.id)) label(p.name, X(p.cx), Y(p.cz), 0, 9, true, '#4a1e16');
+  for (const p of T.plots) if (p.landmark && p.name && !/eglise|porte/.test(p.id)) label(p.name, X(p.cx + nud(p.id)[0]), Y(p.cz + nud(p.id)[1]), 0, 9, true, '#4a1e16');
   label('Porte du Moulin', X(-78), Y(103.5), 0, 10, false); label("Porte de l'Écluse", X(78), Y(103.5), 0, 10, false);
   // ---- shops: numbered dots and a key
-  const shops = []; for (const id of Object.keys(P.SHOPS)) { const d = T.doors.find(d => d.id === id || d.id === P.SHOPS[id].door); if (d && !d.y) shops.push({ id, name: P.SHOPS[id].name || d.name, p: d.p }); }
+  const shops = []; for (const id of Object.keys(P.SHOPS)) { const d = T.doors.find(d => d.id === id || d.id === P.SHOPS[id].door); if (d && !d.y && Math.abs(d.p[0]) < 118 && d.p[1] < 100 && d.p[1] > -125) shops.push({ id, name: P.SHOPS[id].name || d.name, p: d.p }); }
   shops.sort((a, b) => a.p[1] - b.p[1] || a.p[0] - b.p[0]);
   shops.forEach((s, k) => { const x = X(s.p[0]), y = Y(s.p[1]); g.fillStyle = '#7a2418'; g.beginPath(); g.arc(x, y, 6, 0, 7); g.fill(); g.font = 'bold 8px Georgia, serif'; g.fillStyle = '#f3e6cc'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(String(k + 1), x, y + 0.5); });
   // ---- title cartouche, north arrow, scale bar, key

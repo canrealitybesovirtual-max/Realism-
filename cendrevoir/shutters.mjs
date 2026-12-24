@@ -11,10 +11,10 @@ export function makeShutters(THREE, scene, T, map) {
   for (const S of list) {
     const W = (s, y, d) => [S.o[0] + S.r[0] * s + S.n[0] * d, y, S.o[1] + S.r[1] * s + S.n[1] * d];
     const hp = W(S.sh, 0, S.dh), L = { hx: hp[0], hz: hp[2], rx: S.r[0], rz: S.r[1], nx: S.n[0], nz: S.n[1], sg: S.sg, dh: 0, tc: S.tc + (S.sg > 0 ? 0.35 : 0), to: S.to + (S.sg > 0 ? 0.3 : 0) };
-    const CELL = S.cell ?? CELL0, w = S.s1 - S.s0, h = S.y1 - S.y0, u0 = CELL[0] / AT, u1 = (CELL[0] + Math.min(w * 32, CELL[2])) / AT, v0 = 1 - (CELL[1] + CELL[3]) / AT, v1 = v0 + Math.min(h * 32, CELL[3]) / AT;
+    const CELL = S.cell ?? CELL0, w = S.s1 - S.s0, h = S.y1 - S.y0, u0 = CELL[0] / AT, mi = Math.sign(CELL[2]), u1 = (CELL[0] + mi * Math.min(w * 32, Math.abs(CELL[2]))) / AT, v0 = 1 - (CELL[1] + CELL[3]) / AT, v1 = v0 + Math.min(h * 32, CELL[3]) / AT;
     const N = [S.n[0], 0, S.n[1]], Nb = [-S.n[0], 0, -S.n[1]], R = [S.r[0], 0, S.r[1]], Rb = [-S.r[0], 0, -S.r[1]], c = S.col;
     const quad = (a, b, cc, e, n, uvq) => { for (const [p, u] of [[a, uvq[0]], [b, uvq[1]], [cc, uvq[2]], [a, uvq[0]], [cc, uvq[2]], [e, uvq[3]]]) push(p, n, u, L, c); };
-    const U = [[u0, v0], [u0, v1], [u1, v1], [u1, v0]], E = [[u0, v0], [u0, v1], [u0 + 1 / AT, v1], [u0 + 1 / AT, v0]];
+    const U = [[u0, v0], [u0, v1], [u1, v1], [u1, v0]], E = [[u0, v0], [u0, v1], [u0 + mi / AT, v1], [u0 + mi / AT, v0]];
     const orient = (a, b, cc, e, n, uvq) => {            // wind each face so it faces along its normal (mirrored frames flip the winding)
       const e1 = [b[0] - a[0], b[1] - a[1], b[2] - a[2]], e2 = [cc[0] - a[0], cc[1] - a[1], cc[2] - a[2]];
       const cx = e1[1] * e2[2] - e1[2] * e2[1], cy = e1[2] * e2[0] - e1[0] * e2[2], cz = e1[0] * e2[1] - e1[1] * e2[0];

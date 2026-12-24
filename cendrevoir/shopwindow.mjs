@@ -29,7 +29,7 @@ const WALLS = {                                                            // pi
 export function shopKit(U) {
   const { A, C, mulc, box, cyl, quad, PT, DT, loc, colT, rnd, OAK, BRASS, I, S, CH, room } = U, { sA, sB, dF, dB, yc } = room, P = 'i_plain', ID = { s: 0, d: 0, a: 0 };
   // a picture from the atlas on a flat patch: corners in the frame of T, facing `n`
-  function art(name, a, b, c, d, n, aspect, col = [1, 1, 1]) { const [u0, v0, u1, v1] = artUV(name, aspect); A.triUV('i_art', a, b, c, [u0, v0], [u0, v1], [u1, v1], col, n, CH); A.triUV('i_art', a, c, d, [u0, v0], [u1, v1], [u1, v0], col, n, CH); }
+  function art(name, a, b, c, d, n, aspect, col = name === 'glace' && I.wallCol ? C(I.wallCol) : [1, 1, 1]) { const [u0, v0, u1, v1] = artUV(name, aspect); A.triUV('i_art', a, b, c, [u0, v0], [u0, v1], [u1, v1], col, n, CH); A.triUV('i_art', a, c, d, [u0, v0], [u1, v1], [u1, v0], col, n, CH); }
   const artZ = (T, name, x0, x1, y0, y1, z, col) => art(name, PT(T, x1, y0, z), PT(T, x1, y1, z), PT(T, x0, y1, z), PT(T, x0, y0, z), DT(T, 0, 0, -1), (x1 - x0) / (y1 - y0), col);   // seen from -z its left is +x
   const used = new Set(), pick = subj => { const L = SUBJECT[subj]; if (!L) return null; const k = Math.floor(U.hash(subj.length * 7 + used.size) * L.length); for (let i = 0; i < L.length; i++) { const n = L[(k + i) % L.length]; if (!used.has(n)) { used.add(n); return n; } } return L[k]; };
   const frameIn = (T, name, x0, x1, y0, y1, wood, z = 0) => { artZ(T, name, x0, x1, y0, y1, z - 0.014); const D = C(wood), e = 0.035; for (const [xa, xb, ya, yb] of [[x0 - e, x1 + e, y0 - e, y0], [x0 - e, x1 + e, y1, y1 + e], [x0 - e, x0, y0, y1], [x1, x1 + e, y0, y1]]) box(T, P, xa, xb, ya, yb, z - 0.03, z, D, 'ztbxX'); };

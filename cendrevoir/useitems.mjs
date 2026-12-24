@@ -136,7 +136,7 @@ export function makeItems(THREE, o) {
   function togglePlacing() { if (!S.held || S.mode) return; S.placing = !S.placing; S.yaw = 0; placeT = 0; if (S.placing) { SURF.scan(PL.pos, true); say(lies(S.held) ? 'Look where it should lie' : 'Look where it should stand'); } drawHint(); }
   const nStems = w => S.put.filter(q => q.in === w.it.i).length;
   function findPlace() {
-    const it = S.held, sp = specOf(it), b = made(it, PLACE.mode = lies(it) ? 'l' : '').box; PLACE.snap = PLACE.toss = null; PLACE.rx = PLACE.rz = 0;
+    const it = S.held, sp = specOf(it), b = made(it, PLACE.mode = lies(it) ? 'l' : '').box; PLACE.snap = PLACE.toss = null; PLACE.in = false; PLACE.rx = PLACE.rz = 0;
     pointer(); if (through()) { PLACE.ok = false; PLACE.at = null; PLACE.why = 'Something is in the way'; return; }
     if (sp.snap) {                                             // a vase for flowers, a board for bread and cheese
       const want = w => { const q = specOf(w.it); return sp.snap === 'flower' ? !!q.vase && !(q.use === 'drink' && !finished(w.it)) : !!q.board; }, near = () => { let q = null, qd = 0.32; const h = SURF.scan(PL.pos) ?? SURF.ray(_o.x, _o.y, _o.z, _d.x, _d.y, _d.z, REACH); if (!h) return null; const x = _o.x + _d.x * h.t, y = _o.y + _d.y * h.t, z = _o.z + _d.z * h.t; for (const v of S.put) if (want(v) && Math.abs(v.at[1] - y) < 0.3) { const d = Math.hypot(v.at[0] - x, v.at[2] - z); if (d < qd && SURF.sees(_o.x, _o.y, _o.z, v.at[0], v.at[1] + boxOf(v)[4] / 2, v.at[2], 0.08)) { qd = d; q = v; } } return q; }, w = aimed(REACH, want) ?? near();
@@ -148,6 +148,7 @@ export function makeItems(THREE, o) {
     const cx = (b[0] + b[3]) / 2, cz = (b[2] + b[5]) / 2, c = Math.cos(yaw), s = Math.sin(yaw);
     PLACE.ok = r.ok; PLACE.why = r.why; PLACE.yaw = yaw; if (r.show) PLACE.at = [r.x - cx * c - cz * s, r.y + 0.0004, r.z + cx * s - cz * c]; else PLACE.at = null;
     if (!r.ok && o.canal) { const w = o.canal(_o, _d, SURF.ray(_o.x, _o.y, _o.z, _d.x, _d.y, _d.z, 3.2)); if (w) { const no = o.refuses(it); PLACE.ok = !no; PLACE.why = no; PLACE.toss = no ? null : { x: w.x, y: w.y, z: w.z }; PLACE.at = [w.x - cx * c - cz * s, w.y - b[4] * 0.4, w.z + cx * s - cz * c]; } }       // the canal: it can be thrown in (afloat.mjs)
+    if (!r.ok && !PLACE.toss && r.why === 'Not in the water') { const w = o.trough?.(_o, _d, it, hx, hz); if (w) { const c2 = Math.cos(w.yaw), s2 = Math.sin(w.yaw); PLACE.yaw = w.yaw; PLACE.at = [w.x - cx * c2 - cz * s2, w.y - b[4] * 0.4, w.z + cx * s2 - cz * c2]; PLACE.ok = !S.put.some(q => Math.hypot(q.at[0] - PLACE.at[0], q.at[2] - PLACE.at[2]) < 0.3 && Math.abs(q.at[1] - w.y) < 0.3); PLACE.why = PLACE.ok ? '' : 'There is food there already'; PLACE.in = PLACE.ok; } }      // food for the farm's animals floats in their trough
   }
   function putDown() {
     const it = S.held; if (!it || !S.placing) return false; findPlace(); if (!PLACE.ok) { say(PLACE.why || 'Not there'); return true; }
@@ -155,7 +156,7 @@ export function makeItems(THREE, o) {
     if (S.put.length >= MAXPUT) { say(`You have left ${MAXPUT} things about the town: pick some up first`); return true; }
     const w = { it, at: PLACE.at.map(v => +v.toFixed(4)), yaw: +PLACE.yaw.toFixed(3), ...(PLACE.rx || PLACE.rz ? { rx: +PLACE.rx.toFixed(3), rz: +PLACE.rz.toFixed(3) } : {}), ...(PLACE.snap ?? {}), t: o.now() };
     const B = bag(), i = B.indexOf(it); if (i >= 0) B.splice(i, 1); S.put.push(w); launch(it, hand.g, w, () => { const G = groupOf(w); G.L.push(w); G.dirty = true; });
-    S.placing = false; hold(null, true); say(title(it) + (w.in ? ' in the vase' : w.on ? ' on the board' : ' put down') + (o.touch || xrOn() ? '' : ' · E: pick it up')); return true;
+    S.placing = false; hold(null, true); say(title(it) + (w.in ? ' in the vase' : w.on ? ' on the board' : PLACE.in ? ' in the trough' : ' put down') + (o.touch || xrOn() ? '' : ' · E: pick it up')); return true;
   }
   function pickUp(w) {
     const k = kids(w); if (k.length) w = k[k.length - 1]; const i = S.put.indexOf(w); if (i < 0) return; S.put.splice(i, 1); delete w.it.tb; const G = groups.get(keyOf(w)); if (G) drop(G, w); bag().push(w.it); const prev = S.held; hold(w.it, true); hideHand = 0.24; launch(w.it, w, null, () => { }); say((prev ? title(prev) + ' in the bag · ' : '') + hint(w.it));

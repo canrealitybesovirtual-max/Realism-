@@ -1470,20 +1470,24 @@ export function buildInterior(A, cols, I, S, H) {
       cyl(T, 'i_plain', w2 + 0.04, 0, 0.012, 0.012, 0, 0.2, 6, BRASS, ''); cyl(T, 'i_plain', w2 + 0.04, 0, 0.028, 0.028, 0.2, 0.25, 6, C('#2a2a2a'), 't');
       colT(T, -w2, w2, 0, h, -0.06, 0.06, 'radiator');
     }
-    // ---- a white marble chimneypiece on a plaster chimney breast: jambs, frieze, shelf, a black cast-iron insert with a log
-    // fire, a hearth slab; a gilt mirror over it; a clock and two candlesticks on the shelf
+    // ---- a white marble chimneypiece on a plaster chimney breast: jambs, frieze, shelf, a black cast-iron insert with logs
+    // laid, a hearth slab; a gilt mirror over it; a clock and two candlesticks on the shelf
     function mantel(it, T, w2, z0, z1) {
       const MB = C('#ece8e0'), h = it.h, zb = z0 + 0.2;                                                         // the breast's front face
-      box(T, 'i_wall', -w2, w2, 0, yc, zb, z1, WALL, 'zxX');
+      const fx = w2 - 0.4, fy = h - 0.16, bk = Math.min(z1 - 0.02, zb + 0.24);                                  // the fire opening: half its width, its height, its back
+      box(T, 'i_wall', -w2, w2, fy, yc, zb, z1, WALL, 'zxX'); box(T, 'i_wall', -w2, -fx, 0, fy, zb, z1, WALL, 'zx'); box(T, 'i_wall', fx, w2, 0, fy, zb, z1, WALL, 'zX');
       box(T, 'i_plain', -w2 + 0.15, -w2 + 0.4, 0, h - 0.16, z0 + 0.05, zb, MB, 'zxX'); box(T, 'i_plain', w2 - 0.4, w2 - 0.15, 0, h - 0.16, z0 + 0.05, zb, MB, 'zxX');
       box(T, 'i_plain', -w2 + 0.15, w2 - 0.15, h - 0.16, h - 0.03, z0 + 0.05, zb, MB, 'zxXb');
       box(T, 'i_plain', -w2 + 0.08, w2 - 0.08, h - 0.03, h, z0, zb, mulc(MB, 1.05), 'tbzxX');                   // shelf
-      box(T, 'i_plain', -w2 + 0.4, w2 - 0.4, 0.02, h - 0.16, zb + 0.08, zb + 0.1, C('#1c1c1e'), 'z');           // the fire opening
-      box(T, 'i_plain', -w2 + 0.4, -w2 + 0.4001, 0.02, h - 0.16, zb, zb + 0.08, C('#222'), 'X'); box(T, 'i_plain', w2 - 0.4001, w2 - 0.4, 0.02, h - 0.16, zb, zb + 0.08, C('#222'), 'x');
-      box(T, 'i_plain', -w2 + 0.05, w2 - 0.05, 0, 0.02, z0 - 0.3, zb + 0.08, C('#5a5a5c'), 'tzxX');            // hearth slab
-      for (const [x, a2] of [[-0.05, 0.2], [0.05, -0.25]]) box({ ...loc(T, x, zb + 0.03, a2), a: T.a + a2 }, 'i_plain', -0.18, 0.18, 0.05, 0.12, -0.04, 0.04, C('#5a3e28'), 'tzZxX');
-      A.shade = null;
-      for (const [x, ht, c] of [[-0.1, 0.22, [1.7, 0.75, 0.2]], [0.04, 0.3, [1.8, 1.05, 0.3]], [0.13, 0.18, [1.6, 0.6, 0.15]]]) quad('i_plain', PT(T, x - 0.07, 0.1, zb + 0.02), PT(T, x, 0.1 + ht, zb + 0.02), PT(T, x + 0.002, 0.1 + ht, zb + 0.02), PT(T, x + 0.07, 0.1, zb + 0.02), c, null);
+      const IR = C('#2b2a2b'), SO = C('#1f1d1c'), k0 = C('#a59a86');                                          // a cast-iron insert, sooty firebrick, ash; logs laid ready on the dogs (nobody is home to light them)
+      for (const [xa, xb, ya, yb] of [[-fx, -fx + 0.05, 0.02, fy], [fx - 0.05, fx, 0.02, fy], [-fx + 0.05, fx - 0.05, fy - 0.06, fy]]) box(T, 'i_plain', xa, xb, ya, yb, zb - 0.015, zb + 0.02, IR, 'zxXb');
+      quad('i_plain', PT(T, -fx + 0.12, 0.02, bk), PT(T, -fx + 0.12, fy, bk), PT(T, fx - 0.12, fy, bk), PT(T, fx - 0.12, 0.02, bk), SO, DT(T, 0, 0, -1));
+      for (const s of [-1, 1]) quad('i_plain', PT(T, s * (fx - 0.05), 0.02, zb), PT(T, s * (fx - 0.05), fy, zb), PT(T, s * (fx - 0.12), fy, bk), PT(T, s * (fx - 0.12), 0.02, bk), mulc(SO, 1.5), DT(T, -s, 0, -0.3));      // splayed cheeks
+      box(T, 'i_plain', -0.17, 0.17, 0.1, Math.min(0.56, fy - 0.12), bk - 0.025, bk, mulc(IR, 1.35), 'ztxX'); box(T, 'i_plain', -0.06, 0.06, 0.24, 0.4, bk - 0.033, bk - 0.025, mulc(IR, 1.9), 'ztxX');      // the fireback and its shield
+      box(T, 'i_plain', -w2 + 0.05, w2 - 0.05, 0, 0.02, z0 - 0.3, bk, C('#5a5a5c'), 'tzxX');            // hearth slab
+      box(T, 'i_plain', -fx + 0.14, fx - 0.14, 0.02, 0.035, zb + 0.05, bk, k0, 'tz');
+      for (const x of [-0.17, 0.17]) { box(T, 'i_plain', x - 0.012, x + 0.012, 0.02, 0.24, zb + 0.015, zb + 0.04, mulc(IR, 1.6), 'zxXt'); box(T, 'i_plain', x - 0.01, x + 0.01, 0.09, 0.11, zb + 0.04, bk - 0.03, mulc(IR, 1.6), 'txXz'); }
+      for (const [x, y, z, a2, q] of [[-0.03, 0.11, zb + 0.07, 0.05, 1], [0.04, 0.11, zb + 0.145, -0.08, 0.82], [0, 0.185, zb + 0.105, 0.16, 1.15]]) box({ ...loc(T, x, z, a2), a: T.a + a2 }, 'i_oak', -0.21, 0.21, y, y + 0.075, -0.036, 0.036, C('#6b5138').map(v => v * q), 'tzxX');
       const my0 = h + 0.25, my1 = Math.min(yc - 0.4, h + 1.45);         // the mirror's old silvered glass
       const glass = (ya, yb, c, m = 'i_plain') => quad(m, PT(T, -w2 + 0.3, ya, zb - 0.025), PT(T, -w2 + 0.3, yb, zb - 0.025), PT(T, w2 - 0.3, yb, zb - 0.025), PT(T, w2 - 0.3, ya, zb - 0.025), c, DT(T, 0, 0, -1));
       if (REFL) glass(my0, my1, WH, GLASSM);

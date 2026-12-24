@@ -116,5 +116,7 @@ export function makeFerme(THREE, scene, o) {
       const ev = d < 45 ? 1 : d < 110 ? 2 : 4; if ((S.frame + a.i) % ev === 0 || a.pd > 0.3 || !a.seen) { a.seen = 1; beasts.pose(a.k, a.i, a, Math.min(a.pd, 0.15)); a.pd = 0; S1.posed++; } beasts.show(a.k, a.i, d < 120 && !a.inside, a.inside || (a.dark && a.k === 'cow') ? Math.max(room, 0.02) : 0); S1.drawn++; }
     beasts.end(); }
   const vd = new THREE.Vector3(), barnL = SHOPLIT.filter(L => L.id === 'grange');
-    return { prompt, use, update, block, save: () => ({ eggs: EGGS.save() }), load(q) { S.away = true; EGGS.load(q?.eggs); }, eggs: EGGS, life, beasts, EN, leaves, S: S1, foodKind };
+    // food let go of over a trough: where it floats, along the trough and clear of its walls (null: not a trough, or nothing they eat)
+    const troughAt = (q, d, it, hx, hz) => { if (it.k || !foodKind(it.n) || d.y > -0.05) return null; for (const [x, y, z, w, l] of F.water) { const Y = y + Y0, t = (Y - q.y) / d.y, X = q.x + d.x * t, Z = q.z + d.z * t; if (t < 0 || t > 3.2 || Math.abs(X - x) > w || Math.abs(Z - z) > l) continue; const a = Math.min(hx, hz), b = Math.max(hx, hz), lim = (v, m) => Math.max(-Math.max(0, m), Math.min(Math.max(0, m), v)); return { x: x + lim(X - x, w - a - 0.03), y: Y, z: z + lim(Z - z, l - b - 0.03), yaw: hx > hz ? Math.PI / 2 : 0 }; } return null; };
+    return { prompt, use, update, block, troughAt, save: () => ({ eggs: EGGS.save() }), load(q) { S.away = true; EGGS.load(q?.eggs); }, eggs: EGGS, life, beasts, EN, leaves, S: S1, foodKind };
 }
