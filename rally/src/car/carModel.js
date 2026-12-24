@@ -29,19 +29,24 @@ import { cabinKit, instruments } from './cabinKit.js';   // what the cabin lacks
 import { LOOK } from '../render/look.js';
 import { GLOW, GLOW_GLSL, GRIP, matteIBL } from '../people/hands.js';   // the screens' light on hands, wheel, dash
 import { grimeTexture, GRIME_GLSL, BODY_GRIME_GLSL } from './grime.js';   // dirt: where it lands, what it looks like
+import { garageGlass } from './mirrorbody.js';   // the mirrors of other players' cars
 import { tyreGeometry, tyreLook } from './tyre.js';   // the player's tyres: real tread blocks, moulded lettering
 
 const BASE = new URL('../../assets/cars/', import.meta.url).href;
+// The inner edge of the door mirrors' rims, mm along the glass (+ = outward, away from the car) and up it: the open border of
+// the housing in fabia.glb's paint mesh. Its 28 points lie in one plane (0.04 mm), and right and left are mirror images (0.04 mm).
+const DOOR_RIM = [[71.4, -10.2], [67.9, -4.6], [61.7, 5.7], [54.4, 16], [47.7, 23.8], [39.3, 32], [32.9, 35.3], [-0.3, 39.3], [-24.7, 40.4], [-46.2, 39.5], [-62.6, 38.1], [-65.9, 35.6], [-70, 13.6], [-71.4, -5.2],
+  [-69.2, -20], [-66.1, -36.2], [-65.4, -38.5], [-63.7, -40.1], [-62.2, -40.4], [-58.9, -40.3], [-42.4, -39.8], [-19.6, -37.9], [2, -36], [28.7, -32.3], [53.6, -27.8], [60.8, -24.6], [66.5, -20], [71.1, -13.9]];
 export const CARS = {
   fabia: { name: 'Skoda Fabia R5', eye: [0, 0.33, -0.5], exhaust: [-0.34, 0.27, -1.9],   // exhaust: tailpipe exit under the rear bumper (model frame; the GLB has no pipe node)           // eye: offset from the steering hub (driver's head)
-    // mirror glass (model frame, m; measured from the housings / windscreen): src/render/mirrors.js.
-    // The model has door-mirror housings but no glass and no rear-view mirror: both are added there.
+    // mirrors (model frame, m): bodies in src/car/mirrorbody.js, images in src/render/mirrors.js. c, n: middle of the glass (doors:
+    // of the housing's rim) and the way it faces. aim: [yaw, pitch] degrees from straight back the driver has set it to (yaw > 0:
+    // to the car's left). convex: 1 / radius of the glass (1 / m): the driver's a little, the passenger's more, rear-view flat.
+    // foot: where the rear-view mirror's arm is glued to the windscreen, screen: the way the pane faces there
     mirrors: [
-      // aim: [yaw, pitch] degrees from straight back (yaw > 0: to the car's left) that the driver sees in the middle of the
-      // glass: the flank in the door mirrors' inner fifth, the tail window in the rear-view mirror. convex: 1 / radius (1/m)
-      { name: 'left', c: [0.845, 0.948, 0.558], w: 0.105, h: 0.062, r: 0.018, aim: [5, -2], convex: 0.5 },
-      { name: 'right', c: [-0.845, 0.948, 0.558], w: 0.105, h: 0.062, r: 0.018, aim: [-6, -2], convex: 0.8 },
-      { name: 'centre', c: [0, 1.236, 0.5], w: 0.24, h: 0.062, r: 0.02, housing: true, aim: [0, -1] },
+      { name: 'left', c: [0.8341, 0.9452, 0.5932], n: [-0.2154, 0.005, -0.9765], rim: DOOR_RIM, aim: [6, -1.5], convex: 0.5 },
+      { name: 'right', c: [-0.838, 0.9452, 0.5932], n: [0.2154, 0.005, -0.9765], rim: DOOR_RIM, aim: [-4.5, -1.5], convex: 0.8 },
+      { name: 'centre', c: [0, 1.255, 0.42], n: [0.209, -0.076, -0.975], w: 0.26, h: 0.06, aim: [0, -1], convex: 0, foot: [0, 1.303, 0.4513], screen: [0, -0.894, -0.447] },
     ] },
   rallycar: { name: 'Rally Car (NC, dev only)', eye: [0, 0.29, -0.62] },
 };
@@ -660,6 +665,7 @@ export async function buildCar(seedText = '1977', opts = {}) {
       model.add(mi); swb.add(ms); lowCab = { interior: mi, sw: ms };
     }
   }
+  if (lod && CARS[id].mirrors) garageGlass(model, CARS[id].mirrors.filter(m => m.rim));   // the door mirrors; the player's own: src/render/mirrors.js, in the garage src/ui/turntable.js
   // ---- exhaust flame on overrun / anti-lag (src/fx/audio.js bangs and pops call car.backfire through main.js)
   const flame = lod === 0 ? exhaustFlame(CARS[id].exhaust || [-0.34, 0.27, -1.9], model) : null;
   let view = '';
@@ -683,7 +689,8 @@ export async function buildCar(seedText = '1977', opts = {}) {
         const p = d.geo.attributes.position, a = p.array;
         for (let i = 0; i < a.length; i += 3) {
           const dx = a[i] - lx, dy = a[i + 1] - ly, dz = a[i + 2] - lz, dd = Math.sqrt(dx * dx + dy * dy + dz * dz);
-          if (dd > 0.55) continue; const f = (1 - dd / 0.55) ** 1.5 * Math.min(1.5, k) * 0.07;
+          if (dd > 0.55 || (Math.abs(a[i]) > 0.76 && a[i + 1] > 0.89 && a[i + 2] > 0.56 && a[i + 2] < 0.74)) continue;   // the mirror housings keep their shape: their glasses are parts of their own
+          const f = (1 - dd / 0.55) ** 1.5 * Math.min(1.5, k) * 0.07;
           a[i] += _d.x * f; a[i + 1] += _d.y * f * 0.5; a[i + 2] += _d.z * f;
         }
         p.needsUpdate = true; if (!d.flat) d.geo.computeVertexNormals();   // (decals: separate triangles, their panel's normals stay)

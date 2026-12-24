@@ -5,7 +5,8 @@
 // Shot: { n: name, f: 'car' | 'road', p: [x, y, z], l: [x, y, z], fov, cam: 'cockpit' | 'chase' | 'free', s }
 //   car frame: x left, y up from the ground, z forward (m from the car's centre); road frame: [side (+ = left), height above
 //   the ground there, metres ahead of the car]. cam cockpit / chase: the game's own camera (p, l unused); cockpit takes
-//   yaw (deg, + = left), pitch (deg, + = up) and fov. dirt: 0..1, how dirty the car is from this shot on.
+//   yaw (deg, + = left), pitch (deg, + = up), fov and eye: [left, up, forward] (m the head has moved from its place).
+//   dirt: 0..1, how dirty the car is from this shot on.
 const { chromium } = require('playwright');
 const path = require('path'), fs = require('fs');
 const PRESETS = [
@@ -46,6 +47,7 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
     const draw = G.renderer.render.bind(G.renderer); G.renderer.render = (...a) => { if (window.__draw) draw(...a); if (window.__draw && a[1] === G.camera) window.__info = { ...G.renderer.info.render }; };   // software rendering is slow: only the last frames of a shot are drawn
     const mir = G.mirrors.update.bind(G.mirrors); G.mirrors.update = c => { if (window.__draw) { G.mirrors.frame = 0; mir(c); } };   // (else it clears its images and draws nothing: black mirrors; frame 0: all of them at once)
     G.view.update = (dt, veh, mode) => { window.__n++; const S = window.__shot; if (!S || S.cam === 'chase' || S.cam === 'cockpit') { upd(dt, veh, S?.cam === 'cockpit' ? 0 : 1);
+        if (S?.eye) { const [x, y, z] = S.eye; G.camera.translateX(-x); G.camera.translateY(y); G.camera.translateZ(-z); }
         if (S?.yaw || S?.pitch) { G.camera.rotateY((S.yaw || 0) * Math.PI / 180); G.camera.rotateX((S.pitch || 0) * Math.PI / 180); }
         if (S?.fov) { G.camera.fov = S.fov; G.camera.updateProjectionMatrix(); } return; }
       const P = S.f === 'car' ? carPt : roadPt, c = G.camera; c.position.copy(P(S.p)); c.up.set(0, 1, 0); c.lookAt(P(S.l)); c.fov = S.fov || 50; c.updateProjectionMatrix(); };
