@@ -16,12 +16,12 @@
 //    the forest. Only visibility changes as the camera moves (small ranged uploads), never the matrices.
 //  - forest occlusion (docs/VISUALS.md technique table): a 4 m grid per chunk holds the crown cover (sum of
 //    crown widths x opacity / cell area) and the canopy top of the tall trees. Rays from the eye to a tree
-//    (crown middle, top, both crown edges) add up that cover where they pass under the canopy top: the optical
+//    (its top, both crown edges) add up that cover where they pass under the canopy top: the optical
 //    depth tau ~ the number of tree rows in front of it. Close trees with tau < occ.full keep their models (the
 //    first rows seen from the road, whatever their distance to it); tau up to occ.cull -> impostor; beyond
 //    (Quest) -> not drawn at all. Clearings, gaps, downhill views and ridges have no cover on the ray (or the
 //    ray passes over the canopy top), so the trees there stay. Far impostors are re-tested in a time-sliced
-//    sweep (occ.ms per frame) out to occ.R; near ones in every sorting pass.
+//    sweep (occ.ms per frame, a round every ROUND s at most) out to occ.R; near ones in every sorting pass.
 //  - band distances scale with the tree's height (screen size): a 25 m spruce keeps its model further out
 //    than a 5 m pole.
 //  - bushes and saplings crossfade between their bands and with nothing in the same way as the trees below
@@ -391,7 +391,7 @@ export class VegPool {
     const P = this.pass, L = P.list, stop = P.done + P.w * share;
     while (P.i < L.length && P.done < stop) { let e = L[P.i++]; P.done += e.w; while (e.next) e = e.next; if (!e.gone) this.sort(P.pos, e); }
     if (P.i < L.length) return;
-    P.on = false; L.length = 0; IMPREF.value.copy(P.pos);   // the impostor shader hides what the near bands now draw
+    P.on = false; L.length = 0; this.sw.due = true; IMPREF.value.copy(P.pos);   // the impostor shader hides what the near bands now draw
     for (const K of this.kinds) for (const b of K.bands) if (b.back) { const c = b.cand; b.cand = b.back; b.back = c; }
     if (P.cast) this.ver++;
   }
