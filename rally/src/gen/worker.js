@@ -60,12 +60,7 @@ self.onmessage = e => {
     if (c.road) { c.road.bs = sphere(c.road.pos); c.road.nor = normals(c.road.pos, c.road.idx); }
     c.shade = sun ? chunkShade(c.trees, m.cx, m.cz, sun) : null; delete c.trees;
     c.ms = performance.now() - t;
-    const tr = [c.terrain.pos.buffer, c.terrain.nor.buffer, c.terrain.mat.buffer, c.terrain.aux.buffer, c.terrain.idx.buffer];
-    if (c.road) tr.push(c.road.pos.buffer, c.road.uv.buffer, c.road.sf.buffer, c.road.idx.buffer);
-    for (const v of c.veg) if (v) tr.push(v.buffer);
-    // subarray views share one buffer: copy terrain arrays to their own buffers before transfer
-    for (const k of ['pos', 'nor', 'mat', 'aux']) c.terrain[k] = c.terrain[k].slice();
-    self.postMessage(c, [...new Set([c.terrain.pos.buffer, c.terrain.nor.buffer, c.terrain.mat.buffer, c.terrain.aux.buffer, c.terrain.idx.buffer, ...(c.road ? Object.values(c.road).filter(a => a?.buffer).map(a => a.buffer) : []), ...c.veg.filter(Boolean).map(v => v.buffer), ...(c.shade ? [c.shade.buffer] : [])])]);
+    self.postMessage(c, [...Object.values(c.terrain), ...Object.values(c.road || {}), ...c.veg, c.shade].filter(a => a?.buffer).map(a => a.buffer));
   }
 };
 // bounding sphere [cx, cy, cz, r]: box centre, farthest vertex

@@ -52,7 +52,8 @@ export function genChunk(w, road, cx, cz, lod) {
   const vg = verge ? vergeRibbon(w, road, ox, oz, lod) : null;
   const V = n * n + ring.length + (vg ? vg.count : 0);
   const pos = new Float32Array(V * 3), nor = new Float32Array(V * 3), mat = new Uint8Array(V * 8), aux = new Float32Array(V * 3);
-  const idx = []; let v = 0;
+  const idx = new Uint32Array((n - 1) ** 2 * 6 + ring.length * 12 + (vg ? vg.idx.length : 0)); let v = 0, ii = 0;
+  const quad = (a, b, c, d, e, f) => { idx[ii] = a; idx[ii + 1] = b; idx[ii + 2] = c; idx[ii + 3] = d; idx[ii + 4] = e; idx[ii + 5] = f; ii += 6; };
   for (let j = 0; j < n; j++) for (let i = 0; i < n; i++, v++) {
     const p = (j + 1) * P + i + 1, h = H[p];
     const hx = H[p + 1] - H[p - 1], hz = H[p + P] - H[p - P];
@@ -69,24 +70,21 @@ export function genChunk(w, road, cx, cz, lod) {
     if (verge) { const r0 = (j + 1) * P + i + 1; if (RD[r0] < VERGE_R && RD[r0 + 1] < VERGE_R && RD[r0 + P] < VERGE_R && RD[r0 + P + 1] < VERGE_R) continue; }
     // split along the shorter diagonal to follow ridges
     const h00 = pos[a * 3 + 1], h11 = pos[d * 3 + 1], h10 = pos[b * 3 + 1], h01 = pos[c * 3 + 1];
-    if (Math.abs(h00 - h11) < Math.abs(h10 - h01)) idx.push(a, c, d, a, d, b); else idx.push(a, c, b, b, c, d);
+    if (Math.abs(h00 - h11) < Math.abs(h10 - h01)) quad(a, c, d, a, d, b); else quad(a, c, b, b, c, d);
   }
   // skirts: duplicate the border ring 3 m lower
   const s0 = v;
-  for (const r of ring) { pos.set([pos[r * 3], pos[r * 3 + 1] - 3 - step * 0.5, pos[r * 3 + 2]], v * 3); nor.set(nor.subarray(r * 3, r * 3 + 3), v * 3); mat.set(mat.subarray(r * 8, r * 8 + 8), v * 8); aux.set(aux.subarray(r * 3, r * 3 + 3), v * 3); v++; }
-  for (let k = 0; k < ring.length; k++) { const a = ring[k], b = ring[(k + 1) % ring.length], c = s0 + k, d = s0 + (k + 1) % ring.length; idx.push(a, c, b, b, c, d, a, b, c, b, d, c); }
+  for (const r of ring) { for (let k = 0; k < 3; k++) { pos[v * 3 + k] = pos[r * 3 + k]; nor[v * 3 + k] = nor[r * 3 + k]; aux[v * 3 + k] = aux[r * 3 + k]; } pos[v * 3 + 1] = pos[r * 3 + 1] - 3 - step * 0.5; for (let k = 0; k < 8; k++) mat[v * 8 + k] = mat[r * 8 + k]; v++; }
+  for (let k = 0; k < ring.length; k++) { const a = ring[k], b = ring[(k + 1) % ring.length], c = s0 + k, d = s0 + (k + 1) % ring.length; quad(a, c, b, b, c, d); quad(a, b, c, b, d, c); }
   if (vg) {   // append the verge ribbon (same attributes, same material)
-    const v0 = v;
+    const v0 = v; nor.set(vg.nor, v * 3);
     for (let k = 0; k < vg.count; k++, v++) {
       pos[v * 3] = vg.pos[k * 3] - ox; pos[v * 3 + 1] = vg.pos[k * 3 + 1]; pos[v * 3 + 2] = vg.pos[k * 3 + 2] - oz;
-      nor.set(vg.nor.subarray(k * 3, k * 3 + 3), v * 3);
       groundAttr(w, B, vg.pos[k * 3], vg.pos[k * 3 + 2], vg.nor[k * 3 + 1], vg.rd[k], vg.conc[k], vg.dd[k], mat, aux, v, TF, lod);
     }
-    for (const i of vg.idx) idx.push(v0 + i);
+    for (const i of vg.idx) idx[ii++] = v0 + i;
   }
-  const terrain = { pos: pos.subarray(0, v * 3), nor: nor.subarray(0, v * 3), mat: mat.subarray(0, v * 8), aux: aux.subarray(0, v * 3), idx: new Uint32Array(idx) };
-  const out = { cx, cz, lod, terrain, road: lod <= 1 ? roadRibbon(w, road, ox, oz, lod) : null, veg: veg(w, road, ox, oz, lod, TF, { H, P, step }), trees: TF.list };   // trees: for src/gen/treeshade.js, not sent on
-  return out;
+  return { cx, cz, lod, terrain: { pos, nor, mat, aux, idx: ii < idx.length ? idx.slice(0, ii) : idx }, road: lod <= 1 ? roadRibbon(w, road, ox, oz, lod) : null, veg: veg(w, road, ox, oz, lod, TF, { H, P, step }), trees: TF.list };   // trees: for src/gen/treeshade.js, not sent on
 }
 
 // ---- ground layers (8 splat weights, u8) ------------------------------------------------
@@ -109,7 +107,7 @@ function groundAttr(w, B, x, z, ny, rd, conc, dd, mat, aux, v, TF, lod) {
   const s = w.seed, slope = 1 - ny, fm = forestMask(w, x, z), snowy = B.snow > 0, dry = B.dryness;
   const n1 = fbm(s + 113, x / 25, z / 25, 3), n2 = fbm(s + 117, x / 7, z / 7, 2), n3 = fbm(s + 119, x / 2.2, z / 2.2, 2);
   const W = WT; W.fill(0);
-  const rock = sm(0.3, 0.55, slope + fbm(s + 111, x / 30, z / 30, 2) * 0.14 + (rd > 3 && rd < 25 ? 0.06 : 0));
+  const rock = slope < 0.1 ? 0 : sm(0.3, 0.55, slope + fbm(s + 111, x / 30, z / 30, 2) * 0.14 + (rd > 3 && rd < 25 ? 0.06 : 0));   // (|fbm| < 1: none on gentle ground)
   // floor under the canopy: moss carpet and needle litter in patches (moss likes flat, moist ground)
   const mossy = sm(-0.3, 0.3, n1 * 0.55 + n2 * 0.45 + n3 * 0.3 + 0.2 + 0.25 * conc - slope * 0.8 + (dry > 0.5 ? -0.6 : 0)) * (snowy ? 0.5 : 1);   // patches at 2-25 m, moss the commoner
   W[0] = fm * (1 - mossy) * (0.75 + 0.5 * sm(-0.2, 0.4, n2));
@@ -323,21 +321,30 @@ function treeShade(TF, x, z, lod, out) {
   }
   out[0] = c; out[1] = s; out[2] = st; out[3] = sz; return out;
 }
+// instances of one kind: records of IREC floats, room doubled as they come
+class Recs {
+  constructor() { this.a = NONE; this.n = 0; }
+  add(x, y, z, ry, sc, tx, tz, tint, f) {
+    let a = this.a; const n = this.n; if (n === a.length) { a = new Float32Array(n * 2 || IREC * 64); a.set(this.a); this.a = a; }
+    a[n] = x; a[n + 1] = y; a[n + 2] = z; a[n + 3] = ry; a[n + 4] = sc; a[n + 5] = tx; a[n + 6] = tz; a[n + 7] = tint; a[n + 8] = f; this.n = n + IREC;
+  }
+}
+const NONE = new Float32Array(0);
 function veg(w, road, ox, oz, lod, TF, HG) {
   // terrain slope from the chunk's padded height grid (cheap; floor decals are oriented with it)
   const grad = (x, z, out) => { const { H, P, step } = HG, fx = (x - ox) / step + 1, fz = (z - oz) / step + 1;
     const i = Math.max(0, Math.min(P - 2, Math.floor(fx))), j = Math.max(0, Math.min(P - 2, Math.floor(fz))), tx = Math.min(1, Math.max(0, fx - i)), tz = Math.min(1, Math.max(0, fz - j)), k = j * P + i;
     out[0] = ((H[k + 1] - H[k]) * (1 - tz) + (H[k + P + 1] - H[k + P]) * tz) / step; out[1] = ((H[k + P] - H[k]) * (1 - tx) + (H[k + P + 1] - H[k + 1]) * tx) / step; return out; };
   const GR = [0, 0];
-  const B = BIOMES[w.biome], lists = KIND.map(() => []), info = {}, K = KI, E = [0, 0, 0], SH = [0, 0, 0, 0];
+  const B = BIOMES[w.biome], lists = KIND.map(() => new Recs()), info = {}, K = KI, E = [0, 0, 0], SH = [0, 0, 0, 0];
   const put = (k, x, z, rot, sc, r, tint = 1, tilt = 0.04, fmv = 0.5) => {
     const y = height(w, road, x, z, info);
-    lists[k].push(x - ox, y, z - oz, rot, sc, (r.next() - 0.5) * tilt, (r.next() - 0.5) * tilt, tint, fmv);
+    lists[k].add(x - ox, y, z - oz, rot, sc, (r.next() - 0.5) * tilt, (r.next() - 0.5) * tilt, tint, fmv);
   };
   // explicit orientation: up axis (ux, uz horizontal parts), yaw ry; y offset dy
   const putUp = (k, x, z, ry, sc, ux, uz, tint, fmv, dy = 0) => {
     const y = height(w, road, x, z, info) + dy, uy = Math.sqrt(Math.max(0.2, 1 - ux * ux - uz * uz)); upEuler(ry, ux, uy, uz, E);
-    lists[k].push(x - ox, y, z - oz, E[0], sc, E[1], E[2], tint, fmv);
+    lists[k].add(x - ox, y, z - oz, E[0], sc, E[1], E[2], tint, fmv);
   };
   const roadD = (x, z) => roadAt(road, x, z, info) ? Math.abs(info.d) - info.hw : 1e9;
   const steep = (x, z, d = 1.5) => { const h0 = height(w, road, x + d, z), h1 = height(w, road, x - d, z), h2 = height(w, road, x, z + d), h3 = height(w, road, x, z - d); return Math.max(Math.abs(h0 - h1), Math.abs(h2 - h3)) / (2 * d); };
@@ -438,7 +445,7 @@ function veg(w, road, ox, oz, lod, TF, HG) {
       scrubAt(i, j, 1, S); const x = (i + S[0]) * C, z = (j + S[1]) * C; if (!inside(x, z)) continue;
       const [hx, hz] = grad(x, z, GR), l = Math.hypot(hx, 1, hz);
       const sz = scrubAt(i, j, scrubDensity(x, z) * sm(3, 6, roadD(x, z)) * (1 - sm(0.12, 0.3, 1 - 1 / l)), S)[2]; if (sz < 0.1) continue;
-      lists[K.desertBush].push(x - ox, height(w, road, x, z, info), z - oz, S[3] * 570, sz, 0, 0, 1, S[3]);   // the rest follows from its number (veg.js)
+      lists[K.desertBush].add(x - ox, height(w, road, x, z, info), z - oz, S[3] * 570, sz, 0, 0, 1, S[3]);   // the rest follows from its number (veg.js)
     }
   }
   if (lod > 0) return pack(lists);
@@ -468,7 +475,7 @@ function veg(w, road, ox, oz, lod, TF, HG) {
     if (rd < 7) { const e = 0.3; hx = (height(w, road, x + e, z) - y) / e; hz = (height(w, road, x, z + e) - y) / e; }   // shoulder and ditch: the 2 m grid misses them
     else [hx, hz] = grad(x, z, GR);
     const l = Math.hypot(hx, 1, hz); upEuler(r.next() * 6.283, -hx / l, 1 / l, -hz / l, E);
-    lists[K.cover].push(x - ox, y, z - oz, E[0], sc, E[1], E[2], tint, row + Math.min(0.99, Math.max(0, hf)));
+    lists[K.cover].add(x - ox, y, z - oz, E[0], sc, E[1], E[2], tint, row + Math.min(0.99, Math.max(0, hf)));
   };
   for (let j = Math.floor(oz / GC); j < Math.floor((oz + CHUNK) / GC); j++) for (let i = Math.floor(ox / GC); i < Math.floor((ox + CHUNK) / GC); i++) {
     const r = rngAt(w.seed, STREAM.VEG, i, j), x = (i + r.next()) * GC, z = (j + r.next()) * GC;
@@ -557,4 +564,4 @@ function veg(w, road, ox, oz, lod, TF, HG) {
   }
   return pack(lists);
 }
-const pack = lists => lists.map(l => l.length ? new Float32Array(l) : null);
+const pack = lists => lists.map(l => l.n ? l.a.slice(0, l.n) : null);
