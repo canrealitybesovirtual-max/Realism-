@@ -27,6 +27,7 @@ export const U = { uTime: { value: 0 }, uWet: { value: 0 }, uSnow: { value: 0 },
   uCarC: { value: new THREE.Vector3(0.36, 0.45, 0.33) },   // its paint's mean albedo (src/ui/turntable.js applyLook), for its reflection in the wet road
   uCarAO: { value: 0 },   // share of its wheels standing on the road (src/fx/fx.js): the road shader darkens under the car itself
   uShT: { value: null }, uShS: { value: 0 },   // the trees' shade past the shadow maps (src/world/treeshade.js), 1 / its size in m; 0: none
+  uGrain: { value: 1 },   // the footprint the ground's textures are read with, in pixels: finer in the mirrors' small picture (src/render/mirrors.js)
   uBushT: { value: null } };   // the desert shrubs' card atlas (src/render/veg.js), for those the ground shader draws
 // Racing line along the stage (render only, from the road's curvature; nothing generated changes): per road
 // sample R = the line's lateral offset (m, toward the inside of the corner: drivers cut, so the wheel lanes,
@@ -181,7 +182,7 @@ export function terrainMaterial(biome) {
         ${desert ? '#define DESERT' : ''}
         #define GRN ${desert ? '0.' : '1.'}   // turf and moss grow here
         ${lo ? 'varying vec3 vTone;' : ''}
-        uniform highp sampler2DArray tGC, tGN; uniform sampler2D uRoadT, tNz${desert ? ', uBushT' : ''}; uniform float uGS[8], uGR[8], uGP[8], uGG[8]; uniform vec3 uGM[8], uGT[8]; uniform float uWet, uSnow, uSnowB, uRain, uTime;
+        uniform highp sampler2DArray tGC, tGN; uniform sampler2D uRoadT, tNz${desert ? ', uBushT' : ''}; uniform float uGS[8], uGR[8], uGP[8], uGG[8]; uniform vec3 uGM[8], uGT[8]; uniform float uWet, uSnow, uSnowB, uRain, uTime, uGrain;
         varying vec4 vMat, vMat2; varying vec3 vAux; varying vec3 vW; varying vec3 vWN; uniform vec3 uSunW;
         ` + FAR_SHADE + `vec3 gAlb; vec3 gNW; float gRough; float gAO; float gSpec; float gWat; float gGlint; float gLeaf; float gSnow; float gSun;` + SWARD_GLSL + SCRUB_GLSL + HEX + `
         // height of the wind-packed snow surface (m): long drifts across the wind, small ripples on them
@@ -251,14 +252,14 @@ export function terrainMaterial(biome) {
           float dist = length(vW - cameraPosition);
           vec3 Ng = normalize(vWN); vec2 p = vec2(vW.x, -vW.z);   // (u, v) = (+x, -z): right-handed with +y up
           // derivatives up front (uniform control flow)
-          vec2 pdx = dFdx(p), pdy = dFdy(p); float px = length(pdx) + length(pdy), pw = min(length(pdx), length(pdy));   // m per pixel: every noise below fades out before it gets smaller than a pixel
+          vec2 pdx = dFdx(p) * uGrain, pdy = dFdy(p) * uGrain; float px = length(pdx) + length(pdy), pw = min(length(pdx), length(pdy));   // m per pixel: every noise below fades out before it gets smaller than a pixel
           // noise of the place: one tap holds four independent fields with mips, so each fades to its mean by itself where
           // it would get smaller than a pixel. nA: 15-30 m, nB: 1-3 m, nC: 15-50 cm, nD: 5-16 cm (all with their finer octaves)
           vec4 nA = texture2D(tNz, p / 143. + vnoise(p / 190.) * .5), nB = texture2D(tNz, vec2(p.x * .8 + p.y * .6, p.y * .8 - p.x * .6) / 13.7), nC, nD;
           // Slopes (past ~30 deg, a ragged border) take their scans and fine noise on a plane tilted 45 deg that faces the
           // slope's own way, to the nearest eighth of a turn: within ~10 % true to size in every direction from 25 to 65 deg
           // and up to ~30 % off beyond. Laid from above or straight from the side everything there runs down the hill in streaks.
-          float st = 1. - Ng.y; vec3 dWx = dFdx(vW), dWy = dFdy(vW); bool stp = st + (nB.r - .5) * .08 > .13;
+          float st = 1. - Ng.y; vec3 dWx = dFdx(vW) * uGrain, dWy = dFdy(vW) * uGrain; bool stp = st + (nB.r - .5) * .08 > .13;
           vec2 nh = normalize(Ng.xz + (nB.ga - .5) * .2 * st + vec2(1e-5, 0.)), sd = abs(nh.x) > .924 ? vec2(sign(nh.x), 0.) : abs(nh.y) > .924 ? vec2(0., sign(nh.y)) : sign(nh) * .70711, su = vec2(sd.y, -sd.x);
           vec2 pr = vec2(dot(vW.xz, su), (vW.y - dot(vW.xz, sd)) * .70711), prdx = vec2(dot(dWx.xz, su), (dWx.y - dot(dWx.xz, sd)) * .70711), prdy = vec2(dot(dWy.xz, su), (dWy.y - dot(dWy.xz, sd)) * .70711);
           vec2 ps = stp ? pr : p, psx = stp ? prdx : pdx, psy = stp ? prdy : pdy;
@@ -462,7 +463,7 @@ ${desert ? '' : `              else { cv = smoothstep(0., .5, c.x - tw3 * mix(.3
       },
     });
   };
-  m.customProgramCacheKey = () => 'terrain32' + (lo ? 'q' : 'p') + (desert ? 'd' : '');
+  m.customProgramCacheKey = () => 'terrain33' + (lo ? 'q' : 'p') + (desert ? 'd' : '');
   return m;
 }
 
@@ -681,7 +682,7 @@ export function roadMaterial(biome, surface = BIOMES[biome].surface) {
       vert: NOISE + PROFILE + `uniform sampler2D uShT; uniform float uShS; varying float vFSh; attribute vec2 aSf; attribute vec2 aRU; attribute vec2 aLX; uniform vec3 uSunW; varying vec2 vRU; varying vec2 vSf; varying vec3 vW; varying vec3 vWN; varying vec3 vPrf; varying float vSunSh; varying vec2 vLX;`,
       vMain: 'vRU = aRU; vLX = aLX; vSf = aSf; vW = (modelMatrix * vec4(transformed, 1.)).xyz; vFSh = uShS > 0. ? textureLod(uShT, vW.xz * uShS, 0.).r : 1.; vWN = normalize(mat3(modelMatrix) * objectNormal);',
       fPars: `${lo ? '#define LO\n' : ''}${LOOK.night && LAMPS.installed ? '#define NIGHT\n' : ''}#define HL_FILL .05\n#define KIND ${KIND_ID[k] ?? 0}\n#define TILE_S ${TILE_STONE.toFixed(2)}
-        uniform sampler2D tA,tAN,tAR,tB,tBN,tS,tSN,tSR,tNz; uniform vec3 uSunW, uFine, uStone, uSoil; uniform vec4 uTurf; uniform float uTA, uTB, uPOM, uAlt, uWet, uWetBase, uRain, uTime, uPudFill;
+        uniform sampler2D tA,tAN,tAR,tB,tBN,tS,tSN,tSR,tNz; uniform vec3 uSunW, uFine, uStone, uSoil; uniform vec4 uTurf; uniform float uTA, uTB, uPOM, uAlt, uWet, uWetBase, uRain, uTime, uPudFill, uGrain;
         varying float vFSh; varying vec2 vRU; varying vec2 vSf; varying vec3 vW; varying vec3 vWN; varying vec3 vPrf; varying float vSunSh; varying vec2 vLX; vec3 gAlb; vec3 gNW, gNS; float gRough; float gSpec; float gCav; float gSh; float gGlint; vec2 gRoadDir; float gSplash; float gU, gV, gHW; float gCar; uniform vec4 uCorr; uniform mat4 uCarW; uniform vec3 uCarC; uniform float uCarOn, uCarAO, uGroundE;` + PROFILE + GLINT + HEX2,
       frag: {
         map_fragment: `{
@@ -693,7 +694,7 @@ export function roadMaterial(biome, surface = BIOMES[biome].surface) {
           float alt = 1. - clamp(abs(vSf.x - uAlt) * 2., 0., 1.), mudD = (1. - clamp(abs(vSf.x - 2.) * 2., 0., 1.));
           // tangent frame: across the road and along it, from the mesh (screen derivatives of metres that count up to
           // kilometres lose their low bits close to the eye and speckle every normal and reflection)
-          vec2 du1 = dFdx(vRU), du2 = dFdy(vRU);
+          vec2 du1 = dFdx(vRU) * uGrain, du2 = dFdy(vRU) * uGrain;
           vec3 Nw0 = normalize(vWN), Tt = vec3(vLX.x, 0., vLX.y), Bt = vec3(vLX.y, 0., -vLX.x);
           Tt = normalize(Tt - Nw0 * dot(Nw0, Tt)); Bt = normalize(Bt - Nw0 * dot(Nw0, Bt));
           // cross-section relief (vertex profile): ruts, windrows, berms, snow bank bend the surface normal
@@ -705,7 +706,7 @@ export function roadMaterial(biome, surface = BIOMES[biome].surface) {
           if (hlU[0].w > 0.) { Ls = normalize((hlU[0].xyz + hlU[1].xyz) * .5 - vW); gSh = 1.; }
           #endif
           #if KIND == 4
-          { float sg = vPrf.y > 0. ? 1. : -1.; du1.x += dFdx(vPrf.x) * sg; du2.x += dFdy(vPrf.x) * sg; }   // for the texture lookups below
+          { float sg = vPrf.y > 0. ? 1. : -1.; du1.x += dFdx(vPrf.x) * sg * uGrain; du2.x += dFdy(vPrf.x) * sg * uGrain; }   // for the texture lookups below
           #endif
           // noise: nA patches stretched along the travel (8 x 37 m), nB blotches (10 m), nC grit (1.1 m), nS tyre streaks
           vec4 nA = texture2D(tNz, ruv * vec2(.13, .027) + .17), nB = texture2D(tNz, mat2(.8, .6, -.6, .8) * p * .097), nC = texture2D(tNz, p * .91 + .4), nS = texture2D(tNz, ruv * vec2(.83, .031));
@@ -982,7 +983,7 @@ export function roadMaterial(biome, surface = BIOMES[biome].surface) {
           vSunSh = 1. - occ * .85 * kD;
         } }`);
   };
-  m.customProgramCacheKey = () => 'road21' + k + (lo ? 'q' : 'p') + (LOOK.night ? 'n' : '');
+  m.customProgramCacheKey = () => 'road22' + k + (lo ? 'q' : 'p') + (LOOK.night ? 'n' : '');
   return m;
 }
 

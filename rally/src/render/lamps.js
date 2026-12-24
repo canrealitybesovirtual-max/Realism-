@@ -108,7 +108,7 @@ vec3 hlBounce(vec3 p, vec3 N) {
     E += HL_RED * (rear * .2 * (.1 + .9 * max(dot(N, q) * inversesqrt(r2), 0.)) / (r2 + 1.5));
   }
   #ifdef HL_INDOORS
-  E *= .25;   // the cabin gets what comes in through the windows (src/people/hands.js GLOW_GLSL defines it: cabin, wheel, gloves)
+  E *= 1. - .75 * HL_INDOORS;   // the cabin (1) gets what comes in through the windows (src/people/hands.js GLOW_GLSL defines it: cabin, wheel, gloves; the car's panes: carModel.js)
   #endif
   return E;
 }

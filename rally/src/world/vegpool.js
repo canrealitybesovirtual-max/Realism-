@@ -8,7 +8,8 @@
 //  - everything else is sorted in a pass spread over PASS frames (all of it in one frame was the longest frame of the
 //    drive), begun when the camera has moved 3 m or a chunk came / went, for the place it will be at when the pass is
 //    done; the drawn lists change all at once at its end. Rocks and logs grow in over the last fifth of their range
-//  - near bands are frustum-culled every frame (widened frustum, so head turns in VR never show holes)
+//  - near bands are frustum-culled every frame (widened frustum, so head turns in VR never show holes); the mirrors
+//    have the verge behind the car in bands of their own (rears, rear())
 //  - impostors: ONE far band for every tree kind (src/render/veg.js texture-array impostor, layer per kind), in
 //    per-chunk blocks: a chunk arriving writes (and uploads) only its block, a chunk leaving frees its block.
 //    Per instance aInst = (layer, visibility): 1 drawn, 0.5 drawn by a near band (the model), 0 hidden behind
@@ -107,6 +108,9 @@ function write(e, i, sp) {
   const hue = (((i * 2654435761) >>> 0) % 1000) / 1000 - 0.5;   // per-instance tint: brightness + a little hue
   C[i * 3] = t * (1 + hue * 0.08); C[i * 3 + 1] = t * (1 + Math.abs(hue) * 0.02); C[i * 3 + 2] = t * (1 - hue * 0.1);
 }
+// a geometry of its own over the same buffers (the instances' are set on it)
+const sharing = g => { const s = new THREE.BufferGeometry(); s.setIndex(g.index); for (const [k, a] of Object.entries(g.attributes)) s.setAttribute(k, a); s.boundingSphere = g.boundingSphere; return s; };
+const REAR = 70;   // m: how far behind the car the mirrors show what grows there (rear())
 const GROUND = /^(grass|grass2|grass3|fern|fern2|weed|twigs|roadStone|branches)$/;
 export class VegPool {
   constructor(scene, lib, q, onAdd, cone = null) {
@@ -144,6 +148,12 @@ export class VegPool {
     });
     if (imp) { this.kinds.push(imp); this.impK = imp; this.far = imp.bands[0]; }
     this.cover = this.kinds.filter(K => K.direct); this.coverD = Math.max(0, ...this.cover.map(K => K.reach));
+    // The verge behind the car for the mirrors (rear()): ground cover, bushes, and what else stands there but the trees, in
+    // bands of the pool's own, each in one plain shape: [kind, its band, from, to (m)]. Out of sight but for the mirrors' pass
+    // (src/render/mirrors.js)
+    const plain = this.kinds.filter(K => !K.direct && K.layer < 0 && K.k !== 'brush' && K !== imp).map(K => [K.k, K.bands.length - 1, 0, REAR]);
+    this.rears = [['cover', 1, 0, 16], ['cover', 2, 16, 42], ['brush', 1, 0, REAR], ...plain].flatMap(([k, i, d0, d1]) => { const K = this.kinds.find(x => x.k === k), b = K?.bands[i]; return b ? [{ K, d0, d1, b: { ...b, cap: 0, n: 0, meshes: [], mat: null, parts: b.parts.map(p => ({ ...p, geo: sharing(p.geo) })) } }] : []; });
+    for (const r of this.rears) (r.K.rears ??= []).push(r);
     this.pass = { on: false, list: [], i: 0, w: 0, done: 0, pos: new THREE.Vector3() }; this.last = new THREE.Vector3(1e9, 0, 0); this.lastT = 0;
     this.stats = { drawn: 0, sweepMs: 0, classMs: 0 }; this.ver = 0; this.cast = false;
     // warm-up: every band's meshes exist from the start (main.js's compileAsync sees them) and draw (count 0)
@@ -159,7 +169,7 @@ export class VegPool {
       const K = this.byKi[ki];
       if (!arr) return; const n = arr.length / IREC, e = { ki, n, arr, ox, oz, M: new Float32Array(n * 16), C: new Float32Array(n * 3), G: new Float32Array(n * 2), P: new Float32Array(n * 3) }, { G, P } = e;
       for (let i = 0; i < n; i++) { const o = i * IREC; G[i * 2] = arr[o + 8] ?? 0.5; G[i * 2 + 1] = arr[o + 4]; P[i * 3] = arr[o] + ox; P[i * 3 + 1] = arr[o + 1] - 0.05; P[i * 3 + 2] = arr[o + 2] + oz; }
-      if (K?.direct) cells(e); else for (let i = 0; i < n; i++) write(e, i, K?.sp);
+      if (K?.direct || K?.k === 'brush') cells(e); if (!K?.direct) { for (let i = 0; i < n; i++) write(e, i, K?.sp); e.done?.fill(1); }
       if (K?.direct && K.bands.some(b => b.thin)) { e.h = new Uint16Array(n); for (let i = 0; i < n; i++) e.h[i] = ((i * 2654435761) >>> 0) % 1000; }   // which ones a thinned band leaves out (h < thin)
       if (K?.fade) { const b0 = K.layer >= 0 ? IMP : HID; e.bd = new Uint8Array(n).fill(b0); e.pb = new Uint8Array(n).fill(b0); e.ts = new Float32Array(n); }   // band, band before, time of the switch (0: long ago)
       if (K?.layer >= 0) {
@@ -465,6 +475,28 @@ export class VegPool {
         if (this.inView(e, i, K, pos)) this.put(K, b, e, i, s, 0);
       }
     }
+  }
+  // the verge behind the car at (x, z) that drives toward (fx, fz): a wedge as wide as the mirrors see
+  rear(x, z, fx, fz) {
+    for (const r of this.rears) r.b.n = 0;
+    for (const c of this.chunks.values()) { if (Math.abs(c.cx - x) > 64 + REAR || Math.abs(c.cz - z) > 64 + REAR) continue;
+      for (const e of c.per) { const K = this.byKi[e.ki]; if (!K?.rears) continue;
+        if (!e.at) { for (const r of K.rears) for (let i = 0; i < e.n; i++) this.rearPut(r, e, i, x, z, fx, fz); continue; }   // (a few to a chunk)
+        const reach = K.rears.at(-1).d1 + CG * 0.71;
+        for (let k = 0; k < CN * CN; k++) {
+          const j0 = e.at[k], j1 = e.at[k + 1]; if (j0 === j1) continue;
+          const mx = e.ox + ((k % CN) + 0.5) * CG - x, mz = e.oz + (Math.floor(k / CN) + 0.5) * CG - z; if (mx * fx + mz * fz > CG * 0.71 || mx * mx + mz * mz > reach * reach) continue;
+          if (!e.done[k]) { e.done[k] = 1; for (let j = j0; j < j1; j++) write(e, e.ord[j], null); }
+          for (const r of K.rears) for (let j = j0; j < j1; j++) this.rearPut(r, e, e.ord[j], x, z, fx, fz);
+        }
+      }
+    }
+    for (const { b } of this.rears) { this.upload(b, b.n); for (const m of b.meshes) m.visible = false; }
+  }
+  rearPut({ K, d0, d1, b }, e, i, x, z, fx, fz) {
+    const dx = e.P[i * 3] - x, dz = e.P[i * 3 + 2] - z, back = -(dx * fx + dz * fz), d = Math.hypot(dx, dz);
+    if (back < -1 || d < d0 || d >= d1 || Math.abs(dx * fz - dz * fx) > 4 + back || (e.h && e.h[i] < b.thin)) return;
+    this.put(K, b, e, i, b.thinS * (b.last ? 1 - smooth01((d / d1 - 0.75) * 4) : 1), 0);
   }
   update(camera) {
     camera.updateMatrixWorld(); const pos = _pos.setFromMatrixPosition(camera.matrixWorld), now = performance.now(), P = this.pass;

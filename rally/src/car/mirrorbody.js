@@ -2,7 +2,7 @@
 // 2.5 mm thick and a flat black plate just behind it that stands for the glass (its few corners miss the rim by up to
 // 2 mm, so the inside of the shell showed through the slits), and no rear-view mirror at all. Built here:
 //  - doors: the plate goes; the glass lies 3 mm behind the rim's face and 2.5 mm away from it all round, its outline
-//    taken from the rim's own, over a black tray that closes the housing;
+//    taken from the rim's own, over a black tray that closes the housing; a rounded bead covers the rim's corners;
 //  - rear-view: a panoramic glass in a slim shell, on a ball joint and an arm glued to the windscreen behind the sun strip.
 //   mirrorParts(model, spec) -> [{ name, c, u, v, n, w, h, geo, body }], see below     garageGlass(model, spec) -> Mesh
 // Model frame: metres, x = left, y = up (ground 0), z = forward. spec: CARS[id].mirrors in src/car/carModel.js.
@@ -64,9 +64,11 @@ function doorMirror(m) {
   const R = frame(V(...m.c), V(...m.n)), rim = m.c[0] > 0 ? m.rim : m.rim.map(([a, b]) => [-a, b]).reverse();   // one outline, measured on the left; the right one is its mirror image
   const glass = grow(round(round(evenly(rim, 96))), -GAP);
   const tray = skin(R, [[scale(rim, .75), -FLOOR, C.groove], [rim, -FLOOR, C.groove], [rim, -.2, C.groove], [grow(rim, .5), -.05, C.groove]]);   // its lip lies inside the rim's thickness: no slit
+  // the model's rim is a loop of 28 straight pieces, 2.3 mm high: a rounded bead over it, smooth like the glass and wide enough to hide its corners
+  const edge = round(round(evenly(rim, 96))), bead = skin(R, [[-.45, -1.6], [-.45, 2], [.3, 2.7], [1.8, 2.9], [3.4, 2.5], [4.5, 1.2], [4.6, -3]].map(([d, h]) => [grow(edge, d), h, C.shell]));
   const lid = skin(R, [[rim, -FLOOR - .1, C.groove]], true);   // seen from the front, through the slits round the housing's lamp
   const { F, O, w, h } = centred({ ...R, c: at(R, 0, 0, -SUNK) }, glass);
-  return { name: m.name, ...F, w, h, geo: face(F, O), body: mergeGeometries([tray, lid]) };
+  return { name: m.name, ...F, w, h, geo: face(F, O), body: mergeGeometries([tray, bead, lid]) };
 }
 
 function rearView(m) {
@@ -124,7 +126,7 @@ function polished(p) {
 // All the bodies as one mesh; glasses: the polished ones with them. One material for both, so a car that joins later
 // brings no new shader: a colour brighter than half is glass.
 export function mirrorBody(parts, glasses = false) {
-  const g = mergeGeometries(parts.flatMap(p => glasses ? [p.body, polished(p)] : [p.body])), m = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .62, metalness: 0, name: 'mirrors' });
+  const g = mergeGeometries(parts.flatMap(p => glasses ? [p.body, polished(p)] : [p.body])), m = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .8, metalness: 0, name: 'mirrors' });   // grained: at .62 the low sun drew a white line along the top
   m.onBeforeCompile = sh => { sh.fragmentShader = sh.fragmentShader.replace('#include <metalnessmap_fragment>', '#include <metalnessmap_fragment>\nif (vColor.r > .5) { roughnessFactor = .04; metalnessFactor = 1.; }'); };
   m.customProgramCacheKey = () => 'mirrorBody';
   const mesh = new THREE.Mesh(g, m); mesh.name = 'mirror-bodies'; mesh.receiveShadow = true; return mesh;

@@ -18,15 +18,19 @@
 // in the frame of the world pass.
 //   Rays that pass the picture's edge see the edge go on; far past it (a glass seen from outside at odd angles) they end in
 // the environment map: sky, trees, ground.
-// Cost control of the world pass: no shadow-map pass, vegetation from the far impostor tier only (the near tiers are
-// frustum-culled for the main camera, so behind the car they would be holes), no rain or snow in the air, no
-// post-processing, the main pass's shader variants (see target()), nothing at all while no glass is in view.
+//   Both are drawn in the shade of a shadow map of their own round and behind the car (look.js placeRear), and the world
+// with a verge of its own (vegpool.js rear): the main view's maps and plants follow the driver's head. Both are sorted
+// and drawn again every few metres, in the frames that have no other mirror picture.
+// Cost control of the world pass: trees from the far impostor tier only, all else that grows or lies there in its plainest
+// shape and for a few dozen metres, no rain or snow in the air, no post-processing, the main pass's shader variants (see
+// target()), nothing at all while no glass is in view.
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { mirrorParts, mirrorBody } from '../car/mirrorbody.js';
 import { RUNS } from '../car/carModel.js';
 import { GRIME_GLSL } from '../car/grime.js';
-import { LOOK } from './look.js';
+import { LOOK, NO_AO, shadeBehind } from './look.js';
+import { U } from './materials.js';
 import { LAMPS } from './lamps.js';
 import { IMPREF } from './veg.js';
 import { VIEWU } from '../world/viewcone.js';
@@ -70,7 +74,7 @@ const FRAG = /* glsl */`
 flat varying int vM; varying vec3 vO, vV; flat varying vec3 vE;
 uniform vec3 uC[MIRRORS], uN[MIRRORS], uU[MIRRORS], uW[MIRRORS], uLo[MIRRORS], uHi[MIRRORS]; uniform vec2 uK[MIRRORS];   // middle, optical normal, axes, box; curvature, door mirror
 uniform mat4 uTile[MIRRORS], uWorld; uniform sampler2D tWorld, tNear, tCar0, tCar1, tCar2, tEnv;
-uniform mat4 modelMatrix; uniform vec3 uDirtCol; uniform float uDirt, uRainC, uTimeC, uGroundE;
+uniform mat4 modelMatrix; uniform vec3 uDirtCol, uRoadA; uniform float uDirt, uRainC, uTimeC, uGroundE;
 float dHash(vec3 p) { p = fract(p * .1031); p += dot(p, p.zyx + 31.32); return fract((p.x + p.y) * p.z); }
 ${GRIME_GLSL}
 ${RUNS}
@@ -82,12 +86,15 @@ vec3 shown(vec3 L) {
   return linearToOutputTexel(vec4(L, 1.)).rgb;
 }
 // the shared pictures are tone-mapped and encoded already: what is added to them goes the same way first
+// (MARK: the alpha by which the ambient occlusion of the post chain knows a glass, look.js)
 #ifdef SHARED
 #define ADDED(L) shown(L)
 #define DONE(L) (L)
+#define MARK 1.
 #else
 #define ADDED(L) (L)
 #define DONE(L) shown(L)
+#define MARK ${NO_AO.toFixed(1)}
 #endif
 vec4 carPic(int i, vec2 s) { return i == 0 ? texture2D(tCar0, s) : i == 1 ? texture2D(tCar1, s) : texture2D(tCar2, s); }
 void main() {
@@ -96,47 +103,52 @@ void main() {
   vec3 P = vE + V * (dot(C - vE, N) / min(dot(V, N), -${GRAZE}));
   vec2 o = vec2(dot(P - C, uU[i]), dot(P - C, uW[i]));
   vec3 n = normalize(N + (uU[i] * o.x + uW[i] * o.y) * uK[i].x), R = V - 2. * min(dot(V, n), 0.) * n;
-  float plain = 1., shade = 0., door = uK[i].y;
-  if (uRainC > .01) {   // rain on the door mirrors: a drop is a lens with the whole surroundings in it, upside down
-    vec4 q = dropsAt(vO.xy, uRainC * .7, 1.) * door; R = normalize(R - (uU[i] * q.x + uW[i] * q.y) * q.w); shade = q.z * q.w; plain = 1. - smoothstep(.1, .5, q.w); }
+  float plain = 1., rim = 0., door = uK[i].y;
+  if (uRainC > .01) {   // rain on the door mirrors: a drop is a lens with the whole surroundings in it, upside down, more and more bent toward its dark edge. (Half as big as on the car's panes: seen from close by)
+    vec4 q = dropsAt(vO.xy * 2., uRainC * .7, 1.) * door; float b = dot(q.xy, q.xy); R = normalize(R - (uU[i] * q.x + uW[i] * q.y) * q.w * (.6 + .9 * b)); rim = b * b * q.w; plain = 1. - smoothstep(.1, .5, q.w); }
   R += (1. - step(1e-5, abs(R))) * 1e-5;
   // the car: where the ray meets the inside of its box
   vec3 t = (mix(uLo[i], uHi[i], step(0., R)) - P) / R; t += step(t, vec3(0.)) * 1e3;   // (behind: never)
   vec4 c = uTile[i] * vec4(P + R * min(t.x, min(t.y, t.z)), 1.);
   vec4 car = carPic(i, clamp(c.xy / c.w, 0., 1.)) * step(0., c.w) * plain;
   // the world: along the ray, in steps of 1 / distance (q), until it is behind something in the picture's depth.
-  // What stands there is met if the ray at its distance finds it again (a post; else it only passes behind it), or if
-  // what the last two steps saw belongs together (a slope between them). What a ray meets behind a post the camera
-  // could not see: the picture just before the post fills it. The search starts where the nearest post can stand, or a
+  // What stands there is met if the ray at its distance finds it again (a post, a slope close by), or if the ray, halving
+  // the last step, comes up to it. Otherwise it only passes behind it, and what it meets there the camera could not see:
+  // the picture just before the thing's edge fills it. The search starts where the nearest post can stand, or a
   // little above the ground. Steps of 3 pixels of the Quest's picture, the least width of anything in tNear: a few in the
   // rear-view mirror, whose eye is close to the camera, ~45 in the door mirrors, ~15 on the road close by
   float q1 = 1. / ${FAR.toFixed(1)}, q = max(1. / ${NEAR.toFixed(1)}, -1.4 * R.y / max(P.y, .1));
   vec4 A = uWorld * vec4(P, 1.), D = uWorld * vec4(R, 0.); vec4 c0 = D + A * q, c1 = D + A * q1;
   float steps = clamp(ceil(length((c0.xy / c0.w - c1.xy / c1.w) * vec2(512., 128.)) / 3.), 2., 64.), dq = (q - q1) / steps;
   #define SEEN texture2D(tNear, c.xy / c.w * .5 + .5).r * c.w   /* q of what the picture shows there */
-  float was = 1., before = q;
+  float edge = -1.; bool behind = false;
   for (float k = 0.; k <= steps; k++) {
-    c = D + A * q; float hit = SEEN, in_front = q - hit;
-    if (in_front <= 0.) {
-      c = D + A * hit; float on = SEEN; if (k == 0. || abs(on - hit) < dq) { q = on; was = 1.; break; }
-      if (was >= 0. && was - in_front < 2. * dq) { q += dq * in_front / (in_front - was); break; }
-      if (was > 0.) before = q + 2. * dq;
+    c = D + A * q; float hit = SEEN;
+    if (q > hit) {
+      behind = false;
+      if (q - hit < dq) { c = D + A * hit; if (abs(SEEN - hit) < .0006 + .02 * hit) { q = hit; break; } }
+    } else if (k == 0.) { c = D + A * hit; q = SEEN; break;
+    } else if (!behind) {
+      float a = q + dq, b = q;
+      for (int j = 0; j < 4; j++) { float m = .5 * (a + b); c = D + A * m; if (m > SEEN) a = m; else b = m; }
+      c = D + A * b; if (SEEN - b < .0012 + .04 * b) { q = b; break; }
+      behind = true; edge = a;
     }
-    was = in_front; q -= dq;
+    q -= dq;
   }
-  q = max(was < 0. ? before : q, q1);
+  q = max(behind ? edge : q, q1);
   // past the picture's edge (the car has turned or driven on since) the edge goes on: the road just behind is still road,
   // the sky's tone there flashed as a pale strip along the bottom of the glass
   c = D + A * q; vec2 s = c.xy / c.w; vec2 e = abs(s); float in_ = c.w > 0. ? smoothstep(4., 2., max(e.x, e.y)) * plain : 0.; s = clamp(s, -.99, .99);
   vec3 L = in_ > 0. ? texture2D(tWorld, s * .5 + .5).rgb : vec3(0.);
-  if (in_ < 1.) L = mix(ADDED(textureCubeUV(tEnv, mat3(modelMatrix) * R, .15).rgb), L, in_);
-  L = (car.rgb + L * (1. - car.a)) * REFLECT;
-  L *= 1. + .25 * shade;
+  if (in_ < 1.) { vec3 W = mat3(modelMatrix) * R;   // (in a drop the ground is the road the car stands on)
+    L = mix(ADDED(mix(uRoadA * uGroundE, textureCubeUV(tEnv, W, mix(.4, .15, plain)).rgb, max(plain, smoothstep(-.35, .15, W.y)))), L, in_); }
+  L = (car.rgb + L * (1. - car.a)) * REFLECT * (1. - .6 * rim);
   // the road's dust on the door mirrors, washed off by the rain
   if (door * uDirt > .01) { vec4 g = grimeAt(vec3(vO.xy, 0.), vec3(0., 0., 1.)); float a = uDirt * (1. - .85 * uRainC) * door;
     float dust = clamp(.45 * a * (.35 + .9 * g.b) + .5 * cover(g.r, a * .16, .12), 0., .6); L = mix(L, ADDED(uDirtCol * uGroundE * .55), dust); }
   L *= mix(.45, 1., smoothstep(.0, 1., vO.z));   // the ground edge
-  gl_FragColor = vec4(DONE(L), 1.);
+  gl_FragColor = vec4(DONE(L), MARK);
 }`;
 
 // The world picture's depth as 1 / distance, with everything that stands before something else a pixel wider: the pixel on
@@ -155,40 +167,41 @@ void main() {
 export class Mirrors {
   // camera: the main camera (its rig is where the headset's eyes hang)
   constructor(renderer, scene, car, q, veg, camera) {
-    Object.assign(this, { renderer, scene, car, veg, camera, frame: 0, glass: [], list: [], eye: [new THREE.Vector3(), new THREE.Vector3()], eyes: 0, mid: new THREE.Vector3(), look: new THREE.Vector3() });
+    Object.assign(this, { renderer, scene, car, veg, camera, frame: 0, glass: [], list: [], eye: [new THREE.Vector3(), new THREE.Vector3()], eyes: 0, mid: new THREE.Vector3(), look: new THREE.Vector3(), post: !!q.post });
     const spec = car.mirrors; if (!spec?.length) return;
     const quest = /quest/i.test(q.name || '');
-    this.every = quest ? 3 : 1; this.shared = !q.post;
+    this.every = quest ? 3 : 1; this.size = quest ? [1024, 256] : [1536, 384];
     const parts = mirrorParts(car.model, spec), side = m => Math.sign(m.c.x) * (Math.abs(m.c.x) > 0.4);
     for (const [i, p] of parts.entries()) {
       const s = spec.find(x => x.name === p.name), door = side(p), w = Math.ceil(p.w * TILE / 8) * 8, h = Math.ceil(p.h * TILE / 8) * 8;
       const lo = door ? new THREE.Vector3(door > 0 ? FLANK.x : -9, 0, FLANK.z) : CABIN[0], hi = door ? new THREE.Vector3(door > 0 ? 9 : -FLANK.x, 9, 9) : CABIN[1];
-      this.list.push({ ...p, door, k: +s.convex || 0, aim: s.aim || [0, 0], lo, hi, N: new THREE.Vector3(), rt: this.target(w, h), tile: new THREE.Matrix4(),
+      this.list.push({ ...p, door, k: +s.convex || 0, aim: s.aim || [0, 0], lo, hi, N: new THREE.Vector3(), size: [w, h], tile: new THREE.Matrix4(),
         seen: false, fresh: false, ref: new THREE.Vector3(), fwd: new THREE.Vector3(), where: new THREE.Vector3(), exp: 0, lamps: false, at: 0 });
     }
-    this.rt = this.target(...(quest ? [1024, 256] : [1536, 384]), true);
     this.cam = new THREE.PerspectiveCamera(45, 4, 0.3, camera.far);   // as far as the horizon mesh: without it the road's gap in the trees showed the bare sky down to the ground
     this.reach = quest ? 260 : 600;   // m: the start's gantry and clock (12 draws) are left out past it; all else but the horizon is streamed to 200-300 m behind the car
-    this.nearer = new THREE.WebGLRenderTarget(this.rt.width, this.rt.height, { type: THREE.HalfFloatType, format: THREE.RedFormat, minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter, depthBuffer: false });
+    this.nearer = new THREE.WebGLRenderTarget(...this.size, { type: THREE.HalfFloatType, format: THREE.RedFormat, minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter, depthBuffer: false });
     this.sheet = new THREE.Scene(); this.sheetCam = new THREE.Camera(); this.sheetCam.name = 'mirror-depth';
     const tri = new THREE.Mesh(new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute([-1, -1, 0, 3, -1, 0, -1, 3, 0], 3)), new THREE.ShaderMaterial({ name: 'mirror-depth', vertexShader: 'void main() { gl_Position = vec4(position, 1.); }', fragmentShader: NEARER, depthTest: false, depthWrite: false,
-      uniforms: { tDepth: { value: this.rt.depthTexture }, uZ: { value: new THREE.Vector2(1 / this.cam.near, 1 / this.cam.near - 1 / this.cam.far) } } }));
+      uniforms: { tDepth: { value: null }, uZ: { value: new THREE.Vector2(1 / this.cam.near, 1 / this.cam.near - 1 / this.cam.far) } } }));
     tri.frustumCulled = false; this.sheet.add(tri);
     this.car1 = new THREE.PerspectiveCamera(20, 2, 0.5, 6);
     for (const c of [this.cam, this.car1]) c.matrixAutoUpdate = c.matrixWorldAutoUpdate = false;
     this.cam.name = 'mirror-world'; this.car1.name = 'mirror-car';
+    this.verge = new THREE.Vector3(1e9); this.toward = new THREE.Vector3();   // where the verge was last sorted
     this.pos = new THREE.Vector3();   // the world camera, model frame: see aim()
     this.VP = new THREE.Matrix4(); this.inv = new THREE.Matrix4(); this.box = new Float64Array(4);
-    this.build(parts); this.aimed = new THREE.Vector3(1e9); this.aim();
+    this.build(parts); this.seat = car.eye.clone(); this.aimed = new THREE.Vector3(1e9); this.aim();
     this.falling = scene.getObjectByName('weather');   // rain streaks, snowflakes
-    this.near = null; this.far = new THREE.Vector3(1e9, 0, 0);   // every tree: with a limit (120 m on Quest) the wall of trees along the road ended in a straight vertical edge before the fog
+    this.near = []; this.far = new THREE.Vector3(1e9, 0, 0);   // every tree: with a limit (120 m on Quest) the wall of trees along the road ended in a straight vertical edge before the fog
   }
   // Shader variants: three draws into a plain render target linear and without tone mapping, so every material the
   // mirror met first compiled a second program mid-drive (up to 200 ms on Quest). Without post (Quest) the main pass draws
   // to the screen / XR target tone-mapped and sRGB-encoded; flagging the mirrors' targets like an XR target gives their
   // draws exactly those program parameters (shared programs, nothing new to compile). Their textures are stored as plain
   // RGBA8 (no hardware sRGB), so the glass shows the encoded, tone-mapped picture as it is.
-  // With post (PC) the main pass itself draws linear into a half-float target, which the mirrors already match.
+  // With post (PC) the main pass itself draws linear into a half-float target, which the mirrors already match; in a PC's
+  // headset it does as on Quest (look.js render), and so do they (pictures()).
   // 4 samples: no program depends on them, and the leaves' alpha-to-coverage needs them. They are resolved by a copy, which
   // every device does alike, not in the headset's tile memory, where what becomes of the depth is up to the driver.
   // depth: readable afterwards
@@ -198,15 +211,24 @@ export class Mirrors {
     if (this.shared) { rt.isXRRenderTarget = true; rt.texture.colorSpace = this.renderer.outputColorSpace; rt.texture.internalFormat = 'RGBA8'; }
     return rt;
   }
+  // all the pictures, of the kind the main pass draws now: at the start, and when a PC's headset takes over from its screen or gives back
+  pictures() {
+    const { list, mat } = this, u = mat.uniforms, on = this.shared = !this.post || this.renderer.xr.isPresenting;
+    this.rt?.dispose(); this.rt = this.target(...this.size, true); u.tWorld.value = this.rt.texture; this.sheet.children[0].material.uniforms.tDepth.value = this.rt.depthTexture;
+    for (const m of list) { m.rt?.dispose(); m.rt = this.target(...m.size); m.fresh = false; }
+    for (let i = 0; i < 3; i++) u['tCar' + i].value = list[Math.min(i, list.length - 1)].rt.texture;
+    mat.defines.REFLECT = on ? '.904' : '.8'; if (on) mat.defines.SHARED = ''; else delete mat.defines.SHARED;   // .8 of the light: .904 of an encoded value
+    mat.needsUpdate = true; this.frame = 0;
+  }
   build(parts) {
     const { car, scene, list } = this, model = car.model, n = list.length, arr = f => ({ value: list.map(f) }), env = scene.environment, L = car.look;
     const mip = Math.log2(env.image.height) - 2;   // as three sizes its own env map lookups
     const mat = this.mat = new THREE.ShaderMaterial({ name: 'mirror', vertexShader: VERT, fragmentShader: FRAG,
-      defines: { MIRRORS: n, REFLECT: this.shared ? '.904' : '.8', ENVMAP_TYPE_CUBE_UV: '', CUBEUV_TEXEL_WIDTH: 1 / (3 * Math.max(2 ** mip, 112)), CUBEUV_TEXEL_HEIGHT: 1 / env.image.height, CUBEUV_MAX_MIP: mip.toFixed(1), ...(this.shared ? { SHARED: '' } : {}) },   // .8 of the light: .904 of an encoded value
+      defines: { MIRRORS: n, ENVMAP_TYPE_CUBE_UV: '', CUBEUV_TEXEL_WIDTH: 1 / (3 * Math.max(2 ** mip, 112)), CUBEUV_TEXEL_HEIGHT: 1 / env.image.height, CUBEUV_MAX_MIP: mip.toFixed(1) },
       uniforms: { uC: arr(m => m.c), uN: arr(m => m.N), uU: arr(m => m.u), uW: arr(m => m.v), uLo: arr(m => m.lo), uHi: arr(m => m.hi), uK: arr(m => new THREE.Vector2(m.k, m.door ? 1 : 0)), uTile: arr(m => m.tile),
-        uWorld: { value: new THREE.Matrix4() }, tWorld: { value: this.rt.texture }, tNear: { value: this.nearer.texture }, tEnv: { value: env },
-        uDirt: L.uDirt, uDirtCol: L.uDirtCol, uGrime: L.uGrime, uRainC: L.uRainC, uTimeC: L.uTimeC, uGroundE: L.uGroundE } });
-    for (let i = 0; i < 3; i++) mat.uniforms['tCar' + i] = { value: list[Math.min(i, n - 1)].rt.texture };
+        uWorld: { value: new THREE.Matrix4() }, tWorld: { value: null }, tCar0: { value: null }, tCar1: { value: null }, tCar2: { value: null }, tNear: { value: this.nearer.texture }, tEnv: { value: env },
+        uDirt: L.uDirt, uDirtCol: L.uDirtCol, uGrime: L.uGrime, uRainC: L.uRainC, uTimeC: L.uTimeC, uGroundE: L.uGroundE, uRoadA: L.uRoadA } });
+    this.pictures();
     const mesh = this.mesh = new THREE.Mesh(mergeGeometries(parts.map(pane)), mat); mesh.name = 'mirror-glass'; mesh.castShadow = false;
     model.add(mesh); this.glass.push(mesh);
     const body = mirrorBody(parts.filter(p => p.body)); model.add(body); this.glass.push(body);
@@ -222,23 +244,22 @@ export class Mirrors {
       const x = new THREE.Mesh(g, o.material); x.name = 'mirrored-' + o.name; x.matrixAutoUpdate = false; x.matrix.copy(M); x.renderOrder = o.renderOrder; x.receiveShadow = true; x.layers.set(LAYER + i); model.add(x);
     }
   }
-  // the driver sets the glasses from the seat: the normal halves the angle between the eye and the direction to be seen in
+  // the driver sets the glasses from the seat (this.seat: its eye, model frame + the car's origin): the normal halves the angle between the eye and the direction to be seen in
   // the middle. aim: [yaw, pitch] degrees from straight back (yaw > 0: to the car's left)
   aim() {
-    this.aimed.copy(this.car.eye); const e = _e.copy(this.car.eye).sub(this.car.model.position);
+    this.aimed.copy(this.seat); const e = _e.copy(this.seat).sub(this.car.model.position);
     for (const m of this.list) { const ay = m.aim[0] * RAD, ap = m.aim[1] * RAD;
       m.N.copy(e).sub(m.c).normalize(); _n.set(Math.sin(ay) * Math.cos(ap), Math.sin(ap), -Math.cos(ay) * Math.cos(ap)); m.N.add(_n).normalize(); m.fresh = false; }
     this.pos.set(0, 0, 0); for (const m of this.list) this.pos.addScaledVector(this.behind(m, e), 1 / this.list.length);   // the world camera: the middle of the mirrored eyes
   }
   // the eye e behind glass m: mirrored at the optical plane, nearer when the glass is convex
   behind(m, e) { const d = m.c.distanceTo(e); reflectRay(m, e, 0, 0); return _p.addScaledVector(_r, -d / (1 + 2 * m.k * d)); }
-  // the near vegetation tiers (hidden while the world picture is drawn); collected once the pool is built
+  // the near vegetation tiers (culled for the main camera: hidden while the world picture is drawn); collected again when the pool has made new meshes
   nearMeshes() {
-    if (this.near) return this.near;
-    const out = [], kinds = this.veg?.kinds || [];
-    for (const K of kinds) if (K) for (const b of K.bands) if (b.near) for (const m of b.meshes) if (m) out.push(m);
-    if (out.length) this.near = out;
-    return out;
+    const { veg, near } = this; if (!veg || this.nearV === veg.meshVer) return near;
+    this.nearV = veg.meshVer; near.length = 0;
+    for (const K of veg.kinds) for (const b of K.bands) if (b.near) near.push(...b.meshes);
+    return near;
   }
   // where the eyes are now, in the model frame. In the headset each eye's own pose of this frame hangs on the rig, which
   // rides in the car; three puts the two together only when it draws
@@ -283,7 +304,7 @@ export class Mirrors {
   }
   // the world without the car, as cheap as a mirror may show it
   world(rt, cam) {
-    const { car, falling } = this;
+    const { car, falling } = this, rears = this.veg?.rears || [];
     const near = this.nearMeshes(), vis = this._vis || (this._vis = []), marks = this.marks ??= ['gantry', 'start-clock'].flatMap(n => this.scene.getObjectsByProperty('name', n));   // (src/stage/dressing.js, there before the first frame)
     for (let i = 0; i < near.length; i++) { vis[i] = near[i].visible; near[i].visible = false; }
     _z.setFromMatrixPosition(cam.matrixWorld); for (const o of marks) o.visible = _d.setFromMatrixPosition(o.matrixWorld).distanceTo(_z) < this.reach;
@@ -291,9 +312,11 @@ export class Mirrors {
     // and out to the end of what is streamed behind the car (200 m), the canopy of the horizon mesh behind it: for the main
     // view the trees there begin to sink into it at 125 m
     _hand.copy(VIEWU.uViewH.value); VIEWU.uViewH.value.set(0.93, 0.99, 0.99, 1.28);
-    car.root.visible = false; if (falling) falling.visible = false;   // (a streak leaves no depth: looked up at what stands behind it, it came out bent)
+    for (const r of rears) for (const m of r.b.meshes) m.visible = m.count > 0;
+    U.uGrain.value = 0.5; car.root.visible = false; if (falling) falling.visible = false;   // (a streak leaves no depth: looked up at what stands behind it, it came out bent)
     this.draw(rt, cam);
-    car.root.visible = true; if (falling) falling.visible = true; IMPREF.value.copy(_ref); VIEWU.uViewH.value.copy(_hand);
+    for (const r of rears) for (const m of r.b.meshes) m.visible = false;
+    U.uGrain.value = 1; car.root.visible = true; if (falling) falling.visible = true; IMPREF.value.copy(_ref); VIEWU.uViewH.value.copy(_hand);
     for (let i = 0; i < near.length; i++) near[i].visible = vis[i]; for (const o of marks) o.visible = true;
   }
   // the parts of the car that mirror m shows, on nothing (alpha 0)
@@ -319,9 +342,9 @@ export class Mirrors {
   }
   draw(rt, cam, scene = this.scene) {
     const r = this.renderer, sm = r.shadowMap, xrOn = r.xr.enabled, auto = sm.autoUpdate, need = sm.needsUpdate, prevRT = r.getRenderTarget();
-    r.xr.enabled = false; sm.autoUpdate = false; sm.needsUpdate = false;
+    r.xr.enabled = false; sm.autoUpdate = false; sm.needsUpdate = false; LOOK.shadows?.asRear(true);
     r.setRenderTarget(rt); r.render(scene, cam);
-    r.setRenderTarget(prevRT); r.xr.enabled = xrOn; sm.autoUpdate = auto; sm.needsUpdate = need;
+    LOOK.shadows?.asRear(false); r.setRenderTarget(prevRT); r.xr.enabled = xrOn; sm.autoUpdate = auto; sm.needsUpdate = need;
   }
   // how stale mirror m's picture of the car is (1: draw it again): the eye has moved by 1/50 of its distance, the car has
   // turned 3 degrees in the light or driven 2 m through the shadows, the exposure has changed by 5 %, the lamps went on
@@ -331,10 +354,14 @@ export class Mirrors {
     _d.setFromMatrixColumn(this.car.model.matrixWorld, 2);
     return Math.max(m.ref.distanceTo(this.mid) / m.dist * 50, _d.distanceTo(m.fwd) / 0.05, _q.setFromMatrixPosition(this.car.model.matrixWorld).distanceTo(m.where) / 2, this.shared ? Math.abs(LOOK.exposure / m.exp - 1) * 20 : 0, m.lamps !== LAMPS.lit ? 9 : 0, (this.frame - m.at) / 80);
   }
-  update(inCabin) {
+  // shift: the headset's own seat setting, { seatY, seatZ } (src/xr/vr.js place): the glasses are set for that seat
+  update(inCabin, shift) {
     if (!this.mesh) return;
-    const f = this.frame++, every = inCabin ? this.every : 8, quest = this.every > 1;
-    this.findEyes(); if (this.aimed.distanceToSquared(this.car.eye) > 1e-8) this.aim();
+    if (this.post && this.shared !== this.renderer.xr.isPresenting) this.pictures();
+    const f = this.frame++, every = inCabin ? this.every : 8, quest = this.every > 1, { seat, car } = this;
+    seat.copy(car.eye); if (shift) { seat.y += shift.seatY || 0; seat.z += shift.seatZ || 0; }
+    this.findEyes(); if (this.aimed.distanceToSquared(seat) > 1e-8) this.aim();
+    if (f === 0 || f % every === 2 % every) this.behindCar(f);
     if (f === 0) for (const m of this.list) this.drawCar(m);   // behind the loading screen: every variant compiles now
     if (f % every === 0 && (f < 9 || this.list.some(m => m.seen))) this.drawWorld(inCabin ? (quest ? 0.035 : 0.012) : 0.06);
     if (!quest || f % (inCabin ? 6 : 8) === 1) {
@@ -342,6 +369,15 @@ export class Mirrors {
       if (best) this.drawCar(best);
     }
     this.mat.uniforms.uWorld.value.multiplyMatrices(this.VP, this.car.model.matrixWorld);
+  }
+  // the shade and the verge behind the car, one of them in a frame (both in the first): when it has gone a few metres or
+  // turned, or trees have come or fallen since (looked at every 120 frames, more often at the start, while they stream in)
+  behindCar(f) {
+    const { veg, verge, toward } = this, M = this.car.model.matrixWorld; if (f && !this.list.some(m => m.seen)) return;
+    const again = !f || (veg?.ver !== this.vegV && f - this.vegF > Math.min(120, f / 4)); if (again) { this.vegV = veg?.ver; this.vegF = f; verge.setScalar(1e9); }
+    _p.setFromMatrixPosition(M); _d.setFromMatrixColumn(M, 2);
+    if ((shadeBehind(_p, _d, again) && f) || !veg || (_p.distanceToSquared(verge) < 16 && _d.dot(toward) > 0.97)) return;
+    verge.copy(_p); toward.copy(_d); const l = Math.hypot(_d.x, _d.z) || 1; veg.rear(_p.x, _p.z, _d.x / l, _d.z / l);
   }
   dispose() { this.rt?.dispose(); this.nearer?.dispose(); this.sheet?.children[0].geometry.dispose(); this.sheet?.children[0].material.dispose(); for (const m of this.list) m.rt.dispose(); for (const g of this.glass) { g.geometry.dispose(); g.material.dispose(); g.removeFromParent(); } }
 }

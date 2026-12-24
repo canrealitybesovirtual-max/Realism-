@@ -248,15 +248,18 @@ Grouped into packages; each is implemented, tested headless / in Node, then tick
   the head and stands at its true depth in the headset). Two pictures are looked up along the reflected ray: the world
   behind (one rear camera, one pass for all glasses, every 3rd frame on Quest, every 8th outside the car, 1024 x 256 fitted
   to what the glasses show, with depth) and the car itself (a small picture per mirror: lining, cage and tail window in the
-  rear-view mirror, the flank in the door mirrors), redrawn only when it has changed. No shadow pass, near vegetation tiers
-  hidden and the impostor tier drawing every tree (the near tiers are culled to the main camera: holes behind the car
-  otherwise) out to the end of what is streamed behind the car (~200 m), the horizon canopy behind them. Glass and bodies:
+  rear-view mirror, the flank in the door mirrors), redrawn only when it has changed. The main view's shadow maps and near
+  vegetation follow the driver's head, so the mirrors have their own: one shadow map round the car and the road behind it
+  (look.js placeRear, drawn again every 8 m) and the verge's grass, bushes, saplings, rocks and logs (vegpool.js rear, sorted every 4 m); the
+  impostor tier draws every tree out to the end of what is streamed behind the car (~200 m), the horizon canopy behind them.
+  The glasses are set for the headset's own seat setting (height, fore / aft). Glass and bodies:
   src/car/mirrorbody.js (door glasses on the housings' own rims, a rear-view mirror on an arm; also in the garage and on
   other players' cars). Per car CARS[id].mirrors in src/car/carModel.js: the place, the way
   the glass is set (aim) and its curvature (convex; the passenger's is wider). Crew: not in the glasses. The night picture is
   dark because the road behind the car is (the main camera looking back shows the same); the brake lamps redden it.
   tools/tests/mirror.cjs measures the glass against a true reflection (aim: under 0.3 degrees), the cost, and that no shader
-  program compiles on the way. Left open: Quest frame time (owner check).
+  program compiles on the way. Left open: Quest frame time (owner check; if the glasses are too dear, cut the 64 steps of the
+  search in mirrors.js to 32).
 - B4 Dash screen (speed / gear / pacenote) is too big: smaller, placed like a real rally display.
   Done: the VR dash display is 18 x 7 cm (was 32 x 15) on top of the dash right of the rim, angled at
   the eye; laid out like a motorsport display (shift lights, speed | gear | stage time, call strip

@@ -196,6 +196,7 @@ export function installFog(sunDir, falloff = 0.01, nCascades = 3) {
 }
 
 // ---- cascaded sun shadows ------------------------------------------------------------------------
+const NOWHERE = new THREE.Matrix4().makeTranslation(9, 9, 9);   // a shadow matrix that puts every point off the map
 const _inv = new THREE.Matrix4(), _v = new THREE.Vector3(), _c = new THREE.Vector3(), _X = new THREE.Vector3(), _Y = new THREE.Vector3();
 // Car square (q.carShadow > 0): light 0 renders only the player's car (LOOK.focus: hull proxy, tyres, crew) into a
 // small fixed square around it (half-size q.carShadowR), every frame. In light space a caster's shadow keeps its
@@ -237,6 +238,11 @@ export class SunCascades {
     this.cheap = q.texQ === 'lo';     // Quest: coarser cascades draw the cheapest geometric LOD
     this.dark = !(sun.intensity > 0);
     this.focus = null;                // the player's car root (addShadowOnly)
+    // The mirrors' map, index n: a light no scene holds, so no program counts it. The cascades lie where the head looks:
+    // in the glasses the trees' shade on the road came and went as it turned. This one lies round the car and the road
+    // behind it (placeRear) and stands in for the last cascade while the mirrors draw (asRear)
+    const rear = new THREE.DirectionalLight(sun.color, 0); rear.castShadow = true; rear.shadow.mapSize.set(this.size, this.size); rear.shadow.autoUpdate = false; rear.shadow.radius = 1; rear.shadow.blurSamples = 8;
+    this.lights.push(rear); this.r.push(0); this.box.push(new Float64Array(6)); this.up.push(upF[nf - 1]); this.rearAt = new THREE.Vector3(1e9); this.kept = [];
   }
   // unit-depth frustum corner rays of the (possibly XR union) projection
   corners(cam) {
@@ -279,6 +285,22 @@ export class SunCascades {
       sh.bias = -0.6 * texel / (cam2.far - cam2.near); sh.normalBias = 1.6 * texel;
       sh.needsUpdate = true;
     }
+  }
+  // the mirrors' map round the car at p (heading f): placed again when the car has gone a quarter of it, the trees stand
+  // still meanwhile (again: they do not). True: placed
+  placeRear(p, f, again) {
+    const R = 32, BACK = 16, { X, Y, dir, n } = this, L = this.lights[n], sh = L.shadow, cam = sh.camera;
+    if (this.dark || (!again && p.distanceToSquared(this.rearAt) < 64)) return false;
+    this.rearAt.copy(p); this.r[n] = R; Object.assign(cam, { left: -R, right: R, top: R, bottom: -R, near: 1, far: 2 * R + this.up[n] + 6 }); cam.updateProjectionMatrix();
+    const texel = 2 * R / this.size, x = Math.round((p.dot(X) - f.dot(X) * BACK) / texel) * texel, y = Math.round((p.dot(Y) - f.dot(Y) * BACK) / texel) * texel, z = p.dot(dir) - f.dot(dir) * BACK, b = this.box[n];
+    L.target.position.copy(X).multiplyScalar(x).addScaledVector(Y, y).addScaledVector(dir, z); L.position.copy(L.target.position).addScaledVector(dir, R + this.up[n]); L.updateMatrixWorld(); L.target.updateMatrixWorld();
+    b[0] = x - R; b[1] = x + R; b[2] = y - R; b[3] = y + R; b[4] = z - R; b[5] = z + R;
+    sh.bias = -0.6 * texel / (cam.far - cam.near); sh.normalBias = 1.6 * texel; return sh.needsUpdate = true;
+  }
+  // while a mirror is drawn (on): the map behind the car answers in the last cascade's place, the others for nothing
+  asRear(on) {
+    const { lights: L, kept: K, F, n } = this, rear = L[n].shadow; if (this.dark || !rear.map) return;
+    for (let i = F; i < n; i++) { const last = i === n - 1; if (on) { K[i] = last ? L[i].shadow : L[i].shadow.matrix; if (last) L[i].shadow = rear; else L[i].shadow.matrix = NOWHERE; } else if (last) L[i].shadow = K[i]; else L[i].shadow.matrix = K[i]; }
   }
   // the car's square: centred on the car (the camera until it exists), snapped to whole texels like the others; its
   // depth range reaches DEEP m below the car so a shadow thrown down a slope / off a crest is still inside it
@@ -394,67 +416,71 @@ class CasterSets {
     // together on each reclassification was the main caster-update spike
     for (const P of this.pools) { pv += P.ver || 0; if (fresh) for (const K of P.kinds || []) for (const b of K.bands) for (const m of b.meshes || []) poolMeshes.add(m); }
     let rebuilt = false;
-    for (let i = S.F; i < this.sets.length; i++) {   // the car's square draws the car alone (no proxies)
-      const set = this.sets[i], L = S.lights[i], R = S.r[i], c = L.target.position;
-      const cx = c.dot(S.X), cy = c.dot(S.Y), cz = c.dot(S.dir), mv = Math.max(Math.abs(cx - set.c[0]), Math.abs(cy - set.c[1]), Math.abs(cz - set.c[2]));
-      const lvl = i - S.F;   // frustum cascade index
+    this.pv = pv;
+    for (let i = S.F; i < S.n; i++) {   // the car's square draws the car alone (no proxies)
+      const set = this.sets[i], R = S.r[i], c = S.lights[i].target.position;
+      const mv = Math.max(Math.abs(c.dot(S.X) - set.c[0]), Math.abs(c.dot(S.Y) - set.c[1]), Math.abs(c.dot(S.dir) - set.c[2]));
       if (mv < R * 0.1 && R === set.R && set.ver === this.ver + pv && S.fwd.dot(set.fwd) > 0.985) continue;
       if (rebuilt && set.R) continue;   // one cascade per frame (the others' margins cover a frame's travel)
       rebuilt = true;
-      set.c[0] = cx; set.c[1] = cy; set.c[2] = cz; set.R = R; set.ver = this.ver + pv; set.fwd.copy(S.fwd);
-      // footprint of the slice in light space, widened by what the camera may still move / turn
-      // before the next rebuild (a tenth of the cascade, ~10 deg)
-      const bx = S.box[i], mg = R * 0.22 + 6, x0 = bx[0] - mg, x1 = bx[1] + mg, y0 = bx[2] - mg, y1 = bx[3] + mg, lo = bx[4] - mg, hi = bx[5] + mg + S.up[i], lod = lvl > 0 ? LOOK.casterLod : null;
-      const inCol = (x, y, z, rad) => { const u = x * S.X.x + y * S.X.y + z * S.X.z, v = x * S.Y.x + y * S.Y.y + z * S.Y.z, w = x * S.dir.x + y * S.dir.y + z * S.dir.z;
-        return u > x0 - rad && u < x1 + rad && v > y0 - rad && v < y1 + rad && w > lo - rad && w < hi + rad; };
-      for (const p of set.proxy.values()) p.count = 0;
-      // plain instanced casters
-      for (const o of this.src) {
-        if (poolMeshes.has(o)) continue;
-        if (!o.geometry.boundingSphere) o.geometry.computeBoundingSphere();
-        _s.copy(o.boundingSphere || o.geometry.boundingSphere).applyMatrix4(o.matrixWorld); if (!o.boundingSphere) _s.radius += 200;
-        if (!inCol(_s.center.x, _s.center.y, _s.center.z, _s.radius)) continue;
-        const lw = lod?.get(o.geometry), p = this.proxyFor(set, lw ? lw.geo : o.geometry, lw ? lw.mat : o.material, o.customDepthMaterial), a = o.instanceMatrix.array, mw = o.matrixWorld;
-        for (let k = 0; k < o.count; k++) {
-          _p.set(a[k * 16 + 12], a[k * 16 + 13], a[k * 16 + 14]).applyMatrix4(mw);
-          if (!inCol(_p.x, _p.y, _p.z, 0)) continue;
-          _m4.fromArray(a, k * 16).premultiply(mw); _m4.toArray(_tmp16); this.push(p, _tmp16, 0, null);
-        }
-      }
-      // vegetation pools: every instance of every band (not frustum-culled); coarser cascades use
-      // the next band's (cheaper) parts
-      for (const P of this.pools) for (const K of P.kinds || []) {
-        const nb = K.bands.length, lastGeo = K.bands.reduce((a, b, bi) => (b.parts.some(x => x.imp) ? a : bi), 0);
-        const rad = (K.r || 3) * 2;
-        K.bands.forEach((b, bi) => {
-          // Quest (S.cheap): every cascade, the near one too, draws the cheapest geometric LOD (a 1024 map cannot show
-          // the difference); kinds whose cheap LOD casts nothing (rocks, shrubs: LOD0 only) keep their own band
-          const ub = (lvl === 0 && !S.cheap) || bi > lastGeo ? bi : S.cheap ? lastGeo : Math.min(bi + lvl, lastGeo);
-          let parts = (K.bands[ub] || b).parts.filter(x => x.shadow); if (!parts.length && ub !== bi) parts = b.parts.filter(x => x.shadow);
-          if (!parts.length) return;
-          const prox = parts.map(x => this.proxyFor(set, x.geo, x.mat, x.depthMat));
-          if (b.near) { const L = b.cand; if (!L) return;
-            for (let j = 0; j < L.n; j++) { const e = L.e[j], k = L.i[j]; if (L.c[j] > 0) continue;   // a copy fading out: its next band casts
-              if (!inCol(e.P[k * 3], e.P[k * 3 + 1], e.P[k * 3 + 2], rad)) continue;
-              for (const p of prox) this.push(p, e.M, k * 16, { a: e.G, o: k * 2, s: 2 }); } }
-          else if (b.mat && b.fill) { const M = b.mat.array, Gi = b.inst?.array;
-            const scan = (k0, k1) => { for (let k = k0; k < k1; k++) { if (!inCol(M[k * 16 + 12], M[k * 16 + 13], M[k * 16 + 14], rad)) continue;
-              for (const p of prox) this.push(p, M, k * 16, Gi ? { a: Gi, o: k * 2, s: 2 } : null); } };
-            // far band in per-chunk blocks (world/vegpool.js): whole chunks outside the footprint are skipped
-            if (b.blocks) { for (const B of b.blocks.values()) if (inCol(B.x, B.y, B.z, B.r + rad)) scan(B.o, B.o + B.n); }
-            else scan(0, b.fill); }
-        });
-      }
-      for (const p of set.proxy.values()) for (const [a, sz] of [[p.instanceMatrix, 16], ...p.geometry.inst.map(n => [p.geometry.attributes[n], p.geometry.attributes[n].itemSize])]) {
-        if (!p.count) continue; a.clearUpdateRanges(); a.addUpdateRange(0, p.count * sz); a.needsUpdate = true; }   // upload what is used, not the whole capacity
+      // widened by what the camera may still move / turn before the next rebuild (a tenth of the cascade, ~10 deg)
+      this.build(S, i, R * 0.22 + 6);
     }
+  }
+  // the caster copies of map i: its footprint in light space, mg m wider
+  build(S, i, mg) {
+    const set = this.sets[i], poolMeshes = this._pm, c = S.lights[i].target.position, lvl = i - S.F;   // frustum cascade index
+    set.c[0] = c.dot(S.X); set.c[1] = c.dot(S.Y); set.c[2] = c.dot(S.dir); set.R = S.r[i]; set.ver = this.ver + this.pv; set.fwd.copy(S.fwd);
+    const bx = S.box[i], x0 = bx[0] - mg, x1 = bx[1] + mg, y0 = bx[2] - mg, y1 = bx[3] + mg, lo = bx[4] - mg, hi = bx[5] + mg + S.up[i], lod = lvl > 0 ? LOOK.casterLod : null;
+    const inCol = (x, y, z, rad) => { const u = x * S.X.x + y * S.X.y + z * S.X.z, v = x * S.Y.x + y * S.Y.y + z * S.Y.z, w = x * S.dir.x + y * S.dir.y + z * S.dir.z;
+      return u > x0 - rad && u < x1 + rad && v > y0 - rad && v < y1 + rad && w > lo - rad && w < hi + rad; };
+    for (const p of set.proxy.values()) p.count = 0;
+    // plain instanced casters
+    for (const o of this.src) {
+      if (poolMeshes.has(o)) continue;
+      if (!o.geometry.boundingSphere) o.geometry.computeBoundingSphere();
+      _s.copy(o.boundingSphere || o.geometry.boundingSphere).applyMatrix4(o.matrixWorld); if (!o.boundingSphere) _s.radius += 200;
+      if (!inCol(_s.center.x, _s.center.y, _s.center.z, _s.radius)) continue;
+      const lw = lod?.get(o.geometry), p = this.proxyFor(set, lw ? lw.geo : o.geometry, lw ? lw.mat : o.material, o.customDepthMaterial), a = o.instanceMatrix.array, mw = o.matrixWorld;
+      for (let k = 0; k < o.count; k++) {
+        _p.set(a[k * 16 + 12], a[k * 16 + 13], a[k * 16 + 14]).applyMatrix4(mw);
+        if (!inCol(_p.x, _p.y, _p.z, 0)) continue;
+        _m4.fromArray(a, k * 16).premultiply(mw); _m4.toArray(_tmp16); this.push(p, _tmp16, 0, null);
+      }
+    }
+    // vegetation pools: every instance of every band (not frustum-culled); coarser cascades use
+    // the next band's (cheaper) parts
+    for (const P of this.pools) for (const K of P.kinds || []) {
+      const nb = K.bands.length, lastGeo = K.bands.reduce((a, b, bi) => (b.parts.some(x => x.imp) ? a : bi), 0);
+      const rad = (K.r || 3) * 2;
+      K.bands.forEach((b, bi) => {
+        // Quest (S.cheap): every cascade, the near one too, draws the cheapest geometric LOD (a 1024 map cannot show
+        // the difference); kinds whose cheap LOD casts nothing (rocks, shrubs: LOD0 only) keep their own band
+        const ub = (lvl === 0 && !S.cheap) || bi > lastGeo ? bi : S.cheap ? lastGeo : Math.min(bi + lvl, lastGeo);
+        let parts = (K.bands[ub] || b).parts.filter(x => x.shadow); if (!parts.length && ub !== bi) parts = b.parts.filter(x => x.shadow);
+        if (!parts.length) return;
+        const prox = parts.map(x => this.proxyFor(set, x.geo, x.mat, x.depthMat));
+        if (b.near) { const L = b.cand; if (!L) return;
+          for (let j = 0; j < L.n; j++) { const e = L.e[j], k = L.i[j]; if (L.c[j] > 0) continue;   // a copy fading out: its next band casts
+            if (!inCol(e.P[k * 3], e.P[k * 3 + 1], e.P[k * 3 + 2], rad)) continue;
+            for (const p of prox) this.push(p, e.M, k * 16, { a: e.G, o: k * 2, s: 2 }); } }
+        else if (b.mat && b.fill) { const M = b.mat.array, Gi = b.inst?.array;
+          const scan = (k0, k1) => { for (let k = k0; k < k1; k++) { if (!inCol(M[k * 16 + 12], M[k * 16 + 13], M[k * 16 + 14], rad)) continue;
+            for (const p of prox) this.push(p, M, k * 16, Gi ? { a: Gi, o: k * 2, s: 2 } : null); } };
+          // far band in per-chunk blocks (world/vegpool.js): whole chunks outside the footprint are skipped
+          if (b.blocks) { for (const B of b.blocks.values()) if (inCol(B.x, B.y, B.z, B.r + rad)) scan(B.o, B.o + B.n); }
+          else scan(0, b.fill); }
+      });
+    }
+    for (const p of set.proxy.values()) for (const [a, sz] of [[p.instanceMatrix, 16], ...p.geometry.inst.map(n => [p.geometry.attributes[n], p.geometry.attributes[n].itemSize])]) {
+      if (!p.count) continue; a.clearUpdateRanges(); a.addUpdateRange(0, p.count * sz); a.needsUpdate = true; }   // upload what is used, not the whole capacity
   }
   // while cascade i renders its map: chunk / pool meshes hidden, its compact copies shown
   swap(i, on, S) {
     if (on) { for (const o of this.src) { this.vis.set(o, o.visible); o.visible = false; }
       const j = i - (S?.F || 0);
       if (j >= 0 && S?.F) this.skipFocus(S);   // frustum cascades: the car casts into its own square only
-      if (j > 0 && S?.eye) this.skipNear(S.splits[j], S); }
+      if (j > 0 && i < S.n && S.eye) this.skipNear(S.splits[j], S); }
     else { for (const [o, v] of this.vis) o.visible = v; this.vis.clear(); }
     for (const p of this.sets[i].proxy.values()) p.visible = on && (p.count > 0 || this.warmN > 0);
   }
@@ -484,6 +510,7 @@ class CasterSets {
 const _tmp16 = new Float32Array(16); const _sph = new THREE.Sphere();
 const FOCUS_NONE = new THREE.Group();   // the car's square before the car exists: an empty map
 
+export const NO_AO = 64;   // alpha a surface writes to stay out of the ambient occlusion (setupLook)
 // ---- setup ---------------------------------------------------------------------------------------
 export function setupLook(renderer, scene, camera, q, sky) {
   renderer.toneMapping = THREE.AgXToneMapping;   // the slot installToneCurve fills
@@ -511,7 +538,7 @@ export function setupLook(renderer, scene, camera, q, sky) {
     // has compiled yet (installFog ran with the frustum count only)
     THREE.ShaderChunk.lights_pars_begin = THREE.ShaderChunk.lights_pars_begin.replace(/#define SUN_CASCADES \d+/, `#define SUN_CASCADES ${S0.n}`).replace(/#define SUN_FOCUS \d+/, `#define SUN_FOCUS ${S0.F}`);
     // each cascade renders its own compact caster set (see CasterSets)
-    const near = LOOK.near = new CasterSets(scene, S0.n), S = S0, sm = renderer.shadowMap, orig = sm.render.bind(sm);
+    const near = LOOK.near = new CasterSets(scene, S0.n + 1), S = S0, sm = renderer.shadowMap, orig = sm.render.bind(sm);
     sm.render = (lights, sc, cam) => {
       for (const o of LOOK.shadowOnly) o.visible = true;   // shadow-map-only casters (the car's LOD1 hull)
       if (sc !== scene || (!near.src.size && !near.pools.length)) { orig(lights, sc, cam); for (const o of LOOK.shadowOnly) o.visible = false; return; }
@@ -519,6 +546,7 @@ export function setupLook(renderer, scene, camera, q, sky) {
       for (const l of lights) { const i = S.lights.indexOf(l); if (i < 0) { other.push(l); continue; } if (!l.shadow.needsUpdate) continue;
         if (i < S.F) { orig([l], S.focus?.parent ? S.focus : FOCUS_NONE, cam); continue; }   // the car's square: only the car's own casters
         near.swap(i, true, S); orig([l], sc, cam); near.swap(i, false); }
+      const rear = S.lights[S.n]; if (rear.shadow.needsUpdate && sm.autoUpdate) { near.swap(S.n, true, S); orig([rear], sc, cam); near.swap(S.n, false); }   // (not from within a mirror's own pass)
       if (other.length) orig(other, sc, cam);
       for (const o of LOOK.shadowOnly) o.visible = false;
     };
@@ -542,8 +570,13 @@ export function setupLook(renderer, scene, camera, q, sky) {
     gm.fragmentShader = gm.fragmentShader.replace(kStart, 'if (viewPos.z < -170.) discard;   // the target is cleared to white\n' + kStart)
       .replace(kEnd, kEnd + '\nao = mix(ao, 1., smoothstep(45., 150., -viewPos.z));');
   } else console.warn('look: GTAO shader layout changed');
+  // The mirrors' glasses lie deep in their housings: the occlusion took them for hollows and took away up to two thirds of
+  // what they show, which is far away and has its own shade. They write NO_AO as their alpha (panes drawn over them leave most of it)
+  const bm = ao.blendMaterial, bEnd = 'gl_FragColor = vec4(mix(vec3(1.), texel.rgb, intensity), texel.a);'; bm.uniforms.tScene = { value: null };
+  if (bm.fragmentShader.includes(bEnd)) bm.fragmentShader = 'uniform sampler2D tScene;\n' + bm.fragmentShader.replace(bEnd, `gl_FragColor = vec4(mix(vec3(1.), texel.rgb, intensity * (1. - smoothstep(${f4(NO_AO * .1)}, ${f4(NO_AO * .4)}, texture2D(tScene, vUv).a))), texel.a);`);
+  else console.warn('look: GTAO blend shader layout changed');
   const aoRender = ao.render.bind(ao);   // the composer ping-pongs: read the depth of this frame's buffer
-  ao.render = (r, wb, rb, ...x) => { ao.gtaoMaterial.uniforms.tDepth.value = ao.pdMaterial.uniforms.tDepth.value = rb.depthTexture; aoRender(r, wb, rb, ...x); };
+  ao.render = (r, wb, rb, ...x) => { bm.uniforms.tScene.value = rb.texture; ao.gtaoMaterial.uniforms.tDepth.value = ao.pdMaterial.uniforms.tDepth.value = rb.depthTexture; aoRender(r, wb, rb, ...x); };
   if (P.has('aoview')) ao.output = GTAOPass.OUTPUT.Denoise;     // debug: show the AO term alone
   comp.addPass(ao); LOOK.ao = ao;
   comp.addPass(softBloom(new UnrealBloomPass(new THREE.Vector2(w, h), 0.12, 0.6, 2.2)));   // only real highlights (sun, glints)
@@ -664,6 +697,8 @@ export function addShadowOnly(list, focus) {
   for (const o of list || []) { o.visible = false; LOOK.shadowOnly.add(o); }
   if (focus) { LOOK.focus = focus; if (LOOK.shadows) LOOK.shadows.focus = focus; }
 }
+// the mirrors' shadow map (src/render/mirrors.js), for the car at p heading f: drawn with the next frame. True: due
+export function shadeBehind(p, f, again) { const S = LOOK.shadows; if (!S?.placeRear(p, f, again)) return false; LOOK.near.build(S, S.n, 3); return true; }
 export function lookUpdate(camera) {
   if (LOOK.shadows && !LOOK.shadows.dark) { LOOK.shadows.update(camera); LOOK.near?.update(LOOK.shadows); }
   flushLamps(camera);

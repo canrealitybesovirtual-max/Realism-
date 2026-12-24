@@ -331,7 +331,7 @@ async function start(vr, override, xrReq) {
     if (vrLoading) vload.render();
     const still = frozen && !xr ? (st.stillN = (st.stillN || 0) + 1) : (st.stillN = 0);   // solo pause on the desktop: nothing moves, the canvas keeps the last image
     if (still > 2 && still % 30 !== 0) { /* menu stays responsive on slow devices: no redraw of a frozen scene (every 30th frame redraws, e.g. after a resize) */ }
-    else if (!loadingFast || (frames & 15) === 0) { lookUpdate(xr ? renderer.xr.getCamera() : camera); mirrors.update(inCar); render(renderer, scene, camera); }   // the occasional draw compiles shaders as chunks arrive
+    else if (!loadingFast || (frames & 15) === 0) { lookUpdate(xr ? renderer.xr.getCamera() : camera); mirrors.update(inCar, xr ? vrs.opt : null); render(renderer, scene, camera); }   // the occasional draw compiles shaders as chunks arrive
     frameMs = frameMs * 0.9 + (performance.now() - t1 + (t1 - now)) * 0.1; frames++; fpsT += dt; if (fpsT > 0.5) { fps = frames / fpsT; frames = 0; fpsT = 0; }
     if (showProf) {
       const i = renderer.info, m = performance.memory;

@@ -237,7 +237,7 @@ export const matteIBL = frag => frag.replace('#include <lights_fragment_maps>', 
 // The light of the car's screens at night (and what the lamps' road sends back in through the windscreen), on whatever
 // is near them: gloves, sleeves, steering wheel, dash. p, n in the car's model frame. uGlowI: 0 by day; set by src/car/carModel.js
 export const GLOW = { uGlowI: { value: 0 }, uGlowInv: { value: new THREE.Matrix4() } };   // uGlowInv: world -> car frame (the gloves)
-export const GLOW_GLSL = /* glsl */`#define HL_INDOORS   // src/render/lamps.js: inside the cabin
+export const GLOW_GLSL = /* glsl */`#define HL_INDOORS 1.   // src/render/lamps.js: inside the cabin
 uniform float uGlowI;
 vec3 dashGlow(vec3 p, vec3 n) {
   if (uGlowI <= 0.) return vec3(0.);

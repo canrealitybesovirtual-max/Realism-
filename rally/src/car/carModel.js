@@ -46,7 +46,7 @@ export const CARS = {
     mirrors: [
       { name: 'left', c: [0.8341, 0.9452, 0.5932], n: [-0.2154, 0.005, -0.9765], rim: DOOR_RIM, aim: [6, -1.5], convex: 0.5 },
       { name: 'right', c: [-0.838, 0.9452, 0.5932], n: [0.2154, 0.005, -0.9765], rim: DOOR_RIM, aim: [-4.5, -1.5], convex: 0.8 },
-      { name: 'centre', c: [0, 1.255, 0.42], n: [0.209, -0.076, -0.975], w: 0.26, h: 0.06, aim: [0, -1], convex: 0, foot: [0, 1.303, 0.4513], screen: [0, -0.894, -0.447] },
+      { name: 'centre', c: [0, 1.232, 0.42], n: [0.213, -0.05, -0.976], w: 0.26, h: 0.06, aim: [0, -1.6], convex: 0, foot: [0, 1.303, 0.4513], screen: [0, -0.894, -0.447] },
     ] },
   rallycar: { name: 'Rally Car (NC, dev only)', eye: [0, 0.29, -0.62] },
 };
@@ -253,7 +253,7 @@ function glassDirt(mat, U) {
     Object.assign(sh.uniforms, U);
     sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nuniform mat4 uCarInv; varying vec3 vDirtP, vDirtN;')
       .replace('#include <worldpos_vertex>', '#include <worldpos_vertex>\nvDirtP = (uCarInv * modelMatrix * vec4(transformed, 1.0)).xyz; vDirtN = mat3(uCarInv) * inverseTransformDirection(transformedNormal, viewMatrix);');
-    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\n' + DIRT_PARS + '\n#ifdef TONE_MAPPING\n#define FRAME_A .2   // blended after tone mapping (Quest): covers far more than the same alpha in linear light\n#else\n#define FRAME_A .5\n#endif\nfloat gDirt, gInner, gDrop, gDropC, gFrame, gVent, lampG;\n' + RUNS)
+    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\n' + DIRT_PARS + '\n#define HL_INDOORS uInner   // the dust on the tail pane as the rear-view mirror sees it: from the cabin (src/render/lamps.js)\n#ifdef TONE_MAPPING\n#define FRAME_A .2   // blended after tone mapping (Quest): covers far more than the same alpha in linear light\n#else\n#define FRAME_A .5\n#endif\nfloat gDirt, gInner, gDrop, gDropC, gFrame, gVent, lampG;\n' + RUNS)
       .replace('#include <map_fragment>', `#include <map_fragment>
         { vec3 p = vDirtP, gn = normalize(cross(dFdx(p), dFdy(p)));   // geometric normal, model frame (sign free)
           float ax = abs(p.x), lamp = step(.38, ax) * step(p.y, .92) * step(1.5, abs(p.z)) + step(1.3, p.y) * step(p.z, -1.34);   // covers of the lamps
@@ -400,7 +400,7 @@ function cabinLook(m, U) {
     Object.assign(sh.uniforms, U, GLOW);
     sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nuniform mat4 uCarInv; varying vec3 vCabP, vCabN;')
       .replace('#include <worldpos_vertex>', '#include <worldpos_vertex>\nvCabP = (uCarInv * modelMatrix * vec4(transformed, 1.0)).xyz; vCabN = mat3(uCarInv) * inverseTransformDirection(transformedNormal, viewMatrix);');
-    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>\nvarying vec3 vCabP, vCabN; float cabMatt, cabRoof; vec3 cabN;\n${GLOW_GLSL}\n${GRIME_GLSL}`)
+    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>\nvarying vec3 vCabP, vCabN; float cabMatt, cabRoof; vec3 cabN;\n${GLOW_GLSL}\n#undef HL_INDOORS\n#define HL_INDOORS (1. + .2 * smoothstep(.1, -.7, vCabP.z))   // little of it gets past the seats: the rear hoop was the brightest thing in the rear-view mirror\n${GRIME_GLSL}`)
       .replace(colour, `${colour}
         { cabN = normalize(vCabN) * (gl_FrontFacing ? 1. : -1.);
           float l = dot(diffuseColor.rgb, vec3(.3, .6, .1)); cabMatt = 1. - smoothstep(.02, .07, l);
