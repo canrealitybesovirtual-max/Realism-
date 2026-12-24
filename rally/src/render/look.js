@@ -354,8 +354,15 @@ function porous(geo, mat, depthMat) {
   return d;
 }
 const _m4 = new THREE.Matrix4(), _p = new THREE.Vector3(), _s = new THREE.Sphere();
+const casting = b => b.casting ??= b.parts.filter(x => x.shadow);   // the parts of a band that cast
+// slots lo..hi of an instance buffer to the GPU, with what it has not fetched yet (a map drawn every few frames)
+function send(a, lo, hi) {
+  const sz = a.itemSize, r = a.updateRanges[0]; let o = lo * sz, e = (hi + 1) * sz;
+  if (r) { o = Math.min(o, r.start); e = Math.max(e, r.start + r.count); r.start = o; r.count = e - o; } else a.addUpdateRange(o, e - o);
+  a.needsUpdate = true;
+}
 class CasterSets {
-  constructor(scene, n) { this.scene = scene; this.src = new Set(); this.pools = []; this.ver = 0; this.vis = new Map(); this.sets = Array.from({ length: n }, () => ({ proxy: new Map(), c: [1e9, 1e9, 1e9], R: 0, ver: -1, fwd: new THREE.Vector3() })); }
+  constructor(scene, n) { this.scene = scene; this.src = new Set(); this.pools = []; this.ver = 0; this.vis = new Map(); this.sets = Array.from({ length: n }, () => ({ proxy: new Map(), of: new Map(), c: [1e9, 1e9, 1e9], R: 0, ver: -1, fwd: new THREE.Vector3() })); }
   add(obj) { obj.traverse(o => { if (o.isInstancedMesh && o.castShadow && !o.userData.ownShadow) { this.src.add(o); this.ver++; } }); }   // ownShadow: moving instances (car wheels) cast as they are
   // a vegetation pool (world/vegpool.js): its drawn meshes are frustum-culled for the camera, so
   // shadows are built from its unculled band lists instead (trees behind you still shade the road)
@@ -376,18 +383,25 @@ class CasterSets {
       }
       g.boundingSphere = new THREE.Sphere(new THREE.Vector3(), 1e7);
       p = new THREE.InstancedMesh(g, mat, 256); p.instanceMatrix.setUsage(THREE.DynamicDrawUsage); if (depthMat) p.customDepthMaterial = depthMat;
-      p.castShadow = true; p.receiveShadow = false; p.visible = false; p.frustumCulled = false; p.count = 0; p.matrixAutoUpdate = false; this.scene.add(p); set.proxy.set(k, p);
+      p.castShadow = true; p.receiveShadow = false; p.visible = false; p.frustumCulled = false; p.count = 0; p.matrixAutoUpdate = false; p.aInst = g.attributes.aInst; p.lo = 1e9; p.hi = -1; this.scene.add(p); set.proxy.set(k, p);
     }
     return p;
   }
-  push(p, M, mo, G) {
+  // the copies of a band's casting parts, one a part
+  proxiesFor(set, parts) { let a = set.of.get(parts); if (!a) set.of.set(parts, a = parts.map(x => this.proxyFor(set, x.geo, x.mat, x.depthMat))); return a; }
+  // one instance more: its matrix (M from mo on) and, of a vegetation pool, its aInst (G from g on). Many are where they were
+  // at the last build: lo, hi are the first and the last slot that changed
+  push(p, M, mo, G, g) {
     if (p.count >= p.instanceMatrix.count) this.grow(p);
-    const k = p.count++; for (let j = 0; j < 16; j++) p.instanceMatrix.array[k * 16 + j] = M[mo + j];
-    if (G) for (const name of p.geometry.inst) { const at = p.geometry.attributes[name], s = at.itemSize; if (s === G.s) for (let j = 0; j < s; j++) at.array[k * s + j] = G.a[G.o + j]; }
+    const k = p.count++, A = p.instanceMatrix.array, o = k * 16; let same = true;
+    for (let j = 0; j < 16; j++) if (A[o + j] !== M[mo + j]) { A[o + j] = M[mo + j]; same = false; }
+    if (G && p.aInst) { const I = p.aInst.array; if (I[k * 2] !== G[g] || I[k * 2 + 1] !== G[g + 1]) { I[k * 2] = G[g]; I[k * 2 + 1] = G[g + 1]; same = false; } }
+    if (!same) { if (k < p.lo) p.lo = k; p.hi = k; }
   }
   grow(p) {
     const n = p.instanceMatrix.count * 2, b = new THREE.InstancedBufferAttribute(new Float32Array(n * 16), 16); b.array.set(p.instanceMatrix.array); b.setUsage(THREE.DynamicDrawUsage); p.instanceMatrix = b;
     for (const name of p.geometry.inst) { const at = p.geometry.attributes[name], c = new THREE.InstancedBufferAttribute(new Float32Array(n * at.itemSize), at.itemSize); c.array.set(at.array); c.setUsage(THREE.DynamicDrawUsage); p.geometry.setAttribute(name, c); }
+    p.aInst = p.geometry.attributes.aInst;
   }
   // warm-up (while the stage loads): a proxy for every caster part of every cascade, drawn (count 0) for a
   // few frames, so each shadow-depth program compiles now and not when that kind first casts mid-stage
@@ -432,7 +446,8 @@ class CasterSets {
     const set = this.sets[i], poolMeshes = this._pm, c = S.lights[i].target.position, lvl = i - S.F;   // frustum cascade index
     set.c[0] = c.dot(S.X); set.c[1] = c.dot(S.Y); set.c[2] = c.dot(S.dir); set.R = S.r[i]; set.ver = this.ver + this.pv; set.fwd.copy(S.fwd);
     const bx = S.box[i], x0 = bx[0] - mg, x1 = bx[1] + mg, y0 = bx[2] - mg, y1 = bx[3] + mg, lo = bx[4] - mg, hi = bx[5] + mg + S.up[i], lod = lvl > 0 ? LOOK.casterLod : null;
-    const inCol = (x, y, z, rad) => { const u = x * S.X.x + y * S.X.y + z * S.X.z, v = x * S.Y.x + y * S.Y.y + z * S.Y.z, w = x * S.dir.x + y * S.dir.y + z * S.dir.z;
+    const { x: Xx, y: Xy, z: Xz } = S.X, { x: Yx, y: Yy, z: Yz } = S.Y, { x: Dx, y: Dy, z: Dz } = S.dir;
+    const inCol = (x, y, z, rad) => { const u = x * Xx + y * Xy + z * Xz, v = x * Yx + y * Yy + z * Yz, w = x * Dx + y * Dy + z * Dz;
       return u > x0 - rad && u < x1 + rad && v > y0 - rad && v < y1 + rad && w > lo - rad && w < hi + rad; };
     for (const p of set.proxy.values()) p.count = 0;
     // plain instanced casters
@@ -445,35 +460,33 @@ class CasterSets {
       for (let k = 0; k < o.count; k++) {
         _p.set(a[k * 16 + 12], a[k * 16 + 13], a[k * 16 + 14]).applyMatrix4(mw);
         if (!inCol(_p.x, _p.y, _p.z, 0)) continue;
-        _m4.fromArray(a, k * 16).premultiply(mw); _m4.toArray(_tmp16); this.push(p, _tmp16, 0, null);
+        _m4.fromArray(a, k * 16).premultiply(mw); _m4.toArray(_tmp16); this.push(p, _tmp16, 0, null, 0);
       }
     }
     // vegetation pools: every instance of every band (not frustum-culled); coarser cascades use
     // the next band's (cheaper) parts
     for (const P of this.pools) for (const K of P.kinds || []) {
-      const nb = K.bands.length, lastGeo = K.bands.reduce((a, b, bi) => (b.parts.some(x => x.imp) ? a : bi), 0);
-      const rad = (K.r || 3) * 2;
-      K.bands.forEach((b, bi) => {
+      const lastGeo = K.lastGeo ??= K.bands.reduce((a, b, bi) => (b.parts.some(x => x.imp) ? a : bi), 0), rad = (K.r || 3) * 2;
+      for (let bi = 0; bi < K.bands.length; bi++) {
+        const b = K.bands[bi];
         // Quest (S.cheap): every cascade, the near one too, draws the cheapest geometric LOD (a 1024 map cannot show
         // the difference); kinds whose cheap LOD casts nothing (rocks, shrubs: LOD0 only) keep their own band
         const ub = (lvl === 0 && !S.cheap) || bi > lastGeo ? bi : S.cheap ? lastGeo : Math.min(bi + lvl, lastGeo);
-        let parts = (K.bands[ub] || b).parts.filter(x => x.shadow); if (!parts.length && ub !== bi) parts = b.parts.filter(x => x.shadow);
-        if (!parts.length) return;
-        const prox = parts.map(x => this.proxyFor(set, x.geo, x.mat, x.depthMat));
-        if (b.near) { const L = b.cand; if (!L) return;
-          for (let j = 0; j < L.n; j++) { const e = L.e[j], k = L.i[j]; if (L.c[j] > 0) continue;   // a copy fading out: its next band casts
-            if (!inCol(e.P[k * 3], e.P[k * 3 + 1], e.P[k * 3 + 2], rad)) continue;
-            for (const p of prox) this.push(p, e.M, k * 16, { a: e.G, o: k * 2, s: 2 }); } }
-        else if (b.mat && b.fill) { const M = b.mat.array, Gi = b.inst?.array;
+        let parts = casting(K.bands[ub] || b); if (!parts.length && ub !== bi) parts = casting(b);
+        if (!parts.length) continue;
+        if (b.near) { const L = b.cand; if (!L || !L.n) continue; const prox = this.proxiesFor(set, parts);
+          for (let j = 0; j < L.n; j++) { const e = L.e[j], k = L.i[j], Q = e.P; if (L.c[j] > 0) continue;   // a copy fading out: its next band casts
+            if (!inCol(Q[k * 3], Q[k * 3 + 1], Q[k * 3 + 2], rad)) continue;
+            for (let n = 0; n < prox.length; n++) this.push(prox[n], e.M, k * 16, e.G, k * 2); } }
+        else if (b.mat && b.fill) { const M = b.mat.array, G = b.inst?.array, prox = this.proxiesFor(set, parts);
           const scan = (k0, k1) => { for (let k = k0; k < k1; k++) { if (!inCol(M[k * 16 + 12], M[k * 16 + 13], M[k * 16 + 14], rad)) continue;
-            for (const p of prox) this.push(p, M, k * 16, Gi ? { a: Gi, o: k * 2, s: 2 } : null); } };
+            for (let n = 0; n < prox.length; n++) this.push(prox[n], M, k * 16, G, k * 2); } };
           // far band in per-chunk blocks (world/vegpool.js): whole chunks outside the footprint are skipped
           if (b.blocks) { for (const B of b.blocks.values()) if (inCol(B.x, B.y, B.z, B.r + rad)) scan(B.o, B.o + B.n); }
           else scan(0, b.fill); }
-      });
+      }
     }
-    for (const p of set.proxy.values()) for (const [a, sz] of [[p.instanceMatrix, 16], ...p.geometry.inst.map(n => [p.geometry.attributes[n], p.geometry.attributes[n].itemSize])]) {
-      if (!p.count) continue; a.clearUpdateRanges(); a.addUpdateRange(0, p.count * sz); a.needsUpdate = true; }   // upload what is used, not the whole capacity
+    for (const p of set.proxy.values()) { if (p.hi >= 0) { send(p.instanceMatrix, p.lo, p.hi); for (const n of p.geometry.inst) send(p.geometry.attributes[n], p.lo, p.hi); } p.lo = 1e9; p.hi = -1; }
   }
   // while cascade i renders its map: chunk / pool meshes hidden, its compact copies shown
   swap(i, on, S) {

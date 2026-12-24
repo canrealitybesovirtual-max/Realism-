@@ -188,7 +188,6 @@ export class VegPool {
       if (K?.direct && K.bands.some(b => b.thin)) { e.h = new Uint16Array(n); for (let i = 0; i < n; i++) e.h[i] = ((i * 2654435761) >>> 0) % 1000; }   // which ones a thinned band leaves out (h < thin)
       if (K?.fade) { const b0 = K.layer >= 0 ? IMP : HID; e.bd = new Uint8Array(n).fill(b0); e.pb = new Uint8Array(n).fill(b0); e.ts = new Float32Array(n); }   // band, band before, time of the switch (0: long ago)
       if (K?.layer >= 0) {
-        e.tau = new Float32Array(n);   // occlusion depth
         e.th = new Float32Array(n);   // impostor layer fraction: 0 kept at every distance, 0.05..0.45 thinned (per-tree distance, veg.js FARFADE)
         for (let i = 0; i < n; i++) if (K.H * G[i * 2 + 1] < THIN_H) {
           const h = Math.imul(Math.round(P[i * 3] * 4) ^ 0x2f6b, 73856093) ^ Math.imul(Math.round(P[i * 3 + 2] * 4) ^ 0x51ad, 19349663);
@@ -199,11 +198,11 @@ export class VegPool {
     });
     const old = this.chunks.get(key);
     if (old) {   // the same chunk at another LOD: the same trees (matched by position) keep their occlusion / fade state
-      const was = new Map();
-      for (const e of old.per) if (e.bd) for (let i = 0; i < e.n; i++) was.set(pkey(e.P[i * 3], e.P[i * 3 + 2]) * 64 + e.ki, [e, i]);
-      for (const e of per) if (e.bd) for (let i = 0; i < e.n; i++) {
+      const was = new Map(), first = e => (e.th ? IMP : HID);   // most are still as set above: nothing to hand on
+      for (const e of old.per) if (e.bd) for (let i = 0, b0 = first(e); i < e.n; i++) if (e.bd[i] !== b0 || e.pb[i] !== b0 || e.ts[i] > 0) was.set(pkey(e.P[i * 3], e.P[i * 3 + 2]) * 64 + e.ki, [e, i]);
+      if (was.size) for (const e of per) if (e.bd) for (let i = 0; i < e.n; i++) {
         const w = was.get(pkey(e.P[i * 3], e.P[i * 3 + 2]) * 64 + e.ki); if (!w) continue; const [o, j] = w;
-        e.bd[i] = o.bd[j]; e.pb[i] = o.pb[j]; if (e.tau) e.tau[i] = o.tau[j]; e.ts[i] = o.ts[j]; if (e.bd[i] < IMP) e.near = true;
+        e.bd[i] = o.bd[j]; e.pb[i] = o.pb[j]; e.ts[i] = o.ts[j]; if (e.bd[i] < IMP) e.near = true;
       }
       for (const e of old.per) e.next = per.find(x => x.ki === e.ki);   // a running pass goes on with the new one
       this.remove(key);
@@ -308,9 +307,9 @@ export class VegPool {
     if (o < 0) { this.ensure(this.impK, b, b.fill + n); o = b.fill; b.fill += n; }
     const B = { o, n, ents, x: 0, y: 0, z: 0, r: 0, d0: Infinity, d1: -1 };
     this.farWrite(B);
-    let y0 = Infinity, y1 = -Infinity; for (const e of ents) for (let i = 0; i < e.n; i++) { const y = e.P[i * 3 + 1]; if (y < y0) y0 = y; if (y > y1) y1 = y; }
-    // chunk centre (instance 0 is somewhere inside the chunk: 130 m covers the whole 128 m chunk from any point in it)
-    Object.assign(B, { x: ents[0].P[0], y: (y0 + y1) / 2, z: ents[0].P[2], r: Math.hypot(130, (y1 - y0) / 2) });
+    // the ball round its trees (look.js skips whole chunks by it)
+    const lo = [Infinity, Infinity, Infinity], hi = [-Infinity, -Infinity, -Infinity]; for (const { P } of ents) for (let i = 0; i < P.length; i++) { const k = i % 3, v = P[i]; if (v < lo[k]) lo[k] = v; if (v > hi[k]) hi[k] = v; }
+    Object.assign(B, { x: (lo[0] + hi[0]) / 2, y: (lo[1] + hi[1]) / 2, z: (lo[2] + hi[2]) / 2, r: Math.hypot(hi[0] - lo[0], hi[1] - lo[1], hi[2] - lo[2]) / 2 + 0.1 });
     for (const e of ents) e.blk = B;
     b.blocks.set(key, B);
     this.farMark(b, o, n);
@@ -421,12 +420,12 @@ export class VegPool {
     const cur = e.bd[i], isM = cur < IMP, hys = isM ? HYS : 1 / HYS, Dimp = K.nearD / k * hys;
     let want = cur === HID ? HID : IMP;   // past the model bands the sweep decides what is hidden
     if (nb && d <= Dimp) {
-      want = 0; e.tau[i] = 0;
+      want = 0;
       if (d > O.keep * hys) {   // occluded (behind the first rows)?
         const thr = isM ? O.full * 1.3 : O.full, cl = cull < Infinity ? this.cullLim(pos, e, i, K, cur === HID) : Infinity;
         R[9] = thr; R[7] = Math.max(cl < Infinity ? cl : tMax, thr); this.occTau(pos, e, i, K, false);
         if (R[8] >= cl) { R[9] = R[7] = cl; this.occTau(pos, e, i, K, true); }   // culled only if the tip is hidden too
-        e.tau[i] = R[8]; if (R[8] >= thr) want = R[8] >= cl ? HID : IMP;
+        if (R[8] >= thr) want = R[8] >= cl ? HID : IMP;
       }
       if (want < IMP) while (want < nb - 1 && d > B[want].d / k * (cur <= want ? HYS : 1 / HYS)) want++;
     }
@@ -469,7 +468,7 @@ export class VegPool {
     send(b.mat); send(b.col); send(b.inst);
   }
   // for the profile panel (main.js, F3): trees drawn as a model, as an impostor, not at all
-  counts() { const n = [0, 0, 0]; for (const c of this.chunks.values()) for (const e of c.per) if (e.tau) for (const b of e.bd) n[b === HID ? 2 : b === IMP ? 1 : 0]++; return n; }
+  counts() { const n = [0, 0, 0]; for (const c of this.chunks.values()) for (const e of c.per) if (e.th) for (const b of e.bd) n[b === HID ? 2 : b === IMP ? 1 : 0]++; return n; }
   // one instance into the draw list of band b, at size s. Most slots hold what they held the frame before: nothing to write
   put(K, b, e, i, s, code) {
     if (b.n >= b.cap) this.ensure(K, b, b.n + 1);
