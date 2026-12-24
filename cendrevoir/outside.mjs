@@ -4,6 +4,7 @@
 // - trees, hedges, vine bays, cabbages: instanced, real leaf cards and stems near you, a plain shape further off (Lod);
 // - everything built by hand (fences, sheds, barn, hives, cross, signs, barriers) merged per 100 m square, dropped far off.
 // Nothing is drawn while you are in the streets: only out here, high up, or in line with an open gate (update's `on`).
+import { twiggy } from './treeyear.mjs';
 import { hexRGB, uvOf, TILE } from './build.mjs';
 import { FIELD } from './landyear.mjs';
 import { FAR_NA } from './build.mjs';
@@ -93,7 +94,7 @@ const YEARF = [one([[1, 0.4, 0x6c6450], [130, 0.4, 0x766a50], [160, 0.8, 0x64783
 export function groundMaterial(THREE, M, tex, maps, P, share = null) {      // share: the uniforms of the year, held in common by the hill's grounds (uplands.mjs; maps.cx, cz: their middle)
   const U = { uLane: { value: maps.lane }, uKind: { value: maps.kind }, uRim: { value: maps.R }, uWetL: M.weatherU?.uWet ?? { value: 0 }, uFal: { value: 1 }, uCrop: { value: 1 }, uYr: { value: Array.from({ length: 4 }, () => new THREE.Vector4()) }, uOA: { value: new THREE.Vector3() }, uOB: { value: new THREE.Vector3() }, uOK: { value: new THREE.Vector2(0, 0.5) }, uOVA: { value: new THREE.Vector3() }, uOVB: { value: new THREE.Vector3() }, uOVK: { value: new THREE.Vector3(0, 0.4, 1) }, uMO: { value: new THREE.Vector2(maps.cx ?? 0, maps.cz ?? 0) }, uUp: { value: share ? 1 : 0 } };
   if (share) for (const k of ['uFal', 'uCrop', 'uYr', 'uOA', 'uOB', 'uOVA', 'uOVB', 'uOVK', 'uOK']) U[k] = share[k];
-  const m = new THREE.MeshLambertMaterial({ map: tex.grass });
+  const m = new THREE.MeshLambertMaterial({ map: tex.grass }); m.defines = { SN_GND: '1.0' };              // (snow lies on it as on the town's lawns, trodden along the lanes)
   m.onBeforeCompile = sh => {
     Object.assign(sh.uniforms, U, { uVR: (M.hillFog ??= { uVC: { value: new THREE.Color() }, uVR: { value: new THREE.Vector3(70, 900, 0) } }).uVR, uVC: M.hillFog.uVC });
     sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vLW;').replace('#include <project_vertex>', '#include <project_vertex>\nvLW = transformed;');
@@ -129,7 +130,7 @@ export function groundMaterial(THREE, M, tex, maps, P, share = null) {      // s
           float far = smoothstep(26.0, 44.0, length(vViewPosition)) * uCrop, s = W.y < -161.5 ? -1.0 : 1.0, z = s < 0.0 ? W.y + 169.2 : -153.9 - W.y, b = floor(z / 1.6), h = lh(vec2(floor((W.x + 58.0) / 9.7) * 3.0 + s, b)), x = mod(W.x + 58.0, 9.7);
           if (far > 0.0 && z > 0.0 && z < 5.7 && x > 0.5 && x < 8.5 && h > 0.16) { vec3 cr = h < 0.4 ? ${glv('#5f7f5c')} : h < 0.6 ? ${glv('#6f8a48')} : h < 0.78 ? ${glv('#4f7344')} : ${glv('#8d8a4a')}; G = mix(G, cr * (0.8 + 0.4 * n1), far * 0.85 * smoothstep(0.42, 0.34, abs(fract(z / 1.6) - 0.5))); } }
         else if (kind < 9.5) { G = mix(meadow, gr * vec3(0.86, 0.98, 0.8), 0.6); if (kind > 8.5) G *= 0.94; }
-        else if (kind > 10.5) { float lf = lh(floor(P * 16.0) + 3.0), lv = step(0.38, lf * 0.7 + n1 * 0.5); vec3 lt = mix(${glv('#6b5234')}, ${glv('#8a6a40')}, lh(floor(P * 16.0) + 9.0)); lt = mix(lt, ${glv('#a8813f')}, step(0.86, lf) * 0.8); G = mix(soil * 0.62, lt * (0.72 + 0.4 * n2), mix(0.75, lv, mid)); G = mix(G, meadow * 0.62, smoothstep(0.58, 0.85, n3) * 0.75); }   // the castle wood: oak and ash leaves on dark mould, moss and thin grass in the light
+        else if (kind > 10.5) { float lf = lh(floor(P * 16.0) + 3.0), lv = step(0.38, lf * 0.7 + n1 * 0.5); vec3 lt = mix(${glv('#6b5234')}, ${glv('#8a6a40')}, lh(floor(P * 16.0) + 9.0)); lt = mix(lt, ${glv('#a8813f')}, step(0.86, lf) * 0.8); G = mix(soil * 0.62, lt * (0.72 + 0.4 * n2), mix(0.75, lv, mid)); float ug = 1.0 - uFal; G = mix(G, meadow * (0.62 - 0.12 * ug), smoothstep(0.58 - 0.5 * ug, 0.85 - 0.4 * ug, n3) * 0.75); }   // the castle wood: oak and ash leaves on dark mould, moss and thin grass in the light
         else { G = meadow * (0.95 + 0.1 * sm); G = mix(G, ${glv('#9a7a34')}, step(0.93, n2) * fine * 0.7); }                               // under the apple trees: a few leaves down
         // the lanes: gravel road, cart track with its grass strip, trodden path, the towpath's fine gravel
         float ed = e + (n1 - 0.5) * 0.5 + (n2 - 0.5) * 0.22; vec3 grav = mix(${glv('#8f8674')}, ${glv('#b5ab95')}, n2 * 0.7 + sm * 0.3) * (0.92 + 0.16 * n3), earth = mix(${glv('#7d6b52')}, ${glv('#99866a')}, n1) * (0.84 + 0.32 * n2);
@@ -418,7 +419,7 @@ export function makeOutside(THREE, scene, P, M, tex, merge, o = {}) {
     const vis = (im, on) => { if (im.userData.off === !on) return; im.userData.off = !on; im.visible = on && im.count > 0; };
     for (const l of lods) { if (l.leafOf) for (const im of [...l.near, ...l.far]) { if (im.material === M.leafp) vis(im, S.leaf[l.leafOf] > 0.003 || (S.bloom[l.leafOf] ?? 0) > 0.01); }
       for (const im of l.near) { if (im.material === appleM) vis(im, x > 215 && x < 304); if (im.material === grapeM) vis(im, x > 205 && x < 288); }
-      if (l.twigs) { const on = S.leaf[l.twigs] < 0.985; if (on) o.TREEY.wantTwigs(); l.off = !on; for (const im of [...l.near, ...l.far]) im.visible = on && im.count > 0; } }
+      if (l.twigs) { const on = twiggy(S, l.twigs); if (on) o.TREEY.wantTwigs(); l.off = !on; for (const im of [...l.near, ...l.far]) im.visible = on && im.count > 0; } }
     U.uCrop.value = S.amt.crop; U.uFal.value = x > 262 && x < 345 ? 1 : 0; { const lf = S.leaf.lime, w = Math.max(0, 1 - lf * 1.6); hedgeM.color.setRGB(1 + 0.05 * w, 1 - 0.3 * w, 1 + 0.15 * w); for (const im of hedgeCore) vis(im, lf > 0.35); }
     workM.forEach((m, k) => { m.visible = working(k, x); }); pickM.visible = x > 250 && x < 300; baleM.visible = x > 200 && x < 312; yr.cab = x > 158 && x < 318; yr.bees = x > 78 && x < 300 ? 1 : 0; st.shT = 0;
   }

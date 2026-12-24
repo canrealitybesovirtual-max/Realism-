@@ -9,7 +9,8 @@
 //   whips on every knuckle. Built once, the first time leaves start to thin; not drawn while the crowns are full.
 // - The chestnuts' white candles in May. Apple blossom and the limes' pale flowers are cells of the leaf cards.
 import { SPECIES } from './season.mjs';
-const BLOOMC = [[0, 0, 0, 0], [0.62, 0.62, 0.3, 0.2], [0, 0, 0, 0], [0, 0, 0, 0], [0.92, 0.78, 0.78, 0.62]];   // blossom colour (linear), share of the cells in full flower
+export const twiggy = (S, k) => S.leaf[k] < 0.985 && (k !== 'apple' || S.leaf.apple + 0.6 * S.bloom.apple < 0.8);
+const BLOOMC = [[0, 0, 0, 0], [0.62, 0.62, 0.3, 0.2], [0, 0, 0, 0], [0, 0, 0, 0], [0.92, 0.78, 0.78, 0.84]];   // blossom colour (linear), share of the cells in full flower
 const TWIGC = { plane: 0x897e72, lime: 0x8a6250, chestnut: 0x7a6a5c, oak: 0x84786c, apple: 0x7c6c5e };
 const BOUGHC = { plane: 0xf0ead2, lime: 0xd8c4b4, chestnut: 0xd2cabc, oak: 0xdcd6c6, apple: 0xd4c8ba };
 const h1 = (a, b) => { const x = Math.sin(a * 127.1 + b * 311.7) * 43758.5453; return x - Math.floor(x); };
@@ -139,7 +140,7 @@ export function makeTreeYear(THREE, o) {
     for (const c of crowns) {
       const lf = S.leaf[c.kind], bare = lf < 0.985; c.im.visible = lf > 0.003 || (S.bloom[c.kind] ?? 0) > 0.01;
       if (bare && !c.win) { M.twig.map ??= (M.twig.needsUpdate = true, atlas()); const g = winterOf(c.kind, c.v, c.G); c.win = [inst(g.wood, M.bough, c.im, BOUGHC[c.kind]), inst(g.twigs, M.twig, c.im, TWIGC[c.kind])]; }
-      if (c.win) for (const m of c.win) m.visible = bare;
+      if (c.win) { c.win[0].visible = bare; c.win[1].visible = twiggy(S, c.kind); }   // in full flower the fine twigs are hidden under the blossom
       if (c.kind === 'chestnut') { const b = S.bloom.chestnut; if (b > 0.02 && !c.can) c.can = inst(candles(c.G, c.v), new THREE.MeshLambertMaterial({ color: 0xe9e2d2 }), c.im); if (c.can) { c.can.visible = b > 0.02; } }
     }
   }

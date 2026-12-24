@@ -6,7 +6,7 @@
 //   s = { sn: metres on open ground, hs: on the hills, rs / rn / sl: on roofs that hold it / that shed it / how far they have
 //         shed 0..1, pw: powder 0..1, tr: how trodden the ways are, me: how much of the sunny side has gone, slush, fz: how
 //         hard the ground and the puddles are frozen 0..1, fd: freezing degree-days (the canal's ice), hoar 0..1,
-//         ic: icicles 0..1, fall: metres fallen since the game began (footprints fill by it) }
+//         ic: icicles 0..1, hp: metres of snow cleared into the heaps (they outlast the rest), fl: how far the canal's ice has broken up into floes 0..1, fall: metres fallen since the game began (footprints fill by it) }
 import { tempC, dateOf } from './season.mjs';
 import { auto, rng } from './climate.mjs';
 const clamp = (x, a = 0, b = 1) => Math.max(a, Math.min(b, x)), sm = (a, b, x) => { const t = clamp((x - a) / (b - a)); return t * t * (3 - 2 * t); };
@@ -21,7 +21,7 @@ export function airT(seed, t, over = 0) {
   return tempC(day, min) + w * (spell(seed, t) * 7 - 0.9 - (1 - over) * 1.6 * (h < 9 ? 1 : h > 18 ? (h - 18) / 6 : 0)); }
 export const snowShare = T => 1 - sm(0.3, 1.7, T);         // of what falls: all snow under freezing, all rain by 2 degrees
 export const fallRate = I => 0.055 * Math.pow(Math.max(0, I), 1.15);    // metres of snow an hour: flurries 6 mm, steady 2 cm, heavy 4 to 5
-export const fresh = () => ({ sn: 0, hs: 0, rs: 0, rn: 0, sl: 0, pw: 0, tr: 0, me: 0, slush: 0, fz: 0, fd: 0, hoar: 0, ic: 0, fall: 0 });
+export const fresh = () => ({ sn: 0, hs: 0, rs: 0, rn: 0, sl: 0, pw: 0, tr: 0, me: 0, slush: 0, fz: 0, fd: 0, hoar: 0, ic: 0, fall: 0, hp: 0, fl: 0 });
 // one step of gm game minutes. e: { S: snow now 0..1, R: rain now 0..1, T: air, sun 0..1 (how strong it shines), wind 0..1, fog 0..1, h: hour, over, up: fallen on the hills now 0..1 }
 export function stepSnow(s, e, gm) {
   if (gm <= 0) return s; const hr = gm / 60, T = e.T, add = fallRate(e.S) * hr;
@@ -41,10 +41,12 @@ export function stepSnow(s, e, gm) {
   if (s.sl >= 1 || (s.sl > 0 && s.rs < 0.012)) { s.rs = s.rn; s.sl = 0; } if (s.sl === 0) s.rn = 0;
   // people are about from six to nine: the ways are trodden and the shop fronts swept within a few hours
   if (s.sn > 0.002) s.tr = clamp(s.tr + hr * (e.h >= 6.5 && e.h < 21 ? 0.24 : 0.015)); else s.tr = clamp(s.tr - hr * 0.5);
+  s.hp ??= 0; s.fl ??= 0; if (s.sn > 0.02) s.hp = Math.max(s.hp, Math.min(0.2, s.sn * s.tr)); s.hp = Math.max(0, s.hp - melt * 0.4 - (T > 0 ? 0.00006 * hr : 0));           // packed and heaped, it melts at a third of the pace
   s.slush = clamp(s.slush + hr * (T > 0.4 && s.sn > 0.001 ? 0.35 + 0.1 * T : -0.5));
   // frost: puddles and wet stone freeze within an hour or two of a hard evening and let go by late morning
   s.fz = clamp(s.fz + hr * (T < -0.4 ? Math.min(0.9, 0.22 - T * 0.12) : -(T + 0.8) * 0.4 - e.sun * 0.3));
   s.fd = Math.max(0, T < 0 ? s.fd - T * hr / 24 : s.fd - (T * 2.6 + e.sun * 0.6 + e.R * 3) * hr / 24);
+  s.fl = clamp(s.fl + hr * (T > 0.2 && s.fd > 0.3 ? 0.07 + 0.03 * T : s.fd <= 0.3 ? -0.3 : T < -0.5 ? -0.12 : 0));                // the thaw cracks the canal's sheet, frost knits it again
   // hoar grows on still clear nights (and in freezing fog), and is gone an hour or two after the sun finds it
   const still = 1 - sm(0.15, 0.5, e.wind), dark = e.h < 8.5 || e.h > 19 ? 1 : 0, grow = T < -0.3 && e.S < 0.02 && e.R < 0.02 ? still * Math.max(dark * (1 - e.over * 0.8), e.fog * 0.8) : 0;
   s.hoar = clamp(s.hoar + hr * (grow > 0.2 ? 0.28 * grow : -(e.sun * 0.9 + Math.max(0, T + 0.3) * 0.7 + 0.04 + (e.S > 0.02 ? 1 : 0))));

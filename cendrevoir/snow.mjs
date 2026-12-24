@@ -7,6 +7,11 @@
 // - The caps: the same thickness on roofs, copings, sills and steps (snowplan.mjs snowCaps), and on benches, bins, bollards.
 // - Flakes, icicles, slabs sliding off thawing roofs, snow shaken from branches, powder smoking off the ridges.
 import { SNOW_U as U, SNOW_GL, defSnow } from './snowglsl.mjs';
+import './plan.mjs';
+import { LANES } from './outland.mjs';
+import { HOUSE as MILLH } from './moulinplan.mjs';
+import { BARN, HOUSE as FARMH } from './fermeplan.mjs';
+import { planHeaps, makeHeaps, OUTWAYS } from './snowheaps.mjs';
 import { snowSite, snowHeights, snowCaps, capList, eaveIce, CAPW, WINDX, WINDZ } from './snowplan.mjs';
 const clamp = (x, a = 0, b = 1) => Math.max(a, Math.min(b, x)), sm = (a, b, x) => { const t = clamp((x - a) / (b - a)); return t * t * (3 - 2 * t); };
 export function makeSnow(THREE, o) {
@@ -67,9 +72,10 @@ export function makeSnow(THREE, o) {
           vec3 objectNormal = normalize(vec3(-hx, e, -hz)); vSk = vec2(sok, sd * slf);`)
         .replace('#include <begin_vertex>', 'vec3 transformed = vec3(sxz.x, shh - 0.004 - 0.05 * step(sd * slf, 0.0015), sxz.y); vSw = transformed;');
       sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vSw; varying vec2 vSk; uniform vec4 uIn; uniform vec3 uSpark; uniform sampler2D snPr; uniform vec4 snPrB;')
-        .replace('#include <map_fragment>', `if (vSk.x < 0.6 || vSk.y < 0.003) discard;
+        .replace('#include <map_fragment>', `if (vSk.x < 0.6 || vSk.y < 0.009) discard;                                             // (a film thinner than this is the paving's own shader's: drawn twice it flickered in stripes)
           vec3 fN = normalize(cross(dFdx(vSw), dFdy(vSw))); if (abs(fN.y) < 0.34) discard;                                        // never a sheet down a wall
           if (vSw.y < -1.0 && abs(vSw.z) < ${(P.CANAL.water + 0.04).toFixed(2)}) discard;
+          ${[MILLH, BARN, FARMH].map(h => `if (vSw.x > ${(h.x0 + 0.1).toFixed(2)} && vSw.x < ${(h.x1 - 0.1).toFixed(2)} && vSw.z > ${(h.z0 + 0.1).toFixed(2)} && vSw.z < ${(h.z1 - 0.1).toFixed(2)}) discard;`).join(' ')}      // never up through the floor of the mill or the barn
           #if SHEET_IN == 0
           if (all(lessThan(abs(vSw.xz - uIn.xy), uIn.zz))) discard;
           #endif`)
@@ -86,7 +92,7 @@ export function makeSnow(THREE, o) {
   const grid = (n, hole) => { const p = [], ix = [], h = n / 2; for (let j = 0; j <= n; j++) for (let i = 0; i <= n; i++) p.push(i - h, 0, j - h);
     for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) { if (hole && Math.abs(i - h + 0.5) < hole && Math.abs(j - h + 0.5) < hole) continue; const a = j * (n + 1) + i; ix.push(a, a + n + 1, a + 1, a + 1, a + n + 1, a + n + 2); }
     const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(p, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(new Float32Array(p.length).map((_, i) => i % 3 === 1 ? 1 : 0), 3)); g.setIndex(ix); return g; };
-  const Q = lite ? { c1: 0.1, n1: 72, c2: 0.5, n2: 56 } : { c1: 0.08, n1: 128, c2: 0.4, n2: 104 }, r1 = Q.c1 * Q.n1 / 2, r2 = Q.c2 * Q.n2 / 2;
+  const Q = lite ? { c1: 0.1, n1: 72, c2: 0.5, n2: 56 } : { c1: 0.08, n1: 128, c2: 0.4, n2: 104 }, r1 = Q.c1 * Q.n1 / 2, r2 = Q.c2 * Q.n2 / 2; U.snE.value[3] = r2;
   const add = (g, m) => { const me = new THREE.Mesh(g, m); me.frustumCulled = false; me.matrixAutoUpdate = false; me.receiveShadow = true; me.name = 'snow'; scene.add(me); return me; };
   const near = add(grid(Q.n1), sheetMat(1e3, true)), wide = add(grid(Q.n2, Math.floor(r1 / Q.c2) - 2), sheetMat(r2, false)); near.material.userData.R = r1;
 
@@ -169,12 +175,15 @@ export function makeSnow(THREE, o) {
     if (step === 2 || now) { townH = HT = snowHeights(P, T); townH.tex = tex(HT.data, HT.NX, HT.NZ, THREE.NearestFilter); if (o.land) { const S = o.land; landH = { tex: S.tex ?? tex(S.data, S.NX, S.NZ, THREE.NearestFilter), NX: S.NX, NZ: S.NZ, C: S.C, x0: S.x0, z0: S.z0, scale: 2048, off: 6 }; }
     ground(townH); for (const e of hashR) { const k = site.at(e.p.cx, e.p.cz); e.h = site.data[k + site.NX * site.NZ * 4] / 255; }
     if (!now) return; }
-    if (step === 3 || now) { buildIce(); if (!now) return; }
+    if (step === 3 || now) { buildIce(); heaps = makeHeaps(THREE, scene, planHeaps(P, T, townH, site), U); if (!now) return; }
     Z.ready = true; capQ = capList(T); capOut = new Map(); for (const c of propCaps()) capQ.push(c); if (now) capStep(1e9); }
+  // the lanes outside, in stretches; the sixteen nearest go to the shader, cart lanes first
+  const SEGS = []; for (const l of LANES) for (let i = 0; i + 1 < l.pts.length; i++) SEGS.push([...l.pts[i], ...l.pts[i + 1], l.kind < 3 || l.kind === 5]); for (const w of OUTWAYS) for (let i = 0; i + 1 < w.length; i++) SEGS.push([...w[i], ...w[i + 1], false]);
+  const near16 = (x, z) => SEGS.map(s => { const dx = s[2] - s[0], dz = s[3] - s[1], t = clamp(((x - s[0]) * dx + (z - s[1]) * dz) / (dx * dx + dz * dz || 1)); return [Math.hypot(x - s[0] - dx * t, z - s[1] - dz * t), s]; }).sort((a, b) => a[0] - b[0]).slice(0, 16).map(e => e[1]).sort((a, b) => b[4] - a[4]);
   function ground(H) { GU.snH.value = H.tex; GU.snHB.value.set(H.x0, H.z0, 1 / (H.NX * H.C), 1 / (H.NZ * H.C)); GU.snHN.value.set(H.NX, H.NZ, H.scale, H.off); }
 
   // ------------------------------------------------ the frame (from weather.mjs, after the rain's own)
-  let liftWas = -1, iceWas = -1, boot = 0, foot = 1, lx = 1e9, lz = 1e9, walked = 0, press = 0; const spots = [];
+  let heaps = null, tAt = [1e9, 1e9], iceWas = -1, boot = 0, foot = 1, lx = 1e9, lz = 1e9, walked = 0, press = 0; const spots = [];
   function update(dt, e) {
     const c = e.W.cold, S = e.W.S, A = U.snA.value, B = U.snB.value, C = U.snC.value, day = e.day, sun = e.sun; Z.fall = c.fall;
     const some = c.sn > 0.0004 || c.rs > 0.0004 || c.rn > 0.0004, any = some || S > 0.01 || c.hoar > 0.01 || c.hs > 0.004;
@@ -189,7 +198,8 @@ export function makeSnow(THREE, o) {
     if (e.hemi) { const cv = sm(0.004, 0.05, c.sn); e.hemi.groundColor.lerp(e.hemi.color, 0.55 * cv); e.hemi.intensity *= 1 + cv * (0.05 + 0.4 * e.nightK); }                      // the ground gives the light back: brighter undersides, pale winter nights
     camera.getWorldPosition(FU.uCam.value); const cam = FU.uCam.value, pos = o.pos(), outNow = !o.inTown(pos.x, pos.z);
     if (outNow !== out) { out = outNow; if (landH) ground(out ? landH : townH), GU.snHok.value = out ? 1 : 0; }
-    if (c.sn !== liftWas) { liftWas = c.sn; o.night?.lift(c.sn * 1.1); }
+    if (heaps) { const h = c.hp ?? c.sn * c.tr; heaps.update(h, clamp(0.15 + 0.6 * c.slush + 0.5 * (1 - sm(0, 1, c.sn / Math.max(0.01, h))))); }
+    if (outNow && Math.hypot(cam.x - tAt[0], cam.z - tAt[1]) > 4) { tAt = [cam.x, cam.z]; const L = near16(cam.x, cam.z), V = U.snT.value; L.forEach((s, i) => { V[i * 4] = s[0]; V[i * 4 + 1] = s[1]; V[i * 4 + 2] = s[2] - s[0]; V[i * 4 + 3] = s[3] - s[1]; }); U.snTn.value[0] = L.length; U.snTn.value[1] = L.filter(s => s[4]).length; }
     // flakes
     flakes.visible = S > 0.008 || boot < 3; if (S > 0.008) { const sp = 0.85 + 0.45 * S, wr = (v, m) => ((v % m) + m) % m, vx = e.vx * 0.75, vz = e.vz * 0.75; FU.uFall.value = (FU.uFall.value + sp * dt) % (FB[1] * 16); FU.uT.value = (FU.uT.value + dt) % 3600; FU.uDrift.value.set(wr(FU.uDrift.value.x + vx * dt, FB[0]), wr(FU.uDrift.value.y + vz * dt, FB[2]));
       FU.uK.value = Math.min(1, S * 8); FU.uFar.value = e.far; fg.instanceCount = Math.ceil(NF * clamp(0.1 + 1.05 * S) * Math.min(1, S * 10)); }

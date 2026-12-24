@@ -7,11 +7,12 @@
 //   (drifts, trodden ways, swept doorsteps), SN_ROOF tiles (they shed their snow, house by house).
 // snA: depth on open ground, powder 0..1, on roofs that still hold their snow, on roofs that have shed it (metres)
 // snB: how far the roofs have shed 0..1, how trodden the ways are 0..1, slush 0..1, hoar frost 0..1
-// snC: melted off the sunny side 0..1, sun direction x z, snow-blown walls 0..1;  snE: depth on the hills 400 m up, frozen ground 0..1, whether the map of the roofs is drawn, 0 (vectors only: three compares a lone float by reference and would never send it again)
+// snC: melted off the sunny side 0..1, sun direction x z, snow-blown walls 0..1;  snE: depth on the hills 400 m up, frozen ground 0..1, whether the map of the roofs is drawn, how far the sheet round you reaches (vectors only: three compares a lone float by reference and would never send it again)
 export const F = (...v) => ({ value: Float32Array.from(v) });
-export const SNOW_U = { snA: F(0, 0, 0, 0), snB: F(0, 0, 0, 0), snC: F(0, 0, 1, 0), snE: F(0, 0, 0, 0), snSB: F(0, 0, 1, 1), snRB: F(0, 0, 1, 1), snStair: F(0, 0, 0, 0), snSite: { value: null }, snRoof: { value: null } };
+export const SNOW_U = { snA: F(0, 0, 0, 0), snB: F(0, 0, 0, 0), snC: F(0, 0, 1, 0), snE: F(0, 0, 0, 0), snSB: F(0, 0, 1, 1), snRB: F(0, 0, 1, 1), snStair: F(0, 0, 0, 0), snT: F(...Array(64).fill(0)), snTn: F(0, 0), snSite: { value: null }, snRoof: { value: null } };
 export const SNOW_GL = `
   uniform vec4 snA, snB, snC, snE, snSB, snRB, snStair; uniform sampler2D snSite, snRoof;
+  uniform vec4 snT[16]; uniform vec2 snTn;   // the 16 stretches of lane nearest you outside the walls (start, run): first the snTn.y that carts use, then the footpaths
   float snh(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
   float snv(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(snh(i), snh(i + vec2(1.0, 0.0)), f.x), mix(snh(i + vec2(0.0, 1.0)), snh(i + vec2(1.0, 1.0)), f.x), f.y); }
   float snTop(vec2 xz) { vec2 uv = (xz - snRB.xy) * snRB.zw; if (snE.z < 0.5 || uv.x < 0.0 || uv.y < 0.0 || uv.x > 1.0 || uv.y > 1.0) return -50.0;
@@ -21,7 +22,9 @@ export const SNOW_GL = `
     float o = 0.0, y = p.y + 0.36; o += 0.5 * step(snTop(p.xz + vec2(-0.45, 0.17)), y) + 0.22 * step(snTop(p.xz + vec2(0.17, 0.45)), y) + 0.22 * step(snTop(p.xz + vec2(-0.17, -0.45)), y) + 0.16 * step(snTop(p.xz + vec2(0.45, -0.17)), y);
     return min(o, 0.7); }
   vec4 snPlace(vec2 xz) {                   // drift (x 2.55), trodden, tree crowns overhead, swept (snowplan.mjs); the plain land outside
-    vec2 uv = (xz - snSB.xy) * snSB.zw; if (uv.x < 0.0 || uv.y < 0.0 || uv.x > 1.0 || uv.y > 1.0) return vec4(0.392, 0.0, 0.0, 0.0);
+    vec2 uv = (xz - snSB.xy) * snSB.zw; if (uv.x < 0.0 || uv.y < 0.0 || uv.x > 1.0 || uv.y > 1.0) { float v = 0.0, w = 0.3 * (snv(xz * 0.4) - 0.5) + 0.2 * (snv(xz * 1.3) - 0.5);
+      for (int i = 0; i < 16; i++) { if (float(i) >= snTn.x) break; vec4 T = snT[i]; vec2 r = xz - T.xy; float a = length(r - T.zw * clamp(dot(r, T.zw) / max(dot(T.zw, T.zw), 0.01), 0.0, 1.0)) + w; v = max(v, 1.0 - (float(i) < snTn.y ? smoothstep(0.2, 0.55, abs(a - 0.8)) : smoothstep(0.25, 0.75, a))); }
+      return vec4(0.392, v * 0.85, 0.0, 0.0); }
     return textureLod(snSite, vec2(uv.x, uv.y * 0.5), 0.0); }
   float snGround(vec3 p, vec4 s) {          // how deep it lies here on the ground (without footprints)
     float d = snA.x * (s.r * 2.55) * (1.0 - 0.55 * s.b), t = smoothstep(0.1, 0.8, s.g) * snB.y;
@@ -78,7 +81,7 @@ const MAIN = `
     k *= 1.0 - 0.85 * smoothstep(0.06, 0.5, -(vViewPosition * mat3(viewMatrix)).y / length(vViewPosition));      // from under the bough you see its dark side
     #endif
     #ifdef SN_FEW
-    k *= smoothstep(0.5, 0.62, snv(p.xz * 2.6 + p.y * 1.9) * 0.6 + 0.4 * snh(floor(p.xz * 14.0 + p.y * 11.0)));                                  // ivy on a wall: a leaf here and there
+    k *= 0.8 * smoothstep(0.64, 0.72, snv(p.xz * 2.6 + p.y * 1.9) * 0.6 + 0.4 * snh(floor(p.xz * 14.0 + p.y * 11.0)));                                  // ivy on a wall: a leaf here and there
     #endif
     float dirt = clamp(smoothstep(0.1, 0.8, s.g) * snB.y * 0.6 + snB.z * 0.35, 0.0, 0.85);
     #ifdef SN_ROOF
@@ -110,9 +113,14 @@ export function noSnow(scene, M, make) {
   for (const c of scene.children.slice(n)) offSnow(c, own); return r;
 }
 export function offSnow(root, own) { root.traverse(m => { for (const t of [].concat(m.material ?? [])) if (t.isMeshLambertMaterial && !own?.has(t) && !t.defines?.SN_OFF) t.defines = { ...(t.defines || {}), SN_OFF: 1 }; }); return root; }
-// light laid flat on the ground (lamp pools): drifts rise above it, so its depth is that of the snow's highest top on the same line of sight
+// light and shade laid flat on the ground (lamp pools, your shadow): the snow rises above it, so each pixel takes the depth of the snow's own surface on its line of sight.
+// (Pushing the whole sheet toward the eye put lamplight on the feet of trees, benches and barrels standing in it.)
 export function overSnow(m) { const was = m.onBeforeCompile, key = Object.prototype.hasOwnProperty.call(m, 'customProgramCacheKey') ? m.customProgramCacheKey() : was.toString();
-  m.onBeforeCompile = (sh, re) => { was.call(m, sh, re); sh.uniforms.snA = SNOW_U.snA; const v = sh.vertexShader, i = v.lastIndexOf('}');
-    sh.vertexShader = 'uniform vec4 snA;\n' + v.slice(0, i) + '{ vec4 wq = modelMatrix * vec4(position, 1.0); float H = cameraPosition.y - wq.y; if (snA.x > 0.0004 && H > 0.05) { vec4 mq = viewMatrix * wq; mq.xyz *= 1.0 - min(snA.x * 2.2 / H, 0.9); vec4 cq = projectionMatrix * mq; gl_Position.z = cq.z / cq.w * gl_Position.w; } }\n}'; };
-  m.customProgramCacheKey = () => key + '|oversnow'; return m; }
+  m.onBeforeCompile = (sh, re) => { was.call(m, sh, re); Object.assign(sh.uniforms, SNOW_U); const v = sh.vertexShader, i = v.lastIndexOf('}'), f = sh.fragmentShader, j = f.lastIndexOf('}'), k = f.search(/void\s+main\s*\(/);
+    sh.vertexShader = 'varying vec3 vOS;\n' + v.slice(0, i) + 'vOS = (modelMatrix * vec4(position, 1.0)).xyz; }';
+    sh.fragmentShader = f.slice(0, k) + 'varying vec3 vOS; uniform highp mat4 projectionMatrix;\n' + SNOW_GL + f.slice(k, j) + `
+      if (snA.x > 0.0004) { vec3 dv = vOS - cameraPosition; float H = max(cameraPosition.y - vOS.y, 0.05), fd = 1.0 - smoothstep(snE.w * 0.72, snE.w, length(dv.xz)), h = 0.0; vec3 q = vOS;
+        for (int k = 0; k < 3; k++) { h = snGround(q, snPlace(q.xz)) * fd; q = vOS - dv * min(h / H, 0.9); }
+        vec4 c = projectionMatrix * viewMatrix * vec4(vOS - dv * min((h + 0.025) / H, 0.9), 1.0); gl_FragDepth = c.z / c.w * 0.5 + 0.5; } else gl_FragDepth = gl_FragCoord.z; }`; };
+  m.customProgramCacheKey = () => key + '|oversnow2'; return m; }
 export function defSnow(m, d) { if (m) m.defines = { ...(m.defines || {}), ...d }; }

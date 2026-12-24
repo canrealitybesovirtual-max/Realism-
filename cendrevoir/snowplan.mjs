@@ -8,6 +8,9 @@
 //   snowCaps(parts): the thickness of the snow on everything the builder made that faces the sky: each patch of roof,
 //     coping, sill or tread once more, lifted in the vertex shader by its depth, with a skirt round its edges.
 //   eaveIce(T, P, rnd): where icicles hang (north and shaded eaves, balcony slabs left out).
+import { CLEAR, TRAILS } from './snowheaps.mjs';
+import './plan.mjs';
+import { LANES } from './outland.mjs';
 export const WINDX = 0.93, WINDZ = -0.36;                            // where it blows to (weather.mjs: from the west-south-west)
 const sm = (a, b, x) => { const t = Math.max(0, Math.min(1, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
 const hash = s => { let h = 2166136261; for (let i = 0; i < s.length; i++) h = Math.imul(h ^ s.charCodeAt(i), 16777619); return ((h >>> 0) % 9973) / 9973; };
@@ -34,6 +37,17 @@ export function snowSite(P, T) {
     if (s < half && d < deep) { if (swept) D[k * 4 + 3] = 255; D[k * 4 + 1] = Math.max(D[k * 4 + 1], 190); } else if (swept && s < half + 0.6 && d < deep + 0.6) D[k * 4] = Math.min(235, D[k * 4] + 55); });
   for (const d of T.shopFronts) { const m = [(d.a[0] + d.b[0]) / 2, (d.a[2] + d.b[2]) / 2]; door(m[0], m[1], d.n[0], d.n[2] ?? d.n[1], Math.hypot(d.a[0] - d.b[0], d.a[2] - d.b[2]) / 2, 1.7, true); }
   for (const d of T.houseDoors) { const s = (d.s0 + d.s1) / 2; door(d.o[0] + d.r[0] * s + d.n[0] * d.d, d.o[1] + d.r[1] * s + d.n[1] * d.d, d.n[0], d.n[1], 0.8, 2.6, false); }
+  // the plough's lanes, and the snow it throws up on either side of them; then the feet: the courts and wharves, and from every door the short way to the next cleared stretch
+  const ribbon = (pts, r, fn) => { for (let i = 0; i + 1 < pts.length; i++) { const [ax, az] = pts[i], [bx, bz] = pts[i + 1], L = Math.hypot(bx - ax, bz - az), ux = (bx - ax) / L, uz = (bz - az) / L; each((ax + bx) / 2, (az + bz) / 2, L / 2 + r, (k, x, z) => { const al = Math.max(0, Math.min(L, (x - ax) * ux + (z - az) * uz)), q = Math.hypot(x - ax - al * ux, z - az - al * uz) + 0.16 * Math.sin(x * 0.7 + z * 0.9) + 0.1 * Math.sin(x * 1.9 - z * 1.3); if (q < r && !solid[k]) fn(k, q); }); } };
+  for (const [hw, pts] of CLEAR) ribbon(pts, hw + 0.2, (k, q) => { D[k * 4 + 3] = Math.max(D[k * 4 + 3], Math.round(245 * (1 - sm(hw - 0.25, hw + 0.2, q)))); D[k * 4 + 1] = Math.max(D[k * 4 + 1], 225); });
+  for (const [hw, pts] of CLEAR) ribbon(pts, hw + 1.1, (k, q) => { if (D[k * 4 + 3] < 40 && !(D[k * 4 + 2] & 1)) { D[k * 4] = Math.min(245, D[k * 4] + Math.round(75 * sm(hw, hw + 0.35, q) * (1 - sm(hw + 0.5, hw + 1.1, q)))); D[k * 4 + 2] |= 1; } });
+  const foot = pts => ribbon(pts, 0.95, (k, q) => { D[k * 4 + 1] = Math.max(D[k * 4 + 1], Math.round(215 * (1 - sm(0.3, 0.95, q)))); });
+  for (const t of TRAILS) foot(t);
+  // outside the walls the map reaches some way out: the lanes there, two ruts for the carts, one path for feet (farther off: snowglsl.mjs snT)
+  for (const l of LANES) if (l.pts.some(p => p[0] > x0 - 90 && p[1] > z0 - 90 && p[0] < x0 + NX * C + 90 && p[1] < z0 + NZ * C + 90)) ribbon(l.pts, 1.7, (k, q) => { const cart = l.kind < 3 || l.kind === 5; D[k * 4 + 1] = Math.max(D[k * 4 + 1], Math.round(215 * (1 - (cart ? sm(0.25, 0.6, Math.abs(q - 0.8)) : sm(0.3, 0.9, q))))); });
+  { const L = [...CLEAR.map(c => c[1]), ...TRAILS], from = [...T.shopFronts.map(d => [(d.a[0] + d.b[0]) / 2 + d.n[0] * 1.4, (d.a[2] + d.b[2]) / 2 + (d.n[2] ?? d.n[1]) * 1.4]), ...T.houseDoors.map(d => { const s = (d.s0 + d.s1) / 2; return [d.o[0] + d.r[0] * s + d.n[0] * (d.d + 1.2), d.o[1] + d.r[1] * s + d.n[1] * (d.d + 1.2)]; })];
+    for (const [x, z] of from) { let b = 26, qx = 0, qz = 0; for (const pts of L) for (let i = 0; i + 1 < pts.length; i++) { const [ax, az] = pts[i], dx = pts[i + 1][0] - ax, dz = pts[i + 1][1] - az, t = Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / (dx * dx + dz * dz))), X = ax + dx * t, Z = az + dz * t, l = Math.hypot(x - X, z - Z); if (l < b) { b = l; qx = X; qz = Z; } }
+      if (b > 25 || b < 1.2 || Math.abs(z) < 9.6) continue; const lead = b * 0.45 * (hash('w' + Math.round(x * 3)) > 0.5 ? 1 : -1), ex = qx - (qz - z) / b * lead * 0.6, ez = qz + (qx - x) / b * lead * 0.6; let ok = true; for (let s = 0.1; s <= 1; s += 0.08) if (at(x + (ex - x) * s, z + (ez - z) * s)) ok = false; foot([[x, z], ok ? [ex, ez] : [qx, qz]]); } }
   for (const t of P.TREES) { const [x, z] = t.p, r = t.kind === 'pine' ? 2.6 : t.kind === 'apple' ? 1.9 : 3.0, a = t.kind === 'pine' ? 1 : 0.32; each(x, z, r + 1, (k, X, Z) => { const v = a * (1 - sm(r * 0.55, r + 0.8, Math.hypot(X - x, Z - z))); D[k * 4 + 2] = Math.max(D[k * 4 + 2], Math.round(v * 255)); }); }
   // the roofs
   for (const p of T.plots) { const R = T.roofs.find(q => q.id === p.id), h = Math.round(hash(p.id) * 255), o = NX * NZ;
@@ -84,7 +98,7 @@ export function eaveIce(T, step = 0.24) {
   let s = 4711; const r = () => (s = (s * 16807) % 2147483647) / 2147483647, out = [];
   for (const R of T.roofs) { if (R.type === 'flat' || R.type === 'spire' || R.tan < 0.3) continue; const [a0, a1, b0, b1] = R.rect, front = R.type === 'gableFront', ov = R.ext ?? [];
     for (const sd of [-1, 1]) { const nx = (front ? R.u[0] : R.v[0]) * sd, nz = (front ? R.u[1] : R.v[1]) * sd, shade = 0.25 + 0.75 * sm(-0.2, 0.7, -nz), off = front ? (sd > 0 ? a1 : -a0) : (sd > 0 ? b1 : -b0), lo = front ? b0 : a0, hi = front ? b1 : a1, ex = 0.32, tx = front ? R.v[0] : R.u[0], tz = front ? R.v[1] : R.u[1];
-      let run = 0; for (let t = lo + 0.2; t < hi - 0.2; t += step * (0.6 + 0.8 * r())) { if ((run -= 1) < -6 - 14 * r()) run = 6 + 16 * r(); if (run < 0) continue; const len = (0.07 + 0.42 * Math.pow(r(), 2.2)) * shade;
+      let run = 0; for (let t = lo + 0.2; t < hi - 0.2; t += step * (0.6 + 0.8 * r())) { if ((run -= 1) < -6 - 14 * r()) run = 6 + 16 * r(); if (run < 0) continue; const q0 = r(), len = (0.07 + 0.42 * Math.pow(q0, 2.2) + 0.45 * Math.max(0, q0 - 0.88) / 0.12) * shade;                 // the odd one, where the gutter leaks, as long as an arm
         out.push([R.c[0] + nx * (off + ex) + tx * t, R.e - 0.32 * R.tan - 0.05, R.c[1] + nz * (off + ex) + tz * t, len, 0.008 + 0.03 * len + 0.006 * r(), shade, R.id]); } } }
   return out;
 }

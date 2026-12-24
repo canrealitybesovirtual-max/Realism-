@@ -26,10 +26,11 @@ export function sunTimes(doy) { let a = 11 * 60, b = 16 * 60; while (a > 3 * 60 
 // (October's sun never passes 38 degrees; the high sun of the summer half of the year has its own key)
 const KEYS = [
   { e: -16, top: 0x060a16, hor: 0x141d30, glow: 0x141d30, gk: 0.0, sun: 0x000000, sunI: 0, hs: 0x4a5c8a, hg: 0x1c1c26, hI: 1.0, exp: 1.45 },
-  { e: -8, top: 0x111a33, hor: 0x2b3450, glow: 0x553a4a, gk: 0.25, sun: 0x000000, sunI: 0, hs: 0x5c6c94, hg: 0x2a2a34, hI: 1.05, exp: 1.3 },
-  { e: -3.5, top: 0x2a3858, hor: 0x76687a, glow: 0xc4604a, gk: 0.55, sun: 0xff6a3a, sunI: 0, hs: 0x7a80a0, hg: 0x3e383a, hI: 1.0, exp: 1.12 },
-  { e: 0, top: 0x4a6086, hor: 0xc99c80, glow: 0xf08a4e, gk: 0.75, sun: 0xff8a48, sunI: 0.8, hs: 0x9aa4bc, hg: 0x5a4e46, hI: 0.95, exp: 1.08 },
-  { e: 6, top: 0x6681a2, hor: 0xd6c8b6, glow: 0xf2b27a, gk: 0.35, sun: 0xffc58e, sunI: 1.8, hs: 0xb8c2d2, hg: 0x746a5e, hI: 1.45, exp: 1.05 },
+  { e: -8, top: 0x111a33, hor: 0x2b3450, glow: 0x553a4a, gk: 0.25, sun: 0x000000, sunI: 0, hs: 0x5c6c94, hg: 0x2e2e38, hI: 1.3, exp: 1.3 },
+  { e: -6, top: 0x1a2542, hor: 0x46466a, glow: 0x86505a, gk: 0.4, sun: 0x000000, sunI: 0, hs: 0x717ea4, hg: 0x45434a, hI: 1.75, exp: 1.22 },      // (the street is still easily read half an hour after sunset; the lamps win only from here on)
+  { e: -3.5, top: 0x2a3858, hor: 0x76687a, glow: 0xc4604a, gk: 0.55, sun: 0xff6a3a, sunI: 0, hs: 0x929ab6, hg: 0x5e5654, hI: 2.1, exp: 1.14 },
+  { e: 0, top: 0x4a6086, hor: 0xc99c80, glow: 0xf08a4e, gk: 0.75, sun: 0xff8a48, sunI: 0.8, hs: 0xadb5c8, hg: 0x6e6258, hI: 1.9, exp: 1.08 },
+  { e: 6, top: 0x6681a2, hor: 0xd6c8b6, glow: 0xf2b27a, gk: 0.35, sun: 0xffc58e, sunI: 1.8, hs: 0xb9c3d3, hg: 0x766c60, hI: 1.7, exp: 1.05 },
   { e: 16, top: 0x6f88a3, hor: 0xc4ccd0, glow: 0xe8dccb, gk: 0.12, sun: 0xffe3c4, sunI: 2.2, hs: 0xc3cedb, hg: 0x7a7266, hI: 1.7, exp: 1.05 },
   { e: 40, top: 0x6f88a3, hor: 0xc4ccd0, glow: 0xe8dccb, gk: 0.12, sun: 0xffe3c4, sunI: 2.2, hs: 0xc3cedb, hg: 0x7a7266, hI: 1.7, exp: 1.05 },
   { e: 63, top: 0x5c80a8, hor: 0xc0ccd4, glow: 0xe8e2d8, gk: 0.08, sun: 0xffeeda, sunI: 2.6, hs: 0xbccbdd, hg: 0x7c7666, hI: 1.72, exp: 1.02 },
@@ -80,8 +81,8 @@ export function makeDay(THREE, o) {
     sun.color.copy(L.sun); sun.intensity = L.sunI; sun.position.copy(D.sunDir).multiplyScalar(320);
     const ml = moon.light * (1 - sm(-6, -1, e));            // the sun's lamp becomes the moon's once the sun is down: moonlight and moon shadows
     D.lightDir = e > -1 ? D.sunDir : moon.dir;
-    if (e <= -1) { sun.color.copy(MOONC); sun.intensity = 0.42 * ml; sun.position.copy(moon.dir).multiplyScalar(320); }
-    hemi.color.copy(L.hs); hemi.groundColor.copy(L.hg); hemi.intensity = L.hI;
+    if (e <= -1) { sun.color.copy(MOONC); sun.intensity = 0.8 * ml; sun.position.copy(moon.dir).multiplyScalar(320); }
+    hemi.color.copy(L.hs); hemi.groundColor.copy(L.hg); hemi.intensity = L.hI * (e <= -1 ? 1 + 0.4 * ml : 1);   // a high full moon: you can see the hills
     renderer.toneMappingExposure = L.exp;
     scene.fog.color.copy(L.hor); scene.background = scene.fog.color;
     // the dome: horizon to top, and the glow round the sun low in the sky
@@ -108,7 +109,7 @@ export function makeDay(THREE, o) {
     for (const it of inner) { it.m.color.copy(it.c).multiplyScalar(it.k === 'i_stain' ? 0.12 + 0.88 * dayK : 0.62 + 0.38 * dayK);   // after dark the rooms are lamp-lit: warmer
       if (it.k !== 'i_stain') it.m.color.multiply(_warm.setRGB(1 + 0.14 * (1 - dayK), 1 - 0.05 * (1 - dayK), 1 - 0.28 * (1 - dayK))); }
     // the street lamps come on in the dusk
-    const night = 1 - sm(-3, 4, e); lampGlass?.emissive.setRGB(0.16 + 0.84 * night, 0.15 + 0.66 * night, 0.09 + 0.38 * night);
+    const night = 1 - sm(-5, 0.5, e); lampGlass?.emissive.setRGB(0.16 + 0.84 * night, 0.15 + 0.66 * night, 0.09 + 0.38 * night);
     if (vibes) vibes.setDay(D.sunDir, sm(1.5, 8, e), sm(-8, -2.5, e) * (D.min < 10 * 60 ? 1.4 : 0.85) * seasonOf(D.day).amt.song, 0.25 + 0.75 * dayK);
     // the shadow map, redrawn as the sun moves (about every half degree) while the sun is up
     if ((e > -1 || ml > 0.02) && (force || D.lastShadow.angleTo(D.lightDir) > 0.008)) { D.lastShadow.copy(D.lightDir); sun.shadow.needsUpdate = true; renderer.shadowMap.needsUpdate = true; }
@@ -140,7 +141,7 @@ export function makeDay(THREE, o) {
   function goto(day, min = D.min) { D.day = Math.max(0, Math.min(MAXDAY, Math.round(day) || 0)); D.min = min; return settle(); }
   function month(n) { const t = dateOf(D.day), m0 = t.m - 1 + n, y = t.y + Math.floor(m0 / 12), m = ((m0 % 12) + 12) % 12, last = new Date(Date.UTC(y, m + 1, 0)).getUTCDate(); return goto(dayOf(y, m + 1, Math.min(t.d, last))); }
   apply(true);
-  const night = () => 1 - sm(-4, 3, D.el);               // 0 by day, 1 in the dark: the lit windows and the lamps
+  const night = () => 1 - sm(-7, 0.5, D.el);             // 0 by day, 1 in the dark: the lit windows and the lamps (on some twenty minutes after sunset, as towns do)
   const ssC = { day: -1, up: 0, down: 0 };
   const suns = () => {                                      // today's sunrise and sunset (the sun's upper limb, with refraction), local minutes
     if (ssC.day !== D.day) { const s = sunTimes(dateOf(D.day).doy), k = (TZ - tzOf(D.day)) * 60; ssC.up = s.up - k; ssC.down = s.down - k; ssC.day = D.day; }

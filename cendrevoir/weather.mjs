@@ -164,7 +164,7 @@ export function makeWeather(THREE, o) {
     // the sun through the mist and cloud, its shadows softer; the sky a little brighter and flatter
     const sunK = (1 - 0.86 * sm(0.1, 0.85, k)) * (1 - 0.85 * rk);   // drizzle comes from an overcast sky
     sun.intensity *= sunK; sun.shadow.intensity = 0.25 + 0.75 * sunK;
-    hemi.intensity *= (1 + 0.12 * k) * (1 - (1 - gloom) * 0.9); hemi.color.lerp(grey, 0.35 * Math.max(k, rk));
+    hemi.intensity *= (1 + 0.12 * k) * (1 - (1 - gloom) * (0.9 - 0.4 * (1 - nightK))); hemi.color.lerp(grey, 0.35 * Math.max(k, rk));
     wu.uSunCol.value.multiplyScalar(sunK); wu.uSkyHor.value.lerp(scene.fog.color, k); wu.uSkyTop.value.lerp(scene.fog.color, Math.min(1, k * 1.2 + rk * 0.4));
     vibes?.setRain?.(I, W.wind, gloom * (1 - 0.35 * rk)); vibes?.setFogSun?.(sunK); vibes?.setCanalMist?.(Math.min(1, k * 1.6 + 0.6 * nightK + 0.3 * rk));
     if (o.day) { const c = (1 - rk) * (1 - sm(0.05, 0.45, k)); o.day.stars.material.opacity *= c; o.day.disc.material.opacity *= c; if (o.day.moon) { o.day.moon.U.uK.value *= 0.15 + 0.85 * c; o.day.moon.halo.material.opacity *= 1 + 1.5 * Math.min(1, k * 2) * (1 - rk); o.day.moon.halo.scale.multiplyScalar(1 + k); } }   // no stars or sun disc through cloud or thick mist

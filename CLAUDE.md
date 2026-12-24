@@ -5179,3 +5179,17 @@ Lab (6 guns): grip R/L fires, off-angle grips settle, barrel grab can't fire, re
 - Fish are dark olive from above (they were nearly white) and dim at night. Wasps have a waist, a yellow face, bands, legs and feelers.
 - The horse's mane is one fall of hair from the crest with a ragged hem (fermebeasts.mjs `D.mane`); single tufts stood off the neck like ribs when it grazed, and a slab stuck out at the withers.
 - Left: one level of detail, no snow on the kennel's roof.
+
+## Cendrevoir: seasons, weather and hours over the whole map (flaw hunt; headset and real phone check needed)
+- snowplan.mjs: snow is no longer even. Carriageways are ploughed or trodden (`CLEAR` lanes with a ridge each side), a foot trail runs from every shop and house door to the nearest cleared way, paths cross courts, wharves, churchyard and the Belvedere (`TRAILS`), outside the walls the lanes carry two wheel ruts (`OUTWAYS`, outland LANES). The lists are in snowheaps.mjs: a new street, court or lane needs a line there.
+- snowheaps.mjs (new): 149 shovelled heaps along swept fronts, 5 at the farm, 10 in Haut-Val; clear of doors, benches, cleared ways and colliders; 4 instanced shapes, sized by `W.cold.hp`, dirtier as they age, melting much later than the snow (0.4 of its rate). No colliders.
+- floes.mjs (new, `window.__cdv.FLOES`): when the canal ice breaks in a thaw (`W.cold.fl`), 60 floes (30 on phone and Quest) drift on WATER.flow between the west gate and the lock, bump each other, walls, gates and hulls, and the rowboat pushes them aside.
+- coldmodel.mjs: state `hp` and `fl`; old saves load without them. Icicles grow to about an arm's length.
+- snow.mjs: the near snow sheet is cut out of the mill, the barn and the farmhouse (it came up through the mill's floor); very thin snow no longer stripes. New walk-in buildings outside the walls must be added there.
+- snowglsl.mjs: `overSnow` writes the snow surface's own depth, so lamp light on the ground no longer paints the feet of trees and benches. Hydrant beds, grates and the ground outside take snow as ground (SN_GND).
+- daytime.mjs: dusk is lighter (sun 0 to -8 degrees) and street lamps come on about 20 minutes after sunset instead of at it: June at 21:45 is light, 22:30 dark. A high full moon lights the land (lamp 0.8, sky light up to x1.4). Changing KEYS moves every evening of the year.
+- weather.mjs: a downpour by day dims the sky light less (it was near black at noon).
+- season.mjs: summer leaves and woods are a warmer, lighter green; the castle wood's floor is green outside autumn. treeyear.mjs `twiggy(S, kind)`: apple trees in full flower hide their twig fans (they looked half brown), more blossom.
+- Sight culling compared on and off, 48 views each in June and January: at most 21 stray pixels in a view.
+- wintertest.mjs checks ploughed ways, trails, heaps (number, on the ground, off ways and benches), floes, and that October has none.
+- Left: some pale trees on the castle hill in June; floes do not pass the lock.
