@@ -522,8 +522,9 @@ for (const I of T.interiors) {
     const iron = new THREE.MeshLambertMaterial({ color: 0x2a2724 }), nb = Math.round(w / 0.16);
     add(new THREE.BoxGeometry(w - 0.01, h - 0.01, 0.012), new THREE.MeshLambertMaterial({ color: col.clone().multiplyScalar(0.35) }), w / 2, h / 2, 0);     // tongued boards: dark joints, no daylight between them
     for (let k = 0; k < nb; k++) { const bw = w / nb; add(new THREE.BoxGeometry(bw - 0.006, h, t), new THREE.MeshLambertMaterial({ color: col.clone().multiplyScalar(0.85 + 0.15 * ((k * 7) % 3) / 2) }), bw * (k + 0.5), h / 2, 0); }
-    for (const y of [0.25, h / 2, h - 0.25]) { add(new THREE.BoxGeometry(w - 0.1, 0.14, 0.03), paint, w / 2, y, 0.035); add(new THREE.BoxGeometry(w * 0.7, 0.05, 0.012), iron, w * 0.35, y, -t / 2 - 0.006); }
-    const ring = new THREE.Mesh(new THREE.TorusGeometry(0.06, 0.008, 6, 12), iron); ring.position.set(w - 0.15, 1.0, -t / 2 - 0.015); g.add(ring);
+    const P0 = parts[0], sd = (P0.along[0] * L.along[0] + P0.along[1] * L.along[1]) < 0 ? -1 : 1;   // both leaves of a pair wear their iron on the same face
+    for (const y of [0.25, h / 2, h - 0.25]) { add(new THREE.BoxGeometry(w - 0.1, 0.14, 0.03), paint, w / 2, y, 0.035 * sd); add(new THREE.BoxGeometry(w * 0.7, 0.05, 0.012), iron, w * 0.35, y, -(t / 2 + 0.006) * sd); }
+    const ring = new THREE.Mesh(new THREE.TorusGeometry(0.06, 0.008, 6, 12), iron); ring.position.set(w - 0.15, 1.0, -(t / 2 + 0.015) * sd); g.add(ring);
   } else {                                                                // a house door: stiles, rails, four raised panels, brass knob and letter plate
     const dark = new THREE.MeshLambertMaterial({ color: col.clone().multiplyScalar(0.82) });
     add(new THREE.BoxGeometry(w, h, t * 0.6), dark, w / 2, h / 2, 0);

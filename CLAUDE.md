@@ -5121,3 +5121,11 @@ Lab (6 guns): grip R/L fires, off-angle grips settle, barrel grab can't fire, re
 - Vine work by season (`WHEN`: winter 335-59, spring 62-122, summer 146-250, harvest 254-297): cane bundles, a burner barrow, osiers, new posts, wire reel, hoes, sprayer, crates, hods, tubs along the Montee and before the chai; colliders 'vine work 0..3' go with it (HVAL.season).
 - Tests: uptest.mjs walks altar, bells, loft, Klipfels up and down, chai and cellar; walk.mjs route 'oratory'. test.mjs budgets: castle and village 56k triangles, oratory 5k.
 - play.cjs needs ROOT inline in every shell call; without it you are looking at the main game, not your worktree.
+
+## Cendrevoir: Haut-Val, second pass (headset and real phone check needed)
+- The chai's cellar doorway: the vault is cut over it and the door's round head runs on until it meets the vault (`K.dv` in hvhouses.mjs; both follow the vault's facets, so there are no cracks). Before, you saw sky through the gap from the foot of the stair.
+- hvkit.mjs `flight`: treads run 18 mm in under the next riser. Edges that only met let single white pixels through (Klipfel stair, belfry stair). Boards that stand side by side need no gap either: a gap is a hole.
+- Plank door pairs (index.html, `L.plank` with `pair`): both leaves wear their straps and ring on the same face; the mirrored leaf had them inside. The church's bolted leaf has its straps at the moving leaf's heights.
+- Night: Saint-Urbain's tower is lit by two small floods until one in the morning, as Saint-Val is; the oratory's night lights shine on its walls (both in tex.mjs `nightLight`, by place: no light objects). Moving either building means moving its box there.
+- Oratory: painted niche, vine and altar cloth are 'dressed', not 'plaster' (the plaster shader flakes, and tore holes in the painting) and not 'timber' (no night light). Its name shows: outland.mjs outWhere. Budget 8 buckets.
+- The chai's steel tanks are plain and smooth instead of galvanised.

@@ -853,6 +853,11 @@ function weathering(THREE, M, P) {
       if (uFlood > 0.001 && vWW.z < -540.0 && vWW.x > -60.0 && vWW.x < 170.0) {     // the castle, lit from its feet until the church goes dark: low amber floods in the grass, no beam worth tracing one by one
         vec3 n = normalize(vWN); float up = max(vWW.y - 173.0, 0.0), side = 1.0 - abs(n.y);
         col += alb * vec3(1.35, 0.74, 0.3) * uFlood * side * (0.35 + 0.65 * wn(vec2(vWW.x + vWW.z, 3.0) * 0.16)) * exp(-up / 13.0) * 0.55; }
+      if (uFlood > 0.001 && vWW.x < -566.0 && vWW.x > -580.0 && vWW.z < -411.5 && vWW.z > -435.0) {     // Haut-Val's little church: two small floods in the square on the tower's face, their spill along its sides
+        vec3 n = normalize(vWN); float up = max(vWW.y - 49.0, 0.0), fr = smoothstep(-413.3, -412.9, vWW.z);
+        col += alb * vec3(1.0, 0.8, 0.56) * uFlood * (fr * max(n.z, 0.0) * 0.62 * smoothstep(0.0, 1.6, up) * exp(-up / 11.0) + (1.0 - abs(n.y)) * 0.05 * exp(-up / 6.0)); }
+      if (uLmpK > 0.001 && abs(vWW.x + 86.0) < 1.06 && vWW.z > -287.5 && vWW.z < -284.6 && vWW.y > 0.3 && vWW.y < 4.0) {     // the oratory on the wine road: the night lights on its altar
+        vec3 q = vec3(-86.0, 1.85, -285.35) - vWW; float d = max(dot(q, q), 0.05); col += alb * vec3(1.0, 0.62, 0.28) * uLmpK * 0.34 * (0.3 + 0.7 * max(dot(normalize(vWN), q) / sqrt(d), 0.0)) / (0.35 + d); }
     #else
       if (uLmpK > 0.001 && uWet > 0.02 && snK < 0.9) {
         vec3 V = normalize(cameraPosition - vWW);

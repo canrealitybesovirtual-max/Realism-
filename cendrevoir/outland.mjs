@@ -223,6 +223,7 @@ export const groundY = (x, z) => { if (inTownBox(x, z)) return null; const a = b
 export function outWhere(x, z, y) {
   for (const gx of GATE.xs) if (Math.abs(x - gx) < 3 && z > GATE.zIn && z < EDGE.zs + 1) return gx < 0 ? 'Porte du Moulin' : "Porte de l'Écluse";
   if (inTownBox(x, z, -0.2)) return null;
+  if (x > -87.5 && x < -84.5 && z > -288.3 && z < -284.2) return "Oratoire des Vignerons";                    // hvplan.mjs ORATORY
   if (MO.inHouse(x, z)) return 'Moulin du Val'; if (x > MO.YARD[0] && x < -140.6 && z > 9 && z < MO.YARD[3]) return 'Moulin du Val, the yard';
   { const f = FE.farmWhere(x, z, y); if (f) return f; }
   const az = Math.abs(z); if (az < 17) return 'Towpath, ' + (z < 0 ? 'north' : 'south') + ' bank, ' + (x < 0 ? 'upstream' : 'below the lock');
