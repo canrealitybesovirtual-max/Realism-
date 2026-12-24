@@ -259,13 +259,13 @@ function lanes(u, v, hw) {
   const r1 = Math.max(Math.exp(-(((x - c1) / 0.36) ** 2)), Math.exp(-(((x - c2) / 0.36) ** 2)) * wide);
   return Math.min(1, Math.max(0, r1 * (0.85 + 0.3 * fbm(v * 0.3, u))));
 }
-function prof(P, u, v, hw) {   // = materials.js PROFILE prof()
+function prof(P, u, v, hw) {   // = materials.js PROFILE prof(), its height
   const au = Math.abs(u), wide = smooth(2.6, 3.3, hw), r1 = lanes(u, v, hw), nv = fbm(v * 0.17, u * 1.3), edgeN = (fbm(v * 0.35, u * 0.2) - 0.5) * 0.7;
   const wc = (1 - smooth(0.15, 0.7, Math.abs(Math.abs(u - lineOff(v)) - hw * 0.5 * wide))) * (1 - r1);
-  const xb = au + edgeN * 0.6 - (hw - 0.35), wb = Math.exp(-xb * xb / 0.18);
+  const xb = au + edgeN * 0.6 - (hw - 0.35), wb = Math.exp(-xb * xb / 0.18), off = 1 - smooth(0.2, 0.65, r1);
+  const h = (P[0] * wc * (0.6 + 0.8 * nv) + P[1] * wb * (0.55 + 0.9 * nv) + P[2] * off * (0.75 + 0.5 * nv)) * (1 - smooth(hw + 0.1, hw + 0.6, au)); if (!P[3]) return h;   // no snow banks
   const xk = au + edgeN * 0.8 + (fbm(v * 0.23, Math.sign(u) * 11) - 0.3) * 0.5 - (hw + 0.28), bank = Math.exp(-xk * xk / 0.1) * (1 - smooth(hw + 0.6, hw + 0.88, au));
-  const off = 1 - smooth(0.2, 0.65, r1);
-  return { h: (P[0] * wc * (0.6 + 0.8 * nv) + P[1] * wb * (0.55 + 0.9 * nv) + P[2] * off * (0.75 + 0.5 * nv)) * (1 - smooth(hw + 0.1, hw + 0.6, au)) + P[3] * bank * (0.3 + 0.7 * fbm(v * 0.06, Math.sign(u) * 3) + 0.75 * fbm(v * 0.31, Math.sign(u) * 7)), r1, wc, wb, bank };
+  return h + P[3] * bank * (0.3 + 0.7 * fbm(v * 0.06, Math.sign(u) * 3) + 0.75 * fbm(v * 0.31, Math.sign(u) * 7));
 }
 // the relief as the ribbon draws it: linear over the mesh's triangles (a row per road sample, COLS columns, gen/chunk.js
 // roadRibbon LOD 0), so nothing laid on the road hovers or sinks between two rows
@@ -275,7 +275,7 @@ function corner(P, r, k, i) {
   if (RR.P !== P || RR.r !== r) { RR.P = P; RR.r = r; RR.n.fill(-1); }
   const s = i & 31, H = RR.h[s]; if (RR.n[s] !== i) { RR.n[s] = i; H.fill(NaN); }
   const h = H[k + 20]; if (h === h) return h;
-  const hw = r.width[i] * 0.5; return (H[k + 20] = prof(P, k * (hw + 0.9) / 20, i * DS, hw).h);
+  const hw = r.width[i] * 0.5; return (H[k + 20] = prof(P, k * (hw + 0.9) / 20, i * DS, hw));
 }
 function relief(P, r, n, t, u) {
   const m = Math.min(r.N - 1, n + 1), hw = r.width[n] * 0.5, W = (hw + 0.9) / 20, f = Math.min(19.999, Math.max(-20, u / W)), c = Math.floor(f), x = f - c;
@@ -390,8 +390,8 @@ class RoadBits {
       // where: edge berms / foot of the bank, centre windrow, anywhere off the lanes
       let u = a < 0.5 ? Math.sign(b - 0.5) * (hw - 0.75 + c * 1.05) : a < 0.7 ? (b - 0.5) * 1.1 + lineOff(n * DS) : (b * 2 - 1) * (hw + 0.2);
       if (r.surf[n] === 1) u = Math.sign(b - 0.5) * (hw - 0.2 + c * 0.45);   // tarmac: chippings at the edge only
-      const pr = prof(this.P, u, n * DS + e * DS, hw); if (pr.r1 > 0.5 && a >= 0.5 && c > 0.25) continue;   // the lanes are swept by the tyres, a few small ones lie there
-      const rad = (B.s[0] + (B.s[1] - B.s[0]) * g * g * (pr.r1 > 0.5 ? 0.4 : 1)) * (B.c === 1 && Math.abs(u) > hw - 0.25 ? 1 + 1.3 * e * e : 1),   // clods on the ploughed bank
+      const r1 = lanes(u, n * DS + e * DS, hw); if (r1 > 0.5 && a >= 0.5 && c > 0.25) continue;   // the lanes are swept by the tyres, a few small ones lie there
+      const rad = (B.s[0] + (B.s[1] - B.s[0]) * g * g * (r1 > 0.5 ? 0.4 : 1)) * (B.c === 1 && Math.abs(u) > hw - 0.25 ? 1 + 1.3 * e * e : 1),   // clods on the ploughed bank
         sy = rad * B.f * (0.8 + 0.4 * c), y = this.y(n, u, e, hw) - sy * BURY;
       // rock: greys from dark to pale, some tan, some bluish; snow; wet earth
       const L = B.c === 1 ? 0.92 + 0.08 * t : B.c === 2 ? 0.3 + 0.2 * t : 0.27 + 0.2 * t * (0.4 + 0.6 * c);
