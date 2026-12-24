@@ -54,12 +54,12 @@ const _f = new THREE.Frustum(), _pm = new THREE.Matrix4(), _sph = new THREE.Sphe
 // function is a heap object, 10,000 of them a frame
 const R = new Float64Array(10);
 const OC = 4, ON = CHUNK / OC;                         // occlusion grid: 4 m cells, 32 x 32 per chunk
-const gkey = (cx, cz) => (cx + 4096) * 8192 + (cz + 4096);
 const HREF = 14;                                       // m: tree height the band distances are tuned for
 const IMP = 100, HID = 101;                             // tree bands past the model bands 0, 1 ...: impostor, hidden
 const HYS = 1.025;                                       // a tree leaves a band this factor past its distance and enters it this factor inside
 const CONE = 6;                                          // m: crowns are cones: a ray this far under the canopy top meets the full cover
 const pkey = (x, z) => (Math.round(x * 8) + 5e6) * 1e7 + (Math.round(z * 8) + 5e6);   // a tree's identity across chunk LODs
+const ROUND = 0.07;                                      // s: a round of the occlusion sweep begins at most this often
 const PASS = 4;                                          // frames a sorting pass is spread over
 const THIN_H = 13.6;                                     // m: trees lower than this may be thinned in the distance (half of them)
 const spOf = k => (/^pine|^sapPine/.test(k) ? 'pine' : /^lpBirch/.test(k) ? 'birch' : /^lpFir/.test(k) ? 'fir' : /^sapFir|^fir/.test(k) ? 'sapFir' : k === 'snag' ? 'snag' : null);   // tint family (treelook.js)
@@ -118,7 +118,7 @@ export class VegPool {
     this.chunks = new Map(); this.ref = new THREE.Vector3(1e9, 0, 0); this.from = this.ref.clone(); this.refT = 0; this.dirty = true;
     const o = q.occ || {};
     this.occ = { full: o.full ?? 2.6, cull: o.cull ?? 0, R: o.R ?? 0, ms: o.ms ?? 0, size: o.size || [0.6, 1.6], keep: o.keep ?? 15 };
-    this.grid = new Map(); this.dirtyBlocks = new Set(); this.sw = null;
+    this.dirtyBlocks = new Set(); this.sw = { list: [], k: 0, i: 0, n: 0, t: -1e9, at: new THREE.Vector3(1e9, 0, 0), due: true };
     this.kinds = []; this.byKi = []; let imp = null;
     KIND.forEach((k, ki) => {
       const L = lib[k]; if (!L || !L.bands.length) return;
@@ -147,6 +147,10 @@ export class VegPool {
       this.kinds.push(K); this.byKi[ki] = K;
     });
     if (imp) { this.kinds.push(imp); this.impK = imp; this.far = imp.bands[0]; }
+    // the forest the rays run through: the cells round the eye in one flat square, [crown cover, canopy top] each, some chunks wider
+    // than the rays are long (rayR), so that it has to be laid again only every hundred metres or so (window(), gridPut())
+    this.rayR = Math.max(this.occ.cull > 0 ? this.occ.R : 0, ...this.kinds.filter(K => K.layer >= 0).map(K => K.reach)) + 12;
+    const wn = (2 * Math.ceil(this.rayR / CHUNK) + 1) * ON; this.win = { n: wn, x: 1e9, z: 1e9, a: new Float32Array(wn * wn * 2) };
     this.cover = this.kinds.filter(K => K.direct); this.coverD = Math.max(0, ...this.cover.map(K => K.reach));
     // The verge behind the car for the mirrors (rear()): ground cover, bushes, and what else stands there but the trees, in
     // bands of the pool's own, each in one plain shape: [kind, its band, from, to (m)]. Out of sight but for the mirrors' pass
@@ -193,9 +197,8 @@ export class VegPool {
       for (const e of old.per) e.next = per.find(x => x.ki === e.ki);   // a running pass goes on with the new one
       this.remove(key);
     }
-    const cx = Math.round(ox / CHUNK), cz = Math.round(oz / CHUNK);
-    this.chunks.set(key, { cx: ox + 64, cz: oz + 64, per, gk: gkey(cx, cz) }); this.dirty = true; this.casters(ox + 64, oz + 64);
-    this.gridAdd(gkey(cx, cz), ox, oz, per);
+    const c = { cx: ox + 64, cz: oz + 64, per, g: this.gridOf(ox, oz, per) }; this.chunks.set(key, c); this.dirty = this.sw.due = true; this.casters(ox + 64, oz + 64);
+    if (c.g) this.gridPut(c, c.g);
     if (this.far) this.farAdd(key, per);
   }
   // look.js CasterSets rebuilds when ver changes: once the plants of a chunk near enough to cast into the shadow maps are
@@ -213,47 +216,56 @@ export class VegPool {
   }
   remove(key) {
     const c = this.chunks.get(key); if (!c) return;
-    this.chunks.delete(key); this.grid.delete(c.gk); for (const e of c.per) e.gone = true;
-    this.dirty = true; this.casters(c.cx, c.cz);
+    this.chunks.delete(key); if (c.g) this.gridPut(c, null); for (const e of c.per) e.gone = true;
+    this.dirty = this.sw.due = true; this.casters(c.cx, c.cz);
     if (this.far) this.farRemove(key);
   }
-  // ---- occlusion grid: crown cover and canopy top of the tall trees, per 4 m cell
-  gridAdd(gk, ox, oz, per) {
+  // ---- occlusion grid: crown cover and canopy top of the tall trees, per 4 m cell of a chunk
+  gridOf(ox, oz, per) {
     let g = null;
     for (const e of per) {
       const K = this.byKi[e.ki]; if (!K || K.layer < 0) continue;
-      if (!g) g = { dens: new Float32Array(ON * ON), top: new Float32Array(ON * ON).fill(-1e9) };
+      if (!g) { g = new Float32Array(ON * ON * 2); for (let c = 1; c < g.length; c += 2) g[c] = -1e9; }
       const w = K.D * K.op / (OC * OC);
       for (let i = 0; i < e.n; i++) {
-        const a = Math.min(ON - 1, Math.max(0, Math.floor((e.P[i * 3] - ox) / OC))), b = Math.min(ON - 1, Math.max(0, Math.floor((e.P[i * 3 + 2] - oz) / OC))), c = b * ON + a, sc = e.G[i * 2 + 1];
-        g.dens[c] += w * sc; g.top[c] = Math.max(g.top[c], e.P[i * 3 + 1] + K.H * sc);
+        const a = Math.min(ON - 1, Math.max(0, Math.floor((e.P[i * 3] - ox) / OC))), b = Math.min(ON - 1, Math.max(0, Math.floor((e.P[i * 3 + 2] - oz) / OC))), c = (b * ON + a) * 2, sc = e.G[i * 2 + 1];
+        g[c] += w * sc; g[c + 1] = Math.max(g[c + 1], e.P[i * 3 + 1] + K.H * sc);
       }
     }
-    if (g) this.grid.set(gk, g);
+    return g;
+  }
+  // chunk c's cells into the square round the eye, if it lies in it (g null: it is gone)
+  gridPut(c, g) {
+    const W = this.win, x = (c.cx - 64 - W.x) / OC, z = (c.cz - 64 - W.z) / OC; if (x < 0 || z < 0 || x >= W.n || z >= W.n) return;
+    for (let j = 0; j < ON; j++) for (let i = 0, o = ((z + j) * W.n + x) * 2, k = j * ON * 2; i < ON * 2; i++) W.a[o + i] = g ? g[k + i] : 0;
+  }
+  // the square holds every cell a ray from pos can pass
+  window(pos) {
+    const W = this.win, r = this.rayR, m = W.n * OC; if (pos.x - r >= W.x && pos.x + r < W.x + m && pos.z - r >= W.z && pos.z + r < W.z + m) return;
+    const h = (W.n / ON - 1) / 2; W.x = (Math.floor(pos.x / CHUNK) - h) * CHUNK; W.z = (Math.floor(pos.z / CHUNK) - h) * CHUNK; W.a.fill(0);
+    for (const c of this.chunks.values()) if (c.g) this.gridPut(c, c.g);
   }
   // optical depth of the forest along the segment from the eye R[0..2] to R[3..5], stopping R[6] m short of the target
   // (its own crown) and as soon as it reaches R[7]. The least of it and R[8] so far stays in R[8]
   ray(cone) {
-    const px = R[0], py = R[1], pz = R[2], dx = R[3] - px, dy = R[4] - py, dz = R[5] - pz, L = Math.sqrt(dx * dx + dz * dz), end = L - R[6], tMax = Math.min(R[7], R[8]);
-    let tau = 0, s = 3, lk = -1, g = null;
-    while (s < end && tau < tMax) {
-      const st = s < 40 ? 2 : 4, f = s / L, x = px + dx * f, z = pz + dz * f;
-      const gx = Math.floor(x / OC), gz = Math.floor(z / OC), k = gkey(gx >> 5, gz >> 5);
-      if (k !== lk) { g = this.grid.get(k); lk = k; }
-      if (g) { const c = (gz & 31) * ON + (gx & 31), dn = g.dens[c], u = g.top[c] - py - dy * f; if (dn > 0 && u > 0) tau += cone ? dn * st * Math.min(1, u / CONE) : dn * st; }
-      s += st;
+    const { a, n, x, z } = this.win, py = R[1], dx = R[3] - R[0], dz = R[5] - R[2], L = Math.sqrt(dx * dx + dz * dz), end = L - R[6], tMax = Math.min(R[7], R[8]);
+    const ax = (R[0] - x) / OC, az = (R[2] - z) / OC, bx = dx / L / OC, bz = dz / L / OC, by = (R[4] - py) / L, k = cone ? 1 / CONE : 1e3;   // cells and metres of height per metre along the ray
+    let tau = 0;
+    for (let s = 3, st = 2; s < end && tau < tMax; s += st) {
+      if (s > 40) st = 4;
+      const c = (((az + bz * s) | 0) * n + ((ax + bx * s) | 0)) * 2, u = (a[c + 1] - py - by * s) * k;
+      tau += a[c] * st * 0.5 * (1 + Math.abs(u) - Math.abs(u - 1));   // u held between 0 and 1, without a branch: which way it goes is anyone's guess, step by step
     }
     if (tau < R[8]) R[8] = tau;
   }
-  // smallest optical depth over four rays to the tree (crown middle, near its top, both crown edges), into R[8]: a tree
-  // is hidden only if no part of it is seen. Done as soon as it is under R[9] (the common case, front rows: the first ray)
-  //  tip: also the ray to the very top (for culling: a tip seen over the trees in front keeps the tree)
+  // smallest optical depth over the rays to the tree (its middle axis, both crown edges), into R[8]: a tree is hidden only if
+  // no part of it is seen. Done as soon as it is under R[9] (the common case, front rows: the first ray)
+  //  tip: the first ray to the very top, crowns as cones (for culling: a tip seen over the trees in front keeps the tree); else near
+  //  the top. (A ray to any lower point of the axis passes the same cells deeper under the canopy: it never finds less)
   occTau(pos, e, i, K, tip) {
     const tx = e.P[i * 3], ty = e.P[i * 3 + 1], tz = e.P[i * 3 + 2], sc = e.G[i * 2 + 1], H = K.H * sc, rc = K.D * 0.4 * sc;
     R[0] = pos.x; R[1] = pos.y; R[2] = pos.z; R[3] = tx; R[5] = tz; R[6] = rc + 1.5; R[8] = tip ? 1e9 : R[7];
-    if (tip) { R[4] = ty + H * 0.97; this.ray(true); if (R[8] < R[9]) return; }   // culling: crowns as cones
-    R[4] = ty + H * 0.5; this.ray(tip); if (R[8] < R[9]) return;
-    R[4] = ty + H * 0.85; this.ray(tip); if (R[8] < R[9]) return;
+    R[4] = ty + H * (tip ? 0.97 : 0.85); this.ray(tip); if (R[8] < R[9]) return;
     const dx = tx - pos.x, dz = tz - pos.z, l = Math.sqrt(dx * dx + dz * dz) || 1, ox = -dz / l * rc, oz = dx / l * rc;
     R[4] = ty + H * 0.5; R[3] = tx + ox; R[5] = tz + oz; this.ray(tip); if (R[8] < R[9]) return;
     R[3] = tx - ox; R[5] = tz - oz; this.ray(tip);
@@ -348,7 +360,7 @@ export class VegPool {
   // Sorting pass over what is not ground cover: the chunk entries within reach of their kind's bands, a share of the work
   // per frame. A switch it finds starts its crossfade when the pass ends and the lists are drawn (tsw), not before.
   begin(pos) {
-    const P = this.pass, L = P.list; P.on = true; P.i = P.done = P.w = L.length = 0; P.pos.copy(pos); this.again = false; P.cast = this.cast; this.cast = false;
+    this.window(pos); const P = this.pass, L = P.list; P.on = true; P.i = P.done = P.w = L.length = 0; P.pos.copy(pos); this.again = false; P.cast = this.cast; this.cast = false;
     for (const K of this.kinds) for (const b of K.bands) if (b.back) b.back.n = 0;
     for (const c of this.chunks.values()) {
       const dx = Math.max(0, Math.abs(c.cx - pos.x) - 64), dz = Math.max(0, Math.abs(c.cz - pos.z) - 64), d = Math.sqrt(dx * dx + dz * dz);
@@ -407,24 +419,25 @@ export class VegPool {
     this.setBand(e, i, want);
     this.list(e, i, B);
   }
-  // far impostors: forest occlusion re-tested a slice at a time (occ.ms per frame); near trees belong to classify()
+  // far impostors: forest occlusion re-tested a slice at a time (occ.ms per frame), all round once every ROUND s while the eye
+  // moves or the forest changes; near trees belong to the sorting pass
   sweep(pos) {
-    const O = this.occ; if (!(O.cull > 0) || !O.R || !this.far) return;
-    const t0 = performance.now(); let sw = this.sw;
-    if (!sw || sw.k >= sw.list.length) {
-      sw = this.sw = { list: [], k: 0, i: 0, n: 0, t: sw ? sw.t : 0 };
-      for (const c of this.chunks.values()) if (Math.hypot(c.cx - pos.x, c.cz - pos.z) - 91 < O.R) for (const e of c.per) if (e.bd && e.blk) sw.list.push(e);
+    const O = this.occ, sw = this.sw, t0 = performance.now(); if (!(O.cull > 0) || !O.R || !this.far) return;
+    if (sw.k >= sw.list.length) {
+      this.stats.sweepMs = 0; if (t0 - sw.t < ROUND * 1000 || (!sw.due && pos.distanceToSquared(sw.at) < 1e-6)) return;
+      sw.t = t0; sw.at.copy(pos); sw.due = false; sw.k = sw.i = sw.list.length = 0;
+      for (const c of this.chunks.values()) { const dx = c.cx - pos.x, dz = c.cz - pos.z; if (dx * dx + dz * dz < (O.R + 91) ** 2) for (const e of c.per) if (e.bd && e.blk) sw.list.push(e); }
     }
-    const R2 = O.R * O.R;
+    this.window(pos); const R2 = O.R * O.R;
     while (sw.k < sw.list.length) {
-      const e = sw.list[sw.k], K = this.byKi[e.ki];
+      const e = sw.list[sw.k], K = this.byKi[e.ki], P = e.P;
       if (e.blk) for (; sw.i < e.n; sw.i++) {
         const i = sw.i, b = e.bd[i]; if (b < IMP) continue;
-        const dx = e.P[i * 3] - pos.x, dz = e.P[i * 3 + 2] - pos.z, d2 = dx * dx + dz * dz;
-        if (d2 > R2) { this.setBand(e, i, IMP); continue; }   // past the sweep radius: drawn (faded in, never popped)
-        const lim = this.cullLim(pos, e, i, K, b === HID); R[9] = R[7] = lim; this.occTau(pos, e, i, K, true);
-        e.tau[i] = R[8]; this.setBand(e, i, R[8] >= lim ? HID : IMP);
-        if ((++sw.n & 7) === 0 && performance.now() - t0 > O.ms) { sw.i++; this.stats.sweepMs = performance.now() - t0; return; }
+        const dx = P[i * 3] - pos.x, dz = P[i * 3 + 2] - pos.z; let to = IMP;   // past the sweep radius: drawn (faded in, never popped)
+        const near = dx * dx + dz * dz <= R2;
+        if (near) { const lim = this.cullLim(pos, e, i, K, b === HID); R[9] = R[7] = lim; this.occTau(pos, e, i, K, true); if (R[8] >= lim) to = HID; }
+        if (!this.setBand(e, i, to)) sw.due = true;   // (still in its last crossfade: again)
+        if (near && (++sw.n & 7) === 0 && performance.now() - t0 > O.ms) { sw.i++; this.stats.sweepMs = performance.now() - t0; return; }
       }
       sw.k++; sw.i = 0;
     }
