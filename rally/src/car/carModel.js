@@ -37,11 +37,11 @@ export const CARS = {
     // mirror glass (model frame, m; measured from the housings / windscreen): src/render/mirrors.js.
     // The model has door-mirror housings but no glass and no rear-view mirror: both are added there.
     mirrors: [
-      // aim: [yaw, pitch] degrees from straight back the glass is set to (door mirrors: outward, a
-      // little down, the car's flank just in view); the glass sits 1.5 cm proud of the housing face
-      { name: 'left', c: [0.845, 0.948, 0.558], w: 0.105, h: 0.062, r: 0.018, aim: [11, -2] },
-      { name: 'right', c: [-0.845, 0.948, 0.558], w: 0.105, h: 0.062, r: 0.018, aim: [-17, -2], convex: true },
-      { name: 'centre', c: [0, 1.236, 0.5], w: 0.24, h: 0.062, r: 0.02, housing: true },
+      // aim: [yaw, pitch] degrees from straight back (yaw > 0: to the car's left) that the driver sees in the middle of the
+      // glass: the flank in the door mirrors' inner fifth, the tail window in the rear-view mirror. convex: 1 / radius (1/m)
+      { name: 'left', c: [0.845, 0.948, 0.558], w: 0.105, h: 0.062, r: 0.018, aim: [5, -2], convex: 0.5 },
+      { name: 'right', c: [-0.845, 0.948, 0.558], w: 0.105, h: 0.062, r: 0.018, aim: [-6, -2], convex: 0.8 },
+      { name: 'centre', c: [0, 1.236, 0.5], w: 0.24, h: 0.062, r: 0.02, housing: true, aim: [0, -1] },
     ] },
   rallycar: { name: 'Rally Car (NC, dev only)', eye: [0, 0.29, -0.62] },
 };
@@ -64,7 +64,7 @@ export const preloadCar = (id = DEFAULT_CAR, lod = 0) => load(CARS[id] ? id : DE
 // coat and raises roughness where it lies. Positions in the car's model frame (metres, ground at y = 0) through
 // uCarInv, so quantized meshes work.
 const DIRT_PARS = /* glsl */`
-uniform float uDirt, uDirtW, uRainC, uWetC, uTimeC, uCarV; uniform vec3 uDirtCol; uniform mat4 uCarInv; varying vec3 vDirtP, vDirtN;
+uniform float uDirt, uDirtW, uRainC, uWetC, uTimeC, uCarV, uInner; uniform vec3 uDirtCol; uniform mat4 uCarInv; varying vec3 vDirtP, vDirtN;
 uniform vec4 uRoadF, uCorrC; uniform vec3 uRoadA, uVergeL, uCarPos; uniform float uGroundE; uniform mat4 uCarM;
 float dHash(vec3 p) { p = fract(p * .1031); p += dot(p, p.zyx + 31.32); return fract((p.x + p.y) * p.z); }   // no rows: a factor of 1 / pi repeats every 22 cells, the drops stood in bands
 ${GRIME_GLSL}`;
@@ -93,30 +93,30 @@ vec3 carIBL(const in vec3 viewDir, const in vec3 normal, const in float roughnes
     float h = max(vDirtP.y, .03), uf = uRoadF.z + dot(pw.xz - uCarPos.xz, nL), bl = .015 + roughness * .8;
     // the forest edge (a ray running along the road never reaches it)
     float tw = 1e6, wall = 0.;
-    if (uCorrC.w >= 1. && abs(rl) > .02) { float uw = sign(rl) * (uRoadF.w + 6.); tw = (uw - uf) / rl;
+    if (uCorrC.w >= 1. && abs(rl) > .015) { float uw = sign(rl) * (uRoadF.w + 6.); tw = (uw - uf) / rl;
       vec2 wp = pw.xz + Rw.xz * tw; float top = uCorrC.w * (.55 + .9 * textureLod(uGrime, vec2(dot(wp, rd) * .022, uw * .1), 1.).b);
-      wall = tw > 0. ? (1. - smoothstep(-bl * tw, bl * tw, h + Rw.y * tw - top)) : 0.; }
+      wall = tw > 0. ? (1. - smoothstep(-bl * tw, bl * tw, h + Rw.y * tw - top)) * smoothstep(.015, .07, abs(rl)) : 0.; }
     // the ground: road / verge where the ray lands, dark under the floor pan, the wet road mirrors the sky
+    float land = 0.; vec3 Lg = vec3(0.);
     if (Rw.y < 0.) { float tg = h / -Rw.y;
       if (tg < tw) {
         float uh = uf + rl * tg, onRoad = 1. - smoothstep(uRoadF.w - .3, uRoadF.w + .9, abs(uh)), wet = smoothstep(.1, .8, uWetC);
-        vec3 Lg = mix(uVergeL, uRoadA * uGroundE * (1. - .5 * wet), onRoad);
+        Lg = mix(uVergeL, uRoadA * uGroundE * (1. - .5 * wet), onRoad);
         float F = .02 + .98 * pow(1. + Rw.y, 5.);
         Lg = mix(Lg, textureCubeUV(envMap, envMapRotation * vec3(Rw.x, -Rw.y, Rw.z), .12).rgb, F * wet * onRoad);
         vec3 hc = vDirtP + mat3(uCarInv) * Rw * tg;   // where it lands in the car frame
         float under = (1. - smoothstep(.78, .95 + tg * bl, abs(hc.x))) * (1. - smoothstep(1.8, 2.05 + tg * bl, abs(hc.z + .1)));
         Lg *= 1. - .85 * under;
-        L = mix(L, Lg, smoothstep(0., -.02 - bl, Rw.y));
-        wall = 0.;
+        land = smoothstep(0., -.02 - bl, Rw.y);   // (toward the horizon the wall shows through, not the sky: a flank seen along its length, as in the door mirrors, had a torn line there)
       }
     }
     // the edge of the forest is not a wall: lit and shaded crowns, stems, and sky through the gaps toward the top. This is what
     // makes a pane or a flank read as a mirror
     vec3 Lw = uCorrC.rgb;
-    if (wall > 0.) { vec2 wq = pw.xz + Rw.xz * tw; float wy = h + Rw.y * tw, wx = dot(wq, rd), lod = 1.5 + 4. * roughness;
+    if (wall > 0. && land < 1.) { vec2 wq = pw.xz + Rw.xz * tw; float wy = h + Rw.y * tw, wx = dot(wq, rd), lod = 1.5 + 4. * roughness;
       float cr = textureLod(uGrime, vec2(wx * .11, wy * .05), lod).b, st = textureLod(uGrime, vec2(wx * .23 + .4, wy * .012), lod).b;
       Lw *= .35 + 1.3 * cr * smoothstep(-1., 6., wy) + .35 * st; wall *= 1. - .85 * smoothstep(.55, .8, cr * .6 + st * .4 + .25 * smoothstep(.2, 1.1, wy / max(uCorrC.w, 1.)) - .12); }
-    L = mix(L, Lw, wall * .9);
+    L = mix(mix(L, Lw, wall * .9), Lg, land);
     return mix(Le, L, sharp) * envMapIntensity;
   #else
     return vec3(0.);
@@ -144,7 +144,7 @@ function carEnv(sh) {
 // Rain on a standing surface, q in metres (y up on a vertical one): drops of all sizes in two layers, each its own place, size
 // and slightly flattened shape, and on vertical faces runs that creep down and leave a thin wet trail. Returns the drop's
 // normal slope (xy), its lens shading (z: + below, where it holds the sky, - above) and how much there is (w)
-const RUNS = /* glsl */`
+export const RUNS = /* glsl */`
 vec4 dropsAt(vec2 q, float amount, float vertical) {
   vec4 o = vec4(0.); vec2 qx = dFdx(q), qy = dFdy(q); float px = sqrt(abs(qx.x * qy.y - qx.y * qy.x) + 1e-10);   // a pixel's size by its area: a pane seen at a slant keeps its drops
   for (int i = 0; i < 2; i++) {
@@ -255,9 +255,10 @@ function glassDirt(mat, U) {
           lampG = lamp;
           float screen = smoothstep(.25, .45, abs(gn.z)) * step(.85, p.y) * step(.0, p.z);   // forward-raked glass above the bonnet
           vec3 ce = (uCarInv * vec4(cameraPosition, 1.)).xyz;   // eye inside the cabin: the glass's inner shell faces it
-          gInner = step(abs(ce.x), .78) * step(.35, ce.y) * step(ce.y, 1.4) * step(-1.6, ce.z) * step(ce.z, 1.15);
-          // the side and tail panes have no inner shell: from the seat their backs are drawn, in the rain only (the drops on them)
-          if (!gl_FrontFacing && (gInner < .5 || screen > .5 || uRainC < .02)) discard;
+          gInner = max(uInner, step(abs(ce.x), .78) * step(.35, ce.y) * step(ce.y, 1.4) * step(-1.6, ce.z) * step(ce.z, 1.15));
+          // the side and tail panes have no inner shell: from the seat their backs are drawn, in the rain only (the drops on
+          // them), and in the rear-view mirror (uInner: its picture is taken from an eye mirrored to in front of the car)
+          if (!gl_FrontFacing && (gInner < .5 || screen > .5 || uRainC < .02 && uInner < .5)) discard;
           float rear = (1. - lamp) * smoothstep(-1.2, -1.36, p.z), back = smoothstep(-.2, -.4, p.z);
           vec2 w = vec2(p.x, length(p.yz - vec2(.918, 1.104)) + .04);   // on the glass: across, up the slope from the pivot
           float r = length(w), ang = atan(w.y, w.x);
@@ -320,7 +321,7 @@ function glassDirt(mat, U) {
         #include <opaque_fragment>`);
     carEnv(sh);
   };
-  mat.customProgramCacheKey = () => 'glassdirt16';
+  mat.customProgramCacheKey = () => 'glassdirt17';
 }
 // ---- brake discs glow when hot: per-wheel temperature (instance attribute aHeat, C above ambient) drives a
 // blackbody-like emission on the friction ring (not the hat): dull red from ~550 C, orange-yellow toward 900 C.
@@ -496,7 +497,7 @@ export async function buildCar(seedText = '1977', opts = {}) {
   // model frame (ground, axle midpoint) -> cog frame
   const wf = (info.wheels[0].c[2] + info.wheels[1].c[2]) / 2;
   const model = new THREE.Group(); model.position.set(0, -CAR.cogH, CAR.front - wf); root.add(model);
-  const U = { uGrime: { value: grimeTexture() }, uDirt: { value: 0 }, uDirtW: { value: DIRT.gravel.w }, uDirtCol: { value: new THREE.Color().fromArray(DIRT.gravel.c) }, uCarInv: { value: new THREE.Matrix4() }, uRainC: MU.uRain, uWetC: MU.uWet, uTimeC: MU.uTime, uCarV: { value: 0 },
+  const U = { uGrime: { value: grimeTexture() }, uDirt: { value: 0 }, uDirtW: { value: DIRT.gravel.w }, uDirtCol: { value: new THREE.Color().fromArray(DIRT.gravel.c) }, uCarInv: { value: new THREE.Matrix4() }, uRainC: MU.uRain, uWetC: MU.uWet, uTimeC: MU.uTime, uCarV: { value: 0 }, uInner: { value: 0 },
     // carEnv: road frame at the car (direction x / z, the car's offset across, half width; w = 0: no road), road albedo, car pose
     uRoadF: { value: new THREE.Vector4(1, 0, 0, 0) }, uRoadA: { value: new THREE.Color(0.36, 0.3, 0.23) }, uCarM: { value: new THREE.Matrix4() }, uCarPos: { value: new THREE.Vector3() },
     uCorrC: MU.uCorr, uGroundE: MU.uGroundE, uVergeL: MU.uVergeL };
@@ -672,7 +673,7 @@ export async function buildCar(seedText = '1977', opts = {}) {
   const lamps = carLamps({ id, model, groups: [paint, body, glass] }), own = player && !String(seedText).startsWith('ghost');
   return {
     lamps,
-    id, info, root, model, wheels, sw, eye, cockpit, crew, controls, door, exterior: [paint, body, glass].filter(Boolean), drawGauges, mirrors: lod === 0 ? CARS[id].mirrors : null,
+    id, info, root, model, wheels, sw, eye, cockpit, crew, controls, door, exterior: [paint, body, glass].filter(Boolean), drawGauges, mirrors: lod === 0 ? CARS[id].mirrors : null, look: U,   // look: the shared uniforms (dirt, weather, pose), for the mirrors
     shadowOnly,   // shadow-map-only meshes (src/render/look.js addShadowOnly)
     dent(local, k) {
       if (!deformables.length) return;

@@ -244,15 +244,17 @@ Grouped into packages; each is implemented, tested headless / in Node, then tick
   The pattern is also in the main settings panel (Controls tab, 'Sequential gear lever'; one setting shared with the
   VR panel through rally.vr seqPull; the animated lever follows it at once).
 - B3 Mirrors show the road behind (cheap render target, lower rate on Quest).
-  Done: src/render/mirrors.js: one shared render target (256 x 128 on Quest, 512 x 256 half-float PC)
-  from one rear camera on the roof (own car hidden), every 3rd frame on Quest in the cockpit / VR,
-  every 8th outside; no shadow pass, near vegetation tiers hidden and the impostor tier drawing every
-  tree (the near tiers are culled to the main camera: holes behind the car otherwise). Glass meshes
-  (rounded, unlit, 80 % reflectance) on both door-mirror housings (the Fabia model has housings, no
-  glass; positions measured from the GLB) and a new rear-view mirror (housing + stem, one draw call);
-  each glass samples the window its reflected eye ray sees, flipped left / right, passenger mirror
-  convex (wider). Spec per car: CARS[id].mirrors in src/car/carModel.js (rallycar: none). Hook in
-  main.js before the frame's render. Left open: Quest frame time with the extra pass (owner check).
+  Done: src/render/mirrors.js, second version: the glasses reflect per pixel and per eye (what a mirror shows moves with
+  the head and stands at its true depth in the headset). Two pictures are looked up along the reflected ray: the world
+  behind (one rear camera, one pass for all glasses, every 3rd frame on Quest, every 8th outside the car, 1024 x 256 fitted
+  to what the glasses show, with depth) and the car itself (a small picture per mirror: lining, cage and tail window in the
+  rear-view mirror, the flank in the door mirrors), redrawn only when it has changed. No shadow pass, near vegetation tiers
+  hidden and the impostor tier drawing every tree (the near tiers are culled to the main camera: holes behind the car
+  otherwise). Glass and bodies: src/car/mirrorbody.js. Per car CARS[id].mirrors in src/car/carModel.js: the place, the way
+  the glass is set (aim) and its curvature (convex; the passenger's is wider). Crew: not in the glasses. The night picture is
+  dark because the road behind the car is (the main camera looking back shows the same); the brake lamps redden it.
+  tools/tests/mirror.cjs measures the glass against a true reflection (aim: under 0.3 degrees), the cost, and that no shader
+  program compiles on the way. Left open: Quest frame time (owner check).
 - B4 Dash screen (speed / gear / pacenote) is too big: smaller, placed like a real rally display.
   Done: the VR dash display is 18 x 7 cm (was 32 x 15) on top of the dash right of the rim, angled at
   the eye; laid out like a motorsport display (shift lights, speed | gear | stage time, call strip
