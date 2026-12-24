@@ -54,12 +54,13 @@ then chunks, fx, audio and caster sets, each 0.1 or less in the median: they com
   come to nothing. 1690 hashes over ten worlds (chunks of all LODs, horizon, roads, height queries) are the old ones, bit for bit.
 - **Loading**: pictures decoded off the main thread and sent as they come, the first chunks built while the car loads, shaders compiled
   once. From the click to the third frame 8 - 20 % sooner, the longest stall about half. The screen lifts after the first drawn frame.
+  No decoded copy is kept; the files are read again when a lost WebGL context comes back (below).
 
 Checked, old against new in fixed views from the seat, the chase camera and beside the car. Headset profile, forest, tarmac in rain, night and snow: 0 - 0.35 % of the
 pixels differ; the old code differs from itself by up to 0.6 % (forest). The view to the right differs by 4 - 7 % (old against old: 6.5 %), the co-driver moves.
 PC, desert: all but a drifting cloud of dust and the marks right behind the car is the same (15 %; old against old 18 - 25 %). PC, forest: old against old differs by 8 - 42 %,
 the new code is inside that, so it shows little. The garage's cars: 0 pixels. The car's path over 90 s on six surfaces: bit for bit.
-All node tests, the mirrors, the crew, the headset emulator, autorun, the finish and three stages of the matrix pass.
+All node tests, the mirrors, the crew, the headset emulator, autorun, the finish, three stages of the matrix and the lost context pass.
 
 ## Tried and dropped
 
@@ -73,10 +74,19 @@ All node tests, the mirrors, the crew, the headset emulator, autorun, the finish
 Left open: `bonnetPoint` (src/view.js) casts about 135 rays through the whole car while loading (0.35 s here); the point could be stored per car.
 Of the 85 objects from the seat 35 are still fully hidden, behind the cabin or the wood, which a frustum cannot know.
 
-## A trap
+## Two traps
 
 The vegetation pool draws every band once, empty, to have its shaders compiled while the stage loads, and counts these draws on one mesh. When the bands
 grow, meshes are replaced: the hook must move along (`ensure`), or 60 empty draws an eye stay for the first 600 frames.
+
+A texture whose decoded picture was freed cannot be sent again. When the browser drops the WebGL context (GPU process gone, driver reset)
+and gives it back, three sends every texture anew, and a freed one comes out black. So whoever frees a source must note in `files`
+(src/render/assets.js) how to read it again; `resend` does that on `webglcontextrestored`, from the browser's cache. After a forced loss all 217
+textures hold the bytes they had before (forest in `quest`, mountain in `pc`; also when lost twice, or while loading), and the picture is the one the
+old version shows after the same loss. They come in with the 7th to 13th new picture (here, 2 s a frame), so the first ones are bare;
+the old version had them in the first. As before, what the GPU itself made while loading stays lost until the stage is loaded again
+(ambient light, clouds, far trees), and a second loss while the shaders are being made anew stops the game (three throws).
+Forced here, not tried on a headset. `tools/tests/context.cjs` checks it.
 
 ## How to measure
 

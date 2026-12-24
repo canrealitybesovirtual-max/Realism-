@@ -3,7 +3,7 @@ import * as THREE from 'three';
 import { makeWorld, worldCode, BIOMES, WEATHER, MODS, surfaceOf } from './gen/world.js';
 import { buildRoad, DS } from './gen/road.js';
 import { pickProfile } from './quality.js';
-import { ASSET, assetsIn } from './render/assets.js';
+import { ASSET, assetsIn, resend } from './render/assets.js';
 import { terrainMaterial, roadMaterial, groundReady, U } from './render/materials.js';
 import { makeSky, sunFor } from './render/sky.js';
 import { installFog, setupLook, prepObject, addShadowOnly, lookUpdate, render, LOOK, makeContactShadow } from './render/look.js';
@@ -90,6 +90,7 @@ async function start(vr, override, xrReq) {
   renderer.shadowMap.enabled = q.shadows > 0; renderer.shadowMap.type = THREE.PCFSoftShadowMap; renderer.shadowMap.autoUpdate = true;
   renderer.xr.enabled = true; renderer.xr.setReferenceSpaceType('local'); renderer.xr.setFramebufferScaleFactor(+(params.get('fb') || q.fbScale));   // ?fb= override (emulator tests)
   document.body.appendChild(renderer.domElement); ASSET.up = t => renderer.initTexture(t);
+  renderer.domElement.addEventListener('webglcontextrestored', resend);   // after three's own listener, which starts the renderer anew
   // the stage map board (src/ui/mapboard.js): in the headset from the first second of loading, then beside the car in the pre-stage
   const board = new MapBoard(); board.info(LS.title.textContent, LS.meta.textContent);
   { const mark = LS.mark.bind(LS); LS.mark = (name, frac, next) => { mark(name, frac, next); if (name !== 'first frames') board.progress(frac, next || ''); }; }

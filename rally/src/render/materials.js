@@ -7,7 +7,7 @@
 //           edges, puddles in the ruts when wet, rain ripples.
 //  foliage: scanned needle sprays, alpha test (+ alpha to coverage with MSAA), wind sway.
 import * as THREE from 'three';
-import { set, tex, ASSET } from './assets.js';
+import { set, tex, ASSET, put, files } from './assets.js';
 import { BIOMES } from '../gen/world.js';
 import { LOOK } from './look.js';
 import { LAMPS } from './lamps.js';
@@ -126,7 +126,7 @@ const GROCK = { mountain: [0.235, 0.215, 0.185], snow: [0.225, 0.215, 0.2] };
 // stones that stand out of a cut bank (linear albedo, dark and pale)
 const GSTONE = { desert: ['.200, .112, .068', '.350, .225, .140'], mud: ['.120, .104, .086', '.255, .230, .195'], rest: ['.175, .158, .134', '.350, .320, .275'] };
 const GBASE = new URL('../../assets/tex/', import.meta.url).href;
-async function texArray(names, srgb) {
+async function texArray(names, srgb, t) {   // t: the array to fill again (after a lost context)
   const imgs = await Promise.all(names.map(n => fetch(`${GBASE}${ASSET.q}/${n}.webp`).then(r => r.blob()).then(b => createImageBitmap(b))));
   const S = imgs[0].width, cv = new OffscreenCanvas(S, S), cx = cv.getContext('2d', { willReadFrequently: true });
   const data = new Uint8Array(S * S * 4 * imgs.length);
@@ -137,10 +137,14 @@ async function texArray(names, srgb) {
     for (let k = 0; k < px.length; k += 4 * 61) { m.x += srgb ? lin(px[k] / 255) : px[k] / 255; m.y += srgb ? lin(px[k + 1] / 255) : px[k + 1] / 255; m.z += srgb ? lin(px[k + 2] / 255) : px[k + 2] / 255; c++; }
     means.push(m.multiplyScalar(1 / c));
   });
-  const t = new THREE.DataArrayTexture(data, S, S, imgs.length); t.userData.means = means;
-  t.format = THREE.RGBAFormat; t.type = THREE.UnsignedByteType; t.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace;
-  t.wrapS = t.wrapT = THREE.RepeatWrapping; t.generateMipmaps = true; t.minFilter = THREE.LinearMipmapLinearFilter; t.magFilter = THREE.LinearFilter;
-  t.anisotropy = ASSET.maxAniso; t.needsUpdate = true; if (ASSET.up) { ASSET.up(t); t.image.data = null; } return t;   // on the GPU now, not in the first driven frame
+  if (t) t.image.data = data;
+  else {
+    t = new THREE.DataArrayTexture(data, S, S, imgs.length); t.userData.means = means;
+    t.format = THREE.RGBAFormat; t.type = THREE.UnsignedByteType; t.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace;
+    t.wrapS = t.wrapT = THREE.RepeatWrapping; t.generateMipmaps = true; t.minFilter = THREE.LinearMipmapLinearFilter; t.magFilter = THREE.LinearFilter;
+    t.anisotropy = ASSET.maxAniso; files.push([[t], () => texArray(names, srgb, t).catch(e => console.warn('ground', e))]);
+  }
+  t.needsUpdate = true; put([t]); return t;   // on the GPU now, not in the first driven frame
 }
 const blankArray = v => { const t = new THREE.DataArrayTexture(new Uint8Array(8 * 4).fill(v), 1, 1, 8); t.needsUpdate = true; return t; };
 export let groundReady = Promise.resolve();

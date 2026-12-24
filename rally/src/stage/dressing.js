@@ -247,8 +247,8 @@ function toFloat(g) {
 // GLB prop -> [{ geo, mat }] merged per material, origin at the base centre
 const propCache = new Map();
 function loadProp(name, lod) {
-  const key = name + lod;
-  if (!propCache.has(key)) propCache.set(key, loader.loadAsync(`${BASE}props/${name}_${lod}.glb`).then(g => {
+  const key = name + lod, url = `${BASE}props/${name}_${lod}.glb`;
+  if (!propCache.has(key)) propCache.set(key, loader.loadAsync(url).then(g => {
     g.scene.updateMatrixWorld(true); const by = new Map(); const box = new THREE.Box3();
     g.scene.traverse(o => { if (!o.isMesh) return; const geo = toFloat(o.geometry.clone()).applyMatrix4(o.matrixWorld); geo.computeBoundingBox(); box.union(geo.boundingBox); let l = by.get(o.material); if (!l) by.set(o.material, l = []); l.push(geo); });
     const parts = [];
@@ -262,7 +262,7 @@ function loadProp(name, lod) {
       if (mat.map) mat.map.anisotropy = 4;
       parts.push({ geo, mat });
     }
-    send([...by.keys()]); return parts;
+    send(g, url); return parts;
   }));
   return propCache.get(key);
 }
