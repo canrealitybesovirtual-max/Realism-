@@ -247,9 +247,9 @@ async function start(vr, override, xrReq) {
   if (vr) await vrs.enter(xrReq);
   // ---- loop
   clearInterval(early);
-  let last = performance.now(), fpsT = 0, frames = 0, fps = 0, frameMs = 0;
+  let last = performance.now(), fpsT = 0, frames = 0, fps = 0, frameMs = 0, drawn = false;   // drawn: the first frame, the heavy one, is over (behind the loading screen, which must not lift before it: the ground may be in from the start)
   const sp = new THREE.Vector3(), camW = new THREE.Vector3();
-  const mpCtx = { pace, note, audio, get loaded() { return chunks.live.size > 12 && chunks.stats.queued === 0; } };   // multiplayer stage phases (src/net/net.js)
+  const mpCtx = { pace, note, audio, get loaded() { return drawn && chunks.live.size > 12 && chunks.stats.queued === 0; } };   // multiplayer stage phases (src/net/net.js)
   renderer.setAnimationLoop(() => {
     const now = performance.now(), wall = Math.min(0.1, (now - last) / 1000), dt = Math.min(net ? 0.1 : 0.05, wall); last = now;   // wall: the car and the stage clock (the vehicle simulates every frame in full up to 0.1 s, so it never runs in slow motion); dt: effects, camera, UI (clamped after a hitch)   // multiplayer times run on the shared clock: a slow device (10-20 fps) must not run its physics slower than real time
     U.uTime.value += dt;
@@ -284,7 +284,7 @@ async function start(vr, override, xrReq) {
     else if (st.phase === 'loading') {   // pre-stage: walk round the car as soon as the ground around it is in; the start waits for the rest
       const walk = preOn ? nearFrac(chunks, veh.p, WALK_R, false) : 0, all = (frames & 7) === 0 || walk >= 1 ? nearFrac(chunks, veh.p, startR(q), !preOn) : -1;
       if (all >= 0) board.progress(0.9 + 0.09 * (preOn ? walk : all), preOn ? 'Ground around the car' : 'Terrain near the start');
-      if (walk >= 1 || all >= 1) { LS.hide(); if (preOn) { st.phase = 'prestage'; st.ready = false; vload?.stop(); board.standing(); scene.add(board.group); prestage.begin(); } else { st.phase = 'count'; st.cd = params.has('nocount') ? 0.01 : 3.5; } }
+      if (drawn && (walk >= 1 || all >= 1)) { LS.hide(); if (preOn) { st.phase = 'prestage'; st.ready = false; vload?.stop(); board.standing(); scene.add(board.group); prestage.begin(); } else { st.phase = 'count'; st.cd = params.has('nocount') ? 0.01 : 3.5; } }
       veh.in.throttle = veh.in.brake = 0; veh.in.handbrake = 1; }
     else if (st.phase === 'count') { st.cd -= dt; const c = Math.ceil(st.cd); if (c !== st.lastC && c >= 0) { note(c ? String(c) : 'GO', 900); st.lastC = c; audio.beep(c ? 600 : 1200); pace.count(c); }
       st.countS ??= veh.s; if (!st.jump && veh.s - st.countS > 1.5) { st.jump = true; st.pen = (st.pen || 0) + 10; st.t += 10; note('Jump start +10 s', 2500); }   // moved off the line before GO
@@ -340,7 +340,7 @@ async function start(vr, override, xrReq) {
     const still = frozen && !xr ? (st.stillN = (st.stillN || 0) + 1) : (st.stillN = 0);   // solo pause on the desktop: nothing moves, the canvas keeps the last image
     if (still > 2 && still % 30 !== 0) { /* menu stays responsive on slow devices: no redraw of a frozen scene (every 30th frame redraws, e.g. after a resize) */ }
     else if (!loadingFast || (frames & 15) === 0) { lookUpdate(xr ? renderer.xr.getCamera() : camera); mirrors.update(inCar, xr ? vrs.opt : null); render(renderer, scene, camera); }   // the occasional draw compiles shaders as chunks arrive
-    frameMs = frameMs * 0.9 + (performance.now() - t1 + (t1 - now)) * 0.1; frames++; fpsT += dt; if (fpsT > 0.5) { fps = frames / fpsT; frames = 0; fpsT = 0; }
+    frameMs = frameMs * 0.9 + (performance.now() - t1 + (t1 - now)) * 0.1; drawn = true; frames++; fpsT += dt; if (fpsT > 0.5) { fps = frames / fpsT; frames = 0; fpsT = 0; }
     if (showProf) {
       const i = renderer.info, m = performance.memory;
       prof.style.display = 'block';
