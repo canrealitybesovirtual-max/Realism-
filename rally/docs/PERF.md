@@ -48,15 +48,18 @@ then chunks, fx, audio and caster sets, each 0.1 or less in the median: they com
   cast, only slots that changed are written and sent. Each ray's answer is the same. The sweep now costs 0.5 ms a frame instead of 1:
   a round takes about as long as before on the headset (estimate: 150 ms, was 170). *When* a tree is looked at does differ, so one that
   stands between the two thresholds (0.8 and 1.1 x the rows that hide it) can be in the other state: a few leaves deep in a
-  wood (0.1 - 0.3 % of the picture from the seat). With the sweep's pacing taken out the picture is the old one. PC has no sweep.
+  wood (0.1 - 0.3 % of the picture from the seat). With the pacing taken out it is gone (seat 0.04 %, as old against old). PC has no sweep.
 - **Shadow casters**: only the changed part of a set goes to the GPU, less garbage.
 - **Workers**: noise gradients kept per cell, the nearest road segment found in quarter cells, no work for shade, rock and slopes that
   come to nothing. 1690 hashes over ten worlds (chunks of all LODs, horizon, roads, height queries) are the old ones, bit for bit.
 - **Loading**: pictures decoded off the main thread and sent as they come, the first chunks built while the car loads, shaders compiled
   once. From the click to the third frame 8 - 20 % sooner, the longest stall about half. The screen lifts after the first drawn frame.
 
-Checked: old against new in fixed views from the seat, chase camera and beside the car (forest, tarmac in rain, night, snow; PC) against the noise of
-the old code with itself; the garage's cars 0 pixels; the car's path over 90 s on six surfaces bit for bit; all node tests.
+Checked, old against new in fixed views from the seat, the chase camera and beside the car. Headset profile, forest, tarmac in rain, night and snow: 0 - 0.35 % of the
+pixels differ; the old code differs from itself by up to 0.6 % (forest). The view to the right differs by 4 - 7 % (old against old: 6.5 %), the co-driver moves.
+PC, desert: all but a drifting cloud of dust and the marks right behind the car is the same (15 %; old against old 18 - 25 %). PC, forest: old against old differs by 8 - 42 %,
+the new code is inside that, so it shows little. The garage's cars: 0 pixels. The car's path over 90 s on six surfaces: bit for bit.
+All node tests, the mirrors, the crew, the headset emulator, autorun, the finish and three stages of the matrix pass.
 
 ## Tried and dropped
 
