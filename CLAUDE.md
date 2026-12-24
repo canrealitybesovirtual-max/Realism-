@@ -5256,3 +5256,12 @@ Lab (6 guns): grip R/L fires, off-angle grips settle, barrel grab can't fire, re
 - vrhud.mjs `VRHUD`: in the headset page elements are not drawn, so no prompt, place name, price or clock was ever seen there. Two plates on the camera now show the message and, for 4.5 s on a change, the place with day, time and money.
 - Place names: yards and strips are "Behind <street>", "Under the town wall", "The town orchard", "The bank of the Belvedere" instead of the town's name (`backOf` in index.html).
 - banks.mjs `BANKS`: sedge and rush along both banks of the mill leat and the brook (instanced per 45 m, straw in winter with AMT.straw).
+
+## Cendrevoir: lamplight, second pass (lit shop windows, warm film look, night mist; headset and real phone check needed)
+- Shop windows light what stands before them (terrace chairs, bicycles, passing cats): `shopLamps(P, f)` for each `T.shopFronts` (now with `shop`: the door's id), baked apart by `bakeLamps(P, T, L, G)` as short lists of squares; `FIELD.shops(lit)` adds or takes out a shop when it opens or shuts (at most 8 every half second, 1-8 ms and one texture upload each, only after dark). `NIGHT.shopLit(fn)` is given SHOP.litNow in index.html: the pavement sheets of nightlights.mjs follow each shop's real hours too (it was 7:30-19:00 for all, with light from dark windows until 22:00).
+- post.mjs: the Purkinje shift leaves lamplit pixels alone sooner (warmth 0.16-0.5, luminance 0.003-0.05): with the film look on, the lamplight had been grey.
+- Canal mist (vibes.mjs) is as dark as the fog by night and takes the lamps' light (`lampE`; LAMP_GL and LAMP_U can be used in any material): it was a bright blue-grey patch on the water. Chimney smoke is darker at night.
+- The lamps' mist beams fade within 6.5 m of the eye (seen from inside they stood in the sky as stripes); smaller halos on the wharf lamps in fog (cut off by the wall).
+- The town's own glow is 0.13 (was 0.07) and reaches the orchard and the walls (fades 125-190 m): shapes can be made out everywhere.
+- Two more quay lamps by the lock, (105, +-10.6): its control posts lay in the dark.
+- Checked: 20 night views incl. rain, snow, dusk, dawn, moon, 1 in the morning; noon; the phone; the walk to the lock's post. Left: house windows and the bandstand's lantern still light only the ground.

@@ -77,7 +77,7 @@ export function makePost(THREE, renderer) {
         c *= mix(vec3(0.97, 1.0, 1.04), vec3(1.03 + 0.05 * uWarm, 1.0, 0.95 - 0.04 * uWarm), hi);
         c = mix(vec3(L), c, 1.07);                                        // a touch more saturation
         // night: rods take over, colour fades toward blue-grey (Purkinje shift)
-        float wl = smoothstep(0.3, 0.7, (c.r - c.b) / (c.r + 1e-4)), rod = uNight * mix(1.0 - smoothstep(0.02, 0.35, L), 1.0 - smoothstep(0.004, 0.07, L), wl);      // (lamplight on the ground is bright enough to keep its colour: it was grey)
+        float wl = smoothstep(0.16, 0.5, (c.r - c.b) / (c.r + 1e-4)), rod = uNight * mix(1.0 - smoothstep(0.02, 0.35, L), 1.0 - smoothstep(0.003, 0.05, L), wl);      // (lamplight on the ground is bright enough to keep its colour: it was grey)
         c = mix(c, vec3(L) * vec3(0.75, 0.9, 1.25), rod * 0.65);
         // lens vignette (cos^4-ish), a little stronger at night
         vec2 q = vUv - 0.5; q.x *= uRes.x / uRes.y;

@@ -10,6 +10,7 @@
 // The sound starts on the first click / VR entry (browsers need a gesture); visuals are built at once.
 
 import { SPECIES } from './season.mjs';
+import { LAMP_GL, LAMP_U } from './lampfield.mjs';
 export function makeVibes(THREE, scene, P, T, sunDir, groundY = () => 0, occ = null) {
   // where a lying leaf would be over the canal: null on the water (none there: the floating leaves are clutter.mjs's), the wharf's height on a wharf
   const canalY = (x, z) => (x < P.CANAL.wharfX[0] || x > P.CANAL.wharfX[1] || Math.abs(z) > P.CANAL.wharf || P.BRIDGES.some(b => Math.abs(x - b.x) < b.w / 2 + 0.2)) ? undefined : Math.abs(z) < P.CANAL.water + 0.1 ? null : Math.abs(z) > 7.25 ? undefined : P.CANAL.yWharf;   // the wharf stairs along the wall: the ray finds the step
@@ -134,7 +135,7 @@ export function makeVibes(THREE, scene, P, T, sunDir, groundY = () => 0, occ = n
       fragmentShader: `varying float vA; varying float vS; uniform float uLight;
         void main() { vec2 c = gl_PointCoord - 0.5; float r = length(c) * 2.0; if (r > 1.0) discard;
           float n = 0.75 + 0.25 * sin(c.x * 9.0 + vS * 20.0) * sin(c.y * 7.0 - vS * 13.0);
-          gl_FragColor = vec4(vec3(0.6, 0.62, 0.66) * uLight, vA * (1.0 - r * r) * n); }` });
+          gl_FragColor = vec4(vec3(0.6, 0.62, 0.66) * uLight * (0.5 + 0.5 * smoothstep(0.25, 0.6, uLight)), vA * (1.0 - r * r) * n); }` });
     const pts = new THREE.Points(g, m); pts.frustumCulled = false; group.add(pts);
   }
   {
@@ -232,7 +233,8 @@ export function makeVibes(THREE, scene, P, T, sunDir, groundY = () => 0, occ = n
       s.vertexShader = 'varying float vMD; varying vec3 vMW;\n' + s.vertexShader.replace('#include <project_vertex>', '#include <project_vertex>\n vMD = -mvPosition.z; vMW = (modelMatrix * vec4(transformed, 1.0)).xyz;');
       // only when the air is cool and still (weather.mjs: mist level, dusk to morning); a sheet seen edge-on would pile up into a bright band, so it thins at grazing angles
       s.fragmentShader = 'uniform float uLight, uMist; varying float vMD; varying vec3 vMW;\n' + s.fragmentShader.replace('#include <opaque_fragment>',
-        '#include <opaque_fragment>\n vec3 vd = cameraPosition - vMW; gl_FragColor.a *= smoothstep(3.0, 16.0, vMD) * uMist * smoothstep(0.05, 0.35, abs(vd.y) / length(vd)); gl_FragColor.rgb *= 0.25 + 0.75 * uLight;');
+        '#include <opaque_fragment>\n vec3 vd = cameraPosition - vMW; gl_FragColor.a *= smoothstep(3.0, 16.0, vMD) * uMist * smoothstep(0.05, 0.35, abs(vd.y) / length(vd)); gl_FragColor.rgb *= 0.045 + 0.95 * max(uLight - 0.25, 0.0) / 0.75 + lampE(vMW, vec3(0.0, 1.0, 0.0)) * 0.16;');       // by night grey like the fog, warm under the lamps
+      s.fragmentShader = LAMP_GL + s.fragmentShader; Object.assign(s.uniforms, LAMP_U);
     };
     m.renderOrder = 4; group.add(m); return { t, sp, m };
   });

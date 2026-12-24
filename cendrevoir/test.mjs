@@ -14,7 +14,7 @@ import { stepWheel, train } from './mill.mjs';
 import { testBodies } from './bodytest.mjs';
 import { testFauna } from './faunatest.mjs';
 import { lampAt } from './homelight.mjs';
-import { lampList, bakeLamps, lampLight, ZONES } from './lampfield.mjs';
+import { lampList, bakeLamps, lampLight, shopLamps, ZONES } from './lampfield.mjs';
 import { GATE_LAMPS } from './gates.mjs';
 import { VLAMPS } from './hautval.mjs';
 import { MLAMP } from './moulin.mjs';
@@ -38,6 +38,9 @@ const t0 = performance.now(), T = buildTown(THREE), ms = performance.now() - t0;
   at('under the quay lamps', [28, 0, 10], up, 1.2, 3); at('the middle of the quay', [30, 0, 15], up, 0.3, 1.2); at('a front on the quay', [30, 1.5, 20.9], [0, 0, -1], 0.2, 1.2); at('the same front under the roof', [30, 9, 20.9], [0, 0, -1], 0, 0.2);
   at('a yard behind the houses', [60, 0, 35], up, 0, 0.05); at('inside a house', [30, 1, 26], up, 0, 0.05); at('the Moulin gate', [-78, 0, 94], up, 0.4, 3); at('Porche Ouest', [-14, 0, 52], up, 0.3, 3); at('the wharf arch', [0, -3.2, 6.8], up, 0.4, 5);
   at('the hotel\'s roof terrace', [7.9, 13.4, -30.6], up, 0.1, 3);
+  { const G = T.shopFronts.map(f => shopLamps(P, f)), { own } = bakeLamps(P, T, L, G); own.forEach((o, n) => { const f = T.shopFronts[n], m = [0, 2].map(k => (f.a[k] + f.b[k]) / 2); let best = 0, back = 0;      // every shop lights its own stretch of street, and nothing behind its front
+      for (let i = 0; i < o.length; i += 5) { const q = o[i] / 4, x = q % 252 - 126 + 0.5, z = Math.floor(q / (252 * 14)) - 128 + 0.5, d = (x - m[0]) * f.n[0] + (z - m[1]) * f.n[2]; if (d > 0.5) best = Math.max(best, o[i + 4]); else if (d < -2) back = Math.max(back, o[i + 4]); }
+      if (!(best > 0.15 && best < 6) || back > 0.02) fail('a shop window\'s light', f.shop, best.toFixed(2), back.toFixed(2)); if (o.length > 5 * 9000) fail('a shop window lights too much', f.shop, o.length / 5); }); }
   at('the mill yard', [-150, 0, 22], up, 0.3, 3); at('the farm yard', [156, 3.72, 180], up, 0.3, 3); at('Haut-Val', [-540, 49, -400], up, 0.3, 3); }
 const byMat = new Map(); let draws = 0;
 // the square's lamps stand clear of the benches, and no lamp, bench or tree on another

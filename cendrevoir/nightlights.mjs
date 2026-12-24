@@ -46,7 +46,7 @@ export function makeNight(THREE, scene, P, T, M = null, lanterns = []) {   // la
   // Light on the ground is a sheet 3.5 cm over the paving (over leaves, grates and covers), tested against real depth: pulled forward with a
   // polygon offset instead it drew over thin things standing in it (a bicycle's wheels). drape() lays a flat convex
   // polygon on the street and on every raised pavement it crosses, each patch once.
-  const LOW = []; const PAVE = T.plots.filter(p => p.pave > 0 && p.front).map(p => { const [ox, oz] = p.out, c = [p.front[0] + ox * p.pave / 2, p.front[1] + oz * p.pave / 2], k = (a, b) => [c[0] + p.ux * p.hw * a + ox * p.pave / 2 * b, c[1] + p.uz * p.hw * a + oz * p.pave / 2 * b]; return { c, R: Math.hypot(p.hw, p.pave / 2), q: [k(-1, -1), k(1, -1), k(1, 1), k(-1, 1)] }; });
+  let SHEET = null; const LOW = []; const PAVE = T.plots.filter(p => p.pave > 0 && p.front).map(p => { const [ox, oz] = p.out, c = [p.front[0] + ox * p.pave / 2, p.front[1] + oz * p.pave / 2], k = (a, b) => [c[0] + p.ux * p.hw * a + ox * p.pave / 2 * b, c[1] + p.uz * p.hw * a + oz * p.pave / 2 * b]; return { c, R: Math.hypot(p.hw, p.pave / 2), q: [k(-1, -1), k(1, -1), k(1, 1), k(-1, 1)] }; });
   const area2 = q => q.reduce((a, p, i) => { const r = q[(i + 1) % q.length]; return a + p[0] * r[1] - r[0] * p[1]; }, 0);
   const cut = (q, a, b, sg) => { const f = p => sg * ((b[0] - a[0]) * (p[1] - a[1]) - (b[1] - a[1]) * (p[0] - a[0])), out = []; q.forEach((p, i) => { const r = q[(i + 1) % q.length], u = f(p), v = f(r); if (u >= 0) out.push(p); if (u * v < 0) { const t = u / (u - v); out.push([p[0] + (r[0] - p[0]) * t, p[1] + (r[1] - p[1]) * t]); } }); return out; };   // the part of q on one side of the line a-b
   const split = (q, w) => { const s = Math.sign(area2(w)), rest = []; for (let i = 0; i < w.length && q.length > 2; i++) { const a = w[i], b = w[(i + 1) % w.length], o = cut(q, a, b, -s); if (o.length > 2 && Math.abs(area2(o)) > 1e-4) rest.push(o); q = cut(q, a, b, s); } return [q.length > 2 && Math.abs(area2(q)) > 1e-4 ? q : null, rest]; };   // inside w, and the pieces outside it
@@ -104,9 +104,9 @@ export function makeNight(THREE, scene, P, T, M = null, lanterns = []) {   // la
     for (const I of T.interiors || []) { if (!T.uppers?.size || !I.sunWins) continue; const H = [...T.uppers.values()].find(H => H.id === I.id); if (!H || H.I.public) continue; const [out, on, bed, up] = evening(H.id); if (out) continue;      // the homes' see-through ground-floor windows: with their own lamps
       for (const w of I.sunWins) { const [a, d] = w.q, l = Math.hypot(d[0] - a[0], d[2] - a[2]), ex = (d[0] - a[0]) / l * 0.4, ez = (d[2] - a[2]) / l * 0.4, nx = -w.n[0], nz = -w.n[1], o = 0.46; if (a[1] - H.L[0].y > 1.6) continue; const x0 = (a[0] + d[0]) / 2, z0 = (a[2] + d[2]) / 2;
         sheet([a[0] - ex + nx * o, a[2] - ez + nz * o], [d[0] + ex + nx * o, d[2] + ez + nz * o], nx, nz, 2.6, P.terrainY(x0 + nx, z0 + nz), [on / 0.85, bed, 4, (up - 345) / 130]); } }
-    for (const f of T.shopFronts || []) {                           // shop windows: lit while the shop is open, the display until ten
-      if (!f.n) continue; const nx = f.n[0], nz = f.n[2], o = 0.1;
-      sheet([f.a[0] + nx * o, f.a[2] + nz * o], [f.b[0] + nx * o, f.b[2] + nz * o], nx, nz, 3.6, P.terrainY((f.a[0] + f.b[0]) / 2, (f.a[2] + f.b[2]) / 2), [0, 0, 12, 0.5]);
+    for (const f of T.shopFronts || []) {                           // shop windows: lit while the shop is open (shops() below; what stands before them: lampfield.mjs)
+      f.at = [at.length, at.length]; if (!f.n) continue; const nx = f.n[0], nz = f.n[2], o = 0.1;
+      sheet([f.a[0] + nx * o, f.a[2] + nz * o], [f.b[0] + nx * o, f.b[2] + nz * o], nx, nz, 3.6, P.terrainY((f.a[0] + f.b[0]) / 2, (f.a[2] + f.b[2]) / 2), [0, 0, 12, 0.5]); f.at[1] = at.length;
     }
     const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2)); g.setAttribute('aW', new THREE.Float32BufferAttribute(at, 4));
     const m = new THREE.ShaderMaterial({ uniforms: U, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide,
@@ -115,15 +115,14 @@ export function makeNight(THREE, scene, P, T, M = null, lanterns = []) {   // la
           float wake = 345.0 + aW.w * 130.0;
           float tOn = uMin >= 720.0 ? 1.0 - smoothstep(aW.y, aW.y + 4.0, uMin) : max(1.0 - smoothstep(aW.y, aW.y + 4.0, uMin + 1440.0), smoothstep(wake, wake + 4.0, uMin));
           float on = smoothstep(aW.x * 0.85, aW.x * 0.85 + 0.08, uNight) * tOn * lit;
-          float shopOn = uNight * (smoothstep(450.0, 470.0, uMin) * (1.0 - smoothstep(1140.0, 1150.0, uMin)) + 0.45 * smoothstep(1140.0, 1150.0, uMin) * (1.0 - smoothstep(1320.0, 1330.0, uMin)));   // open 07:30-19:00, the display lit to 22:00
-          vK = shop > 0.5 ? shopOn * 1.4 : on * (0.7 + 0.3 * aW.w);
+          vK = shop > 0.5 ? uNight * aW.x * 0.9 : on * (0.7 + 0.3 * aW.w);
           vC = shop > 0.5 ? vec3(1.0, 0.85, 0.62) : hue > 1.5 ? vec3(0.45, 0.6, 1.0) * 0.6 : hue > 0.5 ? vec3(0.85, 0.92, 0.95) : vec3(1.0, 0.56, 0.2);
           vec4 mv = modelViewMatrix * vec4(position, 1.0); vK *= exp(-max(-mv.z - 25.0, 0.0) / (uFogFar * 0.45));
           gl_Position = projectionMatrix * mv; if (vK < 0.01) gl_Position = vec4(2.0, 2.0, 2.0, 1.0); }`,
       fragmentShader: `varying vec2 vUv; varying vec3 vC; varying float vK;
         void main() { float a = smoothstep(0.0, 0.35, vUv.x) * smoothstep(1.0, 0.65, vUv.x) * pow(1.0 - vUv.y, 1.6);   // brightest by the wall, fading out into the street
           gl_FragColor = vec4(vC * vK * a * 0.34, 1.0); }` });
-    const mesh = new THREE.Mesh(g, m); mesh.frustumCulled = false; mesh.renderOrder = 2; scene.add(mesh); DARK.push(mesh); LOW.push(mesh); overSnow(m);
+    const mesh = new THREE.Mesh(g, m); mesh.frustumCulled = false; mesh.renderOrder = 2; scene.add(mesh); DARK.push(mesh); LOW.push(mesh); overSnow(m); SHEET = g.getAttribute('aW');
   }
   // ------------------------------------------------ light beams under the lamps when the air is misty (one instanced draw)
   {
@@ -133,6 +132,7 @@ export function makeNight(THREE, scene, P, T, M = null, lanterns = []) {   // la
         void main() { vec4 w = modelMatrix * instanceMatrix * vec4(position, 1.0); vec4 mv = viewMatrix * w;
           vN = normalize(mat3(viewMatrix) * mat3(modelMatrix) * mat3(instanceMatrix) * normal); vV = normalize(-mv.xyz); vH = -position.y / 3.9;
           vA = uNight * smoothstep(0.08, 0.5, uFog) * exp(-max(-mv.z - 8.0, 0.0) / (uFogFar * 0.35));
+          vA *= smoothstep(2.6, 6.5, distance(cameraPosition.xz, instanceMatrix[3].xz));      // standing in the beam you do not see its sides (they stood in the sky as stripes)
           gl_Position = projectionMatrix * mv; if (vA < 0.005) gl_Position = vec4(2.0, 2.0, 2.0, 1.0); }`,
       fragmentShader: `varying float vA; varying vec3 vN, vV; varying float vH;
         void main() { float face = pow(abs(dot(normalize(vN), normalize(vV))), 1.4);          // thicker through the middle of the cone
@@ -142,6 +142,7 @@ export function makeNight(THREE, scene, P, T, M = null, lanterns = []) {   // la
     lamps.forEach(([x, y, z], i) => cones.setMatrixAt(i, M4.makeTranslation(x, y + 3.95, z)));
     cones.frustumCulled = false; cones.renderOrder = 7; scene.add(cones); DARK.push(cones);
   }
+  let open = () => true;                                           // is this shop lit now (index.html gives it the shops' hours)
   const FIELD = makeLamps(THREE, P, T, lanterns);                 // what all the lamps throw on fronts, trees, boats and streets
   const img = [...lamps.map(([x, y, z]) => [x, y + 4.03, z]), ...(P.WHARF_LAMPS ?? []).map(l => [0, 1, 2].map(k => l.p[k] + l.n[k] * 0.3))];   // those that wet streets and the canal mirror
   let first = true;
@@ -150,7 +151,7 @@ export function makeNight(THREE, scene, P, T, M = null, lanterns = []) {   // la
     FIELD.set(night); if (night > 0 !== dark) { dark = night > 0; for (const m of DARK) m.visible = dark; }   // by day none of it gives any light: not drawn at all
     if ((U.t = (U.t || 0) + dt) > 0.5 || first) { U.t = 0; first = false; }      // twice a second: which lamps the wet ground mirrors
     if (WU) {
-      if (U.t === 0) { const n8 = img.map((l, i) => [Math.hypot(l[0] - pos.x, l[2] - pos.z), i]).sort((a, b) => a[0] - b[0]).slice(0, 8); n8.forEach(([, i], k) => WU.uLmp.value[k].set(...img[i])); }
+      if (U.t === 0) { if (night > 0 && FIELD.shops(f => open(f.shop))) { T.shopFronts.forEach((f, i) => { for (let k = f.at[0]; k < f.at[1]; k += 4) SHEET.array[k] = FIELD.on[i]; }); SHEET.needsUpdate = true; } const n8 = img.map((l, i) => [Math.hypot(l[0] - pos.x, l[2] - pos.z), i]).sort((a, b) => a[0] - b[0]).slice(0, 8); n8.forEach(([, i], k) => WU.uLmp.value[k].set(...img[i])); }
       WU.uLmpK.value = night;                                       // lamps mirrored in wet ground
       WU.uFlood.value = night * (min >= 60 && min < 300 ? 0 : 1) * (1 - smoothstep01(50, 60, min) * (min < 300 ? 1 : 0));   // off at one in the morning
     }
@@ -158,5 +159,5 @@ export function makeNight(THREE, scene, P, T, M = null, lanterns = []) {   // la
   }
   function smoothstep01(a, b, x) { const t = Math.max(0, Math.min(1, (x - a) / (b - a))); return t * t * (3 - 2 * t); }
   function setFog(k, far) { U.uFog.value = k; U.uFogFar.value = far; }
-  return { update, setFog, U, FIELD, lift: y => { for (const m of LOW) m.position.y = y; } };                          // the light lies on the snow, not under it (snow.mjs)
+  return { update, setFog, U, FIELD, shopLit(f) { open = f; }, lift: y => { for (const m of LOW) m.position.y = y; } };                          // the light lies on the snow, not under it (snow.mjs)
 }

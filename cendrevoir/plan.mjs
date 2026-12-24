@@ -1712,6 +1712,7 @@ export const PROPS = [
 export const LAMPS = [
   ...quayRow(-9.4, 8, -104, 96).map(p => ({ p, kind: 'quay' })),
   ...quayRow(9.4, 8, -104, 96).map(p => ({ p, kind: 'quay' })),
+  { p: [105, -10.6], kind: 'quay' }, { p: [105, 10.6], kind: 'quay' },      // by the lock, for whoever works its gates in the dark
   ...[-4.4, 4.4].flatMap(x => [31, 39, 47, 55, 63].map(z => ({ p: [x, z], kind: 'arched' }))),
   ...[[-14.5, -36.5], [31.5, -36.5], [-14.5, -82], [102.5, -36.5], [102.5, -103], [37.5, -107], [-42.5, -36.5], [-91.1, -63.6], [-11, -107.5], [11, -107.5]].map(p => ({ p, kind: 'wall' })),
 ];

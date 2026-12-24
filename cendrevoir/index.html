@@ -807,6 +807,7 @@ const VOILE = makeVoile(THREE, scene, T, HIGH.doors, WIND);                    /
 UP = makeUpstairs(THREE, scene, P, T, M, tex, { RAPIER, world, body: undefined, quiet: f => PHYS.quiet(f), solid: UPCOL, small: TOUCHDEV });   // the houses' upper floors
 CAVE = makeCellars(THREE, scene, P, T, UP, { small: TOUCHDEV, rig, rooms: I => ICULL.get(I.chunk)?.m ?? [], back: () => { sun.shadow.needsUpdate = renderer.shadowMap.needsUpdate = true; } });   // and the cellars under some of them
 const NIGHT = makeNight(THREE, scene, P, T, M, CLUT.lanAll);                            // lit windows, lamp pools and halos
+NIGHT.shopLit(id => id == null || SHOP.litNow(id, DAY.week()));                          // a shop's window lights the street while the shop is open
 const WEEDS = makeWeeds(THREE, scene, P, T, M.water.userData.u.uTime, WIND);   // weeds and grass at the foot of the walls
 const FLAGS = makeFlags(THREE, scene, P, WIND.U.uW);   // the museum's flags in the wind
 const MAIRIE = makeMairie(THREE, scene, T, WIND.U.uW);

@@ -23,7 +23,7 @@ export function makeWharfLamps(THREE, scene, P, U) {
   const body = new THREE.Mesh(geo(pos, nor, col), iron), lens = new THREE.Mesh(geo(gp), glass); body.name = 'wharf lamps'; body.receiveShadow = true; scene.add(body, lens);
   // ---- a small halo at each glass
   const hm = new THREE.ShaderMaterial({ uniforms: U, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
-    vertexShader: 'uniform float uNight, uHalfH, uFog, uFogFar; varying float vK; void main() { vec4 mv = modelViewMatrix * vec4(position, 1.0); gl_PointSize = (0.95 + 3.0 * uFog) * projectionMatrix[1][1] * uHalfH / -mv.z; mv.xyz *= 1.0 - 0.25 / max(-mv.z, 0.6); gl_Position = projectionMatrix * mv; vK = uNight * (1.0 + 0.5 * uFog) * exp(-max(-mv.z - 10.0, 0.0) / (uFogFar * 0.4)); if (vK < 0.01) gl_Position = vec4(2.0, 2.0, 2.0, 1.0); }',
+    vertexShader: 'uniform float uNight, uHalfH, uFog, uFogFar; varying float vK; void main() { vec4 mv = modelViewMatrix * vec4(position, 1.0); gl_PointSize = (0.95 + 1.1 * uFog) * projectionMatrix[1][1] * uHalfH / -mv.z; mv.xyz *= 1.0 - 0.25 / max(-mv.z, 0.6); gl_Position = projectionMatrix * mv; vK = uNight * (1.0 + 0.5 * uFog) * exp(-max(-mv.z - 10.0, 0.0) / (uFogFar * 0.4)); if (vK < 0.01) gl_Position = vec4(2.0, 2.0, 2.0, 1.0); }',
     fragmentShader: 'varying float vK; void main() { float r = length(gl_PointCoord - 0.5) * 2.0; if (r > 1.0) discard; gl_FragColor = vec4(vec3(1.0, 0.78, 0.48) * (pow(1.0 - r, 2.5) * 0.7) * vK, 1.0); }' });
   const halo = new THREE.Points(geo(L.flatMap(l => [0, 1, 2].map(k => l.p[k] + l.n[k] * 0.14))), hm); halo.renderOrder = 8; scene.add(halo);
   const ON = new THREE.Color(1.5, 1.08, 0.62), OFF = new THREE.Color(0x4a4740); let was = -1;
