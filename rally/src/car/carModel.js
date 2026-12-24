@@ -964,8 +964,9 @@ async function makeCrew(root, sw, eye, hasModelDriver, opts) {
         c.update(dt);
       }
       // hide the head of the seat the camera is in (cockpit / VR); the Head bone scale is not animated
-      for (const [x, left] of [[d, true], [c, false]]) { const h = head(x); if (h) h.scale.copy(inCar && left === camLeft ? tiny : one); }
+      for (const [x, left] of [[d, true], [c, false]]) { const h = x?.bones.head; if (h) h.scale.copy(inCar && left === camLeft ? tiny : one); }
     },
+    cull(frustum) { d?.cull(frustum); c?.cull(frustum); },
   };
   return api;
 }

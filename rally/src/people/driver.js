@@ -19,8 +19,9 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { setWorldQuat, handQuat, aimBone, limbIK, frameQuat, twistAngle } from './ik.js';
+import { handQuat, aimBone, limbIK, frameQuat, twistAngle, turn, worldPos, worldQuat } from './ik.js';
 import { loadHands } from './hands.js';
+import { LOOK } from '../render/look.js';
 import { loadCloth, tailor, wearSuit } from './suit.js';   // the overalls: sewn cloth, new sleeves
 
 const BASE = new URL('../../assets/characters/', import.meta.url).href;
@@ -178,6 +179,33 @@ function addTwistBones(mesh, B) {
   mesh.bind(new THREE.Skeleton(bones, inv), mesh.bindMatrix);
 }
 
+// Under the gloves the model has no hands left (tailor() ends the suit at the cuffs): the bones of its fingers move no vertex.
+// Out of the skin, the graph and the clips with them: some 20 bones a hand less to pose, multiply out and upload every frame
+function dropFingers(mesh, B, clips) {
+  const { bones, boneInverses: inv } = mesh.skeleton, { skinIndex: si, skinWeight: sw } = mesh.geometry.attributes, gone = new Set();
+  for (const S of ['Left', 'Right']) for (const f of B[S].hand.children) f.traverse(o => gone.add(o));
+  for (let i = 0; i < si.array.length; i++) if (sw.array[i] > 0 && gone.has(bones[si.array[i]])) return;   // (one that does: all stay)
+  const keep = bones.map((b, i) => i).filter(i => !gone.has(bones[i]));
+  si.array.forEach((b, i) => { si.array[i] = Math.max(0, keep.indexOf(b)); });
+  mesh.bind(new THREE.Skeleton(keep.map(i => bones[i]), keep.map(i => inv[i])), mesh.bindMatrix);
+  const names = new Set([...gone].map(o => o.name)); for (const c of clips) c.tracks = c.tracks.filter(t => !names.has(t.name.slice(0, t.name.lastIndexOf('.'))));
+  for (const S of ['Left', 'Right']) { B[S].hand.clear(); B[S].fingers = []; }
+}
+// How far from each bone its skin can get in any pose: [bone, metres] for the bones that lead a vertex. A bone carries a point
+// at the distance it had from it in the bind pose, and another bone's joint is never further off than the way along the bones to it
+function reachOf(mesh) {
+  const { bones } = mesh.skeleton, { position: pos, skinIndex: si, skinWeight: sw } = mesh.geometry.attributes, at = bones.map(b => new THREE.Vector3().setFromMatrixPosition(bindMatrix(mesh.skeleton, b))), R = new Map(), way = new Map(), p = new THREE.Vector3();
+  const up = i => { const l = new Map(); let d = 0; for (let b = bones[i]; b; b = b.parent) { l.set(b, d); d += b.position.length(); } return l; }, ups = bones.map((b, i) => up(i));
+  const along = (i, j) => { const k = i * 256 + j; if (!way.has(k)) { let d = 1e9; for (const [b, x] of ups[i]) if (ups[j].has(b)) { d = x + ups[j].get(b); break; } way.set(k, d); } return way.get(k); };
+  for (let v = 0; v < pos.count; v++) {
+    let m = 0; for (let j = 1; j < 4; j++) if (sw.getComponent(v, j) > sw.getComponent(v, m)) m = j;
+    const lead = si.getComponent(v, m); let r = 0; p.fromBufferAttribute(pos, v);
+    for (let j = 0; j < 4; j++) { const w = sw.getComponent(v, j), i = si.getComponent(v, j); if (w > 0) r += w * (p.distanceTo(at[i]) + (i === lead ? 0 : along(i, lead))); }
+    if (r > (R.get(bones[lead]) || 0)) R.set(bones[lead], r);
+  }
+  return [...R].map(([b, r]) => [b, r + 0.02]);   // (a triangle spans two of them)
+}
+
 // gloves: the model's own gloves are mittens (three fingers fused): replace them with rigged five-finger glove hands
 // (src/people/hands.js) on the wrists, and the sleeves by ones that close round them (src/people/suit.js)
 const GLOVE = { scale: 1.06, along: -0.008 };   // glove size; wrist joint shift along the fingers (m, + toward them)
@@ -211,6 +239,7 @@ export async function loadDriver({ role = 'driver', lod = 0, url, proportions, g
     m.customProgramCacheKey = () => glove ? 'drvsuit' : 'drvclip';
     m.userData.side0 = m.side; mats.push(m);
   });
+  if (glove) for (const m of skinned) dropFingers(m, B, gltf.animations);
   const hipsRestY = B.hips.position.y;
   const mixer = new THREE.AnimationMixer(model), clips = Object.fromEntries(gltf.animations.map(a => [a.name, a]));
   let action = null, pose = null;
@@ -229,7 +258,7 @@ export async function loadDriver({ role = 'driver', lod = 0, url, proportions, g
   const hands = { Left: null, Right: null }, free = { Left: null, Right: null }, wheel = { center: new THREE.Vector3(), normal: new THREE.Vector3(), has: false };
   // arm chain length at rest (shoulder -> elbow -> wrist), before any scale
   const armLen = {}; for (const S of ['Left', 'Right']) { const b = B[S]; armLen[S] = b.fore.position.length() + b.hand.position.length(); }
-  const _v2r = new THREE.Vector3();
+  const _v2r = new THREE.Vector3(), toRoot = new THREE.Matrix4();   // toRoot: world -> root frame, as of this update()
   const relBones = [B.spine, B.neck, B.head, B.Left.clav, B.Right.clav].filter(Boolean), relQ = relBones.map(b => b.quaternion.clone());
   const feet = { Left: null, Right: null }, lean = { on: false, eye: new THREE.Vector3(), d: new THREE.Vector3() };
   let look = null, lookW = 0;
@@ -278,17 +307,17 @@ export async function loadDriver({ role = 'driver', lod = 0, url, proportions, g
       mixer.update(dt);
       for (let i = 0; i < relBones.length; i++) relQ[i].copy(relBones[i].quaternion);
       for (const S of ['Left', 'Right']) if (B[S].twist) for (const t of B[S].twist) t.quaternion.identity();   // not animated: clip pose = no extra roll
-      root.updateMatrixWorld(true);
-      const rq = root.getWorldQuaternion(_rq);
+      root.updateWorldMatrix(true, false); model.updateWorldMatrix(false, true);   // from here on every bone's world matrix is kept up to date
+      const rq = worldQuat(root, _rq); toRoot.copy(root.matrixWorld).invert();
       // lean: move the neck by the head's offset from the calibrated eye (clamped: the seat back stops a
       // lean back, the harness a big lean forward / sideways), eased so tracking noise does not shake it
-      const want = lean.on ? root.worldToLocal(_w.copy(lean.eye)).sub(api.eyeRest) : _w.set(0, 0, 0);
+      const want = lean.on ? _w.copy(lean.eye).applyMatrix4(toRoot).sub(api.eyeRest) : _w.set(0, 0, 0);
       // reach: a hand target beyond the stretched arm brings the shoulders toward it (top of the rim, a lever)
       for (const S of ['Left', 'Right']) {
         const t = hands[S], b = B[S]; if (!t) continue;
         // the shoulder before this frame's lean; the lean / recline below carry it about 3/4 of the neck's offset
-        const sh = root.worldToLocal(b.arm.getWorldPosition(_v)).addScaledVector(_v2r.copy(lean.d).add(api.recline), 0.75);
-        const tl = root.worldToLocal(_v2r.copy(t)), chain = armLen[S], d = sh.distanceTo(tl) - 0.1 - chain * 0.97;
+        const sh = worldPos(b.arm, _v).applyMatrix4(toRoot).addScaledVector(_v2r.copy(lean.d).add(api.recline), 0.75);
+        const tl = _v2r.copy(t).applyMatrix4(toRoot), chain = armLen[S], d = sh.distanceTo(tl) - 0.1 - chain * 0.97;
         if (d > 0) want.add(tl.sub(sh).setLength(Math.min(0.1, d)));
       }
       // a lean back follows the head 14 cm (the torso sinks into the seat-back padding: unseen from the eye,
@@ -300,10 +329,10 @@ export async function loadDriver({ role = 'driver', lod = 0, url, proportions, g
       clipU.uClipR.value = clipR ? clipR + (lean.on ? Math.hypot(wx - want.x, wy - want.y, wz - want.z) : 0) : 0;
       lean.d.lerp(want, Math.min(1, dt * 12));
       if ((lean.d.lengthSq() > 1e-6 || api.recline.lengthSq() > 0) && B.spine) {
-        const n0 = B.neck.getWorldPosition(_n0), n1 = root.worldToLocal(_n1.copy(n0)).add(lean.d).add(api.recline); root.localToWorld(n1);
-        const nq = B.neck.getWorldQuaternion(_q2);
+        const n0 = worldPos(B.neck, _n0), n1 = _n1.copy(n0).applyMatrix4(toRoot).add(lean.d).add(api.recline).applyMatrix4(root.matrixWorld);
+        const nq = worldQuat(B.neck, _q2);
         aimBone(B.spine, n0, n1);
-        setWorldQuat(B.neck, nq);   // the head keeps its direction (a reclined driver still looks ahead)
+        turn(B.neck, nq);   // the head keeps its direction (a reclined driver still looks ahead)
       }
       // the pacenote book stays in the co-driver's hands when the torso leans
       if (book.visible && mid0) { const m = handMid(_v); book.position.copy(bookPos0).add(m).sub(mid0); }
@@ -325,28 +354,28 @@ export async function loadDriver({ role = 'driver', lod = 0, url, proportions, g
         const palm = free[S]?.palm, off = _w.set(side * (palm ? palm.x : 0.095), palm ? -palm.y : -0.028, 0).applyQuaternion(hq);   // palm centre (a grip: the axis of what it holds) relative to the wrist
         const wrist = _wr.copy(tgt).sub(off);
         // elbow down and out, a little back (behind the hand, under the shoulder): the pole of the arm's hinge
-        const pole = b.arm.getWorldPosition(_pl).add(_v.set(side * 0.3, -0.6, -0.15).applyQuaternion(rq));
+        const pole = worldPos(b.arm, _pl).add(_v.set(side * 0.3, -0.6, -0.15).applyQuaternion(rq));
         // a far target rolls the shoulder (clavicle) forward first, as a driver reaching for the rim does
         if (b.clav) {
-          const sp = b.arm.getWorldPosition(_S2), f = THREE.MathUtils.clamp((sp.distanceTo(wrist) - 0.78 * armLen[S]) / (0.2 * armLen[S]), 0, 1);
+          const sp = worldPos(b.arm, _S2), f = THREE.MathUtils.clamp((sp.distanceTo(wrist) - 0.78 * armLen[S]) / (0.2 * armLen[S]), 0, 1);
           if (f > 0) {
-            const c = b.clav.getWorldPosition(_C2), v1 = sp.sub(c).normalize(), v2 = _v.subVectors(wrist, c).normalize(), ang = Math.acos(THREE.MathUtils.clamp(v1.dot(v2), -1, 1));
-            if (ang > 1e-4) { _q.setFromUnitVectors(v1, v2); _q2.identity().slerp(_q, Math.min(1, CLAV_MAX * f / ang)); setWorldQuat(b.clav, _q2.multiply(b.clav.getWorldQuaternion(_fq))); }
+            const c = worldPos(b.clav, _C2), v1 = sp.sub(c).normalize(), v2 = _v.subVectors(wrist, c).normalize(), ang = Math.acos(THREE.MathUtils.clamp(v1.dot(v2), -1, 1));
+            if (ang > 1e-4) { _q.setFromUnitVectors(v1, v2); _q2.identity().slerp(_q, Math.min(1, CLAV_MAX * f / ang)); turn(b.clav, _q2.multiply(worldQuat(b.clav, _fq))); }
           }
         }
         const ax = side > 0 ? AX.armL : AX.armR;
         limbIK(b.arm, b.fore, b.hand, wrist, pole, ax.h);
         // the hand's roll about the forearm goes along the forearm (forearm bone + twist bones), not into
         // the wrist; the rest (bend / sideways) is the wrist, held inside its range
-        b.fore.getWorldQuaternion(_fq);
+        worldQuat(b.fore, _fq);
         const fa = b.foreAxis; let tau = twistAngle(_q.copy(_fq).invert().multiply(hq), fa);
         tau = THREE.MathUtils.clamp(tau, -TWIST_MAX, TWIST_MAX);
-        setWorldQuat(b.fore, _q.copy(_fq).multiply(_q2.setFromAxisAngle(fa, tau * TWIST_FORE)));
-        if (b.twist) for (let k = 0; k < b.twist.length; k++) { b.twist[k].quaternion.setFromAxisAngle(fa, tau * (TWIST[k][1] - TWIST_FORE)); b.twist[k].updateMatrixWorld(true); }
+        turn(b.fore, _q.copy(_fq).multiply(_q2.setFromAxisAngle(fa, tau * TWIST_FORE)));
+        if (b.twist) for (let k = 0; k < b.twist.length; k++) { b.twist[k].quaternion.setFromAxisAngle(fa, tau * (TWIST[k][1] - TWIST_FORE)); }
         _fq.multiply(_q2.setFromAxisAngle(fa, tau));   // the forearm frame fully rolled to the hand
         const swing = _q.copy(_fq).invert().multiply(hq), ang = 2 * Math.acos(Math.min(1, Math.abs(swing.w)));
         if (ang > WRIST_MAX) { if (swing.w < 0) { swing.x = -swing.x; swing.y = -swing.y; swing.z = -swing.z; swing.w = -swing.w; } hq.copy(_fq).multiply(_q2.identity().slerp(swing, WRIST_MAX / ang)); }
-        setWorldQuat(b.hand, hq);
+        turn(b.hand, hq);
         // fingers: the clip holds them round the rim; a free hand opens them as the grip button is let go
         const curl = free[S]?.curl;
         if (curl != null && !glove) { const k = 0.3 + 0.7 * THREE.MathUtils.clamp(curl, 0, 1); for (const fb of b.fingers) fb.quaternion.slerp(_q.identity(), 1 - k); b.hand.updateMatrixWorld(true); }
@@ -356,15 +385,15 @@ export async function loadDriver({ role = 'driver', lod = 0, url, proportions, g
       for (const S of ['Left', 'Right']) {
         const f = feet[S], b = B[S]; if (!f || !b.up || !b.toe) continue;
         const side = S === 'Left' ? 1 : -1;
-        const pole = b.up.getWorldPosition(_pl).add(_v.set(side * 0.15, 0.55, 0.6).applyQuaternion(rq));
+        const pole = worldPos(b.up, _pl).add(_v.set(side * 0.15, 0.55, 0.6).applyQuaternion(rq));
         limbIK(b.up, b.leg, b.foot, f.ankle, pole, AX.leg.h, { minBend: 0.25 });
-        const ank = b.foot.getWorldPosition(_wr), up = f.up ? _w.copy(f.up) : _w.set(0, 1, 0).applyQuaternion(rq);
-        setWorldQuat(b.foot, frameQuat(b.toeDir, AX.leg.y, _v.subVectors(f.toe, ank).normalize(), up, _q));
+        const ank = worldPos(b.foot, _wr), up = f.up ? _w.copy(f.up) : _w.set(0, 1, 0).applyQuaternion(rq);
+        turn(b.foot, frameQuat(b.toeDir, AX.leg.y, _v.subVectors(f.toe, ank).normalize(), up, _q));
       }
       // head look: yaw / pitch toward the target in the character's frame, clamped, eased
       lookW += ((look ? 1 : 0) - lookW) * Math.min(1, dt * 6);
       if (look) {
-        const hp = B.head.getWorldPosition(_w), d = _v.subVectors(look, hp).applyQuaternion(_q.copy(rq).invert());
+        const hp = worldPos(B.head, _w), d = _v.subVectors(look, hp).applyQuaternion(_q.copy(rq).invert());
         yaw.v += (THREE.MathUtils.clamp(Math.atan2(d.x, d.z), -1.2, 1.2) - yaw.v) * Math.min(1, dt * 8);
         yaw.p += (THREE.MathUtils.clamp(Math.atan2(-d.y, Math.hypot(d.x, d.z)), -0.6, 0.7) - yaw.p) * Math.min(1, dt * 8);
       }
@@ -372,8 +401,7 @@ export async function loadDriver({ role = 'driver', lod = 0, url, proportions, g
       if (lookW > 0.001) {
         for (const [bn, k] of [[B.neck, 0.35], [B.head, 1]]) {
           const target = _q.copy(rq).multiply(_q2.setFromEuler(_e.set(yaw.p * k, yaw.v * k, 0)));
-          const cur = bn.getWorldQuaternion(_cq);
-          setWorldQuat(bn, cur.slerp(target, lookW));
+          turn(bn, worldQuat(bn, _cq).slerp(target, lookW));
         }
       }
     },
@@ -384,11 +412,11 @@ export async function loadDriver({ role = 'driver', lod = 0, url, proportions, g
   // co-driver: a call lifts the index of one hand off the book for a moment (api.gesture)
   const gest = { Left: 0, Right: 0 };
   function placeGloves(dt) {
-    root.updateMatrixWorld(true); const ri = root.getWorldQuaternion(gRi).invert();
+    const ri = worldQuat(root, gRi).invert();
     for (const S of ['Left', 'Right']) {
       const b = B[S], side = S === 'Left' ? 1 : -1, g = glove[S];
-      b.hand.updateWorldMatrix(true, false); b.hand.matrixWorld.decompose(gPos, gQ, _v); gQ.premultiply(ri);
-      root.worldToLocal(gPos); gF.set(side, 0, 0).applyQuaternion(gQ); gB.set(0, 1, 0).applyQuaternion(gQ);
+      b.hand.matrixWorld.decompose(gPos, gQ, _v); gQ.premultiply(ri);
+      gPos.applyMatrix4(toRoot); gF.set(side, 0, 0).applyQuaternion(gQ); gB.set(0, 1, 0).applyQuaternion(gQ);
       gPos.addScaledVector(gF, GLOVE.along);
       // the clip holds the book palms down on the pages: roll the glove about its fingers so the thumb side comes
       // up (thumb over the page) and the fingers curl in under the cover
@@ -400,12 +428,23 @@ export async function loadDriver({ role = 'driver', lod = 0, url, proportions, g
     }
   }
   api.gloves = glove;
+  // Before a pass (main.js): what of this person the camera sees nothing of stays out of it (the suit alone is 20 000 skinned
+  // triangles, for each eye). His shadow falls on the cabin all the same: out of view he is drawn into the shadow map only (LOOK.shadowOnly)
+  const parts = skinned.map(m => ({ meshes: [m], at: reachOf(m) })), ball = new THREE.Sphere();
+  parts.push({ meshes: book.children, at: [[book, Math.hypot(...ref.CoDriver.bookSize) / 2 + 0.01]] });
+  if (glove) for (const S of ['Left', 'Right']) parts.push({ meshes: [glove[S].mesh], at: [[glove[S].group, 0.27]] });   // wrist to fingertips 0.21 m, cuff 0.08 m
+  api.cull = frustum => {
+    for (const { meshes, at } of parts) {
+      let on = false; for (let i = 0; i < at.length && !on; i++) { worldPos(at[i][0], ball.center); ball.radius = at[i][1]; on = frustum.intersectsSphere(ball); }
+      for (const m of meshes) { m.visible = on; if (m.castShadow) { if (on) LOOK.shadowOnly.delete(m); else LOOK.shadowOnly.add(m); } }
+    }
+  };
   // the co-driver's hand points at the call for `dur` seconds (index lifted off the book); default the hand nearer the driver
   api.gesture = (S, dur = 0.7) => { gest[S || (Math.random() < 0.7 ? 'Left' : 'Right')] = dur; };
   setPose(role === 'codriver' ? 'CoDriver' : 'Drive');
-  mixer.update(0);
+  mixer.update(0); root.updateMatrixWorld(true); toRoot.copy(root.matrixWorld).invert();
   // hands' midpoint (root frame) in the clip pose: the book is placed relative to it
-  const handMid = out => { root.updateMatrixWorld(true); out.addVectors(B.Left.hand.getWorldPosition(_w), B.Right.hand.getWorldPosition(out)).multiplyScalar(0.5); return root.worldToLocal(out); };
+  const handMid = out => out.addVectors(worldPos(B.Left.hand, _w), worldPos(B.Right.hand, out)).multiplyScalar(0.5).applyMatrix4(toRoot);
   const bookPos0 = book.position.clone(), mid0 = handMid(new THREE.Vector3());
   return api;
 }

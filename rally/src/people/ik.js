@@ -31,6 +31,14 @@ export function setWorldQuat(bone, q) {
   bone.updateWorldMatrix(false, true);
 }
 
+// The same with no walk up. Object3D.getWorldPosition / getWorldQuaternion compose every ancestor again, up to the scene, at each
+// call: 1700 times a frame for two people. Where a body is posed step by step (src/people/driver.js update), its matrices are
+// brought up to date once; these read them as they are, and turn() keeps what hangs on the bone it turns up to date (below: false: not yet).
+const _dp = new THREE.Vector3(), _ds = new THREE.Vector3();
+export const worldPos = (o, out) => out.setFromMatrixPosition(o.matrixWorld);
+export function worldQuat(o, out) { o.matrixWorld.decompose(_dp, out, _ds); return out; }
+export function turn(bone, q, below = true) { bone.quaternion.copy(worldQuat(bone.parent, _pq).invert().multiply(q)); bone.updateWorldMatrix(false, below); }
+
 // two-bone IK: upper -> mid -> end reaches `target` (world), bending toward `pole` (world point).
 // Returns the reach used (clamped to 99.9 % of the chain length, so it never snaps straight).
 export function twoBoneIK(upper, mid, end, target, pole) {
@@ -81,7 +89,7 @@ export function curlFingers(bones, side, curl = [0.9, 1.0, 0.6], thumb = [0.2, 0
 //   positions: a Mixamo leg is not exactly along -Y, the knee sits 4 cm out and 3.5 cm back)
 //   hLocal: the joint's flexion axis in the bone frame (a positive rotation about it bends the limb), e.g. -Y
 //   for a left arm, +Y right, +X legs; made square to the length axis here
-// Returns { reach, hinge } (hinge: world flexion axis, for the twist / wrist code).
+// The limb's world matrices are up to date before and after. Returns { reach, hinge } (hinge: world flexion axis, for the twist / wrist code).
 const _S = new THREE.Vector3(), _E = new THREE.Vector3(), _T = new THREE.Vector3(), _dir = new THREE.Vector3(), _hw = new THREE.Vector3();
 const _bw = new THREE.Vector3(), _cw = new THREE.Vector3(), _bl = new THREE.Vector3(), _cl = new THREE.Vector3();
 const _Mw = new THREE.Matrix4(), _Ml = new THREE.Matrix4(), _fq = new THREE.Quaternion();
@@ -95,8 +103,7 @@ export function frameQuat(aL, hL, aW, hW, out = new THREE.Quaternion()) {
 const _aU = new THREE.Vector3(), _aM = new THREE.Vector3();
 export function limbIK(upper, mid, end, target, pole, hLocal, { minBend = 0.12 } = {}) {
   _aU.copy(mid.position).normalize(); _aM.copy(end.position).normalize();
-  upper.updateWorldMatrix(true, true);
-  upper.getWorldPosition(_S); mid.getWorldPosition(_E); end.getWorldPosition(_T);
+  worldPos(upper, _S); worldPos(mid, _E); worldPos(end, _T);
   const la = _S.distanceTo(_E), lb = _E.distanceTo(_T);
   _dir.subVectors(target, _S); let dist = _dir.length(); if (dist < 1e-6) return { reach: 0, hinge: _hw };
   _dir.divideScalar(dist);
@@ -110,8 +117,8 @@ export function limbIK(upper, mid, end, target, pole, hLocal, { minBend = 0.12 }
   _E.copy(_S).addScaledVector(_dir, la * cosA).addScaledVector(_bend, la * sinA);   // elbow / knee
   _T.copy(_S).addScaledVector(_dir, dist);                                          // reachable end point
   _hw.crossVectors(_bend, _dir).normalize();                                          // flexion axis (world)
-  _v1.subVectors(_E, _S).normalize(); setWorldQuat(upper, frameQuat(_aU, hLocal, _v1, _hw, _fq));
-  _v2.subVectors(_T, _E).normalize(); setWorldQuat(mid, frameQuat(_aM, hLocal, _v2, _hw, _fq));
+  _v1.subVectors(_E, _S).normalize(); turn(upper, frameQuat(_aU, hLocal, _v1, _hw, _fq), false);
+  _v2.subVectors(_T, _E).normalize(); turn(mid, frameQuat(_aM, hLocal, _v2, _hw, _fq));
   return { reach: dist, hinge: _hw };
 }
 // twist of q about the unit axis (both in the same frame): signed angle in (-pi, pi]

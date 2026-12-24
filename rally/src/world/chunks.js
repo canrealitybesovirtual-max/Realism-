@@ -33,6 +33,7 @@ const FAR_D = 1500;                // m: past the streamed terrain on every prof
 const RINGS = [75, 260, 620];     // LOD 0 / 1 / 2 boundaries (m); beyond = LOD 3
 const BLK = 4, BN = CHUNK / LOD_STEP[2] + 1;                      // far blocks: 4 x 4 chunks; LOD 2 grid side
 const SLOT_V = BN * BN + 4 * (BN - 1), SLOT_I = (BN - 1) ** 2 * 6 + 4 * (BN - 1) * 12;   // grid + skirt ring (src/gen/chunk.js)
+const _ball = new THREE.Sphere();
 const STAGE_BYTES = 110 * 1024;   // near-chunk upload per frame
 const posKey = (x, z) => Math.round(x * 20) * 1e7 + Math.round(z * 20);
 const sunNow = () => (LOOK.skyInfo?.sunI > 0 ? LOOK.sunDir.toArray() : null);   // no sun under a closed deck, no shade
@@ -186,15 +187,15 @@ export class Chunks {
       this.far = new THREE.Mesh(g, this.farMat); this.far.position.set(d.x, 0, d.z); this.far.renderOrder = -0.5;
       this.farFr = new THREE.Mesh(g.userData.fr, this.farFrMat); this.farFr.position.copy(this.far.position); this.farFr.renderOrder = -0.4;   // after the sheet it is tested against
       // the uploaders: the back geometry (and its fringe twin), drawn with an empty range (no draw call) so three
-      // uploads their pending ranges every frame; in the scene from the start so the first (whole) upload happens while loading
+      // uploads their pending ranges; in the scene from the start so the first (whole) upload happens while loading, then only while a rebuild is on
       this.farBack = mk(false); this.farUp = new THREE.Mesh(this.farBack, this.farMat); this.farUp.frustumCulled = false; this.farUp.geometry.setDrawRange(0, 0);
       this.farUpF = new THREE.Mesh(this.farBack.userData.fr, this.farFrMat); this.farUpF.frustumCulled = false; this.farUpF.geometry.setDrawRange(0, 0);
-      this.farUp.onBeforeRender = () => { if (this.farQ) this.farQ.up = this.farQ.v; };
-      this.farUpF.onBeforeRender = () => { if (this.farQ) this.farQ.fup = this.farQ.fv; };
+      this.farUp.onBeforeRender = () => { if (this.farQ) this.farQ.up = this.farQ.v; else this.farUp.visible = false; };
+      this.farUpF.onBeforeRender = () => { if (this.farQ) this.farQ.fup = this.farQ.fv; else this.farUpF.visible = false; };
       this.farQ = null; this.scene.add(this.far, this.farFr, this.farUp, this.farUpF); for (const o of [this.far, this.farFr, this.farUp, this.farUpF]) this.onAdd?.(o);
       return;
     }
-    this.farQ = { d, A, n, v: 0, up: 0, fv: 0, fup: 0 };
+    this.farQ = { d, A, n, v: 0, up: 0, fv: 0, fup: 0 }; this.farUp.visible = this.farUpF.visible = true;
   }
   // one slice of a pending horizon rebuild per frame (vertices, then the fringe index); swap once the renderer has uploaded all of it
   farStep() {
@@ -361,10 +362,21 @@ export class Chunks {
   blockIndex(B) {
     const I = B.mesh.geometry.index, a = I.array; let n = 0;
     const lo = [1e9, 1e9, 1e9], hi = [-1e9, -1e9, -1e9];
-    for (const m of B.members.values()) { const v0 = m.slot * SLOT_V, x = m.idx; for (let i = 0; i < x.length; i++) a[n + i] = x[i] + v0; n += x.length;
+    for (const m of B.members.values()) { const v0 = m.slot * SLOT_V, x = m.idx; m.at = n; for (let i = 0; i < x.length; i++) a[n + i] = x[i] + v0; n += x.length;
       for (let j = 0; j < 3; j++) { lo[j] = Math.min(lo[j], m.bs[j] - m.bs[3]); hi[j] = Math.max(hi[j], m.bs[j] + m.bs[3]); } }
-    I.clearUpdateRanges(); I.addUpdateRange(0, n); I.needsUpdate = true; B.mesh.geometry.setDrawRange(0, n);
+    I.clearUpdateRanges(); I.addUpdateRange(0, n); I.needsUpdate = true; B.mesh.geometry.setDrawRange(0, n); B.wrote = true;
     const bs = B.mesh.geometry.boundingSphere; bs.center.set((lo[0] + hi[0]) / 2, (lo[1] + hi[1]) / 2, (lo[2] + hi[2]) / 2); bs.radius = Math.hypot(hi[0] - lo[0], hi[1] - lo[1], hi[2] - lo[2]) / 2;
+  }
+  // Before every pass over the scene (main.js): a block's own sphere is 512 m of ground wide and nearly always meets the view;
+  // drawn is the run of its index from the first to the last chunk whose own sphere does. Written to since its last draw: left
+  // to three as it is, so that chunks go up as they arrive and not all at once when the head turns to them.
+  cull(frustum) {
+    for (const B of this.blocks.values()) {
+      if (B.wrote) { B.mesh.visible = true; continue; }
+      const o = B.mesh.position; let a = -1, e = 0;
+      for (const m of B.members.values()) { _ball.center.set(m.bs[0] + o.x, m.bs[1] + o.y, m.bs[2] + o.z); _ball.radius = m.bs[3]; if (frustum.intersectsSphere(_ball)) { if (a < 0) a = m.at; e = m.at + m.idx.length; } }
+      B.mesh.visible = a >= 0; if (a >= 0) B.mesh.geometry.setDrawRange(a, e - a);
+    }
   }
   newBlock() {
     const N = BLK * BLK * SLOT_V, g = new THREE.BufferGeometry(), dyn = a => a.setUsage(THREE.DynamicDrawUsage);
@@ -375,7 +387,8 @@ export class Chunks {
     g.boundingSphere = new THREE.Sphere();
     const mesh = new THREE.Mesh(g, this.mats.terrain); mesh.name = 'terrain-block'; mesh.receiveShadow = mesh.castShadow = false; mesh.matrixAutoUpdate = false;
     this.stats.blocks = (this.stats.blocks || 0) + 1;
-    return { mesh, members: new Map(), free: [] };
+    const B = { mesh, members: new Map(), free: [], wrote: true }; mesh.onBeforeRender = () => { B.wrote = false; };   // (its writes went up on the way here)
+    return B;
   }
   // ---- staged first upload of near chunks --------------------------------------------------------------
   stage(k, c, g) {

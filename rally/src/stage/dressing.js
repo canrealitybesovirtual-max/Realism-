@@ -304,10 +304,11 @@ function boardKind(sign, w, h, v0, v1, legs, legH, round) {
   const front = new THREE.PlaneGeometry(w, h); const uv = front.attributes.uv; for (let i = 0; i < uv.count; i++) uv.setY(i, v0 + (v1 - v0) * uv.getY(i));
   front.translate(0, legH + h / 2, 0.012);
   const back = front.clone(); back.rotateY(Math.PI); back.translate(0, 0, 0.0);
-  const edge = new THREE.BoxGeometry(w, h, 0.02); edge.translate(0, legH + h / 2, 0); if (round) edge.scale(0.001, 0.001, 0.001);
+  const edge = new THREE.BoxGeometry(w, h, 0.02); edge.translate(0, legH + h / 2, 0);
   const tubes = [];
   const xs = legs === 2 ? [-w * 0.32, w * 0.32] : [0];
   for (const x of xs) { const c = new THREE.CylinderGeometry(0.03, 0.03, legH + h * 0.85, 8); c.translate(x, (legH + h * 0.85) / 2, -0.04); tubes.push(c); }
+  if (!round) tubes.push(edge);   // the same metal: one draw
   const tg = mergeGeometries(tubes);
   const tex = ptex(`signs/${sign}.webp`, true);
   const fm = new THREE.MeshStandardMaterial({ map: tex, roughness: 0.42, metalness: 0.0, alphaTest: 0.5, side: THREE.FrontSide });
@@ -315,7 +316,6 @@ function boardKind(sign, w, h, v0, v1, legs, legH, round) {
   if (round) { bm.onBeforeCompile = sh => { sh.fragmentShader = sh.fragmentShader.replace('#include <alphamap_fragment>', 'diffuseColor.a *= texture2D( alphaMap, vAlphaMapUv ).a;'); }; bm.customProgramCacheKey = () => 'roundback'; }
   const em = new THREE.MeshStandardMaterial({ color: 0x9a9da0, roughness: 0.45, metalness: 0.8 });
   const parts = [{ geo: front, mat: fm }, { geo: back, mat: bm }, { geo: tg, mat: em }];
-  if (!round) parts.push({ geo: edge, mat: em });
   for (const p of parts) p.geo.computeBoundingSphere();
   return parts;
 }
@@ -434,7 +434,8 @@ function buildGantry(S, mats) {
   const span = S.hw * 2 + 2.2, H = 4.6, hy = S.y;
   const parts = [truss(new THREE.Vector3(-span / 2, 0, 0), new THREE.Vector3(-span / 2, H, 0)), truss(new THREE.Vector3(span / 2, 0, 0), new THREE.Vector3(span / 2, H, 0)), truss(new THREE.Vector3(-span / 2 - 0.15, H, 0), new THREE.Vector3(span / 2 + 0.15, H, 0))];
   const tm = new THREE.Mesh(mergeGeometries(parts), mats.alu); tm.castShadow = true; tm.receiveShadow = true; g.add(tm);
-  for (const x of [-span / 2, span / 2]) { const b = new THREE.Mesh(new THREE.BoxGeometry(0.7, 0.05, 0.7), mats.alu); b.position.set(x, 0.025, 0); g.add(b); const bl = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.25, 0.5), mats.ballast); bl.position.set(x, 0.17, -0.55); bl.castShadow = true; g.add(bl); }
+  const feet = (w, h, d, y, z, mat) => { const m = new THREE.Mesh(mergeGeometries([-span / 2, span / 2].map(x => new THREE.BoxGeometry(w, h, d).translate(x, y, z))), mat); g.add(m); return m; };   // the same under both legs
+  feet(0.7, 0.05, 0.7, 0.025, 0, mats.alu); feet(0.5, 0.25, 0.5, 0.17, -0.55, mats.ballast).castShadow = true;
   // banner on both faces under the top truss
   const bw = span - 0.6, bh = 0.9;
   const tex = canvasTex(1024, 128 * 1024 / 1024 * (bh / bw) * 8 | 0, (x, w, h) => {
@@ -550,8 +551,10 @@ export class Stage {
       else if (k === 'wire') lods = [[{ geo: wireGeo(), mat: new THREE.MeshStandardMaterial({ color: 0x1b1c1d, roughness: 0.45, metalness: 0.6, side: THREE.DoubleSide }) }]];
       else if (k.startsWith('logpile_')) lods = [[{ geo: logPileGeo(+k.slice(8), this.world.seed), mat: logMaterial(this.world.biome === 'snow' || this.world.weather === 'snow') }]];
       else lods = await Promise.all([loadProp(k, 0), loadProp(k, 1)]);
-      const items = P.items.filter(i => i.k === k), cap = items.length;
-      const K = { k, def: { ...def }, lods: lods.map(parts => parts.map(({ geo, mat }) => { const im = new THREE.InstancedMesh(geo, mat, cap); im.count = 0; im.instanceMatrix.setUsage(THREE.DynamicDrawUsage); im.castShadow = def.shadow !== false; im.receiveShadow = true; im.frustumCulled = false; this.group.add(im); return im; })), dirty: true };
+      const items = P.items.filter(i => i.k === k), cap = items.length, sphere = new THREE.Sphere().makeEmpty();
+      for (const { geo } of lods.flat()) { if (!geo.boundingSphere) geo.computeBoundingSphere(); sphere.union(geo.boundingSphere); }
+      for (const it of items) it.sphere = new THREE.Sphere();
+      const K = { k, sphere, vis: [[], []], next: [[], []], def: { ...def }, lods: lods.map(parts => parts.map(({ geo, mat }) => { const im = new THREE.InstancedMesh(geo, mat, cap); im.count = 0; im.instanceMatrix.setUsage(THREE.DynamicDrawUsage); im.castShadow = def.shadow !== false; im.receiveShadow = true; im.frustumCulled = false; this.group.add(im); return im; })) };
       if (this.quest) {   // Quest: shorter draw distance; far LODs and small props (<= 110 m class) cast no shadow (draws)
         K.lods.forEach((l, li) => { if (li > 0 || def.d <= 110) for (const im of l) im.castShadow = false; });
         K.def.d *= 0.62;
@@ -567,6 +570,8 @@ export class Stage {
       }
       if (S.type === 'clock') { this.clock = buildClock(S, mats); this.group.add(this.clock); this.fixed.push(this.clockOb = { t: 2, m: 12, brk: 100, r: 0.3, h: 1.8, x: S.x, z: S.z, y: S.y, clock: 1 }); }
     }
+    this.group.traverse(o => { o.updateMatrix(); o.matrixAutoUpdate = false; });   // nothing here moves but by its instances (and the clock: onBreak, reset)
+    this.cold = [...new Set([...this.kinds.values()].flatMap(K => K.lods.flat()).flatMap(im => Object.values(im.material).filter(t => t?.isTexture)))];
   }
   // Trees come from the chunk workers, not from this plan: a tent / parked car / pole whose spot has a
   // trunk, stump, log or rock (chunk obstacle) within reach once its chunk is live is left out. true / false / null (chunk not live)
@@ -583,7 +588,7 @@ export class Stage {
   }
   // rewrite instance lists of every kind from the buckets near the camera
   refresh(cam) {
-    const lists = new Map(); for (const k of this.kinds.keys()) lists.set(k, [[], []]);
+    for (const K of this.kinds.values()) K.next[0].length = K.next[1].length = 0;
     const r = 2, cx = Math.floor(cam.x / BUCKET), cz = Math.floor(cam.z / BUCKET);
     for (let a = -r; a <= r; a++) for (let b = -r; b <= r; b++) {
       const B = this.buckets.get((cx + a) + ',' + (cz + b)); if (!B) continue;
@@ -596,16 +601,32 @@ export class Stage {
         const dx = it.x - cam.x, dz = it.z - cam.z, d2 = dx * dx + dz * dz, D = K.def.d;
         if (d2 > D * D) continue;
         const lod = K.lods.length > 1 && d2 > (K.def.lod || 40) ** 2 * (this.quest ? 0.5 : 1) ? 1 : 0;
-        lists.get(it.k)[lod].push(it);
+        K.next[lod].push(it);
       }
     }
     let changed = false;
-    for (const [k, K] of this.kinds) {
-      const L = lists.get(k);
-      K.lods.forEach((ims, l) => { const arr = L[l]; for (const im of ims) { if (im.count !== arr.length) changed = true; im.count = arr.length; for (let i = 0; i < arr.length; i++) { this.matrixOf(arr[i], _m); im.setMatrixAt(i, _m); } im.instanceMatrix.needsUpdate = true; } });
-      K.vis = L;
+    for (const K of this.kinds.values()) {
+      const old = K.vis, L = K.next; K.vis = L; K.next = old;
+      K.lods.forEach((ims, l) => {
+        const arr = L[l]; if (!K.moved && arr.length === old[l].length && arr.every((it, i) => it === old[l][i])) return;   // the same ones where they were: nothing to write or upload
+        if (ims[0].count !== arr.length) changed = true;
+        for (let i = 0; i < arr.length; i++) { this.matrixOf(arr[i], _m); arr[i].sphere.copy(K.sphere).applyMatrix4(_m); for (const im of ims) im.setMatrixAt(i, _m); }
+        for (const im of ims) { im.count = arr.length; const a = im.instanceMatrix; a.clearUpdateRanges(); if (arr.length) { a.addUpdateRange(0, arr.length * 16); a.needsUpdate = true; } }
+      });
+      K.moved = false;
     }
     if (changed && LOOK.near) LOOK.near.ver++;   // shadow caster copies rebuild
+  }
+  // Before every pass over the scene (main.js): the kinds this camera sees none of stay out of it. An InstancedMesh with no
+  // instance in view, or none at all, costs the main thread as much as one with: its material, textures and uniforms are set
+  // up all the same, for each eye and each mirror. Its shadow does not hang on this: casters are copies (src/render/look.js CasterSets).
+  cull(frustum) {
+    if (!this.cold) return;   // still being built
+    if (this.cold.length) { this.cold = this.cold.filter(t => !t.version); return; }   // loading: everything is drawn until each texture has been uploaded with it, none mid-stage
+    for (const K of this.kinds.values()) for (let l = 0; l < K.lods.length; l++) {
+      const L = K.vis[l]; let on = false; for (let i = 0; i < L.length && !on; i++) on = frustum.intersectsSphere(L[i].sphere);
+      for (const im of K.lods[l]) im.visible = on;
+    }
   }
   // per frame: visibility, physics hand-over, flying props
   update(dt, cam, veh, st) {
@@ -624,7 +645,7 @@ export class Stage {
     if (this.clock && st) this.clock.userData.draw(st.phase, st.cd || 0, st.t || 0);
   }
   onBreak(ev) {
-    if (ev.o.clock) { this.clock.rotation.x = -Math.PI / 2; this.clock.position.y += 0.1; this.audio?.propHit?.('clock', ev.J, ev.o); return; }   // knocked over
+    if (ev.o.clock) { this.clock.rotation.x = -Math.PI / 2; this.clock.position.y += 0.1; this.clock.updateMatrix(); this.audio?.propHit?.('clock', ev.J, ev.o); return; }   // knocked over
     const it = ev.o.item; if (!it) return;
     for (const o of it.obs) o.broken = true;                                    // all of it goes: both legs of a board
     if (it.k === 'tape') { it.hidden = true; this.flyDirty = true; return; }   // torn
@@ -638,7 +659,7 @@ export class Stage {
   fly(dt) {
     const keep = [];
     for (const it of this.flying) {
-      it.flyT += dt; it.vel.y -= 11.5 * dt;
+      this.kinds.get(it.k).moved = true; it.flyT += dt; it.vel.y -= 11.5 * dt;
       it.x += it.vel.x * dt; it.y += it.vel.y * dt; it.z += it.vel.z * dt;
       _q.setFromEuler(_e.set(it.spin.x * dt, it.spin.y * dt, it.spin.z * dt, 'XYZ')); it.q.premultiply(_q);
       const g = height(this.world, this.road, it.x, it.z) + (it.k === 'hay_bale' ? 0.2 : 0.05);
@@ -652,7 +673,8 @@ export class Stage {
   reset() {
     for (const B of this.buckets.values()) for (const it of B) { if (it.obs) for (const o of it.obs) o.broken = false; it.hidden = false; if (it.p0) { it.x = it.p0.x; it.y = it.p0.y; it.z = it.p0.z; it.q.copy(it.p0.q); } }
     for (const o of this.fixed) o.broken = false;
-    if (this.clock) { this.clock.rotation.x = 0; this.clock.position.y = this.clockOb.y; }
+    for (const K of this.kinds.values()) K.moved = true;
+    if (this.clock) { this.clock.rotation.x = 0; this.clock.position.y = this.clockOb.y; this.clock.updateMatrix(); }
     this.flying.length = 0; this.flyDirty = true;
   }
 }
