@@ -357,6 +357,7 @@ export class VegPool {
     mat.setUsage(THREE.DynamicDrawUsage); col.setUsage(THREE.DynamicDrawUsage); inst.setUsage(THREE.DynamicDrawUsage);
     if (b !== this.far) { const id = new Float64Array(cap).fill(-1), sz = new Float64Array(cap); if (b.id) { id.set(b.id); sz.set(b.sz); } b.id = id; b.sz = sz; }   // what each slot holds: put()
     b.lo = 1e9; b.hi = -1;
+    const seen = b.meshes[0]?.onBeforeRender;   // (the warm-up counts the draws of one mesh: the one that takes its place goes on counting)
     for (const m of b.meshes) { this.scene.remove(m); m.dispose(); }
     b.meshes = b.parts.map(p => {
       const g = p.geo; g.setAttribute('aInst', inst);
@@ -364,6 +365,7 @@ export class VegPool {
       im.castShadow = !!p.shadow && this.q.shadows > 0; im.receiveShadow = true; if (p.depthMat) im.customDepthMaterial = p.depthMat;
       im.matrixAutoUpdate = false; this.scene.add(im); this.onAdd?.(im); return im;
     });
+    if (seen) b.meshes[0].onBeforeRender = seen;
     Object.assign(b, { cap, mat, col, inst }); this.meshVer = (this.meshVer || 0) + 1;
     if (b === this.far) this.dirtyBlocks.clear();   // the new attribute uploads whole
   }
