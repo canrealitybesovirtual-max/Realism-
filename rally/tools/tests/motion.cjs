@@ -1,9 +1,14 @@
 // Motion pass: what no still picture shows. Boots one stage and measures how it looks and runs while driving:
-//   node tools/tests/motion.cjs <name> "<query>" [tests]        tests: comma list of pop, flicker, drive (all)
+//   node tools/tests/motion.cjs <name> "<query>" [tests]        tests: comma list of pop, flicker, drive (all), same
 // env: OUT (dir, ./motion), PORT (8811), QUALITY (quest | pc), POS (stage metres for pop / flicker, "420,1300"), SPEEDS (m/s for drive, "60,100"),
 //      FROM, TO (stage metres of the drives), GENK (2: how much slower the headset's worker cores generate a chunk; a list: one for each of SPEEDS), W, H (1280 x 720), HZ (72),
 //      each drive also leaves <name>-drive<n>.json, every frame's counts, so two runs can be compared metre by metre;
-//      COMMIT (run src/ as it was in that commit: before and after with one tool)
+//      VIEWS (same: only these views, "seat,left"; two or three runs side by side share the work),
+//      COMMIT (run src/ as it was in that commit: before and after with one tool), REF (same: the name of the run to compare with)
+//  same     Is the picture still the same? Fixed views from the seat (ahead, to both sides, up, back), from the chase camera and beside the
+//           car, everything standing still at a fixed time, kept as raw pixels in OUT/<name>-same-*.raw. Run it once with COMMIT on the old
+//           code, then with REF=<that name> on the new: every view is compared pixel by pixel (the share of pixels that differ by
+//           more than 2 of 255, the greatest difference) and a view that differs leaves a map of where. The same code twice: 0. Not part of "all".
 //  pop      The picture camera, the wind and the light stand still; only the place the level of detail is chosen for drives on, 0.7 m a frame
 //           (50 m/s) for 4 m, then a chunk's LOD ring, the far handover and the shadow cascades take their next step. What changes in the
 //           picture from one frame to the next is what would jump on the screen (4 x 4 px means that differ by more than 8 of 255).
@@ -22,7 +27,8 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
 
 // ---- in the page before the game: clock, frames, workers and GL calls under control ----------------------------------------
 function harness(HZ, GENK) {
-  const real = performance.now.bind(performance), M = window.__M = { step: false, v: 0, r0: 0, live: false, draw: false, out: 0, late: [], n: 0, HZ, GENK, real,
+  let seed = 1; Math.random = () => { seed = (seed * 16807) % 2147483647; return (seed - 1) / 2147483646; };   // the same dust every time
+  const real = performance.now.bind(performance), M = window.__M = { step: false, v: 0, r0: 0, live: false, draw: true, out: 0, late: [], n: 0, HZ, GENK, real,
     gl: { buf: 0, tex: 0, link: 0, draws: 0, tris: 0, big: [] } };
   performance.now = () => (M.step ? M.v + (M.live ? real() - M.r0 : 0) : real());
   const raf = window.requestAnimationFrame.bind(window); let q = [];
@@ -34,7 +40,7 @@ function harness(HZ, GENK) {
   // worker results: all of them have to be here before the next frame, then each is handed over when a headset core would have finished it
   M.settle = async () => { while (M.out > 0) await turn(); };
   M.deliver = all => { M.late.sort((a, b) => a.t - b.t); while (M.late.length && (all || M.late[0].t <= M.v)) M.late.shift().go(); };
-  M.frame = async () => { await turn(); await M.settle(); M.v += 1000 / HZ; M.deliver(false); M.n++; M.live = true; M.r0 = real(); pump(); M.live = false; };
+  M.frame = async () => { await turn(); await M.settle(); M.v += 1000 / HZ; M.deliver(false); M.n++; M.live = !M.still; M.r0 = real(); pump(); M.live = false; };
   // what a chunk of this LOD costs a worker: the lower quartile of the times seen, so that a busy machine does not count
   const took = {}; M.cost = d => { const l = took[d.lod ?? d.type] = took[d.lod ?? d.type] || []; if (l.length < 60) { l.push(d.ms || 0); l.sort((a, b) => a - b); } return l[l.length >> 2]; }; M.costs = () => Object.fromEntries(Object.entries(took).map(([k, l]) => [k, +l[l.length >> 2].toFixed(1)]));
   const W = window.Worker;
@@ -86,7 +92,7 @@ async function install() {
   const shadows = c => { for (let k = 0; k < 6; k++) { L.shadows?.update(c); if (L.shadows && !L.shadows.dark) L.near?.update(L.shadows); } };
   M.eye = fov => { cam.fov = fov; cam.updateProjectionMatrix(); cam.updateMatrixWorld(true); };
   // drive up to s and stand there until everything is streamed
-  M.goto = async s => { M.rail = { s: s - 40, v: 50 }; while (M.rail.s < s) await M.frame(); M.rail.v = 1e-3; for (let k = 0; k < 600; k++) { await M.frame(); if (k > 260 && !C.pending.size && !C.stageQ.length) break; }   // 260: the car's own dust has settled
+  M.goto = async s => { M.rail = { s: s - 40, v: 50 }; while (M.rail.s < s) await M.frame(); M.rail.s = s; M.rail.v = 1e-3; for (let k = 0; k < 600; k++) { await M.frame(); if (k > 260 && (!M.still || k % 100 === 0) && !C.pending.size && !C.stageQ.length) break; }   // 260: the car's own dust has settled
     cam.updateMatrixWorld(true); M.eye(52); };   // 52 deg over 720 lines: the headset's pixels per degree
   // which group owns a pixel: what changes when the group is hidden
   M.owner = base => { const own = new Array(W * H).fill('other'); for (const [n, l] of Object.entries(M.groups())) { const vis = l.map(o => o.visible); l.forEach(o => { o.visible = false; }); const S = M.shoot(); l.forEach((o, i) => { o.visible = vis[i]; }); for (let i = 0; i < W * H; i++) if (Math.abs(S.y[i] - base.y[i]) > 6 && (own[i] === 'other' || n !== 'ground')) own[i] = n; } return own; };
@@ -120,6 +126,25 @@ async function install() {
     for (let i = 0; i < W * H; i++) { const o = own[i], e = Math.max(Math.abs(E[1][i] - E[0][i]), Math.abs(E[2][i] - E[1][i])); N[o] = (N[o] || 0) + 1; if (e > 14) { h[i] = e / 60; const s = S[o] = S[o] || [0, 0]; s[0]++; s[1] += e / 255; } }
     for (const [k, v] of Object.entries(S).sort((a, b) => b[1][1] - a[1][1])) out[k] = `${v[0]} px (${(100 * v[0] / N[k]).toFixed(1)} % of it), score ${v[1].toFixed(0)}`; pics.map = M.jpg(g, h); pics.picture = M.jpg(g); return { out, pics };
   };
+  // the views of the test "same": [name, camera of the game (0 seat, 1 chase), yaw, pitch (degrees)] or a place in the car's frame (x left, y up, z ahead) and where it looks
+  M.same = async (s, only) => {
+    const { U } = await import('./src/render/materials.js'), RAD = Math.PI / 180, upd = G.view.update, out = {}, UP = new fwd.constructor(0, 1, 0); let S = null;
+    G.view.update = function (dt, v, mode) { upd.call(this, dt, v, mode); if (!S) return; if (S.length === 4) { cam.rotateY(S[2] * RAD); cam.rotateX(S[3] * RAD); return; }
+      const f = veh.forward, l = new fwd.constructor(f.z, 0, -f.x), pt = a => veh.p.clone().addScaledVector(l, a[0]).addScaledVector(f, a[2]).setY(veh.p.y - h0 + a[1]); cam.position.copy(pt(S[2])); cam.up.copy(UP); cam.lookAt(pt(S[3])); cam.fov = 50; cam.updateProjectionMatrix(); };
+    M.still = true;   // the clock stands within a frame: what is done for so many milliseconds a frame is done to its end, on a busy machine too
+    await M.goto(s); M.rail.v = 0; const t0 = U.uTime.value, hold = Object.getOwnPropertyDescriptor(U.uTime, 'value');
+    for (const V of [['seat', 0, 0, 0], ['left', 0, 48, -6], ['right', 0, -48, -4], ['up', 0, -15, 24], ['back', 0, 165, -4], ['chase', 1, 0, 0], ['side', 1, [4.2, 1.3, 2.6], [0, 0.7, 0]], ['ground', 1, [2.2, 0.7, 7], [3.4, 0, 12]]]) { if (only.length && !only.includes(V[0])) continue;
+      S = V; while (G.getCam() !== V[1]) { window.dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyC', key: 'c' })); window.dispatchEvent(new KeyboardEvent('keyup', { code: 'KeyC', key: 'c' })); await M.frame(); await M.frame(); }
+      M.rail.s = s; for (let k = 0; k < 160 || (k < 640 && (k % 160 || C.pending.size || C.stageQ.length || C.inbox.length)); k++) await M.frame();
+      G.mirrors.frame = 0; if (L.shadows) L.shadows.frame = 0;   // whose turn it is starts the same in every run
+      Object.defineProperty(U.uTime, 'value', { get: () => 100, set() {}, configurable: true });   // the wind stands still
+      G.renderer.setSize(64, 36, false); M.draw = true; for (let k = 0; k < 9; k++) await M.frame();   // every shadow map and mirror drawn again (they were drawn while nothing was rasterised), the picture itself small
+      G.renderer.setSize(innerWidth, innerHeight, false); out[V[0]] = M.shoot(); Object.defineProperty(U.uTime, 'value', { ...hold, value: t0 });
+    }
+    S = null; G.view.update = upd; M.pics = out; M.still = false; return Object.keys(out);
+  };
+  M.b64 = px => { let t = ''; for (let i = 0; i < px.length; i += 32768) t += String.fromCharCode(...px.subarray(i, i + 32768)); return btoa(t); };
+  M.versus = (n, ref) => { const A = M.pics[n], r = Uint8Array.from(atob(ref), c => c.charCodeAt(0)), h = new Float32Array(W * H); let k = 0, worst = 0, sum = 0; for (let i = 0; i < W * H; i++) { let d = 0; for (let c = 0; c < 3; c++) d = Math.max(d, Math.abs(A.px[i * 4 + c] - r[i * 4 + c])); sum += d; worst = Math.max(worst, d); if (d > 2) { k++; h[i] = d / 40; } } return { share: 100 * k / (W * H), worst, mean: sum / (W * H), map: k ? M.jpg(A, h) : null }; };
   // main-thread time per part (this machine's ms), exclusive of nothing: chunks includes build, vegetation includes classify
   const T = M.T = {}, tick = (o, n, l) => { const f = o[n]; o[n] = function (...a) { const t = M.real(); try { return f.apply(this, a); } finally { T[l] = (T[l] || 0) + M.real() - t; } }; };
   tick(C, 'update', 'chunks'); tick(C, 'build', '  build'); tick(C, 'stageStep', '  stage'); tick(C, 'farStep', '  horizon'); tick(V.cone, 'measure', '  measure'); tick(C, 'vegUpdate', 'vegetation'); for (const [n, l] of [['classify', '  classify'], ['begin', '  pass'], ['step', '  pass'], ['gather', '  ground cover'], ['set', '  arrival']]) if (V[n]) tick(V, n, l); tick(V, 'sweep', '  sweep'); if (L.near) tick(L.near, 'update', 'shadow casters'); if (L.shadows) tick(L.shadows, 'update', 'cascades');
@@ -160,7 +185,7 @@ async function install() {
     for (const f of git('diff', '--name-only', '--diff-filter=MD', E.COMMIT, '--', path.join(__dirname, '../../src')).split('\n').filter(Boolean)) { const body = git('show', `${E.COMMIT}:${f}`); await ctx.route(new RegExp(f.slice(f.lastIndexOf('src/')).replace(/[.]/g, '\\.') + '(\\?.*)?$'), r => r.fulfill({ body, contentType: 'text/javascript' })); console.log('from', E.COMMIT, path.join(top, f)); } }
   const pos = nums(E.POS, '420,1300'), t0 = Date.now(), sec = () => Math.round((Date.now() - t0) / 1000);
   await page.goto(`http://localhost:${E.PORT || 8811}/index.html?auto&nocount&nosw&km=4&seed=1977&quality=${E.QUALITY || 'quest'}&at=${pos[0]}&cam=chase&${query}`);
-  for (;;) { await sleep(1000); const ph = await page.evaluate(() => { try { return __rally().st.phase; } catch { return ''; } }).catch(() => ''); if (ph === 'run') break; if (sec() > 1200) { console.log('TIMEOUT', errs.join('\n')); process.exit(1); } }
+  for (;;) { await sleep(1000); const ph = await page.evaluate(() => { try { return __rally().st.phase; } catch { return ''; } }).catch(() => ''); if (ph === 'run') { await page.evaluate(() => { __M.draw = false; }); break; } if (sec() > 1200) { console.log('TIMEOUT', errs.join('\n')); process.exit(1); } }
   for (let k = 0; k < 200 && await page.evaluate(() => __rally().chunks.stats.queued + (__rally().chunks.veg.warmFrames > 0)) > 0; k++) await sleep(500);
   await page.evaluate(`(${install})()`); console.log(`${name}: started after ${sec()} s`);
   const save = (n, p) => { for (const [k, d] of Object.entries(p)) fs.writeFileSync(path.join(OUT, `${name}-${n}-${k.replace(/[^a-z0-9]+/gi, '_').slice(0, 24)}.jpg`), Buffer.from(d.split(',')[1], 'base64')); };
@@ -169,6 +194,9 @@ async function install() {
     await settle(s); const r = await page.evaluate(([t]) => __M[t](), [t]); save(`${t}${s}`, r.pics);
     console.log(`\n${t} at ${s} m (${sec()} s)`); if (t === 'pop') for (const [k, v] of Object.entries(r.out)) console.log(`  ${k.padEnd(44)} ${String(v[0]).padStart(6)} % changed   score ${v[1]}`); else for (const [g, x] of Object.entries(r.out)) console.log(`    ${g.padEnd(18)} ${x}`);
   }
+  if (tests.includes('same')) for (const s of pos) for (const n of await page.evaluate(s => __M.same(...s), [s, (E.VIEWS || '').split(',').filter(Boolean)])) {
+    const f = m => path.join(OUT, `${m}-same-${s}-${n}.raw`); fs.writeFileSync(f(name), Buffer.from(await page.evaluate(n => __M.b64(__M.pics[n].px), n), 'base64')); save(`same${s}`, { [n]: await page.evaluate(n => __M.jpg(__M.pics[n]), n) });
+    if (E.REF) { const r = await page.evaluate(([n, ref]) => __M.versus(n, ref), [n, fs.readFileSync(f(E.REF), 'base64')]); if (r.map) save(`same${s}`, { [n + '_map']: r.map }); console.log(`  ${s} m ${n.padEnd(7)} ${r.share ? r.share.toFixed(3) + ' % of the pixels differ' : 'the same'}, greatest ${r.worst}, mean ${r.mean.toFixed(4)} of 255`); } }
   if (tests.includes('drive')) for (const [vi, v] of nums(E.SPEEDS, '60,100').entries()) { const gk = nums(E.GENK, '2'); await page.evaluate(k => { __M.GENK = k; }, gk[vi] ?? gk[0]);
     const cdp = await ctx.newCDPSession(page); await cdp.send('HeapProfiler.enable'); await cdp.send('Profiler.enable'); await cdp.send('Profiler.setSamplingInterval', { interval: 250 }); await settle(+(E.FROM || 60)); await cdp.send('Profiler.start'); await cdp.send('HeapProfiler.startSampling', { samplingInterval: 4096, includeObjectsCollectedByMinorGC: true, includeObjectsCollectedByMajorGC: true }); const f0 = await page.evaluate(() => __M.n);
     const r = await page.evaluate(async ([v, a, b]) => __M.drive(v, a, Math.min(b, __rally().st.finish - 60)), [v, +(E.FROM || 60), +(E.TO || 1e9)]), { profile } = await cdp.send('HeapProfiler.stopSampling'), cp = (await cdp.send('Profiler.stop')).profile, n = await page.evaluate(() => __M.n) - f0, by = {}, self = {}, incl = {};
