@@ -417,7 +417,7 @@ ${desert ? '' : `              else { cv = smoothstep(0., .5, c.x - tw3 * mix(.3
                 alb = mix(alb * (1. - .1 * dn * (1. - cf)), cc, cv); cAO = mix(1., c.z, cf * (1. - cv)); gSun = cAO; nT *= 1. - cv; nW = mix(nW, (hn - Ng) * .35, cv); hgt = mix(hgt, .6, cv); gLeaf = mix(gLeaf, .8, cv); }`} } }
           // far: the road deck (no ribbon at LOD 2+) takes the road's gravel colour
           float onRoad = 1. - smoothstep(-.4, .2, vAux.x);
-          if (onRoad > 0.) alb = mix(alb, textureGrad(uRoadT, p * .37, pdx * .37, pdy * .37).rgb * vec3(${dirtOf(biome).far}), onRoad * smoothstep(60., 120., dist));
+          if (onRoad > 0. && dist > 60.) alb = mix(alb, textureGrad(uRoadT, p * .37, pdx * .37, pdy * .37).rgb * vec3(${dirtOf(biome).far}), onRoad * smoothstep(60., 120., dist));
           // macro variation: value over 6-30 m (breaks large-scale sameness; the grass tone carries its own)
           alb *= mix(1., mix(.8, 1.16, nA.g) * mix(.93, 1.06, nA.b), 1. - .6 * gs);
           // cavities: deep texels darker (light can not reach into gaps between stones / needles)
@@ -521,22 +521,22 @@ vec2 lineAt(float v) {   // (offset m, cut) at distance v along the stage, linea
   return mix(a, b, fract(f));
 }
 float trackAt(float au, float c, float w) { float x = (au - c) / w; return exp(-x * x); }
-float lanes(float u, float v, float hw) {
-  u -= lineAt(v).x;
+float lanes(float u, float v, float hw) {   // u: metres off the line (lineAt)
   float au = abs(u), wide = smoothstep(2.6, 3.3, hw), c1 = mix(.8, hw * .5 - .78, wide), c2 = hw * .5 + .78;
   float wob = ((fbm2(vec2(v * .05, 1.7)) - .5) * .5 + uWob * (vnoise(vec2(v * .19, 5.3 + sign(u) * 2.)) - .5)) * smoothstep(0., .5, au);   // the racing line wanders
   float r1 = max(trackAt(au + wob * sign(u), c1, .36), trackAt(au + wob * sign(u), c2, .36) * wide);
   return clamp(r1 * (.85 + .3 * fbm2(vec2(v * .3, u))), 0., 1.);
 }
 float prof(float u, float v, float hw) {
-  float au = abs(u), wide = smoothstep(2.6, 3.3, hw), r1 = lanes(u, v, hw);
+  float au = abs(u), ul = u - lineAt(v).x, wide = smoothstep(2.6, 3.3, hw), r1 = lanes(ul, v, hw);
   float nv = fbm2(vec2(v * .17, u * 1.3)), edgeN = (fbm2(vec2(v * .35, u * .2)) - .5) * .7;
-  float wc = (1. - smoothstep(.15, .7, abs(abs(u - lineAt(v).x) - mix(0., hw * .5, wide)))) * (1. - r1);     // centre windrow (between the lanes, moves with the line)
+  float wc = (1. - smoothstep(.15, .7, abs(abs(ul) - mix(0., hw * .5, wide)))) * (1. - r1);     // centre windrow (between the lanes, moves with the line)
   float xb = au + edgeN * .6 - (hw - .35), wb = exp(-xb * xb / .18);                        // edge berm
-  float xk = au + edgeN * .8 + (fbm2(vec2(v * .23, sign(u) * 11.)) - .3) * .5 - (hw + .28), bank = exp(-xk * xk / .1) * (1. - smoothstep(hw + .6, hw + .88, au));   // snow bank: its crest wanders toward the road only (further out the ribbon ends)
   float off = 1. - smoothstep(.2, .65, r1);                                                  // beside the lanes
-  float h = (uPrf.x * wc * (.6 + .8 * nv) + uPrf.y * wb * (.55 + .9 * nv) + uPrf.z * off * (.75 + .5 * nv)) * (1. - smoothstep(hw + .1, hw + .6, au))
-          + uPrf.w * bank * (.3 + .7 * fbm2(vec2(v * .06, sign(u) * 3.)) + .75 * fbm2(vec2(v * .31, sign(u) * 7.)));   // thrown up by the plough: heaps and slumps, no even kerb
+  float h = (uPrf.x * wc * (.6 + .8 * nv) + uPrf.y * wb * (.55 + .9 * nv) + uPrf.z * off * (.75 + .5 * nv)) * (1. - smoothstep(hw + .1, hw + .6, au));
+  if (uPrf.w > 0.) {   // (only a ploughed road has a bank: three of the seven noise sums)
+  float xk = au + edgeN * .8 + (fbm2(vec2(v * .23, sign(u) * 11.)) - .3) * .5 - (hw + .28), bank = exp(-xk * xk / .1) * (1. - smoothstep(hw + .6, hw + .88, au));   // snow bank: its crest wanders toward the road only (further out the ribbon ends)
+  h += uPrf.w * bank * (.3 + .7 * fbm2(vec2(v * .06, sign(u) * 3.)) + .75 * fbm2(vec2(v * .31, sign(u) * 7.))); }   // thrown up by the plough: heaps and slumps, no even kerb
   return h;
 }
 `;
@@ -719,9 +719,9 @@ export function roadMaterial(biome, surface = BIOMES[biome].surface) {
           vec2 wob = (nB.rg - .5) * .5 + (nC.rg - .5) * .16;   // cell seams wander: no honeycomb
           // traffic: wheel lanes (one pair on narrow roads, two on wide ones). comp: how pressed the surface is, broken up by
           // patches and grit, so a lane is a tendency of the material, not a band with an outline
-          float wide = smoothstep(2.6, 3.3, hw), r1 = lanes(u, vRU.y, hw);
+          vec2 ln = lineAt(vRU.y); float wide = smoothstep(2.6, 3.3, hw), r1 = lanes(u - ln.x, vRU.y, hw);
           float edgeN = (nA.g - .5) * .5 + (nB.b - .5) * .2;
-          vec2 ln = lineAt(vRU.y); float cutIn = abs(ln.y) * smoothstep(hw - 1.7, hw - .3, u * sign(ln.y));   // inside edge of a corner the cars cut
+          float cutIn = abs(ln.y) * smoothstep(hw - 1.7, hw - .3, u * sign(ln.y));   // inside edge of a corner the cars cut
           float comp = smoothstep(.2, .85, r1 * 1.2 + cutIn * .5 + (nB.r - .5) * .55 + (nC.r - .5) * .4 + (nS.r - .5) * .35);
           float wrC = (1. - smoothstep(.3, .85, abs(abs(u - ln.x) - mix(0., hw * .5, wide)))) * (1. - r1 * .8);   // centre windrow
           float wrE = max(smoothstep(hw - 1.1, hw - .3, au + edgeN) * (1. - cutIn * .7), abs(ln.y) * smoothstep(.1, .8, -u * sign(ln.y) / hw + edgeN * .4));   // edge windrows / berms: swept off the inside of a bend, thrown wide on its outside
@@ -753,6 +753,7 @@ export function roadMaterial(biome, surface = BIOMES[biome].surface) {
           #if KIND == 0 || KIND == 1
           // ---- gravel: chippings (parallax close up: stones stand up, gaps sink) with fines filling the gaps
           vec2 tuv = ruv / uTA, tdx = du1 / uTA, tdy = du2 / uTA, v1, v2; float e, ck; mat2 R; hexNear(tuv + wob, v1, v2, e); vec2 t2 = cellUV(tuv, v1, R, ck); tdx = R * tdx * ck; tdy = R * tdy * ck;
+          vec2 ra = textureGrad(tAR, t2, tdx, tdy).gb;   // the march below goes on from this tap and leaves its last one here
           if (dist < 14. && asph < .5) {
             #ifdef LO
             const float LAY = 8.; const int SN = 3;
@@ -760,17 +761,17 @@ export function roadMaterial(biome, surface = BIOMES[biome].surface) {
             const float LAY = 12.; const int SN = 5;
             #endif
             vec3 Vw = normalize(cameraPosition - vW); vec3 Vt = vec3(dot(Vw, Tt), dot(Vw, Bt), max(dot(Vw, Nw), .15));
-            float fade = (1. - smoothstep(8., 14., dist)) * smoothstep(.05, .26, dot(Vw, Nw)), lay = 1., hT = textureGrad(tAR, t2, tdx, tdy).b;
+            float fade = (1. - smoothstep(8., 14., dist)) * smoothstep(.05, .26, dot(Vw, Nw)), lay = 1.;
             vec2 stepUV = R * (-Vt.xy / Vt.z * uPOM / uTA / LAY * fade);
-            for (float i = 0.; i < LAY; i++) { if (hT >= lay) break; lay -= 1. / LAY; t2 += stepUV; hT = textureGrad(tAR, t2, tdx, tdy).b; }
+            for (float i = 0.; i < LAY; i++) { if (ra.y >= lay) break; lay -= 1. / LAY; t2 += stepUV; ra = textureGrad(tAR, t2, tdx, tdy).gb; }
             // contact shadows of the scanned stones: march from the hit toward the light; a taller texel on the
             // way shades it (each stone throws a small shadow into the gaps beside it)
             vec3 Lt = vec3(dot(Ls, Tt), dot(Ls, Bt), max(dot(Ls, Nw), .2));
-            float dh = (1. - hT) / float(SN), occ = 0.; vec2 ls = R * (Lt.xy / Lt.z * uPOM / uTA * dh);
+            float hT = ra.y, dh = (1. - hT) / float(SN), occ = 0.; vec2 ls = R * (Lt.xy / Lt.z * uPOM / uTA * dh);
             for (int j = 1; j <= SN; j++) { float hj = textureGrad(tAR, t2 + ls * float(j), tdx, tdy).b; occ = max(occ, clamp((hj - hT - dh * float(j)) * 9., 0., 1.)); }
             gSh *= 1. - occ * .7 * fade * (1. - comp * .6);
           }
-          vec3 ca = textureGrad(tA, t2, tdx, tdy).rgb; vec2 na = (textureGrad(tAN, t2, tdx, tdy).xy * 2. - 1.) * R, ra = textureGrad(tAR, t2, tdx, tdy).gb;
+          vec3 ca = textureGrad(tA, t2, tdx, tdy).rgb; vec2 na = (textureGrad(tAN, t2, tdx, tdy).xy * 2. - 1.) * R;
           float hM = clamp((ra.y - .2) * 2.6, 0., 1.), LA = dot(ca, vec3(.3, .59, .11));
           float fill = .4 + .34 * comp - .3 * loose + (nA.g - .5) * .3 + (nB.a - .5) * .34, st = smoothstep(fill - .16, fill + .12, hM);
           vec3 fine = uFine * (.8 + .25 * nC.g + .5 * LA);
@@ -871,16 +872,18 @@ export function roadMaterial(biome, surface = BIOMES[biome].surface) {
           // film fills the low texels and the wheel lanes first (macro texture still pokes through when it is thin) and
           // glazes them nearly to a mirror; the crown between them stays rough and matt. grip.js's puddles (same spots,
           // same fill) stand in it. Mud: wet the whole time (glossy film on the ridges, water standing in the lanes)
-          float mudK = max(${'KIND_MUD'}, mudD), wetS = max(uWet, uWetBase * mudK), lw = loose, shz = smoothstep(-.5, .1, eg), snowK = ${'KIND_SNOW'};
-          float soak = smoothstep(.2, 1., uWet) * (1. - snowK), film = 0., nearD = 1. - smoothstep(6., 25., dist);
+          float mudK = max(${'KIND_MUD'}, mudD), lw = loose, shz = smoothstep(-.5, .1, eg), snowK = ${'KIND_SNOW'};
+          float soak = 0., film = 0., pud = 0., deep = 0., wd = 0.;
+          if (uWet + uWetBase > 0.) {   // (a uniform: a dry road pays for none of it)
+          soak = smoothstep(.2, 1., uWet) * (1. - snowK); float nearD = 1. - smoothstep(6., 25., dist);
           // standing water: qW > 0 is under water, and how far above 0 is how deep. Where it lies: the lanes, cut up by blotches drawn
           // out along the travel (nW) and a slow field (nF); the threshold falls as the ground soaks. nW is read no sharper than
           // five texels: a shore drawn from the noise's finest grain steps along its texels like a piece of a jigsaw
-          vec4 nW = vec4(.5); if (uWet + uWetBase > 0.) { vec2 q = ruv * vec2(.11, .047) + .63; nW = textureLod(tNz, q, log2(5.1 + 256. * length(vec2(.11, .047) * max(abs(du1), abs(du2))))); }
+          vec4 nW = textureLod(tNz, ruv * vec2(.11, .047) + .63, log2(5.1 + 256. * length(vec2(.11, .047) * max(abs(du1), abs(du2)))));
           float lvl = max(soak, mudK * step(.01, uWetBase) * .85);
           float qW = mix((nW.r - .5) * .7 + (nF.r - .5) * .42 + (nC.g - .5) * .1 + r1 * .42 - lw * .2 - vPrf.x * 3. - (hgtT - .4) * .1 * nearD - .52 + .41 * lvl,
                          r1 * .34 + (nF.a - .5) * .6 + (nW.g - .5) * 1.1 + (nC.g - .5) * .05 - (hgtT - .4) * .05 * nearD - .62 + .3 * soak, asph);
-          float pud = smoothstep(0., clamp(fwidth(qW), .02, .2), qW) * step(.01, lvl) * (1. - shz) * (1. - snowK), deep = smoothstep(0., .2, qW);
+          pud = smoothstep(0., clamp(fwidth(qW), .02, .2), qW) * step(.01, lvl) * (1. - shz) * (1. - snowK); deep = smoothstep(0., .2, qW);
           if (uWet > .02) {   // the film around it: thin and dull on the crown, thicker toward the shores; on tarmac in streaks along the worn lanes
             float fL = soak * .4 - .25 + comp * .22 - (hgtT - .4) * .9 * nearD - lw * .3 - vPrf.x * 3. + (nF.a - .5) * .6 + (nW.g - .5) * .6;
             film = mix(clamp(fL * 3.2, 0., 1.), smoothstep(.05, .6, uWet) * (.42 + .4 * r1 * (.35 + nS.b) + .36 * smoothstep(-.4, 0., qW)), asph) * (1. - shz * .8) * (1. - snowK); }
@@ -898,12 +901,12 @@ export function roadMaterial(biome, surface = BIOMES[biome].surface) {
             halo = max(halo, smoothstep(-.02, .1, pS)); deep = max(deep, smoothstep(.1, .24, pS)); pud = max(pud, pudG);
           }
           halo *= 1. - pud; film = max(film, halo * .35);
-          float wd = smoothstep(0., .5, uWet);   // the pores darken with the first rain, the film needs the soak
+          wd = smoothstep(0., .5, uWet);   // the pores darken with the first rain, the film needs the soak
           alb *= 1. - wd * mix(.45, .66, asph) * (1. - snowK * .85); rough = mix(rough, mix(mix(.5, .4, comp), .42 - .1 * r1, asph), wd * (1. - snowK * .7));
           nT *= 1. - film * mix(.5, .86, asph); alb *= 1. - film * .3; rough = mix(rough, mix(.07, .16, asph), film);
           alb *= 1. - halo * .32; rough = mix(rough, .34, halo * .7);   // the soaked rim is dark and dull: it leads into the water
           { float mw = mudK * uWetBase; alb *= 1. - mw * .75; rough = mix(rough, mix(.5, mix(.34, .15, smoothstep(.35, .7, nS.b * .5 + nA.b * .5)), comp), mw * 1.7); }
-          alb = mix(alb, alb * mix(.7, .3, deep) + vec3(.012, .011, .009) * deep * (1. - asph), pud); rough = mix(rough, mix(.13, .03, deep), pud);   // standing water: a mirror; at the rim a skin over the ground, which shows through and breaks it
+          alb = mix(alb, alb * mix(.7, .3, deep) + vec3(.012, .011, .009) * deep * (1. - asph), pud); rough = mix(rough, mix(.13, .03, deep), pud); }   // standing water: a mirror; at the rim a skin over the ground, which shows through and breaks it
           // rain rings on the water (two layers of drops), fainter ones in the film; faded out before they alias
           vec2 rv = vec2(0.);
           if (uRain > 0. && dist < 18.) {
