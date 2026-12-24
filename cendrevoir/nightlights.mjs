@@ -134,7 +134,7 @@ export function makeNight(THREE, scene, P, T, M = null) {
           float on = smoothstep(aW.x * 0.85, aW.x * 0.85 + 0.08, uNight) * tOn * lit;
           float shopOn = uNight * (smoothstep(450.0, 470.0, uMin) * (1.0 - smoothstep(1140.0, 1150.0, uMin)) + 0.45 * smoothstep(1140.0, 1150.0, uMin) * (1.0 - smoothstep(1320.0, 1330.0, uMin)));   // open 07:30-19:00, the display lit to 22:00
           vK = shop > 0.5 ? shopOn * 1.4 : on * (0.7 + 0.3 * aW.w);
-          vC = shop > 0.5 ? vec3(1.0, 0.85, 0.62) : hue > 1.5 ? vec3(0.45, 0.6, 1.0) * 0.6 : hue > 0.5 ? vec3(0.85, 0.92, 0.95) : vec3(1.0, 0.68, 0.32);
+          vC = shop > 0.5 ? vec3(1.0, 0.85, 0.62) : hue > 1.5 ? vec3(0.45, 0.6, 1.0) * 0.6 : hue > 0.5 ? vec3(0.85, 0.92, 0.95) : vec3(1.0, 0.56, 0.2);
           vec4 mv = modelViewMatrix * vec4(position, 1.0); vK *= exp(-max(-mv.z - 25.0, 0.0) / (uFogFar * 0.45));
           gl_Position = projectionMatrix * mv; if (vK < 0.01) gl_Position = vec4(2.0, 2.0, 2.0, 1.0); }`,
       fragmentShader: `varying vec2 vUv; varying vec3 vC; varying float vK;

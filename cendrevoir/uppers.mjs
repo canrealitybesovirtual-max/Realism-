@@ -98,7 +98,7 @@ const KIDPAPER = [['#cfdfe6', 'u_star'], ['#efe2b8', 'u_star'], ['#d8e4cc', 'u_s
 const CURT = ['#7a2e28', '#5a6a52', '#a8824a', '#6a4a5a', '#4a5a6a', '#c8b48a', '#8a5a44', '#d8ccb4', '#7a8a8a', '#a86a5a', '#5a6a8a', '#b8a05a'];
 const DUVET = ['#8a9aa8', '#c8b89a', '#7a8a6a', '#a87a6a', '#e0d8c8', '#6a7a9a', '#b8a0a8', '#9aa890', '#c49a5a', '#8a6a7a'];
 const RUGS = ['#8a3a2e', '#6a3a2a', '#3a4a6a', '#7a5a3a', '#5a3a4a', '#4a5a4a', '#7a2a2a', '#5a4a2a'], RUG2 = ['#d8b878', '#e8dcc0', '#c8a060', '#a8b0a0', '#e0c8a0'], RUG3 = ['#2e3a58', '#3a2a24', '#4a5a3a', '#6a2a2a', '#2a3a3a'];
-const PAINT = ['#8a9a8a', '#7a8a9a', '#a89a7a', '#9a8a7a', '#b8a888', '#6a7a6a', '#a87a62', '#7a6a5a'], UPH = ['#5d6e66', '#8a5a3a', '#6a5a7a', '#4a5a6a', '#8a6a4a', '#7a3a2e', '#5a6a4a', '#a8603a', '#3e4a5a', '#7a6a5a'];
+const PAINT = ['#8f9a8c', '#8a959e', '#a89a7a', '#9a8a7a', '#b8a888', '#78826f', '#a68a74', '#7a6a5a'], UPH = ['#74807a', '#94725a', '#80767e', '#6c7680', '#9a8468', '#8c5c50', '#76806a', '#a87c5e', '#66707c', '#8c8276'];
 const OAKS = ['#b08a5a', '#8a6440', '#9a7048', '#7a5638', '#a07a50', '#94704c'], BOARDS = [[1, 1, 1], [1.12, 1.06, 0.98], [0.86, 0.82, 0.78], [1.05, 0.94, 0.82], [0.95, 0.95, 0.95]];
 // a picture not yet in this room, and of those the one the house has least: no wall of three alike
 const leastPic = (pics, fit, H, rnd) => { const U = [...new Set(pics)], n = p => 10 * fit.filter(f => f.k === 'frame' && f.pic === p).length + (H.pics[p] ?? 0), m = Math.min(...U.map(n)), L = U.filter(p => n(p) === m); return L[Math.floor(rnd() * L.length)]; };

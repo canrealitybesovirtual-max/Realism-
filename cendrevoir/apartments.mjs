@@ -15,7 +15,7 @@ const FAMILY = ['Muller', 'Schmitt', 'Weber', 'Meyer', 'Klein', 'Wagner', 'Fisch
   'Gaillard', 'Huet', 'Aubert', 'Riehl', 'Doll', 'Schoettel', 'Kempf', 'Graff', 'Ludwig', 'Erb', 'Heitz', 'Kauffmann', 'Weiss', 'Riff', 'Engel', 'Fuchs'];
 const WALLS = ['#efe3c8', '#ead6b4', '#e8cfae', '#f0e0c4', '#e6d2b8', '#e9d8bc', '#dfcfae', '#ecd4bc', '#e4d3a8', '#e8dcc0', '#d8d4b4', '#efd9c0', '#e2c9a8', '#ead9b6'];
 const CURT = ['#7a2e28', '#3e4a3a', '#8a6a3a', '#5a3a4a', '#a8824a', '#4a5a6a', '#6a3a24', '#c8b48a', '#7a5a4a', '#3a4a5a'];
-const UPH = ['#5d6e66', '#8a5a3a', '#6a5a7a', '#4a5a6a', '#8a6a4a', '#7a3a2e', '#5a6a4a', '#a8603a', '#3e4a5a', '#7a6a5a', '#6a4a3a', '#4a6a6a'];
+const UPH = ['#74807a', '#94725a', '#80767e', '#6c7680', '#9a8468', '#8c5c50', '#76806a', '#a87c5e', '#66707c', '#8c8276', '#846a58', '#6e8282'];
 const RUGS = ['#8a3a2e', '#6a3a2a', '#3a4a6a', '#7a5a3a', '#5a3a4a', '#4a5a4a', '#7a2a2a', '#5a4a2a'];
 const DUVET = ['#8a9aa8', '#c8b89a', '#7a8a6a', '#a87a6a', '#e0d8c8', '#6a7a9a', '#b8a0a8', '#9aa890'];
 const OAKS = ['#b08a5a', '#7a5232', '#9a7048', '#6a4a30', '#a07a50', '#8a6440'];
@@ -232,6 +232,18 @@ export function designApartments(APT, KIT) {
           fit.push(side === 'L' ? { k: 'frame', s: r3(ra + 0.02), d: r3(along), y: 1.45, w, h, face: '+s', pic } : side === 'R' ? { k: 'frame', s: r3(rb - 0.02), d: r3(along), y: 1.45, w, h, face: '-s', pic }
             : { k: 'frame', s: r3(along), d: r3(dB - 0.02), y: 1.5, w, h, face: '-d', pic }); break; } }
     });
+    // ---- a big room with nothing but a rug in its middle is a hall, not a home: a seating group stands on it (own numbers, no
+    // random draws): two easy chairs either side of a low table, a tea table, or a globe and a chair with a lamp
+    { let q = 5381; for (const c of id) q = Math.imul(q, 33) ^ c.charCodeAt(0); const num = k => (Math.imul(q ^ (k * 40503), 2654435761) >>> 9) % 997, bare = R => R[0] >= -sMax + 0.3 && R[1] <= sMax - 0.3 && R[2] >= dF + 0.5 && R[3] <= dB - 0.5 && !hard.some(H => hit(R, H, 0.72)) && !zone.some(Z => hit(R, Z, 0.02)) && !backDoors.some(o => Math.hypot(Math.max(R[0] - o.s, 0, o.s - R[1]), dB - R[3]) < 1.35);
+      rooms.forEach(([ra, rb], ri) => { if ((rb - ra) * (dB - dF) < 14) return; let best = null; const lone = fit.find(f => f.k === 'rug' && f.s > ra && f.s < rb && !fit.some(g => g !== f && !['rug', 'frame', 'radiator', 'partition'].includes(g.k) && hit(rectOf(g), rectOf(f), -0.1))), at = lone ? [lone.s, lone.d] : [(ra + rb) / 2, (dF + dB) / 2];
+        for (let s = ra + 1.2; s <= rb - 1.19; s += 0.15) for (let d = dF + 1.2; d <= dB - 1.19; d += 0.15) for (const [w, dp, g] of [[2.7, 0.9, 0], [0.9, 2.7, 1], [1.5, 0.75, 2], [0.75, 1.5, 3]]) { const R = [s - w / 2, s + w / 2, d - dp / 2, d + dp / 2]; if (R[0] < ra + 0.35 || R[1] > rb - 0.35 || !bare(R)) continue;
+          const v = (g < 2 ? 0 : 3) + Math.hypot(s - at[0], d - at[1]); if (!best || v < best[0]) best = [v, s, d, g]; }
+        if (!best) return; const [, s, d, g] = best, c1 = UPH[num(ri) % UPH.length], c2 = num(ri + 9) % 3 ? c1 : UPH[num(ri + 5) % UPH.length], put = it => { fit.push({ ...it, s: r3(it.s), d: r3(it.d) }); hard.push(rectOf(it)); };
+        const old = lone;
+        if (g < 2) { const t = num(ri + 2) % 3, chair = (o, face) => put(t === 1 && o > 0 ? { k: 'cane', s: s + (g ? 0 : o), d: d + (g ? o : 0), w: 0.55, dp: 0.55, h: 0.9, face } : { k: 'armchair', s: s + (g ? 0 : o), d: d + (g ? o : 0), w: 0.8, dp: 0.8, h: 0.88, face, col: o > 0 ? c2 : c1 });
+          chair(-0.95, g ? '+d' : '+s'); chair(0.95, g ? '-d' : '-s'); put(t === 2 ? { k: 'sidetable', s, d, w: 0.45, dp: 0.45, h: 0.6, face: '-d', shade: '#e8d8b0', base: '#8a7a5a', book: '#6a4a3a' } : { k: 'ctable', s, d, w: 0.75, dp: 0.5, h: 0.42, face: g ? '-d' : '-s' }); }
+        else put({ k: 'teatable', s, d, w: 0.7, dp: 1.4, h: 0.74, face: g === 2 ? '-s' : '-d' });
+        if (old) { old.s = r3(s); old.d = r3(d); const R = rectOf(old); if (fit.some(f => f.k === 'rug' && f !== old && hit(R, rectOf(f), 0.05)) || R[0] < ra + 0.1 || R[1] > rb - 0.1 || R[2] < dF || R[3] > dB) fit.splice(fit.indexOf(old), 1); } }); }
     const cell = 'apt-' + Math.floor((a.p[0] + 120) / 60) + '-' + Math.floor((a.p[1] + 124) / 56) + '-' + ((Math.round(Math.atan2(a.n[1], a.n[0]) / (Math.PI / 2)) % 4 + 4) % 4);   // flats facing one way together: the whole chunk is hidden from behind (index.html)
     interiors.push({
       id, type: 'home', apt: true, theme, plot: a.plot, door: id, name, chunk: cell, wall, front, hinge, back,

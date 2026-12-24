@@ -195,6 +195,6 @@ export function shopKit(U) {
     else if (form === 2) { cyl(T, P, tx, tz, r * 0.3, r * 0.58, ty, ty + r * 0.6, 5, mulc(col, 0.88), ''); cyl(T, P, tx, tz, r * 0.58, r * 0.3, ty + r * 0.6, ty + r * 1.5, 5, col, 't'); }
     else { cyl(T, P, tx, tz, r * 0.4, r * 0.85, ty - r * 0.3, ty + r * 0.2, 6, mulc(col, 0.82), ''); cyl(T, P, tx, tz, r * 0.85, r * 0.45, ty + r * 0.2, ty + r * 0.7, 6, col, 't'); }
   }
-  return { windowDisplay, dress, goodsRow, plant, flower, artZ, frameIn, pick, art };
+  return { windowDisplay, dress, goodsRow, plant, flower, artZ, frameIn, pick, art, artQ: art };
 }
 export const hasDisplay = id => !!(SHOW[id] || CURTAIN[id]);

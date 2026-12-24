@@ -29,7 +29,7 @@ export function makeUpstairs(THREE, scene, P, T, M, tex, { RAPIER, world, body, 
     uniform vec3 uAmb, uDay;
     void main() { float lr = floor(aL.w * 255.0 + 0.5), em = step(127.5, lr), rm = lr - em * 128.0, on = uLamp[int(rm)];
       vT = aT; vC = aC.rgb * aC.rgb * 2.5; vI = vec2(floor(aC.a * 255.0 + 0.5), rm); float ao = aL.z * aL.z;
-      vL = em > 0.5 ? mix(uAmb * 0.8 + uDay * 0.1, vec3(1.0), on) : uAmb * ao + uDay * (aL.x * aL.x) + vec3(1.0, 0.77, 0.5) * on * (aL.y * aL.y * 2.2 + 0.09 * ao);
+      vL = em > 0.5 ? mix(uAmb * 0.8 + uDay * 0.1, vec3(1.0), on) : uAmb * ao + uDay * (aL.x * aL.x) + vec3(1.06, 0.75, 0.43) * on * (aL.y * aL.y * 2.2 + 0.09 * ao);
       vec3 q = position - uO; vF = vec3(dot(q, uR), position.y, -dot(q, uN));
       vec4 mvPosition = modelViewMatrix * vec4(position, 1.0); gl_Position = projectionMatrix * mvPosition;
       #include <fog_vertex>
@@ -135,7 +135,7 @@ export function makeUpstairs(THREE, scene, P, T, M, tex, { RAPIER, world, body, 
 
 // the interiors' textures (tex.mjs canvases) and four wallpapers and a chimney brick of our own, as layers of one array texture
 function makeLayers(THREE, tex, PX) {
-  const SRC = { i_wall: 'plaster', i_wood: 'wood', i_oak: 'iwood', i_panel: 'panel', i_boards: 'boards', i_terra: 'terra', i_tile: 'tile', i_damier: 'damier', i_flags: 'flags', i_zinc: 'zinc', i_menu: 'menu', i_floor: 'ctile', i_mosaic: 'mosaic' };
+  const SRC = { i_wall: 'iplaster', i_wood: 'wood', i_oak: 'iwood', i_panel: 'panel', i_boards: 'boards', i_terra: 'terra', i_tile: 'tile', i_damier: 'damier', i_flags: 'flags', i_zinc: 'zinc', i_menu: 'menu', i_floor: 'ctile', i_mosaic: 'mosaic' };
   const N = LAYERS.length, data = new Uint8Array(PX * PX * 4 * N), cv = document.createElement('canvas'); cv.width = cv.height = PX; const c = cv.getContext('2d', { willReadFrequently: true }); c.imageSmoothingEnabled = false;
   let sd = 97; const r = () => (sd = (sd * 16807) % 2147483647) / 2147483647;
   const soft = f => '#' + [1, 3, 5].map(i => Math.round(parseInt(f.slice(i, i + 2), 16) * 0.5 + 0.5 * 238).toString(16).padStart(2, '0')).join('');      // old printed paper: the inks have faded into it

@@ -1,7 +1,8 @@
 // Cendrevoir: what hangs on the walls indoors. One canvas atlas (material i_art) of paintings, old photographs, enamel
 // advertising plates, trade posters and the notices every public room in France has (exit light, extinguisher sign).
 // The layout is pure (interior.mjs asks for uv rects in Node too); drawArt paints it at load. All brands are invented.
-export const ART_W = 1024, ART_H = 640;
+import { RUGCELLS } from './rugart.mjs';
+export const ART_W = 1024, ART_H = 896;
 const S = 112;                                                             // pixels a metre at the usual size
 const RND = seed => { let s = (seed * 48271 + 11) % 2147483647; return () => (s = s * 16807 % 2147483647) / 2147483647; };
 const cell = new Map(), add = (n, w, h, draw) => cell.set(n, { w, h, draw });
@@ -102,6 +103,13 @@ tempera('ret-urbain', (g, w, h, r) => { goldSky(g, w, h * 0.42); ridge(g, w, h, 
 add('ret-predella', 200, 50, (g, r, w = 200, h = 50) => { goldSky(g, w, h); for (let i = 0; i < 7; i++) robe(g, 16 + i * 28, h + 26, 68, ['#7a2a2a', '#2c4a6a', '#4a5a34', '#a8842c', '#5a3450', '#345a58', '#8a4a2a'][i], ['#d8c8a0', '#a83a30', '#c8a23c', '#e8e2d0', '#c8a86a', '#8a2a2a', '#2c3f66'][i], i < 3 ? 1 : i > 3 ? -1 : 0, '#d2a680', ['#6a4424', '#8a8478', '#3a2a1c', '#7a5230'][i % 4]); g.fillStyle = '#8a5a1c'; for (let i = 0; i < 8; i++) g.fillRect(1 + i * 28, 0, 2, h); daub(g, w, h, r, 260, 3); });
 add('ret-frontal', 200, 64, (g, r, w = 200, h = 64) => { g.fillStyle = '#2c5238'; g.fillRect(0, 0, w, h); g.fillStyle = '#386444'; for (let j = 0; j < 5; j++) for (let i = 0; i < 14; i++) { const x = i * 15 + (j % 2) * 7.5, y = j * 14 + 4; g.beginPath(); g.moveTo(x, y - 7); g.quadraticCurveTo(x + 6, y, x, y + 7); g.quadraticCurveTo(x - 6, y, x, y - 7); g.fill(); } g.fillStyle = '#c8a040'; for (const x of [46, 150]) g.fillRect(x, 0, 4, h); g.fillRect(0, 0, w, 3); g.fillRect(0, h - 8, w, 2); g.fillStyle = '#b89238'; for (let x = 0; x < w; x += 3) g.fillRect(x, h - 6, 1.6, 6); g.fillStyle = '#d8b04a'; g.fillRect(97, 14, 6, 34); g.fillRect(83, 26, 34, 6); g.strokeStyle = '#d8b04a'; g.lineWidth = 2; g.beginPath(); g.arc(100, 29, 12, 0, 7); g.stroke(); });
 add('ret-brocade', 48, 120, (g, r, w = 48, h = 120) => { g.fillStyle = '#7a1f22'; g.fillRect(0, 0, w, h); for (let j = -1; j < 6; j++) for (let i = -1; i < 3; i++) { const x = i * 24 + (j % 2 ? 12 : 0) + 12, y = j * 24 + 12; g.strokeStyle = '#b8862e'; g.lineWidth = 2; g.beginPath(); g.moveTo(x, y - 14); g.bezierCurveTo(x + 14, y - 4, x + 9, y + 9, x, y + 14); g.bezierCurveTo(x - 9, y + 9, x - 14, y - 4, x, y - 14); g.stroke(); g.fillStyle = '#c89a3a'; g.beginPath(); g.arc(x, y, 3.4, 0, 7); g.fill(); g.fillRect(x - 0.8, y - 9, 1.6, 7); g.fillRect(x - 0.8, y + 4, 1.6, 6); } });
+// ---------------------------------------------------------------- what a looking glass shows at home: the room behind you, dim and soft
+add('glace', 96, 96, (g, r) => { const w = 96, h = 96, q = (c, x, y, a, b) => { g.fillStyle = c; g.fillRect(x, y, a, b); }; q('#a79c88', 0, 0, w, h); q('#c2bba9', 0, 0, w, 20); q('#8f8674', 0, 20, w, 2); q('#6b5240', 0, 74, w, 22); q('#d9d3c2', 0, 71, w, 3);
+  q('#e9eef0', 14, 30, 18, 32); q('#c7d2d8', 14, 48, 18, 14); q('#efeadd', 22, 30, 2, 32); q('#efeadd', 14, 44, 18, 2); q('#8c6f5c', 8, 26, 7, 42); q('#8c6f5c', 31, 26, 7, 42); q('#7c5f42', 6, 25, 34, 2);
+  q('#d8d2c2', 60, 34, 18, 38); q('#6e6456', 62, 36, 14, 36); q('#93897a', 63, 37, 6, 35); q('#5d4a38', 44, 40, 9, 7); q('#9aa6a4', 45, 41, 7, 5); q('#5a4334', 82, 52, 14, 22); q('#c9b48c', 40, 60, 3, 14); q('#e4dcc4', 38, 55, 7, 6);
+  const d = g.createLinearGradient(0, 0, w, h); d.addColorStop(0, 'rgba(255,255,255,0.22)'); d.addColorStop(0.45, 'rgba(230,238,240,0.05)'); d.addColorStop(1, 'rgba(60,70,74,0.28)'); g.fillStyle = d; g.fillRect(0, 0, w, h); for (let i = 0; i < 60; i++) { const e = r() < 0.5; q('rgba(70,62,50,0.3)', e ? r() * w : (r() < 0.5 ? 0 : w - 2), e ? (r() < 0.5 ? 0 : h - 2) : r() * h, 1 + r() * 2, 1 + r() * 2); } });
+// ---------------------------------------------------------------- the rugs (rugart.mjs)
+for (const [n, w, h, f] of RUGCELLS) add(n, w, h, f);
 export const ART_NAMES = [...cell.keys()];
 // shelves of cells, tallest first: the same everywhere
 { let x = 0, y = 0, rh = 0; for (const [, c] of [...cell].sort((a, b) => b[1].h - a[1].h)) { if (x + c.w + 2 > ART_W) { x = 0; y += rh + 2; rh = 0; } c.x = x; c.y = y; x += c.w + 2; rh = Math.max(rh, c.h); c.over = y + c.h > ART_H; } }
@@ -113,6 +121,6 @@ export function artUV(n, aspect) { const c = cell.get(n); let w = c.w, h = c.h, 
 export const SUBJECT = { canal: ['canal1', 'canal2', 'photo2'], mountain: ['vosges1', 'vosges2', 'forest'], vines: ['vines1', 'vines2', 'village'], villa: ['villa'], village: ['village', 'villa', 'photo1', 'vines2', 'stork', 'forest'], print: ['botanic', 'c-shroom', 'photo2', 'p-vosges', 'c-map', 'p-alsace', 'photo1'], portrait: ['portrait1', 'portrait2', 'portrait3'], still: ['still1', 'still2'], abstract: ['abstract1', 'abstract2'], harbour: ['harbour', 'canal2', 'stork'], poster: ['f-brume', 'f-ecluse'], poster2: ['f-canal', 'f-chat'], chart: ['c-map'], landscape: ['vines1', 'vosges1', 'village'] };
 export function artTexture(THREE) {
   const cv = document.createElement('canvas'); cv.width = ART_W; cv.height = ART_H; const g = cv.getContext('2d', { willReadFrequently: true }); g.fillStyle = '#8a7a60'; g.fillRect(0, 0, ART_W, ART_H); let k = 1;
-  for (const [, c] of cell) { g.save(); g.translate(c.x, c.y); g.beginPath(); g.rect(0, 0, c.w, c.h); g.clip(); g.__x = c.x; g.__y = c.y; c.draw(g, RND(k++)); g.restore(); }
+  for (const [, c] of cell) { g.save(); g.translate(c.x, c.y); g.beginPath(); g.rect(0, 0, c.w, c.h); g.clip(); g.__x = c.x; g.__y = c.y; g.__s = [c.w, c.h]; c.draw(g, RND(k++)); g.restore(); }
   const t = new THREE.CanvasTexture(cv); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4; return t;
 }

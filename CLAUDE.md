@@ -5096,3 +5096,15 @@ Lab (6 guns): grip R/L fires, off-angle grips settle, barrel grab can't fire, re
 - apartments.mjs: rugs end short of partitions (one bedside rug came out into the next room); test.mjs checks every fitting against the partitions.
 - Upstairs budget unchanged (82k triangles a house, largest 79k). Cellars needed nothing.
 - Left: rug patterns are still blocky; interiors with winter light not looked at.
+
+## Cendrevoir: inside the homes, second flaw hunt (headset and real phone check needed)
+- Rugs are woven pixel by pixel in rugart.mjs (11 room rugs, 8 runners: medallions, Bokhara, kilims, Berber, rag, Kelsch, Aubusson) into the picture atlas `i_art` (now 1024 x 896); `rugOf(w, d, seed)` picks one. The `pat` / `col` of a rug item only seed the choice. No more flat coloured boxes.
+- Looking glasses in homes show `glace`, a dim painted room (shopart.mjs), through `mirrorQ` / `K.art` / `K.artQ` (any atlas picture on a quad in upkinds.mjs style furniture). They were blue stripes.
+- Textures: `terra` is real six-sided tomettes, 12.5 cm, muted; `iplaster` is the plaster indoors (the outdoor `plaster` showed waves on every wall and ceiling); floorboard joints are softer.
+- Palettes UPH and PAINT are greyer than they look right in hex: the baked light and the film curve saturate dark colours. Choose lighter, greyer tints for anything indoors.
+- Rails, skirting and beams at home use 'i_oak' with a brown tint; 'i_wood' is nearly black.
+- apartments.mjs: ground-floor rooms over 14 m2 with an empty middle get a seating group on their rug (two chairs and a low table, or a tea table), with own numbers (no random draws), 0.72 m clear of everything and 1.35 m of the back door.
+- Redrawn: rattan tub chair (open rods), rocking horse (dapple grey, carved), coffee table tops in six variants; tiled stoves in four glazes.
+- Door linings upstairs lap 6 mm under their architraves (daylight dotted the joint).
+- post.mjs: warm light keeps its colour at night down to a low brightness (`wl`); lamp pools, halos and window light on the pavement were grey-white. homelight.mjs and upstairs lamps are tuned to it.
+- Checked: about 40 homes of all styles, every room type, 8 cellars, hotel rooms, by day, at 20:50, in January light; three homes entered with keys, one with touch controls.

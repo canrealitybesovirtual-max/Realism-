@@ -315,15 +315,15 @@ const GEN = {
       B.list.forEach(([n, pr], i) => { const y = oy + 19 + i * 5.6; put(n, ox + 3, Math.round(y)); put(pr, ox + 64 - 3 - pr.length * 4 + 1, Math.round(y)); });
     });
   },
-  terra(p, r) {           // tomettes: hexagonal terracotta floor tiles (about 16 cm), lime grout, a few darker and paler tiles
-    const tones = ['#a35d40', '#a96244', '#9c5a3e', '#ad6747', '#99573c'].map(hex), grout = hex('#86685a');
-    const cw = 5, chh = 4, seen = new Map();
-    for (let y = 0; y < p.h; y++) for (let x = 0; x < p.w; x++) {
-      const row = Math.floor(y / chh), off = row % 2 ? cw / 2 : 0, col = Math.floor((x + off) / cw), lx = (x + off) % cw, ly = y % chh;
-      const key = row * 97 + col; if (!seen.has(key)) seen.set(key, pick(r, tones));
-      const edge = lx === 0 || ly === 0 || ((lx === 1 || lx === cw - 1) && (ly === 0 || ly === chh - 1));
-      p.set(x, y, edge ? mul(grout, 0.95 + r() * 0.1) : mul(seen.get(key), (ly === 1 ? 1.06 : 1) * (0.92 + r() * 0.12)));
-    }
+  terra(p, r) {           // tomettes: six-sided terracotta floor tiles 12.5 cm across (8 px), pale lime joints, waxed; each its own firing
+    const tones = ['#b08a70', '#a88067', '#b5927a', '#a37a62', '#ad8468', '#9d765f'].map(hex), grout = hex('#a39483'), N = p.w / 8, M = p.h / 8, seen = Array.from({ length: N * M }, () => mul(pick(r, tones), 0.94 + r() * 0.12));
+    for (let y = 0; y < p.h; y++) for (let x = 0; x < p.w; x++) { let a = 99, b = 99, id = 0;
+      for (let j = Math.floor(y / 8) - 1; j <= Math.floor(y / 8) + 1; j++) for (let i = Math.floor(x / 8) - 1; i <= Math.floor(x / 8) + 2; i++) { const cx = i * 8 + (j & 1 ? 4 : 0) + 0.5, d = Math.hypot(x - cx, y - j * 8 - 3.5); if (d < a) { b = a; a = d; id = ((j + M) % M) * N + (i + N) % N; } else if (d < b) b = d; }
+      p.set(x, y, b - a < 1.05 ? mul(grout, 0.96 + r() * 0.08) : mul(seen[id], 0.965 + r() * 0.06)); }
+  },
+  iplaster(p, r) {        // plaster indoors: brushed limewash, soft clouds without a visible repeat or waves
+    const V = Array.from({ length: 64 }, () => r() * 2 - 1), n = (x, y, q) => { const s = p.w / q, u = x / s, v = y / s, i = Math.floor(u), j = Math.floor(v), f = t => t * t * (3 - 2 * t), a = f(u - i), b = f(v - j), h = (i, j) => V[(((i % q) + q) % q * 13 + ((j % q) + q) % q * 29 + q) & 63]; return (h(i, j) * (1 - a) + h(i + 1, j) * a) * (1 - b) + (h(i, j + 1) * (1 - a) + h(i + 1, j + 1) * a) * b; };
+    for (let y = 0; y < p.h; y++) for (let x = 0; x < p.w; x++) { const g = 223 + n(x, y, 4) * 2.2 + n(x, y, 8) * 1.8 + (r() - 0.5) * 6; p.set(x, y, [g, g - 2, g - 6]); }
   },
   tile(p, r) {            // glazed faience wall tiles, 12.5 cm squares (4 px), near-white (tinted per room), fine pale grout
     for (let y = 0; y < p.h; y++) for (let x = 0; x < p.w; x++) {
@@ -350,7 +350,7 @@ const GEN = {
     for (let x = 0; x < p.w; x++) { const b = B[x >> 2], e = x & 3;
       for (let y = 0; y < p.h; y++) { const v = (y - b.cut + p.h) % p.h, half = b.two && v >= p.h * 0.55, joint = v === 0 || (b.two && v === Math.floor(p.h * 0.55));
         const fig = 0.965 + 0.05 * Math.sin(y * 0.21 + b.f + Math.sin(y * 0.07 + e * 1.3) * 1.6 + e * 1.1), k = b.t[half ? 1 : 0] * fig * (0.965 + r() * 0.06);
-        p.set(x, y, joint ? [124, 101, 78] : e === 3 ? mul([140, 115, 88], 0.95 + r() * 0.08) : mul([178 + b.w * 120, 147, 113 - b.w * 120], k)); } }
+        p.set(x, y, joint ? [142, 117, 91] : e === 3 ? mul([152, 126, 97], 0.95 + r() * 0.08) : mul([178 + b.w * 120, 147, 113 - b.w * 120], k)); } }
   },
   stain(p, r) {           // church glass seen from inside: leaded diamond quarries of pale grisaille, coloured lozenges, a ruby and blue border band
     const lead = [34, 30, 28], pale = ['#d8dcc4', '#cfd6c0', '#e0dfc8', '#c8d2c4'].map(hex), col = ['#b8242c', '#2f4fa8', '#d8a43a', '#3c8a52', '#7a3c8c', '#9c2a26', '#28468e'].map(hex);
@@ -366,7 +366,7 @@ const GEN = {
   },
   pine(p, r) { const t = ['#2f4a36', '#355240', '#28402f'].map(hex); for (let y = 0; y < p.h; y++) for (let x = 0; x < p.w; x++) p.set(x, y, mul(pick(r, t), 0.85 + r() * 0.3)); },
 };
-const SIZE = { straw: 64, brick: 120, quay: 120, far: 64, hills: 64, bark: 32, leaf: 32, pine: 32, kit: 256, needles: 64, ctile: 32, panel: 32, zinc: 64, menu: 256, terra: 32, tile: 32, boards: 64, damier: 32, mosaic: 32, stain: 64, glaze: 144 };
+const SIZE = { straw: 64, brick: 120, quay: 120, far: 64, hills: 64, bark: 32, leaf: 32, pine: 32, kit: 256, needles: 64, ctile: 32, panel: 32, zinc: 64, menu: 256, terra: 64, tile: 32, boards: 64, damier: 32, mosaic: 32, stain: 64, glaze: 144 };
 
 export function makeMaterials(THREE, renderer, P = null) {
   const aniso = Math.min(8, renderer.capabilities.getMaxAnisotropy());
@@ -666,7 +666,7 @@ if (gGlass > 0.5 && vMapUv.x >= 1.0) { int wc = int(floor(vMapUv.x)); if (texelF
   M.lamp = new THREE.MeshLambertMaterial({ map: tex.metal });
   // interiors: unlit, the light is baked into the vertex colours (interior.mjs); shop glass is see-through
   const basic = (map, extra = {}) => new THREE.MeshBasicMaterial({ map, vertexColors: true, ...extra });
-  for (const [k, t] of [['i_floor', 'ctile'], ['i_wall', 'plaster'], ['i_wood', 'wood'], ['i_oak', 'iwood'], ['i_panel', 'panel'], ['i_zinc', 'zinc'], ['i_menu', 'menu'], ['i_terra', 'terra'], ['i_tile', 'tile'], ['i_boards', 'boards'], ['i_damier', 'damier'], ['i_mosaic', 'mosaic'], ['i_straw', 'straw']]) M[k] = basic(tex[t]);
+  for (const [k, t] of [['i_floor', 'ctile'], ['i_wall', 'iplaster'], ['i_wood', 'wood'], ['i_oak', 'iwood'], ['i_panel', 'panel'], ['i_zinc', 'zinc'], ['i_menu', 'menu'], ['i_terra', 'terra'], ['i_tile', 'tile'], ['i_boards', 'boards'], ['i_damier', 'damier'], ['i_mosaic', 'mosaic'], ['i_straw', 'straw']]) M[k] = basic(tex[t]);
   M.i_plain = basic(null);
   M.i_mirror = new THREE.MeshBasicMaterial({ vertexColors: true });          // mirrors indoors: mirror.mjs traces the room in them
   M.i_art = basic(artTexture(THREE));                                   // pictures, posters, enamel plates and notices on the walls (shopart.mjs)
