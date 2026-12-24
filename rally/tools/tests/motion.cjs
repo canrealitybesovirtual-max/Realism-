@@ -129,7 +129,7 @@ async function install() {
   // the views of the test "same": [name, camera of the game (0 seat, 1 chase), yaw, pitch (degrees)] or a place in the car's frame (x left, y up, z ahead) and where it looks
   M.same = async (s, only) => {
     const { U } = await import('./src/render/materials.js'), RAD = Math.PI / 180, upd = G.view.update, out = {}, UP = new fwd.constructor(0, 1, 0); let S = null;
-    G.view.update = function (dt, v, mode) { upd.call(this, dt, v, mode); if (!S) return; if (S.length === 4) { cam.rotateY(S[2] * RAD); cam.rotateX(S[3] * RAD); return; }
+    G.view.update = function (dt, v, mode) { upd.call(this, dt, v, mode); if (!S) return; if (!S[2].length) { cam.rotateY(S[2] * RAD); cam.rotateX(S[3] * RAD); return; }
       const f = veh.forward, l = new fwd.constructor(f.z, 0, -f.x), pt = a => veh.p.clone().addScaledVector(l, a[0]).addScaledVector(f, a[2]).setY(veh.p.y - h0 + a[1]); cam.position.copy(pt(S[2])); cam.up.copy(UP); cam.lookAt(pt(S[3])); cam.fov = 50; cam.updateProjectionMatrix(); };
     M.still = true;   // the clock stands within a frame: what is done for so many milliseconds a frame is done to its end, on a busy machine too
     await M.goto(s); M.rail.v = 0; const t0 = U.uTime.value, hold = Object.getOwnPropertyDescriptor(U.uTime, 'value');
