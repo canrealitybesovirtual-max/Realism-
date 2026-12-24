@@ -5,6 +5,7 @@
  * Rat model space: +Z = nose, +Y = up, +X = the rat's LEFT, origin on the ground under the middle of the body.
  */
 import type * as THREE from 'three';
+import type { Tuner } from './tv';
 
 // ───────────────────────────────────────────── time
 export const MIN = 60, HOUR = 3600, DAY = 86400;
@@ -200,7 +201,7 @@ export interface GameState {
   /** When something was last said or done (bio seconds), so warnings do not repeat and rewards come once. Owned by sim/. */
   marks: Record<string, number>;
   maze: MazeState;
-  room: { lamps: Record<LampId, boolean>; curtains: number /* 0 closed .. 1 open */ };
+  room: { lamps: Record<LampId, boolean>; curtains: number /* 0 closed .. 1 open */; /** by number, see core/channels */ tv: { on: boolean; channel: number } };
   player: { pos: [number, number, number]; yaw: number; pitch: number };
   /** First-visit guidance steps already shown. */
   seen: Record<string, boolean>;
@@ -227,6 +228,8 @@ export interface Affordance {
   /** What it works on (bowl centre, spout tip, lever paddle). */
   focus: THREE.Vector3;
   capacity: number; users: Set<RatId>;
+  /** A place with walls round it: its middle, and half its inner size along its own x and z, turned by `yaw`. Bodies have to fit in there. */
+  room?: { x: number; z: number; yaw: number; hx: number; hz: number };
   /** 0..1 quality / how much is left. */
   value(): number;
 }
@@ -477,12 +480,14 @@ export interface Stage {
   /** Uniforms any fur / skin / item shader may share: key light direction and colour, sky and lamp ambient. */
   readonly light: { keyDir: THREE.Vector3; keyColor: THREE.Color; ambient: THREE.Color; /** 0 night .. 1 bright day */ day: number; /** lux-like brightness at the cage 0..1 */ atCage: number };
   /** Things in the room the player can use. */
-  readonly fixtures: { lamps: Record<LampId, THREE.Object3D[]>; curtains: THREE.Object3D[]; laptop: THREE.Object3D; screen: THREE.Mesh; door: THREE.Object3D | null; stool: THREE.Object3D | null; bed: THREE.Object3D[] };
+  readonly fixtures: { lamps: Record<LampId, THREE.Object3D[]>; curtains: THREE.Object3D[]; laptop: THREE.Object3D; screen: THREE.Mesh; tv: THREE.Object3D; door: THREE.Object3D | null; stool: THREE.Object3D | null; bed: THREE.Object3D[] };
   /** Pose the camera takes to read the laptop squarely, for an aspect ratio. */
   laptopPose(aspect: number, outPos: THREE.Vector3, outTarget: THREE.Vector3): number /* fov deg */;
   setLaptopImage(c: HTMLCanvasElement): void;
-  /** Shallow depth of field: metres to the focus plane, null = off. */
-  setFocus(metres: number | null): void;
+  /** The receiver whose picture the television shows. */
+  watch(t: Tuner): void;
+  /** Shallow depth of field: metres to the focus plane, null = off. `lit`: how much of what is looked at the light at `keyDir` reaches, for the exposure. */
+  setFocus(metres: number | null, lit?: number): void;
   update(dt: number, state: GameState): void;
   render(): void;
   resize(w: number, h: number, dpr: number): void;
@@ -541,6 +546,8 @@ export interface Ui {
   /** Up to four things the player can do right now. */
   prompts(list: readonly Prompt[]): void;
   toast(text: string, kind?: AlertKind): void;
+  /** What a toast said is no longer so: it goes at once. */
+  hush(text: string): void;
   /** "While you were away": all the lines on one card that stays until it is closed, with the portrait of the rat it is most about. */
   away(lines: readonly string[], ratId?: RatId | null): void;
   /** Rat panel with body-language reading, needs, trust, skills. null closes. */
@@ -576,11 +583,12 @@ export interface Commands {
   setSpeed(s: Speed): void;
   setLamp(id: LampId, on: boolean): void;
   setCurtains(open: number): void;
+  setTv(on: boolean, channel?: number): void;
   readAlerts(): void;
 }
 
 // ───────────────────────────────────────────── audio and saving
-export interface Audio { unlock(): void; update(dt: number, camera: THREE.Camera, state: GameState): void; }
+export interface Audio { unlock(): void; /** Sound of the television, from where it hangs. */ hearTv(v: HTMLVideoElement): void; update(dt: number, camera: THREE.Camera, state: GameState): void; }
 export interface SaveStore {
   load(): Promise<GameState | null>;
   save(s: GameState): Promise<void>;

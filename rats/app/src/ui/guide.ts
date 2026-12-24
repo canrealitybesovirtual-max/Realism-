@@ -2,7 +2,7 @@
  * First-time help: one short line at the moment it is useful, and never in the way. What has been done is never explained again; the few
  * things a beginner cannot do without are said a second and a third time, a good while apart.
  */
-import type { GameState, Minds, Player } from '../core/types';
+import { DAY, type GameState, type Minds, type Player } from '../core/types';
 
 /** What a step can look at. */
 interface Now {
@@ -30,11 +30,12 @@ const people = (s: GameState) => {
   return false;
 };
 
-/** The two who live here, by name; more than that are simply everybody. */
+/** The two who live here, by name; more than that are simply everybody. After a day or two in the new home there is no more to say of that. */
 const residents = (s: GameState): string => {
+  if (s.time.bio > 2 * DAY) return '';
   const names = Object.values(s.rats).map(r => r.name);
-  if (names.length > 2) return 'Your rats are settling in.';
-  return names.length === 2 ? `${names[0]} and ${names[1]} are settling in.` : `${names[0]} is settling in.`;
+  if (names.length > 2) return 'Your rats are settling in. ';
+  return names.length === 2 ? `${names[0]} and ${names[1]} are settling in. ` : `${names[0]} is settling in. `;
 };
 
 /** Out of sight, in a box or a tunnel, every one of them. */
@@ -58,7 +59,7 @@ const STEPS: readonly Step[] = [
     stay: true,
     when: ({ s, p }) => p.mode === 'walk' && people(s),
     done: ({ p }) => p.mode === 'lean',
-    text: (t, s) => `${residents(s)} ${t ? 'Tap' : 'Click'} the cage to lean in and watch.`,
+    text: (t, s) => `${residents(s)}${t ? 'Tap' : 'Click'} the cage to lean in and watch.`,
   },
   {
     id: 'laptop',
@@ -75,7 +76,7 @@ const STEPS: readonly Step[] = [
     text: (t, s) =>
       t
         ? `Drag anywhere to look around. Your ${s.settings.leftHanded ? 'right' : 'left'} thumb walks.`
-        : 'Click the room to look round with the mouse, and walk with W, A, S and D. Esc gives the mouse back.',
+        : 'Press and drag to look round, and walk with W, A, S and D. Esc gives the mouse back.',
   },
   {
     id: 'sit',

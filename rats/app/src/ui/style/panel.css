@@ -164,10 +164,32 @@
 
 /* A lesson: always room for two lines, so the buttons stay under the finger. */
 .lesson > p {
+  display: flex;
+  justify-content: space-between;
+  gap: 14px;
   min-height: 2.7em;
   margin: 12px 16px 0;
   font-size: 14px;
   line-height: 1.35;
+}
+/* How far each of the last tries went. Rose: at least as far as usual, so worth a click. */
+.tries {
+  flex: none;
+  display: inline-flex;
+  align-items: flex-end;
+  gap: 2px;
+  height: 34px;
+  border-bottom: 1px solid var(--line);
+}
+.tries i {
+  width: 6px;
+  border-radius: 2px 2px 0 0;
+  background: var(--ink-2);
+  opacity: 0.55;
+}
+.tries i.worth {
+  background: var(--accent);
+  opacity: 1;
 }
 .cues {
   display: grid;
@@ -243,7 +265,7 @@
   pointer-events: auto;
   top: calc(14px + var(--safe-t));
   right: calc(14px + var(--safe-r));
-  width: 312px;
+  width: var(--strip);
   padding: 0;
   border-radius: 14px;
   background: var(--bg);
@@ -256,7 +278,7 @@
 .ratstrip .top {
   display: flex;
   align-items: center;
-  height: 64px;
+  min-height: 64px;
   padding-right: 4px;
 }
 .ratstrip .x {
@@ -266,8 +288,8 @@
 .peek {
   flex: 1;
   min-width: 0;
-  height: 100%;
-  padding: 0 4px 0 8px;
+  align-self: stretch;
+  padding: 4px 4px 4px 8px;
   display: flex;
   align-items: center;
   gap: 12px;
@@ -288,7 +310,7 @@
 .peek small {
   display: -webkit-box;
   -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
+  -webkit-line-clamp: 3;
   overflow: hidden;
   font-size: 13.5px;
   line-height: 1.22;
@@ -299,7 +321,10 @@
 }
 /* On foot, and beside the maze: one line, so the room keeps its place. */
 .ratstrip.slim .top {
-  height: 48px;
+  min-height: 48px;
+}
+.ratstrip.slim .peek {
+  padding-block: 2px;
 }
 .ratstrip.slim .portrait {
   width: 36px !important;
@@ -307,22 +332,36 @@
 }
 .ratstrip.slim .peek > span:nth-child(2) {
   display: flex;
-  align-items: baseline;
-  gap: 8px;
+  align-items: center;
+  gap: 10px;
 }
 .ratstrip.slim .peek b {
   flex: none;
 }
 .ratstrip.slim .peek small {
-  display: block;
-  white-space: nowrap;
-  text-overflow: ellipsis;
+  font-size: 12.5px;
+  line-height: 1.16;
 }
-.ratstrip .lesson > p {
-  margin: 2px 12px 7px;
-  min-height: 2.5em;
-  font-size: 13.5px;
-  line-height: 1.25;
+/* In a lesson what it just did takes the place of what it is up to. Room for three lines at any time: the cues below must not slip from
+   under a thumb because the next line is a shorter one. */
+.ratstrip.side.teaches .top {
+  min-height: 79px;
+}
+.ratstrip.teaches .peek b {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 12px;
+}
+.ratstrip .tries {
+  height: 20px;
+}
+.ratstrip .peek small b {
+  display: inline;
+  font: inherit;
+  font-weight: 600;
+  white-space: normal;
+  color: var(--ink);
 }
 .ratstrip .cues {
   grid-template-columns: repeat(6, minmax(0, 1fr));
@@ -340,5 +379,12 @@
   .ratpanel.side {
     width: 306px;
     max-height: calc(100% - 28px);
+  }
+}
+@media (pointer: coarse) {
+  .name .iconbtn {
+    width: 44px;
+    height: 44px;
+    margin-block: -8px;
   }
 }

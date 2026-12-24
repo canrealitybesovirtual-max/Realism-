@@ -1,6 +1,6 @@
 import { Quaternion, Vector3 } from 'three';
 import { describe, expect, it } from 'vitest';
-import { SCENARIOS, setAct, step, STEP } from '../lab/anim.drive';
+import { ADULT, SCENARIOS, setAct, step, STEP } from '../lab/anim.drive';
 import { Doll } from './bodykit';
 
 /** Two of them, or one, in a scenario of the lab page, looked at in every frame. */
@@ -68,6 +68,26 @@ describe('what a rat does, seen for a while', () => {
     expect(nod).toBeGreaterThan(0.001);
     expect(away).toBeGreaterThan(0.8);
     expect(away).toBeLessThan(7);
+  });
+
+  it('drinks with its front held up by something, whatever its size: hands on the ground, or its weight over its hind feet', () => {
+    for (const scale of [1.2, 1, 0.9, 0.84, 0.76, 0.66, 0.58]) {
+      const d = new Doll({ ...ADULT, scale }),
+        ball = new Vector3(0, 0.087, 0.086 * Math.min(1, scale));
+      setAct(d.rt, 'drink', { look: ball });
+      let near = 0;
+      for (let i = 0; i < 12 / STEP; i++) {
+        step(d.rt, 0, 0);
+        d.tick();
+        if (i < 60) continue;
+        if (teeth(d).distanceTo(ball) < 0.0095) near++;
+        if (Math.min(d.world('fingers_l').y, d.world('fingers_r').y) < 0.008 * scale) continue;
+        // Middle of the trunk, a little forward of it for the head.
+        const weight = d.world('pelvis').lerp(d.world('spine4'), 0.6).z;
+        expect(weight, `size ${scale}: weight before its toes`).toBeLessThan(Math.max(d.world('toes_l').z, d.world('toes_r').z) + 0.012);
+      }
+      expect(near / 660, `size ${scale}: share of the time at the spout`).toBeGreaterThan(0.5);
+    }
   });
 
   it('grooms a friend: nibbles its way along the back with a paw on it, and the friend melts', () => {

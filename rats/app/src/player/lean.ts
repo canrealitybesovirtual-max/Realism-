@@ -35,8 +35,13 @@ const OFFER = 0.58,
   THROUGH = 0.62,
   /** Round a hand and the chosen rat when they are far apart. */
   BOTH = 0.26;
-/** As long as the hand stays within this of where it was, metres, so does the view of it. */
-const ELSEWHERE = 0.2;
+/** The hand has its place beside the middle of the picture, on the side it comes from, this share of the width away: the middle is for the rat. */
+const BY_THE_EDGE = 0.16,
+  /** Hand to door across the picture, metres, from which on that is all the way. */
+  ACROSS = 0.1;
+/** As long as the hand stays within this of where it was, metres, so does the view of it, unless it has become a bad one. */
+const ELSEWHERE = 0.12,
+  SPOILT = 1.5;
 /** Looking steeply down or along the wire, the arm stays this short: over the roof of the cage rather than up at the ceiling. */
 const ARM = 1.2;
 /** Into an open nest box one looks from about here above, else from where nothing hangs in between; and from its front, or from one of its sides. */
@@ -56,7 +61,9 @@ const NOSE = 0.15;
 const GLIDE = 0.3;
 /** Ways round something that stands in the way: turns to the side, and up or down. */
 const TURNS = [0, 0.22, -0.22, 0.45, -0.45, 0.7, -0.7, 0.95, -0.95] as const,
-  TILTS = [0, 0.18, -0.18, 0.36, -0.4, -0.58] as const;
+  TILTS = [0, 0.18, -0.18, 0.36, -0.4, -0.58] as const,
+  /** Past one's own arm one sees best from high up. */
+  OVER_THE_ARM = [0, 0.18, -0.18, 0.36, 0.52, 0.7] as const;
 /** Farthest one looks along the wire, and how steeply. */
 const ASIDE = 1.1,
   STEEP = 1.15;
@@ -82,7 +89,9 @@ const SLEEVE = 0.05,
   VEIL = 8;
 
 export interface Forearm {
+  /** Where they are, or will be when they are there: the palm, what the fingers hold, the wrist, and where the arm passes the door. */
   hand: Vector3;
+  tip: Vector3;
   wrist: Vector3;
   door: Vector3;
   side: number;
@@ -94,10 +103,11 @@ export interface Needs {
   /** The whole cage matters, not one rat. */ whole: boolean;
   /** Less motion was asked for. */ still: boolean;
   /** Something is held out and waited with: the picture stays where it is. */ hold: boolean;
-  /** A forearm in the cage, from the hand to the door, or null; `side`: whose, 1 the right one; `there`: it is where it was going. */
+  /** A forearm in the cage, from the hand to the door, or null; `side`: whose, 1 the right one; `there`: it is through the door. */
   arm: Forearm | null;
   /** Which hand is at work, 1 right, -1 left, 0 when either would do. */ side: number;
-  /** What is held out, wherever the hand is: in the cage or before the bars. */ held: Vector3 | null;
+  /** What is held out before the bars of a shut cage, and by which hand (1 right, -1 left). */ held: Vector3 | null;
+  by: number;
   /** Looking into a nest box whose lid is up. */ nest: Nest | null;
 }
 /** An open nest box: the middle of its floor, and the direction (yaw, as a view from there) in which its front looks. */
@@ -134,12 +144,17 @@ export class Lean {
   /** The way round that was found. */
   private readonly way = { yaw: 0, pitch: 0 };
   private sinceLook = 9;
-  /** Seconds something has been held out, and where the hand was when the view for it was chosen. */
+  /** Seconds something has been held out, and for how many the view for it has been the same. */
   private holding = 0;
+  private stood = 0;
+  /** A view was chosen for it: where the hand was then, and what was wrong with it. */
   private settled = false;
-  /** Seconds the hand has been somewhere else since. */
-  private strayed = 0;
+  private fault = 0;
   private readonly spot = new Vector3();
+  /** Width of what no card covers. */
+  private free = 0.5;
+  /** Middle of the picture of it, before room is made for the arm. */
+  private readonly core = new Vector3();
   /** Seconds the player's own framing is left alone. */
   private away = 0;
   private held = 0;
@@ -155,13 +170,16 @@ export class Lean {
   private readonly wrist = new Vector3();
   private readonly elbow = new Vector3();
   private readonly shoulder = new Vector3();
+  private sideOf = 1;
+  /** The hand for which the view of what is held out was chosen, 1 the right one, 0 when there is no such view. */
+  hand = 0;
 
   /** Start with a view that suits the place one came from. */
   enter(z: number): void {
     this.want.yaw = clamp((z - CAGE.z) * 0.35, -0.2, 0.2);
     this.want.pitch = PITCH;
     this.zoom = 0.5;
-    this.away = this.held = this.handsFor = this.holding = this.strayed = 0;
+    this.away = this.held = this.handsFor = this.holding = this.stood = 0;
     this.settled = false;
     this.way.yaw = this.way.pitch = 0;
     this.leadTo = 0;
@@ -231,9 +249,9 @@ export class Lean {
     this.away = Math.max(0, this.away - dt);
     this.held = Math.max(0, this.held - dt);
     this.holding = needs.hold ? this.holding + dt : 0;
-    // (A hand that goes along with a rat may be under way for long.)
-    this.strayed = needs.hold && needs.arm && this.spot.distanceTo(needs.arm.hand) > ELSEWHERE ? this.strayed + dt : 0;
-    if (!needs.hold || (this.strayed && needs.arm?.there) || this.strayed > 1) this.settled = false;
+    this.stood += dt;
+    if (!needs.hold || (needs.arm && this.spot.distanceTo(needs.arm.hand) > ELSEWHERE)) this.settled = false;
+    if (!needs.hold) this.hand = 0;
     // Between two moves of the hands the view waits a moment before it leans in again.
     this.handsFor = needs.hands ? 1.6 : Math.max(0, this.handsFor - dt);
     const close = needs.whole
@@ -276,6 +294,8 @@ export class Lean {
         (1 + 0.4 * shot.pace * (1 - 0.6 * close));
     width = nest ? clamp(width, 0.12, 0.7) : Math.min(width, WHOLE) * covered;
 
+    this.free = this.width.x / covered;
+
     // ── where
     const floor = cageFloor(h),
       top = cageTop(h),
@@ -307,7 +327,8 @@ export class Lean {
         g.x = s.x;
       }
     }
-    const edge = Math.min(0.42, W * (0.18 - 0.13 * smooth(0.4, 0.8, close)));
+    // (A rat at the end of the cage may sit in the middle of the picture when the arm needs the other half of it.)
+    const edge = needs.hold ? 0.04 * W : Math.min(0.42, W * (0.18 - 0.13 * smooth(0.4, 0.8, close)));
     if (!nest) g.z = clamp(g.z, CAGE.z0 + edge, CAGE.z1 - edge);
     // A wide picture is not half table: what is on the bedding then sits a little below its middle.
     if (!nest) g.y = clamp(g.y, floor + Math.max(0.02, needs.whole ? 0 : Math.min(0.1, 0.22 * H) * (1 - 0.8 * narrow)), top - 0.05);
@@ -410,25 +431,45 @@ export class Lean {
     return Math.max(across / (1 - Math.abs(cover.right)), (deep * aspect) / (1 - cover.bottom));
   }
 
-  /** What is held out stays in the middle part of a picture that otherwise does not move, a little to the side of the one that comes. */
+  /** What is held out and the one that comes for it share a picture that otherwise does not move; the arm keeps to the edge of it. */
   private settle(needs: Needs, shot: Shot, W: number, H: number): void {
-    const g = this.goal;
+    const { goal: g, core, mid } = this,
+      hand = needs.held ?? needs.arm?.tip;
     if (this.holding < 0.1 && !this.away) g.set(this.at[0].x, this.at[1].x, this.at[2].x);
-    const hand = needs.held ?? needs.arm?.hand;
+    if (this.holding < 0.1 || this.away) core.copy(g);
     if (!hand || this.away) return;
-    if (shot.chosen) {
-      // Half way between the two.
-      const { mid } = this,
-        n = mid.addVectors(hand, shot.at).multiplyScalar(0.5).distanceTo(g) || 1;
-      g.lerp(mid, Math.max(0, 1 - (0.05 * W) / n));
-      return;
-    }
-    const mid = hand.z + (shot.empty ? 0 : clamp((shot.at.z - hand.z) * 0.6, -0.09, 0.09)),
-      z = 0.14 * W,
-      y = 0.05 * H;
-    g.z = clamp(g.z, mid - z, mid + z);
-    g.y = clamp(g.y, hand.y - 0.02 - y, hand.y - 0.02 + y);
-    g.x = hand.x;
+    // Half way to a chosen one, else a little to the side of the one that comes.
+    mid.copy(hand).y -= 0.02;
+    const n = shot.empty ? 0 : shot.chosen ? 0.5 : Math.min(0.5, 0.09 / (mid.distanceTo(shot.at) || 1));
+    mid.lerp(shot.at, n);
+    core.x = mid.x;
+    core.y = clamp(core.y, mid.y - 0.05 * H, mid.y + 0.05 * H);
+    core.z = clamp(core.z, mid.z - 0.05 * W, mid.z + 0.05 * W);
+    const yaw = this.want.yaw + this.way.yaw;
+    this.beside(needs.arm, yaw, g);
+    if (!needs.held || shot.empty) return;
+    // Before the bars the arm comes up from below: its hand has its place on its own side of the middle, as far as the rat stays in the picture.
+    const rx = Math.sin(yaw) * needs.by,
+      rz = -Math.cos(yaw) * needs.by,
+      aside = (q: Vector3): number => (q.x - core.x) * rx + (q.z - core.z) * rz,
+      k = clamp(0.25 * this.free - aside(hand), 0, Math.max(0, 0.36 * this.free - aside(shot.at)));
+    g.x -= rx * k;
+    g.z -= rz * k;
+  }
+  /** That picture, seen from there: moved away from the side on which the arm comes in. */
+  private beside(arm: Forearm | null, yaw: number, out: Vector3): void {
+    const { core, free } = this;
+    out.copy(core);
+    if (!arm) return;
+    const rx = Math.sin(yaw),
+      rz = -Math.cos(yaw),
+      { hand, door, tip } = arm,
+      from = clamp(((hand.x - door.x) * rx + (hand.z - door.z) * rz) / ACROSS, -1, 1),
+      // (As far as what the fingers hold stays in the picture.)
+      off = Math.max(0, Math.sign(from) * ((core.x - tip.x) * rx + (core.z - tip.z) * rz)),
+      k = from * Math.min(BY_THE_EDGE * free, Math.max(0, 0.38 * free - off));
+    out.x += rx * k;
+    out.z += rz * k;
   }
 
   /** Now and then: is there a better place to look from? */
@@ -440,36 +481,39 @@ export class Lean {
       way.pitch = 0;
       return;
     }
-    // Whoever holds out a hand keeps still: one place to look from is chosen when the hand is there, and that is that.
-    if (needs.hold && (this.settled || !needs.arm)) return;
-    if (!snap && (this.sinceLook += dt) < 0.5) return;
+    // Whoever holds out a hand keeps still: one place to look from is chosen as soon as it is clear where the hand goes, and that is that,
+    // unless arm or rat come to lie so that one no longer sees what one is waiting for.
+    if (needs.hold && !needs.arm) return;
+    if (!snap && (this.sinceLook += dt) < (needs.hold && !this.settled ? 0.15 : 0.5)) return;
     this.sinceLook = 0;
     const base = this.want.pitch + down,
       now = snap ? 9 : this.cost(way.yaw, way.pitch, base, h, shot, sight, needs, aspect),
-      // The one place to wait from may be a journey away; after that nothing moves.
-      stay = needs.hold ? 0.25 : needs.hands ? 0.6 : 0.3;
+      stay = needs.hold ? (this.settled ? 0.8 : 0.25) : needs.hands ? 0.6 : 0.3;
+    if (this.settled && (now < this.fault + SPOILT || this.stood < 2)) return;
     // A view that shows the rat is kept: one that shows it a little better is not worth a journey, least of all to one who asked for less motion.
     if (!needs.hold && now < (needs.still ? 1.3 : 0.5)) return;
     let best = now - stay,
+      side = this.sideOf,
       yaw = way.yaw,
       pitch = way.pitch;
     for (const a of TURNS)
-      for (const b of TILTS) {
+      for (const b of needs.hold ? OVER_THE_ARM : TILTS) {
         const c = this.cost(a, b, base, h, shot, sight, needs, aspect);
         if (c < best) {
           best = c;
           yaw = a;
           pitch = b;
+          side = this.sideOf;
         }
       }
-    const found = yaw === way.yaw && pitch === way.pitch;
+    if (yaw !== way.yaw || pitch !== way.pitch) this.stood = 0;
     way.yaw = yaw;
     way.pitch = pitch;
-    // From another side the other hand may do it, and lie differently: settled is what still looks best from there.
-    if (found && needs.hold && needs.arm?.there) {
-      this.settled = true;
-      this.spot.copy(needs.arm.hand);
-    }
+    if (!needs.hold) return;
+    this.settled = true;
+    this.hand = side;
+    this.fault = best === now - stay ? now : best;
+    this.spot.copy(needs.arm!.hand);
   }
 
   view(out: View, aspect: number): void {
@@ -527,7 +571,8 @@ export class Lean {
       yaw = this.want.yaw + a,
       pitch = base + b;
     if (Math.abs(yaw) > ASIDE || pitch < 0.06 || pitch > STEEP) return 99;
-    this.mid.copy(this.goal);
+    if (needs.hold) this.beside(needs.arm, yaw, this.mid);
+    else this.mid.copy(this.goal);
     this.place(yaw, pitch, h, aspect, p);
     let cost = Math.abs(a) * 0.35 + Math.abs(b) * 0.4;
     // Through the front wall, not round the corner of the table, and past an open door rather than through it.
@@ -547,8 +592,13 @@ export class Lean {
     if (needs.arm) {
       this.reach(p, needs.arm);
       // Neither hand nor sleeve over the rat it is about.
-      if (!waits) for (let i = 0; i < PARTS.length; i++) if (this.sleeve(p, shot.parts[i]!)) cost += 6 * PARTS[i]!;
-      if (needs.hold && sight.blocked(p, needs.arm.hand)) cost += 2;
+      if (!waits)
+        for (let i = 0; i < PARTS.length; i++) {
+          if (this.sleeve(p, shot.parts[i]!)) cost += 6 * PARTS[i]!;
+          // Nor where it will be when it has come for what is held out.
+          if (needs.hold && this.sleeve(p, r.subVectors(shot.parts[i]!, shot.parts[1]!).add(needs.arm.tip))) cost += 3 * PARTS[i]!;
+        }
+      if (needs.hold && (sight.blocked(p, needs.arm.tip) || this.sleeve(p, needs.arm.tip, false))) cost += 2;
     }
     // Something big in front spoils the picture even when the rat can be seen past it.
     const { mid } = this,
@@ -570,7 +620,7 @@ export class Lean {
       all = 0;
     for (let x = -0.875; x < 1; x += 0.25)
       for (let y = -0.8; y < 1; y += 0.4) {
-        const k = 1.4 - Math.max(Math.abs(x), Math.abs(y));
+        const k = Math.max(Math.abs(x), Math.abs(y)) < 0.5 ? 1.2 : 0.4;
         r.set(mid.x + rx * x * w, mid.y + (y * w) / aspect, mid.z + rz * x * w);
         all += k;
         if (this.sleeve(p, r)) veil += k;
@@ -585,7 +635,9 @@ export class Lean {
       dz = this.mid.z - eye.z,
       n = Math.hypot(dx, dz) || 1,
       right = ((door.z - eye.z) * dx - (door.x - eye.x) * dz) / (n * (Math.hypot(door.x - eye.x, door.z - eye.z) || 1)),
-      side = right > CLEARLY ? 1 : right < -CLEARLY ? -1 : arm.side;
+      // (A hand that is in there already is not changed for the other one.)
+      side = !arm.there && right > CLEARLY ? 1 : !arm.there && right < -CLEARLY ? -1 : arm.side;
+    this.sideOf = side;
     this.palm.copy(arm.hand);
     wrist.copy(arm.wrist);
     shoulder.set(eye.x - (dz / n) * BESIDE * side, eye.y - BELOW, eye.z + (dx / n) * BESIDE * side);
@@ -593,10 +645,10 @@ export class Lean {
     thread(wrist, elbow, 0.036, false);
     shoulderAt(elbow, door, shoulder, shoulder);
   }
-  /** Whether that arm lies across a line of sight. */
-  private sleeve(eye: Vector3, to: Vector3): boolean {
+  /** Whether that arm lies across a line of sight; `hand`: or the back of its hand does. */
+  private sleeve(eye: Vector3, to: Vector3, hand = true): boolean {
     const { palm, wrist, elbow, shoulder } = this;
-    return apart(eye, to, palm, wrist) < SLEEVE || apart(eye, to, wrist, elbow) < SLEEVE || apart(eye, to, elbow, shoulder) < SLEEVE;
+    return (hand && apart(eye, to, palm, wrist) < SLEEVE) || apart(eye, to, wrist, elbow) < SLEEVE || apart(eye, to, elbow, shoulder) < SLEEVE;
   }
 }
 /** The smaller of two, without a corner where the other takes over: the eye glides from one limit to the next. */

@@ -39,6 +39,7 @@ class Foot {
   bz = 0;
   /** 1 while the paw belongs to an action instead of the ground. */
   free = 0;
+  held = false;
   since = 9;
 }
 
@@ -93,7 +94,7 @@ export class Gait {
       this.homeOf(f, p, i, t.at);
       t.n.copy(f.up);
       t.h.copy(f.fwd);
-      t.swing = false;
+      t.swing = t.held = false;
       t.lift = t.used = 0;
     }
     this.amp = this.speed = 0;
@@ -304,7 +305,18 @@ export class Gait {
         t.h.lerp(f.fwd, 1 - Math.exp(-dt * 25)).normalize();
         t.swing = false;
         t.lift += (0 - t.lift) * (1 - Math.exp(-dt * 20));
+        t.held = true;
         continue;
+      }
+      if (t.held) {
+        // Given back to the ground while still off it (just landed, let go of what it held): it steps down there, and does not stand on air.
+        t.held = false;
+        this.homeOf(f, p, i, home);
+        this.ground(i, f, home, t.nTo);
+        if (v.subVectors(home, t.at).length() > 0.008 * f.scale) {
+          this.liftOff(i, 0.075, f, 0.002);
+          swinging++;
+        }
       }
       if (!t.swing) {
         this.homeOf(f, p, i, home);

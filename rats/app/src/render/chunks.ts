@@ -90,8 +90,42 @@ export function installChunks(): void {
     'return max( result, vec3( 0.0 ) );',
     'return max( result, vec3( 0.0 ) ) * ( 0.62 * bodyShade( worldPos, worldNormal ) );',
   );
+  // The television's light is always there, so that no shader has to be made anew when somebody switches it on; dark, it costs nothing. It comes from
+  // more than a metre of screen: what it draws on lacquer and window panes is wide and faint, not a spark.
+  const shine = C.lights_fragment_begin.indexOf('getSpotLightInfo('),
+    adds = 'RE_Direct( directLight, geometryPosition, geometryNormal, geometryViewDir, geometryClearcoatNormal, material, reflectedLight );';
+  if (shine < 0) throw new Error("three's shader text changed: spot lights");
+  C.lights_fragment_begin =
+    C.lights_fragment_begin.slice(0, shine) + swap(
+      C.lights_fragment_begin.slice(shine),
+      adds,
+      `if ( directLight.color.g > 0.0 ) {
+			#ifdef STANDARD
+				float ownRough = material.roughness;
+				material.roughness = max( ownRough, 0.45 );
+			#endif
+			#ifdef USE_CLEARCOAT
+				float coatRough = material.clearcoatRoughness;
+				material.clearcoatRoughness = max( coatRough, 0.45 );
+			#endif
+			${adds}
+			#ifdef STANDARD
+				material.roughness = ownRough;
+			#endif
+			#ifdef USE_CLEARCOAT
+				material.clearcoatRoughness = coatRough;
+			#endif
+		}`,
+    );
   // Grain against 8-bit steps belongs on the canvas only: in the linear pictures taken for the mirror and the probes it would be a blizzard.
   must('dithering_fragment', '#ifdef DITHERING', '#if defined( DITHERING ) && defined( TONE_MAPPING )');
+  // A surface that works out something that is not a number shows black for that frame, and no more: taken up by a reflection photograph it
+  // would come back from every wire and pellet of the cage, into the next photograph as well, and the cage would stay black for good.
+  must(
+    'opaque_fragment',
+    'gl_FragColor = vec4( outgoingLight, diffuseColor.a );',
+    'gl_FragColor = vec4( any( isnan( outgoingLight ) ) || any( isinf( outgoingLight ) ) ? vec3( 0.0 ) : min( outgoingLight, vec3( 3.0e4 ) ), diffuseColor.a );',
+  );
   C.common += BODY_GLSL;
   installBodies();
   must(

@@ -8,6 +8,7 @@ import { Ease } from './ease';
 import type { Side } from './hand/model';
 import { Lens } from './lens';
 import { NEAR_BED, type Needs, type Nest } from './lean';
+import { Regard } from './regard';
 import { SEATS, clamp, facing, fovFor, introView, mazeView, smooth, type Seat } from './rig';
 import { Sight } from './sight';
 import { Watching } from './watching';
@@ -23,10 +24,12 @@ const v = new Vector3(),
 export class Eyes {
   seat: Seat = 'bed';
   readonly watching = new Watching();
+  /** Sitting or crouching beside a rat one looks at it. */
+  readonly regard = new Regard();
   private readonly lens: Lens;
   private readonly sight = new Sight();
   private readonly taken = { right: 0, bottom: 0 };
-  private readonly needs: Needs = { hands: false, whole: false, still: false, hold: false, arm: null, side: 0, held: null, nest: null };
+  private readonly needs: Needs = { hands: false, whole: false, still: false, hold: false, arm: null, side: 0, held: null, by: 1, nest: null };
   private focus = 0;
   /** Whose eyes are sharp (or that it is the hand), how far the focus still is from them, and how fast it moves, metres a second. */
   private sharp: RatId | null = null;
@@ -36,11 +39,13 @@ export class Eyes {
   private grip = 0;
   private waits = 0;
   private sinceCard = 9;
+  /** There is a rat in the hands. */
+  private holds = false;
   /** Looking hard at something from where one sits: 0 at ease, 1 as closely as eyes can. */
   private peer = 0;
   private readonly angle = new Ease(0.76);
   private readonly nest: Nest = { at: new Vector3(), yaw: 0 };
-  private readonly arm = { hand: new Vector3(), wrist: new Vector3(), door: new Vector3(), side: 1, there: false };
+  private readonly arm = { hand: new Vector3(), tip: new Vector3(), wrist: new Vector3(), door: new Vector3(), side: 1, there: false };
 
   constructor(private readonly c: Ctx) {
     this.lens = new Lens(c.world.materials.wire);
@@ -55,6 +60,7 @@ export class Eyes {
     if (mode === 'walk' || mode === 'sit') {
       walker.look(input.drag.x * k, input.drag.y * k * up);
       if (mode === 'sit') this.peer = clamp(this.peer + input.zoom, 0, 1);
+      this.regard.update(dt, this.c, this.c.stage.camera.position);
       return false;
     }
     if (mode !== 'lean') return false;
@@ -119,16 +125,25 @@ export class Eyes {
         // Between two treats the hand is gone for a moment, the picture is not.
         this.waits = offered ? WAITS : whole || c.busy || !hands ? 0 : Math.max(0, this.waits - dt);
         n.hold = this.waits > 0;
-        n.held = offered && main?.shown ? main.point(POINT.palm, this.arm.hand) : null;
+        n.held = offered && main?.shown && !c.state.housing.doorOpen ? main.point(POINT.palm, this.arm.hand) : null;
+        n.by = main?.side ?? 1;
         n.nest = nest && c.world.nestView(nest, this.nest.at, v) ? this.nest : null;
         if (n.nest) this.nest.yaw = Math.atan2(v.z, v.x);
         n.arm = main?.inCage && main.shown ? this.arm : null;
         if (n.arm) {
-          main.point(POINT.palm, this.arm.hand);
-          this.arm.wrist.copy(main.at);
+          // While something is held out: where the hand goes, so that eye and hand get there together. At work: where it is.
+          const { at: from, turn } = n.hold ? main.goal : main;
+          for (const [k, o] of [
+            ['hand', POINT.palm],
+            ['tip', c.tool === 'treat' ? POINT.pinch : POINT.palm],
+          ] as const) {
+            this.arm[k].copy(o).x *= main.side;
+            this.arm[k].applyQuaternion(turn).add(from);
+          }
+          this.arm.wrist.copy(from);
           this.arm.door.copy(main.goal.via);
           this.arm.side = main.side;
-          this.arm.there = main.gap < 0.05;
+          this.arm.there = main.inside;
         }
         // On an upright phone the buttons stand on the lower part of a picture that one looks at for long.
         this.taken.right = c.cover.right;
@@ -151,16 +166,24 @@ export class Eyes {
     }
   }
 
-  /** How much of the picture the open rat card covers: at the side on wide screens, from below on narrow ones. */
+  /** How much of the picture the open rat card covers, at the side on wide screens, from below on narrow ones, and the buttons below a rat in the hands. */
   private card(): void {
     this.sinceCard = 0;
-    const { cover } = this.c,
-      el = this.c.selected ? document.querySelector('.ratpanel') : null;
-    cover.right = cover.bottom = 0;
-    if (!el) return;
-    const r = el.getBoundingClientRect(),
-      view = this.c.stage.renderer.domElement.getBoundingClientRect(),
+    const { cover, selected } = this.c,
+      el = selected ? document.querySelector('.ratpanel') : null,
+      keep = this.holds;
+    cover.right = cover.bottom = cover.keys = 0;
+    if (!el && !keep) return;
+    const view = this.c.stage.renderer.domElement.getBoundingClientRect(),
       share = (part: number, all: number): number => clamp(part / all, 0, 0.6);
+    if (keep)
+      for (const b of document.querySelectorAll('.prompts button')) {
+        const k = b.getBoundingClientRect(),
+          mid = (view.left + view.right) / 2;
+        if (k.left < mid + 0.2 * view.width && k.right > mid - 0.2 * view.width) cover.keys = Math.max(cover.keys, share(view.bottom - k.top, view.height));
+      }
+    if (!el) return;
+    const r = el.getBoundingClientRect();
     if (r.width > view.width * 0.7) cover.bottom = share(view.bottom - r.top, view.height);
     else {
       // On a phone held sideways the buttons stand next to the card and cover as much again.
@@ -174,6 +197,7 @@ export class Eyes {
 
   /** The eye focuses on the rat one looks at; everything far from it goes soft. */
   depth(dt: number, holding: RatId | null): void {
+    this.holds = holding !== null;
     const { c } = this,
       near = c.mode === 'lean' || c.mode === 'intro';
     this.soft += ((c.mode === 'lean' ? 1 : 0) - this.soft) * (1 - Math.exp(-dt * 4));
@@ -228,7 +252,9 @@ export class Eyes {
     const was = this.focus;
     this.focus = want + this.slip;
     if (dt > 0) this.pull += (clamp(was ? (this.focus - was) / dt : 0, -1.6, 1.6) - this.pull) * (1 - Math.exp(-dt * 18));
-    c.stage.setFocus(Math.max(0.1, this.focus + this.pull * STAGE_LAG));
+    // Half behind the wheel, or in its box, it sits in the shade: the eye opens for that.
+    const lit = who && sharp === who && !shot.empty ? this.sight.share(v.copy(shot.parts[3]!).addScaledVector(c.stage.light.keyDir, 0.8), shot.parts) : 1;
+    c.stage.setFocus(Math.max(0.1, this.focus + this.pull * STAGE_LAG), sharp === 'nest' ? 0 : lit);
     this.lens.set(this.focus, this.soft < 0.02 ? 0 : this.soft);
     if (!lean) return;
     // Bars it holds on to stay, or it would hang in the air.

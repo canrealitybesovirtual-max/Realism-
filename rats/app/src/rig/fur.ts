@@ -319,6 +319,11 @@ float limbShadow( vec3 l ) {
 }
 /** Share of the light that comes through a thin ear: warm, but a rat's ear is no lampshade. */
 const vec3 THROUGH = vec3( 0.20, 0.115, 0.095 );
+/**
+ * How light a coat is, as far as its shine goes. Between dark hairs what is mirrored inward is swallowed, so a black coat has narrow glints
+ * and stays black beside them; between pale hairs it finds its way out again as a soft sheen.
+ */
+float paleness( vec3 a ) { return smoothstep( 0.02, 0.16, a.g ); }
 float lobe( float x, float b ) { return exp( - x * x / ( 2.0 * b * b ) ) / ( 2.5066 * b ); }
 /** Light bounces on between pale hairs: the gaps of a white coat are hardly darker than its tips, those of a black one stay dark (Jimenez 2016). */
 vec3 hairFill( vec3 a ) {
@@ -343,8 +348,9 @@ void RE_Direct_Rat(
     float cp = clamp( ( dot( L, V ) - tl * tv ) / ( sl * sv ), - 1.0, 1.0 ), half_ = sqrt( 0.5 + 0.5 * cp ), th = 0.5 * ( tl + tv );
     float fr = 0.046 + 0.954 * pow( 1.0 - clamp( sl * half_, 0.0, 1.0 ), 5.0 );
     float gate = smoothstep( - 0.25, 0.35, nl );
+    float pale = paleness( albedo );
     vec3 tint = pow( albedo + 1e-4, vec3( 0.62 ) );
-    vec3 s = mix( vec3( 1.0 ), tint / ( max( tint.r, max( tint.g, tint.b ) ) + 1e-4 ), 0.45 ) * lobe( th + 0.07, 0.13 ) * half_ * fr * 0.19;
+    vec3 s = mix( vec3( 1.0 ), tint / ( max( tint.r, max( tint.g, tint.b ) ) + 1e-4 ), 0.45 ) * lobe( th + 0.07, mix( 0.08, 0.13, pale ) ) * mix( 0.4, 1.0, pale ) * half_ * fr * 0.19;
     s += tint * lobe( th - 0.14, 0.24 ) * ( 0.35 + 0.65 * half_ ) * 0.015;
     float rim = 1.0 - clamp( dot( geometryNormal, V ), 0.0, 1.0 );
     vec3 through = tint * pow( clamp( 0.5 - 0.5 * dot( L, V ), 0.0, 1.0 ), 5.0 ) * rim * rim * 0.42;
@@ -366,9 +372,9 @@ void RE_Direct_Rat(
  * Hair mirrors the whole ring of the room round it, faintly, and strongly at its edge: without that a black coat is a hole in the picture.
  * What it mirrors comes from all sides, so the side turned from the lamp has nearly as much of it.
  */
-float ringSheen( vec3 n, vec3 v ) {
+float ringSheen( vec3 n, vec3 v, float pale ) {
   float tv = dot( gT, v ), rim = 1.0 - clamp( dot( n, v ), 0.0, 1.0 );
-  return sqrt( max( 0.0, 1.0 - tv * tv ) ) * ( 0.065 + 0.13 * rim * rim * rim ) * gGloss * sqrt( max( gHairAo, 0.0 ) );
+  return sqrt( max( 0.0, 1.0 - tv * tv ) ) * ( mix( 0.015, 0.065, pale ) + 0.13 * rim * rim * rim ) * gGloss * sqrt( max( gHairAo, 0.0 ) );
 }
 void RE_IndirectDiffuse_Rat(
   const in vec3 irradiance, const in vec3 geometryPosition, const in vec3 geometryNormal, const in vec3 geometryViewDir,
@@ -380,14 +386,14 @@ void RE_IndirectDiffuse_Rat(
   // The down on an ear does the same.
   a += gThin * 0.10 * rim * rim * rim;
   reflectedLight.indirectDiffuse += gOpen * irradiance * a * RECIPROCAL_PI * mix( vec3( 1.0 ), hairFill( a ), gFur );
-  reflectedLight.indirectSpecular += gOpen * gFur * 0.80 * gAround * RECIPROCAL_PI * ringSheen( geometryNormal, geometryViewDir );
+  reflectedLight.indirectSpecular += gOpen * gFur * 0.80 * gAround * RECIPROCAL_PI * ringSheen( geometryNormal, geometryViewDir, paleness( material.diffuseContribution ) );
 }
 void RE_IndirectSpecular_Rat(
   const in vec3 radiance, const in vec3 irradiance, const in vec3 clearcoatRadiance, const in vec3 geometryPosition,
   const in vec3 geometryNormal, const in vec3 geometryViewDir, const in vec3 geometryClearcoatNormal, const in PhysicalMaterial material,
   inout ReflectedLight reflectedLight ) {
   vec3 f = material.specularColor * material.dfg.x + material.specularF90 * material.dfg.y;
-  reflectedLight.indirectSpecular += gOpen * radiance * mix( f, vec3( 0.55 * ringSheen( geometryNormal, geometryViewDir ) ), gFur );
+  reflectedLight.indirectSpecular += gOpen * radiance * mix( f, vec3( 0.55 * ringSheen( geometryNormal, geometryViewDir, paleness( material.diffuseContribution ) ) ), gFur );
   // Only without the room's probe grid (portraits): diffuse light from the environment map.
   reflectedLight.indirectDiffuse += gOpen * irradiance * material.diffuseContribution * RECIPROCAL_PI * mix( vec3( 1.0 ),
     hairFill( material.diffuseContribution ), gFur );

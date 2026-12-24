@@ -203,7 +203,9 @@ describe('a rat card, and something in the hand', () => {
             const m = g.arms.find(x => x.root.visible);
             if (t < 2.5) return;
             n++;
-            if (m && free(view.headPos(h)) && free(pinch(m, a))) good++;
+            // (While it sits there and eats what it got, the hand is out of its way.)
+            const eats = g.minds.runtimes.get(id)!.act.holding === 'treat';
+            if (free(view.headPos(h)) && (eats || (m && free(pinch(m, a))))) good++;
           });
         }
         expect(good / n, `${tool}, door ${open ? 'open' : 'shut'}`).toBeGreaterThan(0.7);

@@ -96,6 +96,7 @@ export interface Play {
   /** What is offered now, what was said, what was heard, and the focus. */
   prompts: readonly Prompt[];
   said: string[];
+  /** Of that, what was taken back since. */ hushed: string[];
   heard: SoundEvent[];
   focus: number | null;
   run(seconds: number, each?: (t: number) => void): void;
@@ -112,6 +113,8 @@ export interface Play {
   shut(): void;
   /** What the open card covers, in pixels; null when none is open. */
   card: { left: number; top: number; right: number; bottom: number } | null;
+  /** Where the buttons for what can be done stand, in pixels. */
+  keys: Play['card'][];
 }
 class Page extends EventTarget {
   hidden = false;
@@ -121,7 +124,8 @@ class Page extends EventTarget {
   card: Play['card'] = null;
   querySelector = (q: string): unknown =>
     q === '.ratpanel' && this.card ? { getBoundingClientRect: () => ({ ...this.card!, width: this.card!.right - this.card!.left }) } : null;
-  querySelectorAll = (): unknown[] => [];
+  keys: Play['card'][] = [];
+  querySelectorAll = (q: string): unknown[] => (q === '.prompts button' ? this.keys.map(k => ({ getBoundingClientRect: () => k })) : []);
   createElement = (): unknown => ({ style: {}, setAttribute: () => undefined, remove: () => undefined });
 }
 
@@ -184,12 +188,13 @@ export async function play(o: { seed?: number; change?: (s: GameState) => void; 
     );
   minds.sync(s);
   const views = ghosts(minds),
-    out = { prompts: [] as readonly Prompt[], said: [] as string[], heard: [] as SoundEvent[], focus: null as number | null };
+    out = { prompts: [] as readonly Prompt[], said: [] as string[], hushed: [] as string[], heard: [] as SoundEvent[], focus: null as number | null };
   let laptop = false;
   const ui = {
       update: () => undefined,
       prompts: (l: readonly Prompt[]) => (out.prompts = l),
       toast: (t: string, _k?: AlertKind) => void out.said.push(t),
+      hush: (t: string) => void out.hushed.push(t),
       get laptopOpen() {
         return laptop;
       },
@@ -204,6 +209,7 @@ export async function play(o: { seed?: number; change?: (s: GameState) => void; 
       scene,
       camera,
       quality: 'high',
+      light: { keyDir: new Vector3(0.1, 0.5, -0.86) },
       map,
       fixtures: { lamps: { pendant: [lamp], ceiling: [], vanity: [] }, curtains: [], laptop: lost(), screen: new Mesh(), door: null, stool: lost(), bed: [] },
       laptopPose: (_a: number, p: Vector3, t: Vector3) => (p.set(-2.2, 1.02, -1.3), t.set(-2.2, 0.86, -1.62), 34),
@@ -251,10 +257,12 @@ export async function play(o: { seed?: number; change?: (s: GameState) => void; 
     camera,
     arms,
     card: null,
+    keys: [],
     run(seconds: number, each?: (t: number) => void) {
       for (let i = 0, n = Math.round(seconds / STEP); i < n; i++) {
         now += STEP;
         page.card = me.card;
+        page.keys = me.keys;
         player.update(STEP, s);
         if (s.time.speed > 0) {
           left += STEP;

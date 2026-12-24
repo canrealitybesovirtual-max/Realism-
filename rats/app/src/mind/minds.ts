@@ -172,7 +172,7 @@ class RatMinds implements Minds {
       }
       if (hub.nav(a.zone) && (a.idle || hub.clock > a.thinkAt)) {
         a.thinkAt = hub.clock + hub.rng.range(0.45, 0.8);
-        if (a.hold < 2) think(a);
+        think(a);
         if (a.id === hub.host.id && hub.clock < hub.host.until && state.time.bio > FIRST_EVENING[0] && state.time.bio < BEDTIME) stayInView(a);
       }
       a.run(dt, bio);

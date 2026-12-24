@@ -34,6 +34,7 @@ import { createUi, type GameUi } from '../ui/ui';
 import { createWorld, type WorldExtras } from '../world/world';
 import { Awake } from './awake';
 import { Footsteps } from './footsteps';
+import { Telly } from './telly';
 import { showAll, withHeld } from './warm';
 
 const STEP = 1 / 60,
@@ -70,6 +71,7 @@ export class Game {
   private awake: Awake | null = null;
   private readonly rng;
   private audio: Audio | null = null;
+  readonly telly = new Telly(`${import.meta.env.BASE_URL}assets/tv/`);
   private left = 0;
   private last = 0;
   private running = false;
@@ -99,6 +101,7 @@ export class Game {
     const { bus, state } = o;
     this.steps = new Footsteps(bus);
     this.around = new Around(state, world);
+    stage.watch(this.telly);
     this.rng = makeRng(hash32(`day ${state.seed} ${Math.floor(state.time.bio)}`));
   }
   get bus(): Bus {
@@ -301,6 +304,8 @@ export class Game {
     // Browsers that have no sound, or refuse it here, still have rats.
     try {
       this.audio!.unlock();
+      this.audio!.hearTv(this.telly.video);
+      this.heard = true;
     } catch (e) {
       this.audio = null;
       console.warn('No sound:', e);
@@ -366,9 +371,12 @@ export class Game {
     for (const [id, rt] of minds.runtimes) views.get(id)?.update(rt, alpha, live, stage.camera, this.other);
     if (live) this.steps.update(dt, stage.camera, minds.runtimes, views);
     ui.update(dt, state);
+    // Nothing is on before anybody is there to watch.
+    if (this.heard) this.telly.update(dt, state);
     this.audio?.update(dt, stage.camera, state);
   }
   private hour = 0;
+  private heard = false;
   /** Nobody is left out on the bed to go hungry, whatever you are busy with. */
   private onHour(): void {
     const { state, player } = this;

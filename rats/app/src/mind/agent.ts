@@ -5,6 +5,8 @@ import type { Hub } from './hub';
 import { Learner, readMemory, type CueTrick } from './learning';
 import { readMaze, type MazeMemory } from './maze';
 import { Mover } from './mover';
+import { playful } from './needs';
+import { fits, type Berth } from './places';
 import { CAGE } from '../world/kinds';
 import { clamp, lerp, toward } from './util';
 
@@ -79,6 +81,8 @@ export class Agent {
   // ── drives that are nobody else's business (0..1): grooming due, teeth to wear down, a stretch after sleep
   dirt: number;
   gnaw: number;
+  /** Wish to romp with a friend, 0..1. No toy stills it: a wheel tires the legs, but only another rat can be pinned. */
+  romp: number;
   /** Needs shown while days fly past; `sim/care` owns the real ones then. */
   private readonly show: Needs;
   /** Worry about you (0..1), interest worn off you, and gains in trust worn off for now. */
@@ -102,6 +106,8 @@ export class Agent {
   /** With another rat in a joint action: bodies may touch. */
   duet: { over: boolean; a: Agent; b: Agent } | null = null;
   packed = false;
+  /** Its place in a bed or hideout with walls. */
+  berth: Berth | null = null;
   passing = 0;
   blocked = 0;
   /** When it was last on its way somewhere. */
@@ -185,6 +191,7 @@ export class Agent {
     this.gnaw = r.range(0, 0.5);
     this.show = { ...rat.needs };
     this.reshape();
+    this.romp = rat.needs.play * playful(this);
     for (let i = 0; i < 10; i++) this.spots.push(new Vector3(0, -9, 0));
     this.thinkAt = r.range(0, 0.6);
   }
@@ -325,10 +332,10 @@ export class Agent {
     yield () => !this.mover.busy || this.hub.clock - from > 2.5;
     this.mover.stop();
   }
-  /** How far the nose or the rump would stick out through the wire, facing this way (m). */
-  private sticksOut(x: number, z: number): number {
-    const p = this.body.pos;
+  /** How far the nose or the rump would stick out through the wire, facing this way, here or there (m). */
+  sticksOut(x: number, z: number, p = this.body.pos): number {
     let out = 0;
+    if (this.zone !== 'cage') return 0;
     for (const l of ENDS) {
       const px = p.x + x * l * this.size,
         pz = p.z + z * l * this.size;
@@ -339,7 +346,7 @@ export class Agent {
   /** Before sitting down to something: turn away from the wire far enough for the whole rat to fit. */
   *faceIn(): Script {
     const f = this.body.fwd;
-    if (this.zone !== 'cage' || this.duet || this.body.mode !== 'ground' || this.body.up.y < 0.9) return;
+    if (this.berth || this.duet || this.body.mode !== 'ground' || this.body.up.y < 0.9) return;
     if (this.sticksOut(f.x, f.z) < 0.01) return;
     const yaw = Math.atan2(f.x, f.z);
     let best = 1e9,
@@ -498,7 +505,7 @@ export class Agent {
       if (this.hub.clock < not) return false;
       this.cant.delete(a.id);
     }
-    return a.users.has(this.id) || (a.users.size < a.capacity && !(a.capacity === 1 && this.taken(a.pos)));
+    return a.users.has(this.id) || (a.users.size < a.capacity && !(a.capacity === 1 && this.taken(a.pos)) && fits(this, a));
   }
   /** Leave this one alone for a while. */
   shun(a: Affordance): void {
@@ -515,7 +522,10 @@ export class Agent {
   *visit(a: Affordance, o: GoOpts = {}): Script<boolean> {
     this.leave();
     a.users.add(this.id);
-    if (!(yield* this.go(a.pos, { ...o, climb: o.climb || a.kind === 'climb' }))) {
+    // Places are laid out for a grown rat; under a spout, which is out of a small one's reach from there, that one steps in closer.
+    const near = a.kind === 'water' ? 1 - Math.min(1, this.size) : 0,
+      to = v.lerpVectors(a.pos, a.focus, near).setY(a.pos.y);
+    if (!(yield* this.go(to, { ...o, climb: o.climb || a.kind === 'climb' }))) {
       if (this.body.pos.distanceTo(a.pos) > 0.05) this.shun(a);
       this.leave();
       return false;
@@ -525,6 +535,7 @@ export class Agent {
   }
   /** Give up every claim. */
   leave(): void {
+    this.berth = null;
     for (const a of this.hub.world.affordances(this.zone)) if (a.users.size) a.users.delete(this.id);
   }
   /** Remember stopping here, so the next trip goes elsewhere. */

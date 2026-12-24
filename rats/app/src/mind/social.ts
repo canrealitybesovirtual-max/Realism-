@@ -5,6 +5,7 @@ import { eatHeld, fidget } from './daily';
 import { openSpot, openWay, roomFor } from './crowd';
 import { popcorn } from './pastimes';
 import { remember } from './memory';
+import { playful } from './needs';
 import { quietSpot, wander } from './places';
 import { clamp, len } from './util';
 
@@ -14,9 +15,10 @@ const p = new Vector3(),
 
 // ─────────────────────────────── what they are to each other
 export function bondOf(a: Agent, b: Agent): Bond {
-  // Strangers start out wary; `met` says since when they have known each other.
+  // Strangers start out wary, a mother and her pups and the pups of one litter are family; `met` says since when they have known each other.
+  const mum = a.rat.motherId;
   return (a.rat.bonds[b.id] ??= {
-    affinity: a.rat.motherId === b.id || b.rat.motherId === a.id ? 0.8 : -0.15,
+    affinity: mum === b.id || b.rat.motherId === a.id ? 0.8 : mum && mum === b.rat.motherId ? 0.7 : -0.15,
     dominance: 0,
     met: Math.round(a.hub.state.time.bio),
   });
@@ -118,9 +120,16 @@ function shift(a: Agent, to: Vector3, face: Vector3, secs: number): boolean {
   a.mover.settle(to, q.normalize(), UP, secs);
   return true;
 }
+/** Whether the whole of it has room there, facing that way: with its back to the wire and its nose on a mate, a rat needs the length of its body. */
+function backFree(a: Agent, at: Vector3, face: Vector3): boolean {
+  const x = face.x - at.x,
+    z = face.z - at.z,
+    n = len(x, z) || 1;
+  return a.sticksOut(x / n, z / n, at) < 0.015;
+}
 /** Walk round to a place beside a mate `b` and face it; only the last bit is a shuffle. False when it did not get there. */
 function* sideUp(a: Agent, b: Agent, d: { over: boolean }, to: Vector3, face: Vector3): Script<boolean> {
-  if (!floor(a, to) || !openWay(b, to)) return false;
+  if (!floor(a, to) || !openWay(b, to) || !backFree(a, to, face)) return false;
   const spot = to.clone(),
     at = face.clone();
   if (a.body.pos.distanceTo(spot) > 0.035 && !(yield* a.go(spot, { gait: 'amble', near: 0.025, until: () => d.over }))) return false;
@@ -190,7 +199,7 @@ function beside(g: Agent, t: Agent): number {
   for (let k = 1; k >= -1; k -= 2) {
     q.crossVectors(t.body.up, t.body.fwd).multiplyScalar(near * k * 0.0575 * (g.size + t.size));
     p.copy(neck).add(q).addScaledVector(t.body.fwd, 0.012);
-    if (floor(g, p) && openWay(t, p)) return near * k;
+    if (floor(g, p) && openWay(t, p) && backFree(g, p, neck)) return near * k;
   }
   return 0;
 }
@@ -279,8 +288,7 @@ export function* playFight(a: Agent, b: Agent): Script {
     yield* a.pose('sniff', r.range(0.7, 1.4), { look: b.body.pos, partner: b.id });
     return;
   }
-  const keen =
-    0.25 + 0.9 * b.needs.play + 0.4 * likes(a, b) + (b.stage === 'juvenile' || b.stage === 'adolescent' ? 0.25 : 0) - 0.6 * b.low;
+  const keen = 0.25 + 0.9 * b.romp + 0.4 * likes(a, b) + (b.stage === 'juvenile' || b.stage === 'adolescent' ? 0.25 : 0) - 0.6 * b.low;
   if (!r.chance(clamp(keen, 0.05, 0.97))) {
     yield* together(a, b, 'refused', function* (d) {
       b.mover.face(q.subVectors(b.body.pos, a.body.pos), 6);
@@ -288,7 +296,7 @@ export function* playFight(a: Agent, b: Agent): Script {
       if (r.chance(0.4)) hub.sound('squeak', b.body.pos, 0.5, pitch(b));
       yield* wait(a, d, 0.7);
     });
-    a.needs.play = clamp(a.needs.play - 0.06);
+    a.romp = clamp(a.romp - 0.2);
     return;
   }
   if (r.chance(0.35)) yield* popcorn(a);
@@ -364,6 +372,7 @@ export function* playFight(a: Agent, b: Agent): Script {
       for (const x of [a, b]) {
         x.warm(0.5);
         x.needs.play = clamp(x.needs.play - 0.1);
+        x.romp = clamp(x.romp - 0.33 / Math.max(1.1, playful(x)));
         x.needs.company = clamp(x.needs.company - 0.08);
         x.rt.mood.joy = clamp(x.rt.mood.joy + 0.18);
         x.set('idle', { power: 0.6 });
@@ -372,7 +381,7 @@ export function* playFight(a: Agent, b: Agent): Script {
       if (d.over) return;
       if (r.chance(0.45)) yield* r.chance(0.5) ? chase(a, b, d, r.range(1.2, 3), false) : chase(b, a, d, r.range(1.2, 3), false);
       if (d.over || !level(a, b)) return;
-      if (a.needs.play < 0.15 && b.needs.play < 0.15) break;
+      if (a.romp < 0.15 && b.romp < 0.15) break;
       if (a.body.pos.distanceTo(b.body.pos) > 0.22) {
         c.copy(b.body.pos);
         const g = a.go(c, { gait: 'run', near: 0.15, partner: b.id });

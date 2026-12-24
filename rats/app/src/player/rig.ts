@@ -120,7 +120,8 @@ const APART = 0.09;
  */
 function outOfTheCage(v: View, h: Housing, m: number, round: number): void {
   const x1 = CAGE.x1 + m,
-    out = Math.min(v.z - CAGE.z0, CAGE.z1 - v.z, cageTop(h) - v.y);
+    // Round the corner as well, where past the end turns into over the top.
+    out = -Math.hypot(Math.max(0, CAGE.z0 - v.z, v.z - CAGE.z1), Math.max(0, v.y - cageTop(h)));
   if (v.x >= x1 || v.x < CAGE.x0 - 0.1 || v.y < CAGE.y - 0.3 || out < -round - m) return;
   v.x += (x1 - v.x) * smooth(-round - m, -m, out);
 }

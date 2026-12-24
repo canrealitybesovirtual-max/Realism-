@@ -75,9 +75,9 @@ export class Sight {
     this.solids = space.boxes.filter(b => !own.has(b.id));
   }
 
-  /** Whether something stands between two points. What the second one lies in or on does not count, unless it is hollow. */
-  blocked(from: Vector3, to: Vector3): boolean {
-    for (const h of this.hollows) if (this.shell(h, from, to)) return true;
+  /** Whether something stands between two points. What the second one lies in or on does not count, unless it is hollow; a band only counts before a `face`. */
+  blocked(from: Vector3, to: Vector3, face = true): boolean {
+    for (const h of this.hollows) if (this.shell(h, from, to, face)) return true;
     for (const b of this.solids) if (crosses(b, from, to) && dist3(b, to.x, to.y, to.z) > 0.012) return true;
     return false;
   }
@@ -86,7 +86,7 @@ export class Sight {
     let sum = 0;
     for (let i = 0; i < n; i++) {
       const p = parts[i]!;
-      if (!this.blocked(from, p) && !(others && crowded(from, p, parts, others))) sum += PARTS[i]!;
+      if (!this.blocked(from, p, i < 2) && !(others && crowded(from, p, parts, others))) sum += PARTS[i]!;
     }
     return sum;
   }
@@ -141,11 +141,11 @@ export class Sight {
   }
 
   /** The line cut by the walls of a hollow thing, in the frame of the thing. */
-  private shell(h: Hollow, from: Vector3, to: Vector3): boolean {
+  private shell(h: Hollow, from: Vector3, to: Vector3, face: boolean): boolean {
     const a = local(h, from, this.a),
       b = local(h, to, this.b);
     if (h.kind === 'nestBox') return house(a, b, h.open);
-    if (h.kind === 'hammock') return cloth(a, b);
+    if (h.kind === 'hammock') return cloth(a, b) || (face && strap(a, b));
     if (h.kind === 'tunnel') return pipe(a, b, D.tunnel.r, D.tunnel.r - 0.003, -D.tunnel.len / 2, D.tunnel.len / 2);
     const { hub, r, w, back } = D.wheel;
     return pipe(a, b, hub, r + 0.002, -w / 2, w / 2) || disc(a, b, hub, r + 0.004, -w / 2 - 0.003) || disc(a, b, hub * 0.5, 0.045, 0.008 - back);
@@ -225,6 +225,25 @@ function cloth(a: Vector3, b: Vector3): boolean {
   return above && below;
 }
 const FINE = 24;
+/** Past one of the four straps it hangs by, as wide as such a band looks near the lens. */
+function strap(a: Vector3, b: Vector3): boolean {
+  const { x: X, z: Z, drop } = D.hammock,
+    dx = b.x - a.x,
+    dz = b.z - a.z,
+    k = dx * dx + dz * dz;
+  if (k < 1e-9 || Math.max(a.y, b.y) < 0 || Math.min(a.y, b.y) > drop) return false;
+  for (let i = -1; i < 2; i += 2)
+    for (let j = -1; j < 2; j += 2) {
+      const x = (i * X) / 2 - a.x,
+        z = (j * Z) / 2 - a.z,
+        t = (x * dx + z * dz) / k,
+        y = a.y + (b.y - a.y) * t;
+      // (Not the one it leans on itself.)
+      if (t > 0 && t < 1 && y > 0 && y < drop && Math.abs(x * dz - z * dx) < BAND * Math.sqrt(k)) return true;
+    }
+  return false;
+}
+const BAND = 0.012;
 /** Whether a line passes through a solid box. */
 function crosses(b: Box, p: Vector3, q: Vector3): boolean {
   const ax = (p.x - b.x) * b.c - (p.z - b.z) * b.s,

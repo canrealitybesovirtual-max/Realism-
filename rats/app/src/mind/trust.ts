@@ -2,7 +2,7 @@ import { Vector3 } from 'three';
 import type { Agent, Script } from './agent';
 import { swallow } from './daily';
 import { remember } from './memory';
-import { quietSpot, refuge } from './places';
+import { claim, quietSpot, refuge } from './places';
 import { SMELL } from './scent';
 import { SIGHT } from '../sim/care';
 import { DEED, deedsOf } from '../sim/diary';
@@ -66,10 +66,10 @@ export function* flee(a: Agent): Script {
   if (!inside && a.fear > 0.22 + 0.2 * p.bold) {
     const h = refuge(a);
     if (h) {
-      h.users.add(a.id);
+      const at = claim(a, h);
       a.packed = true;
       try {
-        yield* a.go(h.pos.clone(), { gait: 'flee' });
+        yield* a.go(at, { gait: 'flee' });
         yield* a.pose('freeze', r.range(1, 3), { power: a.fear });
         yield* peekOut(a);
       } finally {
@@ -101,12 +101,10 @@ export function* hide(a: Agent): Script {
   a.packed = true;
   try {
     if (h && a.cover < 0.85) {
-      h.users.add(a.id);
-      if (!(yield* a.go(h.pos.clone(), { gait: a.wary > 0.5 ? 'run' : 'trot' }))) return;
-    } else if (h && h.pos.distanceTo(a.body.pos) < 0.2) {
-      h.users.add(a.id);
-    }
-    if (h && Math.abs(h.focus.x - a.body.pos.x) + Math.abs(h.focus.z - a.body.pos.z) > 0.03) yield* a.turn(h.focus);
+      if (!(yield* a.go(claim(a, h), { gait: a.wary > 0.5 ? 'run' : 'trot' }))) return;
+    } else if (h && h.pos.distanceTo(a.body.pos) < 0.2) claim(a, h);
+    if (a.berth) yield* a.turnYaw(a.berth.yaw);
+    else if (h && Math.abs(h.focus.x - a.body.pos.x) + Math.abs(h.focus.z - a.body.pos.z) > 0.03) yield* a.turn(h.focus);
     for (let i = 0, n = r.int(2, 5); i < n; i++) {
       const k = r();
       if (k < 0.55) yield* a.pose('peek', r.range(2, 5), { look: hub.player.pos, power: 0.5 });
@@ -196,6 +194,27 @@ export const TREAT_WAIT = 1.4;
 
 /** Treats eaten lately (0..1) from which on it has had enough. */
 export const STUFFED = 0.85;
+/** What a rat puts down, or breaks off, for something better. */
+const DROPS = new Set(['eat', 'drink', 'groom', 'rest', 'explore', 'investigate', 'search', 'dig', 'chew', 'ball', 'greet', 'follow', 'idle', 'visitYou', '']);
+/** A treat that hangs still within a few steps: one that is at ease with you leaves its pellet or its washing for that, as any rat does for something sweeter. */
+export function lured(a: Agent): boolean {
+  const o = a.hub.offer;
+  return (
+    o.active &&
+    o.what === 'treat' &&
+    o.speed < 0.15 &&
+    DROPS.has(a.goal) &&
+    !a.asleep &&
+    a.hub.clock - o.since > 0.8 &&
+    a.full < STUFFED &&
+    a.bored < 0.3 &&
+    a.fear < 0.2 &&
+    dares(a, 'take') &&
+    o.pos.distanceTo(a.body.pos) < 0.4 &&
+    smelt(a) &&
+    handInReach(a)
+  );
+}
 
 /** Meeting your hand, each rat as far as it dares. */
 export function* meetHand(a: Agent): Script {
@@ -288,10 +307,10 @@ export function* meetHand(a: Agent): Script {
 function* back(a: Agent): Script {
   const h = refuge(a);
   if (h && a.cover < 0.85) {
-    h.users.add(a.id);
+    const at = claim(a, h);
     a.packed = true;
     try {
-      yield* a.go(h.pos.clone(), { gait: 'run' });
+      yield* a.go(at, { gait: 'run' });
       yield* a.pose('peek', a.hub.rng.range(2, 5), { look: a.hub.offer.active ? a.hub.offer.pos : a.hub.player.pos });
     } finally {
       a.packed = false;
@@ -311,8 +330,7 @@ export function* enjoyTreat(a: Agent): Script {
     if (!dares(a, 'beside') && hub.nav(a.zone)) {
       const h = refuge(a);
       if (h && a.cover < 0.85) {
-        h.users.add(a.id);
-        yield* a.go(h.pos.clone(), { gait: 'run', as: 'carry', holding: 'treat' });
+        yield* a.go(claim(a, h), { gait: 'run', as: 'carry', holding: 'treat' });
       } else if (quietSpot(a, spot)) yield* a.go(spot, { gait: 'run', as: 'carry', holding: 'treat' });
     } else {
       gain(a, 0.006);

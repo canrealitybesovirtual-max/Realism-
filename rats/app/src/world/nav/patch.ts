@@ -106,6 +106,10 @@ export class Patch {
   need(r: number): number {
     return this.thin ? 0 : this.gait === 'squeeze' ? Math.min(r, 0.02) : r;
   }
+  /** And to stop, turn or spring off sideways: on a pole it stands across it then, nose and rump out over nothing, and a wheel beside it is in the way. */
+  room(r: number): number {
+    return this.thin ? 0.07 : this.need(r);
+  }
 
   world(u: number, v: number, out: Vector3): Vector3 {
     out.copy(this.o).addScaledVector(this.u, u).addScaledVector(this.v, v);

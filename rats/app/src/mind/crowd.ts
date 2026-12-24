@@ -681,7 +681,15 @@ export function askRoom(a: Agent): void {
     const l = p.length();
     if (l > 0.22 || p.dot(a.body.fwd) < 0.4 * l) continue;
     if (o.packed) {
-      if (o.fear < 0.3 && moveOver(o, a)) return;
+      if (o.fear >= 0.3) continue;
+      // Between walls there is nowhere to shuffle to: for one shut in behind it, it gets up, lets it out, and comes back to bed. (For one that
+      // only looks round in there it sleeps on.)
+      if (!o.berth) {
+        if (moveOver(o, a)) return;
+      } else if (a.cover > 0.8 && a.mover.toDoor(0.3, to, v) >= 0) {
+        o.begin('makeWay', 1, clearOut(o));
+        return;
+      }
       continue;
     }
     if (o.hold > 0 || o.asleep) continue;

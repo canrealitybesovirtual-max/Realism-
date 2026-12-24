@@ -129,7 +129,7 @@ describe('the camera', () => {
       chosen: false,
       others: [],
     },
-    needs: Needs = { hands: false, whole: false, still: false, hold: false, arm: null, side: 0, held: null, nest: null },
+    needs: Needs = { hands: false, whole: false, still: false, hold: false, arm: null, side: 0, held: null, by: 1, nest: null },
     eye = new Vector3(),
     at = new Vector3(),
     S = 1 / 60;
@@ -565,8 +565,8 @@ describe('a hand in the cage', () => {
           at = parts[2]!,
           shot: Shot = { at, facing: fwd, width: 0.2, height: 0.07, pace: 0, leap: false, hidden: false, empty: false, parts, chosen: false, others: [] },
           treat = parts[1]!.clone().addScaledVector(fwd, 0.03),
-          forearm = { hand: new Vector3(), wrist: new Vector3(), door: new Vector3(), side: 1, there: false },
-          asks: Needs = { hands: true, whole: false, still: false, hold: true, arm: null, side: 0, held: null, nest: null },
+          forearm = { hand: new Vector3(), tip: new Vector3(), wrist: new Vector3(), door: new Vector3(), side: 1, there: false },
+          asks: Needs = { hands: true, whole: false, still: false, hold: true, arm: null, side: 0, held: null, by: 1, nest: null },
           view: View = { x: 0, y: 0, z: 0, yaw: Math.PI / 2, pitch: 0, fov: 50 };
         let hand = new Limb(arm, 1);
         lean.enter(CAGE.z);
@@ -579,6 +579,7 @@ describe('a hand in the cage', () => {
           hand.into(space, treat, POINT.pinch, UP, 0.24);
           asks.arm = hand.shown ? forearm : null;
           hand.point(POINT.palm, forearm.hand);
+          hand.point(POINT.pinch, forearm.tip);
           forearm.wrist.copy(hand.at);
           forearm.door.copy(hand.goal.via);
           forearm.side = hand.side;

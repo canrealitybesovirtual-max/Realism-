@@ -72,3 +72,17 @@ Each source page was checked for the CC0 deed on 2026-12-23. The sounds not list
 - hand.glb, the sleeve; skin_c / skin_n / skin_r: made for this game, computed from the shape of the hand.
 - knit_c / knit_n: "Knitted Fleece" by colormass and Rico Cilliers, Poly Haven, CC0. https://polyhaven.com/a/knitted_fleece (turned to neutral grey, dyed in game)
 - Clicker, grooming brush and treats in the hand: modelled in code for this game (`app/src/player/hand/props.ts`).
+
+# Television (`app/public/assets/tv`, cut by `app/tools/tv/reels.py`)
+Every channel is real film, shortened, with captions of the "Rat TV" page added. Three reels (Rat Sports, Nest Cam, Days of Our Litters) are taken from that page as they were; the others are cut again from the same films. Public domain unless said otherwise:
+- "Habits and Characteristics of the Rat: the Roof Rat" (T.F. 8-1671), U.S. Army and Public Health Service, 1950. https://collections.nlm.nih.gov/catalog/nlm:nlmuid-9423318-vid
+- "Practical Rat Control: Ratproofing", U.S. Army and Public Health Service, 1950. https://collections.nlm.nih.gov/catalog/nlm:nlmuid-9423676-vid
+- "Sanitation Techniques in Rat Control" (T.F. 8-1672), U.S. Army and Public Health Service, 1950. https://collections.nlm.nih.gov/catalog/nlm:nlmuid-9301354A-vid
+- "The Rat Problem" (M-37.1a), Communicable Disease Center. https://collections.nlm.nih.gov/catalog/nlm:nlmuid-9421645-vid
+- "Behavior of Wild Norway Rats", U.S. government, 1957. https://archive.org/details/gov.dod.dimoc.23289
+- "Competition and Dominance Hierarchies in Rats" and "Social Problems in Rats", Yale University, O. H. Mowrer, about 1940. https://archive.org/details/competition_and_dominance and https://archive.org/details/social_problems_in_rats
+- "Motivation and Reward in Learning", 1948. https://archive.org/details/Motivati1948
+- "Testing Animal Intelligence", C. J. Warden and G. M. Gilbert, Columbia University (Prelinger Archives). https://archive.org/details/0371_Testing_Animal_Intelligence_White_Rat_and_Monkey_02_45_35_00
+- Harvest Mouse Cam: "Rats des moissons (Micromys minutus)", Maison departementale de l'environnement, Sermamagny, France, 2012, https://archive.org/details/2012-09-12_17-04-00RatsDesMoissonsmicromysMinutus, CC BY 3.0 FR (https://creativecommons.org/licenses/by/3.0/fr/): cut shorter, noise taken down, music added.
+- Records, all made before 1926 and public domain in the United States, from archive.org: Kitten on the Keys (Zez Confrey, 1921), Nola (Vincent Lopez, 1922), Funeral March of a Marionette (New Queen's Hall Orchestra, 1919), Danse Macabre (Philadelphia Orchestra, Leopold Stokowski, 1925), William Tell (1914), Aloha Oe (Alma Gluck, 1917), The Blue Danube (1913), The Whistler and His Dog (1905), Liebesfreud (Fritz Kreisler, 1922), The Swan (1923), In a Clock Store (1906).
+- Lettering burnt into the films: Oswald, Barlow, Gelasio, SIL Open Font License 1.1.

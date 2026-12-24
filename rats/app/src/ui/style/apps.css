@@ -502,6 +502,9 @@
 }
 .kin b span {
   font: inherit;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .kin b .icon {
   color: var(--ink-2);
@@ -509,9 +512,7 @@
 }
 .kin span {
   font-size: 13px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  line-height: 1.2;
 }
 .kin small {
   font-size: 13px;
@@ -696,8 +697,8 @@ button.kin:hover {
   stroke-linecap: round;
 }
 .doort {
-  font: 400 24px var(--text);
-  fill: #6b5e6d;
+  font-family: var(--text);
+  fill: #5c4f5e;
 }
 .dividerl {
   stroke: #8f8392;
@@ -1235,7 +1236,8 @@ button.kin:hover {
 }
 .mstart text,
 .mgoal text {
-  font: 600 26px var(--text);
+  font-weight: 600;
+  font-family: var(--text);
   fill: #2c2430;
 }
 .go {
@@ -1503,7 +1505,8 @@ button.kin:hover {
     grid-template-columns: repeat(auto-fill, minmax(340px, 1fr));
   }
 }
-@container os (max-width: 740px) {
+/* Upright there is more height than breadth: the plan first and as large as it goes, then what belongs to it. */
+@container os (max-width: 740px) or (orientation: portrait) {
   .cagepage,
   .mazepage {
     grid-template-columns: minmax(0, 1fr);
@@ -1633,7 +1636,7 @@ button.kin:hover {
     padding: 2px;
   }
   .day .link {
-    padding-block: 11px;
+    padding-block: 12px;
   }
 }
 /* a phone on its side: names and prices are on the first page, and so is the way to say yes */

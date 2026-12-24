@@ -17,7 +17,8 @@ const RESTING = 0.65;
 const PLAY = 2600,
   CURIOSITY = 1500,
   DIRT = 640,
-  TEETH = 1500;
+  TEETH = 1500,
+  ROMP = 640;
 export function drift(a: Agent, dt: number, bio: number): void {
   const hub = a.hub,
     n = a.needs,
@@ -71,6 +72,7 @@ export function drift(a: Agent, dt: number, bio: number): void {
       t = dt * tempo * (1 - 0.7 * a.low);
     n.play = clamp(n.play + (t / PLAY) * young * (0.6 + 0.8 * hub.lively));
     n.curiosity = clamp(n.curiosity + (t / CURIOSITY) * (0.45 + 1.1 * p.curious) * (0.5 + 0.7 * hub.lively));
+    a.romp = clamp(a.romp + (t / ROMP) * hub.lively * playful(a));
     a.dirt = clamp(a.dirt + t / DIRT);
     a.gnaw = clamp(a.gnaw + t / TEETH);
   } else {
@@ -79,6 +81,9 @@ export function drift(a: Agent, dt: number, bio: number): void {
     n.curiosity = ease(n.curiosity, 0.5, dt * tempo, 1500);
   }
 }
+
+/** Play fighting is for the young: most of it in the weeks after weaning, less and less from ten weeks on, now and then in a grown rat, hardly ever in an old one. */
+export const playful = (a: Agent): number => (a.stage === 'senior' ? 0.08 : lerp(1.6, 0.25, ramp(a.days, 48, 100)));
 
 /** How far tiredness falls in one sleep. */
 const SWING = 0.55;

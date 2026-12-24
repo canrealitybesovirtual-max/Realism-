@@ -10,7 +10,7 @@ import { appetite, paid } from './training';
 import { aware } from './memory';
 import { best, nearYou, NO, quietSpot } from './places';
 import { SMELL } from './scent';
-import { dares, handInReach, hide, meetHand, mostTimid, smelt, visitYou } from './trust';
+import { dares, handInReach, hide, lured, meetHand, mostTimid, smelt, visitYou } from './trust';
 import { clamp, ramp } from './util';
 
 /** One thing a rat may decide to do: how much it wants to right now (0 = not at all, about 1 = strongly), and the story of doing it. */
@@ -280,11 +280,11 @@ const GOALS: readonly Goal[] = [
     id: 'playFight',
     hold: 1,
     want: (a) =>
-      a.days > 18 && a.rt.morph.belly < 0.3 && a.needs.play > 0.15
+      a.days > 18 && a.rt.morph.belly < 0.3 && a.romp > 0.3
         ? partner(a, 'playFight', (b) =>
             social.likes(a, b) < 0.2 || b.days < 18 || b.rt.morph.belly > 0.3
               ? 0
-              : (0.15 + 0.85 * a.needs.play) * (0.55 + 0.6 * b.needs.play) * (0.7 + 0.5 * a.rat.personality.social),
+              : (0.15 + 0.85 * a.romp) * (0.55 + 0.6 * b.romp) * (0.7 + 0.5 * a.rat.personality.social),
           ) *
           (0.4 + 0.6 * wild(a)) *
           (a.days < 75 ? 1.35 : 1) *
@@ -428,6 +428,11 @@ const score = new Float64Array(GOALS.length);
 export function think(a: Agent): void {
   const { hub } = a,
     idle = a.idle;
+  if (lured(a)) {
+    a.begin('hand', 2, meetHand(a));
+    a.drive = 1;
+    return;
+  }
   if (a.hold >= 2) return;
   const r = hub.rng,
     // (Stirring in its sleep it is as good as asleep.)

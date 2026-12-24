@@ -3,6 +3,7 @@ import { useState } from 'preact/hooks';
 import { TRICKS, type MazeRun, type Rat, type TrickId } from '../../core/types';
 import { runsHere } from '../../player/pegs';
 import { catalogEntry } from '../../sim/catalog';
+import { ownsMaze } from '../../world/kinds';
 import { LineChart } from '../chart';
 import { useApp } from '../ctx';
 import { MazeBoard, ReadyMade, readMaze } from '../mazeBoard';
@@ -74,14 +75,15 @@ const HOW: Record<TrickId, string> = {
   come: 'Call from a little way off and reward the first step toward you.',
   spin: 'Lead the nose round with a treat, then with an empty hand.',
   stand: 'Hold the treat just above the nose.',
-  fetch: 'Needs a ball. Mark a sniff, then a touch, then a lift.',
+  fetch: 'Needs a ball. Click a sniff at first, then a touch, then a lift.',
   jump: 'Needs the jumping platforms. Start close together.',
-  lever: 'Needs the lever. Mark any touch at first.',
-  maze: 'Practice alone does it: the goal pays.',
+  lever: 'Needs the lever. Click a look at it at first, then a touch.',
+  maze: 'No clicks needed: the food at the goal teaches it.',
 };
 
 function Cues() {
-  const s = useApp().getState(),
+  const app = useApp(),
+    s = app.getState(),
     [rat, pick] = useRat(),
     now = s.time.bio,
     click = useClick(rat);
@@ -89,14 +91,17 @@ function Cues() {
     <div class="cuespage">
       <ol class="howto">
         <li><span>
-          First teach what the click means. Take a treat in your hand and press <kbd>Q</kbd>, or the round Click button on a touch screen, just as the rat
-          reaches for it. Ten times or so.
+          First teach what the click means. Take a treat in your hand and{' '}
+          {app.touch ? 'tap the round Click button' : <>press <kbd>Q</kbd> to click</>} just as the rat reaches for it. Ten times or so.
         </span></li>
         <li><span>
-          Once a rat is sure of the click, pick a cue on its card and lead the nose with the treat. Click the very moment it happens. A small
-          beginning counts.
+          Once a rat is sure of the click, keep the treat in your hand, pick a cue on the rat's card and lead the nose with it. Watch the rat, and
+          click the very moment it has done its bit. The treat should follow within a second or two: a late one teaches whatever came last.
         </span></li>
-        <li><span>Let the treat follow every click within a second or two. A late treat teaches whatever came last.</span></li>
+        <li><span>
+          Build the trick up step by step. At first any step the right way is worth a click. When steps come easily, let the small ones pass and
+          click those that go at least as far as the last few. The bars on the card show it: rose ones are worth a click.
+        </span></li>
         <li><span>Stop after about twenty tries, while it is still fun. A little every evening beats one long session.</span></li>
       </ol>
       <section>
@@ -187,11 +192,10 @@ function Maze() {
     minds = app.minds(),
     running = minds.mazeRat;
   const [show, setShow] = useState<MazeRun | null>(null);
-  const has = s.items.some(i => i.zone === 'maze') || ['mazeWall', 'mazeStart', 'mazeGoal'].some(k => (s.economy.stock[k] ?? 0) > 0);
-  if (!has)
+  if (!ownsMaze(s))
     return (
       <Empty title="A maze starts with the kit">
-        <p>{KIT} walls, a start and a goal. Build it on the floor and watch the way get shorter run by run.</p>
+        <p>{KIT} walls, a start and a goal. Build it on the floor and watch the way get shorter with practice.</p>
         <button class="btn main" onClick={() => nav.go({ app: 'supplies' })}>
           See the maze kit
         </button>
@@ -248,7 +252,7 @@ function Maze() {
           <p class="quiet">
             {elsewhere
               ? `The maze has changed since ${rat.name} ran it, so everything is new again.`
-              : `${rat.name} has not run this maze. The first run is always the longest.`}
+              : `${rat.name} has not run this maze. The first runs are for finding the way. After that it gets quicker, though not every single time.`}
           </p>
         ) : (
           <>

@@ -17,7 +17,16 @@ const OVER_WALLS = 1.4;
 /** Sleeve and hand radii, and how far fingertips reach beyond the wrist. */
 const SLEEVE = 0.041,
   HAND = 0.022,
+  FINGER = 0.014,
   TIPS = 0.175;
+/** Knuckles of the right hand, and the fingertips: laid flat, and folded down round something small, when they hang lower than what they hold. */
+const KNUCKLES = new Vector3(-0.015, 0.004, -0.088),
+  FLAT = new Vector3(-0.03, -0.018, -0.155),
+  FOLDED = new Vector3(-0.018, -0.058, -0.094);
+/** How deep a hand may press into things: not at all; where it lies on a back beside them, a little; with a rat on it, for that has to come out. */
+export const FREE = 0,
+  LYING = 0.012,
+  LADEN = Infinity;
 export const doorZ = (DOOR.z0 + DOOR.z1) / 2,
   doorY = (DOOR.y0 + DOOR.y1) / 2;
 
@@ -87,6 +96,12 @@ export class CageSpace {
     this.floor = cageFloor(h);
     this.top = cageTop(h);
   }
+  /** Room round a small thing between fingertips, and for the knuckles above it. */
+  room(p: Vector3): number {
+    let least = 1;
+    for (const o of this.boxes) least = Math.min(least, dist3(o, p.x, p.y - 0.012, p.z) - FINGER, dist3(o, p.x, p.y + 0.05, p.z) - HAND);
+    return least;
+  }
   inside(p: Vector3, m = 0): boolean {
     return p.x > CAGE.x0 + m && p.x < CAGE.x1 - m && p.z > CAGE.z0 + m && p.z < CAGE.z1 - m && p.y > CAGE.y - 0.01 && p.y < this.top;
   }
@@ -109,9 +124,9 @@ export class CageSpace {
 
   /**
    * Bring the point `local` of the hand to `target`, back of the hand turned to `back`. `slope` tips the fingers down. Tries a few ways through the door,
-   * then settles for less far when furniture is in the way, unless it `must` be there.
+   * then settles for less far when furniture is in the way by more than it may `give`. `folded`: something small is held between the fingertips.
    */
-  reach(target: Vector3, local: Vector3, back: Vector3, slope: number, side: number, out: Grip, skip: string | null = null, must = false): boolean {
+  reach(target: Vector3, local: Vector3, back: Vector3, slope: number, side: number, out: Grip, skip: string | null = null, give = FREE, folded = false): boolean {
     // Into a nest box whose lid is up one reaches from above, over its walls.
     const nest = this.openNest(target);
     out.over = nest ? nest.y + D.nest.h : 0;
@@ -131,7 +146,7 @@ export class CageSpace {
       bestShare = 0;
     const old = out.via.y,
       oldZ = out.via.z;
-    for (let s = 0; s < (must ? 1 : 6) && best < 0; s++) {
+    for (let s = 0; s < (give === LADEN ? 1 : 6) && best < 0; s++) {
       const share = 1 - s * 0.13;
       for (let i = 0; i < 5; i++)
         for (let j = -2; j <= 2; j++) {
@@ -139,12 +154,12 @@ export class CageSpace {
             z = doorZ + j * 0.034;
           v.set(WALL - 0.13, clamp(y, this.floor + 0.05, 1.05), z).lerp(target, share);
           this.pose(v, y, z, local, back, slope, side, w, q);
-          f.set(0, 0, -TIPS * 0.8)
-            .applyQuaternion(q)
-            .add(w);
-          const c = Math.min(
+          hand(KNUCKLES, side, f);
+          hand(folded ? FOLDED : FLAT, side, tips);
+          const c = give + Math.min(
               this.clear(w, e.set(WALL + 0.02, y, z), SLEEVE, skip),
               this.clear(w, f, HAND, skip) + 0.004,
+              this.clear(f, tips, FINGER, skip) + 0.004,
               this.funnel(w, y, z),
               nest ? this.overWall(nest, w, e) : 1,
             ),
@@ -224,7 +239,10 @@ export class CageSpace {
   }
 }
 const q = new Quaternion(),
-  e = new Vector3();
+  e = new Vector3(),
+  tips = new Vector3();
+/** A point of the right or the left hand as it lies in the search: wrist at `w`, turned by `q`. */
+const hand = (local: Vector3, side: number, out: Vector3): Vector3 => ((out.copy(local).x *= side), out.applyQuaternion(q).add(w));
 
 /** How far to move a point that is nearer than `near` to the cage or its table, or in it, by the shortest way out: over the front, an end or the top. */
 export function wayOut(p: Vector3, near: number, top: number, out: Vector3): Vector3 {

@@ -99,6 +99,32 @@ describe('living together', () => {
     expect(known).toBeGreaterThan(0.75);
     expect(new_).toBeLessThan(0.2);
   });
+  it('two young sisters romp a few times every evening, hardly by day, and old ones no more', () => {
+    /** Romps of the two rats of a new game in `minutes` from `hour` on. */
+    const romps = (seed: number, hour: number, minutes: number, older = 0): number => {
+      const h = house(seed);
+      for (const r of Object.values(h.s.rats)) r.born -= older * DAY;
+      at(h.s, hour);
+      let n = 0,
+        last = -9;
+      h.run(minutes * 60, (t) => {
+        for (const rt of h.minds.runtimes.values())
+          if (/^(chase|pounce|wrestle|pinned)$/.test(rt.act.id)) {
+            if (t - last > 4) n++;
+            last = t;
+          }
+      });
+      return n;
+    };
+    const dusk = [3, 7, 23, 34].map((s) => romps(s, 18.5, 25));
+    console.log('romps in 25 min at dusk', dusk);
+    for (const n of dusk) {
+      expect(n).toBeGreaterThanOrEqual(2);
+      expect(n).toBeLessThanOrEqual(9);
+    }
+    expect(romps(3, 11, 25)).toBeLessThanOrEqual(1);
+    expect(romps(7, 18.5, 25, 700)).toBe(0);
+  });
   it('strangers meet stiffly, again and again, and are friends within days', () => {
     const h = house(4, full);
     at(h.s, 18);

@@ -5,7 +5,9 @@
 import type { StickVisual } from '../ui/ui';
 
 const TAP_MS = 280,
-  TAP_PX = 11;
+  TAP_PX = 11,
+  /** The same for the mouse, which is steadier. */
+  TAP_WAY = 6;
 interface Finger {
   id: number;
   role: 'stick' | 'look' | 'hand' | 'pair';
@@ -23,8 +25,10 @@ export interface InputHandlers {
   release(): void;
   tap(touch: boolean): void;
   key(code: string): void;
-  /** A click while the mouse could be captured; true when it already did something where it was. */
-  press(): boolean;
+  /** Whether a click would do something where the mouse is, while that is still free. */
+  answers(): boolean;
+  /** Such a click: does it. */
+  press(): void;
   /** Whether the mouse should be captured by a click now. */
   captures(): boolean;
   /** Keys and drags are somebody else's while a dialog or the laptop is open. */
@@ -58,6 +62,8 @@ export class Input {
   private midY = 0;
   private mouse: 0 | 1 | 2 = 0;
   private mouseHand = false;
+  /** The mouse went down, still free, on something that answers a click. Drawn away from there it looks round instead. */
+  private waits = false;
   private mouseAt = 0;
   private mouseWay = 0;
   private capturing = false;
@@ -159,6 +165,7 @@ export class Input {
     this.axes();
     if (this.pressed) this.endPress();
     this.mouse = 0;
+    this.waits = false;
     this.fingers.clear();
     this.stick.hide();
   }
@@ -199,6 +206,13 @@ export class Input {
     this.px = ((e.clientX - r.left) / r.width) * 2 - 1;
     this.py = 1 - ((e.clientY - r.top) / r.height) * 2;
   }
+  /**
+   * A finger points at things only by tapping them. On one's feet, or sitting, what one has to do with is what one looks at: the middle of the
+   * picture, not the place where the thumb that turned the view happened to come off the glass.
+   */
+  private ahead(): void {
+    this.px = this.py = 0;
+  }
   /** Keeps the drag when it leaves the canvas; a pointer that is already gone cannot be held. */
   private hold(id: number): void {
     try {
@@ -226,7 +240,15 @@ export class Input {
       if (!this.locked) {
         this.aim(e);
         if (this.on.captures()) {
-          if (e.button === 0 && this.on.press()) return;
+          this.waits = e.button === 0 && this.on.answers();
+          if (this.waits) {
+            this.hold(e.pointerId);
+            this.mouse = 1;
+            this.mouseAt = e.timeStamp;
+            this.mouseWay = 0;
+            this.mouseHand = false;
+            return;
+          }
           this.capture();
           if (!this.refused) {
             this.mouse = 1;
@@ -286,6 +308,10 @@ export class Input {
           this.drag.x += e.movementX;
           this.drag.y += e.movementY;
         }
+        if (this.waits && this.mouseWay >= TAP_WAY) {
+          this.waits = false;
+          this.capture();
+        }
       }
       return;
     }
@@ -307,12 +333,14 @@ export class Input {
       this.x = d ? (a / d) * m : 0;
       this.z = d ? (-b / d) * m : 0;
       this.hurry = d > R * 1.7;
+      if (m && this.fingers.size === 1) this.ahead();
     } else if (f.role === 'pair') this.pair(false);
     else {
       this.aim(e);
       if (f.role === 'look' && f.moved > 5) {
         this.drag.x += dx * 1.5;
         this.drag.y += dy * 1.5;
+        if (this.on.captures()) this.ahead();
       }
     }
   }
@@ -322,7 +350,13 @@ export class Input {
       const b = e.button === 0 ? 1 : 2;
       if (this.mouse !== b) return;
       this.mouse = 0;
-      const quick = e.timeStamp - this.mouseAt < TAP_MS && this.mouseWay < 6;
+      const quick = e.timeStamp - this.mouseAt < TAP_MS && this.mouseWay < TAP_WAY;
+      if (this.waits) {
+        this.waits = false;
+        // (However long it was held: it has not moved, so it means the thing.)
+        if (!broken) this.on.press();
+        return;
+      }
       if (b === 1) {
         this.endPress();
         if (quick && !broken) this.on.tap(false);
@@ -355,6 +389,7 @@ export class Input {
     this.aim(e);
     this.endPress();
     if (tapped) this.on.tap(true);
+    else if (this.on.captures()) this.ahead();
   }
   /** Two fingers: spreading zooms, moving together pans. */
   private pair(start: boolean): void {

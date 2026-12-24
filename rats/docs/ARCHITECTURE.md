@@ -30,9 +30,9 @@ Source is `rats/app` (Vite + TypeScript + three 0.186). The build goes to `rats/
 | `mind/` | `createMinds(deps): Minds` | needs, senses, memory, utility choice, learning, social, body movement along paths |
 | `world/` | `createWorld(assets, bus): World` | cage, items, maze, navigation, affordances |
 | `rig/` | `loadRatModel()`, `RatView`, `Animator` | rigged rat, levels of detail, coat + fur, procedural animation |
-| `render/` | `createStage()` | renderer, room, baked light, day/night, lamps, curtains, dust, post, quality; `contact.ts` is the shade a resting rat leaves on whatever is close to it (a few spheres per rat, worked out per pixel) |
+| `render/` | `createStage()` | renderer, room, baked light, day/night, lamps, curtains, dust, post, quality; `contact.ts` is the shade a resting rat leaves on whatever is close to it (a few spheres per rat, worked out per pixel); `exposure.ts` how far the eye opens for what it looks at by lamplight; `finite.ts` keeps values that are not numbers out of everything that glides from frame to frame |
 | `player/` | `createPlayer()` | walking, touch, lean-in, hand, interactions |
-| `ui/` | `createUi()` | HUD, laptop system, rat panel, training, settings, guidance |
+| `ui/` | `createUi()` | HUD, laptop system, rat panel, training, settings, guidance. `back.ts`: the phone's Back button closes the top layer (it means Escape). `tries.ts`: how far the last tries of a cue went, and which are worth a click |
 | `audio/` | `createAudio(bus)` | positional sound from one sprite, ambience, interface cues; `game/footsteps.ts` tells it what bodies do. Check with `tools/soundcheck.mjs` |
 | `save/` | save/load/migrate/export/import | IndexedDB, else localStorage, else the tab itself; `keep.ts` asks the browser not to throw it away and knows where it will |
 | `main.ts` | | boot, loop, wiring |

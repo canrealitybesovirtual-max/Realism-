@@ -5,7 +5,7 @@ import { CAGE, D } from '../world/kinds';
 import type { Placed } from '../world/layout';
 import { above, fromEye, level, sound, surfaceAt, type Ctx } from './ctx';
 import { POINT } from './hand/limb';
-import { DOOR, WALL, doorZ } from './reach';
+import { DOOR, LYING, WALL, doorZ, grip } from './reach';
 import { clamp, smooth } from './rig';
 import { EYE } from './walk';
 
@@ -25,6 +25,16 @@ const DOORWAY = { x: WALL, z: doorZ };
 const NEXT_TREAT = 1.15,
   STROKE = 1.5,
   BACK_AGAIN = 0.6;
+/** Hand to where it was going: it has come to rest there; mouth to treat, and speed, of a rat that has gone elsewhere, metres. */
+const NEARLY = 0.03,
+  GONE = 0.2,
+  STANDS = 0.12;
+/** Ways round a nose from the one that shows it best. */
+const ROUND = [0, 0.6, -0.6, 1.2, -1.2, 1.8, -1.8];
+const NEAREST = grip(),
+  AWAITED = grip();
+/** Seconds a hand tries to reach a rat before it is said that it cannot. */
+const SHORT = 0.9;
 const UP = new Vector3(0, 1, 0),
   DOWN = new Vector3(0, -1, 0);
 const DOWNWARD = new Raycaster(new Vector3(), DOWN, 0, 0.16);
@@ -62,6 +72,14 @@ export function corner(c: Ctx, right: number, down: number, out: Vector3, side =
   return out;
 }
 
+/** The box or the tunnel round a point in the cage, or null in the open. */
+export function homeOf({ space, world }: Ctx, at: Vector3): Placed | null {
+  for (const o of space.placed)
+    if ((o.kind === 'nestBox' || o.kind === 'tunnel') && Math.hypot(o.x - at.x, o.z - at.z) < 0.15 && at.y < o.y + 0.13)
+      return world.cover(at, 'cage') > 0.8 ? o : null;
+  return null;
+}
+
 export class Touching {
   /** Open hand laid down: where, or null. */
   private laid: Vector3 | null = null;
@@ -81,12 +99,13 @@ export class Touching {
   private touching = false;
   private readonly off: () => void;
   /** What the pointer was last put on in the cage. */
-  private readonly target = { on: false, x: 0, y: 0, rat: null as RatId | null, at: new Vector3() };
+  private readonly target = { on: false, x: 0, y: 0, rat: null as RatId | null, at: new Vector3(), stays: false };
   private outOf = false;
 
   constructor(
     private readonly c: Ctx,
     private readonly onHand: (id: RatId) => void,
+    /** A rat one wants to touch is where the hand does not get; null: now it has been touched. */ private readonly beyond: (id: RatId | null) => void,
   ) {
     this.off = c.bus.on('reach', e => this.reached(e.id, e.what));
   }
@@ -143,6 +162,14 @@ export class Touching {
     c.bus.emit('changed', { what: 'economy' });
     c.props.show(c.main.arm, null);
     this.empty = NEXT_TREAT;
+    this.eater = id;
+  }
+  /** Who had the last treat. */
+  private eater: RatId | null = null;
+  /** It sits there with the treat in its paws, where the next one would be held out: that is worth seeing, not one's own arm. */
+  private get enjoying(): boolean {
+    const rt = this.eater && this.c.minds().runtimes.get(this.eater);
+    return !!rt && rt.act.holding === 'treat' && (this.target.rat === this.eater || rt.body.pos.distanceTo(this.target.at) < 0.16);
   }
 
   /** Everything the hand does while no task has it. */
@@ -150,6 +177,7 @@ export class Touching {
     const { c } = this;
     c.bend = 0;
     if (c.tool !== 'treat') this.target.on = false;
+    if (this.awaited) this.resume();
     if (this.petting) {
       this.stroke(dt);
       return;
@@ -228,7 +256,7 @@ export class Touching {
     if (has) this.outOf = false;
     if (this.empty > 0) {
       // Fingers open, wait a breath, and dip out of the picture for the next one.
-      this.empty -= dt;
+      if (this.empty > 0.1 || !this.enjoying) this.empty -= dt;
       this.withdraw();
       if (this.empty > NEXT_TREAT - 0.35) {
         m.pose = 'relaxed';
@@ -236,11 +264,8 @@ export class Touching {
       }
       fromEye(c, 0.16 * m.side, -0.34, 0.2, p);
       level(c, -0.2 * m.side, -0.2, 1, f);
-      if (this.inside(m.at)) m.haste = 5;
-      else {
-        m.to(p, POINT.pinch, f, UP);
-        m.top = 1.5;
-      }
+      m.to(p, POINT.pinch, f, UP);
+      m.top = this.inside(m.at) ? 0.8 : 1.5;
       if (this.empty <= 0) c.props.show(m.arm, 'treat');
       return;
     }
@@ -291,7 +316,13 @@ export class Touching {
         this.show();
         if (!to.on) return 'near';
       }
-      if (to.rat && c.views().has(to.rat) && c.state.rats[to.rat]?.where === 'cage') this.beforeNose(to.rat, to.at);
+      // Once it hangs there it hangs still: a treat that backed off before every step toward it would never be taken. Only for one that has gone
+      // off, and stands somewhere else by now, does the hand move on.
+      if (to.rat && c.views().has(to.rat) && c.state.rats[to.rat]?.where === 'cage') {
+        to.stays ||= c.main.inCage && c.main.gap < NEARLY;
+        if (to.stays && c.views().get(to.rat)!.mouthPos(v).distanceTo(to.at) > GONE && c.minds().runtimes.get(to.rat)!.body.speed < STANDS) to.stays = false;
+        if (!to.stays) this.beforeNose(to.rat, to.at);
+      }
       out.copy(to.at);
       if (c.state.housing.doorOpen) return 'cage';
       // Door shut: fingers stay outside, the seed goes between the bars.
@@ -323,11 +354,12 @@ export class Touching {
       to = this.target;
     if (a.zone !== 'cage') return;
     to.on = true;
+    to.stays = false;
     to.x = a.ndc.x;
     to.y = a.ndc.y;
     to.rat = a.kind === 'rat' ? a.rat : null;
     to.at.copy(a.spot).y += 0.034;
-    if (a.kind === 'item' && a.item && a.point.y > a.spot.y + 0.05) to.at.copy(a.point).y += 0.03;
+    if (a.kind === 'item' && a.item && a.point.y > a.spot.y + 0.05) to.at.copy(a.point).y += 0.045;
   }
   /** A little in front of its nose, so that it has to want it. */
   private beforeNose(id: RatId, out: Vector3): void {
@@ -353,8 +385,18 @@ export class Touching {
       else v.set(1, 0, 0);
       v.addScaledVector(rt.body.fwd, 0.8).setY(0);
       if (v.lengthSq() < 0.1) v.copy(rt.body.fwd).setY(0);
-      out.addScaledVector(v.normalize(), 0.034);
-      out.y = Math.max(rt.body.pos.y + 0.03, out.y + 0.004);
+      const way = Math.atan2(v.x, v.z);
+      w.copy(out).setY(Math.max(rt.body.pos.y + 0.03, out.y + 0.004));
+      // Beside a bowl or a tunnel round to where fingers have room, as little as will do.
+      let most = -1;
+      for (const a of ROUND) {
+        v.set(w.x + 0.034 * Math.sin(way + a), w.y, w.z + 0.034 * Math.cos(way + a));
+        const room = Math.min(0.004, this.c.space.room(v));
+        if (room <= most) continue;
+        most = room;
+        out.copy(v);
+        if (room > 0.003) break;
+      }
       return;
     }
     out.addScaledVector(rt.body.fwd, mine ? 0.012 : 0.03);
@@ -445,25 +487,24 @@ export class Touching {
     }
     return within(c, p, 0.12) || r.where === 'hand' || r.where === 'shoulder' ? null : 'far';
   }
-  /** The box or the tunnel round a point in the cage, or null in the open. */
   home(at: Vector3): Placed | null {
-    const { space, world } = this.c;
-    for (const o of space.placed)
-      if ((o.kind === 'nestBox' || o.kind === 'tunnel') && Math.hypot(o.x - at.x, o.z - at.z) < 0.15 && at.y < o.y + 0.13)
-        return world.cover(at, 'cage') > 0.8 ? o : null;
-    return null;
+    return homeOf(this.c, at);
   }
-  beginStroke(id: RatId): void {
+  beginStroke(id: RatId, resumed = false): void {
     this.c.wake();
+    this.awaited = null;
+    this.resumed = resumed;
     this.withdraw();
     this.laid = null;
+    // Nobody is reached for in a tunnel or a nest.
+    if (this.canPet(id) === 'home') return this.miss(id);
     this.petting = id;
     this.along = 0.08;
     this.lift = 1;
     this.still = 0;
     this.beat = 0;
     this.touching = false;
-    this.skin = 0;
+    this.skin = this.short = 0;
   }
   endStroke(): void {
     if (!this.petting) return;
@@ -530,7 +571,7 @@ export class Touching {
     c.props.show(m.arm, null);
     const close = m.gap < 0.05;
     m.top = this.touching ? 1.2 : close ? 0.25 : 0.55;
-    if (rt.rat.where === 'cage') m.into(c.space, p, POINT.pads, UP, 0.06, null, true);
+    if (rt.rat.where === 'cage') m.into(c.space, p, POINT.pads, UP, 0.06, null, LYING);
     else {
       if (rt.rat.where !== 'hand' && rt.rat.where !== 'shoulder') this.stoop(p);
       f.subVectors(p, c.stage.camera.position);
@@ -540,7 +581,14 @@ export class Touching {
     }
     m.point(POINT.pads, v);
     const touch = v.distanceTo(p) < 0.022 && this.lift < 0.3;
-    if (touch && !this.touching) this.was.copy(this.contact).sub(rt.body.pos);
+    // The wire or something else is in the way.
+    if (touch || rt.rat.where !== 'cage') this.short = 0;
+    else if (m.goal.share < 1 || (m.gap < 0.02 && this.lift < 0.3)) this.short += rt.body.speed < STANDS ? dt : 0.3 * dt; // (one that walks may be on its way here)
+    if (this.short > SHORT) return this.miss(id);
+    if (touch && !this.touching) {
+      this.was.copy(this.contact).sub(rt.body.pos);
+      this.beyond(null);
+    }
     this.touching = touch;
     if (!touch) {
       view.touch(null, 0, null);
@@ -555,6 +603,40 @@ export class Touching {
   }
   private pointed = 0;
   private skin = 0;
+  /** Seconds the hand has been as near as it gets without a touch. */
+  private short = 0;
+  /** One it cannot get at: says so, and waits with an open hand as near as it gets, for the rat may come to it. */
+  private miss(id: RatId): void {
+    // (Said once: when it walks off again before it was touched, one knows.)
+    if (!this.resumed) this.beyond(id);
+    this.endStroke();
+    this.awaited = id;
+    this.lay(this.closest(this.c.minds().runtimes.get(id)!.body.pos, p), true);
+  }
+  /** The one that could not be reached, for as long as one keeps pressing: when it comes to where the hand gets, it is stroked after all. */
+  private awaited: RatId | null = null;
+  private resumed = false;
+  private resume(): void {
+    const { c } = this,
+      id = this.awaited!,
+      view = c.views().get(id);
+    if (!view || !c.input.pressed || c.tool !== 'hand') this.awaited = null;
+    else if (!this.canPet(id) && c.space.reach(view.backPos(v), POINT.pads, UP, 0.06, c.main.side, AWAITED, null, LYING)) {
+      this.beginStroke(id, true);
+    }
+  }
+  /** The place on the bedding nearest to a rat where an open hand can lie. */
+  private closest(to: Vector3, out: Vector3): Vector3 {
+    const { c } = this,
+      from = v.set(WALL - 0.15, c.space.floor, doorZ),
+      m = c.main;
+    for (let k = 1; k > 0; k -= 0.125) {
+      out.lerpVectors(from, to, k).setY(c.space.floor);
+      NEAREST.age = 99;
+      if (c.space.reach(out, KNUCKLES, DOWN, -0.02, m.side, NEAREST)) return out;
+    }
+    return out.copy(from);
+  }
   /**
    * How far the fur lies above or below the straight line of the back at this point.
    * It is looked up from above, so the fingers rest on a rat that sits, stretches or curls up as well.

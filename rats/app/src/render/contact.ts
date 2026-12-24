@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { sound } from './finite';
 
 /**
  * The dark a body leaves where it rests: every rat in the scene is a few spheres that take away part of the sky and room light
@@ -16,6 +17,8 @@ const PARTS = [
 /** x, y, z, radius each. The first is a sphere round them all (radius 0 = nobody about). A plain array: three copies uniform vectors
  *  for every material, but passes numbers like these on by reference, so all materials read this one. */
 const bodies = new Float32Array((MOST + 1) * 4);
+/** For the tests. */
+export const seenBodies: Readonly<Float32Array> = bodies;
 const put = (i: number, x: number, y: number, z: number, r: number): void => {
   bodies[i * 4] = x;
   bodies[i * 4 + 1] = y;
@@ -91,6 +94,8 @@ export class ContactShade {
       for (let i = 0; i < PARTS.length; i++) {
         const e = joints[i].matrixWorld.elements,
           r = PARTS[i][1] * root.scale.x;
+        // One bad joint would reach every surface in the room through the sphere round them all.
+        if (!sound(PARTS[i][0], e[12], e[13], e[14], r)) continue;
         put(++n, e[12], e[13], e[14], r);
         this.box.expandByPoint(this.at.set(e[12], e[13], e[14]));
         reach = Math.max(reach, r);

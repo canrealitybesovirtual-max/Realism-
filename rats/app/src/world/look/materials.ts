@@ -227,7 +227,7 @@ export function makeMaterials(t: Textures, bedding: Bedding): Materials {
           '#include <opaque_fragment>',
           `{
             vec3 toEye=normalize(vViewPosition), n=normalize(normal);
-            float face=abs(dot(n,toEye)), rim=pow(1.-face,2.6);
+            float face=abs(dot(n,toEye)), rim=pow(max(0.,1.-face),2.6);
             vec3 ray=inverseTransformDirection(-toEye,viewMatrix), out_=inverseTransformDirection(n,viewMatrix);
             if(dot(ray,out_)>0.) out_=-out_;
             // How bright white paper would be at this spot.

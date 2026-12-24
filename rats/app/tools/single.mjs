@@ -7,7 +7,7 @@ import { extname, join, relative } from 'node:path';
 const args = process.argv.slice(2),
   out = args.pop(),
   from = args[0] ?? '../play',
-  TYPE = { '.woff2': 'font/woff2', '.png': 'image/png', '.webp': 'image/webp', '.mp3': 'audio/mpeg', '.wasm': 'application/wasm', '.json': 'application/json', '.js': 'text/javascript' },
+  TYPE = { '.woff2': 'font/woff2', '.png': 'image/png', '.webp': 'image/webp', '.mp3': 'audio/mpeg', '.mp4': 'video/mp4', '.wasm': 'application/wasm', '.json': 'application/json', '.js': 'text/javascript' },
   inline = path => `data:${TYPE[extname(path)]};base64,${readFileSync(path).toString('base64')}`;
 
 /** Runs in the page, before the game: a file is taken out of the page the first time it is asked for. */

@@ -9,13 +9,14 @@ import { catalogEntry } from '../sim/catalog';
 import { MAZE, MAZE_GOAL, MAZE_START, MAZE_X0, MAZE_Z0 } from '../world/kinds';
 import { useApp } from './ctx';
 import { LAYOUTS, type Layout } from './layouts';
-import { Segmented } from './parts';
+import { drawnAt, Segmented, useUnit } from './parts';
 import { money, plural } from './text';
 
 const N = MAZE.n,
   U = 100,
   SIZE = N * U,
-  /** Room round the board in the drawing, so that a line on the rim is whole. */ PAD = 12;
+  /** Room round the board in the drawing, so that a line on the rim is whole. */ PAD = 12,
+  FULL = SIZE + 2 * PAD;
 type Cell = { i: number; j: number };
 const cellOf = (it: PlacedItem | undefined, d: Cell): Cell =>
   it ? { i: Math.floor((it.x - MAZE_X0) / MAZE.cell), j: Math.floor((it.z - MAZE_Z0) / MAZE.cell) } : d;
@@ -70,13 +71,13 @@ type Mode = 'walls' | 'start' | 'goal';
 const lineOf = (g: Gap): string => (g.v ? `M${(g.i + 1) * U} ${g.j * U}v${U}` : `M${g.i * U} ${(g.j + 1) * U}h${U}`);
 const KEYS: Record<string, readonly [number, number]> = { ArrowLeft: [1, 0], ArrowRight: [-1, 0], ArrowUp: [0, 1], ArrowDown: [0, -1] };
 
-function Mark({ at, cls, text }: { at: Cell; cls: string; text: string }) {
+function Mark({ at, cls, text, size }: { at: Cell; cls: string; text: string; size: number }) {
   const x = (at.i + 0.5) * U,
     y = (at.j + 0.5) * U;
   return (
     <g class={cls}>
       <rect x={x - U / 2 + 10} y={y - U / 2 + 10} width={U - 20} height={U - 20} rx={14} />
-      <text x={x} y={y + 9} text-anchor="middle" transform={`rotate(180 ${x} ${y})`}>
+      <text x={x} y={y} text-anchor="middle" dominant-baseline="central" style={{ fontSize: `${size}px` }} transform={`rotate(180 ${x} ${y})`}>
         {text}
       </text>
     </g>
@@ -87,7 +88,9 @@ export function MazeBoard({ run, locked }: { run: MazeRun | null; locked: boolea
   const app = useApp(),
     s = app.getState(),
     m = readMaze(s),
-    svg = useRef<SVGSVGElement>(null);
+    svg = useRef<SVGSVGElement>(null),
+    tap = app.touch ? 'Tap' : 'Click',
+    size = Math.max(26, 12.5 * useUnit(svg, FULL, FULL));
   const [mode, setMode] = useState<Mode>('walls'),
     [at, setAt] = useState<Gap | null>(null);
   const left = s.economy.stock['mazeWall'] ?? 0;
@@ -131,9 +134,8 @@ export function MazeBoard({ run, locked }: { run: MazeRun | null; locked: boolea
   };
   /** In cells from the start corner. The plan is turned half round, so both ways run backwards. */
   const find = (e: PointerEvent): { u: number; w: number } => {
-    const r = svg.current!.getBoundingClientRect(),
-      k = (SIZE + 2 * PAD) / U;
-    return { u: N + PAD / U - ((e.clientX - r.left) / r.width) * k, w: N + PAD / U - ((e.clientY - r.top) / r.height) * k };
+    const [x, y] = drawnAt(svg.current!, FULL, FULL, e);
+    return { u: N + (PAD - x) / U, w: N + (PAD - y) / U };
   };
   const down = (e: PointerEvent) => {
     if (!free() || e.button > 0) return;
@@ -189,7 +191,7 @@ export function MazeBoard({ run, locked }: { run: MazeRun | null; locked: boolea
       </div>
       <svg
         ref={svg}
-        viewBox={`${-PAD} ${-PAD} ${SIZE + 2 * PAD} ${SIZE + 2 * PAD}`}
+        viewBox={`${-PAD} ${-PAD} ${FULL} ${FULL}`}
         tabindex={0}
         role="application"
         aria-label="Maze board. Arrow keys choose a line, R turns it, Enter raises or folds the wall."
@@ -207,8 +209,8 @@ export function MazeBoard({ run, locked }: { run: MazeRun | null; locked: boolea
             <path key={k} class="cellline" d={`M${(k + 1) * U} 0V${SIZE}M0 ${(k + 1) * U}H${SIZE}`} />
           ))}
           {trail && <path class="trail" d={trail} />}
-          <Mark at={m.start} cls="mstart" text="Start" />
-          <Mark at={m.goal} cls="mgoal" text="Goal" />
+          <Mark at={m.start} cls="mstart" text="Start" size={size} />
+          <Mark at={m.goal} cls="mgoal" text="Goal" size={size} />
           {[...m.walls.values()].map(it => (
             <path key={it.id} class="wall" d={lineOf(gapOf(it))} />
           ))}
@@ -218,8 +220,8 @@ export function MazeBoard({ run, locked }: { run: MazeRun | null; locked: boolea
       </svg>
       <p class="quiet">
         {mode === 'walls'
-          ? 'Drag along the lines to place walls, tap one to remove it.'
-          : `Tap the cell where the ${mode === 'start' ? 'run begins' : 'food waits'}.`}
+          ? `Drag along the lines to raise walls. ${tap} a wall to take it down again.`
+          : `${tap} the cell where the ${mode === 'start' ? 'run begins' : 'food waits'}.`}
       </p>
     </div>
   );

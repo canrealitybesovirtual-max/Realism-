@@ -15,15 +15,17 @@ import './style/laptop.css';
 import './style/apps.css';
 import './style/dialogs.css';
 import { App, type Actions, type View } from './app';
+import { createBack } from './back';
 import { keepCard } from './copy';
 import type { AppCtx, UiOptions } from './ctx';
 import type { Moment } from './dialogs';
 import { createGuide } from './guide';
-import { TOOLS, type Notice } from './hud';
+import { newChoices, TOOLS, type Notice } from './hud';
 import { createIdleScreen } from './idle';
 import { MazeTale } from './mazeTale';
 import type { Place } from './nav';
 import { pictureOf } from './parts';
+import { Tries } from './tries';
 
 export type { UiOptions } from './ctx';
 
@@ -63,6 +65,9 @@ const LARGE = 1.18,
   MAX_NOTICES = 3,
   PHOTO_EVERY = 3;
 
+/** The way up one level that a page of the laptop itself shows. */
+const UP = '.win > header > .iconbtn[aria-label="Back"]';
+
 export function createUi(o: UiOptions): GameUi {
   const el = document.createElement('div');
   el.className = 'sh';
@@ -81,6 +86,7 @@ export function createUi(o: UiOptions): GameUi {
     touch: matchMedia('(pointer: coarse)').matches,
     small: false,
     narrow: false,
+    low: false,
     mode: 'intro',
     pop: '',
     maze: { running: null, since: 0, at: null, tale: new MazeTale() },
@@ -88,6 +94,7 @@ export function createUi(o: UiOptions): GameUi {
     laptop: false,
     place: null,
     rat: null,
+    card: false,
     tool: 'hand',
     dot: false,
     prompts: [],
@@ -185,7 +192,8 @@ export function createUi(o: UiOptions): GameUi {
     const W = innerWidth,
       H = innerHeight,
       st = laptopEl.style;
-    const real = rect.w >= 680 && rect.h >= 420;
+    // On a page held upright the screen in the room is a letter box: there a finger gets the whole page to read and press on.
+    const real = rect.w >= 680 && rect.h >= 420 && !(v.touch && H > W);
     const x = real ? rect.x : 0,
       y = real ? rect.y : 0,
       w = real ? rect.w : W,
@@ -207,6 +215,7 @@ export function createUi(o: UiOptions): GameUi {
     }
     if (v.laptop) return;
     v.laptop = true;
+    v.card = false;
     document.exitPointerLock?.();
     wake();
     touchUi();
@@ -234,6 +243,7 @@ export function createUi(o: UiOptions): GameUi {
   const showRat = (id: RatId | null) => {
     if (v.rat === id) return;
     v.rat = id;
+    v.card = false;
     lastSelected = id;
     if (o.player().selected !== id) o.player().select(id);
     wake();
@@ -241,6 +251,10 @@ export function createUi(o: UiOptions): GameUi {
   };
   const ctx: AppCtx = {
     ...o,
+    tries: new Tries(),
+    get touch() {
+      return v.touch;
+    },
     live: { bump: touchUi },
     run(result, done) {
       if (result) notice(result, 'info', null);
@@ -263,6 +277,10 @@ export function createUi(o: UiOptions): GameUi {
   const actions: Actions = {
     go,
     closeRat: () => showRat(null),
+    openCard(open) {
+      v.card = open;
+      touchUi();
+    },
     setTool,
     setPop(p) {
       v.pop = p;
@@ -318,9 +336,13 @@ export function createUi(o: UiOptions): GameUi {
     if (!v.started || typing(e.target) || e.ctrlKey || e.metaKey || e.altKey || v.ask || v.moment) return;
     if (e.key === 'Escape') {
       if (v.laptop) {
-        if (v.place) go(null);
+        // First the way back the page itself shows, then the desktop, then out.
+        const up = laptopEl?.querySelector<HTMLElement>(UP);
+        if (up) up.click();
+        else if (v.place) go(null);
         else leaveLaptop();
-      } else if (v.rat) showRat(null);
+      } else if (v.rat && v.card && v.small) actions.openCard(false);
+      else if (v.rat) showRat(null);
       else if (v.mode === 'walk' && !document.pointerLockElement) actions.setPop('menu');
       else return;
       e.preventDefault();
@@ -345,6 +367,7 @@ export function createUi(o: UiOptions): GameUi {
       const touch = e.pointerType === 'touch';
       if (touch !== v.touch) {
         v.touch = touch;
+        place();
         restStick();
         touchUi();
       }
@@ -352,10 +375,12 @@ export function createUi(o: UiOptions): GameUi {
     if (e.type === 'pointerdown' || !document.pointerLockElement) wake();
   };
   const onSize = () => {
-    const narrow = innerWidth < 620 * scale,
-      small = narrow || innerHeight < 480 * scale;
-    if (narrow !== v.narrow || small !== v.small) {
+    const low = innerHeight < 480 * scale && innerWidth > innerHeight,
+      narrow = !low && innerWidth < 620 * scale,
+      small = narrow || low;
+    if (narrow !== v.narrow || low !== v.low) {
       v.narrow = narrow;
+      v.low = low;
       v.small = small;
       touchUi();
     }
@@ -416,9 +441,27 @@ export function createUi(o: UiOptions): GameUi {
       v.maze.at = null;
       touchUi();
     }),
-    o.bus.on('skill', touchUi),
+    o.bus.on('skill', e => {
+      const last = o.minds().lesson?.(e.id)?.last;
+      if (last?.trick === e.trick) ctx.tries.note(e.id, last);
+      touchUi();
+    }),
     o.bus.on('adopted', touchUi),
   ];
+
+  // ─────────────────────────────── the Back button of a phone
+  /** What lies over the bare room, counted as Escape would close it. */
+  const layers = (): number => {
+    if (!v.started) return 0;
+    const over = v.laptop ? 1 + +(v.place !== null) + +!!laptopEl?.querySelector(UP) : +(v.mode !== 'walk' && v.mode !== 'intro');
+    return over + +(v.rat !== null) + +(v.rat !== null && v.card && v.small) + +(v.pop !== '') + +(v.moment !== null) + +(v.ask !== null);
+  };
+  const back = createBack(() => {
+    if (v.ask) actions.closeAsk();
+    else if (v.moment) actions.closeMoment();
+    // It means what Escape means, and whoever listens for that knows what lies on top.
+    else document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', bubbles: true, cancelable: true }));
+  });
 
   // ─────────────────────────────── per frame: compare, seldom draw
   let minute = -1,
@@ -465,11 +508,16 @@ export function createUi(o: UiOptions): GameUi {
       let same = list.length === v.prompts.length;
       for (let i = 0; same && i < list.length; i++) same = list[i]!.key === v.prompts[i]!.key && list[i]!.text === v.prompts[i]!.text;
       if (same) return;
+      // On foot they change with every glance; anywhere else quite other choices mean that something has just ended.
+      if (v.mode !== 'walk' && newChoices(v.prompts, list)) wake();
       v.prompts = [...list] as Prompt[];
       touchUi();
     },
     toast(text, kind = 'info') {
       notice(text, kind, null);
+    },
+    hush(text) {
+      for (const n of v.notices) if (n.text === text) dropNotice(n.id);
     },
     away(lines, ratId = null) {
       if (!lines.length) return;
@@ -511,6 +559,7 @@ export function createUi(o: UiOptions): GameUi {
     },
     refresh() {
       photos.clear();
+      ctx.tries.clear();
       v.rat = null;
       v.place = null;
       v.notices = [];
@@ -583,6 +632,7 @@ export function createUi(o: UiOptions): GameUi {
         lastSelected = p.selected;
         if (!v.laptop) {
           v.rat = p.selected;
+          v.card = false;
           dirty = true;
           wake();
         }
@@ -600,7 +650,7 @@ export function createUi(o: UiOptions): GameUi {
           n.age += dt;
           if (n.age > (n.kind === 'info' ? SAID_FOR : NOTICE_FOR) + n.text.length * 0.02) dropNotice(n.id);
         }
-      if (v.started && guide.update(dt, s, p, o.minds(), v.touch, v.laptop || v.moment !== null || v.ask !== null)) {
+      if (v.started && guide.update(dt, s, p, o.minds(), v.touch, v.laptop || v.moment !== null || v.ask !== null || (v.low && v.rat !== null))) {
         v.hint = guide.text;
         dirty = true;
         wake();
@@ -629,8 +679,10 @@ export function createUi(o: UiOptions): GameUi {
         idle.draw(s, bare);
       }
       if (dirty) draw();
+      back.sync(layers());
     },
     dispose() {
+      back.dispose();
       for (const f of offs) f();
       removeEventListener('keydown', onKey);
       removeEventListener('pointermove', onPointer);

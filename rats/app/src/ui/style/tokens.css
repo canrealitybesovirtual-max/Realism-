@@ -44,6 +44,8 @@
   --safe-l: env(safe-area-inset-left, 0px);
   /* The insets are given in real pixels, whatever size the text is. */
   --scale: 1;
+  /* The strip of the chosen rat on a phone held sideways, where it stands beside the clock: all it can have, and no more than it needs. */
+  --strip: clamp(216px, 100vw / var(--scale) * 0.42, 312px);
   --ease: cubic-bezier(0.25, 0.8, 0.35, 1);
   position: absolute;
   inset: 0;

@@ -657,7 +657,7 @@ function hops(b: Build): void {
       }
     }
     for (const e of edge) {
-      if (t.clear(e.u, e.v) < t.need(0.026)) continue;
+      if (t.clear(e.u, e.v) < t.room(0.026)) continue;
       t.world(e.u, e.v, A);
       const side = t.thin ? 0 : e.ou ? inU : inV,
         dx = t.u.x * e.ou + t.v.x * e.ov,
@@ -677,7 +677,7 @@ function hops(b: Build): void {
           B.set(x, A.y, z);
           f.locate(B, q);
           f.world(q.u, q.v, B);
-          if (Math.hypot(B.x - x, B.z - z) > (f.thin ? 0.03 : 0.004) || B.y > A.y - 0.015 || B.y <= by || f.clear(q.u, q.v) < f.need(0.028))
+          if (Math.hypot(B.x - x, B.z - z) > (f.thin ? 0.03 : 0.004) || B.y > A.y - 0.015 || B.y <= by || f.clear(q.u, q.v) < f.room(0.028))
             continue;
           if (!open(B.x, B.y, B.z, A.x, A.y, A.z, t.item)) continue;
           best = f;
@@ -708,7 +708,7 @@ function hops(b: Build): void {
           Math.abs(B.y - A.y) > 0.2 ||
           f === best ||
           (gx * dx + gz * dz) / gap < 0.8 ||
-          f.clear(q.u, q.v) < f.need(0.026)
+          f.clear(q.u, q.v) < f.room(0.026)
         )
           continue;
         if (A.y > B.y + 0.001 && Math.hypot(bx - B.x, bz - B.z) < 0.01) continue;
@@ -762,7 +762,7 @@ function hops(b: Build): void {
           B.y += 0.06;
           if (r.locate(B, q) < 0.13) {
             r.world(q.u, q.v, B);
-            if (A.distanceTo(B) < 0.16 && t.clear(e.u, e.v) >= t.need(0.026)) {
+            if (A.distanceTo(B) < 0.16 && t.clear(e.u, e.v) >= t.room(0.026)) {
               g.link(t, e.u, e.v, r, q.u, q.v, 'jump', { climb: true, slack: 0.012 });
               break;
             }

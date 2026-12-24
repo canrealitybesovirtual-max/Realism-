@@ -7,8 +7,9 @@ import type { NavHit, RatId, RatView, Where } from '../core/types';
 import { CAGE } from '../world/kinds';
 import { fromEye, level, say, until, wait, type Ctx, type Task } from './ctx';
 import { POINT } from './hand/limb';
-import { DOOR, WALL, doorY, doorZ } from './reach';
+import { DOOR, FREE, LADEN, WALL, doorY, doorZ } from './reach';
 import { clamp, smooth } from './rig';
+import { homeOf } from './touching';
 import { EYE } from './walk';
 
 /** Trust it takes to be fine with being lifted, and with sitting on a shoulder (the steps of the mind's own ladder). */
@@ -25,6 +26,8 @@ const p = new Vector3(),
   n = new Vector3();
 /** Height of the eyes when bending down to reach there. */
 const LOW: Partial<Record<Where, number>> = { floor: 0.72, bed: 1.02 };
+/** Room between the point under its belly and what covers the lower part of the picture. */
+const CHIN = 0.032;
 type Hold = 'none' | 'over' | 'palm' | 'both';
 
 export class Carrying {
@@ -93,16 +96,20 @@ export class Carrying {
     const { c } = this,
       { cover } = c,
       cam = c.stage.camera,
-      near = c.mode === 'lean' ? 0.36 : 0.43,
-      half = near * Math.tan((cam.fov * Math.PI) / 360),
+      open = Math.tan((cam.fov * Math.PI) / 360),
+      // (Farther out where the picture is so low that the rat would fill it.)
+      near = c.mode === 'lean' ? clamp(0.108 / open, 0.36, 0.46) : 0.43,
+      half = near * open,
       // An open card does not hide the rat it is about: the hands hold it where there is room.
       aside = clamp(-cover.right * half * cam.aspect, -0.16, 0.16),
-      // On an upright phone the buttons stand above the card.
-      up = Math.min(0.14, (cover.bottom + (c.input.touch && cam.aspect < 1 ? 0.2 : 0)) * half);
-    // Leaning in one looks down along the arms, and the rat belongs in the lower half of that picture.
-    if (c.mode === 'lean') return fromEye(c, aside, near * Math.tan(cam.rotation.x) - clamp(half * 0.5, 0.06, 0.2) + up, near, out);
-    // Walking they are held before the chest, and come down in front of the eyes when one looks down at the rat or at the place it is to go.
-    return fromEye(c, aside, Math.max(-0.7, 0.92 * near * Math.tan(Math.min(0, cam.rotation.x)) - clamp(half * 0.8, 0.13, 0.25)) + up, near, out);
+      lean = c.mode === 'lean',
+      middle = near * Math.tan(lean ? cam.rotation.x : Math.min(0, cam.rotation.x)),
+      // Leaning in one looks down along the arms, and the rat belongs in the lower half of that picture. Walking they are held before the chest,
+      // and come down in front of the eyes when one looks down at the rat or at the place it is to go.
+      low = lean ? middle - clamp(half * 0.5, 0.06, 0.2) : Math.max(-0.7, 0.92 * middle - clamp(half * 0.8, 0.13, 0.25)),
+      // But always clear of the card and the buttons, however low the window is: chin and paws hang a little below the hands' hollow.
+      under = Math.max(cover.bottom, cover.keys);
+    return fromEye(c, aside, under ? Math.max(low, middle + Math.min(0.02, (2 * under - 1) * half + CHIN)) : low, near, out);
   }
   private shoulderSpot(out: Vector3, peek: number): Vector3 {
     const { c } = this,
@@ -228,7 +235,7 @@ export class Carrying {
   }
   private bring(l: Ctx['main'], at: Vector3, back: Vector3, slope: number): void {
     const { c } = this;
-    if (at.x < WALL + 0.06 || (l.inCage && at.x < WALL + 0.2)) l.into(c.space, at, POINT.palm, back, slope, null, this.holding !== null);
+    if (at.x < WALL + 0.06 || (l.inCage && at.x < WALL + 0.2)) l.into(c.space, at, POINT.palm, back, slope, null, this.holding ? LADEN : FREE);
     else {
       f.subVectors(at, c.stage.camera.position);
       f.y *= 0.2;
@@ -239,10 +246,27 @@ export class Carrying {
   }
 
   // ─────────────────────────────── up
+  /** The answer that a rat cannot be reached, for as long as that is so. */
+  private told: string | null = null;
+  beyond(id: RatId | null): void {
+    const { c } = this;
+    if (this.told) c.ui().hush(this.told);
+    this.told = null;
+    if (!id) return;
+    const r = c.state.rats[id]!,
+      rt = this.rt(id)!,
+      { x, z } = rt.body.pos,
+      den = homeOf(c, rt.body.pos),
+      where = den ? ` in the ${den.kind === 'tunnel' ? 'tunnel' : 'nest box'}` : rt.body.mode === 'wheel' ? ' in the wheel' : x > WALL - 0.2 && (z < DOOR.z0 || z > DOOR.z1) ? ', beside the door' : '';
+    this.told = `${r.name} is just out of reach${where}. Keep still: ${r.sex === 'f' ? 'she' : 'he'} may come to your hand.`;
+    c.ui().toast(this.told);
+  }
   /** Pick a rat up: from the cage by way of the door, or from bed, desk or floor. */
   *lift(id: RatId, willing: boolean): Task {
     const { c } = this,
-      m = c.main,
+      on = this.rt(id)?.body.pos;
+    if (on && c.state.rats[id]?.where === 'cage') c.suit(p.copy(on).setY(on.y + 0.04));
+    const m = c.main,
       r = c.state.rats[id],
       rt = this.rt(id);
     if (!r || !rt) return;
@@ -295,7 +319,7 @@ export class Carrying {
           // Beside the door the wire is in the way: say so at once, and wait there with an open hand in case it comes.
           const told = short > 1.2;
           if (inCage && m.goal.share < 1 && t > 0.8) short += dt;
-          if (!told && short > 1.2) say(c, `${r.name} is just out of reach, beside the door. Keep still: ${r.sex === 'f' ? 'she' : 'he'} may come to your hand.`);
+          if (!told && short > 1.2) this.beyond(id);
           if (rt.body.speed > 0.35 && m.gap < 0.35) hurry += dt;
           if (told && t > 6) return;
           if (t > 6 || hurry > 1.6) return void say(c, `${r.name} would rather not be picked up now. Sit still for a while, or offer a treat.`);
@@ -306,6 +330,7 @@ export class Carrying {
       const gentle = willing || (r.trust >= 0.17 && rt.mood.fear < 0.5);
       c.minds().stimulus({ kind: 'grab', ratId: id, gentle });
       this.holding = id;
+      this.beyond(null);
       this.pos.copy(rt.body.pos);
       this.last.copy(this.pos);
       this.vel.set(0, 0, 0);

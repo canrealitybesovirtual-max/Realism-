@@ -58,14 +58,16 @@ export interface Ctx {
   /** Bent down for the moment to reach something: height of the eyes, 0 = upright. */
   bend: number;
   /** What the eyes stay with while bending. */ readonly watch: Vector3;
-  /** Share of the picture that the open rat card covers: from the right (below 0: from the left) and from below. */
-  readonly cover: { right: number; bottom: number };
+  /** Share of the picture that the open rat card covers: from the right (below 0: from the left) and from below; `keys`: up to where the buttons stand below its middle. */
+  readonly cover: { right: number; bottom: number; keys: number };
   enter(m: PlayerMode): void;
   /** Hands and rats need time to go on: ends a pause, and says so. */
   wake(): void;
   /** Start a task; false when the hands are busy. */
   start(t: Task): boolean;
   readonly busy: boolean;
+  /** Something in the cage is to be touched there: the other hand does it when only that one gets round what is in the way. */
+  suit(at: Vector3): void;
 }
 
 /** 0..1 how far one looks down through the roof of the cage: hands then come from before its door, never from where the eyes are. */

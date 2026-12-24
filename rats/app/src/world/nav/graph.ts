@@ -272,7 +272,7 @@ export class Graph {
       if (!pick) continue;
       const u = pick.thin ? pick.lenU / 2 : rng() * pick.lenU,
         v = rng() * pick.lenV;
-      if (pick.clear(u, v) < pick.need(radius) || !this.open(pick, u, v)) continue;
+      if (pick.clear(u, v) < pick.room(radius) || !this.open(pick, u, v)) continue;
       this.hit(pick, u, v, out);
       return true;
     }

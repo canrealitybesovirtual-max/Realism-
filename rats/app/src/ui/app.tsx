@@ -13,6 +13,7 @@ export interface View {
   touch: boolean;
   /** a phone in any position, or a window as small as one */ small: boolean;
   /** upright and narrow */ narrow: boolean;
+  /** a phone on its side: hardly any height */ low: boolean;
   mode: PlayerMode;
   /** what hangs open under the clock */ pop: Pop;
   /** the maze: who runs, for how many seconds, and which run the card is turned to */
@@ -21,6 +22,7 @@ export interface View {
   laptop: boolean;
   place: Place | null;
   rat: RatId | null;
+  /** its card is open in full, where it begins as a strip */ card: boolean;
   tool: ToolId;
   dot: boolean;
   prompts: readonly Prompt[];
@@ -32,6 +34,7 @@ export interface View {
 export interface Actions {
   go(p: Place | null): void;
   closeRat(): void;
+  openCard(open: boolean): void;
   /** Walks over to the laptop and opens it there. */ visit(p: Place | null): void;
   setTool(t: ToolId): void;
   setPop(p: Pop): void;
@@ -57,6 +60,7 @@ export function App({ v, a, ctx }: { v: View; a: Actions; ctx: AppCtx }) {
             touch={v.touch}
             small={v.small || v.touch}
             narrow={v.narrow}
+            low={v.low}
             mode={v.mode}
             pop={v.pop}
             maze={v.maze}
@@ -75,6 +79,8 @@ export function App({ v, a, ctx }: { v: View; a: Actions; ctx: AppCtx }) {
               form={v.narrow ? 'sheet' : 'side'}
               small={v.small}
               mode={v.mode}
+              open={v.card}
+              onOpen={a.openCard}
               onClose={a.closeRat}
               onVet={() => a.visit({ app: 'supplies', page: 'vet', id: v.rat! })}
               onPage={() => a.visit({ app: 'rats', id: v.rat! })}

@@ -10,7 +10,7 @@ import { parts } from '../world/shapes';
 import { useApp } from './ctx';
 import { Icon } from './icons';
 import { ART, KIND_ART, KIND_NAME } from './goods';
-import { Meter } from './parts';
+import { drawnAt, Meter, useUnit } from './parts';
 import { fitInCage, turnInCage, type Spot } from './placing';
 
 const W = 1000,
@@ -41,7 +41,6 @@ function Thing({ kind, variant, x, z, yaw, cls }: { kind: ItemKind; variant: num
   const s = Math.sin(yaw) * K,
     c = Math.cos(yaw) * K,
     fp = footprint(kind, variant);
-  let r = 0;
   // The drawing on top stays upright and fits inside the footprint.
   const x0 = Math.min(...fp.map(f => f.x)),
     x1 = Math.max(...fp.map(f => f.x + f.w)),
@@ -52,7 +51,6 @@ function Thing({ kind, variant, x, z, yaw, cls }: { kind: ItemKind; variant: num
     art = Math.min(128, Math.min(x1 - x0, z1 - z0) * K * 0.92),
     px = sx(z) + (u * Math.sin(yaw) - w * Math.cos(yaw)) * K,
     py = sy(x) + (u * Math.cos(yaw) + w * Math.sin(yaw)) * K;
-  for (const f of fp) r = Math.max(r, Math.hypot(f.x, f.z), Math.hypot(f.x + f.w, f.z + f.h));
   return (
     <g class={cls}>
       <g transform={`matrix(${s} ${c} ${-c} ${s} ${sx(z)} ${sy(x)})`}>
@@ -74,7 +72,6 @@ function Thing({ kind, variant, x, z, yaw, cls }: { kind: ItemKind; variant: num
           <path class="gs" d={ART[KIND_ART[kind]].s} />
         </g>
       )}
-      <circle class="hit" cx={sx(z)} cy={sy(x)} r={Math.max(44, r * K * 0.75)} />
     </g>
   );
 }
@@ -82,7 +79,8 @@ function Thing({ kind, variant, x, z, yaw, cls }: { kind: ItemKind; variant: num
 export function CagePlan({ placing, onPlaced, onStop }: { placing: ItemKind | null; onPlaced(): void; onStop(): void }) {
   const app = useApp(),
     s = app.getState(),
-    svg = useRef<SVGSVGElement>(null);
+    svg = useRef<SVGSVGElement>(null),
+    u = useUnit(svg, W + 2 * PAD, H + 2 * PAD);
   const tall = s.housing.cage === 'tall',
     [up, setUp] = useState(false),
     [pick, setPick] = useState<string | null>(null);
@@ -95,10 +93,8 @@ export function CagePlan({ placing, onPlaced, onStop }: { placing: ItemKind | nu
   const chosen = pick ? (here.find(i => i.id === pick) ?? null) : null;
 
   const world = (e: PointerEvent) => {
-    const r = svg.current!.getBoundingClientRect();
-    const u = ((e.clientX - r.left) / r.width) * (W + 2 * PAD) - PAD,
-      v = ((e.clientY - r.top) / r.height) * (H + 2 * PAD) - PAD;
-    return { z: CAGE.z1 - u / K, x: CAGE.x0 + v / K };
+    const [x, y] = drawnAt(svg.current!, W + 2 * PAD, H + 2 * PAD, e);
+    return { z: CAGE.z1 - (x - PAD) / K, x: CAGE.x0 + (y - PAD) / K };
   };
   /** The nearest place to the pointer where it fits; null when the cage has no room for it at all. */
   const spot = (kind: ItemKind, x: number, z: number, a: number, it: PlacedItem | null): Spot | null =>
@@ -251,10 +247,14 @@ export function CagePlan({ placing, onPlaced, onStop }: { placing: ItemKind | nu
         {s.housing.bedding !== 'none' && <rect x={6} y={6} width={W - 12} height={H - 12} rx={10} fill="url(#litter)" />}
         {upper && <rect class="deck" x={sx(DECK.z1)} y={0} width={sx(DECK.z0) - sx(DECK.z1)} height={H} rx={10} />}
         <path class="doorgap" d={`M${sx(CAGE.door.z1)} ${H}H${sx(CAGE.door.z0)}`} />
-        <text class="doort" x={(sx(CAGE.door.z0) + sx(CAGE.door.z1)) / 2} y={H - 13} text-anchor="middle">
+        <text class="doort" x={(sx(CAGE.door.z0) + sx(CAGE.door.z1)) / 2} y={H - 7 * u} text-anchor="middle" style={{ fontSize: `${12.5 * u}px` }}>
           Door
         </text>
         {s.housing.divider && <path class="dividerl" d={`M${sx(DIVIDER_Z)} 0V${H}`} />}
+        {/* A finger beside a small thing means it; where things lie close, what is really touched comes first. */}
+        {here.map(i => (
+          <circle key={i.id} class="hit" cx={sx(i.z)} cy={sy(i.x)} r={22 * u} onPointerDown={e => downOn(e, i)} />
+        ))}
         {[...here]
           .sort((a, b) => a.y - b.y)
           .map(i => (

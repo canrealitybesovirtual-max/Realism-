@@ -221,6 +221,7 @@ export class Studio {
       clear: r.autoClear,
       tone: r.toneMapping,
       pix: this.assets.shared.uPix.value,
+      lens: this.assets.shared.uLens.value.clone(),
       xr: r.xr.enabled,
     };
     r.shadowMap.enabled = true;
@@ -228,6 +229,7 @@ export class Studio {
     r.autoClear = true;
     r.toneMapping = THREE.NoToneMapping;
     r.xr.enabled = false;
+    this.assets.shared.uLens.value.setScalar(0);
     this.assets.shared.uPix.value = (2 * Math.tan((this.camera.fov * Math.PI) / 360)) / px;
     r.setRenderTarget(this.shot);
     r.render(this.scene, this.camera);
@@ -242,6 +244,7 @@ export class Studio {
     r.toneMapping = was.tone;
     r.xr.enabled = was.xr;
     this.assets.shared.uPix.value = was.pix;
+    this.assets.shared.uLens.value.copy(was.lens);
 
     const raw = new Uint8Array(size * size * 4);
     await r.readRenderTargetPixelsAsync(this.out, 0, 0, size, size, raw);

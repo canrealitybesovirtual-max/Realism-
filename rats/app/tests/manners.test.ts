@@ -2,6 +2,7 @@ import { Vector3 } from 'three';
 import { describe, expect, it, vi } from 'vitest';
 import type { Rat } from '../src/core/types';
 import type { Agent } from '../src/mind/agent';
+import { nearYou } from '../src/mind/places';
 import { allogroom, playFight } from '../src/mind/social';
 import { WorldModel } from '../src/world/model';
 import { CAGE } from '../src/world/kinds';
@@ -125,7 +126,7 @@ describe('manners', () => {
       still(B);
       B.hold = 0;
       A.begin('playFight', 2, playFight(A, B));
-      A.needs.play = B.needs.play = 1;
+      A.romp = B.romp = 1;
       h.run(9, () => {
         if (A.act.id !== 'wrestle' || A.act.t < 0.4) return;
         romps++;
@@ -154,5 +155,45 @@ describe('manners', () => {
     }
     // (A step or two in the doorway itself.)
     expect(through).toBeLessThan(6);
+  });
+  it('washing or sniffing each other nobody sits with its rump out through the wire', () => {
+    let looks = 0,
+      out = 0;
+    for (const seed of [51, 52, 53, 54]) {
+      const h = house(seed, clear),
+        rats = [h.add('f', 63), h.add('f', 64)];
+      friends(h.s, rats[0]!, rats[1]!);
+      friends(h.s, rats[1]!, rats[0]!);
+      for (const hour of [12, 20]) {
+        at(h.s, hour);
+        let n = 0;
+        h.run(300, () => {
+          if (n++ % 15) return;
+          for (const r of rats) {
+            const a = agent(h, r),
+              { pos, fwd, mode } = a.body,
+              k = 0.075 * a.size,
+              x = pos.x - k * fwd.x,
+              z = pos.z - k * fwd.z;
+            if (mode !== 'ground') continue;
+            looks++;
+            if (Math.max(x - CAGE.x1, CAGE.x0 - x, z - CAGE.z1, CAGE.z0 - z) > 0.012) out++;
+          }
+        });
+      }
+    }
+    // (Every fortieth look before they minded their backs.)
+    expect(out / looks).toBeLessThan(0.005);
+  });
+  it('with the door open a rat that comes to see you comes to where your hand gets', () => {
+    const h = house(3, clear),
+      a = agent(h, (h.add('f', 120, { trust: 0.9 }), h.run(0.1), Object.values(h.s.rats)[0]!)),
+      to = new Vector3();
+    h.you.set(CAGE.x1 + 0.4, 1.1, 0.45);
+    h.run(0.1);
+    expect(nearYou(a, to) && to.z).toBeGreaterThan(0.35);
+    h.s.housing.doorOpen = true;
+    expect(nearYou(a, to)).toBe(true);
+    expect(to.z).toBeLessThan(CAGE.door.z1 + 0.09);
   });
 });

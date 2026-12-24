@@ -1,6 +1,6 @@
 /** One arm in motion: springs toward where it is wanted, bends its fingers one after the other, and finds its way through the cage door. */
 import { Object3D, Quaternion, Vector3 } from 'three';
-import { CageSpace, WALL, elbowAt, grip, handTurn, shoulderAt, thread, wayOut } from '../reach';
+import { CageSpace, FREE, WALL, elbowAt, grip, handTurn, shoulderAt, thread, wayOut } from '../reach';
 import { smooth } from '../rig';
 import { CAGE } from '../../world/kinds';
 import type { Arm, Side } from './model';
@@ -108,10 +108,10 @@ export class Limb {
     g.share = 1;
   }
   /** Reach into the cage through its door. False when something is in the way and the hand stops short. */
-  into(space: CageSpace, target: Vector3, local: Vector3, back = UP, slope = 0.12, skip: string | null = null, must = false): boolean {
+  into(space: CageSpace, target: Vector3, local: Vector3, back = UP, slope = 0.12, skip: string | null = null, give = FREE): boolean {
     this.wantAway = false;
     this.inCage = true;
-    return space.reach(target, local, back, slope, this.side, this.goal, skip, must);
+    return space.reach(target, local, back, slope, this.side, this.goal, skip, give, this.pose === 'pinch');
   }
 
   /** `body`: where the eyes of the one it belongs to are, and which way that one looks. */

@@ -6,6 +6,7 @@ import { EASY, RIDES } from './carrying';
 import { lampText } from './chores';
 import { nameOf } from './ctx';
 import { ITEM_NAME } from './placing';
+import { isMaze } from '../world/kinds';
 
 export const CUE_WORD: Record<TrickId, string> = {
   come: 'Call: come',
@@ -108,6 +109,7 @@ export class Prompts {
       n = nameOf(c, id),
       t = c.aim,
       r = c.state.rats[id]!;
+    if (t.kind === 'tv' && c.mode !== 'lean') this.tv(a);
     if (c.mode === 'lean') this.add('E', `Set ${n} down in the cage`, () => a.setDown('cage'));
     else if ((t.kind === 'cage' && t.distance < 2.4) || (t.zone === null && a.nearCage())) this.add('E', `Put ${n} back in the cage`, () => a.setDown('cage'));
     else if (t.zone && t.zone !== 'cage' && t.distance < 2.6 && c.aim.spot.distanceTo(c.stage.camera.position) < 2.1)
@@ -174,8 +176,11 @@ export class Prompts {
       } else door('E');
       return;
     }
-    if (a.touching.lying) this.add('E', 'Take your hand back', () => a.touching.takeBack());
-    else if (item && (open || item.kind === 'waterBottle')) {
+    if (a.touching.lying) {
+      this.add('E', 'Take your hand back', () => a.touching.takeBack());
+      // It lies there for whoever dares; the one that is chosen can be picked up all the same.
+      if (rat && open) this.pick(a, rat);
+    } else if (item && (open || item.kind === 'waterBottle')) {
       const move = `Move the ${ITEM_NAME[item.kind]}`;
       if (item.kind === 'nestBox') {
         this.add('E', item.lid ? 'Close the lid' : 'Lift the lid', () => a.lid(item));
@@ -199,6 +204,15 @@ export class Prompts {
     door('C');
   }
 
+  /** From anywhere, also with a rat in the hands: this is what sofas and shoulders are for. */
+  private tv(a: Act): void {
+    const { on } = a.c.state.room.tv;
+    this.add('E', on ? 'Next channel' : 'Turn the TV on', () => a.tv(on ? 1 : 0));
+    if (!on) return;
+    this.add('R', 'Last channel', () => a.tv(-1));
+    this.add('F', 'Turn the TV off', () => a.tv(null));
+  }
+
   private walk(a: Act): void {
     const { c } = a,
       t = c.aim,
@@ -217,8 +231,9 @@ export class Prompts {
     } else if (t.kind === 'cage' || t.kind === 'door' || t.kind === 'rat') this.add('E', 'Lean in to the cage', () => c.enter('lean'));
     else if (t.kind === 'laptop') this.add('E', 'Sit down at the laptop', () => c.enter('laptop'));
     else if (t.kind === 'lamp') this.add('E', lampText(c, t.lamp!), () => a.switchLamp(t.lamp!));
+    else if (t.kind === 'tv') this.tv(a);
     else if (t.kind === 'curtains') this.add('E', c.state.room.curtains > 0.5 ? 'Draw the curtains' : 'Open the curtains', () => a.drapes());
-    else if (t.kind === 'maze' || (t.kind === 'item' && t.item?.zone === 'maze')) this.add('E', 'Look at the maze from above', () => c.enter('maze'));
+    else if (t.kind === 'maze' || (t.kind === 'item' && t.item?.zone === 'maze')) this.add('E', c.state.items.some(i => isMaze(i.kind)) ? 'Look at the maze from above' : 'Lay out the maze here', () => c.enter('maze'));
     else if (!sit && (t.kind === 'bed' || t.kind === 'stool')) {
       const s = t.kind;
       this.add('E', `Sit on the ${s}`, () => a.sit(s));

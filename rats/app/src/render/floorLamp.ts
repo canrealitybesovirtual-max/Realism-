@@ -302,10 +302,14 @@ function linenShade(u: RoomUniforms): THREE.MeshStandardMaterial {
     shader.fragmentShader = shader.fragmentShader.replace(
       '#include <emissivemap_fragment>',
       `#include <emissivemap_fragment>
-  float level = ( vRoomPos.y - ${(shape.at[1] + BULB.y).toFixed(3)} ) / 0.1;
-  totalEmissiveRadiance *= ( 0.55 + 0.75 / ( 1.0 + level * level ) ) * ( gl_FrontFacing ? 1.0 : 1.7 );`,
+  // The cloth is lit most level with the bulb. What comes through goes mostly straight on: where the line of sight passes the bulb there is a
+  // hot spot, near white, and toward the rims and the outline the shade sinks into the colour of the linen.
+  vec3 toBulb = vec3( ${shape.at[0].toFixed(3)}, ${(shape.at[1] + BULB.y).toFixed(3)}, ${shape.at[2].toFixed(3)} ) - vRoomPos;
+  float up = toBulb.y / ${((r0 + r1) / 2).toFixed(3)}, past = length( cross( toBulb, normalize( vRoomPos - cameraPosition ) ) ) / 0.062;
+  float lit = 0.72 / pow( 1.0 + up * up, 1.5 ) + 0.75 / ( 1.0 + past * past );
+  totalEmissiveRadiance *= mix( vec3( 1.0, 0.74, 0.46 ), vec3( 1.0, 0.95, 0.86 ), min( 1.0, lit ) ) * lit * ( gl_FrontFacing ? 1.0 : 1.7 );`,
     );
   };
-  m.customProgramCacheKey = () => 'lampshade1';
+  m.customProgramCacheKey = () => 'lampshade2';
   return m;
 }

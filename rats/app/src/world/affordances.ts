@@ -16,6 +16,7 @@ interface Opt {
   on?: string;
   /** Only where the hind part of the body has floor under it too. */
   whole?: boolean;
+  room?: Affordance['room'];
 }
 /** Body centre to mouth when a 0.21 m rat leans to something low in front of it. Slightly under half its length. */
 export const REACH = 0.092;
@@ -65,6 +66,7 @@ export function buildAffordances(zone: Where, placed: readonly Placed[], h: Hous
       capacity: o.cap ?? 1,
       users: new Set<RatId>(),
       value: o.value ?? (() => 1),
+      ...(o.room && { room: o.room }),
     };
     out.push(a);
     return true;
@@ -130,9 +132,11 @@ export function buildAffordances(zone: Where, placed: readonly Placed[], h: Hous
         break;
       case 'nestBox': {
         const y = p.y + 0.012,
-          c = V(p.x, y, p.z);
+          c = V(p.x, y, p.z),
+          room = { x: p.x, z: p.z, yaw: p.yaw, hx: D.nest.x / 2 - D.nest.t, hz: D.nest.z / 2 - D.nest.t };
         add(`${it.id}:sleep`, p, 'sleep', lx(p.x, p.yaw, -0.03, -0.005), y, lz(p.z, p.yaw, -0.03, -0.005), p.yaw + Math.PI / 2, c, {
           cap: 4,
+          room,
         });
         add(
           `${it.id}:hide`,
@@ -144,7 +148,7 @@ export function buildAffordances(zone: Where, placed: readonly Placed[], h: Hous
           // Along the box (it is not deep enough to stand across), eyes on the hole.
           p.yaw + Math.PI / 2,
           V(lx(p.x, p.yaw, D.nest.holeX, D.nest.z / 2), y + 0.03, lz(p.z, p.yaw, D.nest.holeX, D.nest.z / 2)),
-          { cap: 4 },
+          { cap: 4, room },
         );
         add(`${it.id}:roof`, p, 'perch', p.x, p.y + D.nest.h, p.z, p.yaw, V(p.x, p.y + D.nest.h, p.z), { cap: 2 });
         break;

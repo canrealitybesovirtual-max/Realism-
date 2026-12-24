@@ -1,11 +1,12 @@
 import { DAY, SPEEDS, type Bus, type Commands, type GameState, type ItemKind, type LampId, type PlacedItem, type Rat, type Rng } from '../core/types';
+import { SCREEN } from '../core/tv';
 import { CAGE, CAPACITY, ZONES } from '../world/kinds';
 import { halfOf } from '../world/divide';
 import { again, recordAlerts, say } from './alerts';
 import { BEDDING_STOCK, BOWL_G, catalogEntry, VET_CHECKUP, VET_NEUTER, VET_TREAT, type StockKey } from './catalog';
 import { fillBottle, fillBowl, supplies, tables } from './feeding';
 import { addReputation, pay, showBar } from './economy';
-import { depart, nursing } from './family';
+import { depart, nursing, trickWord } from './family';
 import { give } from './giving';
 import { signOf, fallIll, words } from './health';
 import { CAGE_LIMIT, fittings, residents, sideOf } from './housing';
@@ -279,7 +280,7 @@ export function createCommands(getState: () => GameState, bus: Bus, rng: Rng, no
       if (wants.sex && wants.sex !== r.sex) return `They are looking for a ${wants.sex === 'f' ? 'female' : 'male'}.`;
       if (ageDays(r, bio) > wants.maxAgeDays) return `They hoped for somebody younger than ${Math.round(wants.maxAgeDays / 30.44)} months.`;
       if (r.trust < wants.minTrust) return `They want a rat who is easier with people. Spend more time with ${w.their === 'her' ? 'her' : 'him'} first.`;
-      if (wants.trick && (r.skills[wants.trick]?.level ?? 0) < 0.65) return `They need a rat who reliably knows “${wants.trick}”.`;
+      if (wants.trick && (r.skills[wants.trick]?.level ?? 0) < 0.65) return `They hope for a rat who can ${trickWord(wants.trick)} without fail.`;
       const going = [r];
       if (wants.pairs) {
         const friend = Object.values(s.rats).filter((o) => o !== r && o.sex === r.sex && !notReady(s, o) && ageDays(o, bio) <= wants.maxAgeDays && o.trust >= wants.minTrust * 0.8)
@@ -333,6 +334,14 @@ export function createCommands(getState: () => GameState, bus: Bus, rng: Rng, no
       if (s.room.lamps[id] === on) return;
       s.room.lamps[id] = on;
       bus.emit('sound', { id: 'switch', pos: SWITCH_AT[id], gain: 0.6, pitch: on ? 1.05 : 0.95 });
+      changed('settings');
+    },
+    setTv(on, channel) {
+      const { tv } = getState().room;
+      if (tv.on === on && (channel ?? tv.channel) === tv.channel) return;
+      tv.on = on;
+      if (channel !== undefined) tv.channel = channel;
+      bus.emit('sound', { id: 'type', pos: [SCREEN.x, SCREEN.y, SCREEN.z], gain: 0.5, pitch: on ? 1.2 : 0.9 });
       changed('settings');
     },
     setCurtains(open) { if (Number.isFinite(open)) getState().room.curtains = clamp(open); },

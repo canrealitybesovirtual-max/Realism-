@@ -20,8 +20,6 @@ export class Views {
   spec: FurSpec;
   private stamp = 0; private last = 0;
   private readonly cost: LevelCost[] = [];
-  /** Lens of the camera: distance in focus, its opening and the widest blur, both in pixels. */
-  private lens: THREE.Vector3 | null = null;
   /** Wall seconds since the last frame: the coat adapts to the camera even while the game is paused. */
   since = 0;
   constructor(
@@ -47,7 +45,8 @@ export class Views {
     camera.updateWorldMatrix(true, false);
     frustum.setFromProjectionMatrix(m4.multiplyMatrices(camera.projectionMatrix, w4.copy(camera.matrixWorld).invert()));
     camPos.setFromMatrixPosition(camera.matrixWorld);
-    this.lens = (camera.userData.lens as THREE.Vector3 | undefined) ?? null;
+    const lens = camera.userData.lens as THREE.Vector3 | undefined;
+    if (lens) this.assets.shared.uLens.value.copy(lens); else this.assets.shared.uLens.value.setScalar(0);
     for (const v of this.list) v.measure();
     this.list.sort(larger);
     for (let i = 0; i < 3; i++) this.cost[i] = this.assets.levels[i]!.cost;
@@ -56,8 +55,8 @@ export class Views {
 
   /** Radius of the lens blur at a distance, pixels. */
   blurAt(d: number): number {
-    const l = this.lens;
-    return l ? Math.min(l.z, (l.y * Math.abs(d - l.x)) / d) : 0;
+    const l = this.assets.shared.uLens.value;
+    return Math.min(l.z, (l.y * Math.abs(d - l.x)) / d);
   }
 
   readonly camera = camPos;
@@ -162,7 +161,7 @@ class View implements RatView, Share {
     if (this.fresh || dt <= 0) { this.last.copy(p); this.speed.set(0, 0, 0); }
     else {
       v.copy(p).sub(this.last).multiplyScalar(1 / dt);
-      if (v.lengthSq() > 9) v.set(0, 0, 0);
+      if (!(v.lengthSq() < 9)) v.set(0, 0, 0); // a leap across the room, or no number at all, would stay in the smoothed speed
       this.speed.lerp(v, 1 - Math.exp(-dt * 9));
       this.last.copy(p);
     }

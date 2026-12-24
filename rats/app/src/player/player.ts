@@ -3,6 +3,7 @@
  * Order of a frame: input, mode, camera, aim, hands, prompts.
  */
 import { Vector3 } from 'three';
+import { zap } from '../core/channels';
 import { makeRng } from '../core/rng';
 import { LIVE_SPEED, type Speed } from '../core/types';
 import type {
@@ -25,7 +26,7 @@ import type {
 } from '../core/types';
 import type { StickVisual } from '../ui/ui';
 import type { WorldExtras } from '../world/world';
-import { CAGE } from '../world/kinds';
+import { CAGE, ownsMaze } from '../world/kinds';
 import { Aim } from './aim';
 import { Carrying } from './carrying';
 import { curtains, door, fill, lamp, lid, sign, sweep } from './chores';
@@ -123,7 +124,8 @@ export class Act {
         release: () => this.release(),
         tap: t => this.tap(t),
         key: k => this.key(k),
-        press: () => this.press(),
+        answers: () => this.press(false),
+        press: () => void this.press(true),
         captures: () => this.c.mode === 'walk' || this.c.mode === 'sit',
         busy: () => o.ui().modal || this.c.mode === 'intro' || this.c.mode === 'laptop' || this.fading > 0,
         walks: () => this.c.mode === 'walk',
@@ -155,7 +157,7 @@ export class Act {
       selected: null,
       clock: 0,
       bend: 0,
-      cover: { right: 0, bottom: 0 },
+      cover: { right: 0, bottom: 0, keys: 0 },
       watch: new Vector3(),
       enter: m => this.enter(m),
       wake: () => this.wake(),
@@ -163,8 +165,13 @@ export class Act {
       get busy() {
         return act.hands.busy;
       },
+      suit: at => this.hands.suit(at),
     };
-    this.touching = new Touching(this.c, id => this.start(this.carry.lift(id, true)));
+    this.touching = new Touching(
+      this.c,
+      id => this.start(this.carry.lift(id, true)),
+      id => this.carry.beyond(id),
+    );
     this.carry = new Carrying(this.c);
     this.placing = new Placing(this.c);
     this.maze = new Mazing(this.c);
@@ -221,6 +228,10 @@ export class Act {
       c.ui().toast('Set your rat down first.');
       return;
     }
+    if (m === 'maze' && !ownsMaze(c.state)) {
+      c.ui().toast('For that you need the maze kit. The shop on the laptop has one.');
+      return;
+    }
     if (was === 'maze') {
       // Whoever is still on the board is carried home first, behind closed eyes.
       if (m === 'walk' && !this.fading && this.maze.occupied) {
@@ -245,6 +256,7 @@ export class Act {
       walker.pitch = rig.now.pitch;
     }
     c.mode = m;
+    this.eyes.regard.begin(null);
     this.leaving = false;
     this.pick = this.under = this.overRat = null;
     this.overX = c.input.px;
@@ -269,9 +281,12 @@ export class Act {
     } else if (m === 'sit') {
       const s = SEATS[this.eyes.seat];
       v.set(s.x, s.y, s.z);
-      facing(LOOK, v, at.set(s.lookX, s.lookY, s.lookZ));
+      // One sits down beside a rat to be with it; otherwise the cage is what one looks at.
+      const id = this.eyes.regard.beside(c, v);
+      facing(LOOK, v, id ? c.minds().runtimes.get(id)!.body.pos : at.set(s.lookX, s.lookY, s.lookZ));
       walker.yaw = LOOK.yaw;
       walker.pitch = LOOK.pitch;
+      this.eyes.regard.begin(id);
     } else if (m === 'maze') {
       this.maze.enter();
     }
@@ -335,7 +350,7 @@ export class Act {
     if (c.tool === 'treat' && touch && c.mode === 'lean' && a.zone === 'cage') return true;
     if (c.tool === 'hand' && a.kind === 'rat' && a.rat) {
       const why = this.touching.canPet(a.rat);
-      if (!why) {
+      if (!why || why === 'home') {
         this.hands.hold(a.rat);
         return true;
       }
@@ -347,16 +362,17 @@ export class Act {
     else if (this.hands.letGo()) this.taken = true;
   }
 
-  /** A click with the pointer still free: the cage, the laptop or a lamp answers at once instead of the click only catching the mouse. */
-  private press(): boolean {
+  /** A click with the pointer still free: the cage, the laptop or a lamp answers instead of the click only catching the mouse. `act`: it does. */
+  private press(act: boolean): boolean {
     const { c } = this;
     if (this.carry.holding || this.hands.busy) return false;
     this.cast(true);
-    const { kind, rat, lamp } = c.aim;
-    if (lamp && c.mode !== 'intro') this.switchLamp(lamp);
-    else if (kind === 'laptop') this.enter('laptop');
-    else if (kind === 'cage' || kind === 'door' || (kind === 'rat' && c.state.rats[rat!]?.where === 'cage')) this.enter('lean');
-    else return false;
+    const { kind, rat, lamp } = c.aim,
+      cage = kind === 'cage' || kind === 'door' || (kind === 'rat' && c.state.rats[rat!]?.where === 'cage');
+    if (!lamp && kind !== 'laptop' && !cage) return false;
+    if (!act) return true;
+    if (lamp) this.switchLamp(lamp);
+    else this.enter(cage ? 'lean' : 'laptop');
     return true;
   }
 
@@ -455,9 +471,17 @@ export class Act {
       this.prompts.fire(m[1]!);
     }
   }
+  /** The rat one would crouch down to: the one looked at, else one at one's feet. */
+  below(): RatId | null {
+    const { rat } = this.c.aim;
+    return rat && this.c.state.rats[rat]?.where === 'floor' ? rat : this.atYourFeet();
+  }
   crouch(on: boolean): void {
-    const { c } = this;
-    if (c.aim.kind && c.aim.distance < 3) c.watch.copy(c.aim.point);
+    const { c } = this,
+      id = on ? this.below() : null;
+    this.eyes.regard.begin(id);
+    if (id) c.watch.copy(c.minds().runtimes.get(id)!.body.pos);
+    else if (c.aim.kind && c.aim.distance < 3) c.watch.copy(c.aim.point);
     else fromEye(c, 0, -0.3, 4, c.watch);
     this.crouched = on;
     this.sincePrompt = 9;
@@ -494,6 +518,11 @@ export class Act {
     const { c } = this;
     if (this.hands.there && !this.carry.holding) this.hands.start(lamp(c, id, c.aim.point));
     else c.commands.setLamp(id, !c.state.room.lamps[id]);
+  }
+  /** With the remote: on, `by` channels further, or off. */
+  tv(by: number | null): void {
+    const { commands, state } = this.c;
+    commands.setTv(by !== null, by ? zap(state.room.tv.channel, by) : undefined);
   }
   drapes(): void {
     const { c } = this;
@@ -575,12 +604,20 @@ export class Act {
       d = Math.hypot(x, z);
     return d < 1.9 && -x * Math.sin(yaw) - z * Math.cos(yaw) > d * 0.82;
   }
-  /** A rat on the floor close by: standing upright it is a long way down to it. */
+  /** The nearest rat on the floor close by that one would see from down there: standing upright it is a long way down to it. */
   atYourFeet(): RatId | null {
-    const { pos } = this.c.walker;
-    for (const [id, { rat, body }] of this.c.minds().runtimes)
-      if (rat.where === 'floor' && Math.hypot(body.pos.x - pos.x, body.pos.z - pos.z) < 1.7) return id;
-    return null;
+    const { walker, aim, minds } = this.c,
+      { x, y, z } = walker.pos;
+    let who: RatId | null = null,
+      least = 1.7;
+    v.set(x, y + EYE_LOW, z);
+    for (const [id, { rat, body }] of minds().runtimes) {
+      const d = Math.hypot(body.pos.x - x, body.pos.z - z);
+      if (rat.where !== 'floor' || d >= least || !aim.open(v, at.copy(body.pos).setY(body.pos.y + 0.04))) continue;
+      who = id;
+      least = d;
+    }
+    return who;
   }
   nearCage(): boolean {
     const p = this.c.walker.pos;

@@ -126,7 +126,7 @@ function memorialWords(r: Rat, bio: number, cause: Cause): string {
   else if (r.trust > 0.4) lines.push(`${she} was glad when you came.`);
   return lines.join(' ');
 }
-const trickWord = (t: string) => ({ come: 'come when called', spin: 'spin', stand: 'stand tall', fetch: 'fetch', jump: 'jump a gap', lever: 'press a lever', maze: 'run a maze' })[t] ?? t;
+export const trickWord = (t: string) => ({ come: 'come when called', spin: 'spin', stand: 'stand up', fetch: 'fetch', jump: 'jump a gap', lever: 'press the lever', maze: 'run a maze' })[t] ?? t;
 function span(months: number): string {
   const y = Math.floor(months / 12), m = Math.floor(months - 12 * y);
   const part = (n: number, w: string) => `${NUMBER[n]} ${w}${n === 1 ? '' : 's'}`;

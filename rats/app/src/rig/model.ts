@@ -204,6 +204,7 @@ export async function loadRatAssets(
     uNoise3: { value: noise.smooth },
     uEyeAt: { value: new THREE.Vector4(eye[0], eye[1], eye[2], rig.eye.radius) },
     uPix: { value: 0.001 },
+    uLens: { value: new THREE.Vector3() },
   };
   return {
     levels,

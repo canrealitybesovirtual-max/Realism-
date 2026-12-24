@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { BEAM } from './chunks';
+import { sound } from './finite';
 import type { LightMaps } from './lightmaps';
 
 /** Solid parts of the window in its plane: y from, to, z from, to; a few millimetres in from their edges. */
@@ -207,6 +208,7 @@ export class KeyLight {
       this.l.y = 0.5;
       this.l.normalize();
     }
+    if (!sound('key light', this.l.x, this.l.y, this.l.z)) this.l.copy(this.dir);
     // Glide between sources when a lamp goes on, so the shadow swings instead of jumping.
     if (this.started) this.dir.lerp(this.l, 1 - Math.exp(-dt * 7)).normalize();
     else {

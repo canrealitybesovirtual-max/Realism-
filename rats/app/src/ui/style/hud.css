@@ -11,18 +11,21 @@
 .sh.idle .stick {
   opacity: 0;
 }
-/* While one only watches, the room has the whole picture. A finger has no pointer to wake them with, so there a trace stays. */
-.sh.idle .hud .prompts,
-.sh.idle .hud .clickbtn {
+/* While one only watches, the room has the whole picture. A finger has no pointer to wake them with, so there the shade of them turns thin,
+   and the words stay readable over the palest bedding. */
+.sh.idle .hud .prompts:not(.small) {
   opacity: 0;
 }
-.sh.idle .hud .prompts.small,
-.sh.idle .hud .tools.small,
-.sh.idle .hud .clickbtn.touch {
-  opacity: 0.38;
+.sh.idle .hud .tools.small {
+  opacity: 1;
+}
+.sh.idle .hud .prompts.small button,
+.sh.idle .hud .tools.small .held {
+  background: rgb(43 35 49 / 0.58);
+  box-shadow: none;
 }
 /* On foot what one points at changes from step to step: worth reading at any time. */
-.sh.idle .hud.in-walk .prompts {
+.sh.idle .hud.in-walk .prompts:not(.small) {
   opacity: 0.85;
 }
 .timebar,
@@ -49,6 +52,9 @@
   align-items: flex-start;
   gap: 8px 10px;
   pointer-events: none !important;
+  /* What is being said is read once and gone; on a very low screen the buttons wait behind it. */
+  z-index: 1;
+  container: topline / inline-size;
 }
 .timebar {
   position: relative;
@@ -93,23 +99,58 @@
   font-size: 14.5px;
   white-space: nowrap;
 }
-@media (max-width: 440px) {
+/* The less room beside the clock (a phone, a chosen rat, larger text), the less there is in it: first the curve goes, then the air between,
+   and last the pause, which is the first line under the pace as well. What is left can always be pressed. */
+.timebar {
+  max-width: 100%;
+}
+@container topline (max-width: 720px) {
   .when .daycurve {
     display: none;
   }
-  /* A narrow phone, or larger text on any: the buttons move closer together, so that all of them stay on the page. */
-  .timebar {
-    max-width: 100%;
+}
+/* (A small window with a card open.) */
+.pace .brief {
+  display: none;
+}
+@container topline (max-width: 480px) {
+  .pace .whole {
+    display: none;
+  }
+  .pace .brief {
+    display: inline;
+  }
+}
+@container topline (max-width: 370px) {
+  .timebar .bar {
+    padding: 0 2px 0 10px;
   }
   .when {
-    padding-right: 2px;
+    padding-right: 0;
+  }
+  .when b {
+    min-width: 62px;
   }
   .timebar .pace {
-    padding: 0 5px;
+    padding: 0 6px;
+    gap: 2px;
   }
+}
+@container topline (max-width: 326px) {
+  .timebar .halt {
+    display: none;
+  }
+}
+@container topline (max-width: 284px) {
   .timebar .iconbtn {
     flex: 0 1 44px;
-    min-width: 34px;
+    min-width: 38px;
+  }
+}
+/* A small phone or large text beside a card: the laptop and the menu stay, the pace waits until the card is folded. */
+@container topline (max-width: 268px) {
+  .timebar .pace {
+    display: none;
   }
 }
 .pace:hover {
@@ -316,7 +357,7 @@
     left: 14px;
     translate: none;
     justify-content: flex-start;
-    max-width: calc(100% - 290px);
+    max-width: calc(100% - max(290px, var(--card, 0px) + 14px));
   }
 }
 .prompts button {
@@ -353,6 +394,10 @@ kbd {
   justify-content: flex-start;
   gap: 8px;
   max-width: calc(100% - 96px);
+}
+.prompts.small button,
+.tools .held {
+  transition: background 0.7s;
 }
 .prompts.small button {
   min-height: 48px;
@@ -461,6 +506,7 @@ kbd {
   z-index: 2;
   display: flex;
   gap: 2px;
+  width: min(262px, 100vw / var(--scale) - 98px);
   padding: 3px;
   border-radius: 16px;
   background: var(--bg-solid);
@@ -468,6 +514,8 @@ kbd {
   animation: sh-in 0.16s;
 }
 .fan button {
+  flex: 1;
+  min-width: 0;
   height: 50px;
 }
 
@@ -665,6 +713,7 @@ kbd {
 /* A card risen from below takes the whole lower half; one at the side moves the buttons over. */
 [data-card='sheet'] .prompts,
 [data-card='sheet'] .tools,
+[data-card='sheet'] .clickbtn,
 [data-card='sheet'] .stick {
   display: none;
 }
@@ -672,11 +721,22 @@ kbd {
 [data-card='sheet'] .hud .notice:not(:last-child) {
   display: none;
 }
+[data-card='side'] .hud {
+  /* what the card takes at the right, the margin with it */
+  --card: 342px;
+}
+[data-card='side'] .hud.low {
+  --card: 320px;
+}
 [data-card='side'] .top-line {
-  --aside: 340px;
+  --aside: calc(var(--card) - 4px);
 }
 [data-card='strip'] .hud:not(.narrow) .top-line {
-  --aside: 324px;
+  --aside: calc(var(--strip) + 10px);
+}
+/* Six cues side by side need this much, a finger each. */
+.layer:has(.ratstrip.teaches) {
+  --strip: max(clamp(216px, 100vw / var(--scale) * 0.42, 312px), 264px / var(--scale) + 41px);
 }
 .hud.in-maze:not(.narrow) .top-line {
   --aside: 276px;
@@ -687,15 +747,20 @@ kbd {
   min-width: 0;
 }
 [data-card='side'] .prompts.small {
-  right: calc(400px + var(--safe-r));
-  max-width: calc(100% - 414px);
+  right: calc(var(--card) + 78px + var(--safe-r));
+  max-width: calc(100% - var(--card) - 92px);
 }
 [data-card='side'] .prompts.small.walking {
-  right: calc(334px + var(--safe-r));
-  max-width: calc(100% - 510px);
+  right: calc(var(--card) + 12px + var(--safe-r));
+  max-width: calc(100% - var(--card) - 188px);
 }
-[data-card='side'] .tools.small {
-  right: calc(334px + var(--safe-r));
+[data-card='side'] .tools.small,
+[data-card='side'] .clickbtn {
+  right: calc(var(--card) + 12px + var(--safe-r));
+}
+[data-card='side'] .prompts.small:not(.walking):has(~ .clickbtn) {
+  right: calc(var(--card) + 98px + var(--safe-r));
+  max-width: calc(100% - var(--card) - 112px);
 }
 
 .dot {
@@ -785,28 +850,35 @@ kbd {
 }
 .lefty[data-card='side'] .prompts.small {
   right: auto;
-  left: calc(400px + var(--safe-l));
+  left: calc(var(--card) + 78px + var(--safe-l));
 }
 .lefty[data-card='side'] .prompts.small.walking,
-.lefty[data-card='side'] .tools.small {
+.lefty[data-card='side'] .tools.small,
+.lefty[data-card='side'] .clickbtn {
   right: auto;
-  left: calc(334px + var(--safe-l));
+  left: calc(var(--card) + 12px + var(--safe-l));
 }
-/* The maze on a phone held sideways: between the clock and the card there is no room for words. They stand on the floor beside the board. */
-@media (max-width: 899px) and (max-height: 479px) {
-  .hud.in-maze:not(.narrow) .below {
-    position: fixed;
-    right: calc(14px + var(--safe-r));
-    bottom: calc(76px + var(--safe-b));
-    width: min(400px, 48vw / var(--scale));
-    justify-items: end;
-  }
-  .hud.in-maze:not(.narrow) .below .notices {
-    justify-items: end;
-  }
-  .lefty .hud.in-maze:not(.narrow) .below {
-    right: auto;
-    left: calc(14px + var(--safe-l));
-    justify-items: start;
-  }
+.lefty[data-card='side'] .prompts.small:not(.walking):has(~ .clickbtn) {
+  right: auto;
+  left: calc(var(--card) + 98px + var(--safe-l));
+}
+/* A phone held sideways: words stand beside the clock, clear of the rat in the middle, or by the maze on the floor beside the board. */
+.hud.low .top-line .below {
+  flex-basis: 220px;
+}
+.hud.low > .below {
+  position: absolute;
+  right: calc(14px + var(--safe-r));
+  bottom: calc(76px + var(--safe-b));
+  width: min(400px, 48vw / var(--scale));
+  justify-items: end;
+  pointer-events: none;
+}
+.hud.low > .below .notices {
+  justify-items: end;
+}
+.lefty .hud.low > .below {
+  right: auto;
+  left: calc(14px + var(--safe-l));
+  justify-items: start;
 }

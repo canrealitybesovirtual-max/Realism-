@@ -2,8 +2,8 @@ import { Vector3 } from 'three';
 import { MIN, type Affordance } from '../core/types';
 import { WEANED_DAY } from '../sim/lifecycle';
 import type { Agent, Script } from './agent';
-import { groom } from './daily';
-import { best, besideOthers } from './places';
+import { groom, settleIn } from './daily';
+import { best, besideOthers, claim } from './places';
 import { clamp, ramp } from './util';
 
 /** Days until pups can be trusted out of the nest, and until they are up to a normal day of their own. */
@@ -64,14 +64,14 @@ export function* nurse(m: Agent): Script {
     pups = pupsOf(m),
     nest = nursery(m, pups);
   if (!pups.length || !nest) return;
-  const at = nest.pos.clone();
   try {
     m.leave();
-    nest.users.add(m.id);
+    const at = claim(m, nest);
     m.home = nest.id;
     // (The litter itself lies in the way: close is close enough.)
     if (!(yield* m.go(at, { gait: 'walk' })) && m.body.pos.distanceTo(at) > 0.1) return;
     m.packed = true;
+    yield* settleIn(m);
     yield* m.pose('sniff', r.range(1, 2), { look: pups[0]!.body.pos });
     const lick = pups[Math.floor(r() * pups.length)]!;
     yield* m.pose('allogroom', r.range(3, 7), { partner: lick.id, look: lick.body.pos, power: 0.5 });
@@ -215,10 +215,11 @@ export function* confinement(m: Agent): Script {
   if (!nest) return;
   try {
     m.leave();
-    nest.users.add(m.id);
+    const at = claim(m, nest);
     m.home = nest.id;
-    if (!(yield* m.go(nest.pos.clone(), { gait: 'amble' }))) return;
+    if (!(yield* m.go(at, { gait: 'amble' }))) return;
     m.packed = true;
+    yield* settleIn(m);
     yield* m.pose('nest', r.range(3, 7), { power: 0.5 });
     yield* groom(m);
     yield* m.pose('rest', r.range(15, 40), { power: 0.2 });

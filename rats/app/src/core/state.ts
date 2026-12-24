@@ -44,7 +44,7 @@ export function newGame(seed: number): GameState {
       visits: { nextBio: 3 * DAY + 17 * HOUR, kept: 0.85 },
     },
     alerts: [], marks: {}, maze: { layout: 0, runs: [] },
-    room: { lamps: { pendant: true, ceiling: false, vanity: false }, curtains: 1 },
+    room: { lamps: { pendant: true, ceiling: false, vanity: false }, curtains: 1, tv: { on: false, channel: 9 } },
     // The first look: the cage in the evening light, the lamp, the desk and the laptop beyond it.
     player: { pos: [...START], yaw: 0.88, pitch: -0.32 },
     seen: {}, settings: defaultSettings(),

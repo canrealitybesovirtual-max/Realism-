@@ -7,7 +7,7 @@ import { openSpot, roomFor } from './crowd';
 import { isNursing, nursery, pupsOf } from './family';
 import { aware, remember } from './memory';
 import { HUNGER_RISE, THIRST_RISE } from './needs';
-import { bedmate, besideOthers, NO, best, quietSpot, wander } from './places';
+import { BALL, bedmate, besideOthers, claim, NO, best, quietSpot, wander } from './places';
 import { clamp, ramp, toward } from './util';
 
 /** Rates of `World.use`: grams and millilitres per second. */
@@ -199,7 +199,8 @@ export function bedPick(a: Agent): Affordance | null {
 function* nestle(a: Agent): Script {
   const mate = bedmate(a),
     to = new Vector3();
-  if (!mate || mate.mover.busy || mate.body.pos.distanceTo(a.body.pos) < 0.125 * a.size) return;
+  // (Between the walls of a box everyone keeps to its place: they lie side by side as it is.)
+  if (a.berth || !mate || mate.mover.busy || mate.body.pos.distanceTo(a.body.pos) < 0.125 * a.size) return;
   besideOthers(a, mate.body.pos, to);
   if (to.distanceTo(mate.body.pos) < 0.13 * a.size) yield* a.go(to, { gait: 'creep' });
 }
@@ -215,15 +216,32 @@ const friendsBed = (a: Agent): Affordance | null =>
         for (const f of a.hub.list) if (f !== a && f.asleep && o.users.has(f.id)) s = Math.max(s, a.rat.bonds[f.id]?.affinity ?? NO);
         return s > 0.4 ? s : NO;
       });
+/** The last of the way in a bed with walls: into just that place, and round as it is going to lie. */
+export function* settleIn(a: Agent): Script {
+  const b = a.berth,
+    B = a.body,
+    h = a.hub.hit;
+  if (!b || B.mode !== 'ground' || B.pos.distanceTo(b.pos) > 0.16 || !a.hub.world.project(b.pos, a.zone, h, 0.05)) return;
+  const fwd = new Vector3(Math.sin(b.yaw), 0, Math.cos(b.yaw));
+  if (B.pos.distanceTo(h.pos) < 0.006 && fwd.angleTo(B.fwd) < 0.06) return;
+  const long = 0.3 + 9 * B.pos.distanceTo(h.pos) + 0.45 * fwd.angleTo(B.fwd);
+  a.mover.settle(h.pos, fwd, h.normal, long);
+  a.set('walk', { power: 0.3 });
+  yield () => !a.mover.busy;
+}
 function* goToBed(a: Agent, bed: Affordance, at: Vector3): Script<boolean> {
   a.leave();
-  bed.users.add(a.id);
-  besideOthers(a, bed.pos, at);
+  if (bed.room) at.copy(claim(a, bed, BALL));
+  else {
+    bed.users.add(a.id);
+    besideOthers(a, bed.pos, at);
+  }
   a.packed = true;
   if (!(yield* a.go(at, { gait: 'amble' })) && a.body.pos.distanceTo(bed.pos) > 0.12) {
     a.shun(bed);
     return false;
   }
+  yield* settleIn(a);
   a.home = bed.id;
   remember(a, 'nest', bed.pos, 0.2);
   return true;
@@ -242,20 +260,24 @@ export function* sleep(a: Agent): Script {
     // Turn round once or twice, tuck the bedding in, wash, and only then lie down.
     const drowsy = n.sleep > 0.75,
       k = hub.short;
-    if (r.chance(0.7)) {
+    // (In a box one cannot stretch out or whirl round: it washes, folded up, and curls up where it is.)
+    const boxed = a.berth !== null;
+    if (!boxed && r.chance(0.7)) {
       a.mover.spin(r.range(2, 6) * (r.chance(0.5) ? 1 : -1), 2.6 * a.brisk + 0.5);
       a.set('walk', { power: 0.3 });
       yield () => !a.mover.busy;
     }
-    if (!drowsy && r.chance(0.35) && a.days > 30) yield* a.pose('nest', r.range(1.8, 4), { power: 0.5 });
+    if (!boxed && !drowsy && r.chance(0.35) && a.days > 30) yield* a.pose('nest', r.range(1.8, 4), { power: 0.5 });
     if (!drowsy && r.chance(0.6)) {
       yield* a.pose('groomFlank', r.range(3, 8) * k, { side: r.chance(0.5) ? 1 : -1, power: 0.5 });
       a.dirt = Math.max(0, a.dirt - 0.12);
     }
-    yield* a.pose('rest', r.range(4, 9) * k, { power: 0.2 });
+    if (!boxed) yield* a.pose('rest', r.range(4, 9) * k, { power: 0.2 });
     // A contented rat grinds its teeth softly as it drifts off.
-    if (a.rt.mood.joy > 0.2 && a.fear < 0.1 && r.chance(0.4)) yield* brux(a, r.range(2.5, 6) * k);
+    if (!boxed && a.rt.mood.joy > 0.2 && a.fear < 0.1 && r.chance(0.4)) yield* brux(a, r.range(2.5, 6) * k);
     yield* nestle(a);
+    // (Somebody may have shoved it aside on the way to his own place.)
+    yield* settleIn(a);
     a.asleep = true;
     a.sleptAt = hub.clock;
     hub.state.marks[bedOf(a.id)] = hub.state.time.bio;
@@ -264,10 +286,10 @@ export function* sleep(a: Agent): Script {
       rested = (): boolean => n.sleep <= early + 0.2 * hub.lively;
     while (!rested()) {
       const mate = bedfellow(a);
-      a.set(mate ? 'sleepPile' : n.warmth > 0.3 || r.chance(0.6) ? 'sleepCurl' : 'sleepFlat', {
-        partner: mate?.id ?? null,
+      a.set(a.berth ? 'sleepCurl' : mate ? 'sleepPile' : n.warmth > 0.3 || r.chance(0.6) ? 'sleepCurl' : 'sleepFlat', {
+        partner: a.berth ? null : (mate?.id ?? null),
         power: 0.1,
-        side: r.chance(0.5) ? 1 : -1,
+        side: a.berth?.side ?? (r.chance(0.5) ? 1 : -1),
       });
       const until = r.range(85, 190) / Math.pow(hub.pace, 0.1);
       // (Asked to shuffle over, it lies down anew.)
@@ -297,6 +319,7 @@ function* stir(a: Agent, bed: Vector3): Script<boolean> {
     r = hub.rng,
     k = r();
   a.asleep = false;
+  if (a.berth) return yield* stirBoxed(a, k);
   yield* a.pose('rest', r.range(2, 5) * hub.short, { power: 0.3 });
   if (k < 0.16) yield* scratch(a);
   else if (k < 0.34) yield* a.pose(r.chance(0.5) ? 'groomFace' : 'groomFlank', r.range(3, 7), { side: r.chance(0.5) ? 1 : -1, power: 0.5 });
@@ -325,11 +348,35 @@ function* stir(a: Agent, bed: Vector3): Script<boolean> {
   yield* a.pose('rest', r.range(2, 5) * hub.short, { power: 0.2 });
   return (a.asleep = true);
 }
+/** The same between walls: a wash, folded up as it lies, or out for a sip and back to its place. */
+function* stirBoxed(a: Agent, k: number): Script<boolean> {
+  const r = a.hub.rng,
+    bed = a.hub.world.affordances(a.zone).find((o) => o.kind === 'sleep' && o.room && o.itemId === a.berth?.of);
+  if (k < 0.74 || a.needs.thirst < 0.22 || !bed)
+    yield* a.pose(r.chance(0.5) ? 'groomFace' : 'groomFlank', r.range(3, 7), { side: r.chance(0.5) ? 1 : -1, power: 0.5 });
+  else {
+    a.packed = false;
+    yield* drink(a);
+    if (!a.can(bed) || !(yield* goToBed(a, bed, new Vector3()))) return false;
+  }
+  yield* settleIn(a);
+  return (a.asleep = true);
+}
 /** Yawn, stretch, wash, and then the day can begin. */
 export function* wakeUp(a: Agent): Script {
   const r = a.hub.rng;
   a.asleep = false;
   a.awakeSince = a.hub.clock;
+  const room = a.berth && a.hub.world.affordances(a.zone).find((o) => o.room && o.itemId === a.berth?.of && o.kind === 'hide');
+  if (room) {
+    // There is no room to stretch in there: it washes its face and does the rest out in front of the door.
+    yield* a.pose('groomFace', r.range(3, 7), { power: 0.4 });
+    const out = room.focus.clone().multiplyScalar(2).sub(q.set(room.room!.x, room.focus.y, room.room!.z)).setY(a.body.pos.y);
+    if (!a.hub.world.project(out, a.zone, a.hub.hit, 0.06) || a.hub.world.cover(a.hub.hit.pos, a.zone) > 0.9) return;
+    if (!(yield* a.go(a.hub.hit.pos.clone(), { gait: 'creep' }))) return;
+    a.packed = false;
+    a.leave();
+  }
   yield* a.pose('rest', r.range(2, 5), { power: 0.2 });
   yield* a.pose('yawn', r.range(1.5, 2.1));
   if (r.chance(0.85)) yield* a.pose('stretch', r.range(2, 3), { power: 0.8 });
@@ -394,21 +441,25 @@ export function* rest(a: Agent): Script {
     at = new Vector3();
   try {
     if (spot && a.low < 0.7 && r.chance(0.75)) {
-      spot.users.add(a.id);
-      besideOthers(a, spot.pos, at);
+      if (spot.room) at.copy(claim(a, spot));
+      else {
+        spot.users.add(a.id);
+        besideOthers(a, spot.pos, at);
+      }
       yield* a.go(at, { gait: 'amble' });
+      yield* settleIn(a);
     }
     a.packed = spot?.kind === 'sleep' && a.body.pos.distanceTo(spot.pos) < 0.12;
     if (!a.packed) yield* flatter(a);
     for (let i = 0, k = r.int(2, 4); i < k; i++) {
-      yield* a.pose(r.chance(0.3) && a.fear < 0.1 ? 'flop' : 'rest', r.range(9, 24), { power: 0.2 });
+      yield* a.pose(!a.berth && r.chance(0.3) && a.fear < 0.1 ? 'flop' : 'rest', r.range(9, 24), { power: 0.2 });
       const c = r();
       // Often when life is good, now and then whenever nothing is wrong.
       if (c < (a.rt.mood.joy > 0.42 ? 0.4 : a.rt.mood.joy > 0.2 && a.fear < 0.1 ? 0.2 : 0)) yield* brux(a, r.range(4, 9));
       else if (c < 0.5) yield* a.pose('yawn', r.range(1.5, 2.1));
       else if (c < 0.8) yield* a.pose('groomFace', r.range(4, 10), { power: 0.4 });
     }
-    if (r.chance(0.5)) yield* a.pose('stretch', r.range(2, 3));
+    if (!a.berth && r.chance(0.5)) yield* a.pose('stretch', r.range(2, 3));
   } finally {
     a.packed = false;
     a.leave();

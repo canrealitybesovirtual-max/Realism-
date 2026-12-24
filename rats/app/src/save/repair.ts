@@ -162,7 +162,7 @@ export function repair(raw: Record<string, unknown>): { state: GameState; mended
     alerts: list(obj<GameState['alerts'][number]>({ id: num(0), bio: num(bio), kind: one(['info', 'care', 'birth', 'death', 'health', 'social', 'money', 'training'] as const, 'info'), text: str('', 1000), ratId: maybe(key), read: bool(true) })),
     marks: map(() => num(bio)),
     maze: obj<GameState['maze']>({ layout: num(0), runs: list(obj<GameState['maze']['runs'][number]>({ ratId: key, bio: num(bio), seconds: num(0, 0), length: num(0, 0), errors: num(0, 0), path: list(num(0)) })) }),
-    room: obj<GameState['room']>({ lamps: obj({ pendant: bool(true), ceiling: bool(false), vanity: bool(false) }), curtains: unit(1) }),
+    room: obj<GameState['room']>({ lamps: obj({ pendant: bool(true), ceiling: bool(false), vanity: bool(false) }), curtains: unit(1), tv: obj({ on: bool(false), channel: num(9, 0, 99) }) }),
     player: obj<GameState['player']>({ pos: triple([-1.5, 0.01, CAGE.z + 0.15]), yaw: num(Math.PI / 2), pitch: num(0, -1.6, 1.6) }),
     seen: map(() => bool(true)),
     settings: obj<GameState['settings']>({

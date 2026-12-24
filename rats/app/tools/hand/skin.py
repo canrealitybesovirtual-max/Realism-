@@ -118,7 +118,12 @@ nl=A1[jj,ii,3:]; nl/=np.linalg.norm(nl,axis=1,keepdims=True); Pu,Pv=Pu1[t1[jj,ii
 ng=np.cross(Pu,Pv); sg=np.sign(E_('ij,ij->i',ng,nl))[:,None]
 Tn=np.cross(Pv,nl)*sg; Bn=np.cross(nl,Pu)*sg; sc=np.sqrt(np.maximum(E_('ij,ij->i',Tn,Tn),E_('ij,ij->i',Bn,Bn)))[:,None]; Tn/=sc;Bn/=sc
 M=np.stack([Tn,Bn,nl],2); s=np.linalg.solve(M,nn[:,:,None])[:,:,0]; s/=np.linalg.norm(s,axis=1,keepdims=True); print('normal z',s[:,2].min(),np.percentile(s[:,2],1))
-img=np.zeros((N,N,3)); img[jj,ii]=s*.5+.5; img=pad(img,ok,(.5,.5,1.)); Image.fromarray((img*255+.5).clip(0,255).astype(np.uint8)).save('tex_n.png')
+img=np.zeros((N,N,3)); img[jj,ii]=s*.5+.5; img=pad(img,ok,(.5,.5,1.))
+# The sculpt's skin lies in folds between thumb and fingers, which its own pose makes. Baked in full they would stay there in every pose, as a dent with a red rim.
+def unfold(img,most=.08,wide=6):
+    n=img[:,:,:2]*2-1; broad=np.stack([gaussian_filter(n[:,:,i],wide) for i in (0,1)],2); d=np.hypot(broad[:,:,0],broad[:,:,1])[:,:,None]
+    n=broad/np.sqrt(1+(d/most)**2)+(n-broad)/(1+(d/.2)**2); return np.concatenate([n,np.sqrt(np.clip(1-(n**2).sum(2,keepdims=True),0,1))],2)*.5+.5
+img=unfold(img); Image.fromarray((img*255+.5).clip(0,255).astype(np.uint8)).save('tex_n.png')
 # ── colour (sRGB values, mixed in linear light)
 lin=lambda c:(np.array(c)/255.)**2.2
 back,pal=lin((203,157,131)),lin((221,173,154)); redc=lin((199,112,96)); dark=lin((140,82,66)); pale=lin((232,196,172)); blue=lin((150,140,142)); nailc,lun,edge=lin((222,166,152)),lin((236,205,192)),lin((238,226,208))

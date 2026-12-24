@@ -1,4 +1,4 @@
-import type { Housing, ItemKind, Where } from '../core/types';
+import type { GameState, Housing, ItemKind, Where } from '../core/types';
 
 /**
  * Fixed measurements of the places and things the world builds. Pure data: used by navigation, visuals and tests alike.
@@ -92,6 +92,9 @@ export const ZONES: Record<ItemKind, readonly Where[]> = {
 /** Small loose things: never an obstacle, never snapped to a slot. */
 export const isLoose = (k: ItemKind): boolean => k === 'ball' || k === 'treat' || k === 'nesting';
 export const isMaze = (k: ItemKind): boolean => k === 'mazeWall' || k === 'mazeGoal' || k === 'mazeStart';
+/** Some piece of a maze, on the floor or in the drawer. */
+export const ownsMaze = (s: GameState): boolean =>
+  s.items.some(i => isMaze(i.kind)) || (['mazeWall', 'mazeStart', 'mazeGoal'] as const).some(k => (s.economy.stock[k] ?? 0) > 0);
 
 /** Head room a walking rat needs, and the depth its body takes off a wall it climbs. */
 export const HEADROOM = 0.065,

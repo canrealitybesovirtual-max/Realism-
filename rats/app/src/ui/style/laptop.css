@@ -273,6 +273,8 @@
 }
 .win > header {
   display: flex;
+  /* What does not fit beside the title stands below it, before the title loses its end. */
+  flex-wrap: wrap;
   align-items: center;
   gap: 6px 18px;
   min-height: 62px;
@@ -284,7 +286,7 @@
   gap: 6px;
 }
 .win h1 {
-  flex: 1;
+  flex: 1 1 auto;
   padding-top: 0.16em;
   font-size: 25px;
   min-width: 0;
@@ -367,8 +369,15 @@
     gap: 12px;
   }
   .win > header {
+    flex-wrap: nowrap;
     min-height: 50px;
     padding-block: 3px;
+  }
+  /* Beside the tabs a long title takes two lines rather than lose its end. */
+  .win h1 {
+    font-size: 19px;
+    line-height: 1.05;
+    white-space: normal;
   }
   .page {
     padding-top: 14px;

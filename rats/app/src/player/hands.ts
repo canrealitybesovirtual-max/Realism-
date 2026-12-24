@@ -7,11 +7,12 @@ import { above, level, type Ctx, type Task } from './ctx';
 import { Limb, POINT } from './hand/limb';
 import { loadHand } from './hand/model';
 import type { Placing } from './placing';
-import { WALL, doorZ } from './reach';
+import { LYING, WALL, doorZ, grip } from './reach';
 import { smooth, wrap } from './rig';
 import { Touching, corner } from './touching';
 
-const UP = new Vector3(0, 1, 0),
+const TRY = grip(),
+  UP = new Vector3(0, 1, 0),
   v = new Vector3(),
   f = new Vector3();
 /** A press this long on a rat is a stroke, a shorter one picks it out. */
@@ -144,12 +145,26 @@ export class Hands {
       // Straight behind the door the treat comes from the side of its nose, or the arm would lie over the rat.
       if (body) right += 0.7 * smooth(0.22, 0.1, Math.abs(body.pos.z - doorZ)) * (body.fwd.x * Math.cos(yaw) - body.fwd.z * Math.sin(yaw));
       which = right > sure ? 0 : right < -sure || w.main === this.limbs[1] ? 1 : 0;
+      // What is held out is seen past the hand for which that view was chosen; one that is in there already stays.
+      if (this.touching.offering) which = w.main.inside ? (w.main === this.limbs[1] ? 1 : 0) : c.lean.hand ? (c.lean.hand > 0 ? 0 : 1) : which;
     }
-    const m = this.limbs[which]!;
+    this.use(which);
+  }
+  private use(which: number): void {
+    const w = this.c as { main: Limb; off: Limb },
+      m = this.limbs![which]!;
     if (w.main === m) return;
     if (w.main) this.touching.changeHands();
     w.main = m;
-    w.off = this.limbs[1 - which]!;
+    w.off = this.limbs![1 - which]!;
+  }
+  suit(at: Vector3, stroke = false): void {
+    const { main, off, space, mode, state } = this.c,
+      gets = (l: Limb): boolean => (
+        (TRY.age = 99),
+        stroke ? space.reach(at, POINT.pads, UP, 0.06, l.side, TRY, null, LYING) : space.reach(at, POINT.palm, UP, 0.1, l.side, TRY)
+      );
+    if (mode === 'lean' && state.housing.doorOpen && !main.inside && !off.inside && !gets(main) && gets(off)) this.use(this.limbs!.indexOf(off));
   }
 
   // ─────────────────────────────── every frame
@@ -157,6 +172,8 @@ export class Hands {
     if (!this.limbs) return;
     const { c, touching, carry, placing } = this;
     if (this.pet && c.input.pressed && !touching.petting && (this.petAfter -= dt) <= 0) {
+      const view = c.views().get(this.pet);
+      if (view) this.suit(view.backPos(v), true);
       touching.beginStroke(this.pet);
       this.pet = null;
     }

@@ -10,6 +10,8 @@ import { LightMaps, type LightMeta } from './lightmaps';
 import { makeRoomUniforms, reflective } from './roomMaterial';
 import { buildRoom } from './room';
 import { Curtains } from './curtains';
+import { closeFit, lightOn } from './exposure';
+import { sound } from './finite';
 import { FLOOR_LAMP, FloorLamp } from './floorLamp';
 import { GardenView } from './view';
 import { Dust } from './dust';
@@ -17,6 +19,7 @@ import { ReflectionProbes } from './probes';
 import { WallMirror } from './mirror';
 import { nearFirst } from './order';
 import { Post } from './post';
+import { Tv } from './tv';
 import { AutoQuality, DETAIL_LAYER, guessLevel, LEVELS } from './quality';
 import { Beam, KeyLight } from './lights';
 import { CAGE as FOOT } from '../world/kinds';
@@ -38,12 +41,12 @@ export interface StageOptions {
 const LAMP_IDS: readonly LampId[] = ['pendant', 'ceiling', 'vanity'];
 /** Colour (2700-3500 K as a half-adapted eye sees it) and radiance of each lamp group's glass. */
 const LAMP: Record<LampId, { c: THREE.Color; power: number; glass: number; pos: THREE.Vector3; src: number }> = {
-  pendant: { c: new THREE.Color(1, 0.81, 0.545), power: 1, glass: 1, pos: new THREE.Vector3(0.9, 1.0, -1.48), src: 0.02 },
+  pendant: { c: new THREE.Color(1, 0.755, 0.45), power: 1, glass: 1, pos: new THREE.Vector3(0.9, 1.0, -1.48), src: 0.02 },
   ceiling: { c: new THREE.Color(1, 0.845, 0.67), power: 1, glass: 1, pos: new THREE.Vector3(-0.73, 3.3, -0.2), src: 0.16 },
   vanity: { c: new THREE.Color(1, 0.86, 0.7), power: 1, glass: 1, pos: new THREE.Vector3(-2.62, 0.93, -1.66), src: 0.02 },
 };
 /** Brightest a lit shade is shown, in exposed light: the weave stays visible, and by day it still plainly glows. */
-const SHADE_SHOWN = 2.1;
+const SHADE_SHOWN = 5;
 /** Brightest a patch of sun on wood is shown, in exposed light: the grain of the boards stays, and white cloth in the same sun just whitens. */
 const SUN_SHOWN = 1.7;
 const UP = new THREE.Vector3(0, 1, 0);
@@ -184,6 +187,7 @@ export async function createStage(canvas: HTMLCanvasElement, opts: StageOptions 
   probes.wear();
   const mirror = new WallMirror(room.get('mirror'), -1.956, () => probes.raw(1), ROOM_EYE, uni.uBoxMin.value, uni.uBoxMax.value);
   const post = new Post(renderer);
+  const tv = new Tv(room.get('tvglass'), scene);
   // The probes see dimmer lamps, or smeared over a coarse reflection they would whiten every polished board; and no laptop screen,
   // which box projection would throw on the wall behind it: a violet pool on desk and floor that no screen makes.
   room.display.onBeforeRender = (_r, _s, cam) => {
@@ -202,6 +206,8 @@ export async function createStage(canvas: HTMLCanvasElement, opts: StageOptions 
     bounce = new Float32Array(6),
     flat = new THREE.Color(),
     tmp = new THREE.Color(),
+    stood = new THREE.Vector3(),
+    faced = new THREE.Quaternion(),
     v = new THREE.Vector3(),
     fwd = new THREE.Vector3();
   const lamp: Record<LampId, number> = { pendant: 0, ceiling: 0, vanity: 0 };
@@ -228,6 +234,8 @@ export async function createStage(canvas: HTMLCanvasElement, opts: StageOptions 
     into = 0,
     screen = 0,
     focus: number | null = null,
+    free = 1,
+    close = 1,
     focusAt = 1,
     focusAmt = 0,
     urgent = 0,
@@ -327,17 +335,30 @@ export async function createStage(canvas: HTMLCanvasElement, opts: StageOptions 
       const fit = 7 / Math.max(there, 1e-6);
       want *= Math.pow(THREE.MathUtils.clamp(fit / want, 0.5, 1.5), 0.55 * focusAmt * day.day);
     }
+    const lamps = Math.max(lamp.pendant, lamp.ceiling, lamp.vanity) * (1 - day.day);
+    let fit = 1;
+    if (focusAmt > 0.01 && lamps > 0) {
+      v.copy(camera.position).addScaledVector(fwd, Math.min(focusAt, 1.5));
+      const there = lightOn(lum(lights.irradiance(v, UP, flat)), lum(light.keyColor), free);
+      fit = Math.pow(closeFit(there * want), focusAmt * lamps);
+    }
+    // Quick while one leans in or back; then so slow that a rat may run in and out of the light without the picture breathing with it.
+    const calmly = exposure < 0 ? 1 : 1 - Math.exp(-dt * (0.35 + 2.5 * Math.min(1, 4 * Math.abs((focus === null ? 0 : 1) - focusAmt))));
+    if (sound('light on what is looked at', fit)) close *= Math.pow(fit / close, calmly);
+    want *= close;
+    if (!sound('exposure', want)) want = exposure > 0 ? exposure : 40;
     const rush = 1 + Math.min(3, s.time.speed / 400); // dusk in five seconds: the eye keeps up
     exposure = exposure < 0 ? want : exposure * Math.pow(want / exposure, 1 - Math.exp(-dt * (want < exposure ? 3.2 : 1.1) * rush));
     renderer.toneMappingExposure = exposure;
-    uni.uKnee.value = exposure / (4.6 + 1.4 * day.day);
+    // By lamplight white walls are held lower than by day: the lit shade is the brightest thing in the room, not the plaster beside it.
+    uni.uKnee.value = exposure / (2.6 + 3.4 * day.day);
     post.glow = 1 - 0.55 * day.day;
     // Two exposures in one picture: the garden is held back until it reads, instead of burning out behind the room.
     const k = exposure * (day.sky.g + 0.4 * day.beam.g * 0.15);
     view.held = (2.4 + 3 * day.day * (1 - day.dusk)) / (k + 2.1);
     // From dusk on, a lamp-lit room is far brighter than the garden: the glass turns dark and gives the room back.
-    const lamps = 1 - (dayMean * lum(day.sky)) / Math.max(lights.level(), 1e-9);
-    view.held *= 1 / (1 + day.dusk * (0.6 + 9 * THREE.MathUtils.clamp(lamps, 0, 1)));
+    const lit = 1 - (dayMean * lum(day.sky)) / Math.max(lights.level(), 1e-9);
+    view.held *= 1 / (1 + day.dusk * (0.6 + 9 * THREE.MathUtils.clamp(lit, 0, 1)));
     // Night sky through cloth: hardly blue any more, or unlit folds would glow like ink beside a lamp.
     const back = curtains.uniforms.uBack.value.copy(day.sky),
       grey = lum(back);
@@ -500,14 +521,27 @@ export async function createStage(canvas: HTMLCanvasElement, opts: StageOptions 
       }
       laptopTex!.needsUpdate = true;
     },
-    setFocus(m) {
+    watch(t) {
+      tv.watch(t);
+    },
+    setFocus(m, lit = 1) {
+      if (!sound('focus', m ?? 1, lit)) return;
       focus = m;
+      free = lit;
       if (m !== null) {
         if (focusAmt < 0.02) focusAt = m;
       }
     },
     update(dt, state) {
       if (next) swap(next);
+      const { position: p, quaternion: q } = camera;
+      if (sound('camera', p.x + p.y + p.z, q.x + q.y + q.z + q.w)) {
+        stood.copy(p);
+        faced.copy(q);
+      } else {
+        p.copy(stood);
+        q.copy(faced);
+      }
       time += dt;
       if (!rested && time > 5) {
         rested = true;
@@ -536,6 +570,7 @@ export async function createStage(canvas: HTMLCanvasElement, opts: StageOptions 
       mirror.setFlat(flat.multiplyScalar(0.18));
       dust.update(time, tmp.copy(day.beam).multiplyScalar(into * sunHeld), exposure);
       screen = laptopTex ? 2.6 / Math.max(exposure, 0.05) : 0;
+      tv.update(dt, exposure, light.day);
       const f = focus !== null ? 1 : 0;
       focusAmt += (f - focusAmt) * (1 - Math.exp(-dt * 5));
       if (focus !== null) focusAt += (focus - focusAt) * (1 - Math.exp(-dt * 7));

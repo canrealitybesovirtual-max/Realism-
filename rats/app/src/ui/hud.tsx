@@ -16,7 +16,7 @@ export interface Notice {
   ratId: RatId | null;
   /** seconds shown */ age: number;
 }
-export type Pop = '' | 'speed' | 'news' | 'menu';
+export type Pop = '' | 'speed' | 'news' | 'menu' | 'tools';
 export interface HudProps {
   notices: readonly Notice[];
   prompts: readonly Prompt[];
@@ -24,6 +24,7 @@ export interface HudProps {
   /** fingers rather than a mouse: no key caps */ touch: boolean;
   /** a phone, or any window as small as one */ small: boolean;
   /** upright and narrow */ narrow: boolean;
+  /** a phone on its side */ low: boolean;
   mode: PlayerMode;
   pop: Pop;
   maze: { running: RatId | null; since: number; at: number | null; tale: MazeTale };
@@ -173,7 +174,7 @@ function TimeBar({ short, open, setOpen, visit }: { short: boolean; open: Pop; s
     setOpen('');
     app.live.bump();
   };
-  const box = useAway(open !== '', close);
+  const box = useAway(open !== '' && open !== 'tools', close);
   // When the minutes would only be a blur, the clock says as much as one can read.
   const week = speed === 10080,
     n = dayNumber(bio),
@@ -195,7 +196,7 @@ function TimeBar({ short, open, setOpen, visit }: { short: boolean; open: Pop; s
           </span>
         </div>
         <button
-          class="iconbtn"
+          class="iconbtn halt"
           aria-label={speed === 0 ? 'Carry on' : 'Pause'}
           aria-keyshortcuts="P"
           onClick={() => set(speed === 0 ? resume : 0)}
@@ -209,7 +210,14 @@ function TimeBar({ short, open, setOpen, visit }: { short: boolean; open: Pop; s
           aria-label={`Pace: ${SPEED_WORD[speed]}. Change`}
           onClick={() => (open === 'speed' ? close() : setOpen('speed'))}
         >
-          {(short ? SPEED_SHORT : SPEED_WORD)[speed]}
+          {short ? (
+            SPEED_SHORT[speed]
+          ) : (
+            <>
+              <span class="whole">{SPEED_WORD[speed]}</span>
+              <span class="brief">{SPEED_SHORT[speed]}</span>
+            </>
+          )}
           <Icon name="down" size={15} />
         </button>
         <button
@@ -259,8 +267,9 @@ function TimeBar({ short, open, setOpen, visit }: { short: boolean; open: Pop; s
   );
 }
 
-function Tools({ tool, setTool, touch, small }: Pick<HudProps, 'tool' | 'setTool' | 'touch' | 'small'>) {
-  const [open, setOpen] = useState(false),
+function Tools({ tool, setTool, touch, small, pop, setPop }: Pick<HudProps, 'tool' | 'setTool' | 'touch' | 'small' | 'pop' | 'setPop'>) {
+  const open = pop === 'tools',
+    setOpen = (on: boolean) => setPop(on ? 'tools' : ''),
     box = useAway(open, () => setOpen(false)),
     treats = useApp().getState().economy.stock.treat ?? 0;
   /** How many treats are left matters while they are in the hand, and when they run low. */
@@ -275,7 +284,7 @@ function Tools({ tool, setTool, touch, small }: Pick<HudProps, 'tool' | 'setTool
       aria-keyshortcuts={String(i + 1)}
       onClick={() => {
         setTool(t.id);
-        setOpen(false);
+        if (open) setOpen(false);
       }}
     >
       <Icon name={t.id} size={24} />
@@ -330,6 +339,12 @@ function Notices({ list, drop }: { list: readonly Notice[]; drop(id: number): vo
   );
 }
 
+/** The way back is always the same, so it says nothing about the others. */
+const BACK = 'X';
+/** Quite other choices than before, not just one more or less among them. */
+export const newChoices = (was: readonly Prompt[], now: readonly Prompt[]): boolean =>
+  now.some(p => p.key !== BACK) && !now.some(p => p.key !== BACK && was.some(q => q.text === p.text));
+
 /** The key that marks the moment. Under a thumb it is a round button of its own, always in the same place. */
 const CLICK = 'Q';
 
@@ -351,22 +366,28 @@ export function Hud(p: HudProps) {
       )}
     </div>
   );
+  const below = (
+    <div class="below">
+      {p.hint && (
+        <div class="hint" role="status">
+          <p>{p.hint}</p>
+          <button class="iconbtn" aria-label="Got it" onClick={p.closeHint}>
+            <Icon name="close" size={18} />
+          </button>
+        </div>
+      )}
+      <Notices list={p.notices} drop={p.dropNotice} />
+    </div>
+  );
+  /** Between the clock and the card there is no room for words: they stand on the floor beside the board. */
+  const apart = maze && p.low;
   return (
-    <div class={`hud in-${p.mode} ${p.narrow ? 'narrow' : ''}`}>
+    <div class={`hud in-${p.mode} ${p.narrow ? 'narrow' : ''} ${p.low ? 'low' : ''}`}>
       <div class="top-line">
         <TimeBar short={p.small || maze} open={p.pop} setOpen={p.setPop} visit={p.visit} />
-        <div class="below">
-          {p.hint && (
-            <div class="hint" role="status">
-              <p>{p.hint}</p>
-              <button class="iconbtn" aria-label="Got it" onClick={p.closeHint}>
-                <Icon name="close" size={18} />
-              </button>
-            </div>
-          )}
-          <Notices list={p.notices} drop={p.dropNotice} />
-        </div>
+        {!apart && below}
       </div>
+      {apart && below}
       {maze && p.narrow ? (
         <div class="mazefoot">
           {card}
@@ -384,7 +405,7 @@ export function Hud(p: HudProps) {
           <span>Click</span>
         </button>
       )}
-      {!maze && <Tools tool={p.tool} setTool={p.setTool} touch={p.touch} small={p.small} />}
+      {!maze && <Tools tool={p.tool} setTool={p.setTool} touch={p.touch} small={p.small} pop={p.pop} setPop={p.setPop} />}
     </div>
   );
 }

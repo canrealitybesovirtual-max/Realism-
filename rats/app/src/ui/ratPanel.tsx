@@ -2,13 +2,13 @@
  * The selected rat. A card at the side of the room; on phones one slim strip that opens into the card, so that reading about a rat
  * never hides it.
  */
-import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
+import { useEffect, useLayoutEffect, useRef } from 'preact/hooks';
 import type { Player, PlayerMode, Rat, RatId, TrickId } from '../core/types';
 import { useApp } from './ctx';
 import { Icon } from './icons';
 import { Meter, Portrait } from './parts';
 import { HealthLine, isNewborn, NameEdit, NeedsList, PupLines, SkillList, SocialLines, TrustLine, useClick, WHERE_WORD } from './ratFacts';
-import { ageOf, sexWord, TRICK_SHORT } from './text';
+import { ageOf, pct, plural, sexWord, TRICK_SHORT } from './text';
 
 const CUES: readonly TrickId[] = ['come', 'spin', 'stand', 'fetch', 'jump', 'lever'];
 /** How far a finger must travel to count as a swipe. */
@@ -24,6 +24,8 @@ interface Props {
   form: CardForm;
   /** a phone: begins as a strip */ small: boolean;
   mode: PlayerMode;
+  /** the whole card, on a phone */ open: boolean;
+  onOpen(open: boolean): void;
   onClose(): void;
   onVet(): void;
   onPage(): void;
@@ -39,7 +41,7 @@ const REACH = 1.6;
 export const within = (rat: Rat, mode: PlayerMode, at: { x: number; z: number } | undefined, you: readonly number[]): boolean =>
   rat.where === 'cage' ? mode === 'lean' : !!at && mode !== 'maze' && Math.hypot(at.x - you[0]!, at.z - you[2]!) < REACH;
 
-/** The line under the name. In a lesson the answer to the cue already stands with the cues, so only what follows it is said here. */
+/** The line under the name. In a lesson the answer to the cue already stands with the cues, and on the strip there is no room for both, so only what follows it is said here. */
 function sayOf(line: string, did: string | null | undefined) {
   const rest = did && line.startsWith(did) ? line.slice(did.length + 1).trim() : '';
   return rest || line;
@@ -47,39 +49,64 @@ function sayOf(line: string, did: string | null | undefined) {
 
 /** So little of a lesson still goes in when the head or the belly is full. */
 const TIRED = 0.4;
-/** A lesson: what it did about the last cue, whether the click and the treat came in time, and the cues themselves. */
-function Lesson({ rat, player }: { rat: Rat; player: Player }) {
-  const l = useApp().minds().lesson?.(rat.id),
+/** What it did about the last cue, whether that was worth a click, and whether the click and the treat came in time. */
+function LessonLine({ rat }: { rat: Rat }) {
+  const app = useApp(),
+    l = app.minds().lesson?.(rat.id),
     click = useClick(rat),
-    tired = !!l && (l.keen ?? 1) < TIRED;
+    tries = l?.last ? app.tries.of(rat.id, l.last.trick) : [],
+    last = tries[tries.length - 1];
+  if (!l?.did) return <>{l?.timing ? `${l.timing}.` : `Knows the click: ${click.word.toLowerCase()}. ${click.next}`}</>;
+  const then =
+    (l.keen ?? 1) < TIRED
+      ? 'Time for a break: a little and often teaches most.'
+      : l.timing
+        ? `${l.timing}.`
+        : !last?.reach
+          ? ''
+          : last.worth
+            ? 'Worth a click.'
+            : 'It has gone farther before: let this one pass.';
   return (
-    <div class="lesson">
-      <p role="status">
-        {l?.did ? <b>{l.did}.</b> : <span>Knows the click: {click.word.toLowerCase()}.</span>}{' '}
-        {tired ? 'Time for a break: a little and often teaches most.' : l?.timing ? `${l.timing}.` : l?.did ? '' : click.next}
-      </p>
-      <div class="cues" role="group" aria-label="Give a cue">
-        {CUES.map(t => (
-          <button key={t} class={player.trick === t ? 'on' : ''} aria-pressed={player.trick === t} onClick={() => player.cue(t)}>
-            <span>{TRICK_SHORT[t]}</span>
-            <Meter v={rat.skills[t]?.level ?? 0} tone="accent" label={`How sure of ${TRICK_SHORT[t]}`} />
-          </button>
-        ))}
-      </div>
+    <>
+      <b>{l.did}.</b> {then}
+    </>
+  );
+}
+/** How far each of the last tries went, the newest at the right. */
+function TryBars({ rat, trick }: { rat: Rat; trick: TrickId }) {
+  const tries = useApp().tries.of(rat.id, trick);
+  if (!tries.length) return null;
+  const last = tries[tries.length - 1]!;
+  return (
+    <span class="tries" role="img" aria-label={`Last ${plural(tries.length, 'try', 'tries')} of ${TRICK_SHORT[trick]}. The latest went ${pct(last.reach)} of the way.`}>
+      {tries.map((t, i) => (
+        <i key={i} class={t.worth ? 'worth' : ''} style={{ height: `${Math.max(9, t.reach * 100)}%` }} />
+      ))}
+    </span>
+  );
+}
+function Cues({ rat, player }: { rat: Rat; player: Player }) {
+  return (
+    <div class="cues" role="group" aria-label="Give a cue">
+      {CUES.map(t => (
+        <button key={t} class={player.trick === t ? 'on' : ''} aria-pressed={player.trick === t} onClick={() => player.cue(t)}>
+          <span>{TRICK_SHORT[t]}</span>
+          <Meter v={rat.skills[t]?.level ?? 0} tone="accent" label={`How sure of ${TRICK_SHORT[t]}`} />
+        </button>
+      ))}
     </div>
   );
 }
 
-export function RatPanel({ id, form, small, mode, onClose, onVet, onPage, onDock }: Props) {
+export function RatPanel({ id, form, small, mode, open, onOpen, onClose, onVet, onPage, onDock }: Props) {
   const app = useApp(),
     s = app.getState(),
     rat = s.rats[id];
-  const [open, setOpen] = useState(false),
-    box = useRef<HTMLElement>(null),
+  const box = useRef<HTMLElement>(null),
     from = useRef<number | null>(null),
     swiped = useRef(false);
   const full = !small || open;
-  useEffect(() => setOpen(false), [id]);
   useLayoutEffect(() => {
     onDock(form === 'sheet' && box.current ? box.current.offsetHeight : 0, full ? form : 'strip');
   });
@@ -92,7 +119,7 @@ export function RatPanel({ id, form, small, mode, onClose, onVet, onPage, onDock
       within(rat, mode, app.minds().runtimes.get(id)?.body.pos, s.player.pos) &&
       !newborn &&
       (player.tool === 'clicker' || player.tool === 'treat'),
-    says = sayOf(app.minds().describe(id), training ? app.minds().lesson?.(id)?.did : null);
+    says = sayOf(app.minds().describe(id), training || !full ? app.minds().lesson?.(id)?.last?.did : null);
 
   const down = (e: PointerEvent) => {
     from.current = e.clientY;
@@ -105,13 +132,13 @@ export function RatPanel({ id, form, small, mode, onClose, onVet, onPage, onDock
     swiped.current = Math.abs(dy) > SWIPE;
     if (!swiped.current) return;
     // From below the card is pulled up, from the top it is pulled down. The other way puts it away.
-    if (form === 'sheet' ? dy < 0 : dy > 0) setOpen(true);
-    else if (open) setOpen(false);
+    if (form === 'sheet' ? dy < 0 : dy > 0) onOpen(true);
+    else if (open) onOpen(false);
     else onClose();
   };
   /** A swipe ends in a click as well; only a plain press turns the card over. */
   const turn = () => {
-    if (!swiped.current) setOpen(!open);
+    if (!swiped.current) onOpen(!open);
     swiped.current = false;
   };
   const handle = { 'aria-expanded': open, onPointerDown: down, onPointerUp: up, onClick: turn };
@@ -125,21 +152,24 @@ export function RatPanel({ id, form, small, mode, onClose, onVet, onPage, onDock
     return (
       <aside
         ref={box}
-        class={`ratstrip ${form} ${form === 'sheet' ? 'ratpanel' : ''} ${mode === 'walk' || mode === 'maze' ? 'slim' : ''}`}
+        class={`ratstrip ${form} ${form === 'sheet' ? 'ratpanel' : ''} ${training ? 'teaches' : mode === 'walk' || mode === 'maze' ? 'slim' : ''}`}
         aria-label={rat.name}
       >
         <div class="top">
           <button class="peek" aria-label={`More about ${rat.name}`} {...handle}>
             <Portrait of={id} size={48} />
             <span>
-              <b>{rat.name}</b>
-              <small>{says}</small>
+              <b>
+                {rat.name}
+                {training && <TryBars rat={rat} trick={player.trick} />}
+              </b>
+              <small>{training ? <LessonLine rat={rat} /> : says}</small>
             </span>
-            <Icon name={form === 'sheet' ? 'up' : 'down'} size={18} />
+            {!training && <Icon name={form === 'sheet' ? 'up' : 'down'} size={18} />}
           </button>
           {shut}
         </div>
-        {training && <Lesson rat={rat} player={player} />}
+        {training && <Cues rat={rat} player={player} />}
       </aside>
     );
   return (
@@ -159,7 +189,7 @@ export function RatPanel({ id, form, small, mode, onClose, onVet, onPage, onDock
           <p>{rat.coat.name}</p>
         </div>
         {small && form === 'side' ? (
-          <button class="iconbtn x" aria-label="Show less" aria-expanded onClick={() => setOpen(false)}>
+          <button class="iconbtn x" aria-label="Show less" aria-expanded onClick={() => onOpen(false)}>
             <Icon name="up" />
           </button>
         ) : (
@@ -167,7 +197,17 @@ export function RatPanel({ id, form, small, mode, onClose, onVet, onPage, onDock
         )}
       </header>
       <p class="says">{says}</p>
-      {training && <Lesson rat={rat} player={player} />}
+      {training && (
+        <div class="lesson">
+          <p role="status">
+            <span>
+              <LessonLine rat={rat} />
+            </span>
+            <TryBars rat={rat} trick={player.trick} />
+          </p>
+          <Cues rat={rat} player={player} />
+        </div>
+      )}
       <div class="scroll body">
         {newborn ? (
           <>

@@ -1,6 +1,7 @@
 import { createContext } from 'preact';
 import { useContext } from 'preact/hooks';
 import type { AlertKind, Bus, Commands, GameState, Minds, Player, Rat, RatId } from '../core/types';
+import type { Tries } from './tries';
 
 export interface UiOptions {
   root: HTMLElement;
@@ -19,6 +20,8 @@ export interface UiOptions {
 }
 
 export interface AppCtx extends UiOptions {
+  /** Fingers rather than a mouse: no key names, and Tap instead of Click. */ readonly touch: boolean;
+  /** How far each rat went at its last cues. */ readonly tries: Tries;
   /** Ask for a new pass after changing something directly. */
   live: { bump(): void };
   /** Run a command: shows the reason when it could not be done, says `done` when it was. Returns true on success. */

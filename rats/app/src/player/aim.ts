@@ -1,10 +1,10 @@
 /** What the pointer, the finger or the middle of the view rests on. Generous: rats and small things may be missed by a little. */
 import { Mesh, Raycaster, Vector2, Vector3, type Object3D } from 'three';
 import type { GameState, HeightGrid, LampId, Minds, PlacedItem, RatId, RatView, Stage, Where, World } from '../core/types';
-import { CAGE, MAZE, MAZE_X0, MAZE_Z0, cageFloor, cageTop } from '../world/kinds';
+import { CAGE, MAZE, MAZE_X0, MAZE_Z0, cageFloor, cageTop, ownsMaze } from '../world/kinds';
 import { insideOutline, type Plan } from './collide';
 
-export type AimKind = 'rat' | 'door' | 'item' | 'cage' | 'laptop' | 'bed' | 'stool' | 'lamp' | 'curtains' | 'maze' | 'ground' | null;
+export type AimKind = 'rat' | 'door' | 'item' | 'cage' | 'laptop' | 'bed' | 'stool' | 'lamp' | 'tv' | 'curtains' | 'maze' | 'ground' | null;
 /** One is walked there and seated, so the two places the game is played from can be chosen from anywhere in the room. */
 const ANYWHERE = 6,
   /** What is only touched or picked up has to be within a step or two. */
@@ -41,6 +41,7 @@ export class Aim {
       };
     add(f.laptop, 'laptop', ANYWHERE);
     add(f.stool, 'stool', 2.2);
+    add(f.tv, 'tv', ANYWHERE); // there is a remote
     for (const o of f.bed) add(o, 'bed', 2.2);
     for (const o of f.curtains) add(o, 'curtains', 2.6);
     for (const id of ['pendant', 'ceiling', 'vanity'] as const)
@@ -51,6 +52,12 @@ export class Aim {
       .map(b => ({ min: new Vector3(...b.min).addScalar(0.03), max: new Vector3(...b.max).addScalar(-0.03) }));
   }
 
+  /** Whether no furniture stands between two points. */
+  open(from: Vector3, to: Vector3): boolean {
+    const d = this.v.subVectors(to, from);
+    for (const b of this.walls) if (enter(from, d, b.min, b.max) < 1) return false;
+    return true;
+  }
   /** `slack` widens the target for rats, radians. */
   cast(
     x: number,
@@ -153,7 +160,7 @@ export class Aim {
     this.ground(o, d, state, close);
     if (!this.kind && this.zone === 'floor' && this.distance > 3) {
       const p = this.spot;
-      if (p.x > MAZE_X0 && p.x < MAZE_X0 + MAZE.size && p.z > MAZE_Z0 && p.z < MAZE_Z0 + MAZE.size && p.distanceTo(o) < 2.6) {
+      if (p.x > MAZE_X0 && p.x < MAZE_X0 + MAZE.size && p.z > MAZE_Z0 && p.z < MAZE_Z0 + MAZE.size && p.distanceTo(o) < 2.6 && ownsMaze(state)) {
         this.kind = 'maze';
         this.point.copy(p);
         this.distance = p.distanceTo(o);

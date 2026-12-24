@@ -14,6 +14,8 @@ export interface SharedUniforms {
   uEyeAt: THREE.IUniform<THREE.Vector4>;
   /** World size of a pixel one metre away. */
   uPix: THREE.IUniform<number>;
+  /** What the lens does to a speck: distance in focus, its opening and the widest blur, both in pixels. */
+  uLens: THREE.IUniform<THREE.Vector3>;
 }
 export type RatUniforms = CoatUniforms & FurUniforms;
 export interface RatMaterials {
@@ -110,7 +112,10 @@ float nostrils( vec3 p ) {
   gLock = clamp( ( det - 1.0 ) * 1.7, - 1.0, 1.0 );
   float len = vShell.y;
   // Deep in a fold the skin can turn over between two points: no hair grows out of it there, and its normal points away from what one sees.
-  vec3 facet = normalize( cross( dFdx( vViewPosition ), dFdy( vViewPosition ) ) );
+  // Between two pixels on the same point (a sliver at the edge of the picture) there is no facet: such a pixel once was not a number, came into
+  // a reflection photograph, and the cage stayed black.
+  vec3 facet = cross( dFdx( vViewPosition ), dFdy( vViewPosition ) ); float wide = dot( facet, facet );
+  facet = wide > 1e-30 ? facet * inversesqrt( wide ) : normalize( vNormal );
   float over = 1.0 - smoothstep( 0.0, 0.5, dot( facet, normalize( vNormal ) ) );
   // With shells on top this is the floor of the coat: roots in the dark. Without them it stands for the whole coat.
   float shells = ( 1.0 - 0.85 * uEdge ) * smoothstep( 0.45, 1.0, vRestLie.w ) * smoothstep( 0.02, 0.10, len ) * ( 1.0 - lids ) * ( 1.0 - over );
@@ -295,7 +300,7 @@ float glint( vec3 n, vec3 h, vec3 up, vec2 halfSize ) {
 
 const whiskerVert = (s: string) =>
   patch(s, [
-    after('common', 'attribute vec2 _strand; uniform float uPix, uWhisk; uniform vec4 uAge; varying vec2 vStrand;'),
+    after('common', 'attribute vec2 _strand; uniform float uPix, uWhisk; uniform vec3 uLens; uniform vec4 uAge; varying vec2 vStrand;'),
     after(
       'begin_vertex',
       /* glsl */ `
@@ -310,9 +315,12 @@ const whiskerVert = (s: string) =>
   {
     // Never thinner than most of a pixel; what is added in width is taken off the opacity.
     float r0 = _strand.y * 0.0001, scale_ = length( modelMatrix[ 0 ].xyz );
-    float px = uPix * - ( modelViewMatrix * vec4( transformed, 1.0 ) ).z / scale_, r1 = max( r0, 0.42 * px );
-    transformed += normalize( objectNormal ) * ( r1 - r0 );
-    vStrand = vec2( _strand.x, clamp( r0 / r1, 0.0, 1.0 ) );
+    float away = max( 0.02, - ( modelViewMatrix * vec4( transformed, 1.0 ) ).z ), px = uPix * away / scale_, r1 = max( r0, 0.42 * px );
+    // It leaves no depth, so the blur laid over the picture cannot know how far off it is: out of focus it is spread here, over the disc
+    // the lens makes of each of its points. (A bright thread is seen long after it is thinner than a pixel, hence the root.)
+    float wide = r1 + px * min( uLens.z, uLens.y * abs( away - uLens.x ) / away );
+    transformed += normalize( objectNormal ) * ( wide - r0 );
+    vStrand = vec2( _strand.x, pow( clamp( r0 / r1, 0.0, 1.0 ), 0.6 ) * r1 / wide );
   }`,
     ),
   ]);
@@ -372,8 +380,7 @@ export function ratMaterials(shared: SharedUniforms, normalMap: THREE.Texture | 
   // Horn, not chalk: paler than bedding and wood, darker than a white wall, so it draws a line before either.
   vec3 root = mix( mix( uBase, vec3( tone ), 0.5 ) * 1.4 + 0.02, vec3( 0.62, 0.59, 0.53 ), max( smoothstep( 0.05, 0.4, tone ), max( uAge.y * 0.5, uAge.z ) ) );
   diffuseColor.rgb = mix( root, vec3( 0.62, 0.59, 0.53 ), smoothstep( 0.15, 0.95, vStrand.x ) * 0.8 );
-  // A bright thread is seen long after it is thinner than a pixel.
-  diffuseColor.a = pow( vStrand.y, 0.6 ) * mix( 1.0, 0.75, vStrand.x ) * ( 1.0 - 0.6 * uAge.z );`,
+  diffuseColor.a = vStrand.y * mix( 1.0, 0.75, vStrand.x ) * ( 1.0 - 0.6 * uAge.z );`,
       ),
       // A whisker is a clear bristle: it takes light from all round, not from one side of a tube.
       after(

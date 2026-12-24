@@ -1,6 +1,6 @@
 /** Small shared pieces: portraits, meters, the day curve. */
 import { useEffect, useRef, useState } from 'preact/hooks';
-import type { ComponentChildren } from 'preact';
+import type { ComponentChildren, RefObject } from 'preact';
 import { DAY, type Rat, type RatId } from '../core/types';
 import { useApp } from './ctx';
 import { Icon } from './icons';
@@ -110,6 +110,30 @@ export function DayCurve({ hour, w, h, big }: { hour: number; w: number; h: numb
       )}
     </svg>
   );
+}
+
+/** How a drawing of `w` by `h` units lies in its box: whole, in the middle, `unit` units to a pixel. */
+function fit(box: { width: number; height: number }, w: number, h: number): { unit: number; left: number; top: number } {
+  const unit = Math.max(w / box.width, h / box.height);
+  return { unit, left: (box.width - w / unit) / 2, top: (box.height - h / unit) / 2 };
+}
+/** A place on the page in units of the drawing, from its upper left corner. */
+export function drawnAt(svg: SVGSVGElement, w: number, h: number, e: { clientX: number; clientY: number }): [number, number] {
+  const r = svg.getBoundingClientRect(),
+    { unit, left, top } = fit(r, w, h);
+  return [(e.clientX - r.left - left) * unit, (e.clientY - r.top - top) * unit];
+}
+/** Units to a pixel, so that words and places to press are as large in a small drawing as in a large one. */
+export function useUnit(svg: RefObject<SVGSVGElement | null>, w: number, h: number): number {
+  const [u, set] = useState(1);
+  useEffect(() => {
+    const seen = new ResizeObserver(([e]) => {
+      if (e!.contentRect.width) set(fit(e!.contentRect, w, h).unit);
+    });
+    seen.observe(svg.current!);
+    return () => seen.disconnect();
+  }, []);
+  return u;
 }
 
 export function Segmented<T extends string | number>({

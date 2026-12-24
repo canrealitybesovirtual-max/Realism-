@@ -2,7 +2,8 @@ import type * as THREE from 'three';
 import type { Audio, Bus, GameState, SoundEvent } from '../core/types';
 import { Ambience } from './ambience';
 import { Cues } from './cues';
-import { buildGraph, type Graph } from './graph';
+import { buildGraph, REF, type Graph } from './graph';
+import { SCREEN } from '../core/tv';
 import { volumeGain, type BedName } from './mix';
 import { leadIn, Voices } from './voices';
 
@@ -12,6 +13,9 @@ async function bytes(name: string): Promise<ArrayBuffer> {
   if (!r.ok) throw new Error(`${name}.mp3: ${r.status}`);
   return r.arrayBuffer();
 }
+
+/** Loud enough to follow from the bed, and the rats are still heard over it. */
+const TV_LEVEL = 0.6;
 
 /** The world outside has nothing above 9 kHz: kept at 24 kHz it takes half the memory (about 9 MB a recording). */
 function decodeSmall(ctx: AudioContext, data: ArrayBuffer): Promise<AudioBuffer> {
@@ -65,6 +69,17 @@ export function createAudio(bus: Bus): Audio {
       ambience = new Ambience(graph, async (n: BedName) => decodeSmall(ctx!, await bytes(n)));
       void load(ctx, graph);
       wake();
+    },
+    hearTv(v) {
+      if (!ctx || !graph) return;
+      // Small speakers behind a flat panel: no bass, no air, and a room that answers.
+      const from = ctx.createMediaElementSource(v),
+        low = new BiquadFilterNode(ctx, { type: 'highpass', frequency: 170 }),
+        high = new BiquadFilterNode(ctx, { type: 'lowpass', frequency: 6500 }),
+        level = new GainNode(ctx, { gain: TV_LEVEL }),
+        at = new PannerNode(ctx, { panningModel: graph.hrtf ? 'HRTF' : 'equalpower', distanceModel: 'inverse', refDistance: REF, maxDistance: 50, positionX: SCREEN.x, positionY: SCREEN.y - SCREEN.h / 2, positionZ: SCREEN.z });
+      from.connect(low).connect(high).connect(level);
+      level.connect(at).connect(graph.dry); level.connect(graph.wet);
     },
     update(dt: number, camera: THREE.Camera, state: GameState) {
       cues.update(dt, state);

@@ -282,7 +282,8 @@ describe('daily life', () => {
             }
             if (!asleep) {
               waking += STEP / 60;
-              if (x.act.id !== m.act) acts++;
+              // (A romp may be as quick as it likes; it is the rest of the evening that has to be unhurried.)
+              if (x.act.id !== m.act && t - m.played > 3) acts++;
             }
             m.act = x.act.id;
           });
@@ -294,11 +295,11 @@ describe('daily life', () => {
     }
     naps.sort((a, b) => a - b);
     console.log(
-      `${(acts / waking).toFixed(1)} changes a waking minute; somebody outside the box ${((100 * seen) / total).toFixed(0)} % of the time; naps ${naps
+      `${(acts / waking).toFixed(1)} changes a waking minute outside romps; somebody outside the box ${((100 * seen) / total).toFixed(0)} % of the time; naps ${naps
         .map((x) => x.toFixed(0))
         .join(' ')} s; shortest time from play to sleep ${Math.min(...gaps).toFixed(0)} s`,
     );
-    expect(acts / waking).toBeLessThan(19);
+    expect(acts / waking).toBeLessThan(17);
     expect(seen / total).toBeGreaterThan(0.8);
     expect(naps.length).toBeGreaterThan(1);
     expect(naps[0]!).toBeGreaterThan(110);

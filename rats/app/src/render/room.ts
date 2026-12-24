@@ -223,6 +223,7 @@ export function buildRoom(gltf: THREE.Object3D, u: RoomUniforms, maps: [THREE.Te
     curtains: [proxy('curtain')],
     laptop: proxy('laptop'),
     screen: display,
+    tv: proxy('tv', 0.02),
     door: proxy('door'),
     stool: proxy('stool'),
     bed: [proxy('bed')],
@@ -271,9 +272,21 @@ function laid(m: THREE.Material): void {
   };
   m.customProgramCacheKey = () => 'floor1';
 }
-/** The laptop's picture has no colour where it is bare metal, and black metal mirrors nothing: its shell is grey anodised aluminium. */
+/**
+ * The laptop's picture has no colour where it is bare metal, and black metal mirrors nothing: its shell is grey anodised aluminium. The pieces lie
+ * in the picture on black without a margin, so along every edge metal and gloss fade to nothing: what is left of them is brought back to full
+ * strength, or small in the mirror the rim of the lid would be a row of black teeth.
+ */
 function anodised(m: THREE.Material): void {
-  after(m, 'laptop1', 'metalnessmap_fragment', 'diffuseColor.rgb = mix( diffuseColor.rgb, vec3( 0.33, 0.335, 0.35 ), metalnessFactor * step( diffuseColor.g, 0.004 ) );');
+  after(
+    m,
+    'laptop2',
+    'metalnessmap_fragment',
+    `float shell = ( 1.0 - smoothstep( 0.002, 0.006, diffuseColor.g ) ) * smoothstep( 0.0, 0.05, metalnessFactor );
+  roughnessFactor = mix( roughnessFactor, clamp( roughnessFactor / max( metalnessFactor, 0.05 ), 0.2, 1.0 ), shell );
+  metalnessFactor = mix( metalnessFactor, 1.0, shell );
+  diffuseColor.rgb = mix( diffuseColor.rgb, vec3( 0.33, 0.335, 0.35 ), shell );`,
+  );
 }
 
 /** Packed 16-bit positions and normals back to floats in room space. */

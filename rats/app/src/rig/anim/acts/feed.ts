@@ -1,7 +1,7 @@
 import type { ActDef, Ctx } from '../ctx';
 import { clamp, hash, lerp, noise, ss, TAU } from '../math';
 import { C, F, paw, type Pose } from '../pose';
-import { curl, face, loaf, reach, sit, stance, tuck } from '../postures';
+import { curl, face, loaf, pawsUp, reach, sit, stance } from '../postures';
 import { stir } from './stir';
 
 /** Rise until the mouth can be about y metres up at z ahead; the last bit is done by the mouth reach. */
@@ -95,17 +95,33 @@ const eat: ActDef = {
   },
 };
 
+/** The highest mark (m) a rat laps at with all four paws on the ground: its forelegs are straight then, neck and chin up. */
+const UPRIGHT = 0.105;
 /**
- * Tongue on the ball of the spout, 6-7 laps a second in bouts, jaw and head going along with every one. It stands under it on stretched hind legs, neck and chin up:
- * the head alone gives three centimetres, the trunk rises for the rest.
+ * Tongue on the ball of the spout, 6-7 laps a second in bouts, jaw and head going along with every one. It stands under it with its hands on the ground, neck and chin up.
+ * What hangs too high for that (for a young one) is drunk sitting up on the haunches, the hands loose before the chest: either way something carries its front.
  */
 const drink: ActDef = {
   ease: 0.38,
   pose(c, p) {
     const y = c.hasLook ? c.look.y : 0.05,
-      up = riseTo(p, y - 0.043 - 0.25 * Math.max(0, y - 0.09), c.hasLook ? c.look.z : 0.11),
-      // A few seconds of laps, a moment to swallow, and again; every other time the head comes away and it looks and sniffs about.
-      stop = c.seq(0, c.vary(20, 1.8, 3.6), (was, n) => {
+      z = c.hasLook ? c.look.z : 0.09;
+    // (Made up its mind when it began: a crumb of bedding more or less under its feet does not have it jump up.)
+    if (c.t === 0) c.m[8] = y > UPRIGHT ? 1 : 0;
+    const up = c.m[8]!;
+    if (up) {
+      const tall = clamp(0.4 + (y - 0.096) / 0.18),
+        near = clamp(z - 0.064 + 0.085 * (tall - 0.4), -0.02, 0.025);
+      sit(p, 1, tall);
+      p[C.hz]! += near;
+      // Its weight is over its feet.
+      for (let i = 2; i < 4; i++) stance(p, i, 0.002, near);
+      p[C.nx]! -= 0.2;
+      p[C.dx]! -= 0.3;
+      pawsUp(p, 1);
+    } else riseTo(p, y - 0.043, z);
+    // A few seconds of laps, a moment to swallow, and again; every other time the head comes away and it looks and sniffs about.
+    const stop = c.seq(0, c.vary(20, 1.8, 3.6), (was, n) => {
         c.after = was ? 0 : 1;
         return was ? c.vary(20 + n, 2, 4.8) : c.vary(20 + n, 0.35, 0.7) + (c.rnd(60 + n) < 0.45 ? c.vary(80 + n, 0.7, 1.4) : 0);
       }),
@@ -121,7 +137,7 @@ const drink: ActDef = {
     p[C.idle] = 0.12 + 0.75 * about;
     p[C.sniff] = 0.08 + 0.5 * about;
     p[C.lid] = 0.24 * on + 0.05;
-    const chin = ss(y, 0.03, 0.075);
+    const chin = up ? 0 : ss(y, 0.03, 0.075);
     p[C.dx]! -= 0.36 * chin + 0.06 - 0.3 * about;
     p[C.nx]! -= 0.2 * chin - 0.12 * about;
     p[C.hy]! += 0.006 * chin;
@@ -129,10 +145,10 @@ const drink: ActDef = {
     p[C.ny]! += (c.rnd(100 + c.m[3]!) - 0.5) * 1.7 * about;
     if (c.hasLook) {
       // The ball lies on the tongue, not on the teeth: the mouth is held just behind it and dips into every lap.
-      c.look.y -= 0.0033 * (chin - 1) + 0.0012 * on * (1 - l) + 0.005 * pause + 0.006 * about;
+      c.look.y -= 0.0033 * (up || chin) - 0.0033 + 0.0012 * on * (1 - l) + 0.005 * pause + 0.006 * about;
       c.look.z -= 0.0045 + 0.0016 * on * (1 - l) + 0.007 * pause + 0.008 * about;
     }
-    for (let i = 2; i < 4; i++) stance(p, i, 0.002, -0.008 * chin);
+    if (!up) for (let i = 2; i < 4; i++) stance(p, i, 0.002, -0.008 * chin);
     p[C.jaw]! += on * (0.13 + 0.1 * l) + 0.09 * gulp;
     p[C.lick]! += on * ss(l, -0.5, 0.6) + 0.7 * gulp;
     p[C.dx]! -= 0.03 * on * l - 0.05 * gulp;
@@ -142,22 +158,6 @@ const drink: ActDef = {
     p[C.earFlat] = 0.12 * on;
     p[C.rz]! += 0.03 * noise(c.u * 0.3, 23);
     p[C.hx]! += 0.002 * noise(c.u * 0.22, 24);
-    // Higher spouts: the hands come up, one now and then on the bottle or bars.
-    const f = ss(up, 0.12, 0.3);
-    if (f > 0)
-      for (let i = 0; i < 2; i++) {
-        const hold = c.soft(8 + i * 2, noise(c.u * 0.25, 30 + i) > 0.1 ? 1 : 0, 6) * (c.hasLook ? 1 : 0),
-          o = paw(i);
-        tuck(p, i, f, 0.013, 0.016, 0.064, 0.85, -0.1, 0);
-        curl(p, i, 0.5);
-        if (hold > 0) {
-          p[o + F.body] = 1 - hold;
-          p[o + F.x] = lerp(p[o + F.x]!, c.look.x + (i ? -0.012 : 0.012), hold);
-          p[o + F.y] = lerp(p[o + F.y]!, y - 0.028, hold);
-          p[o + F.z] = lerp(p[o + F.z]!, c.look.z + 0.004, hold);
-          p[o + F.pitch] = lerp(0.85, -0.9, hold);
-        }
-      }
   },
 };
 
