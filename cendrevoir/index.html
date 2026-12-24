@@ -229,12 +229,14 @@ renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFShadowMap;
 renderer.xr.enabled = true;
 document.body.prepend(canvas);
 let pixel = !QS.has('nopixel');                 // PC: draw at half resolution, upscale with crisp pixels
+let SETFOV = 0;                                    // the field of view chosen in the settings; a phone held upright looked through a slot 39 degrees wide: there it opens until 54 fit across
+const fovFor = f => Math.max(f, Math.min(94, 2 * Math.atan(Math.tan(27 * Math.PI / 180) / Math.min(1, innerWidth / innerHeight)) * 180 / Math.PI));
 function setRes() {
   if (renderer.xr.isPresenting) return;            // the headset sizes its own buffers (three warns and ignores a resize while presenting)
   renderer.setPixelRatio(pixel ? (TOUCHDEV ? 0.6 : 0.5) : Math.min(devicePixelRatio, 1.5));
   renderer.setSize(innerWidth, innerHeight);
   canvas.style.imageRendering = pixel ? 'pixelated' : 'auto';
-  camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix();
+  camera.aspect = innerWidth / innerHeight; if (SETFOV) camera.fov = fovFor(SETFOV); camera.updateProjectionMatrix();
 }
 const scene = new THREE.Scene();
 const FOG = new THREE.Color(0xa9b5be);
@@ -598,7 +600,7 @@ function stepLeaves(dt) {
     D.rb.setNextKinematicRotation(_lq.setFromAxisAngle(yUp, y));
   }
 }
-function insideOf(x, z, y = PL.pos.y) { return CAVE?.inside(x, z, y) || UP?.inside(x, z, y) || T.interiors.find(I => x > I.rect[0] && x < I.rect[2] && z > I.rect[1] && z < I.rect[3] && Math.abs(y - (I.floor ?? 0)) < (I.tall ?? 2.6)); }   // the cellars lie under the quay street: height counts
+function insideOf(x, z, y = PL.pos.y) { return CAVE?.inside(x, z, y) || UP?.inside(x, z, y) || T.interiors.find(I => P.inRoom(I, x, z) && Math.abs(y - (I.floor ?? 0)) < (I.tall ?? 2.6)); }   // the cellars lie under the quay street: height counts
 
 const PL = { pos: new THREE.Vector3(), vy: 0, yaw: 0, pitch: 0, eye: 1.65 };
 const body = world.createRigidBody(RAPIER.RigidBodyDesc.kinematicPositionBased());
@@ -663,7 +665,7 @@ function nearDoor(dt = 0) {
     const dd = Math.hypot(d.p[0] - PL.pos.x, d.p[1] - PL.pos.z); if (dd < bd) { bd = dd; best = d; }
   }
   const D = best && LEAVES.find(D => D.L.door === best.id), k = !best ? null : best.id + (D ? D.want === 0 : '') + !!D;
-  if (k !== lastDoor) { lastDoor = k; if (best && !(D && D.want !== 0)) say(!D ? best.name : !SHOP.doorOK(best.id, DAY.week(), PL.pos) ? SHOP.closedMsg(best.id, DAY.week()) : insideOf(PL.pos.x, PL.pos.z)?.name && HIGH.where(PL.pos.x, PL.pos.z, PL.pos.y) == null ? 'The way out (E: open the door)' : best.name + ' (E: open the door)'); }
+  if (k !== lastDoor) { lastDoor = k; if (best && !(D && D.want !== 0)) say(!D ? best.name : !SHOP.doorOK(best.id, DAY.week(), PL.pos) ? SHOP.closedMsg(best.id, DAY.week()) : insideOf(PL.pos.x, PL.pos.z)?.name && HIGH.where(PL.pos.x, PL.pos.z, PL.pos.y) == null ? 'The way out (E: open the door)' : best.name.replace(/ \((.*)\)$/, ', $1') + ' (E: open the door)'); }
 }
 
 // E / the trigger: step into the rowboat or out of it, else open the nearest door
@@ -758,7 +760,7 @@ for (let i = 0; i < 2; i++) {
 world.step();                                                            // (scene queries need one step before the rays below)
 const MAP = makeMap(THREE, P, T, camera);
 const SET = makeSettings({   // settings and the pause menu (Esc on a computer, MENU on a phone)
-  apply: (S, k) => { if (k === 'fov' && !renderer.xr.isPresenting) { camera.fov = S.fov; camera.updateProjectionMatrix(); } if (k === 'vol' && actx?.master) actx.master.gain.value = S.vol; if (k === 'pixel') { pixel = S.pixel; setRes(); } if (k === 'film') POST.on = S.film; if (k === 'water') waterQ(S.water); if (k === 'stats') { showHud = S.stats; hud.style.display = showHud && !TOUCHDEV ? '' : 'none'; } },
+  apply: (S, k) => { if (k === 'fov' && !renderer.xr.isPresenting) { camera.fov = fovFor(SETFOV = S.fov); camera.updateProjectionMatrix(); } if (k === 'vol' && actx?.master) actx.master.gain.value = S.vol; if (k === 'pixel') { pixel = S.pixel; setRes(); } if (k === 'film') POST.on = S.film; if (k === 'water') waterQ(S.water); if (k === 'stats') { showHud = S.stats; hud.style.display = showHud && !TOUCHDEV ? '' : 'none'; } },
   resume: () => { if (!TOUCHDEV) canvas.requestPointerLock(); }, map: () => MAP.toggle(false), book: () => BOOK.open(false), calendar: () => CAL.open(), save: () => saveGame(), newDay: () => { try { localStorage.removeItem('cdv.save.v1'); } catch { } location.href = location.pathname + '?new'; },
   status: () => DAY.label() + ' · ' + whereIs(PL.pos.x, PL.pos.z, PL.pos.y) + ' · ' + SHOP.euro(SHOP.S.wallet) });   // the town plan you carry: N / MAP / the left trigger
 const BELLS = makeBells(THREE, scene, P, mergeGeometries);   // the belfry's slatted louvres; three bells that swing in the Angelus peal, the clock hammer
@@ -823,7 +825,7 @@ const PLOTCROPS = (() => { const C = 0.5, x0 = -60, z0 = -176, NX = 240, NZ = 60
   return makeCrops(THREE, scene, P, { surf: { g, NX, NZ, C, x0, z0 }, kgardens: PLOTS.map(q => ({ f: [(q.x0 + q.x1) / 2, q.s < 0 ? q.z1 + 0.6 : q.z0 - 0.6], a: [1, 0], n: [0, q.s], half: 4.5, depth: 11.4 })) }, [], 3, LITE ? 30 : 42); })();   // the allotments' crops, growing like the town's
 const GRASS = makeGrass(THREE, scene, P, T, M.water.userData.u.uTime, { lite: LITE, WIND });   // blades on the lawns near you
 const POST = makePost(THREE, renderer); POST.on = !QS.has('nopost');
-{ const S = SET.S; pixel = S.pixel && !QS.has('nopixel'); setRes(); POST.on = S.film && !QS.has('nopost'); showHud = S.stats; hud.style.display = showHud ? '' : 'none'; camera.fov = S.fov; camera.updateProjectionMatrix(); }   // saved settings      // grade, vignette, 15-bit dither, grain (not in the headset)
+{ const S = SET.S; pixel = S.pixel && !QS.has('nopixel'); setRes(); POST.on = S.film && !QS.has('nopost'); showHud = S.stats; hud.style.display = showHud ? '' : 'none'; camera.fov = fovFor(SETFOV = S.fov); camera.updateProjectionMatrix(); }   // saved settings      // grade, vignette, 15-bit dither, grain (not in the headset)
 const CLOUDS = makeClouds(THREE, SKYG, camera); const CONTR = makeContrails(THREE, SKYG);   // airliners and contrails high overhead
 const MYSH = makeMyShadow(THREE, scene); let _shRay = null, _shT = 0, _shLit = true, _shLast = new THREE.Vector3();   // your shadow on the ground                         // the cloud layer and its shadows on the land
 const DEW = addDew(THREE, M.grass); farSward(THREE, M.grass, LITE ? 11 : 18);   // dew on the grass at dawn
@@ -1079,7 +1081,7 @@ if (SAVED) {
   const sl = document.getElementById('saveLine'); sl.textContent = 'You left off at ' + (s.where || 'home') + ', ' + (s.when || ''); sl.style.display = '';
   document.getElementById('go').dataset.t = 'Continue'; document.getElementById('newRow').style.display = '';
 } else if (!QS.has('nostart')) {                           // the first morning: a quarter to nine, the mist lifting, low sun down the canal (06:30 was a black screen of fog)
-  DAY.setTime(0, 8 * 60 + 45); SEAS.set(0); WEATHER.snap?.(); teleport(-21.8, -9.7, -1.74);
+  DAY.setTime(0, 8 * 60 + 45); SEAS.set(0); WEATHER.snap?.(); teleport(-19.3, -9.5, -1.84);
 }
 ITEMS.load(SAVED?.use); BOOK.load(SAVED?.book); FISHING.load(SAVED?.fish); PLAY.load(SAVED?.loose); PETANQUE?.load(SAVED?.boules);
 document.getElementById('newday').onclick = () => { try { localStorage.removeItem(SAVE_K); } catch { } location.reload(); };

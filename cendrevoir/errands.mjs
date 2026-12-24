@@ -19,7 +19,7 @@ export function makeErrands(THREE, o) {
   const { scene, camera, renderer, P, T, M, PL, XR, SHOP, ITEMS, DAY, LEAVES: DOORS, say, groundAt } = o, homes = homesOf(P, T), xrOn = () => renderer.xr.isPresenting;
   const S = { taken: [], shut: [], n: 0, cards: [], leaves: [], when: {}, places: [], stamps: {}, posted: [], mail: [], sent: 0, pieces: [], got: 0 }; let today = [], day = -1, dirty = true;
   const key = e => e.id, stOf = e => S.taken.find(t => t.id === e.id)?.st ?? (S.shut.includes(e.id) ? 'paid' : 'new'), changed = () => { NB.draw(); o.saved?.(); };
-  const roomAt = (x, y, z) => T.interiors.find(I => x > I.rect[0] && x < I.rect[2] && z > I.rect[1] && z < I.rect[3] && Math.abs(y - (I.floor ?? 0)) < 2.4)?.id ?? null;
+  const roomAt = (x, y, z) => T.interiors.find(I => P.inRoom(I, x, z) && Math.abs(y - (I.floor ?? 0)) < 2.4)?.id ?? null;
   const stamp = id => { if (S.stamps[id] !== undefined) return ''; S.stamps[id] = DAY.D.day; return ` · a new stamp in your notebook: ${STAMPS.find(s => s.id === id).mid.replace('|', ' ').toLowerCase()}`; };
 
   // ------------------------------------------------ what the notebook asks for

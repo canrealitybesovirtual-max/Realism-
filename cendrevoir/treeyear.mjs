@@ -42,11 +42,15 @@ export function makeTreeYear(THREE, o) {
     mat.onBeforeCompile = (sh, r) => { if (prev && prev !== THREE.Material.prototype.onBeforeCompile) prev(sh, r); Object.assign(sh.uniforms, U); sh.vertexShader = vs(sh.vertexShader); sh.fragmentShader = fs(sh.fragmentShader); };
     mat.customProgramCacheKey = () => k0 + '|' + key; mat.needsUpdate = true; };
   const vs = s => s.replace('#include <common>', VS0).replace('#include <begin_vertex>', VS1);
-  chain(M.leafp, 'year2', vs, s => s.replace('#include <common>', FS0).replace('#include <color_fragment>', `#include <color_fragment>
+  // A leaf lets light through and a clump is round: a card lying flat was lit as a slab, bright above and black beneath, and
+  // every crown in town showed dark planks among its leaves. All cards take the crown's light, mostly from above; seen from below they glow a little less.
+  chain(M.leafp, 'year3', vs, s => s.replace('#include <common>', FS0).replace('#include <normal_fragment_begin>', `#include <normal_fragment_begin>
+    { vec3 lu = normalize((viewMatrix * vec4(0.0, 1.0, 0.0, 0.0)).xyz); float ld = dot(normal, lu); normal = normalize(mix(ld < 0.0 ? normal - 2.0 * ld * lu : normal, lu, 0.4)); if (ld < -0.5) diffuseColor.rgb *= 0.8; }`).replace('#include <color_fragment>', `#include <color_fragment>
     ${FSC}
       if (length(vViewPosition) < 0.3 + 0.75 * lH(lc * 1.3 + vCard.y)) discard;                                  /* leaves right in your face thin out: you look past them, not at a wall of pixels */
       if (vSA.y > 0.001) { float l = dot(diffuseColor.rgb, vec3(0.2126, 0.7152, 0.0722)) / 0.125, pick = lH(lc * 0.5 + vCard.x * 2.3) * 0.6 + lH(vec2(vCard.y, 3.3)) * 0.4;   /* the photo's light and dark on the season's colour */
         diffuseColor.rgb = mix(diffuseColor.rgb, mix(vS0, vS1, smoothstep(0.58, 0.42, pick + (0.5 - vSA.z))) * clamp(0.35 + 0.65 * l, 0.4, 1.7), vSA.y); }
+      diffuseColor.rgb = mix(vec3(dot(diffuseColor.rgb, vec3(0.3, 0.6, 0.1))), diffuseColor.rgb, 0.8);                             /* the scan is a studio photograph: out of doors its green shouted */
       if (fl) diffuseColor.rgb = vSB.rgb * (0.62 + 0.38 * lH(floor(vMapUv * 64.0) + vCard.y)); }`));
   const depth = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking, map: M.leafp.map, alphaTest: 0.5, side: THREE.DoubleSide });
   chain(depth, 'yeard2', vs, s => s.replace('#include <common>', FS0).replace('#include <alphatest_fragment>', `${FSC} }

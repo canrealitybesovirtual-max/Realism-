@@ -9,6 +9,7 @@
 //   window glow of nightlights.mjs, and wherever you go upstairs the lamps are on.
 import { GLACE } from './homemirror.mjs';
 import { fitSeats, solids as solids_ } from './seats.mjs';
+import { LEADS } from './tex.mjs';
 import { buildUpper, packing, sillsOf, addColliders, LAYERS, KITL, ARTL } from './upfloor.mjs';
 import { TILE } from './build.mjs';
 import { FLOORS } from './uppers.mjs';
@@ -47,7 +48,8 @@ export function makeUpstairs(THREE, scene, P, T, M, tex, { RAPIER, world, body, 
         float t = (a.x - (fb ? p.z : p.x)) / sd; if (t < 0.01) continue; vec3 h = p + uSunD * t; float u = ((fb ? h.x : h.z) - a.y) / (a.z - a.y), v = (h.y - b.x) / (b.y - b.x); if (u < 0.0 || u > 1.0 || v < 0.0 || v > 1.0) continue;
         float w = (a.z - a.y), e = 0.02 + t * 0.012, fr = min(min(u, 1.0 - u) * w, min(v, 1.0 - v) * (b.y - b.x)), m = smoothstep(0.03, 0.03 + e, fr) * smoothstep(0.018, 0.018 + e, abs(u - 0.5) * w); m *= smoothstep(0.012, 0.012 + e, (0.5 - abs(fract(v * b.z) - 0.5)) * (b.y - b.x) / b.z); k = max(k, m * (1.0 - 0.35 * smoothstep(0.62, 0.95, abs(u - 0.5) * 2.0))); }
       return k * nl; }
-    void main() { vec4 t = vec4(1.0); if (vI.x > ${KITL - 1}.5) { t = texture2D(uKit, vT); if (t.a < 0.5 || (t.a > 0.95 && t.a < 0.995)) discard; } else if (vI.x > ${ARTL - 1}.5) { t = texture2D(uArt, vT); vec3 gl = glaceSee(vT, uO + uR * vF.x - uN * vF.z + vec3(0.0, vF.y, 0.0), fract(uO.x * 0.173 + uO.z * 0.311 + vI.y * 0.37), clamp(dot(uDay, vec3(0.6)), 0.03, 1.0), vC); if (isGlace(vT)) t.rgb = gl; } else if (vI.x > 0.5) t = texture(uTex, vec3(vT, vI.x));
+    ${LEADS}
+    void main() { vec4 t = vec4(1.0); vec2 lf = fwidth(vT); if (vI.x > ${KITL - 1}.5) { t = texture2D(uKit, vT); if (t.a < 0.5) discard; if (t.a > 0.95 && t.a < 0.995) { if (leadIn(vT, lf) < 0.03 + 0.94 * fract(52.9829189 * fract(dot(floor(gl_FragCoord.xy), vec2(0.06711056, 0.00583715))))) discard; t.rgb = vec3(0.12); } } else if (vI.x > ${ARTL - 1}.5) { t = texture2D(uArt, vT); vec3 gl = glaceSee(vT, uO + uR * vF.x - uN * vF.z + vec3(0.0, vF.y, 0.0), fract(uO.x * 0.173 + uO.z * 0.311 + vI.y * 0.37), clamp(dot(uDay, vec3(0.6)), 0.03, 1.0), vC); if (isGlace(vT)) t.rgb = gl; } else if (vI.x > 0.5) t = texture(uTex, vec3(vT, vI.x));
       vec3 alb = t.rgb * vC, c = alb * vL; if (uSunC.r > 0.004) { vec3 n = normalize(cross(dFdx(vF), dFdy(vF))); c += alb * uSunC * sunIn(vF, n); }
       gl_FragColor = vec4(c * uExp * mix(vec3(1.0), vec3(1.2, 1.0, 0.7), clamp(uExp * 1.3 - 1.7, 0.0, 1.0)), 1.0);      // (seen from the dark street the lamplight is warmer)
       #include <tonemapping_fragment>

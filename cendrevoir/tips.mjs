@@ -8,13 +8,14 @@ export function makeTips(o) {
   const save = () => { try { localStorage.setItem(K, JSON.stringify(done)); } catch { } };
   const el = document.createElement('div'); el.id = 'tip';
   el.style.cssText = 'position:fixed;left:14px;bottom:18px;max-width:min(320px,max(180px,calc(50vw - 170px)));padding:9px 13px 10px;background:rgba(20,24,28,.74);border-left:3px solid #d9a441;border-radius:4px;font:13.5px/1.45 system-ui,sans-serif;color:#ece8df;opacity:0;transition:opacity .5s;pointer-events:none;z-index:3';
-  if (o.touch) Object.assign(el.style, { left: '50%', bottom: 'auto', top: '84px', transform: 'translateX(-50%)', width: 'max-content', maxWidth: '82vw' });   // the thumbs have the foot of the screen
+  if (o.touch) Object.assign(el.style, { left: '12px', bottom: 'auto', top: '84px', width: 'max-content', maxWidth: 'min(330px, calc(100vw - 24px), max(calc((100vh - 100vw) * 99), calc(100vw - 24px - (min(17vmin, 96px) + 4vmin) * 3)))' });   // the thumbs have the foot of the screen
   document.body.appendChild(el);
   const S = { t: 0, walked: 0, hold: 0, gap: 0, cur: null, el, done, on: true, lx: NaN, lz: NaN };
   const w = (pc, phone, xr) => () => o.xr() ? xr : o.touch ? phone : pc;
   const L = [
     { id: 'move', when: () => S.t > 1.2, over: () => S.walked > 5, dur: 14, say: w('W A S D to walk, Shift to run, the mouse to look round.', 'The round pad walks: push it to the rim to run. Drag anywhere else to look.', 'Left stick walks (click it to run), right stick turns.') },
     { id: 'use', when: () => S.walked > 3, dur: 8, say: w('E does whatever the line at the foot of the screen offers: doors, chairs, counters.', 'USE does whatever the line above it offers: doors, chairs, counters.', 'The trigger does whatever the line below offers: doors, chairs, counters.') },
+    { id: 'home', when: () => S.walked > 12, dur: 10, say: () => 'Your flat is Quai Nord 12, on this quay between the butcher and the cheese shop. The town plan marks it “Chez vous”.' },
     { id: 'map', key: 'KeyN', when: () => S.walked > 28, dur: 8, say: w('N: the town plan. You are the red arrow on it.', 'MAP: the town plan. You are the red arrow on it.', 'Left trigger: the town plan. You are the red arrow on it.') },
     { id: 'book', key: 'KeyJ', when: () => S.walked > 80, dur: 9, say: w('J: your notebook. Look for notes on doors: people here need small things done.', 'NOTES: your notebook. Look for notes on doors: people here need small things done.', 'Hold X: your notebook. Look for notes on doors: people here need small things done.') },
     { id: 'bag', key: 'KeyB', when: () => o.bag() > S.bag0, dur: 8, say: w('B: your bag. What is in it can be eaten, read, put down or thrown.', 'BAG: what is in it can be eaten, read, put down or thrown.', 'X: your bag. What is in it can be eaten, read, put down or thrown.') },

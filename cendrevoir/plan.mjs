@@ -343,7 +343,7 @@ export const FEATURES = [
 // ---------------------------------------------------------------- doors (the 16 places of step 1)
 // p = point on the facade, n = outward normal, level = street | wharf
 export const DOORS = [
-  { id: 'home', name: 'Your flat (Quai Nord 12)', p: [-40, -21], n: S, kind: 'house' },
+  { id: 'home', name: 'Your flat, Quai Nord 12', p: [-40, -21], n: S, kind: 'house' },
   { id: 'boulangerie', name: 'Boulangerie Moreau', p: [-23, -21], n: S, kind: 'shop' },
   { id: 'cafe', name: 'Cafe Le Petrin', p: [-16, -55.5], n: E, kind: 'shop' },
   { id: 'poste', name: 'La Poste', p: [-16, -40.5], n: E, kind: 'shop' },
@@ -1754,6 +1754,9 @@ export function obbCorners(p) {
   return [[cx - ux * hw - nx * hd, cz - uz * hw - nz * hd], [cx + ux * hw - nx * hd, cz + uz * hw - nz * hd],
     [cx + ux * hw + nx * hd, cz + uz * hw + nz * hd], [cx - ux * hw + nx * hd, cz - uz * hw + nz * hd]];
 }
+// is (x, z) in this interior? rect is its box in the world; a slanted cottage's own frame decides
+export function inRoom(I, x, z) { const r = I.rect, o = I.obb; if (!(x > r[0] && x < r[2] && z > r[1] && z < r[3])) return false; if (!o) return true;
+  const a = x - o[0], b = z - o[1], s = a * o[2] + b * o[3], d = -(a * o[4] + b * o[5]); return s > o[6] && s < o[7] && d > o[8] && d < o[9]; }
 export function inObb(p, x, z, pad = 0) {
   const dx = x - p.cx, dz = z - p.cz;
   return Math.abs(dx * p.ux + dz * p.uz) <= p.hw + pad && Math.abs(-dx * p.uz + dz * p.ux) <= p.hd + pad;

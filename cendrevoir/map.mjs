@@ -80,6 +80,9 @@ export function makeMap(THREE, P, T, camera) {
   const shops = []; for (const id of Object.keys(P.SHOPS)) { const d = T.doors.find(d => d.id === id || d.id === P.SHOPS[id].door); if (d && !d.y && Math.abs(d.p[0]) < 118 && d.p[1] < 100 && d.p[1] > -125) shops.push({ id, name: P.SHOPS[id].name || d.name, p: d.p }); }
   shops.sort((a, b) => a.p[1] - b.p[1] || a.p[0] - b.p[0]);
   shops.forEach((s, k) => { const x = X(s.p[0]), y = Y(s.p[1]); g.fillStyle = '#7a2418'; g.beginPath(); g.arc(x, y, 6, 0, 7); g.fill(); g.font = 'bold 8px Georgia, serif'; g.fillStyle = '#f3e6cc'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(String(k + 1), x, y + 0.5); });
+  // ---- home: where your bed is
+  { const d = T.doors.find(d => d.id === 'home'); if (d) { const x = X(d.p[0]), y = Y(d.p[1] - 4.3); g.fillStyle = '#24506e'; g.strokeStyle = '#f7ecd2'; g.lineWidth = 1.5; g.beginPath(); g.moveTo(x - 7, y + 6); g.lineTo(x - 7, y - 1); g.lineTo(x, y - 8); g.lineTo(x + 7, y - 1); g.lineTo(x + 7, y + 6); g.closePath(); g.fill(); g.stroke();
+    g.font = 'italic bold 11px Georgia, serif'; g.textAlign = 'center'; g.textBaseline = 'alphabetic'; g.lineWidth = 3; g.strokeStyle = 'rgba(242,232,210,0.95)'; g.strokeText('Chez vous', x, y - 12); g.fillStyle = '#24506e'; g.fillText('Chez vous', x, y - 12); } }
   // ---- title cartouche, north arrow, scale bar, key
   g.fillStyle = 'rgba(242,232,210,0.85)'; g.strokeStyle = ink; g.lineWidth = 2; g.fillRect(W / 2 - 240, 22, 480, 92); g.strokeRect(W / 2 - 240, 22, 480, 92); g.lineWidth = 0.8; g.strokeRect(W / 2 - 234, 28, 468, 80);
   g.font = 'italic 15px Georgia, serif'; g.fillStyle = ink; g.textAlign = 'center'; g.textBaseline = 'alphabetic'; g.fillText('Plan de la ville de', W / 2, 52);

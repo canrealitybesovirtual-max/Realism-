@@ -44,7 +44,7 @@ export function makeClutter(THREE, scene, P, T, M, mergeGeometries, WU = null) {
   const R = (a, b) => hs(a * 1.31 + 0.7, b * 0.77 + 3.1);
   const leaf = (x, y, rx, ry, rot, c) => { pg.save(); pg.translate(x, y); pg.rotate(rot); pg.fillStyle = c; pg.beginPath(); pg.ellipse(0, 0, rx, ry, 0, 0, 6.283); pg.fill(); pg.restore(); };
   for (let i = 0; i < 520; i++) { const a = R(i, 1) * 6.283, r = Math.sqrt(R(i, 2)) * 29; if (r > 26 && R(i, 3) < 0.5) continue;   // box: small dense leaves, lighter new growth at the edge
-    const g = 0.85 + R(i, 4) * 0.55 + (r / 29) * 0.3; leaf(32 + Math.cos(a) * r, 32 + Math.sin(a) * r, 2.4, 1.4, R(i, 5) * 3, `rgb(${Math.floor(44 * g)},${Math.floor(78 * g)},${Math.floor(32 * g)})`); }
+    const g = 0.85 + R(i, 4) * 0.55 + (r / 29) * 0.3; leaf(32 + Math.cos(a) * r, 32 + Math.sin(a) * r, 2.4, 1.4, R(i, 5) * 3, `rgb(${Math.floor(50 * g)},${Math.floor(66 * g)},${Math.floor(38 * g)})`); }
   for (let i = 0; i < 16; i++) { const a = R(i, 11) * 6.283, r = 6 + R(i, 12) * 18, x = 96 + Math.cos(a) * r, y = 34 + Math.sin(a) * r * 0.85, rr = 7 + R(i, 13) * 4;   // geranium: round scalloped leaves with the dark zone ring
     pg.strokeStyle = '#3b5a2a'; pg.lineWidth = 1; pg.beginPath(); pg.moveTo(96, 60); pg.lineTo(x, y); pg.stroke();
     leaf(x, y, rr, rr * 0.9, 0, i % 3 ? '#48683a' : '#53713f'); pg.strokeStyle = 'rgba(60,40,25,0.55)'; pg.lineWidth = 2; pg.beginPath(); pg.arc(x, y, rr * 0.55, 0, 6.283); pg.stroke(); leaf(x, y, rr * 0.25, rr * 0.25, 0, '#5a7a45'); }
@@ -99,7 +99,7 @@ export function makeClutter(THREE, scene, P, T, M, mergeGeometries, WU = null) {
     (t, c) => c.set(hs(t.x, t.z) < 0.6 ? '#e0392f' : '#ec84a2'), false));
   // ------------------------------------------------ drain grates in the gutters
   const gc = document.createElement('canvas'); gc.width = 16; gc.height = 32; const gx = gc.getContext('2d');
-  gx.fillStyle = '#26282a'; gx.fillRect(0, 0, 16, 32); gx.fillStyle = '#0a0b0c'; for (let y = 3; y < 30; y += 4) gx.fillRect(3, y, 10, 2); gx.fillStyle = '#3a3c3e'; gx.fillRect(0, 0, 16, 1); gx.fillRect(0, 31, 16, 1);
+  gx.fillStyle = '#585a59'; gx.fillRect(0, 0, 16, 32); gx.fillStyle = '#17191a'; for (let y = 3; y < 30; y += 4) gx.fillRect(3, y, 10, 2); gx.fillStyle = '#6f716e'; gx.fillRect(0, 0, 16, 1); gx.fillRect(0, 31, 16, 1);
   const gt = new THREE.CanvasTexture(gc); gt.magFilter = THREE.NearestFilter; gt.colorSpace = THREE.SRGBColorSpace;
   const grates = [];
   for (const w of P.WAYS) { if (w.kind === 'passage' || w.kind === 'path' || w.kind === 'alley') continue;
@@ -116,9 +116,9 @@ export function makeClutter(THREE, scene, P, T, M, mergeGeometries, WU = null) {
 
   // ------------------------------------------------ cast-iron manhole covers down the middle of the streets, every 30-40 m
   const MHC = document.createElement('canvas'); MHC.width = MHC.height = 32; const mh = MHC.getContext('2d');
-  mh.fillStyle = '#2a2a2a'; mh.beginPath(); mh.arc(16, 16, 15.5, 0, 6.3); mh.fill(); mh.strokeStyle = '#4a4a48'; mh.lineWidth = 2; mh.beginPath(); mh.arc(16, 16, 13, 0, 6.3); mh.stroke();
-  mh.strokeStyle = '#3e3e3c'; mh.lineWidth = 1; for (let k = -10; k <= 10; k += 4) { mh.beginPath(); mh.moveTo(16 + k, 4); mh.lineTo(16 + k, 28); mh.stroke(); mh.beginPath(); mh.moveTo(4, 16 + k); mh.lineTo(28, 16 + k); mh.stroke(); }
-  mh.fillStyle = '#5a5a56'; mh.font = 'bold 6px sans-serif'; mh.textAlign = 'center'; mh.fillText('EAUX', 16, 18);
+  mh.fillStyle = '#5a5956'; mh.beginPath(); mh.arc(16, 16, 15.5, 0, 6.3); mh.fill(); mh.strokeStyle = '#7c7a74'; mh.lineWidth = 2; mh.beginPath(); mh.arc(16, 16, 13, 0, 6.3); mh.stroke();
+  mh.strokeStyle = '#3a3937'; mh.lineWidth = 1; for (let k = -10; k <= 10; k += 4) { mh.beginPath(); mh.moveTo(16 + k, 4); mh.lineTo(16 + k, 28); mh.stroke(); mh.beginPath(); mh.moveTo(4, 16 + k); mh.lineTo(28, 16 + k); mh.stroke(); }
+  mh.fillStyle = '#8c8a82'; mh.font = 'bold 6px sans-serif'; mh.textAlign = 'center'; mh.fillText('EAUX', 16, 18);
   const mhTex = new THREE.CanvasTexture(MHC); mhTex.magFilter = THREE.NearestFilter; mhTex.colorSpace = THREE.SRGBColorSpace;
   const holes = [];
   for (const w of P.WAYS) { if (w.kind === 'passage' || w.kind === 'path' || w.kind === 'alley' || !(w.w > 5)) continue;

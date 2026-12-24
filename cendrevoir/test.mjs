@@ -196,6 +196,8 @@ testGoods(THREE, P, T, fail);
 (await import('./seasontest.mjs')).testSeasons(P, fail);
 (await import('./wintertest.mjs')).testWinter(P, T, fail);
 (await import('./feasttest.mjs')).testFeasts(P, T, fail);
+for (const I of T.interiors) if (I.obb) { const [ox, oz, rx, rz, nx, nz, s0, s1, d0, d1] = I.obb, at = (a, d) => P.inRoom(I, ox + rx * a - nx * d, oz + rz * a - nz * d);   // a slanted cottage's room ends at its walls, not at its box in the world
+  const m = (s0 + s1) / 2; if (!at(m, (d0 + d1) / 2) || !at(s0 + 0.1, d1 - 0.1) || at(m, -0.6) || at(s1 + 0.6, d0 + 0.2)) fail('slanted room', I.id); }
 testSeats(P, T, fail);
 testWater(fail); testAngling(THREE, fail);
 // walking: the game's own character controller over scripted routes (stairs, wharves, bridges, the lock, the hill)

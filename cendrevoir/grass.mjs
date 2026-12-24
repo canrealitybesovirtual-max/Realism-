@@ -18,9 +18,9 @@ export function farSward(THREE, mat, R) {
       .replace('#include <color_fragment>', `#include <color_fragment>
       { vec2 w = vFsW.xz; float d = length(w - cameraPosition.xz), far = smoothstep(${(R * 0.4).toFixed(1)}, ${R.toFixed(1)}, d), pt = smoothstep(0.25, 0.85, sin(w.x * 0.21 + sin(w.y * 0.13) * 2.0) * sin(w.y * 0.17 - w.x * 0.05)) * 0.6 + 0.075;
         float nap = fsn(w * 3.1) * 0.5 + fsn(w * 0.62 + 7.0) * 0.5, px = fsh(floor(w * 9.0)) * (1.0 - smoothstep(20.0, 60.0, d));
-        vec3 sw = vec3(0.092, 0.142, 0.040) * mix(vec3(1.0), vec3(1.25, 1.1, 0.62), pt) * (0.72 + 0.42 * nap + 0.3 * (px - 0.5));
-        diffuseColor.rgb = mix(diffuseColor.rgb, sw, far * 0.85); }`); };
-  mat.customProgramCacheKey = () => k0 + '|sward1'; mat.needsUpdate = true;
+        vec3 sw = vec3(0.101, 0.131, 0.061) * mix(vec3(1.0), vec3(1.25, 1.1, 0.62), pt) * (0.72 + 0.42 * nap + 0.3 * (px - 0.5));
+        diffuseColor.rgb = mix(mix(vec3(dot(diffuseColor.rgb, vec3(0.3, 0.6, 0.1))), diffuseColor.rgb, 0.72) * vec3(1.06, 0.98, 1.0), sw, far * 0.85); }`); };
+  mat.customProgramCacheKey = () => k0 + '|sward2'; mat.needsUpdate = true;
 }
 export function makeGrass(THREE, scene, P, T, uTime, opts = {}) {
   const O = opts.land, S = O ?? T.surf; if (!S) return null;
@@ -103,10 +103,10 @@ export function makeGrass(THREE, scene, P, T, uTime, opts = {}) {
       float pt = sin(wp.x * 0.21 + sin(wp.y * 0.13) * 2.0) * sin(wp.y * 0.17 - wp.x * 0.05);     // patches of yellowing grass
       vTint = smoothstep(0.25, 0.85, pt) * 0.6 + h2 * 0.15;${O ? '\n      { vec2 q = (floor((wp - uGB.xy) * uGB.zw * uGN) + 0.5) / uGN; vTint = mix(vTint * 0.9 + 0.12 * gd.z, 2.0, step(0.5, texture2D(uGrassMap, q).a)); }\n vMapUv = vec2((clamp(uv.x, 0.02, 0.98) + step(0.9 - 0.16 * smoothstep(0.1, 0.7, pt), gh(wc + 77.7))) * 0.5, uv.y);' : ''}`);
     sh.fragmentShader = 'varying float vTint, vFar;\n' + sh.fragmentShader
-      .replace('#include <map_fragment>', '#include <map_fragment>\n diffuseColor.rgb *= mix(vec3(1.0), vec3(1.25, 1.1, 0.62), min(vTint, 1.0)) * 0.7; ' + (O ? 'diffuseColor.rgb *= 1.0 + 0.55 * vFar; ' : '') + (O ? ' diffuseColor.rgb = mix(vec3(dot(diffuseColor.rgb, vec3(0.3, 0.6, 0.1))), diffuseColor.rgb, 0.72) * vec3(1.08, 0.98, 0.95); /*sward*/ if (vTint > 1.5) { diffuseColor.rgb = vec3(0.33, 0.265, 0.13) * clamp(0.62 + 5.0 * diffuseColor.g, 0.6, 1.25); /*straw*/ }' : '/*sward*/'))
+      .replace('#include <map_fragment>', '#include <map_fragment>\n diffuseColor.rgb *= mix(vec3(1.0), vec3(1.25, 1.1, 0.62), min(vTint, 1.0)) * 0.7; ' + (O ? 'diffuseColor.rgb *= 1.0 + 0.55 * vFar; ' : '') + (O ? ' diffuseColor.rgb = mix(vec3(dot(diffuseColor.rgb, vec3(0.3, 0.6, 0.1))), diffuseColor.rgb, 0.72) * vec3(1.08, 0.98, 0.95); /*sward*/ if (vTint > 1.5) { diffuseColor.rgb = vec3(0.33, 0.265, 0.13) * clamp(0.62 + 5.0 * diffuseColor.g, 0.6, 1.25); /*straw*/ }' : ' diffuseColor.rgb = mix(vec3(dot(diffuseColor.rgb, vec3(0.3, 0.6, 0.1))), diffuseColor.rgb, 0.72) * vec3(1.06, 0.98, 1.0); /*sward*/'))
       .replace('#include <normal_fragment_begin>', '#include <normal_fragment_begin>\n normal = normalize(vNormal); nonPerturbedNormal = normal;');
   };
-  mat.customProgramCacheKey = () => 'grass5' + (lite ? 'l' : '') + (O ? 'o' : '');
+  mat.customProgramCacheKey = () => 'grass6' + (lite ? 'l' : '') + (O ? 'o' : '');
   // is there any lawn within reach of the patch? (squares of 4 m that hold some; down on the quays and in most streets there is none)
   const Q = 4, QX = Math.ceil(NX * C / Q), QZ = Math.ceil(NZ * C / Q), lawn = new Uint8Array(QX * QZ), yLo = new Float32Array(QX * QZ).fill(1e9), yHi = new Float32Array(QX * QZ).fill(-1e9);
   for (let j = 0; j < NZ; j++) for (let i = 0; i < NX; i++) if (data[(j * NX + i) * 4 + 2] > 0) { const q = Math.floor(j * C / Q) * QX + Math.floor(i * C / Q), d = (j * NX + i) * 4, y = (data[d] * 256 + data[d + 1]) / (O ? 2048 : 4096) - (O ? 6 : 2); lawn[q] = 1; if (y < yLo[q]) yLo[q] = y; if (y > yHi[q]) yHi[q] = y; }

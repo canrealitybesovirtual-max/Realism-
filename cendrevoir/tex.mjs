@@ -229,7 +229,6 @@ const GEN = {
     // Cotswold leaded lights: diamond quarries in iron casements (either side of the stone mullion)
     cell(108, 96, 40, 34, (x, y) => {
       if (x < 2 || x >= 38 || y < 2 || y >= 32) return [mul(hex('#4a4a48'), 0.9 + r() * 0.1)];
-      if ((x + y) % 7 === 0 || (x - y + 42) % 7 === 0) return [mul(hex('#787b7b'), 0.92 + r() * 0.12)];   // oxidised lead cames
       const q = Math.floor((x + y) / 7) * 31 + Math.floor((x - y + 42) / 7) * 17, k = 0.95 + ((q * 2654435761) >>> 0) % 1000 / 1000 * 0.3;   // each quarry its own crown glass
       return [mul(glassAt(x, y), 1.2 * k), 250];
     });
@@ -370,6 +369,10 @@ const GEN = {
 };
 const SIZE = { straw: 64, stone: 256, brick: 120, quay: 120, far: 64, hills: 64, bark: 32, leaf: 32, pine: 32, kit: 256, needles: 64, ctile: 32, panel: 32, zinc: 64, menu: 256, terra: 64, tile: 32, boards: 64, damier: 32, mosaic: 32, stain: 64, glaze: 144 };
 
+// The cottages' leaded lights: 14 mm cames between quarries of 15 cm, drawn per pixel over the window's cell in the house-kit atlas
+// (108, 96, 40 x 34). As texels they were 3 cm wide and stepped: from inside a room the window read as a chessboard. f = fwidth(uv).
+export const LEADS = `float leadIn(vec2 uv, vec2 f) { vec2 p = fract(vec2(uv.x, 1.0 - uv.y)) * 256.0 - vec2(108.0, 96.0); if (p.x < 0.0 || p.y < 0.0 || p.x > 40.0 || p.y > 34.0) return 0.0;
+  float w = max((f.x + f.y) * 256.0 / 7.0, 0.004); vec2 d = abs(fract(vec2(p.x + p.y, p.x - p.y) / 7.0 + 0.5) - 0.5), k = min(clamp((0.045 + 0.5 * w - d) / w, 0.0, 1.0), 0.09 / w); return max(k.x, k.y); }`;
 export function makeMaterials(THREE, renderer, P = null) {
   const aniso = Math.min(8, renderer.capabilities.getMaxAnisotropy());
   const tex = {};
@@ -488,20 +491,21 @@ export function makeMaterials(THREE, renderer, P = null) {
   { const t = new THREE.DataTexture(new Uint8Array(64 * 64), 64, 64, THREE.RedFormat); t.needsUpdate = true; M.kit.userData.uOpen = { value: t }; }
   M.kit.onBeforeCompile = sh => {
     sh.uniforms.uOpen = M.kit.userData.uOpen; sh.uniforms.uSkyTop = WU.uSkyTop; sh.uniforms.uSkyHor = WU.uSkyHor;
-    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nuniform sampler2D uOpen; uniform vec3 uSkyTop, uSkyHor; float gGlass = 0.0;')
+    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nuniform sampler2D uOpen; uniform vec3 uSkyTop, uSkyHor; float gGlass = 0.0, gLead = 0.0;\n' + LEADS)
       .replace('#include <map_fragment>', `#include <map_fragment>
-gGlass = step(0.95, sampledDiffuseColor.a) * (1.0 - step(0.995, sampledDiffuseColor.a));
-if (gGlass > 0.5 && vMapUv.x >= 1.0) { int wc = int(floor(vMapUv.x)); if (texelFetch(uOpen, ivec2(wc & 63, wc >> 6), 0).r > 0.004 + 0.99 * fract(52.9829189 * fract(dot(floor(gl_FragCoord.xy), vec2(0.06711056, 0.00583715))))) discard; }`)
+gGlass = step(0.95, sampledDiffuseColor.a) * (1.0 - step(0.995, sampledDiffuseColor.a)); { vec2 lf = fwidth(vMapUv); gLead = gGlass * leadIn(vMapUv, lf); }
+if (gGlass > 0.5 && vMapUv.x >= 1.0) { int wc = int(floor(vMapUv.x)); float dn = fract(52.9829189 * fract(dot(floor(gl_FragCoord.xy), vec2(0.06711056, 0.00583715)))); if (texelFetch(uOpen, ivec2(wc & 63, wc >> 6), 0).r > 0.004 + 0.99 * dn) { if (gLead > 0.02 + 0.96 * dn) gLead = 1.0; else discard; } }`)
       .replace('#include <color_fragment>', '#include <color_fragment>\nif (sampledDiffuseColor.a > 0.6 && sampledDiffuseColor.a < 0.825) diffuseColor.rgb = sampledDiffuseColor.rgb;   // bare wood under peeled paint: not tinted')
       .replace('#include <opaque_fragment>', `{ vec3 V = normalize(vViewPosition); float nv = clamp(abs(dot(normal, V)), 0.0, 1.0), fr = pow(1.0 - nv, 4.0);
         if (gGlass > 0.5) outgoingLight = mix(outgoingLight, kitRoom(V, normal, vViewPosition), 0.88 * (1.0 - fr));        // a room behind the pane (step: windows)
         if (gGlass > 0.5 && snB.w > 0.02) { vec3 wp = cameraPosition - vViewPosition * mat3(viewMatrix); vec2 q = floor(vec2(dot(wp.xz, vec2(1.0, 0.83)), wp.y) * 48.0) / 48.0; float cold = step(0.55, snh(floor(vec2(q.x / 3.4, q.y / 3.1))));      // frost flowers on the panes of unheated rooms
           float fl = snv(q * 5.0) * 0.5 + snv(q * vec2(17.0, 9.0) + 3.0) * 0.3 + snv(q * 31.0) * 0.2; outgoingLight = mix(outgoingLight, uSkyHor * (0.55 + 0.35 * fl), cold * smoothstep(0.62 - 0.22 * snB.w, 0.7, fl) * 0.75); }
-        outgoingLight += gGlass * mix(uSkyHor, uSkyTop, 0.45) * (0.05 + 0.45 * fr); }
+        outgoingLight += gGlass * mix(uSkyHor, uSkyTop, 0.45) * (0.05 + 0.45 * fr);
+        if (gLead > 0.0) outgoingLight = mix(outgoingLight, (reflectedLight.directDiffuse + reflectedLight.indirectDiffuse) / max(diffuseColor.rgb, vec3(0.02)) * vec3(0.13, 0.135, 0.14), gLead); }
       #include <opaque_fragment>`)
       .replace('#include <map_pars_fragment>', '#include <map_pars_fragment>\n' + KIT_ROOM);
   };
-  M.kit.customProgramCacheKey = () => 'kitglass6';
+  M.kit.customProgramCacheKey = () => 'kitglass7';
   // the canal's mirror: the real skyline of the two quay fronts (canal.front), baked once into a strip, 0.25 m a texel:
   // rows 0 / 1 north wall colour + eaves, roof colour + ridge; rows 2 / 3 the south side. The water traces its
   // reflected ray to the front and reads the facade, roof or sky there (no extra render, Quest-cheap).
@@ -664,9 +668,9 @@ if (gGlass > 0.5 && vMapUv.x >= 1.0) { int wc = int(floor(vMapUv.x)); if (texelF
   M.pine = new THREE.MeshLambertMaterial({ map: tex.pine });
   M.needles = new THREE.MeshLambertMaterial({ map: tex.needles, alphaTest: 0.5, side: THREE.DoubleSide });
   // far off the smaller copies of the bough card average their gaps in and fall under the cut: a fir stood as a black spike over the wall. The card fills up with distance instead
-  M.needles.onBeforeCompile = sh => { sh.fragmentShader = sh.fragmentShader.replace('#include <alphatest_fragment>', `{ vec2 q = vMapUv * vec2(textureSize(map, 0)); float lod = 0.5 * log2(max(max(dot(dFdx(q), dFdx(q)), dot(dFdy(q), dFdy(q))), 1.0)); diffuseColor.a *= 1.0 + 0.55 * lod; }
-    #include <alphatest_fragment>`); }; M.needles.customProgramCacheKey = () => 'needles2';
-  M.lamp = new THREE.MeshLambertMaterial({ map: tex.metal });
+  M.needles.onBeforeCompile = sh => { sh.fragmentShader = sh.fragmentShader.replace('#include <alphatest_fragment>', `{ vec2 q = vMapUv * vec2(textureSize(map, 0)); float lod = 0.5 * log2(max(max(dot(dFdx(q), dFdx(q)), dot(dFdy(q), dFdy(q))), 1.0)); diffuseColor.a *= 1.0 + 0.55 * lod; q = floor(q * 0.25); if (length(vViewPosition) < 0.45 + 1.0 * fract(sin(dot(q, vec2(41.31, 289.17))) * 43758.5453)) discard; }
+    #include <alphatest_fragment>`); }; M.needles.customProgramCacheKey = () => 'needles3';
+  M.lamp = new THREE.MeshLambertMaterial({ map: tex.metal, color: new THREE.Color(2.1, 2.2, 1.75) });   // weathered dark green paint: the bare 'metal' texture is near black, and every lamp post stood as a hole in the picture
   // interiors: unlit, the light is baked into the vertex colours (interior.mjs); shop glass is see-through
   const basic = (map, extra = {}) => new THREE.MeshBasicMaterial({ map, vertexColors: true, ...extra });
   for (const [k, t] of [['i_floor', 'ctile'], ['i_wall', 'iplaster'], ['i_wood', 'wood'], ['i_oak', 'iwood'], ['i_panel', 'panel'], ['i_zinc', 'zinc'], ['i_menu', 'menu'], ['i_terra', 'terra'], ['i_tile', 'tile'], ['i_boards', 'boards'], ['i_damier', 'damier'], ['i_mosaic', 'mosaic'], ['i_straw', 'straw']]) M[k] = basic(tex[t]);

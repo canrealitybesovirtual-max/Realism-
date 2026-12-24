@@ -8,7 +8,7 @@ export function testSeats(P, T, fail) {
     kinds[s.kind] = (kinds[s.kind] ?? 0) + 1; const at = [s.id ?? s.shop ?? 'out', s.kind, s.p.map(v => +v.toFixed(2))];
     if (![...s.p, s.y, s.h, ...s.face].every(Number.isFinite) || Math.abs(Math.hypot(...s.face) - 1) > 0.02) { fail('seat numbers', ...at); continue; }
     if (s.h < 0.4 || s.h > 0.8) fail('seat height', ...at, s.h);
-    if (s.id) { const I = T.interiors.find(q => q.id === s.id); if (s.p[0] < I.rect[0] || s.p[0] > I.rect[2] || s.p[1] < I.rect[1] || s.p[1] > I.rect[3]) fail('seat outside its room', ...at); }
+    if (s.id) { const I = T.interiors.find(q => q.id === s.id); if (!P.inRoom(I, s.p[0], s.p[1])) fail('seat outside its room', ...at); }
     const y = s.y, head = y + s.h + 0.74, ends = s.half ? [-s.half, 0, s.half] : [0];
     for (const t of ends) { const x = s.p[0] - s.face[1] * t, z = s.p[1] + s.face[0] * t, c = hit(x, z, 0.11, head - 0.1, head + 0.12, OWN[s.kind]); if (c) fail('head in', c.tag, 'on the', ...at); const f = hit(x + s.face[0] * 0.2, z + s.face[1] * 0.2, 0.05, head - 0.05, head + 0.05, OWN[s.kind]); if (f) { walled++; console.log('  into', f.tag, ...at); } }
     // somewhere to stand within 1.7 m, and a clear way over the furniture

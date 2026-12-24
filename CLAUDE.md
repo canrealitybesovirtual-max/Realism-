@@ -5265,3 +5265,15 @@ Lab (6 guns): grip R/L fires, off-angle grips settle, barrel grab can't fire, re
 - The town's own glow is 0.13 (was 0.07) and reaches the orchard and the walls (fades 125-190 m): shapes can be made out everywhere.
 - Two more quay lamps by the lock, (105, +-10.6): its control posts lay in the dark.
 - Checked: 20 night views incl. rain, snow, dusk, dawn, moon, 1 in the morning; noon; the phone; the walk to the lock's post. Left: house windows and the bandstand's lantern still light only the ground.
+
+## Cendrevoir: a stranger's first hour, second pass (light on leaves, leaded windows, phone; headset and real phone check needed)
+- About 70 more seeded random spots, the castle and Haut-Val under the new light (both read well), the first hour played by keys on a computer and a phone.
+- treeyear.mjs (M.leafp): every leaf card takes the crown's light mostly from above, whichever way it faces, so no more black planks inside the crowns (town, orchards, hedges, valley trees near you). Leaves, vines, town grass, far lawns and the box edging are muted by a quarter: greens near 0.65 saturation shouted once the day was brighter. New green: keep under about 0.5.
+- `LEADS` / `leadIn(uv, fwidth(uv))` in tex.mjs: the cottages' leaded lights are drawn per pixel (14 mm cames), outside (M.kit) and from inside the upstairs rooms (upstairs.mjs; there the panes are cut out and the leads stay). They were 3 cm texels, a chessboard at one metre.
+- `P.inRoom(I, x, z)` is the test for "in this ground-floor room": interiors of slanted houses carry `obb`; `rect` alone is their box in the world and holds part of Cotswold Lane (place name, rain, footsteps and prompts were a room's out in the lane). Do not test `rect` by hand.
+- daytime.mjs: the sky lamp's ground colour (`hg`) is lighter by day: undersides of eaves, arches and galleries get the paving's light back.
+- Lamp posts, benches, drain grates and manholes are painted or worn iron, not black.
+- Hedges without leaves turn twig brown far off as well (they stood green over the snow).
+- First view: (-19.3, -9.5) with no trunk in it. One more note says where your flat is; the town plan marks it "Chez vous".
+- `fovFor(f)` in index.html: held upright a phone opens the view until 54 degrees fit across (it was 39). Set the camera's field of view through `SETFOV` / `fovFor`. The notes keep clear of the round buttons.
+- M.needles thin out within 1.4 m of the eye, like the leaves.
