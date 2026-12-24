@@ -129,7 +129,7 @@ async function start(vr, override, xrReq) {
   const rig = new THREE.Group(); rig.add(camera); scene.add(rig);
   const vrs = new VRSeat({ renderer, rig, camera, scene, car, q, input, noWheel: net?.role === 'codriver' });   // src/xr/vr.js: seat, wheel, dash HUD, haptics, comfort
   Object.defineProperty(vrs, 'units', { get: () => settings.units });   // dash display speed unit
-  const mirrors = new Mirrors(renderer, scene, car, q, chunks.veg);   // src/render/mirrors.js: door + rear-view mirrors (shared rear camera)
+  const mirrors = new Mirrors(renderer, scene, car, q, chunks.veg, camera);   // src/render/mirrors.js: door + rear-view mirrors
   let camMode = vr ? 0 : Math.max(0, ['cockpit', 'chase', 'bonnet'].indexOf(params.get('cam') || settings.camera)); const CAMS = ['cockpit', 'chase', 'bonnet'];
   // preload the start area before the clock starts
   const walkOn = (!apK && !params.has('auto') && !params.has('mpauto')) || params.has('prestage');   // walk round the car before the start (tests go straight to the countdown)

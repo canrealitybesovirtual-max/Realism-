@@ -44,7 +44,7 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
     const carPt = ([x, y, z]) => { const f = G.veh.forward, l = new V(f.z, 0, -f.x), p = G.veh.p.clone().addScaledVector(l, x).addScaledVector(f, z); p.y = G.veh.p.y - 0.5 + y; return p; };
     window.__n = 0; window.__shot = null; window.__draw = false;
     const draw = G.renderer.render.bind(G.renderer); G.renderer.render = (...a) => { if (window.__draw) draw(...a); if (window.__draw && a[1] === G.camera) window.__info = { ...G.renderer.info.render }; };   // software rendering is slow: only the last frames of a shot are drawn
-    const mir = G.mirrors.update.bind(G.mirrors); G.mirrors.update = c => { if (window.__draw) mir(c); };   // (else it clears its image and draws nothing: black mirrors)
+    const mir = G.mirrors.update.bind(G.mirrors); G.mirrors.update = c => { if (window.__draw) { G.mirrors.frame = 0; mir(c); } };   // (else it clears its images and draws nothing: black mirrors; frame 0: all of them at once)
     G.view.update = (dt, veh, mode) => { window.__n++; const S = window.__shot; if (!S || S.cam === 'chase' || S.cam === 'cockpit') { upd(dt, veh, S?.cam === 'cockpit' ? 0 : 1);
         if (S?.yaw || S?.pitch) { G.camera.rotateY((S.yaw || 0) * Math.PI / 180); G.camera.rotateX((S.pitch || 0) * Math.PI / 180); }
         if (S?.fov) { G.camera.fov = S.fov; G.camera.updateProjectionMatrix(); } return; }
