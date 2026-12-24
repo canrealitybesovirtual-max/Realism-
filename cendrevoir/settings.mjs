@@ -3,7 +3,7 @@
 // film look, stats, lightning flashes (off: a storm with no light flashes at all), the headset's snap turn; and Resume, Town map, Save now and Start a new day (asks twice). Settings
 // are kept in localStorage (cdv.settings.v1) and applied at load; the game's own keys (P, O, H) change them too.
 export function makeSettings(a) {
-  const K = 'cdv.settings.v1', DEF = { sens: 1, fov: 70, vol: 0.8, invert: false, pixel: true, film: true, hud: true, snap: 30, water: 'auto', flashes: !globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches };
+  const K = 'cdv.settings.v1', DEF = { sens: 1, fov: 70, vol: 0.8, invert: false, pixel: true, film: true, stats: false, snap: 30, water: 'auto', flashes: !globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches };
   let S = { ...DEF }; try { S = { ...DEF, ...JSON.parse(localStorage.getItem(K) || '{}') }; } catch { }
   const save = () => { try { localStorage.setItem(K, JSON.stringify(S)); } catch { } };
   const css = document.createElement('style');
@@ -34,7 +34,7 @@ export function makeSettings(a) {
     b.onclick = () => { const k = opts.findIndex(o => o[0] === S[key]); S[key] = opts[(k + 1) % opts.length][0]; show(); save(); a.apply(S, key); }; r.append(l, b); card.appendChild(r);
   };
   const sliders = { sens: slider('Look sensitivity', 'sens', 0.3, 2.5, 0.05, x => x.toFixed(2) + 'x'), fov: slider('Field of view', 'fov', 55, 95, 1, x => x + '°'), vol: slider('Volume', 'vol', 0, 1, 0.05, x => Math.round(x * 100) + '%') };
-  const shows = { invert: toggle('Invert look up / down', 'invert'), pixel: toggle('Pixel view', 'pixel'), film: toggle('Film look', 'film'), hud: toggle('Stats', 'hud'), flashes: toggle('Lightning flashes', 'flashes') };
+  const shows = { invert: toggle('Invert look up / down', 'invert'), pixel: toggle('Pixel view', 'pixel'), film: toggle('Film look', 'film'), stats: toggle('Stats (draws, frames)', 'stats'), flashes: toggle('Lightning flashes', 'flashes') };
   choice('Headset snap turn', 'snap', [[30, '30°'], [45, '45°'], [60, '60°']]);
   choice('Live water', 'water', [['auto', 'Automatic'], ['full', 'Full'], ['lite', 'Light'], ['off', 'Off']]);
   card.appendChild(h('hr'));

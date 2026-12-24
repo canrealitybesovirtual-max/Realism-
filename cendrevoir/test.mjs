@@ -227,5 +227,8 @@ for (const p of [CHECK, LAND, HILL, CAVES, SIGHTS, SPEEDS, ...WALKS, ...UPPER]) 
 { // nothing on the floor comes through a partition into the next room
   for (const I of P.INTERIORS) { const F = I.fit ?? []; for (const p of F) if (p.k === 'partition' && p.face[1] === 's') for (const r of F) { if (r === p || r.k === 'frame') continue; const sd = r.face[1] === 's', hs = (sd ? r.dp : r.w) / 2, hd = (sd ? r.w : r.dp) / 2;
     if (Math.min(r.s + hs - p.s + 0.06, p.s + 0.06 - r.s + hs) > 0.02 && Math.abs(r.d - p.d) < hd + p.w / 2 - 0.02) fail('through a partition', I.id, r.k, r.s); } } }
+{ // the light: lifted for the picture, put back exactly, never dimmer than the lamps were
+  const { makeLight } = await import('./light.mjs'); const sun = { intensity: 2.2 }, hemi = { intensity: 1.7 }, L = makeLight({ sun, hemi });
+  for (let e = -40; e <= 66; e += 2) { L.apply(e); L.apply(e); const a = sun.intensity / 2.2, b = hemi.intensity / 1.7; if (a < 1 || a > 2 || b < 1.2 || b > 4) fail('the light at', e, a, b); L.undo(); L.undo(); if (sun.intensity !== 2.2 || hemi.intensity !== 1.7) fail('the light is not put back', e); } }
 console.log(bad ? `TESTS FAIL (${bad})` : 'TESTS OK');
 process.exitCode = bad ? 1 : 0;

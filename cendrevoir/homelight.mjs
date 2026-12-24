@@ -21,7 +21,7 @@ export function makeHomeLights(THREE, SHOPLIT, T, P) {
       m.onBeforeCompile = (sh, r) => { prev?.call(m, sh, r); Object.assign(sh.uniforms, U);
         sh.vertexShader = sh.vertexShader.replace('#include <common>', `#include <common>\nuniform vec4 uHc[${N}]; uniform vec2 uHe[${N}]; uniform float uHk[${N}], uHN; varying vec3 vHL;`).replace('#include <project_vertex>', `#include <project_vertex>
           { vec2 hp = (modelMatrix * vec4(transformed, 1.0)).xz; float hb = 1e9, hk = 1.0; for (int i = 0; i < ${N}; i++) { vec2 q = hp - uHc[i].xy; float d = max(abs(dot(q, uHc[i].zw)) - uHe[i].x, abs(dot(q, vec2(-uHc[i].w, uHc[i].z))) - uHe[i].y); if (d < hb) { hb = d; hk = uHk[i]; } }
-            vHL = mix(vec3(1.0), mix(vec3(0.1, 0.11, 0.15), vec3(2.2, 1.8, 1.18), hk), uHN); }`);
+            vHL = mix(vec3(1.0), mix(vec3(0.1, 0.11, 0.15), vec3(2.0, 1.78, 1.36), hk), uHN); }`);
         sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vHL;').replace('#include <opaque_fragment>', 'outgoingLight *= vHL;\n#include <opaque_fragment>'); };
       m.customProgramCacheKey = () => 'home1' + (prev ? pk?.() ?? '' : ''); m.needsUpdate = true; }
     all.push({ l, a: U.uHk.value }); }

@@ -43,18 +43,18 @@ function bond(p, r, mortar, tones, burnt, kb, lo, span) {
 }
 const GEN = {
   setts(p, r) {           // granite setts ~10 x 16 cm in rows, offset
-    p.fill(hex('#4c4d4e'));
-    const tones = ['#757571', '#807f7b', '#8a8883', '#6d6d6b', '#7a7975'].map(hex);
+    p.fill(hex('#6b665d'));                                    // sandy grit in the joints, never black
+    const tones = ['#8f8a81', '#9a958c', '#a49d92', '#85807a', '#968b80', '#8f8077', '#a3978a'].map(hex);   // grey, buff and a few rosy granites, as in Colmar
     for (let y = 0; y < p.h; y += 4) { let x = Math.floor(r() * 6); while (x < p.w + 6) { const w = 4 + Math.floor(r() * 3); p.block(x, y, w - 1, 3, mul(pick(r, tones), 0.92 + r() * 0.16), r); x += w; } }
   },
   wharf(p, r) {           // wharf setts: darker, damp
-    p.fill(hex('#37373a'));
-    const tones = ['#55554f', '#5f5e59', '#4e4e4b', '#66645d'].map(hex);
+    p.fill(hex('#504d47'));
+    const tones = ['#75726a', '#807c73', '#6c6a64', '#88837a', '#7a7068'].map(hex);
     for (let y = 0; y < p.h; y += 4) { let x = Math.floor(r() * 6); while (x < p.w + 6) { const w = 4 + Math.floor(r() * 3); p.block(x, y, w - 1, 3, mul(pick(r, tones), 0.9 + r() * 0.15), r); x += w; } }
   },
   flags(p, r) {           // 50 cm stone flags with offset rows
-    p.fill(hex('#5c5a55'));
-    const tones = ['#8d8a83', '#97938b', '#86837c', '#9c988f'].map(hex);
+    p.fill(hex('#6f685d'));
+    const tones = ['#968d80', '#a1978a', '#8f8679', '#a89d8e', '#9a8a7e'].map(hex);     // Vosges sandstone and granite: warm greys (under a blue sky a neutral grey reads as slate)
     for (let y = 0; y < p.h; y += 16) for (let x = (y / 16) % 2 ? 8 : 0; x < p.w + 16; x += 16) p.block(x, y, 15, 15, mul(pick(r, tones), 0.94 + r() * 0.1), r, 0.08);
   },
   grass(p, r) {
@@ -74,7 +74,7 @@ const GEN = {
     for (let i = 0; i < p.w * p.h / 300; i++) p.set(Math.floor(r() * p.w), Math.floor(r() * p.h), hex('#8a8170'));   // small stones
   },
   brick(p, r) { bond(p, r, '#cbc6bb', ['#aea39b', '#bcada3', '#a0968e', '#c3b5aa', '#ada49d'], '#7c706a', 0.06, 0.92, 0.14); },   // nearly grey: each house's own colour is multiplied in (red on red gave crimson fronts)
-  quay(p, r) { bond(p, r, '#6b645b', ['#754c3f', '#7f5546', '#6c463b', '#695046'], '#54382f', 0.07, 0.88, 0.18); },   // quay brick: darker, damp (the green comes as slime and moss in the weathering pass, not whole green bricks)
+  quay(p, r) { bond(p, r, '#91887b', ['#8a5d4d', '#956856', '#7f5547', '#7e6153', '#9a7561'], '#634539', 0.07, 0.88, 0.18); },   // quay brick: darker, damp (the green comes as slime and moss in the weathering pass, not whole green bricks)
   stone(p, r) {           // ashlar, neutral (tinted per building)
     // lime mortar joints a little darker than the stone, never black; every block its own grey, buff or rosy tone; worn, not bevelled.
     // 64 px a metre: the joints are 1.5 cm wide (at 32 px they were 3 to 4, and the parapets looked laid of loose blocks)
@@ -229,7 +229,7 @@ const GEN = {
     // Cotswold leaded lights: diamond quarries in iron casements (either side of the stone mullion)
     cell(108, 96, 40, 34, (x, y) => {
       if (x < 2 || x >= 38 || y < 2 || y >= 32) return [mul(hex('#4a4a48'), 0.9 + r() * 0.1)];
-      if ((x + y) % 7 === 0 || (x - y + 42) % 7 === 0) return [mul(hex('#5b5d5e'), 0.92 + r() * 0.12)];   // oxidised lead cames
+      if ((x + y) % 7 === 0 || (x - y + 42) % 7 === 0) return [mul(hex('#787b7b'), 0.92 + r() * 0.12)];   // oxidised lead cames
       const q = Math.floor((x + y) / 7) * 31 + Math.floor((x - y + 42) / 7) * 17, k = 0.95 + ((q * 2654435761) >>> 0) % 1000 / 1000 * 0.3;   // each quarry its own crown glass
       return [mul(glassAt(x, y), 1.2 * k), 250];
     });

@@ -5242,3 +5242,17 @@ Lab (6 guns): grip R/L fires, off-angle grips settle, barrel grab can't fire, re
 - The canal mirrors the lit fronts and quay trees (tex.mjs calls lampE at the reflected point).
 - Still sheets on the ground: light from house and shop windows (nightlights.mjs). Not in the field: shop windows, the bandstand's lantern, Advent chalets, feast lamps (they keep their own light).
 - Checked: before and after at 14 places plus mill, farm, Haut-Val, gate, wall-walk, wharf, rain, snow, dense fog, dusk, dawn, 14 July, December. Software-rendered frame: day 2-3 % faster, night equal.
+
+## Cendrevoir: a stranger's first hour (light, start card, prompts, words in the headset; headset and real phone check needed)
+- About 75 random spots walked by the keys. Causes fixed, whole map:
+- light.mjs `LIGHT`: surfaces were lit about eight times darker than the sky. Last thing before each picture the sun is lifted x1.7 and the sky light x2.05 by day (less over 35 degrees), x1.3 at dusk, x3 deep at night (the lamp volume of lampfield.mjs comes on top), and `undo()` puts them back at the start of the next step. So every module still reads the old `sun.intensity` / `hemi.intensity`; new code must set or read them inside the step, never after `LIGHT.apply`.
+- tex.mjs: setts, wharf setts, flags and quay brick are lighter and warm (Colmar granite, Vosges sandstone) with sand or lime joints. A neutral grey under a blue sky reads as slate, and dark joints made every street black.
+- daytime.mjs: rooms (`i_*`) are x1.28 by day so they keep up with the street, lamp-lit rooms less orange (also homelight.mjs); upstairs.mjs `uExp` 1.28 by day.
+- The start card stands to one side of the town: six keys (the phone's own on a phone, `body.phone`), the rest under "All the controls"; `body.starting` hides the clock and prompts. The button says "Opening the shutters..." until the town is built (it did nothing before).
+- A new game starts at 08:45 on the quay by the canal, sun coming through the mist (06:30 was a black screen of fog). `?nostart` still starts at 06:30 at the flat's door.
+- Draw and frame statistics are off by default (setting `stats`, key H); the old `hud` value is ignored.
+- tips.mjs `TIPS`: seven one-time notes (move, use, map, notebook, bag, time, sitting) when each is useful; kept in localStorage cdv.tips.v1; not with `?nostart` unless `&tips`.
+- Prompts: a line with "(E: ...)" holds 5 s, goes as soon as you are 1.7 m away, and when E is pressed. `say()` does it for every module; keep the "(E: ...)" form. Doors are offered only within E's reach, "The way out" from inside, opening hours when shut.
+- vrhud.mjs `VRHUD`: in the headset page elements are not drawn, so no prompt, place name, price or clock was ever seen there. Two plates on the camera now show the message and, for 4.5 s on a change, the place with day, time and money.
+- Place names: yards and strips are "Behind <street>", "Under the town wall", "The town orchard", "The bank of the Belvedere" instead of the town's name (`backOf` in index.html).
+- banks.mjs `BANKS`: sedge and rush along both banks of the mill leat and the brook (instanced per 45 m, straw in winter with AMT.straw).

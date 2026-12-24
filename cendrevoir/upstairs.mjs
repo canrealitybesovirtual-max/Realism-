@@ -49,7 +49,7 @@ export function makeUpstairs(THREE, scene, P, T, M, tex, { RAPIER, world, body, 
       return k * nl; }
     void main() { vec4 t = vec4(1.0); if (vI.x > ${KITL - 1}.5) { t = texture2D(uKit, vT); if (t.a < 0.5 || (t.a > 0.95 && t.a < 0.995)) discard; } else if (vI.x > ${ARTL - 1}.5) { t = texture2D(uArt, vT); vec3 gl = glaceSee(vT, uO + uR * vF.x - uN * vF.z + vec3(0.0, vF.y, 0.0), fract(uO.x * 0.173 + uO.z * 0.311 + vI.y * 0.37), clamp(dot(uDay, vec3(0.6)), 0.03, 1.0), vC); if (isGlace(vT)) t.rgb = gl; } else if (vI.x > 0.5) t = texture(uTex, vec3(vT, vI.x));
       vec3 alb = t.rgb * vC, c = alb * vL; if (uSunC.r > 0.004) { vec3 n = normalize(cross(dFdx(vF), dFdy(vF))); c += alb * uSunC * sunIn(vF, n); }
-      gl_FragColor = vec4(c * uExp * mix(vec3(1.0), vec3(1.2, 1.0, 0.7), clamp(uExp - 1.0, 0.0, 1.0)), 1.0);      // (seen from the dark street the lamplight is warmer)
+      gl_FragColor = vec4(c * uExp * mix(vec3(1.0), vec3(1.2, 1.0, 0.7), clamp(uExp * 1.3 - 1.7, 0.0, 1.0)), 1.0);      // (seen from the dark street the lamplight is warmer)
       #include <tonemapping_fragment>
       #include <colorspace_fragment>
       #include <fog_fragment>
@@ -129,7 +129,7 @@ export function makeUpstairs(THREE, scene, P, T, M, tex, { RAPIER, world, body, 
       const a = S.at, all = inn || (fL && S.sideB.has('L')) || (fR && S.sideB.has('R')), far = D > (small ? 14 : 20); let i0 = 0, i1 = a.end; const below = cam.y < H.L[1].y; if (inn && below && cam.y < H.L[1].y - 0.4 && d < H.h0) { i0 = a.Ho; i1 = a.Bb; } else if (!all) { if (fF) { i0 = below ? (far ? a.Fb : a.Fs) : a.Fu; i1 = below ? a.Hl : a.Hi; } else if (fB) { i0 = a.Hc; i1 = below ? (far ? a.Bs : a.Bu) : a.Bi; } } S.mesh.geometry.setDrawRange(i0, i1 - i0);
       for (const w of S.lw) { const f = w.wall === 'F' ? fF : w.wall === 'B' ? fB : w.wall === 'L' ? fL : fR; open(w, inn ? 1 : f ? 1 - sm(31, 40, D) : 0); }
       if (S.inside || (tick + H.H) % 4 === 0) lamps(H, S.inside ? k : Math.min(1, k * 4));
-      const U = S.mesh.material.uniforms, F = H.F, sd = o.sunDir, ex = inn ? 1 : 0.5 + 1.6 * night; U.uExp.value += (ex - U.uExp.value) * k;      // the eye outside: rooms are dark behind the glass by day, bright by night
+      const U = S.mesh.material.uniforms, F = H.F, sd = o.sunDir, ex = inn ? 1.28 - 0.28 * night : 0.6 + 1.5 * night; U.uExp.value += (ex - U.uExp.value) * k;      // the eye outside: rooms are dark behind the glass by day, bright by night
       U.uSunD.value.set(sd.x * F.r[0] + sd.z * F.r[1], sd.y, -(sd.x * F.n[0] + sd.z * F.n[1])); }
     G.uSunC.value.copy(o.sunCol).multiplyScalar(o.sunK);
     if (want) build(want, (wd < 12 ? 7 : 3.5) * (small || o.xr ? 0.7 : 1) * (spent ? 0.6 : 1));

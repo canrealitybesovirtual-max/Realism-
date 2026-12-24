@@ -106,8 +106,8 @@ export function makeDay(THREE, o) {
     if (e <= -1 && moon.light > 0.01) { wu.uSun.value.copy(moon.dir); wu.uSunCol.value.copy(MOONC).multiplyScalar(0.55 * moon.light); }   // the moon's glitter path on the canal
     // interiors dim with the day outside; the stained glass from inside glows only by daylight
     const dayK = dk;
-    for (const it of inner) { it.m.color.copy(it.c).multiplyScalar(it.k === 'i_stain' ? 0.12 + 0.88 * dayK : 0.62 + 0.38 * dayK);   // after dark the rooms are lamp-lit: warmer
-      if (it.k !== 'i_stain') it.m.color.multiply(_warm.setRGB(1 + 0.14 * (1 - dayK), 1 - 0.05 * (1 - dayK), 1 - 0.28 * (1 - dayK))); }
+    for (const it of inner) { it.m.color.copy(it.c).multiplyScalar(it.k === 'i_stain' ? 0.12 + 0.88 * dayK : 0.72 + 0.56 * dayK);   // by day a room keeps up with the street outside its windows; after dark it is lamp-lit: warmer
+      if (it.k !== 'i_stain') it.m.color.multiply(_warm.setRGB(1 + 0.07 * (1 - dayK), 1 - 0.02 * (1 - dayK), 1 - 0.15 * (1 - dayK))); }
     // the street lamps come on in the dusk
     const night = 1 - sm(-5, 0.5, e); lampGlass?.emissive.setRGB(0.16 + 0.84 * night, 0.15 + 0.66 * night, 0.09 + 0.38 * night);
     if (vibes) vibes.setDay(D.sunDir, sm(1.5, 8, e), sm(-8, -2.5, e) * (D.min < 10 * 60 ? 1.4 : 0.85) * seasonOf(D.day).amt.song, 0.25 + 0.75 * dayK);
