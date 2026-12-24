@@ -184,8 +184,8 @@ export class Chunks {
         f.setIndex(new THREE.BufferAttribute(copy ? d.fidx.slice() : d.fidx, 1).setUsage(THREE.DynamicDrawUsage)); return g; };
       if (this.far) { this.scene.remove(this.far, this.farUp, this.farFr, this.farUpF); for (const g of [this.far.geometry, this.farBack]) { g.userData.fr.dispose(); g.dispose(); } }
       const g = mk(true); g.boundingSphere = farSphere(d); g.userData.fr.boundingSphere = g.boundingSphere; g.userData.fr.setDrawRange(0, d.nf);
-      this.far = new THREE.Mesh(g, this.farMat); this.far.position.set(d.x, 0, d.z); this.far.renderOrder = -0.5;
-      this.farFr = new THREE.Mesh(g.userData.fr, this.farFrMat); this.farFr.position.copy(this.far.position); this.farFr.renderOrder = -0.4;   // after the sheet it is tested against
+      this.far = new THREE.Mesh(g, this.farMat); this.far.position.set(d.x, 0, d.z); this.far.renderOrder = 0.5;   // after the ground and the trees, which hide nearly all of it
+      this.farFr = new THREE.Mesh(g.userData.fr, this.farFrMat); this.farFr.position.copy(this.far.position); this.farFr.renderOrder = 0.6;   // after the sheet it is tested against
       // the uploaders: the back geometry (and its fringe twin), drawn with an empty range (no draw call) so three
       // uploads their pending ranges; in the scene from the start so the first (whole) upload happens while loading, then only while a rebuild is on
       this.farBack = mk(false); this.farUp = new THREE.Mesh(this.farBack, this.farMat); this.farUp.frustumCulled = false; this.farUp.geometry.setDrawRange(0, 0);
@@ -291,7 +291,7 @@ export class Chunks {
         for (const [k, a] of [['aLX', d.road.lx]]) if (a) rg.setAttribute(k, new THREE.BufferAttribute(a, 2));   // across-road direction (road shader: berm shadows)
         if (d.road.nor) rg.setAttribute('normal', new THREE.BufferAttribute(d.road.nor, 3)); else rg.computeVertexNormals();
         if (d.road.bs) rg.boundingSphere = new THREE.Sphere(new THREE.Vector3(d.road.bs[0], d.road.bs[1], d.road.bs[2]), d.road.bs[3]); else rg.computeBoundingSphere();
-        const rm = new THREE.Mesh(rg, this.mats.road); rm.receiveShadow = true; g.add(rm);
+        const rm = new THREE.Mesh(rg, this.mats.road); rm.receiveShadow = true; rm.renderOrder = -0.2; g.add(rm);   // before the ground it lies on, which is then not shaded under it
       }
     }
     // vegetation: physics obstacles here, drawing in the shared pool (per-instance LOD)

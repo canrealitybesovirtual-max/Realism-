@@ -153,6 +153,12 @@ rally photos before it is called done.
   a fixed world point keeps the same sub-texel position while the camera moves and turns). Light 0 is the sun,
   cascade lights 1..n are dark; the patched `lights_fragment_begin` picks the finest cascade per fragment and blends
   across a 6 % border band (the last cascade thins out over 20 %, so distant shadows end without a line). Every material gets it automatically (no per-material setup).
+  A side that faces away from the sun takes no lookups and no sun shading (`SUN_SEES`), nor do the cascades run where the
+  car's own square is already fully dark: a material that uses the sun from behind, or reads `directLight` later in its
+  shader, must define `SUN_SEES` itself (leaves, dust, glass, ground).
+- Draw order among the solid things (`renderOrder`; the picture does not depend on it, the pixels shaded twice do): the car
+  -0.7 (from the seat it hides half the view), road -0.2, ground and plants 0, far sheet 0.5, its tree line 0.6, sky 0.9.
+  From 1 on: stones' shade, stones, then everything transparent.
 - Caster sets: vegetation is instanced per chunk / pool and frustum-culled for the camera, so each cascade draws
   compact copies of only the casters inside its light-space footprint, never the pool's own meshes (a mesh drawn both in
   the main pass and in the maps loses a per-instance attribute that grew that frame: look.js addPool) (rebuilt as it moves; coarser cascades use the

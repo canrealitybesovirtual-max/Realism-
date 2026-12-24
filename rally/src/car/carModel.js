@@ -253,7 +253,7 @@ function glassDirt(mat, U) {
     Object.assign(sh.uniforms, U);
     sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nuniform mat4 uCarInv; varying vec3 vDirtP, vDirtN;')
       .replace('#include <worldpos_vertex>', '#include <worldpos_vertex>\nvDirtP = (uCarInv * modelMatrix * vec4(transformed, 1.0)).xyz; vDirtN = mat3(uCarInv) * inverseTransformDirection(transformedNormal, viewMatrix);');
-    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\n' + DIRT_PARS + '\n#define HL_INDOORS uInner   // the dust on the tail pane as the rear-view mirror sees it: from the cabin (src/render/lamps.js)\n#ifdef TONE_MAPPING\n#define FRAME_A .2   // blended after tone mapping (Quest): covers far more than the same alpha in linear light\n#else\n#define FRAME_A .5\n#endif\nfloat gDirt, gInner, gDrop, gDropC, gFrame, gVent, lampG;\n' + RUNS)
+    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\n' + DIRT_PARS + '\n#define SUN_SEES true   // the dirt glows against the sun (src/render/look.js)\n#define HL_INDOORS uInner   // the dust on the tail pane as the rear-view mirror sees it: from the cabin (src/render/lamps.js)\n#ifdef TONE_MAPPING\n#define FRAME_A .2   // blended after tone mapping (Quest): covers far more than the same alpha in linear light\n#else\n#define FRAME_A .5\n#endif\nfloat gDirt, gInner, gDrop, gDropC, gFrame, gVent, lampG;\n' + RUNS)
       .replace('#include <map_fragment>', `#include <map_fragment>
         { vec3 p = vDirtP, gn = normalize(cross(dFdx(p), dFdy(p)));   // geometric normal, model frame (sign free)
           float ax = abs(p.x), lamp = step(.38, ax) * step(p.y, .92) * step(1.5, abs(p.z)) + step(1.3, p.y) * step(p.z, -1.34);   // covers of the lamps
@@ -671,6 +671,9 @@ export async function buildCar(seedText = '1977', opts = {}) {
   let view = '';
   // ---- crew: driver (hands on the real rim, head toward the road) and co-driver (reading the book)
   const crew = opts.crew !== false && lod === 0 ? await makeCrew(root, sw, eye, !!driver, { ...opts, controls, model }) : null;
+  // drawn before every other solid thing (sky.js: the sky after them all): the cabin covers half the view from the seat, and
+  // what lies behind a pixel that is already there is never shaded. One order for all its parts: they keep their own among them
+  root.traverse(o => { if (o.isMesh && !o.renderOrder && !o.material.transparent) o.renderOrder = -0.7; });
   // ---- dents: push paint vertices near the impact toward the car's centre
   const _d = new THREE.Vector3(), centre = new THREE.Vector3(0, 0.65, 0);
   let dirt0 = 0.2, lastT = 0, lastHeatT = 0, dirt = dirt0, dirtSet = false; U.uDirt.value = dirt0;   // the stage's own d0 once the wheels stand on it
