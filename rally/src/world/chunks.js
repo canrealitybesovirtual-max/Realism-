@@ -99,7 +99,7 @@ export class Chunks {
       Object.assign(s.uniforms, VIEWU, SWU);
       s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute float aCan, aRock; varying float vRock, vCan, vTop; varying vec3 vFarW, vFarN;' + VIEW_GLSL)
         .replace('#include <begin_vertex>', `#include <begin_vertex>
-          { vec3 wp = (modelMatrix * vec4(transformed, 1.)).xyz; vec2 dv = wp.xz - cameraPosition.xz; float d = length(dv), R = viewR(dv); vec2 bd = viewBand(R);
+          { vec3 wp = (modelMatrix * vec4(transformed, 1.)).xyz; vec2 dv = wp.xz - cameraPosition.xz; float d = length(dv), R = viewR(dv); vec2 bd = viewBand(R, uViewH.zw);
             float o = smoothstep(bd.x, bd.y, d), sink = 6. * (1. - smoothstep(R, R + 150., d)); vFarN = normal; vTop = step(1.5, aRock);
             transformed.y += aCan * o * ${fringe ? 'mix(.35, 1.2, vTop)' : '.84'} - sink * (1. - o * clamp(aCan / 3., 0., 1.)); vCan = aCan * o / 16.; }`)
         .replace('#include <project_vertex>', `#include <project_vertex>
@@ -113,16 +113,17 @@ export class Chunks {
           // Crowns of a wooded hill at q (world xz of the canopy sheet): trees on a jittered grid standing up from the sheet, seen along
           // the view ray (hv: its way over the ground, k: metres it climbs above the sheet per metre back toward the eye). The nearest
           // crown the ray meets is the one seen. Only the two trees beside the ray in each of three rows can be met: 6 trees, one
-          // hash each. e: soft edge (m). Brightness (mean 1): lit top, dark gaps.
+          // hash each (two in the mirrors). e: soft edge (m). Brightness (mean 1): lit top, dark gaps.
           float crowns(vec2 q, vec2 hv, float k, float e) {
             bool sx = abs(hv.x) > abs(hv.y); vec2 qs = sx ? q : q.yx, hs = sx ? hv : hv.yx, pr = vec2(-hv.y, hv.x);   // rows across the axis the ray runs along
-            float i0 = floor((qs.x - hs.x * 5.) / 6.2) - 1., sl = hs.y / hs.x, far = -1e9, lum = .34;
+            float i0 = floor((qs.x - hs.x * 5.) / 6.2) - 1., sl = hs.y / hs.x, far = -1e9, lum = .34, near = uViewH.z > .9 ? 1. - smoothstep(.08, .22, e) : 0.;   // near: the mirrors, where the canopy begins 200 m away
             for (int i = 0; i < 3; i++) { float ci = i0 + float(i), r = floor((qs.y + sl * ((ci + .5) * 6.2 - qs.x)) / 6.2 - .5);
               for (int j = 0; j < 2; j++) {
                 vec2 c = vec2(ci, r + float(j)); c = sx ? c : c.yx; float h = swH(c * vec2(1.37, 2.11) + vec2(11., 5.)), g = fract(h * 57.3), a = fract(h * 911.7); vec2 dv = (c + .5 + (vec2(h, g) - .5) * .8) * 6.2 - q;
                 float t = -dot(dv, hv), s = dot(dv, pr), y = t * k / (8. * (.6 + .55 * a)), yc = clamp(y, 0., 1.), w = 3.84 * (1. - yc * sqrt(yc)) * (.8 + .4 * g);   // y: height in the crown
+                float bough = 1.; if (near > 0.) { float n = y * 6. + g * 3., f = fract(n); w *= 1. - .4 * near * f; bough += near * (.45 - .7 * f + .5 * (swH(c * 7.3 + floor(vec2(s * 1.6, n))) - .5)); }   // tiers of boughs, each wide and light at its tips, dark under the next
                 float m = (1. - smoothstep(w - e, w + e, abs(s))) * step(-.35, y) * step(y, 1.) * step(far, t);
-                lum = mix(lum, (.40 + .72 * yc) * (.74 + .52 * a), m); crN = mix(crN, vec3(-pr.x, 0., -pr.y) * s / max(w, e + .1), m); far = m > .5 ? t : far; } }
+                lum = mix(lum, (.40 + .72 * yc) * (.74 + .52 * a) * bough, m); crN = mix(crN, vec3(-pr.x, 0., -pr.y) * s / max(w, e + .1), m); far = m > .5 ? t : far; } }
             return lum * 1.445; }
           // brightness of the forest at this place (mean 1); px: metres per pixel across the view; up: metres above the canopy sheet
           float forest(float px, vec2 hv, float up) {
@@ -131,7 +132,7 @@ export class Chunks {
             if (vis > 0.) { c = mix(1., crowns(q, hv, max(k, .62), px / 3.), vis); crN = (crN + vec3(-hv.x, .7, -hv.y) * .5) * vis; }
             // groups of trees of one age stay visible longer
             return c * (1. + .36 * (swN(q / 27.) - .5) * (1. - smoothstep(5., 14., px))); }`)
-        .replace('void main() {', 'void main() {\n float px = min(length(dFdx(vFarW)), length(dFdy(vFarW))); vec2 hv = vFarW.xz - cameraPosition.xz; if (length(hv) < viewBand(viewR(hv)).x) discard; hv = normalize(hv);')
+        .replace('void main() {', 'void main() {\n float px = min(length(dFdx(vFarW)), length(dFdy(vFarW))); vec2 hv = vFarW.xz - cameraPosition.xz; if (length(hv) < viewBand(viewR(hv), uViewH.zw).x) discard; hv = normalize(hv);')
         .replace('#include <color_fragment>', fringe ? `#include <color_fragment>
           { // tooth line: one crown per cell of the contour, some missing where the wood is open
             float u = mix(vFarW.x, vFarW.z, step(.7071, abs(hv.x))), pu = length(vec2(dFdx(u), dFdy(u))), lv = max(0., log2(pu * 3.5 / 5.5)), l0 = floor(lv), cover = clamp(vCan * 2.6, 0., 1.), top = 0.;
@@ -161,7 +162,7 @@ export class Chunks {
           reflectedLight.directSpecular *= .05; reflectedLight.indirectSpecular *= .05;
           reflectedLight.directDiffuse *= 1. - .4 * cvF; reflectedLight.indirectDiffuse *= 1. - .4 * cvF;   // crowns shade each other (the impostors' darkness)`);
     };
-    m.customProgramCacheKey = () => (fringe ? 'far24f' : 'far24') + (snowy || biome === 'desert' ? biome : '');
+    m.customProgramCacheKey = () => (fringe ? 'far25f' : 'far25') + (snowy || biome === 'desert' ? biome : '');
     return m;
   }
   onFar(d) {

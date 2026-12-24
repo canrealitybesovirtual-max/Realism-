@@ -4,12 +4,12 @@
 // set: turned so that from the seat its middle shows the direction `aim` (CARS[id].mirrors in src/car/carModel.js), and
 // bent when it is convex (curvature 1/m: the normal leans by curvature x the distance from the middle).
 //   Two pictures are looked up along the reflected ray:
-//   World: one rear camera between the glasses, one pass for all three (every 3rd frame on Quest), with its depth. The
-// ray is followed through that depth to the first thing it meets, which goes through the matrix its picture was taken
-// with. So a picture two frames old still has road and trees where they are now, at the full frame rate, and the posts
-// beside the road stand upright and in their places in every glass although the camera stands in the middle. The camera's
-// frustum is fitted before each pass to what the glasses show from where the eyes are: ~45 x 12 degrees from the seat, so
-// all of its pixels land in the glasses.
+//   World: one rear camera between the glasses, one pass for all three (every 3rd frame on Quest), with its depth (one more
+// triangle makes it ready for the search: NEARER). The ray is followed through that depth to the first thing it meets,
+// which goes through the matrix its picture was taken with. So a picture two frames old still has road and trees where they
+// are now, at the full frame rate, and the posts beside the road stand upright and in their places in every glass although
+// the camera stands in the middle. The camera's frustum is fitted before each pass to what the glasses show from where the
+// eyes are: ~45 x 12 degrees from the seat, so all of its pixels land in the glasses.
 //   Car: what the glass sees of the car itself (roof lining, cage, seats, frame and tint of the tail window; the flank in
 // the door mirrors), one small picture per mirror with alpha, taken from the eye mirrored at the optical plane. The ray
 // is followed to the inside of a box (the cabin; the flank), which puts it at the right depth for both eyes and keeps it
@@ -19,7 +19,7 @@
 //   Rays that pass the picture's edge see the edge go on; far past it (a glass seen from outside at odd angles) they end in
 // the environment map: sky, trees, ground.
 // Cost control of the world pass: no shadow-map pass, vegetation from the far impostor tier only (the near tiers are
-// frustum-culled for the main camera, so behind the car they would be holes), on Quest the view to 260 m, no
+// frustum-culled for the main camera, so behind the car they would be holes), no rain or snow in the air, no
 // post-processing, the main pass's shader variants (see target()), nothing at all while no glass is in view.
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
@@ -29,6 +29,7 @@ import { GRIME_GLSL } from '../car/grime.js';
 import { LOOK } from './look.js';
 import { LAMPS } from './lamps.js';
 import { IMPREF } from './veg.js';
+import { VIEWU } from '../world/viewcone.js';
 
 const RAD = Math.PI / 180, LAYER = 5;             // the car's parts for mirror i are drawn on layer LAYER + i only
 const NEAR = 7, FAR = 200;                        // m: where the search along a ray starts and ends
@@ -41,7 +42,7 @@ const CABIN = [new THREE.Vector3(-0.6, 0.6, -1), new THREE.Vector3(0.6, 1.3, 3)]
 const FLANK = { x: 0.74, z: -1.35 };   // (x: inside the glass's inner edge)
 
 const _p = new THREE.Vector3(), _r = new THREE.Vector3(), _d = new THREE.Vector3(), _n = new THREE.Vector3(), _q = new THREE.Vector3(), _x = new THREE.Vector3(), _z = new THREE.Vector3(), _e = new THREE.Vector3();
-const _m = new THREE.Matrix4(), _ref = new THREE.Vector3(), _clear = new THREE.Color();
+const _m = new THREE.Matrix4(), _ref = new THREE.Vector3(), _hand = new THREE.Vector4(), _clear = new THREE.Color();
 
 // ---- the ray (the shader's reflectRay, for fitting the cameras): from the eye e (model frame) through the point (a, b)
 // of the opening of mirror m onto the optical plane (_p) and off it (_r)
@@ -68,8 +69,8 @@ const FRAG = /* glsl */`
 #include <cube_uv_reflection_fragment>
 flat varying int vM; varying vec3 vO, vV; flat varying vec3 vE;
 uniform vec3 uC[MIRRORS], uN[MIRRORS], uU[MIRRORS], uW[MIRRORS], uLo[MIRRORS], uHi[MIRRORS]; uniform vec2 uK[MIRRORS];   // middle, optical normal, axes, box; curvature, door mirror
-uniform mat4 uTile[MIRRORS], uWorld; uniform sampler2D tWorld, tDepth, tCar0, tCar1, tCar2, tEnv;
-uniform mat4 modelMatrix; uniform vec2 uZ; uniform vec3 uDirtCol; uniform float uDirt, uRainC, uTimeC, uGroundE;
+uniform mat4 uTile[MIRRORS], uWorld; uniform sampler2D tWorld, tNear, tCar0, tCar1, tCar2, tEnv;
+uniform mat4 modelMatrix; uniform vec3 uDirtCol; uniform float uDirt, uRainC, uTimeC, uGroundE;
 float dHash(vec3 p) { p = fract(p * .1031); p += dot(p, p.zyx + 31.32); return fract((p.x + p.y) * p.z); }
 ${GRIME_GLSL}
 ${RUNS}
@@ -107,12 +108,12 @@ void main() {
   // What stands there is met if the ray at its distance finds it again (a post; else it only passes behind it), or if
   // what the last two steps saw belongs together (a slope between them). What a ray meets behind a post the camera
   // could not see: the picture just before the post fills it. The search starts where the nearest post can stand, or a
-  // little above the ground. Steps of 3 pixels of the Quest's picture, a far post's width: a few in the rear-view
-  // mirror, whose eye is close to the camera, ~45 in the door mirrors, ~15 on the road close by
+  // little above the ground. Steps of 3 pixels of the Quest's picture, the least width of anything in tNear: a few in the
+  // rear-view mirror, whose eye is close to the camera, ~45 in the door mirrors, ~15 on the road close by
   float q1 = 1. / ${FAR.toFixed(1)}, q = max(1. / ${NEAR.toFixed(1)}, -1.4 * R.y / max(P.y, .1));
   vec4 A = uWorld * vec4(P, 1.), D = uWorld * vec4(R, 0.); vec4 c0 = D + A * q, c1 = D + A * q1;
   float steps = clamp(ceil(length((c0.xy / c0.w - c1.xy / c1.w) * vec2(512., 128.)) / 3.), 2., 64.), dq = (q - q1) / steps;
-  #define SEEN (uZ.x - uZ.y * texture2D(tDepth, c.xy / c.w * .5 + .5).r) * c.w   /* q of what the picture shows there */
+  #define SEEN texture2D(tNear, c.xy / c.w * .5 + .5).r * c.w   /* q of what the picture shows there */
   float was = 1., before = q;
   for (float k = 0.; k <= steps; k++) {
     c = D + A * q; float hit = SEEN, in_front = q - hit;
@@ -138,6 +139,19 @@ void main() {
   gl_FragColor = vec4(DONE(L), 1.);
 }`;
 
+// The world picture's depth as 1 / distance, with everything that stands before something else a pixel wider: the pixel on
+// an edge shows both but has the depth of one, and left where the farther one is, a post had a dotted ghost of itself
+// beside it. At 3 pixels or more the search's steps cannot miss it either (thin trunks were dashed). Where the depth jumps
+// only: a slope (the road) keeps its own
+const NEARER = /* glsl */`
+uniform sampler2D tDepth; uniform vec2 uZ;   // 1 / distance = x - y * depth
+float at(int x, int y) { return uZ.x - uZ.y * texelFetch(tDepth, clamp(ivec2(gl_FragCoord.xy) + ivec2(x, y), ivec2(0), textureSize(tDepth, 0) - 1), 0).r; }
+void main() {
+  float q = at(0, 0); vec2 a = vec2(at(-1, 0), at(0, -1)), b = vec2(at(1, 0), at(0, 1)), hi = max(a, b), lo = min(a, b);
+  hi = mix(vec2(q), hi, step(2. * max(q - lo, 0.) + 2e-4, hi - q));
+  gl_FragColor = vec4(max(q, max(hi.x, hi.y)));
+}`;
+
 export class Mirrors {
   // camera: the main camera (its rig is where the headset's eyes hang)
   constructor(renderer, scene, car, q, veg, camera) {
@@ -153,13 +167,20 @@ export class Mirrors {
         seen: false, fresh: false, ref: new THREE.Vector3(), fwd: new THREE.Vector3(), where: new THREE.Vector3(), exp: 0, lamps: false, at: 0 });
     }
     this.rt = this.target(...(quest ? [1024, 256] : [1536, 384]), true);
-    this.cam = new THREE.PerspectiveCamera(45, 4, 0.3, Math.min(q.view || 600, quest ? 260 : 600));   // Quest: fog hides the rest at mirror size
+    this.cam = new THREE.PerspectiveCamera(45, 4, 0.3, camera.far);   // as far as the horizon mesh: without it the road's gap in the trees showed the bare sky down to the ground
+    this.reach = quest ? 260 : 600;   // m: the start's gantry and clock (12 draws) are left out past it; all else but the horizon is streamed to 200-300 m behind the car
+    this.nearer = new THREE.WebGLRenderTarget(this.rt.width, this.rt.height, { type: THREE.HalfFloatType, format: THREE.RedFormat, minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter, depthBuffer: false });
+    this.sheet = new THREE.Scene(); this.sheetCam = new THREE.Camera(); this.sheetCam.name = 'mirror-depth';
+    const tri = new THREE.Mesh(new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute([-1, -1, 0, 3, -1, 0, -1, 3, 0], 3)), new THREE.ShaderMaterial({ name: 'mirror-depth', vertexShader: 'void main() { gl_Position = vec4(position, 1.); }', fragmentShader: NEARER, depthTest: false, depthWrite: false,
+      uniforms: { tDepth: { value: this.rt.depthTexture }, uZ: { value: new THREE.Vector2(1 / this.cam.near, 1 / this.cam.near - 1 / this.cam.far) } } }));
+    tri.frustumCulled = false; this.sheet.add(tri);
     this.car1 = new THREE.PerspectiveCamera(20, 2, 0.5, 6);
     for (const c of [this.cam, this.car1]) c.matrixAutoUpdate = c.matrixWorldAutoUpdate = false;
     this.cam.name = 'mirror-world'; this.car1.name = 'mirror-car';
     this.pos = new THREE.Vector3();   // the world camera, model frame: see aim()
     this.VP = new THREE.Matrix4(); this.inv = new THREE.Matrix4(); this.box = new Float64Array(4);
     this.build(parts); this.aimed = new THREE.Vector3(1e9); this.aim();
+    this.falling = scene.getObjectByName('weather');   // rain streaks, snowflakes
     this.near = null; this.far = new THREE.Vector3(1e9, 0, 0);   // every tree: with a limit (120 m on Quest) the wall of trees along the road ended in a straight vertical edge before the fog
   }
   // Shader variants: three draws into a plain render target linear and without tone mapping, so every material the
@@ -183,7 +204,7 @@ export class Mirrors {
     const mat = this.mat = new THREE.ShaderMaterial({ name: 'mirror', vertexShader: VERT, fragmentShader: FRAG,
       defines: { MIRRORS: n, REFLECT: this.shared ? '.904' : '.8', ENVMAP_TYPE_CUBE_UV: '', CUBEUV_TEXEL_WIDTH: 1 / (3 * Math.max(2 ** mip, 112)), CUBEUV_TEXEL_HEIGHT: 1 / env.image.height, CUBEUV_MAX_MIP: mip.toFixed(1), ...(this.shared ? { SHARED: '' } : {}) },   // .8 of the light: .904 of an encoded value
       uniforms: { uC: arr(m => m.c), uN: arr(m => m.N), uU: arr(m => m.u), uW: arr(m => m.v), uLo: arr(m => m.lo), uHi: arr(m => m.hi), uK: arr(m => new THREE.Vector2(m.k, m.door ? 1 : 0)), uTile: arr(m => m.tile),
-        uWorld: { value: new THREE.Matrix4() }, tWorld: { value: this.rt.texture }, tDepth: { value: this.rt.depthTexture }, tEnv: { value: env }, uZ: { value: new THREE.Vector2(1 / this.cam.near, 1 / this.cam.near - 1 / this.cam.far) },   // uZ: 1 / distance = x - y * depth
+        uWorld: { value: new THREE.Matrix4() }, tWorld: { value: this.rt.texture }, tNear: { value: this.nearer.texture }, tEnv: { value: env },
         uDirt: L.uDirt, uDirtCol: L.uDirtCol, uGrime: L.uGrime, uRainC: L.uRainC, uTimeC: L.uTimeC, uGroundE: L.uGroundE } });
     for (let i = 0; i < 3; i++) mat.uniforms['tCar' + i] = { value: list[Math.min(i, n - 1)].rt.texture };
     const mesh = this.mesh = new THREE.Mesh(mergeGeometries(parts.map(pane)), mat); mesh.name = 'mirror-glass'; mesh.castShadow = false;
@@ -257,19 +278,23 @@ export class Mirrors {
     if (!(B[1] - B[0] > 0.05)) { B[0] = -0.4; B[1] = 0.4; } if (!(B[3] - B[2] > 0.02)) { B[2] = -0.1; B[3] = 0.1; }
     const n = cam.near; cam.projectionMatrix.makePerspective(B[0] * n, B[1] * n, B[3] * n, B[2] * n, n, cam.far); cam.projectionMatrixInverse.copy(cam.projectionMatrix).invert();
     cam.matrixWorld.copy(car.model.matrixWorld).multiply(_m.makeTranslation(pos)); cam.matrixWorldInverse.copy(cam.matrixWorld).invert();   // looks along -z: the car's rear
-    this.world(this.rt, cam);
+    this.world(this.rt, cam); this.draw(this.nearer, this.sheetCam, this.sheet);
     this.VP.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse);
   }
   // the world without the car, as cheap as a mirror may show it
   world(rt, cam) {
-    const { car } = this;
-    const near = this.nearMeshes(), vis = this._vis || (this._vis = []);
+    const { car, falling } = this;
+    const near = this.nearMeshes(), vis = this._vis || (this._vis = []), marks = this.marks ??= ['gantry', 'start-clock'].flatMap(n => this.scene.getObjectsByProperty('name', n));   // (src/stage/dressing.js, there before the first frame)
     for (let i = 0; i < near.length; i++) { vis[i] = near[i].visible; near[i].visible = false; }
+    _z.setFromMatrixPosition(cam.matrixWorld); for (const o of marks) o.visible = _d.setFromMatrixPosition(o.matrixWorld).distanceTo(_z) < this.reach;
     _ref.copy(IMPREF.value); IMPREF.value.copy(this.far);        // the impostor tier draws every tree
-    car.root.visible = false;
+    // and out to the end of what is streamed behind the car (200 m), the canopy of the horizon mesh behind it: for the main
+    // view the trees there begin to sink into it at 125 m
+    _hand.copy(VIEWU.uViewH.value); VIEWU.uViewH.value.set(0.93, 0.99, 0.99, 1.28);
+    car.root.visible = false; if (falling) falling.visible = false;   // (a streak leaves no depth: looked up at what stands behind it, it came out bent)
     this.draw(rt, cam);
-    car.root.visible = true; IMPREF.value.copy(_ref);
-    for (let i = 0; i < near.length; i++) near[i].visible = vis[i];
+    car.root.visible = true; if (falling) falling.visible = true; IMPREF.value.copy(_ref); VIEWU.uViewH.value.copy(_hand);
+    for (let i = 0; i < near.length; i++) near[i].visible = vis[i]; for (const o of marks) o.visible = true;
   }
   // the parts of the car that mirror m shows, on nothing (alpha 0)
   own(rt, cam, m) {
@@ -292,10 +317,10 @@ export class Mirrors {
     this.own(m.rt, cam, m);
     m.fresh = true; m.ref.copy(mid); m.fwd.setFromMatrixColumn(car.model.matrixWorld, 2); m.where.setFromMatrixPosition(car.model.matrixWorld); m.exp = LOOK.exposure; m.lamps = LAMPS.lit; m.at = this.frame;
   }
-  draw(rt, cam) {
+  draw(rt, cam, scene = this.scene) {
     const r = this.renderer, sm = r.shadowMap, xrOn = r.xr.enabled, auto = sm.autoUpdate, need = sm.needsUpdate, prevRT = r.getRenderTarget();
     r.xr.enabled = false; sm.autoUpdate = false; sm.needsUpdate = false;
-    r.setRenderTarget(rt); r.render(this.scene, cam);
+    r.setRenderTarget(rt); r.render(scene, cam);
     r.setRenderTarget(prevRT); r.xr.enabled = xrOn; sm.autoUpdate = auto; sm.needsUpdate = need;
   }
   // how stale mirror m's picture of the car is (1: draw it again): the eye has moved by 1/50 of its distance, the car has
@@ -318,7 +343,7 @@ export class Mirrors {
     }
     this.mat.uniforms.uWorld.value.multiplyMatrices(this.VP, this.car.model.matrixWorld);
   }
-  dispose() { this.rt?.dispose(); for (const m of this.list) m.rt.dispose(); for (const g of this.glass) { g.geometry.dispose(); g.material.dispose(); g.removeFromParent(); } }
+  dispose() { this.rt?.dispose(); this.nearer?.dispose(); this.sheet?.children[0].geometry.dispose(); this.sheet?.children[0].material.dispose(); for (const m of this.list) m.rt.dispose(); for (const g of this.glass) { g.geometry.dispose(); g.material.dispose(); g.removeFromParent(); } }
 }
 
 // ---- one glass from its face: the outline (its edges that belong to one triangle), a ring 1.5 mm wide inside it that

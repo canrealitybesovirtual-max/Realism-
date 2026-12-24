@@ -17,6 +17,7 @@ const D2R = Math.PI / 180;
 export const VIEWU = {
   uViewR: { value: new Float32Array(NB).fill(1e5) },       // m: streamed radius per bin (bin k centred on azimuth 2 pi k / NB, atan2(z, x))
   uViewB: { value: new THREE.Vector4(0, -1, Math.cos(60 * D2R), Math.cos(90 * D2R)) },   // b.x, b.z, cos(cone half), cos(cone half + taper)
+  uViewH: { value: new THREE.Vector4(0.6, 0.88, 0.6, 0.88) },   // the far band's handover to the horizon mesh, parts of a short streamed radius: x, y: the trees sink, z, w: the canopy rises (the mirrors: later, src/render/mirrors.js)
 };
 // side factor 0 (inside the cone) .. 1 (beside); rear factor 0 .. 1 (behind): from the cosine of the angle to b
 export function sideOf(c, V) { const a = V.cosA, b = V.cosS; return c >= a ? 0 : c <= b ? 1 : ((a - c) / (a - b)) ** 2 * (3 - 2 * (a - c) / (a - b)); }
@@ -24,12 +25,12 @@ export function rearOf(c) { return c >= -0.17 ? 0 : c <= -0.64 ? 1 : (t => t * t
 // GLSL: streamed radius toward world direction d (xz, from the camera), linear between bin centres (each bin is
 // conservative over its neighbours' centres, so the interpolation never reaches past streamed ground); side factor
 export const VIEW_GLSL = /* glsl */`
-  uniform float uViewR[${NB}]; uniform vec4 uViewB;
+  uniform float uViewR[${NB}]; uniform vec4 uViewB, uViewH;
   float viewR(vec2 d) { float a = atan(d.y, d.x) * ${(NB / (2 * Math.PI)).toFixed(6)}; float a0 = floor(a); int i0 = int(mod(a0, ${NB}.)), i1 = int(mod(a0 + 1., ${NB}.));
     return mix(uViewR[i0], uViewR[i1], a - a0); }
   float viewSide(vec2 d) { float c = dot(normalize(d), uViewB.xy); return 1. - smoothstep(uViewB.w, uViewB.z, c); }
-  // far-band handover band [x, y] for a streamed radius R: 240 .. 60 m inside it, closer in proportion for a short radius
-  vec2 viewBand(float R) { return vec2(max(R - 240., R * .6), max(R - 60., R * .88)); }
+  // far-band handover band [x, y] for a streamed radius R: 240 .. 60 m inside it, closer in proportion (h) for a short radius
+  vec2 viewBand(float R, vec2 h) { return vec2(max(R - 240., R * h.x), max(R - 60., R * h.y)); }
 `;
 export class ViewCone {
   constructor(q) {
@@ -45,7 +46,7 @@ export class ViewCone {
     this.cosA = Math.cos(half); this.cosS = Math.cos(half + taper);
     const q = this.q, V = q.view;
     // radii (m): forward, beside, behind. The rear keeps the near ring (LOD 0 / 1, shadows toward the sun) and the
-    // mirrors' range (trees < 120 m on Quest, view 260 m on PC)
+    // mirrors' range (their trees stand out to the end of it)
     this.R = { f: V * (q.viewFwd ?? 1.35), s: V * (0.55 - 0.15 * k), r: Math.max(200, Math.min(V * 0.4, 300)) };
     VIEWU.uViewB.value.z = this.cosA; VIEWU.uViewB.value.w = this.cosS;
   }

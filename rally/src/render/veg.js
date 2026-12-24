@@ -239,7 +239,7 @@ function impostorArrayMaterial(cArr, nArr, dTex, A, my, q, winter, depth = false
         if (uImpRef.x < 1e8 && abs(aInst.y) > 999.) { float f = clamp((uLodT - (abs(aInst.y) - 1000.)) / ${FADE_T.toFixed(2)}, 0., 1.); if (aInst.y < 0. ? f >= 1. : f <= 0.) imOff_ = true; if (f < 1.) vImF = vec2(sign(aInst.y), f); }
         // horizon handover inside the radius streamed in this direction (src/world/viewcone.js) + small-tree thinning
         // (FARFADE.zw), sooner beside the view direction: every tree at its own distance, growing out of the ground
-        { vec2 fdV_ = imM_[3].xz - cameraPosition.xz; float fdD_ = length(fdV_), fdR_ = aInst.x - float(imL_); vec2 fdB_ = viewBand(viewR(fdV_));
+        { vec2 fdV_ = imM_[3].xz - cameraPosition.xz; float fdD_ = length(fdV_), fdR_ = aInst.x - float(imL_); vec2 fdB_ = viewBand(viewR(fdV_), uViewH.xy);
           imS_ = clamp((mix(fdB_.x + 14., fdB_.y, fract(sin(dot(imM_[3].xz, vec2(12.9898, 78.233))) * 43758.5453)) - fdD_) / 14., 0., 1.);
           if (fdR_ > .05) { float thD_ = (uFarFade.z + (fdR_ - .05) * 2.5 * uFarFade.w) * (1. - .45 * viewSide(fdV_)); imS_ *= clamp((thD_ - fdD_) / (.08 * thD_), 0., 1.); }
           if (imS_ <= 0.) imOff_ = true; }

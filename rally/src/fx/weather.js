@@ -80,7 +80,7 @@ export class Weather {
           #include <tonemapping_fragment>
           #include <colorspace_fragment>
         }` });
-    this.mesh = new THREE.Mesh(g, m); this.mesh.frustumCulled = false; this.mesh.renderOrder = 3; scene.add(this.mesh);
+    this.mesh = new THREE.Mesh(g, m); this.mesh.name = 'weather'; this.mesh.frustumCulled = false; this.mesh.renderOrder = 3; scene.add(this.mesh);
   }
   update(dt, veh, cam) {
     // wetness from the road conditions (grip.js stateAt, kept by the vehicle each step); snow keeps its slush look

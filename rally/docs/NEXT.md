@@ -250,7 +250,9 @@ Grouped into packages; each is implemented, tested headless / in Node, then tick
   to what the glasses show, with depth) and the car itself (a small picture per mirror: lining, cage and tail window in the
   rear-view mirror, the flank in the door mirrors), redrawn only when it has changed. No shadow pass, near vegetation tiers
   hidden and the impostor tier drawing every tree (the near tiers are culled to the main camera: holes behind the car
-  otherwise). Glass and bodies: src/car/mirrorbody.js. Per car CARS[id].mirrors in src/car/carModel.js: the place, the way
+  otherwise) out to the end of what is streamed behind the car (~200 m), the horizon canopy behind them. Glass and bodies:
+  src/car/mirrorbody.js (door glasses on the housings' own rims, a rear-view mirror on an arm; also in the garage and on
+  other players' cars). Per car CARS[id].mirrors in src/car/carModel.js: the place, the way
   the glass is set (aim) and its curvature (convex; the passenger's is wider). Crew: not in the glasses. The night picture is
   dark because the road behind the car is (the main camera looking back shows the same); the brake lamps redden it.
   tools/tests/mirror.cjs measures the glass against a true reflection (aim: under 0.3 degrees), the cost, and that no shader

@@ -67,7 +67,7 @@ async function measure() {
 async function cost(moving) {
   const G = window.__rally(), R = G.renderer, N = 24, per = Array.from({ length: N }, () => [0, 0]), main = [0, 0], own = Object.prototype.hasOwnProperty.call(R, 'render'), draw = R.render, avg = k => per.reduce((a, p) => a + p[k], 0) / N;
   await window.__frames(9);   // (the first frames after measure() draw everything at once)
-  let f = 0; R.render = function (s, c) { draw.call(R, s, c); if (s !== G.scene) return; const I = R.info.render, to = c === G.camera ? main : /^mirror/.test(c.name) ? per[f] : null; if (to === main) { main[0] = Math.max(main[0], I.calls); main[1] = Math.max(main[1], I.triangles); } else if (to) { to[0] += I.calls; to[1] += I.triangles; } };
+  let f = 0; R.render = function (s, c) { draw.call(R, s, c); if (s !== G.scene && !/^mirror/.test(c.name)) return; const I = R.info.render, to = c === G.camera ? main : /^mirror/.test(c.name) ? per[f] : null; if (to === main) { main[0] = Math.max(main[0], I.calls); main[1] = Math.max(main[1], I.triangles); } else if (to) { to[0] += I.calls; to[1] += I.triangles; } };
   for (; f < N; f++) { window.__head = moving ? [.12 * Math.sin(f * .5), .04 * Math.sin(f * .9), .05 * Math.cos(f * .4), 0] : null; await window.__frames(1); }
   if (own) R.render = draw; else delete R.render; window.__head = null;
   return { mean: [+avg(0).toFixed(1), Math.round(avg(1))], worst: [Math.max(...per.map(p => p[0])), Math.max(...per.map(p => p[1]))], main };
