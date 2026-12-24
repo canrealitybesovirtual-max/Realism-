@@ -130,7 +130,7 @@ export function buildRoad(w) {
       const kk = gk(cx, cz); let a = grid.get(kk); if (!a) grid.set(kk, a = []); a.push(n);
     }
   }
-  const road = { N, L: (N - 1) * DS, x: ptsX, z: ptsZ, y, heading: head, curv: kS, width, bank, surf, grid, gk, len, near: null, last: 0 };   // len: of each segment; near, last: nearest()
+  const road = { N, L: (N - 1) * DS, x: ptsX, z: ptsZ, y, heading: head, curv: kS, width, bank, surf, grid, gk, len, near: null, last: 0 };   // len: of each segment; near: around(); last: legs()
   let minX = 1e9, maxX = -1e9, minZ = 1e9, maxZ = -1e9; for (let n = 0; n < N; n++) { minX = Math.min(minX, ptsX[n]); maxX = Math.max(maxX, ptsX[n]); minZ = Math.min(minZ, ptsZ[n]); maxZ = Math.max(maxZ, ptsZ[n]); }
   road.bounds = [minX, minZ, maxX, maxZ];
   return road;
@@ -138,31 +138,38 @@ export function buildRoad(w) {
 function smooth(a, r) { const n = a.length, o = new Float32Array(n); let s = 0, c = 0; for (let i = 0; i < Math.min(n, r); i++) { s += a[i]; c++; } for (let i = 0; i < n; i++) { if (i + r < n) { s += a[i + r]; c++; } if (i - r - 1 >= 0) { s -= a[i - r - 1]; c--; } o[i] = s / c; } return o; }
 
 // The segments indexed within r cells of cell (cx, cz), in the order they are searched (of two at the same distance the
-// first one counts), each once, as runs [first, last, first, last, ..]. Kept per cell for the usual reach: thousands of
-// questions come from the same few cells. null: none.
-const REACH = 64, NONE = [];
+// first one counts), each once, as runs [first, last, first, last, ..].
 function runsAround(road, cx, cz, r) {
-  const usual = r === REACH / CELL, key = road.gk(cx, cz);
-  if (usual) {
-    if (!road.near) { road.near = new Map(); for (const k of road.grid.keys()) { const x = (k >> 14) - 8192, z = (k & 16383) - 8192; for (let a = -r; a <= r; a++) for (let b = -r; b <= r; b++) road.near.set(road.gk(x + a, z + b), NONE); } }
-    const l = road.near.get(key); if (l !== NONE) return l;   // undefined: no road near
-  }
   const seen = new Set(), o = [];
   for (let a = -r; a <= r; a++) for (let b = -r; b <= r; b++) { const l = road.grid.get(road.gk(cx + a, cz + b)); if (l) for (const n of l) { if (seen.has(n)) continue; seen.add(n); if (o[o.length - 1] === n - 1) o[o.length - 1] = n; else o.push(n, n); } }
-  if (usual) road.near.set(key, o); return o;
+  return o;
 }
-// Neighbouring samples are DS apart, so past a segment d too far away the next d / DS are too far as well: no look at those.
-const HOP = DS + 0.01;   // (float32 positions)
-// The nearest of these runs of segments, into `out`; returns its squared distance. Only answers up to `most` m away are of use.
-function find(road, runs, x, z, most, out) {
-  const X = road.x, Z = road.z; let best = 1e18, n = -1, t = 0, far = (most + HOP) ** 2;
+// The runs within REACH, kept per cell (thousands of questions come from the same few cells), and for each quarter of the
+// cell the share of them that can hold the nearest segment to a place in it: null until asked for. undefined: no road near.
+const REACH = 64, NONE = { runs: null }, R = REACH / CELL, HALF = CELL / 4 * Math.SQRT2 + 0.01;   // HALF: from the middle of a quarter to its corner
+function around(road, x, z) {
+  if (!road.near) { road.near = new Map(); for (const k of road.grid.keys()) { const cx = (k >> 14) - 8192, cz = (k & 16383) - 8192; for (let a = -R; a <= R; a++) for (let b = -R; b <= R; b++) road.near.set(road.gk(cx + a, cz + b), NONE); } }
+  const cx = Math.floor(x / CELL), cz = Math.floor(z / CELL), k = road.gk(cx, cz); let w = road.near.get(k);
+  if (w === NONE) road.near.set(k, w = { runs: runsAround(road, cx, cz, R), quarter: [null, null, null, null] });
+  return w;
+}
+const off = {};
+function quarter(road, w, x, z) {
+  const a = Math.floor(x / CELL * 2), b = Math.floor(z / CELL * 2), k = (a & 1) + (b & 1) * 2; let o = w.quarter[k]; if (o) return o;
+  // from the middle m of the quarter: the winner for a place in it is at most HALF farther from m than from the place, and no farther from the place than what is nearest to m
+  const mx = (a + 0.5) * CELL / 2, mz = (b + 0.5) * CELL / 2, one = [0, 0]; find(road, w.runs, mx, mz, off); const most = Math.min(off.dist + HALF, REACH) + HALF;
+  o = []; for (let j = 0; j < w.runs.length; j += 2) for (let n = w.runs[j]; n <= w.runs[j + 1]; n++) { one[0] = one[1] = n; if (find(road, one, mx, mz, off) > most * most) continue; if (o[o.length - 1] === n - 1 && n > w.runs[j]) o[o.length - 1] = n; else o.push(n, n); }
+  return w.quarter[k] = o;
+}
+// The nearest of these runs of segments, into `out`; returns its squared distance. most: it is known to be, or only of use, within this distance.
+function find(road, runs, x, z, out, most = Infinity) {
+  const X = road.x, Z = road.z; let best = 1e18, n = -1, t = 0, far = (most + DS + 0.01) ** 2;   // far: no segment that starts farther away than this (squared) can win: it is DS long
   for (let k = 0; k < runs.length; k += 2) for (let i = runs[k], e = runs[k + 1]; i <= e; i++) {
-    const ax = X[i], az = Z[i], vv = (ax - x) * (ax - x) + (az - z) * (az - z);
-    if (vv > far) { i += (Math.sqrt(vv) - most) / HOP - 1 | 0; continue; }
+    const ax = X[i], az = Z[i]; if ((ax - x) * (ax - x) + (az - z) * (az - z) > far) continue;
     const ex = X[i + 1] - ax, ez = Z[i + 1] - az;
     let u = ((x - ax) * ex + (z - az) * ez) / (ex * ex + ez * ez); u = u < 0 ? 0 : u > 1 ? 1 : u;
     const px = ax + ex * u - x, pz = az + ez * u - z, dd = px * px + pz * pz;
-    if (dd < best) { best = dd; n = i; t = u; const d = Math.sqrt(dd); if (d < most) { most = d; far = (d + HOP) ** 2; } }
+    if (dd < best) { best = dd; n = i; t = u; far = (Math.sqrt(dd) + DS + 0.01) ** 2; }
   }
   if (n < 0) { out.i = -1; out.dist = 1e9; return best; }
   const ex = X[n + 1] - X[n], ez = Z[n + 1] - Z[n];
@@ -173,24 +180,26 @@ function find(road, runs, x, z, most, out) {
 }
 // Nearest point of the centreline to (x,z) within `reach` m. Writes into `out`:
 // {i (segment), t, s (m along), d (signed lateral, + = left), cx, cz (closest point), dist}.
-// `hint` (a segment index) makes repeated physics queries a short local search. `most`: the caller has no use for a point
-// farther away than this (what it gets then is only sure to be farther away, too).
+// `hint` (a segment index) makes repeated physics queries a short local search.
 const hinted = [0, 0];
-export function nearest(road, x, z, out, reach = 40, hint = -1, most = Infinity) {
-  if (hint >= 0) { hinted[0] = Math.max(0, hint - 12); hinted[1] = Math.min(road.N - 2, hint + 12); if (find(road, hinted, x, z, Infinity, out) <= 64) return out; }
-  const r = Math.ceil(reach / CELL), l = runsAround(road, Math.floor(x / CELL), Math.floor(z / CELL), r); if (!l) { out.i = -1; out.dist = 1e9; return out; }
-  // questions come from neighbouring places: the last answer bounds this one from the start (within r cells it is among the runs)
-  const n = road.last, dx = road.x[n] - x, dz = road.z[n] - z, d = Math.sqrt(dx * dx + dz * dz);
-  find(road, l, x, z, d < most && d <= r * CELL ? d : most, out); road.last = Math.max(0, out.i); return out;
+export function nearest(road, x, z, out, reach = 40, hint = -1) {
+  if (hint >= 0) { hinted[0] = Math.max(0, hint - 12); hinted[1] = Math.min(road.N - 2, hint + 12); if (find(road, hinted, x, z, out) <= 64) return out; }
+  const r = Math.ceil(reach / CELL), runs = r === R ? around(road, x, z)?.runs : runsAround(road, Math.floor(x / CELL), Math.floor(z / CELL), r);
+  find(road, runs || [], x, z, out); return out;
 }
-// The sample nearest to (x, z) within REACH that lies 120 m or more along the stage from s (another leg), or -1.
-export function otherLeg(road, x, z, s) {
-  const l = runsAround(road, Math.floor(x / CELL), Math.floor(z / CELL), REACH / CELL), past = Math.ceil((s + 120) / DS) - 2; let best = REACH * REACH, d = REACH, bi = -1;
-  if (l) for (let k = 0; k < l.length; k += 2) for (let n = l[k]; n <= l[k + 1]; n++) {
+// Legs of the road within REACH of (x, z): 0; 1 (a: the nearest point of the road); 2 (b: that of a second one, a switchback further than 120 m along the stage)
+export function legs(road, x, z, a, b) {
+  const w = around(road, x, z); if (!w) return 0;
+  const g = road.last, near = Math.sqrt((road.x[g] - x) ** 2 + (road.z[g] - z) ** 2);   // the last answer is mostly close to this one: a bound from the start
+  find(road, quarter(road, w, x, z), x, z, a, Math.min(near, REACH)); if (a.dist > REACH) return 0;
+  road.last = a.i;
+  const s = a.s, l = w.runs, past = Math.ceil((s + 120) / DS) - 2; let best = REACH * REACH, bi = -1;   // the nearest sample of another leg
+  for (let k = 0; k < l.length; k += 2) for (let n = l[k]; n <= l[k + 1]; n++) {
     if (Math.abs(n * DS - s) < 120) { if (n < past) n = past; continue; }
-    const dd = (road.x[n] - x) ** 2 + (road.z[n] - z) ** 2; if (dd < best) { best = dd; d = Math.sqrt(dd); bi = n; } else n += (Math.sqrt(dd) - d) / HOP | 0;
+    const dd = (road.x[n] - x) ** 2 + (road.z[n] - z) ** 2; if (dd < best) { best = dd; bi = n; }
   }
-  return bi;
+  if (bi < 0) return 1;
+  nearest(road, x, z, b, REACH, bi); return Math.abs(b.s - s) >= 100 ? 2 : 1;
 }
 // Interpolate a per-sample array at segment i, t.
 export const at = (arr, i, t) => arr[i] + (arr[Math.min(i + 1, arr.length - 1)] - arr[i]) * t;

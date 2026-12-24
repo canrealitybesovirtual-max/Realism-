@@ -2,7 +2,7 @@
 // drainage ditch, then cut / fill banks whose width grows with the height difference
 // (about 1:1.6 slopes). Switchback legs close to each other are both honoured.
 import { baseHeight } from './terrainbase.js';
-import { nearest, otherLeg, at } from './road.js';
+import { legs, at } from './road.js';
 import { noise2 } from './noise.js';
 
 const sm = t => t <= 0 ? 0 : t >= 1 ? 1 : t * t * (3 - 2 * t);
@@ -33,26 +33,21 @@ function carve(w, road, q, x, z, out) {
   out[0] = hRoad + (hNat - hRoad) * k; out[1] = 1 - k;
 }
 const ca = [0, 0], cb = [0, 0];
-// Legs of the road within reach: 0; 1 (qa: the nearest); 2 (qb: a second one, a switchback further than 120 m along the stage).
-// The same place is often asked for twice in a row (is it off the road? then how high is it): qa and qb still stand then.
+// The road near a place (road.js): qa, qb and their number. The same place is often asked for twice in a row (is it off the
+// road? then how high is it): they still stand then.
 let lr = null, lx = NaN, lz = NaN, ln = 0;
-function legs(road, x, z) {
-  if (x === lx && z === lz && road === lr) return ln;
-  lr = road; lx = x; lz = z; nearest(road, x, z, qa, 64, -1, 64); if (qa.i < 0 || qa.dist > 64) return ln = 0;
-  const i = otherLeg(road, x, z, qa.s); if (i < 0) return ln = 1;
-  nearest(road, x, z, qb, 64, i); return ln = Math.abs(qb.s - qa.s) >= 100 ? 2 : 1;
-}
-// Road data of the leg nearest to a place, into `info`; returns legs(). All that most plants ask about a place, at a
+function near(road, x, z) { if (x !== lx || z !== lz || road !== lr) { ln = legs(road, x, z, qa, qb); lr = road; lx = x; lz = z; } return ln; }
+// Road data of the leg nearest to a place, into `info`; returns the number of legs. All that most plants ask about a place, at a
 // fraction of the price of its height.
 export function roadAt(road, x, z, info) {
-  const n = legs(road, x, z); if (!n) { info.onRoad = false; info.dist = 1e9; info.d = 1e9; return 0; }
+  const n = near(road, x, z); if (!n) { info.onRoad = false; info.dist = 1e9; info.d = 1e9; return 0; }
   const q = n > 1 && Math.abs(qb.d) < Math.abs(qa.d) ? qb : qa;
   info.i = q.i; info.t = q.t; info.s = q.s; info.d = q.d; info.dist = q.dist;
   info.hw = at(road.width, q.i, q.t) * 0.5; info.onRoad = Math.abs(q.d) <= info.hw + 0.9; info.surf = road.surf[q.i]; return n;
 }
 // Full height query. `info` (optional) receives road data for the nearest leg.
 export function height(w, road, x, z, info) {
-  const n = info ? roadAt(road, x, z, info) : legs(road, x, z); if (!n) return baseHeight(w, x, z);
+  const n = info ? roadAt(road, x, z, info) : near(road, x, z); if (!n) return baseHeight(w, x, z);
   nat = NaN; carve(w, road, qa, x, z, ca); if (n < 2 || ca[1] >= 1) return ca[0];
   carve(w, road, qb, x, z, cb); if (cb[1] >= 1) return cb[0];
   const wa = ca[1], wb = cb[1]; return wb > 0 ? (ca[0] * wa + cb[0] * wb + natural(w, x, z) * 1e-3) / (wa + wb + 1e-3) : ca[0];

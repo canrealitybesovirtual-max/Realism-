@@ -25,7 +25,7 @@ function cell(o, s, ix, iz) {
 // Perlin-style gradient noise, range about [-0.7, 0.7].
 export function noise2(seed, x, z) {
   const ix = Math.floor(x), iz = Math.floor(z), fx = x - ix, fz = z - iz, s = seed | 0, i = ix | 0, j = iz | 0;
-  let o = (Math.imul(s, 0x2545f491) + Math.imul(i, 0x9e3779b1) + Math.imul(j, 0x85ebca77)) >>> 21;
+  let o = ((Math.imul(s, 0x9e3779b1) >>> 21) + i + (j << 5)) & 2047;
   if (KEY[o * 3] !== s || KEY[o * 3 + 1] !== i || KEY[o * 3 + 2] !== j) cell(o, s, i, j);
   o *= 8; const u = fade(fx), v = fade(fz);
   const a = GRAD[o] * fx + GRAD[o + 1] * fz, b = GRAD[o + 2] * (fx - 1) + GRAD[o + 3] * fz;
