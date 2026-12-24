@@ -802,3 +802,16 @@ not looking". In the shot the far ridge was flat grey, its top a white speckled 
 - Tests: `solids.mjs`, `course.mjs` new; `physics.mjs` has a `damage` suite.
 - Left open: a multiplayer run in which the stage position jumps to another leg is refused by the host as "jumped";
   FINISH_BACK leaves a gravel car about 240 m to stop, too short above ~240 km/h (changing it voids saved times).
+
+## Optimization pass (Dec 24, "without breaking anything in game or visuals")
+- Same picture, same physics, less work a frame; what, why and the numbers are in docs/PERF.md. Quest profile, forest: objects drawn from
+  the seat 168 -> 85, in the mirrors 49 -> 11 a frame, main thread 5.5 -> 3.8 ms, garbage 366 -> 239 KB a frame, a near
+  chunk in the worker 94 -> 40 ms, a quarter fewer fragments shaded from the chase camera. GEN_VERSION unchanged.
+- New rules for new code: a solid mesh gets its place in the draw order (docs/VISUALS.md); a material that takes the sun from behind or reads
+  `directLight` later defines `SUN_SEES`; what hides itself out of view does it in a `cull(frustum)` called from `scene.onBeforeRender`
+  (main.js: once for each pass, the headset's frustum holds both eyes); the scene's matrices are worked out once a frame, before the mirrors.
+- The start now waits for every picture (assets.js `assetsIn`): a download that never ends holds the loading screen, as a chunk or the car did before.
+- Left open: `bonnetPoint` (src/view.js) casts ~135 rays while loading, perhaps 1 s on the headset: store the point per car. The rest that
+  is drawn and hidden stands behind the cabin or the wood; finding it needs occlusion queries, not frusta.
+- Check in the headset: frame time with ?prof in the forest, turning the head fast (nothing may appear late at the edge of the view), roadside signs in
+  the mirrors, the time from Drive to the start.
