@@ -76,7 +76,7 @@ export function makeGrass(THREE, scene, P, T, uTime, opts = {}) {
   mat.onBeforeCompile = sh => {
     Object.assign(sh.uniforms, U);
     if (opts.WIND) Object.assign(sh.uniforms, { uWind: opts.WIND.U.uWind, uWi: opts.WIND.U.uWi, uMe: opts.WIND.U.uMe });
-    sh.vertexShader = (opts.WIND ? opts.WIND.GLSL : '') + `uniform sampler2D uGrassMap; uniform vec4 uGB; uniform vec2 uGN; uniform vec3 uGP; uniform vec2 uGH; uniform float uTime; uniform vec4 snA; attribute vec2 aCell; varying float vTint;
+    sh.vertexShader = (opts.WIND ? opts.WIND.GLSL : '') + `uniform sampler2D uGrassMap; uniform vec4 uGB; uniform vec2 uGN; uniform vec3 uGP; uniform vec2 uGH; uniform float uTime; uniform vec4 snA; attribute vec2 aCell; varying float vTint, vFar;
       vec3 gAt(vec2 p) {                              // ground height and grass, bilinear by hand (the map is nearest-sampled 16-bit)
         vec2 f = (p - uGB.xy) * uGB.zw * uGN - 0.5, i = floor(f), w = f - i; vec3 r = vec3(0.0);
         for (int k = 0; k < 4; k++) { vec2 o = vec2(float(k - (k / 2) * 2), float(k / 2)); vec4 t = texture2D(uGrassMap, (i + o + 0.5) / uGN);
@@ -88,7 +88,8 @@ export function makeGrass(THREE, scene, P, T, uTime, opts = {}) {
       vec2 wc = floor(base / uGP.x + 0.5); float h1 = gh(wc), h2 = gh(wc + 17.3), h3 = gh(wc + 41.9);
       vec2 wp = base + (vec2(h1, h2) - 0.5) * uGP.x * 0.9;
       vec3 gd = gAt(wp); float d = length(wp - cameraPosition.xz);
-      float k = smoothstep(0.55, 0.75, gd.y) * (1.0 - smoothstep(uGP.z * 0.4, uGP.z, d)) * step(h3, 0.93);
+      float k = smoothstep(0.55, 0.75, gd.y) * (1.0 - smoothstep(0.45, 1.0, d / (uGP.z * (0.52 + 0.48 * sqrt(gh(wc + 5.5)))))) * step(h3, 0.93);      // each tuft has its own farthest place: they thin out one by one, no edge
+      vFar = smoothstep(0.3, 1.0, d / uGP.z);
       float an = h1 * 6.2832, ca = cos(an), sa = sin(an), sc = (0.55 + h2 * 0.75) * k${O ? ' * (0.45 + 2.6 * gd.z)' : ''};
       vec3 lp = position; lp.xz = mat2(ca, -sa, sa, ca) * lp.xz; lp.xz *= (0.8 + h3 * 0.5) * ${W0.toFixed(1)}; lp.y *= sc;
       lp.xz *= step(0.001, k);
@@ -96,11 +97,11 @@ export function makeGrass(THREE, scene, P, T, uTime, opts = {}) {
       vec3 transformed = vec3(wp.x, gd.x + 0.005, wp.y) + lp; transformed.y -= snA.x * 0.85;   // the snow lies round the blades: only their tips stand out
       float pt = sin(wp.x * 0.21 + sin(wp.y * 0.13) * 2.0) * sin(wp.y * 0.17 - wp.x * 0.05);     // patches of yellowing grass
       vTint = smoothstep(0.25, 0.85, pt) * 0.6 + h2 * 0.15;${O ? '\n      { vec2 q = (floor((wp - uGB.xy) * uGB.zw * uGN) + 0.5) / uGN; vTint = mix(vTint * 0.9 + 0.12 * gd.z, 2.0, step(0.5, texture2D(uGrassMap, q).a)); }\n vMapUv = vec2((clamp(uv.x, 0.02, 0.98) + step(0.9 - 0.16 * smoothstep(0.1, 0.7, pt), gh(wc + 77.7))) * 0.5, uv.y);' : ''}`);
-    sh.fragmentShader = 'varying float vTint;\n' + sh.fragmentShader
-      .replace('#include <map_fragment>', '#include <map_fragment>\n diffuseColor.rgb *= mix(vec3(1.0), vec3(1.25, 1.1, 0.62), min(vTint, 1.0)) * 0.7; ' + (O ? ' diffuseColor.rgb = mix(vec3(dot(diffuseColor.rgb, vec3(0.3, 0.6, 0.1))), diffuseColor.rgb, 0.72) * vec3(1.08, 0.98, 0.95); /*sward*/ if (vTint > 1.5) { diffuseColor.rgb = vec3(0.33, 0.265, 0.13) * clamp(0.62 + 5.0 * diffuseColor.g, 0.6, 1.25); /*straw*/ }' : '/*sward*/'))
+    sh.fragmentShader = 'varying float vTint, vFar;\n' + sh.fragmentShader
+      .replace('#include <map_fragment>', '#include <map_fragment>\n diffuseColor.rgb *= mix(vec3(1.0), vec3(1.25, 1.1, 0.62), min(vTint, 1.0)) * 0.7; ' + (O ? 'diffuseColor.rgb *= 1.0 + 0.55 * vFar; ' : '') + (O ? ' diffuseColor.rgb = mix(vec3(dot(diffuseColor.rgb, vec3(0.3, 0.6, 0.1))), diffuseColor.rgb, 0.72) * vec3(1.08, 0.98, 0.95); /*sward*/ if (vTint > 1.5) { diffuseColor.rgb = vec3(0.33, 0.265, 0.13) * clamp(0.62 + 5.0 * diffuseColor.g, 0.6, 1.25); /*straw*/ }' : '/*sward*/'))
       .replace('#include <normal_fragment_begin>', '#include <normal_fragment_begin>\n normal = normalize(vNormal); nonPerturbedNormal = normal;');
   };
-  mat.customProgramCacheKey = () => 'grass3' + (lite ? 'l' : '') + (O ? 'o' : '');
+  mat.customProgramCacheKey = () => 'grass4' + (lite ? 'l' : '') + (O ? 'o' : '');
   // is there any lawn within reach of the patch? (squares of 4 m that hold some; down on the quays and in most streets there is none)
   const Q = 4, QX = Math.ceil(NX * C / Q), QZ = Math.ceil(NZ * C / Q), lawn = new Uint8Array(QX * QZ);
   for (let j = 0; j < NZ; j++) for (let i = 0; i < NX; i++) if (data[(j * NX + i) * 4 + 2] > 0) lawn[Math.floor(j * C / Q) * QX + Math.floor(i * C / Q)] = 1;

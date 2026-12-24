@@ -60,6 +60,7 @@ export function makePlanting(THREE, o) {
     const x = S.sd, b = boxPhase(x), p = bedPhase(x), lav = (x >= 162 && x < 300) ? 'base' : 'spring', mk = x >= 262 && x < 331 ? 'base' : x >= 331 || x < 45 ? 'winter' : x < 125 ? 'spring' : 'bed';
     if (b !== was.b) { list.filter(e => !e.group).forEach((e, i) => dress(e, b, i)); windowBoxes(b); }
     if (p !== was.p) list.filter(e => e.group === 'bed').forEach((e, i) => dress(e, p, i));
+    if (o.uBed) o.uBed.value = { base: 1, viola: 0.55, spring: 0.75, tulip: 0.8, bare: 0.1, bed: 1 }[p];
     if (lav !== was.l) list.filter(e => e.group === 'lav').forEach(e => { e.im && (e.im.material = matOf(lav)); });
     if (mk !== was.m) list.filter(e => e.group === 'market').forEach((e, i) => dress(e, mk, i));
     was = { b, p, l: lav, m: mk };

@@ -76,11 +76,13 @@ const GEN = {
   brick(p, r) { bond(p, r, '#cbc6bb', ['#aea39b', '#bcada3', '#a0968e', '#c3b5aa', '#ada49d'], '#7c706a', 0.06, 0.92, 0.14); },   // nearly grey: each house's own colour is multiplied in (red on red gave crimson fronts)
   quay(p, r) { bond(p, r, '#6b645b', ['#754c3f', '#7f5546', '#6c463b', '#695046'], '#54382f', 0.07, 0.88, 0.18); },   // quay brick: darker, damp (the green comes as slime and moss in the weathering pass, not whole green bricks)
   stone(p, r) {           // ashlar, neutral (tinted per building)
-    // lime mortar joints a little darker than the stone, never black; every block its own grey, buff or rosy tone; worn, not bevelled
-    p.fill(hex('#b9b2a4'));
-    for (let y = 0; y < p.h; y += 10) { let x = Math.floor(r() * 10); while (x < p.w + 18) { const w = 10 + Math.floor(r() * 9), g = 196 + Math.floor(r() * 44), t = r(), C = t < 0.2 ? [g + 5, g - 4, g - 14] : t < 0.3 ? [g + 4, g - 7, g - 10] : t < 0.42 ? [g - 8, g - 6, g - 4] : [g, g - 3, g - 9];
-      for (let yy = 0; yy < 9; yy++) for (let xx = 0; xx < w - 1; xx++) { const e = (xx === 0 || xx === w - 2) && (yy === 0 || yy === 8); if (e && r() < 0.6) continue;
-        p.set(x + xx, y + yy, mul(C, (yy === 0 ? 1.05 : yy === 8 ? 0.86 : xx === w - 2 ? 0.92 : 1) * (0.965 + r() * 0.07) * (r() < 0.04 ? 0.88 : 1))); } x += w; } }
+    // lime mortar joints a little darker than the stone, never black; every block its own grey, buff or rosy tone; worn, not bevelled.
+    // 64 px a metre: the joints are 1.5 cm wide (at 32 px they were 3 to 4, and the parapets looked laid of loose blocks)
+    p.fill(hex('#aea798'));
+    for (let y = 0; y < p.h; y += 20) { let x = Math.floor(r() * 20); while (x < p.w + 36) { const w = 20 + Math.floor(r() * 18), g = 196 + Math.floor(r() * 44), t = r(), C = t < 0.2 ? [g + 5, g - 4, g - 14] : t < 0.3 ? [g + 4, g - 7, g - 10] : t < 0.42 ? [g - 8, g - 6, g - 4] : [g, g - 3, g - 9], f = r() * 6;
+      for (let yy = 0; yy < 19; yy++) for (let xx = 0; xx < w - 1; xx++) { if ((xx === 0 || xx === w - 2) && (yy === 0 || yy === 18) && r() < 0.7) continue;
+        const v = 1 + 0.018 * Math.sin(xx * 0.5 + f + Math.sin(yy * 0.4 + f)) + 0.014 * Math.sin(yy * 0.7 + xx * 0.13 + f * 2);      // the bed of the stone, barely seen
+        p.set(x + xx, y + yy, mul(C, v * (yy === 0 ? 1.04 : yy === 18 ? 0.88 : xx === w - 2 ? 0.94 : 1) * (0.97 + r() * 0.06) * (r() < 0.03 ? 0.9 : 1))); } x += w; } }
   },
   plaster(p, r) {         // lime render: soft blotches and speckle
     const base = 222;
@@ -253,7 +255,7 @@ const GEN = {
       const vn = (x, y, s) => { const xi = Math.floor(x / s), yi = Math.floor(y / s), fx = x / s - xi, fy = y / s - yi, hh = (a, b) => { const t = Math.sin(a * 127.1 + b * 311.7) * 43758.5453; return t - Math.floor(t); };
         const u = fx * fx * (3 - 2 * fx), v = fy * fy * (3 - 2 * fy); return (hh(xi, yi) * (1 - u) + hh(xi + 1, yi) * u) * (1 - v) + (hh(xi, yi + 1) * (1 - u) + hh(xi + 1, yi + 1) * u) * v; };
       const PAINT = hex('#dedad0'), WOOD = hex('#8b8374');
-      const wood = (x, y, k) => mul(WOOD, (0.9 + 0.16 * vn(x * 3, y * 0.25, 1) + (x % 4 === 0 ? -0.12 : 0)) * k);   // silvered grain
+      const wood = (x, y, k) => mul(WOOD, (0.9 + 0.16 * vn(x * 3, y * 0.25, 1) + (x % 4 === 0 ? -0.07 : 0)) * k);   // silvered grain
       const leaf = (i, kind, peel) => cell(i * 32, 184, 32, 72, (x, y) => {
         // the paint: louvres (3 px slats) or boards (8 px, joints) or half-panel (louvres above, a fielded panel below)
         let k = 1, lou = kind === 'lou' || (kind === 'half' && y < 36);
@@ -263,11 +265,11 @@ const GEN = {
         else { k = (x < 5 || x > 26 || y < 41 || y > 65) ? 0.96 : 1.02; if (x === 5 || y === 41) k = 0.75; }           // the fielded panel's edges
         // where it peels: noise against a threshold that rises toward the bottom rail and the edges (rain, sun, hands)
         const lowEdge = Math.max(0, (y - 44) / 28) * 0.4 + (x < 3 || x > 28 ? 0.15 : 0) + (lou && y % 3 === 2 ? 0.08 : 0);
-        const nz = vn(x * 1.6, y * 0.3, 3) * 0.55 + vn(x * 2, y * 0.6, 2) * 0.45, bare = peel > 0 && nz + lowEdge > 1.05 - peel;
+        const bd = kind === 'plank' ? Math.floor(x / 8) * 5.3 : 0, nz = lou ? vn(x * 1.6, y * 0.3, 3) * 0.55 + vn(x * 2, y * 0.6, 2) * 0.45 : vn(x * 0.95 + bd, y * 0.2, 3) * 0.74 + vn(x * 0.8 + bd, y * 0.34 + 9, 2) * 0.26,      /* boards shed their paint in long flakes down the grain, not in specks */ bare = peel > 0 && nz + lowEdge > 1.05 - peel;
         const rim = peel > 0 && !bare && nz + lowEdge > 1.0 - peel;                                                     // the lifted edge of the paint
         if (bare) return [wood(x, y, lou ? (y % 3 === 2 ? 0.7 : 1) : (x % 8 === 0 && kind === 'plank' ? 0.65 : 1)), 200];
         const dirt = 1 - 0.1 * Math.max(0, (y - 56) / 16) - 0.05 * vn(x, y, 7);
-        return [mul(PAINT, k * (rim ? 0.72 : 1) * dirt * (0.97 + r() * 0.04)), 222];
+        return [mul(PAINT, k * (rim ? (lou ? 0.72 : 0.88) : 1) * dirt * (0.97 + r() * 0.04)), 222];
       });
       leaf(0, 'lou', 0); leaf(1, 'lou', 0.1); leaf(2, 'lou', 0.24); leaf(3, 'plank', 0); leaf(4, 'plank', 0.12); leaf(5, 'half', 0); leaf(6, 'half', 0.18); leaf(7, 'plank', 0.3);
     }
@@ -366,7 +368,7 @@ const GEN = {
   },
   pine(p, r) { const t = ['#2f4a36', '#355240', '#28402f'].map(hex); for (let y = 0; y < p.h; y++) for (let x = 0; x < p.w; x++) p.set(x, y, mul(pick(r, t), 0.85 + r() * 0.3)); },
 };
-const SIZE = { straw: 64, brick: 120, quay: 120, far: 64, hills: 64, bark: 32, leaf: 32, pine: 32, kit: 256, needles: 64, ctile: 32, panel: 32, zinc: 64, menu: 256, terra: 64, tile: 32, boards: 64, damier: 32, mosaic: 32, stain: 64, glaze: 144 };
+const SIZE = { straw: 64, stone: 256, brick: 120, quay: 120, far: 64, hills: 64, bark: 32, leaf: 32, pine: 32, kit: 256, needles: 64, ctile: 32, panel: 32, zinc: 64, menu: 256, terra: 64, tile: 32, boards: 64, damier: 32, mosaic: 32, stain: 64, glaze: 144 };
 
 export function makeMaterials(THREE, renderer, P = null) {
   const aniso = Math.min(8, renderer.capabilities.getMaxAnisotropy());

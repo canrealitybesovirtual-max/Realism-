@@ -47,7 +47,7 @@ export function makeClutter(THREE, scene, P, T, M, mergeGeometries, WU = null) {
     const g = 0.85 + R(i, 4) * 0.55 + (r / 29) * 0.3; leaf(32 + Math.cos(a) * r, 32 + Math.sin(a) * r, 2.4, 1.4, R(i, 5) * 3, `rgb(${Math.floor(44 * g)},${Math.floor(78 * g)},${Math.floor(32 * g)})`); }
   for (let i = 0; i < 16; i++) { const a = R(i, 11) * 6.283, r = 6 + R(i, 12) * 18, x = 96 + Math.cos(a) * r, y = 34 + Math.sin(a) * r * 0.85, rr = 7 + R(i, 13) * 4;   // geranium: round scalloped leaves with the dark zone ring
     pg.strokeStyle = '#3b5a2a'; pg.lineWidth = 1; pg.beginPath(); pg.moveTo(96, 60); pg.lineTo(x, y); pg.stroke();
-    leaf(x, y, rr, rr * 0.9, 0, '#4f7d36'); pg.strokeStyle = 'rgba(60,40,25,0.55)'; pg.lineWidth = 2; pg.beginPath(); pg.arc(x, y, rr * 0.55, 0, 6.283); pg.stroke(); leaf(x, y, rr * 0.25, rr * 0.25, 0, '#6a9a48'); }
+    leaf(x, y, rr, rr * 0.9, 0, i % 3 ? '#48683a' : '#53713f'); pg.strokeStyle = 'rgba(60,40,25,0.55)'; pg.lineWidth = 2; pg.beginPath(); pg.arc(x, y, rr * 0.55, 0, 6.283); pg.stroke(); leaf(x, y, rr * 0.25, rr * 0.25, 0, '#5a7a45'); }
   for (let u = 0; u < 4; u++) { const cx = 140 + (u % 2) * 22 + R(u, 21) * 6, cy = 18 + Math.floor(u / 2) * 22 + R(u, 22) * 6;   // geranium umbels (white, tinted per pot)
     pg.strokeStyle = '#3b5a2a'; pg.beginPath(); pg.moveTo(cx, cy); pg.lineTo(160, 63); pg.stroke();
     for (let k = 0; k < 14; k++) { const a = R(u * 20 + k, 23) * 6.283, r = R(u * 20 + k, 24) * 8; for (let q2 = 0; q2 < 5; q2++) leaf(cx + Math.cos(a) * r + Math.cos(q2 * 1.26) * 1.6, cy + Math.sin(a) * r + Math.sin(q2 * 1.26) * 1.6, 1.4, 1.1, q2, R(k, u) < 0.3 ? '#d8d0cc' : '#f4eeea'); } }
@@ -58,6 +58,9 @@ export function makeClutter(THREE, scene, P, T, M, mergeGeometries, WU = null) {
   for (let k = 0; k < 20; k++) { const y = 60 - k * 3, w = 14 * (1 - k / 21) + 2; for (const sd of [-1, 1]) { pg.strokeStyle = k % 2 ? '#4f8a34' : '#5c9a3c'; pg.lineWidth = 2; pg.beginPath(); pg.moveTo(288, y); pg.lineTo(288 + sd * w, y - 2); pg.stroke(); } }
   const plantTex = new THREE.CanvasTexture(PC); plantTex.magFilter = THREE.NearestFilter; plantTex.colorSpace = THREE.SRGBColorSpace;
   const plantMat = new THREE.MeshLambertMaterial({ map: plantTex, alphaTest: 0.5, side: THREE.DoubleSide });
+  // far off the small copies of the cards average their gaps in and fell under the cut (from the tower the flower beds were bare soil): they fill up with distance instead, as the fir boughs do (tex.mjs)
+  plantMat.onBeforeCompile = sh => { sh.fragmentShader = sh.fragmentShader.replace('#include <alphatest_fragment>', `{ vec2 q = vMapUv * vec2(textureSize(map, 0)); float lod = 0.5 * log2(max(max(dot(dFdx(q), dFdx(q)), dot(dFdy(q), dFdy(q))), 1.0)); diffuseColor.a *= 1.0 + 0.6 * lod; }
+    #include <alphatest_fragment>`); }; plantMat.customProgramCacheKey = () => 'plant1';
   const cell = (g, c) => { const uv = g.attributes.uv; for (let i = 0; i < uv.count; i++) uv.setX(i, (c + uv.getX(i)) / 5); return g; };
   const radial = (g, cy) => { g = g.index ? g.toNonIndexed() : g; const p = g.attributes.position, n = g.attributes.normal, v = new THREE.Vector3();
     for (let i = 0; i < p.count; i++) { v.set(p.getX(i), (p.getY(i) - cy) * 0.8 + 0.12, p.getZ(i)).normalize(); n.setXYZ(i, v.x, v.y, v.z); } return g; };
@@ -198,7 +201,12 @@ export function makeClutter(THREE, scene, P, T, M, mergeGeometries, WU = null) {
       for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) * (x1 - x0) / rep, uv.getY(i) * (z1 - z0) / rep); const m = new THREE.Mesh(g, new THREE.MeshLambertMaterial({ map: tex, polygonOffset: true, polygonOffsetFactor: -1 - dy * 100, polygonOffsetUnits: -2 }));
       m.receiveShadow = true; scene.add(m); return m; };
     flat(gx0, gz0, gx1, gz1, gravel, 1.6, 0.012);
-    for (const b of PT.beds) flat(b[0], b[1], b[2], b[3], soil, 0.8, 0.02);
+    // seen from the tower the small cards are a pixel or less and the beds were bare earth: with distance the earth takes the mean of what grows on it, leaf green flecked with the flowers (uBed: how full the bed stands, planting.mjs)
+    const uBed = parterre.uBed = { value: 1 };
+    for (const b of PT.beds) { const m = flat(b[0], b[1], b[2], b[3], soil, 0.8, 0.02).material; m.onBeforeCompile = sh => { sh.uniforms.uBed = uBed; sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nuniform float uBed;').replace('#include <map_fragment>', `#include <map_fragment>
+      { float far = smoothstep(11.0, 34.0, length(vViewPosition)) * uBed; vec2 q = vMapUv * 0.8, c = floor(q / 0.34), d = floor(q / 1.3); float h = fract(sin(dot(c, vec2(41.3, 17.9))) * 4375.8), k = fract(sin(dot(d, vec2(12.7, 71.1))) * 9137.5);
+        vec3 fl = k < 0.25 ? vec3(0.23, 0.13, 0.30) : k < 0.5 ? vec3(0.42, 0.27, 0.07) : k < 0.7 ? vec3(0.30, 0.07, 0.09) : k < 0.85 ? vec3(0.45, 0.43, 0.36) : vec3(0.36, 0.17, 0.24);
+        diffuseColor.rgb = mix(diffuseColor.rgb, mix(vec3(0.075, 0.125, 0.04), fl, h < 0.42 ? 0.75 : 0.12), far); }`); }; m.customProgramCacheKey = () => 'bed1'; }
     // box edging: a core of dense leaf texture (the gaps between leaves read as shadow) furred with leaf cards on top and both faces
     const H = PT.hedge, cores = [], fur = [], core = new THREE.MeshLambertMaterial({ map: plantTex, color: 0xd8e8c8 });
     const coreUV = g => { const uv = g.attributes.uv; for (let i = 0; i < uv.count; i++) uv.setXY(i, (0.25 + uv.getX(i) * 0.5) / 5, 0.25 + uv.getY(i) * 0.5); return g; };
@@ -467,11 +475,12 @@ export function makeClutter(THREE, scene, P, T, M, mergeGeometries, WU = null) {
       if (P.LAMPS.some(lp => sd(lp.p[0], lp.p[1]) < 1.2) || P.TREES.some(t => sd(t.p[0], t.p[1]) < 3.4)) continue;   // never through a lantern or a crown
       if (lines.some(l => Math.abs(l.y - y) < 0.6 && Math.hypot((l.A[0] + l.B[0]) / 2 - (A[0] + B[0]) / 2, (l.A[1] + l.B[1]) / 2 - (A[1] + B[1]) / 2) < 2)) continue;
       lines.push({ A, B, y, sag: 0.02 + hs(y, A[0]) * 0.012 }); n++; } }
-  const lineGeos = [], clothPos = [], clothUv = [], clothNrm = [], clothHang = [], clothPh = [], clothIdx = [], clothRun = [], clothT = [];
+  const lineGeos = [], clothPos = [], clothUv = [], clothNrm = [], clothHang = [], clothPh = [], clothIdx = [], clothRun = [], clothT = [], clothMid = [];
   const lineAt = (l, t) => { const L = Math.hypot(l.B[0] - l.A[0], l.B[1] - l.A[1]); return [l.A[0] + (l.B[0] - l.A[0]) * t, l.y - 4 * l.sag * L * t * (1 - t), l.A[1] + (l.B[1] - l.A[1]) * t]; };
-  for (const l of lines) { const L = Math.hypot(l.B[0] - l.A[0], l.B[1] - l.A[1]), dx = (l.B[0] - l.A[0]) / L, dz = (l.B[1] - l.A[1]) / L, nx = -dz, nz = dx;
+  for (const l of lines) { const L = Math.hypot(l.B[0] - l.A[0], l.B[1] - l.A[1]), dx = (l.B[0] - l.A[0]) / L, dz = (l.B[1] - l.A[1]) / L, nx = -dz, nz = dx, gL = lineGeos.length;
     for (let i = 0; i < 12; i++) { const p0 = lineAt(l, i / 12), p1 = lineAt(l, (i + 1) / 12), sl = Math.hypot(p1[0] - p0[0], p1[1] - p0[1], p1[2] - p0[2]);
       const g = new THREE.BoxGeometry(0.014, 0.014, sl); g.lookAt(new THREE.Vector3(p1[0] - p0[0], p1[1] - p0[1], p1[2] - p0[2])); g.translate((p0[0] + p1[0]) / 2, (p0[1] + p1[1]) / 2, (p0[2] + p1[2]) / 2); lineGeos.push(g.toNonIndexed()); }
+    const mid = lineAt(l, 0.5);
     for (const [t, sx] of [[0, 1], [1, -1]]) { const p = lineAt(l, t);   // bracket into the wall and the pulley wheel
       lineGeos.push(new THREE.BoxGeometry(0.03, 0.03, 0.22).lookAt(new THREE.Vector3(dx, 0, dz)).translate(p[0] - dx * 0.11 * sx, p[1] + 0.02, p[2] - dz * 0.11 * sx).toNonIndexed());
       lineGeos.push(new THREE.CylinderGeometry(0.045, 0.045, 0.02, 8).rotateX(Math.PI / 2).lookAt(new THREE.Vector3(nx, 0, nz)).translate(p[0], p[1], p[2]).toNonIndexed()); }
@@ -480,25 +489,29 @@ export function makeClutter(THREE, scene, P, T, M, mergeGeometries, WU = null) {
     while (s < L - 0.6) { const k = Math.floor(hs(s * 3.1 + l.y, L) * CL.length), [, w, h] = CL[k]; if (s + w > L - 0.4) break;
       const t0 = s / L, t1 = (s + w) / L, ph = hs(s, l.y) * 6.28, u0 = k / CL.length, u1 = (k + 1) / CL.length, base = clothPos.length / 3;
       for (let r = 0; r <= 3; r++) for (let c2 = 0; c2 <= 2; c2++) { const t = t0 + (t1 - t0) * c2 / 2, top = lineAt(l, t), hang = h * r / 3;
-        clothPos.push(top[0], top[1] - hang - 0.01, top[2]); clothUv.push(u0 + (u1 - u0) * c2 / 2, 1 - r / 3); clothNrm.push(nx, 0, nz); clothHang.push(hang); clothPh.push(ph); clothRun.push(dx, dz, L, l.sag); clothT.push(t); }
+        clothPos.push(top[0], top[1] - hang - 0.01, top[2]); clothUv.push(u0 + (u1 - u0) * c2 / 2, 1 - r / 3); clothNrm.push(nx, 0, nz); clothHang.push(hang); clothPh.push(ph); clothRun.push(dx, dz, L, l.sag); clothT.push(t); clothMid.push(mid[0], mid[2], l.y); }
       for (let r = 0; r < 3; r++) for (let c2 = 0; c2 < 2; c2++) { const a = base + r * 3 + c2; clothIdx.push(a, a + 3, a + 1, a + 1, a + 3, a + 4); }
       for (const pt of [t0 + 0.06 / L, t1 - 0.06 / L]) { const p = lineAt(l, pt); lineGeos.push(new THREE.BoxGeometry(0.012, 0.06, 0.02).translate(p[0], p[1] - 0.015, p[2]).toNonIndexed()); }   // pegs
-      s += w + 0.12 + hs(s, L) * 0.5; } }
+      s += w + 0.12 + hs(s, L) * 0.5; }
+    // cord, wheels and pegs go with the cloth: every point knows how far along the line it is and which line it hangs on
+    { const A = lineAt(l, 0); for (let i = gL; i < lineGeos.length; i++) { const q = lineGeos[i], pa = q.attributes.position, al = new Float32Array(pa.count * 4); for (let k = 0; k < pa.count; k++) { const t = ((pa.getX(k) - A[0]) * dx + (pa.getZ(k) - A[2]) * dz) / L; al.set([mid[0], mid[2], l.y, Math.max(0, Math.min(1, t))], k * 4); } q.setAttribute('aL', new THREE.BufferAttribute(al, 4)); } } }
   const HANG = {};
   const clothU = { ...(WU ?? {}), uT: { value: 0 }, uReel: { value: 0 }, uGustK: { value: 1 } };   // uReel 0 hung out .. 1 wound in along the pulley line and gone through the window
   if (lines.length) {
-    const lm = new THREE.Mesh(mergeGeometries(lineGeos), lam(0x5a5650)); lm.castShadow = true; lm.receiveShadow = true; scene.add(lm);
+    // the cord bounces and swings with the gust that is passing, most in its middle; the cloths' shader below uses the same few lines
+    const LINE = 'vec3 lineSway(vec3 md, float t) { vec4 W = windAt(md.xy); float b = 4.0 * t * (1.0 - t), li = windLift(W.x, 6.0); return b * (vec3(uWi.z, 0.0, uWi.w) * 0.09 * li * (0.7 + 0.3 * sin(uWi.y * 2.1 + md.z)) + vec3(0.0, (0.012 + 0.045 * li) * sin(uWi.y * 3.4 + md.z * 2.0 + md.x), 0.0)); }\n';
+    const lm = new THREE.Mesh(mergeGeometries(lineGeos), lam(0x5a5650)); lm.material.onBeforeCompile = sh => { Object.assign(sh.uniforms, WU ?? {}); sh.vertexShader = WINDGLSL + LINE + 'attribute vec4 aL;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n transformed += lineSway(aL.xyz, aL.w);'); }; lm.material.customProgramCacheKey = () => 'washline1'; lm.castShadow = true; lm.receiveShadow = true; scene.add(lm);
     const cg = new THREE.BufferGeometry(); cg.setAttribute('position', new THREE.Float32BufferAttribute(clothPos, 3)); cg.setAttribute('uv', new THREE.Float32BufferAttribute(clothUv, 2));
-    cg.setAttribute('normal', new THREE.Float32BufferAttribute(clothNrm, 3)); cg.setAttribute('aHang', new THREE.Float32BufferAttribute(clothHang, 1)); cg.setAttribute('aPh', new THREE.Float32BufferAttribute(clothPh, 1)); cg.setAttribute('aRun', new THREE.Float32BufferAttribute(clothRun, 4)); cg.setAttribute('aT', new THREE.Float32BufferAttribute(clothT, 1)); cg.setIndex(clothIdx); cg.computeBoundingSphere();
+    cg.setAttribute('normal', new THREE.Float32BufferAttribute(clothNrm, 3)); cg.setAttribute('aHang', new THREE.Float32BufferAttribute(clothHang, 1)); cg.setAttribute('aPh', new THREE.Float32BufferAttribute(clothPh, 1)); cg.setAttribute('aRun', new THREE.Float32BufferAttribute(clothRun, 4)); cg.setAttribute('aT', new THREE.Float32BufferAttribute(clothT, 1)); cg.setAttribute('aMid', new THREE.Float32BufferAttribute(clothMid, 3)); cg.setIndex(clothIdx); cg.computeBoundingSphere();
     const cm = new THREE.MeshLambertMaterial({ map: clTex, side: THREE.DoubleSide, alphaTest: 0.5 });
     cm.onBeforeCompile = sh => { Object.assign(sh.uniforms, clothU);
-      sh.vertexShader = WINDGLSL + 'uniform float uT, uReel, uGustK; attribute float aHang; attribute float aPh; attribute vec4 aRun; attribute float aT;\n' + sh.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>
+      sh.vertexShader = WINDGLSL + LINE + 'attribute vec3 aMid; uniform float uT, uReel, uGustK; attribute float aHang; attribute float aPh; attribute vec4 aRun; attribute float aT;\n' + sh.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>
         float nT = aT + uReel * 1.05; transformed.xz += aRun.xy * (uReel * 1.05 * aRun.z); transformed.y += 4.0 * aRun.w * aRun.z * (aT * (1.0 - aT) - nT * (1.0 - nT));   // wound along the sagging line
         vec4 W = windAt(transformed.xz); float fc = dot(normal.xz, uWi.zw), li = windLift(W.x, 4.5), sd = fc < 0.0 ? -1.0 : 1.0;      // it hangs across the wind, or along it and only flutters
         float sw = 1.9 * li * (0.25 * sd + 0.75 * fc) + (0.12 + 0.5 * li) * (sin(uWi.y * 4.1 - aHang * 4.4 + aPh) * 0.6 + sin(uWi.y * 6.7 + aPh * 1.7 + dot(transformed.xz, vec2(1.9, 2.3))) * 0.4);
         transformed += normal * sw * 0.22 * aHang * aHang; transformed.y += abs(sw) * 0.08 * aHang * aHang;
-        if (nT > 0.985) transformed.y = -500.0;`); };
-    cm.customProgramCacheKey = () => 'cloth3';
+        transformed += lineSway(aMid, clamp(nT, 0.0, 1.0)); if (nT > 0.985) transformed.y = -500.0;`); };
+    cm.customProgramCacheKey = () => 'cloth4';
     const cmesh = new THREE.Mesh(cg, cm); cmesh.castShadow = true; cmesh.receiveShadow = true; cmesh.frustumCulled = false; scene.add(cmesh); clothU.mesh = cmesh; }
 
   // hanging baskets on the quay lamp standards: a scrolled iron bracket at 2.9 m, a moss-lined wire basket, geraniums with trailing stems
@@ -654,5 +667,5 @@ export function makeClutter(THREE, scene, P, T, M, mergeGeometries, WU = null) {
     const sm = new THREE.Mesh(g, new THREE.MeshLambertMaterial({ map: sTex, side: THREE.DoubleSide })); sm.castShadow = true; scene.add(sm);
     inst(new THREE.BoxGeometry(0.05, 0.12, 0.17), lam(0x1c1c1e), cPos, (t, pp, qq, ss) => { pp.set(t[0], t[1], t[2]); qq.setFromAxisAngle(new THREE.Vector3(0, 1, 0), -t[3]); ss.setScalar(1); }, null);   // the clamp on the post
   }
-  HANG.pot = potMat; return { ivy, hang: HANG, year: { posters: { base: PO, set: L => { poDraw(L); ptx.needsUpdate = true; } }, planted: PLANTED, plantMat, plantCanvas: PC, pumpkins: pkIm, terrace: TER }, pipeAt: pipes.map(t => [t.x, t.z]), manholeAt: holes.map(t => [t.x, t.z]), consoles: consoles.length, conList: consoles.slice(0, 10).map(c => [+c.f[0].toFixed(1), +c.f[1].toFixed(1)]), pumpkins: pumpkins.length, pkList: pumpkins.slice(0, 8).map(t => [+t.x.toFixed(1), +t.z.toFixed(1)]), signPosts, bboxes: bboxes.length, baskets: baskets.length, clock: clockTo, night: k => nightLanterns(k), lanterns: lanterns.length, lanList: lanterns.slice(0, 6).map(t => [+t.x.toFixed(1), +t.z.toFixed(1), +t.yaw.toFixed(2)]), update: dt => { clothU.uT.value += dt; }, terrace: (dt, isOpen, night) => terraceTick(TER, dt, isOpen, night), parterre, court: [stacks.map(t => [+t.x.toFixed(1), +t.z.toFixed(1)]), bins.map(t => [+t.x.toFixed(1), +t.z.toFixed(1)])], manholes: holes.length, mhList: holes.slice(0, 4).map(t => [+t.x.toFixed(1), +t.z.toFixed(1)]), numbers: NUMS.length, market: MK, pipes: pipes.length, pipeAll: pipes, awnings: AW.n, aw: AW, cloth: clothU, lines: lines.length, lineList: lines.map(l => [l.A, l.B, +l.y.toFixed(1)]), pots: pots.length, grates: grates.length, grateList: grates, lanAll: lanterns, conAll: consoles, potAll: pots, pkAll: pumpkins, posters: posters.length, potList: pots.slice(0, 40).map(t => [+t.x.toFixed(1), +t.z.toFixed(1), t.plant]), posterList: posters.map(t => [+t.x.toFixed(1), +t.z.toFixed(1), +t.yaw.toFixed(2)]) };
+  HANG.pot = potMat; return { ivy, hang: HANG, year: { posters: { base: PO, set: L => { poDraw(L); ptx.needsUpdate = true; } }, planted: PLANTED, uBed: parterre.uBed, plantMat, plantCanvas: PC, pumpkins: pkIm, terrace: TER }, pipeAt: pipes.map(t => [t.x, t.z]), manholeAt: holes.map(t => [t.x, t.z]), consoles: consoles.length, conList: consoles.slice(0, 10).map(c => [+c.f[0].toFixed(1), +c.f[1].toFixed(1)]), pumpkins: pumpkins.length, pkList: pumpkins.slice(0, 8).map(t => [+t.x.toFixed(1), +t.z.toFixed(1)]), signPosts, bboxes: bboxes.length, baskets: baskets.length, clock: clockTo, night: k => nightLanterns(k), lanterns: lanterns.length, lanList: lanterns.slice(0, 6).map(t => [+t.x.toFixed(1), +t.z.toFixed(1), +t.yaw.toFixed(2)]), update: dt => { clothU.uT.value += dt; }, terrace: (dt, isOpen, night) => terraceTick(TER, dt, isOpen, night), parterre, court: [stacks.map(t => [+t.x.toFixed(1), +t.z.toFixed(1)]), bins.map(t => [+t.x.toFixed(1), +t.z.toFixed(1)])], manholes: holes.length, mhList: holes.slice(0, 4).map(t => [+t.x.toFixed(1), +t.z.toFixed(1)]), numbers: NUMS.length, market: MK, pipes: pipes.length, pipeAll: pipes, awnings: AW.n, aw: AW, cloth: clothU, lines: lines.length, lineList: lines.map(l => [l.A, l.B, +l.y.toFixed(1)]), pots: pots.length, grates: grates.length, grateList: grates, lanAll: lanterns, conAll: consoles, potAll: pots, pkAll: pumpkins, posters: posters.length, potList: pots.slice(0, 40).map(t => [+t.x.toFixed(1), +t.z.toFixed(1), t.plant]), posterList: posters.map(t => [+t.x.toFixed(1), +t.z.toFixed(1), +t.yaw.toFixed(2)]) };
 }

@@ -906,8 +906,8 @@ INTERIORS.push({
 // marble fireplace on a rug, a card table with banker's lamps, books to the ceiling, a small bar of whisky and cognac.
 INTERIORS.push({
   id: 'cercle', type: 'shop', plot: 'ilot-e-w2.0', door: 'cercle', name: 'Le Cercle', wall: 0.3, hinge: -1, back: 12.0,
-  floor: 'i_boards', floorTint: [0.55, 0.42, 0.34], wallCol: '#2e4434', ceilCol: '#d8ccb0', wainscot: 1.4, panel: [0.7, 0.5, 0.36], beams: null,
-  lampKind: 'shade', lampDrop: 0.9, lampK: 0.42, oak: '#4a3022',
+  floor: 'i_boards', floorTint: [0.66, 0.52, 0.42], wallCol: '#557059', ceilCol: '#d8ccb0', wainscot: 1.4, panel: [0.86, 0.62, 0.45], beams: null,
+  lampKind: 'shade', lampDrop: 0.9, lampK: 0.85, oak: '#4a3022',
   lamps: [[3.5, 1.6], [6.6, 5.0], [2.5, 9.0], [-7.6, 3.5], [-1.0, 3.0]],
   doors: [{ wall: 'back', s: -1.0, w: 0.85, h: 2.05, sign: 'PRIVE' }],
   fit: [
@@ -1190,7 +1190,7 @@ INTERIORS.push({
 });
 // The watchmaker and jeweller on Quai Sud: dark green walls over oak, longcase clocks ticking, glazed cases of watches, the counter with its own glazed front, the watchmaker bench at the back.
 INTERIORS.push({
-  id: 'horloger', type: 'shop', plot: 'quai-s4.0', door: 'horloger', name: "Horlogerie Wendling", wall: 0.3, hinge: -1, back: 8.0, floor: 'i_boards', floorTint: [0.7, 0.6, 0.5], wallCol: '#3a4a3e', ceilCol: '#e2d8c0', wainscot: 1.1, panel: [1.0, 0.78, 0.58], beams: null, lampKind: 'shade', lampDrop: 0.8, lampK: 0.6,
+  id: 'horloger', type: 'shop', plot: 'quai-s4.0', door: 'horloger', name: "Horlogerie Wendling", wall: 0.3, hinge: -1, back: 8.0, floor: 'i_boards', floorTint: [0.7, 0.6, 0.5], wallCol: '#6d8371', ceilCol: '#e2d8c0', wainscot: 1.1, panel: [1.0, 0.78, 0.58], beams: null, lampKind: 'shade', lampDrop: 0.8, lampK: 0.95,
   lamps: [[-1.4, 2.4], [1.4, 2.4], [0, 5.4], [1.8, 7.2]],
   doors: [{ wall: 'back', s: -2.4, w: 0.85, h: 2.05, sign: 'ATELIER' }],
   fit: [

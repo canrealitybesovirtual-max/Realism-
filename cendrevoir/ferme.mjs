@@ -3,11 +3,12 @@
 // or put down in their pen, the honesty table by the lane, window panes, trough water, sill flowers, the kitchen garden.
 import { makeBeasts, SIZES } from './fermebeasts.mjs';
 import { makeLife, COUNT, eats, BODY } from './fermelife.mjs';
-import { Y0, YARD, BARN, GATES, TABLE, RACK, PERCH } from './fermeplan.mjs';
+import { Y0, YARD, BARN, GATES, TABLE, RACK, PERCH, TROUGH, DRINK } from './fermeplan.mjs';
 import { HAYGRAB } from './ferme-build.mjs';
 import { outH } from './outland.mjs';
 import { Soup } from './outside.mjs';
 import { makeCrops } from './crops.mjs';
+import { makeEggs } from './eggs.mjs';
 
 const cl = (v, a, b) => Math.max(a, Math.min(b, v)), hs = (a, b = 0) => { const h = Math.sin(a * 91.7 + b * 47.13) * 43758.5453; return h - Math.floor(h); };
 const lin = h => { const v = parseInt(h.slice(1), 16); return [(v >> 16 & 255) / 255, (v >> 8 & 255) / 255, (v & 255) / 255].map(c => c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4); }, mul = (c, k) => c.map(v => v * k);
@@ -66,20 +67,24 @@ export function makeFerme(THREE, scene, o) {
     for (const key of ['s', 'g']) { const A = { p: [], n: [], u: [], c: [], l: [], i: [] }; for (const [B, x, z, yaw] of put) { const G = B[key]; if (!G?.p?.length) continue; const base = A.p.length / 3, c = Math.cos(yaw), s = Math.sin(yaw); for (let q = 0; q < G.p.length; q += 3) { A.p.push(TABLE.x + x + G.p[q] * c + G.p[q + 2] * s, TB.y + G.p[q + 1], TABLE.z + z - G.p[q] * s + G.p[q + 2] * c); A.n.push(G.n[q] * c + G.n[q + 2] * s, G.n[q + 1], -G.n[q] * s + G.n[q + 2] * c); } for (const f of ['u', 'c']) for (const v of G[f]) A[f].push(v); if (G.l) for (const v of G.l) A.l.push(v); for (const v of G.i) A.i.push(v + base); } if (!A.p.length) continue; if (!A.l.length) delete A.l; const m = new THREE.Mesh(IT.geo(A), IT.mats.outM[key]); m.castShadow = key === 's'; m.receiveShadow = true; if (key === 'g') m.renderOrder = 2; TB.g.add(m); } }
 
   // ---------------------------------------------------------------- food: what lies in reach of them, what you hold out
-  let scanT = 0; const foodOf = new WeakMap(); function scan() { const IT = o.ITEMS(); EN.foods.length = 0; if (!IT) return; for (const w of IT.S.put) { const at = w.at; if (!at || !w.it || w.in || at[0] < 86 || at[0] > 247 || at[2] < 125 || at[2] > 207 || at[1] > Y0 + 2.6) continue; const k = foodKind(w.it.n); if (!k || w.it.k) continue; let f = foodOf.get(w); if (!f) foodOf.set(w, f = { kind: k, x: at[0], z: at[2], w, by: null, gone: false }); f.x = at[0]; f.z = at[2]; EN.foods.push(f); } }
+  // what lies in a trough is eaten over its edge, as they drink (the yard's own trough: only the geese reach in)
+  const TRS = [{ ...TROUGH, pen: 'yard' }, ...DRINK], trOf = at => TRS.find(t => Math.abs(at[0] - t.x) < t.w / 2 + 0.06 && Math.abs(at[2] - t.z) < t.l / 2 + 0.06) ?? null;
+  let scanT = 0; const foodOf = new WeakMap(); function scan() { const IT = o.ITEMS(); EN.foods.length = 0; if (!IT) return; for (const w of IT.S.put) { const at = w.at; if (!at || !w.it || w.in || at[0] < 86 || at[0] > 247 || at[2] < 125 || at[2] > 207 || at[1] > Y0 + 2.6) continue; const k = foodKind(w.it.n); if (!k || w.it.k) continue; let f = foodOf.get(w); if (!f) foodOf.set(w, f = { kind: k, x: at[0], z: at[2], w, by: null, gone: false }); f.x = at[0]; f.z = at[2]; f.tr = trOf(at); EN.foods.push(f); } }
   const heldKind = () => { const it = o.ITEMS()?.S.held; return it && !it.k ? foodKind(it.n) : null; };
   const mouths = () => { if (!EN.hand) return null; let b = null, bd = 1.7; for (const a of life.all) { if (!a.reach || a.hid || !eats(EN.hand.kind, a.k)) continue; const d = Math.hypot((a.mx ?? a.x) - PL.pos.x, (a.mzz ?? a.z) - PL.pos.z); if (d < bd) { bd = d; b = a; } } return b; };
   const hayNear = () => HAYGRAB.find(h => Math.abs(PL.pos.y - Y0 - h[1]) < 0.7 && Math.hypot(PL.pos.x - h[0], PL.pos.z - h[2]) < (h[1] ? 2.4 : 2.1));
 
+  const EGGS = makeEggs(THREE, { g, mesh, PL, DAY, SEAS, say, ITEMS: o.ITEMS, world, RAPIER, body });
   let hush = 0;                                                                // after you gave something its answer stays up a moment before the next prompt
   const rackNear = () => EN.hand?.kind === 'hay' && Math.hypot(PL.pos.x - RACK.x, PL.pos.z - RACK.z) < 2.3;
   let last = null;
   const tell = (k, t) => { if (last !== k) { last = k; say(t); } return true; };
   function prompt() { const x = PL.pos.x, z = PL.pos.z; if (x < 84 || x > 249 || z < 122 || z > 209) { last = null; return false; }
-    if (hush > 0) return true; const m = mouths(); if (m) return tell('feed' + m.k + m.i, NAMES[m.k] + ' stretches out its neck (E: give it the ' + { hay: 'hay', bread: 'bread', fruit: 'fruit', greens: 'greens' }[EN.hand.kind] + ')'); if (rackNear()) return tell('rack', "The sheep's rack (E: put the hay in)"); const G = gateNear(); if (G) return tell('gate' + G.G.id + G.to, G.to ? 'Gate (E: shut it)' : 'Gate to ' + G.G.name + ' (E: open)'); if (hayNear() && !EN.hand) return tell('hay', 'Hay (E: take an armful)'); last = null; return false; }
+    if (hush > 0) return true; const m = mouths(); if (m) return tell('feed' + m.k + m.i, NAMES[m.k] + ' stretches out its neck (E: give it the ' + { hay: 'hay', bread: 'bread', fruit: 'fruit', greens: 'greens' }[EN.hand.kind] + ')'); if (rackNear()) return tell('rack', "The sheep's rack (E: put the hay in)"); if (EGGS.prompt()) { last = null; return true; } const G = gateNear(); if (G) return tell('gate' + G.G.id + G.to, G.to ? 'Gate (E: shut it)' : 'Gate to ' + G.G.name + ' (E: open)'); if (hayNear() && !EN.hand) return tell('hay', 'Hay (E: take an armful)'); last = null; return false; }
   function use() { const x = PL.pos.x, z = PL.pos.z; if (x < 84 || x > 249 || z < 122 || z > 209) return false; const IT = o.ITEMS();
     const m = mouths(); if (m) { const it = IT.letGo(); if (!it) return false; m.given = 3.2; if (m.st !== 'perch') m.st = 'stand'; m.tm = 5; last = null; hush = 2; EN.hand = null; say(NAMES[m.k] + { cow: ' curls its tongue round it', horse: ' takes it with its lips', sheep: ' snatches it and steps back', goat: ' has it, and looks for more', hen: ' pecks it from your hand', goose: ' grabs it' }[m.k]); return true; }
     if (rackNear()) { if (IT.letGo()) { EN.hand = null; last = null; hush = 3; life.fillRack(); say('Fresh hay in the rack · stand still or step back, and they come'); } return true; }
+    if (EGGS.use()) { last = null; return true; }
     const G = gateNear(); if (G) { openGate(G); last = null; return true; }
     if (hayNear() && !EN.hand) { const B = IT.bag(); if (B.filter(b => b.n === 'FOIN').length >= 4) { say('You have as much hay as you can carry'); return true; } const it = { n: 'FOIN', from: 'FERME DU BREUIL', p: 0, i: 1 + Math.floor(Math.random() * 90), d: DAY.D.day }; B.push(it); IT.hold(it, true); last = 'hay'; say('An armful of hay · hold it out to them, or put it down in their field'); return true; }
     return false; }
@@ -98,6 +103,7 @@ export function makeFerme(THREE, scene, o) {
     if (far > range.big) { if (!S.away) { S.away = true; beasts.begin(light); beasts.end(); } return; }
     hush -= dt; env(dt); stockTable(); dt = Math.min(dt, 0.1); const abs = DAY.D.day * 1440 + DAY.D.min, step = S.min === null ? 99 : Math.abs(abs - S.min), quick = step / dt > 1.6 && (life.wantOut(EN) !== life.cowsOut || abs - S.t0 > 45); S.min = abs; if (S.away || step > 12 || quick) { life.snap(EN); S.away = false; S.t0 = abs; }      // the clock ran on: they are where the hour has them
     if ((scanT -= dt) < 0) { scanT = 0.7; scan(); } life.update(dt, EN); for (const f of life.eaten) { o.ITEMS()?.lift(f.w); const i = EN.foods.indexOf(f); if (i >= 0) EN.foods.splice(i, 1); }
+    EGGS.update(dt);
     // gates
     for (const L of leaves) { if (L.to && L.k > 0.99 && Math.hypot(PL.pos.x - L.G.x, PL.pos.z - L.G.z) > 9) L.to = 0; if (L.k !== L.to) { L.k = cl(L.k + Math.sign(L.to - L.k) * dt / 1.1, 0, 1); const e = L.k; L.k = e * e * (3 - 2 * e); place(L); L.k = e; } }
     // light in the windows and on the troughs
@@ -110,5 +116,5 @@ export function makeFerme(THREE, scene, o) {
       const ev = d < 45 ? 1 : d < 110 ? 2 : 4; if ((S.frame + a.i) % ev === 0 || a.pd > 0.3 || !a.seen) { a.seen = 1; beasts.pose(a.k, a.i, a, Math.min(a.pd, 0.15)); a.pd = 0; S1.posed++; } beasts.show(a.k, a.i, d < 120 && !a.inside, a.inside || (a.dark && a.k === 'cow') ? Math.max(room, 0.02) : 0); S1.drawn++; }
     beasts.end(); }
   const vd = new THREE.Vector3(), barnL = SHOPLIT.filter(L => L.id === 'grange');
-    return { prompt, use, update, block, save: () => undefined, load() { S.away = true; }, life, beasts, EN, leaves, S: S1, foodKind };
+    return { prompt, use, update, block, save: () => ({ eggs: EGGS.save() }), load(q) { S.away = true; EGGS.load(q?.eggs); }, eggs: EGGS, life, beasts, EN, leaves, S: S1, foodKind };
 }

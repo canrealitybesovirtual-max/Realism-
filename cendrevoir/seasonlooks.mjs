@@ -10,7 +10,7 @@ import { makeSpringFlowers } from './springflowers.mjs';
 import { wallPosters, morrisPosters } from './posteryear.mjs';
 export function wireSeasons(THREE, SEAS, o) {
   const { P, M, tex, scene, CLUT, VIBES, FALL, SHROOMS, GRAVES, REEDS, STORKS, SWANS, NLIFE, WEBS, BUGS, FISH, CROPS, WEEDS, VFOG, DEW, MURM, DRIPS, RUN, FURN } = o, Y = CLUT.year;
-  const LAND = makeLandYear(THREE, { scene, M, tex, GRASS: o.GRASS, GRASSOUT: o.GRASSOUT, WEEDS }), PLANT = makePlanting(THREE, { mat: Y.plantMat, canvas: Y.plantCanvas, list: Y.planted, M }), SPRING = makeSpringFlowers(THREE, scene, P, o.GRASS, M.water.userData.u.uTime);
+  const LAND = makeLandYear(THREE, { scene, M, tex, GRASS: o.GRASS, GRASSOUT: o.GRASSOUT, WEEDS }), PLANT = makePlanting(THREE, { mat: Y.plantMat, canvas: Y.plantCanvas, list: Y.planted, M, uBed: Y.uBed }), SPRING = makeSpringFlowers(THREE, scene, P, o.GRASS, M.water.userData.u.uTime);
   const MARKET = makeMarketYear(THREE, { MK: CLUT.market, cols: o.stallCols, stalls: P.MARKET, dirty: o.dirty, changed: up => { DRIPS.U.uMk.value = up ? 1 : 0; if (RUN.market) RUN.market(up); BUGS.Y.stalls = up; o.dirty(); } });
   const some = (im, k, at = 0) => im && sift(im, k <= 0 ? 0 : k >= 1 ? 1 : (i, h) => (h + at) % 1 < k);
   // the apples swell green through the summer and redden in September

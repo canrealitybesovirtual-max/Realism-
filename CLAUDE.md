@@ -5129,3 +5129,16 @@ Lab (6 guns): grip R/L fires, off-angle grips settle, barrel grab can't fire, re
 - Night: Saint-Urbain's tower is lit by two small floods until one in the morning, as Saint-Val is; the oratory's night lights shine on its walls (both in tex.mjs `nightLight`, by place: no light objects). Moving either building means moving its box there.
 - Oratory: painted niche, vine and altar cloth are 'dressed', not 'plaster' (the plaster shader flakes, and tore holes in the painting) and not 'timber' (no night light). Its name shows: outland.mjs outWhere. Budget 8 buckets.
 - The chai's steel tanks are plain and smooth instead of galvanised.
+
+## Cendrevoir: loose ends (counters and stalls, eggs, voile curtains, village backs, far bank; headset and real phone check needed)
+- shops.mjs `nothing(pos, yaw)`: E that finds nothing says why: "The counter is 2 m to your right: step up to it to buy", or at a shut market stall when it opens. All shop counters were bought at by script.
+- kit.mjs `BLOCKS` (plot id -> 0..3): four kinds of town block on Misty Avenue and the quays (balconies, brick with quoins, casements with sills and shutters, pediments); own hashes, `r()` does not shift. Plots with `free` (Haut-Val) have irregular windows on backs and sides; hautval.mjs adds galleries, lean-tos full of split logs, ladders there. Budgets: town 232k, village 58.5k triangles.
+- 'stone' texture is 256 px (joints 1.5 cm); plank shutters peel in long flakes.
+- eggs.mjs / eggkit.mjs: nest boxes on the hen house's east wall (154.3, 195.7). E lifts the lid, E takes the eggs (`laid(day, sd)`: 1-3 a day, none mid-November to January, gathered by the farm at 19:15). Real goods ('OEUF FERMIER'); saved in `ferme.eggs`.
+- Food put in a farm trough is eaten over its edge (`f.tr` in fermelife.mjs feed(); the yard trough by the geese).
+- voile.mjs `VOILE`: white curtains at the 19 French doors, blown into the room by WIND while the doors stand open. The washing lines across the courts swing with their washing (`lineSway`, clutter.mjs).
+- homemirror.mjs `GLACE`: mirrors in homes ('glace' cell of the art atlas) trace a dim room with window, door and wardrobe in the shader; ground floors through SHOPLIT clones, upstairs in upstairs.mjs. (mirror.mjs still does the shops.)
+- farbank.mjs: painted canal, poplars and ridge 70 m beyond both water gates, shown only at wharf height while outside.mjs's land is not drawn.
+- grass.mjs: every tuft has its own farthest distance (no edge at 18 m). Belvedere beds take the plants' mean colour with distance (`uBed`, by phase in planting.mjs).
+- Saving while you row keeps everything and puts you back on the wharf you boarded from. Reloads checked at the sluice, farm, terrace, cellar, upstairs, village, castle, boat and in lying snow.
+- Maps: oratory, Chez les Klipfel, the mill on the hill sheet. Horlogerie and Le Cercle are lighter by day, hotel shower cabins dimmer.

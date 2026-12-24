@@ -7,6 +7,7 @@
 //   window's entry in the uOpen table says the real one is there (a dithered change over far enough not to notice);
 // - light: baked daylight and lamplight are kept apart and mixed by the hour; a room's lamp goes on and off with the
 //   window glow of nightlights.mjs, and wherever you go upstairs the lamps are on.
+import { GLACE } from './homemirror.mjs';
 import { fitSeats, solids as solids_ } from './seats.mjs';
 import { buildUpper, packing, sillsOf, addColliders, LAYERS, KITL, ARTL } from './upfloor.mjs';
 import { TILE } from './build.mjs';
@@ -39,13 +40,14 @@ export function makeUpstairs(THREE, scene, P, T, M, tex, { RAPIER, world, body, 
     #include <common>
     #include <fog_pars_fragment>
     // the sun through this room's own windows: the ray toward the sun meets a window's plane, and the kit's own frame and glazing bars (its atlas) shade it
+    uniform vec3 uO, uR, uN, uDay;${GLACE}
     float sunIn(vec3 p, vec3 n) { float nl = dot(n, uSunD), k = 0.0; if (nl < 0.03) return 0.0; vec2 r = uWr[int(vI.y)];
       for (int i = 0; i < 5; i++) { float j = r.x + float(i); if (j >= r.y) break; vec4 a = uWa[int(j)], b = uWb[int(j)];           // a: plane, u0, u1, wall (0 F, 1 B, 2 L, 3 R); b: y0, y1, cell x, cell y (its size in uWc)
         bool fb = a.w < 1.5; float sd = fb ? uSunD.z : uSunD.x, want = a.w < 0.5 || (a.w > 1.5 && a.w < 2.5) ? -1.0 : 1.0; if (sd * want < 0.02) continue;
         float t = (a.x - (fb ? p.z : p.x)) / sd; if (t < 0.01) continue; vec3 h = p + uSunD * t; float u = ((fb ? h.x : h.z) - a.y) / (a.z - a.y), v = (h.y - b.x) / (b.y - b.x); if (u < 0.0 || u > 1.0 || v < 0.0 || v > 1.0) continue;
         float w = (a.z - a.y), e = 0.02 + t * 0.012, fr = min(min(u, 1.0 - u) * w, min(v, 1.0 - v) * (b.y - b.x)), m = smoothstep(0.03, 0.03 + e, fr) * smoothstep(0.018, 0.018 + e, abs(u - 0.5) * w); m *= smoothstep(0.012, 0.012 + e, (0.5 - abs(fract(v * b.z) - 0.5)) * (b.y - b.x) / b.z); k = max(k, m * (1.0 - 0.35 * smoothstep(0.62, 0.95, abs(u - 0.5) * 2.0))); }
       return k * nl; }
-    void main() { vec4 t = vec4(1.0); if (vI.x > ${KITL - 1}.5) { t = texture2D(uKit, vT); if (t.a < 0.5 || (t.a > 0.95 && t.a < 0.995)) discard; } else if (vI.x > ${ARTL - 1}.5) t = texture2D(uArt, vT); else if (vI.x > 0.5) t = texture(uTex, vec3(vT, vI.x));
+    void main() { vec4 t = vec4(1.0); if (vI.x > ${KITL - 1}.5) { t = texture2D(uKit, vT); if (t.a < 0.5 || (t.a > 0.95 && t.a < 0.995)) discard; } else if (vI.x > ${ARTL - 1}.5) { t = texture2D(uArt, vT); vec3 gl = glaceSee(vT, uO + uR * vF.x - uN * vF.z + vec3(0.0, vF.y, 0.0), fract(uO.x * 0.173 + uO.z * 0.311 + vI.y * 0.37), clamp(dot(uDay, vec3(0.6)), 0.03, 1.0)); if (isGlace(vT)) t.rgb = gl; } else if (vI.x > 0.5) t = texture(uTex, vec3(vT, vI.x));
       vec3 alb = t.rgb * vC, c = alb * vL; if (uSunC.r > 0.004) { vec3 n = normalize(cross(dFdx(vF), dFdy(vF))); c += alb * uSunC * sunIn(vF, n); }
       gl_FragColor = vec4(c * uExp * mix(vec3(1.0), vec3(1.2, 1.0, 0.7), clamp(uExp - 1.0, 0.0, 1.0)), 1.0);      // (seen from the dark street the lamplight is warmer)
       #include <tonemapping_fragment>

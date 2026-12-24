@@ -21,6 +21,13 @@ const DOORCOL = ['#5c7065', '#6b5d50', '#744f49', '#4f6072', '#5d5c5a', '#84694c
 const FASCIA = ['#4d675c', '#704843', '#4b5c70', '#55514c', '#85704e', '#606c54'];
 const TIMBER = ['#624838', '#664a40', '#5d5a55', '#6e5744'];      // oiled oak, ox-blood, weathered grey, brown (on 'timber', a neutral grain: on 'wood' they came out black)
 const BOXCOL = ['#5b4a36', '#4e5a3c', '#6a5a46'];
+// The town blocks (two on each side of the avenue, the quay and Rue des Jardins fronts) are not one architect's: by plot,
+// 0 iron balconies on two floors and French windows all the way up; 1 a noble first floor under pediments, shuttered windows
+// with sills above it, low ones under the eaves, chained corners; 2 rosy sandstone trim, pilasters every second bay, keystones,
+// the upper balcony on the third floor; 3 buff brick with stone chains and flat arches. Ground and first floors keep their openings (rooms, balconies).
+const BLOCKS = { 'ilot-o-n.0': 1, 'ilot-o-n.1': 2, 'ilot-o-n.2': 3, 'ilot-o-e1.0': 1, 'ilot-o-e2.0': 2, 'ilot-e-w1.0': 3, 'ilot-e-w2.0': 1, 'ilot-o-s.1': 1, 'ilot-o-w.0': 2, 'ilot-o-w.1': 1,
+  'ilot-e-n.0': 2, 'ilot-e-n.2': 1, 'ilot-e-n.3': 3, 'ilot-e-s.0': 2, 'ilot-e-s.1': 1, 'ilot-e-e.0': 1, 'ilot-e-e.1': 2 };
+const BRICKC = { 'ilot-o-n.2': '#d2c1a8', 'ilot-e-w1.0': '#c9b39c', 'ilot-e-n.3': '#d8c8ac' };
 function hrng(str) { let h = 2166136261; for (const ch of str) h = Math.imul(h ^ ch.charCodeAt(0), 16777619);
   return () => { h = (h + 0x6D2B79F5) | 0; let t = Math.imul(h ^ (h >>> 15), 1 | h); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; }
 const pick = (r, a) => a[Math.floor(r() * a.length)];
@@ -155,7 +162,8 @@ export function buildHouses(A, cols, plots, doors, H) {
   for (const p of plots) {
     if (p.church || p.lm?.waterArch) continue;
     H.upP = p.id; A.rub = p.style === 'cottage' ? 1.7 : p.style === 'house' ? 1.25 : 1;
-    const K = P.KIT[p.style], r = hrng(p.id), lm = p.lm, col = C(p.col), rc = C(p.roofCol), wall = p.wall;
+    const BK = p.style === 'block' ? BLOCKS[p.id] ?? 0 : 0; if (BK === 3) { p.wall = 'brick'; p.col = BRICKC[p.id]; }
+    const K = P.KIT[p.style], BALC = K.balconies && (BK === 2 ? [1, 3] : BK ? [1] : K.balconies), r = hrng(p.id), lm = p.lm, col = C(p.col), rc = C(p.roofCol), wall = p.wall;
     const st = P.STYLE[p.style], nx = -p.uz, nz = p.ux;
     const fsg = p.out ? (Math.sign(p.out[0] * nx + p.out[1] * nz) || 1) : 1;
     const levels = floorsOf(p), e = p.eaves, yb = p.yb ?? Math.min(...P.obbCorners(p).map(([x, z]) => P.terrainY(x, z))) - 0.3;
@@ -187,7 +195,7 @@ export function buildHouses(A, cols, plots, doors, H) {
     const parapet = gableFront && gtype !== 'plain';
     const shutterCol = C(pick(r, SHUTTER)), frameCol = C(r() < 0.8 ? K.frame : pick(r, SHUTTER)), doorCol = C(pick(r, DOORCOL));
     const timberCol = C(pick(r, TIMBER)), dressMat = p.style === 'house' ? 'sandstone' : 'stone';
-    const dressCol = p.style === 'house' ? [1, 1, 1] : p.style === 'canal' ? C('#d8d4ca') : p.lm?.trim ? C(p.lm.trim) : mulc(col, 1.1);
+    const dressCol = p.style === 'house' ? [1, 1, 1] : p.style === 'canal' ? C('#d8d4ca') : p.lm?.trim ? C(p.lm.trim) : BK === 2 ? C('#cdb09c') : BK === 3 ? C('#d2c9b6') : mulc(col, 1.1);
     const hasShutters = r() < K.shutters, boxP = K.boxes;
     const drawn = new Set();
 
@@ -247,17 +255,18 @@ export function buildHouses(A, cols, plots, doors, H) {
       for (const L of levels) {
         if (L.y < (p.under || 0) - 1e-6) continue;
         if (L.f === 0 && shop) continue;
-        const french = K.french && L.f > 0, sill = french ? K.sill : (L.f === 0 ? Math.max(K.sill, 0.9) : K.sill);
-        let [ww, wh] = K.win; if (french && L.f === 0) wh = Math.min(wh, 2.0);
+        const low = (BK === 1 || BK === 3) && L.f > 1, french = K.french && L.f > 0 && !low, sill = low ? 0.85 : french ? K.sill : (L.f === 0 ? Math.max(K.sill, 0.9) : K.sill);
+        let [ww, wh] = low ? [1.0, BK === 3 ? 1.75 : 1.65] : K.win; if (french && L.f === 0) wh = Math.min(wh, 2.0);
         if (!french) { if (L.f === 0 && p.style === 'canal') wh += 0.2; if (L.f === levels.length - 1 && levels.length > 2) wh *= 0.85; }
-        wh = Math.min(wh, L.h - (L.f === 0 && !french ? Math.max(K.sill, 0.9) : sill) - K.lintel);
+        wh = Math.min(wh, L.h - (low ? sill : L.f === 0 && !french ? Math.max(K.sill, 0.9) : sill) - K.lintel);
         if (wh < 0.6) continue;
         for (let i = 0; i < nb; i++) {
           if (L.f === 0 && i === doorBay) continue;
           if (tFace && L.f === 0 && Math.abs(bayC(i) - sTur) < TU.Ro + 0.85) continue;
-          const s = bayC(i), w2 = Math.min(ww, 2 * hw / nb - 0.5) / 2; if (w2 < 0.25) continue;
-          const y = L.y + (L.f === 0 && !french ? Math.max(K.sill, 0.9) : sill);
-          holes.push({ s0: s - w2, s1: s + w2, y0: y, y1: y + wh, kind: 'win', f: L.f, french: french && L.f > 0 });
+          let s = bayC(i), w2 = Math.min(ww, 2 * hw / nb - 0.5) / 2, y = L.y + (low ? sill : L.f === 0 && !french ? Math.max(K.sill, 0.9) : sill), hh = wh; if (w2 < 0.25) continue;
+          // the backs and sides of the village houses: no regular grid as on the street, but bare wall, a small window for the stair or the larder, one a little out of line
+          if (p.free && !full) { const v = shutHash(p.id + fc.key + L.f + ':' + i); if (v < 0.34) continue; if (v < 0.56) { w2 = 0.3; hh = 0.62; y += 0.5; } s += (shutHash(p.id + fc.key + i) - 0.5) * 0.5; }
+          holes.push({ s0: s - w2, s1: s + w2, y0: y, y1: y + hh, kind: 'win', f: L.f, french: french && L.f > 0 });
         }
       }
       // the top: eaves, or the gable (plain, stepped, neck or bell)
@@ -358,7 +367,15 @@ export function buildHouses(A, cols, plots, doors, H) {
             fbox(dressMat, F, h.s0 - cw, h.s0, h.y0, h.y1, d, d + 0.025, dressCol, 'o');
             fbox(dressMat, F, h.s1, h.s1 + cw, h.y0, h.y1, d, d + 0.025, dressCol, 'o');
             fbox(dressMat, F, h.s0 - cw, h.s1 + cw, h.y1, h.y1 + 0.17, d, d + 0.03, dressCol, 'olrt');
-            if (p.style === 'block' && h.f > 0) fbox(dressMat, F, h.s0 - cw - 0.04, h.s1 + cw + 0.04, h.y1 + 0.17, h.y1 + 0.26, d, d + 0.08, dressCol, 'otb');   // cornice shelf
+            if (BK >= 2) fbox(dressMat, F, (h.s0 + h.s1) / 2 - 0.1, (h.s0 + h.s1) / 2 + 0.1, h.y1 - 0.02, h.y1 + (h.f === 1 ? 0.17 : 0.24), d, d + 0.07, mulc(dressCol, 1.04), 'olrtb');      // keystone
+            if (p.style === 'block' && h.f > 0 && (h.f === 1 || !BK || (BK === 2 && h.f === 3))) fbox(dressMat, F, h.s0 - cw - 0.04, h.s1 + cw + 0.04, h.y1 + 0.17, h.y1 + 0.26, d, d + 0.08, dressCol, 'otb');   // cornice shelf
+            if (BK === 1 && h.f === 1) {                                 // the noble floor: pediments on the shelf, a triangle over one window and a low arch over the next (or all alike)
+              const a0 = h.s0 - cw - 0.04, a1 = h.s1 + cw + 0.04, m = (a0 + a1) / 2, yb = h.y1 + 0.26, kind = shutHash(p.id + 'ped') < 0.5 ? 0 : 1, tri = kind === 0 || Math.round((h.s0 + hw) / (2 * hw / nb) - 0.3) % 2 === 0;
+              const top = tri ? [[a0, yb + 0.05], [m, yb + 0.31], [a1, yb + 0.05]] : [0, 1, 2, 3, 4].map(i => { const t = i / 4 * 2 - 1; return [m + (a1 - a0) / 2 * t, yb + 0.05 + 0.23 * (1 - t * t)]; });
+              for (let i = 0; i + 1 < top.length; i++) { const [sa, ya] = top[i], [sb, yb2] = top[i + 1], l = Math.hypot(sb - sa, yb2 - ya), up = [-F.r[0] * (yb2 - ya) / l, (sb - sa) / l, -F.r[1] * (yb2 - ya) / l], t = 0.065;
+                q4(dressMat, F, [sa, yb, d + 0.04], [sa, ya - t, d + 0.04], [sb, yb2 - t, d + 0.04], [sb, yb, d + 0.04], mulc(dressCol, 0.94), F.out);      // the field, set back
+                q4(dressMat, F, [sa, ya - t, d + 0.09], [sa, ya, d + 0.09], [sb, yb2, d + 0.09], [sb, yb2 - t, d + 0.09], dressCol, F.out); q4(dressMat, F, [sa, ya, d], [sb, yb2, d], [sb, yb2, d + 0.09], [sa, ya, d + 0.09], dressCol, up); }      // the raking moulding
+            }
           } else if (K.dress === 'lintel') {
             fbox('stone', F, h.s0 - 0.08, h.s1 + 0.08, h.y1, h.y1 + 0.22, d, d + 0.015, dressCol, 'olrt');
             fbox('stone', F, (h.s0 + h.s1) / 2 - 0.08, (h.s0 + h.s1) / 2 + 0.08, h.y1 - 0.04, h.y1 + 0.28, d, d + 0.03, dressCol, 'olrt');
@@ -368,11 +385,11 @@ export function buildHouses(A, cols, plots, doors, H) {
             fbox('stone', F, h.s1 + 0.04, h.s1 + 0.12, h.y1 - 0.12, h.y1 + 0.06, d, d + 0.07, mulc(col, 1.05), 'olrb');
           }
           // shutters, folded back against the wall
-          if (hasShutters && !h.french && h.kind === 'win' && !attic) {
+          if ((hasShutters || (BK === 1 && h.f > 1 && h.f < levels.length - 1)) && !h.french && h.kind === 'win' && !attic) {
             // this house's shutters: louvred, plank or half-panel; painted this year, a few years back, or long ago (faded, peeling)
             const ag = shutHash(p.id + 'age'), ks = shutHash(p.id + 'kind'), set = ks < 0.55 ? [0, 1, 2] : ks < 0.8 ? [3, 4, 7] : [5, 6, 6];
             const shCell = 'sh' + set[ag < 0.36 ? 0 : ag < 0.76 ? 1 : 2], fade = ag < 0.36 ? 0 : ag < 0.76 ? 0.18 : 0.4;
-            const shCol = shutterCol.map((v, i) => v + ([0.62, 0.61, 0.58][i] - v) * fade);
+            const shCol = (hasShutters ? shutterCol : C(['#8f9c93', '#a7a596', '#7f8f98', '#9a8f7c'][Math.floor(shutHash(p.id + 'sc') * 4)])).map((v, i) => v + ([0.62, 0.61, 0.58][i] - v) * fade);
             const gap = (K.dress === 'surround' && !timber) ? 0.15 : timber ? 0.17 : 0.03, sw = (h.s1 - h.s0) / 2 + 0.02;
             const hs = shutHash(p.id + ':' + Math.round(h.s0 * 10) + ':' + Math.round(h.y0 * 10)), hp = shutHash(p.id);
             SL.shut = H.shutters && hp < 0.42 && hs < 0.88 ? 2 : 1;                       // 2: closes at dusk (nothing may stand in its way)
@@ -387,13 +404,13 @@ export function buildHouses(A, cols, plots, doors, H) {
             }
           }
           // geraniums in a window box
-          if (!h.french && h.kind === 'win' && !attic && h.f > 0 && r() < boxP) {
+          if (!h.french && h.kind === 'win' && !attic && h.f > 0 && (BK ? shutHash(p.id + 'box' + Math.round(h.s0 * 10) + ':' + h.f) : r()) < boxP) {
             abox('paint', F, h.s0 - 0.02, h.s1 + 0.02, h.y0, h.y0 + 0.17, d + 0.07, d + 0.27, C(pick(r, BOXCOL)), 'olrtb');
             const wilt = shutHash(p.id + 'wilt') < 0.14 && shutHash(p.id + h.s0) < 0.75; SL.box = true;   // one house in seven has let its geraniums go (early October)
             abox('flower', F, h.s0, h.s1, h.y0 + 0.17, h.y0 + (wilt ? 0.29 : 0.36), d + 0.09, d + 0.25, wilt ? [0.62, 0.42, 0.2] : WHITE, 'olrt');
           }
           // French windows: wrought-iron guard (balcony floors get the balcony instead)
-          if (h.french && !(K.balconies && K.balconies.includes(h.f) && levels.length >= 5)) {
+          if (h.french && !(BALC && BALC.includes(h.f) && levels.length >= 5)) {
             SL.guard = true;
             for (const side of [1, -1]) aquad('grille', F, h.s0, h.s1, h.y0 + 0.05, h.y0 + 0.95, d + 0.07, C('#2a2d30'), side > 0 ? F.out : F.inn);
             fbox('metal', F, h.s0, h.s1, h.y0 + 0.93, h.y0 + 0.97, d + 0.055, d + 0.09, WHITE, 'ot');
@@ -495,12 +512,18 @@ export function buildHouses(A, cols, plots, doors, H) {
         });
       }
       if (full && K.belt) for (const L of levels) if (L.f > 0 && L.y > (p.under || 0)) fbox(dressMat, F, -hw, hw, L.y - 0.08, L.y + 0.08, 0, 0.045, dressCol, ends('otb'));
+      if (full && BK && nb > 1) {                        // chained corners, or flat pilasters between the bays, from the first floor to the cornice
+        const ya = levels[1].y + 0.08, yb = e - 0.34;
+        if (BK === 2) { const step = nb > 4 ? 2 : nb, w = 0.17; for (let i = 0; i <= nb; i += step) for (const s of [Math.max(-hw + w, Math.min(hw - w, -hw + i * 2 * hw / nb))]) {
+          for (let f = 1; f < levels.length; f++) { const a = levels[f].y + 0.08, b = f + 1 < levels.length ? levels[f + 1].y - 0.08 : yb; fbox(dressMat, F, s - w, s + w, a, b, 0, 0.035, dressCol, 'olr'); fbox(dressMat, F, s - w - 0.03, s + w + 0.03, b - 0.2, b - 0.1, 0.03, 0.055, dressCol, 'olrtb'); } } }
+        else for (const sg of [-1, 1]) for (let y = ya, i = 0; y < yb - 0.05; i++) { const h = Math.min(0.42, yb - y), w = i % 2 ? 0.3 : 0.46; if (!levels.some(L => L.y - 0.08 < y + h && L.y + 0.08 > y && L.f > 1)) fbox(dressMat, F, sg > 0 ? hw - w : -hw, sg > 0 ? hw : -hw + w, y + 0.012, y + h - 0.012, 0, 0.03, mulc(dressCol, 0.96 + 0.08 * shutHash(p.id + i + sg)), 'o' + (sg > 0 ? (eR ? 'lr' : 'l') : (eL ? 'lr' : 'r')) + (i % 2 ? '' : 'b')); y += h; }
+      }
       if (full && K.cornice && !(gableFront && fc.sb)) {
         fbox(dressMat, F, -hw, hw, e - 0.34, e - 0.22, 0, 0.08, dressCol, ends('ob'));
         fbox(dressMat, F, -hw, hw, e - 0.22, e, 0, 0.2, dressCol, ends('otb'));
       } else if (full && p.style === 'canal' && fc.sb && !jetty) fbox('stone', F, -hw, hw, e - 0.1, e + 0.02, 0, 0.05, dressCol, ends('otb'));
       // balconies (blocks: 2nd and 5th floors)
-      if (full && K.balconies && levels.length >= 5) for (const f of K.balconies) {
+      if (full && BALC && levels.length >= 5) for (const f of BALC) {
         const L = levels[f]; if (!L) continue;
         H.balc?.push({ id: p.id, o: F.o, r: F.r, n: F.n, s0: -hw + 0.3, s1: hw - 0.3, y: L.y, f, front: fc.front });
         fbox('stone', F, -hw + 0.3, hw - 0.3, L.y - 0.16, L.y, 0, 0.75, dressCol, 'olrtb');

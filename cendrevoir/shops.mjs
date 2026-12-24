@@ -79,11 +79,19 @@ export function makeShops(THREE, scene, camera, P, T, sfx = {}) {
     const I = T.interiors.find(x => shopOf(x.id) === id || x.id === doorId); if (I && pos.x > I.rect[0] && pos.x < I.rect[2] && pos.z > I.rect[1] && pos.z < I.rect[3] && Math.abs(pos.y - (I.floor ?? 0)) < 2.6) return true;
     return isOpen(sh, min) || !!sh.pass?.();
   }
-  const closedMsg = (doorId, min) => { const sh = SH[shopOf(doorId)]; const w = whyShut(sh.id, sh, dayOf(min)); return `${sh.title}: Fermé${w ? ' (' + w + ')' : ''} · opens ${nextOpen(sh, min)}`; };
+  const closedMsg = (doorId, min) => { const sh = SH[shopOf(doorId)]; const w = whyShut(sh.id, sh, dayOf(min)); return `${titleOf(sh)}: Fermé${w ? ' (' + w + ')' : ''} · opens ${nextOpen(sh, min)}`; };
   // in front of an open stall (null: not there), the same rule for its prompt and for E
   const atStall = (k, pos) => { const d = Math.hypot(pos.x - k.stall.x, pos.z - (k.stall.z + k.stall.face * 1.1)); return d < 2.3 && Math.abs(pos.x - k.stall.x) < 1.5 && Math.abs(pos.y - k.g.position.y) < 1.5 ? d : null; };
   // E at the counter: open the panel
   function nearKeeper(pos) { const h = keepers[S.inside]; if (h?.stall && h.g.visible && atStall(h, pos) !== null) return S.inside; let best = null, bd = 2.8; for (const [id, k] of Object.entries(keepers)) { if (!k.g.visible || k.stall || pos.y < k.g.position.y - 1.6) continue; const d = Math.hypot(pos.x - k.g.position.x, pos.z - k.g.position.z); if (d < bd && Math.abs(pos.y - k.g.position.y) < 1.5) { bd = d; best = id; } } return best; }   // the nearest counter
+  // E that found nothing: inside an open shop, where its counter is; at a stall's place outside its hours, when it opens
+  function nothing(pos, yaw) {
+    const side = (dx, dz) => { const a = Math.atan2(-dx, -dz) - yaw, d = Math.atan2(Math.sin(a), Math.cos(a)); return Math.abs(d) < 0.6 ? 'ahead' : Math.abs(d) > 2.4 ? 'behind you' : d > 0 ? 'to your left' : 'to your right'; };
+    const k = keepers[S.inside];
+    if (k && !k.stall) { const dx = k.g.position.x - pos.x, dz = k.g.position.z - pos.z; return k.g.visible ? `The counter is ${Math.max(1, Math.round(Math.hypot(dx, dz) - 1.2))} m ${side(dx, dz)}: step up to it to ${k.sh.what ?? 'buy'}` : closedMsg(S.inside, S.min); }
+    let best = null, bd = 3; for (const id in keepers) { const q = keepers[id]; if (!q.stall || q.g.visible) continue; const d = atStall(q, pos); if (d === null || d >= bd) continue; if (side(q.stall.x - pos.x, q.stall.z - pos.z) === 'ahead') { bd = d; best = id; } }
+    return best ? closedMsg(best, S.min) : null;
+  }
   function openPanel(id) { S.open = id; S.sel = 0; panel.visible = !SH[id].own?.(); panel.scale.setScalar(Math.min(1, Math.tan(camera.fov * Math.PI / 360) * camera.aspect * 0.85 / 0.33)); draw(); sfx.bell?.(); }
   function close() { S.open = null; S.menu = null; panel.visible = false; }
   function move(d) { if (!S.open) return; const n = linesOf(S.open).length; S.sel = (S.sel + d + n) % n; draw(); }
@@ -117,5 +125,5 @@ export function makeShops(THREE, scene, camera, P, T, sfx = {}) {
   const row = () => { if (!S.open) return null; const sh = SH[S.open], r = linesOf(S.open)[S.sel]; return !r || r.act ? null : r ? r.it ?? { n: r.n, from: sh.title, p: r.p, i: 3 } : null; };   // the thing chosen in the list (useitems.mjs shows it)
   // are this interior's lights on? (shops by their hours; rooms that are not shops always)
   const litNow = (intId, min) => { const sh = SH[shopOf(intId)]; return sh ? isOpen(sh, min) || !!sh.lit : true; };
-  return { S, SH, listOf, titleOf, hoursOn, update, litNow, doorOK, closedMsg, nearKeeper, openPanel, close, move, buy, row, bagText, euro, keepers, shopOf };
+  return { S, SH, listOf, titleOf, hoursOn, update, litNow, doorOK, closedMsg, nearKeeper, openPanel, close, move, buy, row, bagText, euro, keepers, shopOf, nothing };
 }
