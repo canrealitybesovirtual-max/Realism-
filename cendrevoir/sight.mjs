@@ -16,6 +16,7 @@ const N = 768, NB = 96, KB = 10.6, CELL = 16, TAU = Math.PI * 2, PAD = 0.5;
 
 // the horizon itself is plain numbers (sighttest.mjs tries it against real rays)
 import { slowShade } from './slowshade.mjs';
+import { makeGangs } from './gang.mjs';
 export function makeHorizon(plots) {
   // (town gates and water gates are seen through: their passages and the arch over the canal)
   const H = new Float32Array(N * NB), C = new Float32Array(N / 8 * NB), lo = new Float32Array(N), hi = new Float32Array(N), own = new Float64Array(4), S = { x: 0, y: 0, z: 0, inside: null, skip: null };
@@ -95,7 +96,7 @@ export function makeSight(THREE, scene, camera, renderer, P, T, { skip = [], tow
   function gather() {
     if (fresh) scene.updateMatrixWorld(); const seen = new Set(), walk = o => { if (skipSet.has(o) || o.isCamera || o.userData.proxy) return; if (o.isMesh || o.isPoints || o.isLine) { seen.add(o); if (!ents.has(o)) add(o); } for (const c of o.children) walk(c); };
     for (const c of scene.children) walk(c);
-    if (seen.size !== ents.size) for (const [o, e] of ents) if (!seen.has(o)) { drop(e); ents.delete(o); list.splice(list.indexOf(e), 1); }
+    if (seen.size !== ents.size) for (const [o, e] of ents) if (!seen.has(o)) { if (e.gang) { e.gang.in = false; e.gang.bad = 99; } drop(e); ents.delete(o); list.splice(list.indexOf(e), 1); }
   }
   const one = m => !Array.isArray(m), shader = m => m.isShaderMaterial || m.isRawShaderMaterial;
   function add(o) {
@@ -169,14 +170,19 @@ export function makeSight(THREE, scene, camera, renderer, P, T, { skip = [], tow
       for (const c of [...by.values()].sort((a, b) => a.k - b.k)) { c.i0 = i; for (const t of c.ids) { ix[i++] = t; ix[i++] = t + 1; ix[i++] = t + 2; } c.n = i - c.i0; c.ids = null; cells.push(c); } ghost.add(m); }
     g.setIndex(new THREE.BufferAttribute(ix, 1)); const px = new THREE.Mesh(g, w.material), like = w.m[0][0]; px.userData.proxy = 1; px.frustumCulled = false; px.visible = false; px.matrixAutoUpdate = px.matrixWorldAutoUpdate = false; px.receiveShadow = like.receiveShadow; px.castShadow = like.castShadow; for (const [m] of w.m) m.castShadow = false; scene.add(px); w.A = null;
     const e = { px, cells, whole: true, how: 'box', hide: false }; ranged(e); wholes.push(e); }
+  // small still things that look alike are drawn as one (gang.mjs)
+  const unseen = o => { while (o && o.visible) o = o.parent; return !!o; };
+  const GANG = makeGangs(THREE, scene, { drop, bounds, version, moved, split, rest });
+  function gangRuns(G) { const R = G.R; let n = 0, sum = 0; for (const s of G.src) { if (!s.in) continue; if (unseen(s.o) || !(s.o.layers.mask & 1)) { s.late = true; continue; } if (s.late) judge(s.e); for (const c of s.cells) { if (!c.on || !inView(c)) continue; if (n && c.i0 === R.a[n - 1] + R.b[n - 1]) R.b[n - 1] += c.n; else { R.a[n] = c.i0; R.b[n++] = c.n; } sum += c.n; } }
+    if (!n) return false; R.n = n; G.g.setDrawRange(R.a[0], R.b[0]); return true; }
   // ---------------------------------------------------------------- the look round
   let K = 0.0012, turn = 0, cursor = 0, tScan = 0, fresh = true, wall = null, wt = 0;
   const gone = (x0, y0, z0, x1, y1, z1, sz, inst) => { const dx = Math.max(x0 - eye.x, 0, eye.x - x1), dy = Math.max(y0 - eye.y, 0, eye.y - y1), dz = Math.max(z0 - eye.z, 0, eye.z - z1), d = Math.sqrt(dx * dx + dy * dy + dz * dz); return sz < (inst ? K * 0.45 : K) * d || (wall !== null && y1 < 0.05 && d > 1 && under(z0, y1, z1)) || HZ.hidden(x0, y0, z0, x1, y1, z1); };
   // from the street: down on the water or a wharf, behind the quay's edge on your side
   const under = (z0, y1, z1) => { const s = Math.sign(eye.z), a = Math.abs(eye.z), far = s > 0 ? z0 : -z1; if ((s > 0 ? z1 : -z0) > 8.55) return false; const f = (a - 8.6) / Math.max(0.1, a - far); return eye.y + (y1 - eye.y) * f < -0.1; };
-  const unseen = o => { while (o && o.visible) o = o.parent; return !!o; };
   // userData.near: a fitting too small to tell beyond so many metres (a cord, a sucker, a board's edge)
   function judge(e) {
+    if (e.gang?.in) { const s = e.gang, o = e.o, near = o.userData.near > 0 ? o.userData.near : 1e9, all = s.cells.length > 1 && HZ.hidden(e.x0, e.y0, e.z0, e.x1, e.y1, e.z1); s.late = false; for (const c of s.cells) c.on = !all && Math.max(c.x0 - eye.x, eye.x - c.x1, c.z0 - eye.z, eye.z - c.z1) <= near && !gone(c.x0, c.y0, c.z0, c.x1, c.y1, c.z1, c.sz, c.inst); return; }
     if (e.how === 'none' || e.how === 'ghost') return; const o = e.o; if (e.whole) { let h = 0; for (let i = 0; i < e.cells.length; i++) { const c = e.cells[i]; c.on = !gone(c.x0, c.y0, c.z0, c.x1, c.y1, c.z1, c.sz, true); if (c.on) h = (h * 31 + i + 1) | 0; } e.want = h; return; } if (unseen(o)) { e.late = true; return; } e.late = false;
     if (e.cells) { if (o.geometry.attributes.position !== e.px.geometry.attributes.position && !o.isInstancedMesh || o.children.length || moved(e) || (version(o) !== e.ver && !o.userData.steady)) { drop(e); e.ver = version(o); bounds(e); e.redo++; e.calm = performance.now() + 2500; } }
     else if (moved(e) || (o.isInstancedMesh && version(o) !== e.ver)) { e.ver = version(o); bounds(e); e.live = 90; if (e.calm) e.calm = performance.now() + 2500; } else if (e.live) e.live--;
@@ -201,12 +207,14 @@ export function makeSight(THREE, scene, camera, renderer, P, T, { skip = [], tow
     if (jump || eye.distanceToSquared(last) > 0.0144) { last.copy(eye); const r = RM.at(eye.x, eye.y, eye.z); wall = !r && Math.abs(eye.z) > 8.9 && Math.abs(eye.x) < 119 && eye.y > 0.4 && eye.y < 4 ? 1 : null; const ways = r?.[1] ?? null, own = r ? new Set(r[2]) : null, quay = eye.y < -0.4 && Math.abs(eye.z) < 8.5 ? QUAY : []; A.at = r; turn = list.length;
       // upstairs you look in at a window opposite and out at the back of that house: the walls and roofs beyond it count too
       up = eye.y > 3; if (up) { HZ.look(eye.x, eye.y, eye.z, ways, own, quay, THIN); for (const e of wholes) judge(e); } HZ.look(eye.x, eye.y, eye.z, ways, own, quay); }
+    GANG.check(now);
     // everything in the first picture and after a jump; walking, a fifth of it each frame; standing still, a little (things move)
     if (!up && (jump || fresh || turn > 0 && (wt = (wt + 1) % 5) === 0)) for (const e of wholes) judge(e);
     const n = jump || fresh ? list.length : turn > 0 ? Math.ceil(list.length / 5) : Math.ceil(list.length / 24); turn -= n; for (let i = 0; i < n && list.length; i++) { cursor = (cursor + 1) % list.length; judge(list[cursor]); } fresh = false; for (const e of list) if (e.live) judge(e); A.evals += n;
     const re = jump || lastF.dot(fwd) < 0.97 || steep; if (re) lastF.copy(fwd);
     pm.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse); fr.setFromProjectionMatrix(pm);
     for (const e of wholes) if (runs(e)) shown.push(e.px);
+    for (const G of GANG.list) if (gangRuns(G)) shown.push(G.px);
     for (const e of list) { if (e.late && !unseen(e.o)) judge(e); if (!e.hide || e.force) continue; const o = e.o; if (e.cells) {
         if (!(o.layers.mask & 1) || unseen(o)) continue; let any = false; const px = e.px; if (e.mat !== o.material) px.material = e.mat = o.material;
         if (e.inst) { if (re || e.want !== e.had) { e.had = e.want; pack(e); } for (const c of e.cells) if (c.in && inView(c)) { any = true; break; } any &&= px.count > 0; }
@@ -218,12 +226,12 @@ export function makeSight(THREE, scene, camera, renderer, P, T, { skip = [], tow
   const masks = [], put = () => { for (let i = 0; i < hids.length; i++) { masks[i] = hids[i].layers.mask; hids[i].layers.mask &= ~1; } for (const p of shown) p.visible = true; }, back = () => { for (let i = 0; i < hids.length; i++) hids[i].layers.mask = masks[i]; for (const p of shown) p.visible = false; };
   const draw = renderer.render, sm = renderer.shadowMap, shade = sm.render; let busy = false;
   // a thing smaller than one dot of the shadow map (15 cm) has no shadow of its own there, only flicker: conkers, mushrooms, vents, corks are left out of it
-  const dust = [], speck = () => { dust.length = 0; for (const e of list) { const o = e.o; if (!o.castShadow || !o.isInstancedMesh) continue; let z = e.sz; if (e.cells) for (const c of e.cells) z = Math.max(z, (c.sz ?? 9) - 0.1); if (z > 0 && z < 0.15) { dust.push(o); o.castShadow = false; } } };
+  const dust = [], speck = () => { dust.length = 0; for (const e of list) { const o = e.o; if (!o.castShadow || !o.isInstancedMesh) continue; let z = e.sz; { const cs = e.cells ?? e.gang?.cells; if (cs) for (const c of cs) z = Math.max(z, (c.sz ?? 9) - 0.1); } if (z > 0 && z < 0.15) { dust.push(o); o.castShadow = false; } } };
   const SLOW = slowShade(THREE, renderer, scene, shade), prep = () => { if (busy) back(); speck(); for (const e of wholes) { e.px.visible = e.cells.some(c => c.o.layers.mask & 1); e.px.geometry.setDrawRange(0, Infinity); } }, tidy = () => { for (const o of dust) o.castShadow = true; for (const e of wholes) { e.px.visible = false; const R = e.R; if (R.n) e.px.geometry.setDrawRange(R.a[0], R.b[0]); } if (busy) put(); };
   sm.render = function (l, s, c) { if (s !== scene || !l.length) return shade.call(this, l, s, c); if (busy && SLOW.step(this, l, c, prep, tidy)) return; if (!(sm.autoUpdate || sm.needsUpdate)) return; prep(); shade.call(this, l, s, c); tidy(); };
   renderer.render = function (s, c) { if (!A.on || s !== scene || c !== camera || s.overrideMaterial) return draw.call(this, s, c);
     const t = performance.now(); if (camera.parent === null) camera.updateMatrixWorld(); hids.length = shown.length = 0; look(); put(); A.ms += (performance.now() - t - A.ms) * 0.05; A.hid = hids.length; A.n = list.length; busy = true; try { draw.call(this, s, c); } finally { busy = false; back(); } };
-  return Object.assign(A, { SLOW, look: () => { hids.length = shown.length = 0; look(); }, HZ, RM, ents, list, refresh: () => { fresh = true; }, why: o => { const e = ents.get(o); return e && { how: e.how, hide: e.hide, cells: e.cells?.length, on: e.cells?.filter(c => c.on).length, box: [e.x0, e.y0, e.z0, e.x1, e.y1, e.z1], sz: e.sz }; } });
+  return Object.assign(A, { SLOW, GANG, gang: () => { gather(); GANG.build(ents); }, look: () => { hids.length = shown.length = 0; look(); }, HZ, RM, ents, list, refresh: () => { fresh = true; }, why: o => { const e = ents.get(o); return e && { how: e.how, hide: e.hide, cells: e.cells?.length, on: e.cells?.filter(c => c.on).length, box: [e.x0, e.y0, e.z0, e.x1, e.y1, e.z1], sz: e.sz }; } });
 }
 
 // the earth behind the quay walls, seen from the wharf (cut at the stairs up and at the doors in the wall)

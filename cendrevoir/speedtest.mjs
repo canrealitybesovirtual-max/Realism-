@@ -1,6 +1,6 @@
 // the short cuts must give what the long way gives: rays through box trees (raybvh.mjs), colliders put in on the quiet (lazyphys.mjs)
 import * as THREE from '../cqc/vendor/three/build/three.module.js'; import R from '../cqc/vendor/rapier/rapier.es.js';
-import { fastRays } from './raybvh.mjs'; import { lazyPhysics } from './lazyphys.mjs'; import fs from 'node:fs';
+import { fastRays } from './raybvh.mjs'; import { lazyPhysics } from './lazyphys.mjs'; import fs from 'node:fs'; import { weld } from './roommerge.mjs'; import { farIndex } from './thin.mjs'; import { copyOut } from './gang.mjs';
 let bad = 0; const fail = (...a) => { bad++; console.log('FAIL', ...a); };
 { let s = 7; const r = () => (s = (s * 16807) % 2147483647) / 2147483647, P = []; for (let i = 0; i < 3000; i++) { const x = r() * 40 - 20, y = r() * 8, z = r() * 40 - 20; for (let k = 0; k < 3; k++) P.push(x + r() * 2 - 1, y + r() * 2 - 1, z + r() * 2 - 1); }
   const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); const ix = new THREE.TorusKnotGeometry(6, 2, 200, 16), ms = [];
@@ -14,6 +14,13 @@ let bad = 0; const fail = (...a) => { bad++; console.log('FAIL', ...a); };
   S.quiet(() => w.removeCollider(c, false)); w.step(); is(4.9, 'a collider taken out'); const l0 = S.light; for (let i = 0; i < 10; i++) w.step(); if (S.light - l0 !== 10) fail('steps of a still world', S.light - l0);
   const L = w.createRigidBody(R.RigidBodyDesc.kinematicPositionBased()); w.createCollider(D.cuboid(1, 0.1, 0.1).setTranslation(1, 4, 0), L); w.step(); for (let i = 1; i <= 20; i++) { const a = i / 20 * 0.785; L.setNextKinematicRotation({ x: 0, y: Math.sin(-a / 2), z: 0, w: Math.cos(a / 2) }); w.step(); } for (let i = 0; i < 6; i++) w.step();
   const q = new R.Ray({ x: 1.2, y: 6, z: 1.2 }, { x: 0, y: -1, z: 0 }), h = w.castRay(q, 20, true)?.timeOfImpact ?? -1; if (Math.abs(h - 1.9) > 0.02) fail('a door leaf that has turned', h); }
+{ // rooms welded into one mesh, far shapes and small things copied out are the same corners
+  const g = new THREE.TorusKnotGeometry(6, 2, 60, 8).toNonIndexed(), p = g.attributes.position.array, u = g.attributes.uv.array, c = Float32Array.from(p, (_, i) => (i % 7) / 8), H = THREE.DataUtils.toHalfFloat, w = weld([{ p, u, c, l: 3 }, { p, u, c, l: 5 }], H), N = p.length / 3; let off = 0;
+  for (let i = 0; i < N * 2; i++) { const v = w.I[i], j = i % N; for (let k = 0; k < 3; k++) if (w.P[v * 3 + k] !== p[j * 3 + k] || w.C[v * 4 + k] !== H(c[j * 3 + k])) off++; if (w.U[v * 2] !== u[j * 2] || w.C[v * 4 + 3] !== H(i < N ? 3 : 5)) off++; } if (w.I.length !== N * 2 || off) fail('a welded room has moved corners', off);
+  const s = new THREE.SphereGeometry(1, 40, 30), f = farIndex(s, 0.2); if (!f.length || f.length > s.index.count / 2 || f.some(i => i >= s.attributes.position.count)) fail('a far shape', f.length, s.index.count);
+  const im = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 2, 3), new THREE.MeshLambertMaterial({ color: 0x806040 }), 3), M = new THREE.Matrix4(), V = new THREE.Vector3(); for (let i = 0; i < 3; i++) im.setMatrixAt(i, M.makeRotationY(i).scale(V.set(1, 2, 0.5)).setPosition(i * 5, 1, 2)); im.count = 2; im.position.x = 4; im.updateMatrixWorld();
+  const n = im.geometry.attributes.position.count, o = { p: new Float32Array(n * 9).fill(9), n: new Int16Array(n * 12), c: new Uint16Array(n * 12), u: null }; copyOut(THREE, im, o); for (let i = 0; i < 2; i++) { im.getMatrixAt(i, M); M.premultiply(im.matrixWorld); for (let j = 0; j < n; j++) { V.fromBufferAttribute(im.geometry.attributes.position, j).applyMatrix4(M); if (Math.hypot(V.x - o.p[(i * n + j) * 3], V.y - o.p[(i * n + j) * 3 + 1], V.z - o.p[(i * n + j) * 3 + 2]) > 1e-4) { fail('a small thing copied out of its place', i, j); break; } } }
+  if (o.p.slice(n * 6).some(x => x)) fail('a copy not in use is drawn'); }
 { // the fast Math.hypot of index.html takes four numbers at most
   for (const f of fs.readdirSync('.')) if (f.endsWith('.mjs') && !f.includes('test')) for (const m of fs.readFileSync(f, 'utf8').matchAll(/Math\.hypot\(([^()]*)\)/g)) if (m[1].split(',').length > 4) fail('Math.hypot with more than four', f, m[0]); }
 console.log(bad ? `SPEED FAIL (${bad})` : 'SPEED OK'); process.exitCode = bad ? 1 : 0;

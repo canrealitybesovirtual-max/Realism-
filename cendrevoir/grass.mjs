@@ -5,6 +5,8 @@
 // October: mostly green, some patches yellowing, a few dry seed stems; tips sway with the wind.
 // opts.land = { data, NX, NZ, C, x0, z0 } (outside.mjs) makes the patch for the land outside the walls: R,G = height (y + 6 in
 // 1/2048 m), B = grass, A = how tall (low half) and whether it is straw (high half): verges and meadows knee-high, stubble.
+import { shed } from './lean.mjs';
+import { tiles } from './thin.mjs';
 // the same lawns beyond the blades: the ground takes the tufts' colour, their yellowing patches and a dappled nap as the blades
 // give out, so no ring of longer grass walks round with you
 export function farSward(THREE, mat, R) {
@@ -66,10 +68,12 @@ export function makeGrass(THREE, scene, P, T, uTime, opts = {}) {
       const b = t * 8 + q * 4; idx.set([b, b + 1, b + 2, b, b + 2, b + 3], t * 12 + q * 6);
     }
   }
+  // the triangles lie in squares of 8 x 8 tufts: only those with lawn in them, within reach and in the picture are drawn
+  const TQ = 8, TN = Math.ceil(N / TQ), at0 = new Int32Array(TN * TN), atN = new Int32Array(TN * TN); { const src = idx.slice(); let w = 0; for (let J = 0; J < TN; J++) for (let I = 0; I < TN; I++) { at0[J * TN + I] = w; for (let j = J * TQ; j < Math.min(N, J * TQ + TQ); j++) for (let i = I * TQ; i < Math.min(N, I * TQ + TQ); i++) { const t = (j * N + i) * 12; for (let k = 0; k < 12; k++) idx[w++] = src[t + k]; } atN[J * TN + I] = w - at0[J * TN + I]; } }
   const geo = new THREE.BufferGeometry();
   geo.setAttribute('position', new THREE.BufferAttribute(pos, 3)); geo.setAttribute('uv', new THREE.BufferAttribute(uv, 2)); geo.setAttribute('aCell', new THREE.BufferAttribute(cell, 2));
   geo.setAttribute('normal', new THREE.BufferAttribute(new Float32Array(nT * 8 * 3).map((_, i) => (i % 3 === 1 ? 1 : 0)), 3));
-  geo.setIndex(new THREE.BufferAttribute(idx, 1));
+  geo.setIndex(new THREE.BufferAttribute(idx, 1)); shed(geo, ['normal', 'uv', 'aCell']);
 
   const U = { uGrassMap: { value: map }, uGB: { value: new THREE.Vector4(x0, z0, 1 / (NX * C), 1 / (NZ * C)) }, uGN: { value: new THREE.Vector2(NX, NZ) }, uGP: { value: new THREE.Vector3(s, W, R) }, uGH: { value: new THREE.Vector2(O ? 2048 : 4096, O ? 6 : 2) }, uTime };
   const mat = new THREE.MeshLambertMaterial({ map: tex, alphaTest: 0.5, side: THREE.DoubleSide });
@@ -104,10 +108,19 @@ export function makeGrass(THREE, scene, P, T, uTime, opts = {}) {
   };
   mat.customProgramCacheKey = () => 'grass5' + (lite ? 'l' : '') + (O ? 'o' : '');
   // is there any lawn within reach of the patch? (squares of 4 m that hold some; down on the quays and in most streets there is none)
-  const Q = 4, QX = Math.ceil(NX * C / Q), QZ = Math.ceil(NZ * C / Q), lawn = new Uint8Array(QX * QZ);
-  for (let j = 0; j < NZ; j++) for (let i = 0; i < NX; i++) if (data[(j * NX + i) * 4 + 2] > 0) lawn[Math.floor(j * C / Q) * QX + Math.floor(i * C / Q)] = 1;
+  const Q = 4, QX = Math.ceil(NX * C / Q), QZ = Math.ceil(NZ * C / Q), lawn = new Uint8Array(QX * QZ), yLo = new Float32Array(QX * QZ).fill(1e9), yHi = new Float32Array(QX * QZ).fill(-1e9);
+  for (let j = 0; j < NZ; j++) for (let i = 0; i < NX; i++) if (data[(j * NX + i) * 4 + 2] > 0) { const q = Math.floor(j * C / Q) * QX + Math.floor(i * C / Q), d = (j * NX + i) * 4, y = (data[d] * 256 + data[d + 1]) / (O ? 2048 : 4096) - (O ? 6 : 2); lawn[q] = 1; if (y < yLo[q]) yLo[q] = y; if (y > yHi[q]) yHi[q] = y; }
   const near = (x, z) => { if (cur !== null) return true; const r = R + Q, a = Math.floor((x - x0) / Q), b = Math.floor((z - z0) / Q), n = Math.ceil(r / Q); for (let j = Math.max(0, b - n); j <= Math.min(QZ - 1, b + n); j++) for (let i = Math.max(0, a - n); i <= Math.min(QX - 1, a + n); i++) if (lawn[j * QX + i]) { const dx = Math.max(0, x0 + i * Q - x, x - x0 - (i + 1) * Q), dz = Math.max(0, z0 + j * Q - z, z - z0 - (j + 1) * Q); if (dx * dx + dz * dz < R * R) return true; } return false; };
   const mesh = new THREE.Mesh(geo, mat); mesh.frustumCulled = false; mesh.receiveShadow = true; mesh.name = 'grass';
+  const RUN = tiles(mesh, TN * TN), fr = new THREE.Frustum(), pm = new THREE.Matrix4(), sph = new THREE.Sphere(), ev = new THREE.Vector3();
+  mesh.onBeforeRender = (r, sc, cam) => { RUN.n = 0; ev.setFromMatrixPosition(cam.matrixWorld); fr.setFromProjectionMatrix(pm.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse));
+    for (let J = 0; J < TN; J++) for (let I = 0; I < TN; I++) { // where the shader puts this square: a square cut by the wrap lies at the rim, where no tuft is left (but for the last metres of the furthest)
+      const ax = (I * TQ + 0.5) * s, bx = (Math.min(N, I * TQ + TQ) - 0.5) * s, az = (J * TQ + 0.5) * s, bz = (Math.min(N, J * TQ + TQ) - 0.5) * s, wx = Math.floor((ev.x - ax) / W + 0.5), wz = Math.floor((ev.z - az) / W + 0.5), ux = Math.floor((ev.x - bx) / W + 0.5), uz = Math.floor((ev.z - bz) / W + 0.5); let on = false;
+      for (let q = 0; q < 4 && !on; q++) { if ((q & 1 && ux === wx) || (q & 2 && uz === wz)) continue; const X0 = ax + W * (q & 1 ? ux : wx) - s, X1 = bx + W * (q & 1 ? ux : wx) + s, Z0 = az + W * (q & 2 ? uz : wz) - s, Z1 = bz + W * (q & 2 ? uz : wz) + s, dx = Math.max(X0 - ev.x, 0, ev.x - X1), dz = Math.max(Z0 - ev.z, 0, ev.z - Z1); if (dx * dx + dz * dz > R * R) continue; if (cur !== null) { on = true; break; }
+        let lo = 1e9, hi = -1e9; for (let j = Math.max(0, Math.floor((Z0 - z0) / Q)), je = Math.min(QZ - 1, Math.floor((Z1 - z0) / Q)); j <= je; j++) for (let i = Math.max(0, Math.floor((X0 - x0) / Q)), ie = Math.min(QX - 1, Math.floor((X1 - x0) / Q)); i <= ie; i++) { const k = j * QX + i; if (lawn[k]) { if (yLo[k] < lo) lo = yLo[k]; if (yHi[k] > hi) hi = yHi[k]; } } if (hi < lo) continue;
+        sph.center.set((X0 + X1) / 2, (lo + hi) / 2 + 0.2, (Z0 + Z1) / 2); sph.radius = Math.hypot(X1 - X0, Z1 - Z0, hi - lo + 0.8) / 2 + 0.3; on = fr.intersectsSphere(sph); }
+      if (on) RUN.put(at0[J * TN + I], atN[J * TN + I]); }
+    RUN.set(); };
   scene.add(mesh);
   const at = (x, z) => { const i = Math.floor((x - x0) / C), j = Math.floor((z - z0) / C); return i >= 0 && j >= 0 && i < NX && j < NZ && data[(j * NX + i) * 4 + 2] > 0; };   // is it lawn here?
   // another stretch of land under the same patch (the hill, Haut-Val: uplands.mjs); null = its own again

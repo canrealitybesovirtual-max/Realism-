@@ -4,6 +4,7 @@
 // The washing is a second mesh per square whose vertices know their household's hours: pieces are pegged out one by one in
 // the morning, taken in one by one before dusk, or when it has rained long enough for that household; all on the GPU.
 // The morning's bread bags and milk are two small instanced sets; the bags follow the door leaves they hang on.
+import { shed } from './lean.mjs';
 import { PLANT, hash, at } from './facade-plan.mjs';
 import { deadDay, holiday } from './season.mjs';
 import { buildRide, lean, rideMatrix } from './bikes.mjs';
@@ -181,8 +182,9 @@ export function makeFacades(THREE, scene, P, T, { steps, leaves, avoid = [], cat
   // ------------------------------------------------ into meshes: near parts after the rest in one buffer, a draw range by distance
   const meshes = []; const f3 = (a, n) => new THREE.BufferAttribute(new Float32Array(a), n), cat = (a, b) => { const o = new Float32Array(a.length + b.length); o.set(a); o.set(b, a.length); return o; };
   const gate = (mesh, far, all, ranged) => { const G = mesh.geometry, c = G.boundingSphere.center, r = G.boundingSphere.radius; mesh.onBeforeRender = (_r, _s, cam) => { const e = cam.matrixWorld.elements, d = Math.hypot(e[12] - c.x, e[13] - c.y, e[14] - c.z) - r; G.setDrawRange(0, d > GONE ? 0 : ranged && d > FAR ? far : all); }; if (ranged) mesh.onBeforeShadow = () => G.setDrawRange(0, far); };
-  for (const [B0, B1] of bins.values()) { const G = new THREE.BufferGeometry(); G.setAttribute('position', new THREE.BufferAttribute(cat(B0.p, B1.p), 3)); G.setAttribute('normal', new THREE.BufferAttribute(cat(B0.n, B1.n), 3)); G.setAttribute('uv', new THREE.BufferAttribute(cat(B0.u, B1.u), 2)); G.setAttribute('color', new THREE.BufferAttribute(cat(B0.c, B1.c), 3)); G.setAttribute('aS', new THREE.BufferAttribute(new Uint8Array(cat(B0.s, B1.s)), 2, true)); G.computeBoundingSphere();
+  for (const [B0, B1] of bins.values()) { const G = new THREE.BufferGeometry(); G.setAttribute('position', new THREE.BufferAttribute(cat(B0.p, B1.p), 3)); G.setAttribute('normal', new THREE.BufferAttribute(cat(B0.n, B1.n), 3)); G.setAttribute('uv', new THREE.BufferAttribute(cat(B0.u, B1.u), 2)); G.setAttribute('color', new THREE.BufferAttribute(cat(B0.c, B1.c), 3)); G.setAttribute('aS', new THREE.BufferAttribute(new Uint8Array(cat(B0.s, B1.s)), 2, true)); G.computeBoundingSphere(); shed(G, ['normal', 'uv', 'color', 'aS']);
     const m = new THREE.Mesh(G, mat); m.customDepthMaterial = dmat; m.castShadow = m.receiveShadow = true; m.matrixAutoUpdate = false; m.name = 'facades'; gate(m, B0.p.length / 3, (B0.p.length + B1.p.length) / 3, true); scene.add(m); meshes.push(m); }
+  bins.clear();   // (six million numbers: they are in the meshes now)
 
   // ------------------------------------------------ the washing
   const U = { uMin: { value: 720 }, uDay: { value: 0 }, uWetK: { value: 0 }, uT: { value: 0 } };
@@ -219,7 +221,8 @@ export function makeFacades(THREE, scene, P, T, { steps, leaves, avoid = [], cat
       else { panel(it.h, 0, 1, 0, 0); nn3 = null; for (const s of [-1, 1]) wAdd(bx(0.011, 0.05, 0.016, s * it.w * 0.36, -0.008, 0), on(F, q.s - it.s, by, bd), H(q.key, k, s) < 0.5 ? '#b39a6c' : '#7f97a4'); } });
     nn3 = null;
   });
-  for (const B of wbins.values()) { const G = new THREE.BufferGeometry(); G.setAttribute('position', f3(B.p, 3)); G.setAttribute('normal', f3(B.n, 3)); G.setAttribute('uv', f3(B.u, 2)); G.setAttribute('color', f3(B.c, 3)); G.setAttribute('aT', f3(B.t, 4)); G.setAttribute('aK', f3(B.k, 4)); G.computeBoundingSphere(); const m = new THREE.Mesh(G, wmat); m.receiveShadow = true; m.matrixAutoUpdate = false; m.name = 'washing'; gate(m, 0, B.p.length / 3, false); scene.add(m); meshes.push(m); }
+  for (const B of wbins.values()) { const G = new THREE.BufferGeometry(); G.setAttribute('position', f3(B.p, 3)); G.setAttribute('normal', f3(B.n, 3)); G.setAttribute('uv', f3(B.u, 2)); G.setAttribute('color', f3(B.c, 3)); G.setAttribute('aT', f3(B.t, 4)); G.setAttribute('aK', f3(B.k, 4)); G.computeBoundingSphere(); const m = new THREE.Mesh(G, wmat); m.receiveShadow = true; m.matrixAutoUpdate = false; m.name = 'washing'; gate(m, 0, B.p.length / 3, false); shed(G, ['normal', 'uv', 'color', 'aT', 'aK']); scene.add(m); meshes.push(m); }
+  wbins.clear();
 
   // ------------------------------------------------ the morning's bread and milk: the rounds pass from five, taken in by 9 at the latest
   const bag = [], bagAdd = (l, G, col, cell = null, m = null) => { G = G.index ? G.toNonIndexed() : G; if (m) G.applyMatrix4(m); const p = G.attributes.position, n = G.attributes.normal, u = G.attributes.uv, c = lin(col), uv = cell ? uvIn(cell) : null; for (let i = 0; i < p.count; i++) l.push([p.getX(i), p.getY(i), p.getZ(i), n.getX(i), n.getY(i), n.getZ(i), ...(uv ? uv(u.getX(i), u.getY(i)) : WU), ...c]); };

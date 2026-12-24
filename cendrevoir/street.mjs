@@ -3,6 +3,7 @@
 // stones. Every sign face, bollard paint job and stone is painted or shaped for itself (seeded): sun-bleached, chipped to
 // rust, rain-streaked, with the odd sticker. Castings, posts and iron are merged in 60 m squares of the town (frustum culled;
 // past 45 m small parts go and round shapes are simpler); the few flat and printed faces are one mesh each.
+import { sent } from './lean.mjs';
 import { wets } from './wet.mjs';
 import { addDetail } from './detail.mjs';
 import { GRATE_R, PIT, GUARD_R, GUARD_H } from './street-plan.mjs';
@@ -24,7 +25,7 @@ export function makeStreet(THREE, scene, P, T) {
         near(); m.onBeforeShadow = near; m.onBeforeRender = (_r, _s, cam) => { const e = cam.matrixWorld.elements, d = Math.hypot(e[12] - c.x, e[13] - c.y, e[14] - c.z) - r; if (d > FAR) g.setDrawRange(n1, n0 + n2); else near(); }; } } return this.q.size; } }
   const at = (x, y, z, yaw = 0) => Mat().makeRotationY(yaw).setPosition(x, y, z), face = n => Math.atan2(n[0], n[1]);
   const canvas = (w, h) => { const c = document.createElement('canvas'); c.width = w; c.height = h; return [c, c.getContext('2d')]; };
-  const texOf = (c, near = true) => { const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; if (near) t.magFilter = THREE.NearestFilter; t.anisotropy = 4; return t; };
+  const texOf = (c, near = true) => { const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; if (near) t.magFilter = THREE.NearestFilter; t.anisotropy = 4; return sent(t); };
 
   // ------------------------------------------------ the sign atlas: every face its own cell (300 px a metre)
   const AW = 1024, AH = 1920, [ac, g] = canvas(AW, AH), PX = 300; let ay = 0, seed = 1; const shelves = [];

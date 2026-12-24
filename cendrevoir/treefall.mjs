@@ -60,5 +60,6 @@ export function makeTreefall(THREE, scene, P, crowns) {
       const s = 0.85 + 0.3 * d.t; im.setMatrixAt(i, m4.compose(new THREE.Vector3(d.x, d.y, d.z), q, new THREE.Vector3(s, s, s))); if (COL[k]) im.setColorAt(i, c.setRGB(...COL[k](d.t))); });
     im.receiveShadow = true; im.castShadow = k === 'crownApple'; im.computeBoundingSphere(); scene.add(im); meshOf[k] = im;
   }
+  meshes.length = 0;   // (a list of every mesh, kept alive by the functions above, holds on to what is taken out of the scene later)
   return { counts, meshOf, at: Object.fromEntries(Object.entries(kinds).map(([k, L]) => [k, L.slice(0, 3).map(d => [+d.x.toFixed(2), +d.y.toFixed(3), +d.z.toFixed(2)])])) };
 }

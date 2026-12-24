@@ -1,6 +1,7 @@
 // Cendrevoir: what hangs on the walls indoors. One canvas atlas (material i_art) of paintings, old photographs, enamel
 // advertising plates, trade posters and the notices every public room in France has (exit light, extinguisher sign).
 // The layout is pure (interior.mjs asks for uv rects in Node too); drawArt paints it at load. All brands are invented.
+import { sent } from './lean.mjs';
 import { RUGCELLS } from './rugart.mjs';
 export const ART_W = 1024, ART_H = 896;
 const S = 112;                                                             // pixels a metre at the usual size
@@ -122,5 +123,5 @@ export const SUBJECT = { canal: ['canal1', 'canal2', 'photo2'], mountain: ['vosg
 export function artTexture(THREE) {
   const cv = document.createElement('canvas'); cv.width = ART_W; cv.height = ART_H; const g = cv.getContext('2d', { willReadFrequently: true }); g.fillStyle = '#8a7a60'; g.fillRect(0, 0, ART_W, ART_H); let k = 1;
   for (const [, c] of cell) { g.save(); g.translate(c.x, c.y); g.beginPath(); g.rect(0, 0, c.w, c.h); g.clip(); g.__x = c.x; g.__y = c.y; g.__s = [c.w, c.h]; c.draw(g, RND(k++)); g.restore(); }
-  const t = new THREE.CanvasTexture(cv); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4; return t;
+  const t = new THREE.CanvasTexture(cv); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4; return sent(t);
 }

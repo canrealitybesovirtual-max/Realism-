@@ -5,6 +5,7 @@
 // black outline, an outer colour outline with drips, a tag over it), and the small stuff: stars, hearts, smileys,
 // clovers, arrows, numbers. The letters are drawn from a single-stroke alphabet with per-letter slant, size and
 // wobble, never a font. DRENN and SAIYY are on every wall. Four panels in one atlas, placed so no two alike are close.
+import { sent } from './lean.mjs';
 export function makeGraffiti(THREE, scene, P, ivy = []) {
   // ---------------------------------------------------------------- the single-stroke alphabet (x 0..w, y 0 top .. 1 base)
   const L = {
@@ -186,7 +187,7 @@ export function makeGraffiti(THREE, scene, P, ivy = []) {
   }
   for (let k = 0; k < 4; k++) panel((k % 2) * PW, Math.floor(k / 2) * PH, k + 1);
   tmp.width = tmp.height = 1;
-  const tex = new THREE.CanvasTexture(cv); tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 4;
+  const tex = sent(new THREE.CanvasTexture(cv)); tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 4;
   const mat = new THREE.MeshLambertMaterial({ map: tex, transparent: true, depthWrite: false, alphaTest: 0.02, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
 
   // ---------------------------------------------------------------- where: the wharf walls beside the bridges, clear of stairs, doors, the lavoir, lifebuoys, ivy

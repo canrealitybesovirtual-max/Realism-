@@ -47,12 +47,16 @@ export function makeSunPatches(THREE, SHOPLIT, interiors, getDay, getSun) {
       sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vPW;').replace('#include <project_vertex>', '#include <project_vertex>\nvPW = (modelMatrix * vec4(transformed, 1.0)).xyz;');
       sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>' + PARS).replace('#include <opaque_fragment>', `{
           vec3 pn = normalize(cross(dFdx(vPW), dFdy(vPW)));
-          #ifdef USE_MAP
+          #ifdef ROOMS
+            // a whole room in one mesh (roommerge.mjs): the same three cases as below, by the layer of its texture (0 painted, 1 oak)
+            float vmx = max(max(vColor.r, vColor.g), max(vColor.b, 0.02)); vec3 alb = vLy < 0.5 ? min(vColor.rgb * 1.7, vec3(0.8)) : vLy < 1.5 ? sampledDiffuseColor.rgb * 0.6 * vColor.rgb / vmx : sampledDiffuseColor.rgb * mix(vec3(1.0), vColor.rgb / vmx, 0.6);
+          #elif defined(USE_MAP)
             vec3 alb = sampledDiffuseColor.rgb;
           #else
             vec3 alb = vec3(0.75);
           #endif
-          #if defined(OAKC) && defined(USE_COLOR)
+          #ifdef ROOMS
+          #elif defined(OAKC) && defined(USE_COLOR)
             alb *= 0.6 * vColor.rgb / max(max(vColor.r, vColor.g), max(vColor.b, 0.02));   // a pale grain that takes its colour from the piece: without it the sun turns oak white
           #elif defined(USE_COLOR) && !defined(USE_MAP)
             alb = min(vColor.rgb * 1.7, vec3(0.8));   // painted things: their own colour (the baked light in it is about 0.6 this near a window), so red cloth in the sun is bright red, not white

@@ -118,6 +118,8 @@ import { makeStainedLight } from './stained.mjs';
 import { makeHautVal } from './hvlife.mjs';
 import { makeSunPatches } from './sunpatch.mjs';
 import { makeHomeLights } from './homelight.mjs';
+import { mergeRooms } from './roommerge.mjs';
+import { guard } from './lean.mjs';
 import { makeMirrors } from './mirror.mjs';
 import { makeHomeMirrors } from './homemirror.mjs';
 import { makeFish } from './fish.mjs';
@@ -740,6 +742,7 @@ makeMirrors(THREE, SHOPLIT, T.interiors, M.water.userData.u.uSkyHor);   // the c
 makeHomeMirrors(THREE, SHOPLIT, M.water.userData.u.uSkyHor);                 // and the looking glasses in the homes a room of their own
 const SUNP = makeSunPatches(THREE, SHOPLIT, T.interiors, () => DAY, () => sun);   // the sun through shop and house windows onto their floors
 const HOMEL = makeHomeLights(THREE, SHOPLIT, T, P);                        // which living rooms are lit of an evening (homelight.mjs)
+const ROOMS = QS.get('rooms') !== 'off' ? mergeRooms(THREE, scene, { M, T, SHOPLIT, ICULL }) : null;   // then each ground-floor room is one mesh, one draw (roommerge.mjs)
 const DIAL = makeSundial(THREE, scene, M, () => DAY, uvOf, TILE);   // the sundial over the south door (true solar time)
 T.chimneys.push(...T.village.vchim);                                         // Haut-Val's hearths smoke with the town's; the storks and pigeons keep to the town
 const VIBES = makeVibes(THREE, scene, P, T, sunDir, groundAt, M.weatherU);     // atmosphere: light shafts, dust, footsteps, wind, water, birds, bells
@@ -985,7 +988,7 @@ function step(dt) {
   { const G = LOCK.S, moving = G.gate.up !== G.want.up || G.gate.low !== G.want.low || (ROW?.R.on && Math.abs(ROW.R.v) + Math.abs(ROW.R.w) > 0.05);   // gates swinging, the boat rowed: their shadows follow (4 a second)
     if (moving && (shT += dt) > 0.25 && DAY.D.el > -1) { shT = 0; sun.shadow.needsUpdate = true; renderer.shadowMap.needsUpdate = true; } }
   nearDoor(dt); SHUTD.update(CAVE.level > 0); TOUCH.update();
-  FAUNA.eye(camera); FAUNA.sun(DAY.D.lightDir ?? DAY.D.sunDir, sun.intensity / 2.2); const _wet = Math.max(WEATHER.W.I, WEATHER.W.S * 0.7);                                      // snow sends the animals in as rain does, flurries do not
+  FAUNA.lod = renderer.xr.isPresenting ? 45 : 26; FAUNA.eye(camera); FAUNA.sun(DAY.D.lightDir ?? DAY.D.sunDir, sun.intensity / 2.2); const _wet = Math.max(WEATHER.W.I, WEATHER.W.S * 0.7);                                      // snow sends the animals in as rain does, flurries do not
   { const f = FAUNA.fright, L = BODIES.live, c = M.water.userData.u.uSkyHor.value, k = Math.min(1, 0.3 + sun.intensity / 1.5); f.t -= dt; for (let i = 0; i < L.length; i++) { const b = L[i]; if (b.vx * b.vx + b.vz * b.vz + b.vy * b.vy > 3) { f.t = 0.15; f.x = b.x; f.y = b.y; f.z = b.z; } } FAUNA.water.r = c.r * k; FAUNA.water.g = c.g * k; FAUNA.water.b = c.b * k; }   // a ball or a boule among them frightens the animals; wakes take the sky's colour
   LIFE.update(dt, PL.pos, speed > 4 && wish.lengthSq() > 0.1, Math.max(_wet, DAY.night() > 0.35 ? 1 : 0)); SWANS.update(dt, PL.pos, DAY.night()); FISH.update(dt, PL.pos, Math.min(1, 0.3 + sun.intensity / 1.5)); BUGS.update(dt, PL.pos, DAY.D.min, Math.min(1.4, sun.intensity / 1.6), WEATHER.W.rain); { const _den = WEATHER.W.cold.sn > 0.03 ? 1 : _wet; DOGS.update(dt, PL.pos, _den); CATS.update(dt, PL.pos, speed > 4 && wish.lengthSq() > 0.1, _den); } SQUIR.update(dt, PL.pos, speed > 4 && wish.lengthSq() > 0.1, _wet); STORKS.update(dt, PL.pos); HERONS.update(dt, PL.pos); CORV.update(dt, PL.pos, DAY.night() > 0.3 || _wet > 0.3); FOUNT.update(dt, Math.min(1, 0.22 + sun.intensity / 1.5), renderer.xr.isPresenting ? 900 : renderer.getDrawingBufferSize(_dbs).y / 2, M.water.userData.u.uSkyHor.value); NLIFE.update(dt, DAY.night() * (1 - Math.min(1, WEATHER.W.I * 2.5)), renderer.xr.isPresenting ? 900 : renderer.getDrawingBufferSize(_dbs).y / 2); MURM.update(dt, DAY.D.min, DAY.sunset(), scene.fog.color, WEATHER.W.k, WEATHER.W.rk); PUD.update(WEATHER.W.wet, Math.min(1, 0.22 + sun.intensity / 1.5)); MARELLE.update(dt, WEATHER.W.wet, SNOW.depth?.(37.2, 42.3) ?? 0); DRIPS.update(dt, camera, WEATHER.W.wet, WEATHER.W.I, M.water.userData.u.uSkyHor.value, COVER.open); WEBS.update(DAY.D.min, WEATHER.W.wet, Math.min(1, sun.intensity / 1.5)); DEW.update(DAY.D.min, DAY.D.el, WEATHER.W.rk, Math.min(1, sun.intensity / 1.5)); VFOG.update(dt, camera, DAY.D.min, WEATHER.W.mode, WEATHER.W.rk, scene.fog.color, sun.color, Math.max(0, Math.min(1, DAY.D.el / 8)));
   DIAL.update(); STAIN.update(); HVAL.update(); SUNP.update();
@@ -1042,13 +1045,15 @@ ITEMS.load(SAVED?.use); BOOK.load(SAVED?.book); FISHING.load(SAVED?.fish); PLAY.
 document.getElementById('newday').onclick = () => { try { localStorage.removeItem(SAVE_K); } catch { } location.reload(); };
 setInterval(saveGame, 20000);
 addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') saveGame(); });
-addEventListener('pagehide', saveGame);
+addEventListener('pagehide', saveGame); guard(renderer.domElement, saveGame);
 const SIGHT = makeSight(THREE, scene, camera, renderer, P, T, { skip: [rig, SKYG], towns: TOWNS, off: QS.get('sight') === 'off' });   // leaves out of each picture what the houses hide
+FAUNA.hid = (x, y, z, r) => SIGHT.on && SIGHT.evals > 0 && SIGHT.HZ.hidden(x - r, y - r, z - r, x + r, y + 2 * r, z + r);   // nor a pigeon behind the houses
 const FARROOMS = makeFarRooms(THREE, scene, SIGHT.RM);
+if (QS.get('gang') !== 'off') SIGHT.gang();   // small still things of one look are one draw (gang.mjs)
 const WARM = makeWarm(THREE, renderer, scene, camera, POST); WARM.first();                 // shaders compiled side by side, and ahead of time
 RAYS.stop(); Math.hypot = (a, b = 0, c = 0, d = 0) => Math.sqrt(a * a + b * b + c * c + d * d);      // the browser's own packs its arguments into an array: a few thousand calls a frame, all garbage
 renderer.setAnimationLoop(frame);
-window.__THREE = THREE; window.__cdv = { WARM, world, FLOES, FAUNA, VOILE, HVAL, FEASTS, FIRE, FERME, FASC, MILL, PHYS, SIGHT, SHUTD, BOOK, BODIES, PLAY, PETANQUE, THROW, SWING, HIGH, SNOW, ADVENT, UPL, FOLIAGE, ROLLS, AFLOAT, HOTEL, SURF, WATER, DUNK, OUTSIDE, GATES, GRASSOUT, SEAS, YEAR, CAL, TREEY, UP, CAVE, FACADE, ITEMS, STREET, RUN, COVER, STORM, WIND, hemi, ICULL, RUST, MOSS, PUD, STAIRS, FOUNT, CORV, BUGS, FISH, SUNP, STAIN, STEPS, DSIGN, DIAL, GARG, VENTS, SET, saveGame, loadGame, MAP, SEATS, TABLE, FISHING, BELLS, GRAF, BIRDH, HFRONT, REEDS, SHROOMS, FALL, WEBS, DROPS, CRUISE, CIVIC, VANE, ROOFS, CROPS, GARD, SQUIR, DOGS, SWANS, LITTER, groundAt, FLAGS, SHUT, GRASS, DEW, VFOG, DRIPS, CONTR, MURM, POST, NLIFE, HERONS, STORKS, CATS, CLUT, MYSH, CLOUDS, WEATHER, SHOP, DAY, VIBES, LIFE, BOATS, ROW, LOCK, use, P, T, PL, LEAVES, toggleLeaf, M, sun, teleport, keys, renderer, scene, camera, world, frame, step, rig, XR, headW, setPose: (yaw, pitch) => { PL.yaw = yaw; PL.pitch = pitch; } };
+window.__THREE = THREE; window.__cdv = { ROOMS, SHOPLIT, WARM, world, FLOES, FAUNA, VOILE, HVAL, FEASTS, FIRE, FERME, FASC, MILL, PHYS, SIGHT, SHUTD, BOOK, BODIES, PLAY, PETANQUE, THROW, SWING, HIGH, SNOW, ADVENT, UPL, FOLIAGE, ROLLS, AFLOAT, HOTEL, SURF, WATER, DUNK, OUTSIDE, GATES, GRASSOUT, SEAS, YEAR, CAL, TREEY, UP, CAVE, FACADE, ITEMS, STREET, RUN, COVER, STORM, WIND, hemi, ICULL, RUST, MOSS, PUD, STAIRS, FOUNT, CORV, BUGS, FISH, SUNP, STAIN, STEPS, DSIGN, DIAL, GARG, VENTS, SET, saveGame, loadGame, MAP, SEATS, TABLE, FISHING, BELLS, GRAF, BIRDH, HFRONT, REEDS, SHROOMS, FALL, WEBS, DROPS, CRUISE, CIVIC, VANE, ROOFS, CROPS, GARD, SQUIR, DOGS, SWANS, LITTER, groundAt, FLAGS, SHUT, GRASS, DEW, VFOG, DRIPS, CONTR, MURM, POST, NLIFE, HERONS, STORKS, CATS, CLUT, MYSH, CLOUDS, WEATHER, SHOP, DAY, VIBES, LIFE, BOATS, ROW, LOCK, use, P, T, PL, LEAVES, toggleLeaf, M, sun, teleport, keys, renderer, scene, camera, world, frame, step, rig, XR, headW, setPose: (yaw, pitch) => { PL.yaw = yaw; PL.pitch = pitch; } };
 if (QS.has('nostart')) document.getElementById('start').style.display = 'none';
 </script>
 </body>

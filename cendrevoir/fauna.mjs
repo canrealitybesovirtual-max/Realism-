@@ -7,6 +7,7 @@
 // The makers (life, swans, herons, storks, corvids, cats, dogs, squirrels) keep the brains; here there are only bodies.
 import { mul, joint, at, basis, boneTo, hex, hs } from './fermebeasts.mjs';
 import { SHAPES } from './fauna-shapes.mjs';
+import { farIndex } from './thin.mjs';
 const cl = (v, a = 0, b = 1) => Math.max(a, Math.min(b, v)), mix = (a, b, t) => a + (b - a) * t, ss = t => (t <= 0 ? 0 : t >= 1 ? 1 : t * t * (3 - 2 * t));
 const M12 = () => new Float64Array(12), _a = M12(), _s = M12(), I0 = Float64Array.from([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0]);
 // scale a bone about a rest point
@@ -67,8 +68,11 @@ function makeFauna(THREE, scene) {
         { int R = int(vR + 0.5); if (R > 0) diffuseColor.rgb *= coat(vRP, R, vC0, vC1, normalize(vViewPosition), normalize(vNormal)); }`); };
     mat.customProgramCacheKey = () => 'fauna1' + name; o.shade?.(mat);
     const mesh = new THREE.Mesh(g, mat); mesh.frustumCulled = false; mesh.receiveShadow = true; mesh.castShadow = false; mesh.matrixAutoUpdate = false; mesh.name = 'fauna ' + name; scene.add(mesh);
-    const B = Array.from({ length: NB }, M12), A = Array.from({ length: n }, () => ({ seen: false, x: 0, z: 0, vx: 0, vz: 0, yaw: 0, ph: 0, y: 0, F: D.legs.map(() => ({ x: 0, y: 0, z: 0, fx: 0, fy: 0, fz: 0, st: 0, t: 0 })), P: null })), on = new Uint8Array(n), slot = slots; if (o.shadow !== false) slots += n;
-    const S = { name, D, n, mesh, tex, A, B, range: o.range ?? 120, on };
+    // far off, a few pixels tall: the same creature with half its triangles (thin.mjs)
+    g.computeBoundingBox(); const bb = g.boundingBox, tall = Math.max(bb.max.y - bb.min.y, bb.max.z - bb.min.z), gF = new THREE.InstancedBufferGeometry(), aF = new THREE.InstancedBufferAttribute(new Float32Array(n), 1); aF.setUsage(THREE.DynamicDrawUsage); for (const q in g.attributes) if (q !== 'aI') gF.setAttribute(q, g.attributes[q]); gF.setAttribute('aI', aF); gF.setIndex(new THREE.BufferAttribute(farIndex(g, tall / 11, ['aB', 'aM']), 1)); gF.instanceCount = 0;
+    const meshF = new THREE.Mesh(gF, mat); meshF.frustumCulled = false; meshF.receiveShadow = true; meshF.matrixAutoUpdate = false; meshF.visible = false; meshF.name = mesh.name + ' far'; scene.add(meshF);
+    const B = Array.from({ length: NB }, M12), A = Array.from({ length: n }, () => ({ seen: false, x: 0, Y: 0, sc: 1, z: 0, vx: 0, vz: 0, yaw: 0, ph: 0, y: 0, F: D.legs.map(() => ({ x: 0, y: 0, z: 0, fx: 0, fy: 0, fz: 0, st: 0, t: 0 })), P: null })), on = new Uint8Array(n), slot = slots; if (o.shadow !== false) slots += n;
+    const S = { name, D, n, mesh, meshF, tall, tex, A, B, range: o.range ?? 120, on };
     const c0 = [1, 1, 1], c1 = [1, 1, 1];
     S.color = (i, a, b, seed = hs(i, 5) * 40 + 1, v = 0) => { const q = (i * TW + NB * 3) * 4; data[q] = a[0]; data[q + 1] = a[1]; data[q + 2] = a[2]; data[q + 3] = seed; data[q + 4] = b[0]; data[q + 5] = b[1]; data[q + 6] = b[2]; data[q + 7] = v; tex.needsUpdate = true; };
     for (let i = 0; i < n; i++) S.color(i, c0, c1);
@@ -98,7 +102,7 @@ function makeFauna(THREE, scene) {
     function shadow(i, s, sc, k, h) { if (o.shadow === false) return; const q = (slot + i) * 4, r = D.foot; sA.array[q] = s.x; sA.array[q + 1] = (s.sy ?? s.y) + 0.012; sA.array[q + 2] = s.z; sA.array[q + 3] = s.yaw; sB.array[q] = r[0] * sc; sB.array[q + 1] = r[1] * sc; sB.array[q + 2] = h * sc; sB.array[q + 3] = k; S.sh = true; }
 
     // nobody can see it (too far, or behind you; eye() has run before anything is posed): it only keeps its place, and stands ready when you turn to it
-    let lx, lz; const away = (a, s) => { if (lx === undefined || (Math.abs(s.x - lx) + Math.abs(s.z - lz) < S.range + 2 && inView(s.x, s.z))) return false; a.x = s.x; a.z = s.z; a.yaw = s.yaw; a.vx = a.vz = a.v = 0; a.moving = false; a.seen = false; return true; };
+    let lx, lz; const away = (a, s) => { a.Y = s.y; a.sc = s.sc ?? 1; if (lx === undefined || (Math.abs(s.x - lx) + Math.abs(s.z - lz) < S.range + 2 && inView(s.x, s.z))) return false; a.x = s.x; a.z = s.z; a.yaw = s.yaw; a.vx = a.vz = a.v = 0; a.moving = false; a.seen = false; return true; };
     // ================================================================ a bird
     // s: x y z yaw(+z = its beak) pitch roll sc | nk [n1..n4, head] bends, hy look round, hr head roll, hz head thrust | open 0..1 wings, f1 f2 shoulder and wrist angles, tw twist | legs: 0 stand (planted), 1 tucked, 2 trailing, 3 none (afloat) | fan, tail | gnd(x, z), air, crouch, one = standing on one leg
     S.bird = (i, s, dt) => { const a = A[i]; if (away(a, s)) { on[i] = 1; shadow(i, s, s.sc ?? 1, s.shk ?? (s.legs > 1 ? 0 : 1), D.cy); return; } const sc = s.sc ?? 1, cy = Math.cos(s.yaw), sy = Math.sin(s.yaw), lm = s.legs ?? 0; walk(a, s, dt, sc); const T2 = a.ph * 12.566, mv = a.moving ? Math.min(1, a.v / (D.gait.min * 3)) : 0, crouch = s.crouch ?? 0;
@@ -130,7 +134,8 @@ function makeFauna(THREE, scene) {
 
     // which are drawn: posed ones within reach of the eye; call once a frame when all are posed
     S.hide = i => { on[i] = 0; if (o.shadow !== false) { sB.array[(slot + i) * 4 + 3] = 0; S.sh = true; } };
-    S.end = (px, pz) => { lx = px; lz = pz; let c = 0; for (let i = 0; i < n; i++) if (on[i] && (px === undefined || Math.abs(A[i].x - px) + Math.abs(A[i].z - pz) < S.range) && inView(A[i].x, A[i].z)) aI.array[c++] = i; g.instanceCount = c; mesh.visible = c > 0; if (c) { aI.needsUpdate = true; if (S.dirty) tex.needsUpdate = true; } S.dirty = false; if (S.sh) { sg.instanceCount = slots; sA.needsUpdate = sB.needsUpdate = true; S.sh = false; } };
+    S.end = (px, pz) => { lx = px; lz = pz; let c = 0, f = 0; const lim = tall * K.lod; for (let i = 0; i < n; i++) { if (!on[i]) continue; const a = A[i]; if (px !== undefined && Math.abs(a.x - px) + Math.abs(a.z - pz) >= S.range || !inView(a.x, a.z) || (K.hid !== null && !K.every && K.hid(a.x, a.Y, a.z, tall * a.sc))) continue; const dx = a.x - E.x, dz = a.z - E.z, q = lim * a.sc; if (K.lod && !K.every && dx * dx + dz * dz > q * q) aF.array[f++] = i; else aI.array[c++] = i; }
+      g.instanceCount = c; gF.instanceCount = f; mesh.visible = c > 0; meshF.visible = f > 0; if (c) aI.needsUpdate = true; if (f) aF.needsUpdate = true; if (c + f && S.dirty) tex.needsUpdate = true; S.dirty = false; if (S.sh) { sg.instanceCount = slots; sA.needsUpdate = sB.needsUpdate = true; S.sh = false; } };
     all[name] = S; return S;
   }
   const _t3 = [0, 0, 0];
@@ -140,7 +145,7 @@ function makeFauna(THREE, scene) {
   function eye(cam) { cam.getWorldPosition(_d); E.x = _d.x; E.z = _d.z; cam.getWorldDirection(_d); const l = Math.hypot(_d.x, _d.z); E.on = l > 0.75; E.fx = _d.x / (l || 1); E.fz = _d.z / (l || 1); E.c = Math.cos(Math.min(2.6, Math.atan(Math.tan(cam.fov * 0.00873) * Math.max(1, cam.aspect || 1)) / Math.max(l, 0.75) + 0.44)); }
   // can the eye see this spot (its picture, a little wider)? What comes and goes (in out of the rain) does it behind your back
   const sees = (x, z) => { const e = K.every; K.every = false; const r = inView(x, z); K.every = e; return r; };
-  const K = { scene, add, all, U, eye, sees, every: false, fright: { t: 0, x: 0, y: 0, z: 0 }, scared(x, y, z, r) { const f = K.fright; return f.t > 0 && Math.hypot(f.x - x, f.z - z) < r && Math.abs(f.y - y) < 2.5; },   // something thrown or kicked goes by (index.html)
+  const K = { lod: 26, hid: null, scene, add, all, U, eye, sees, every: false, fright: { t: 0, x: 0, y: 0, z: 0 }, scared(x, y, z, r) { const f = K.fright; return f.t > 0 && Math.hypot(f.x - x, f.z - z) < r && Math.abs(f.y - y) < 2.5; },   // something thrown or kicked goes by (index.html)
     water: { r: 0.6, g: 0.65, b: 0.7 }, sun(dir, k) { sm.uniforms.uSun.value.set(dir.x, dir.y, dir.z, dir.y > 0.05 ? cl(k) : 0); } };
   return K;
 }

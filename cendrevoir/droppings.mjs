@@ -57,5 +57,6 @@ export function makeDroppings(THREE, scene, P) {
   const im = new THREE.InstancedMesh(geo, mat, out.length), m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0);
   out.forEach((d, i) => im.setMatrixAt(i, m4.compose(new THREE.Vector3(d.x, d.y, d.z), q.setFromAxisAngle(up, d.rot), new THREE.Vector3(d.s, 1, d.s))));
   im.receiveShadow = true; im.computeBoundingSphere(); scene.add(im);
+  meshes.length = 0;   // (a list of every mesh, kept alive by the functions above, holds on to what is taken out of the scene later)
   return { n: out.length, at: out.slice(0, 8).map(d => [+d.x.toFixed(2), +d.y.toFixed(3), +d.z.toFixed(2)]) };
 }
