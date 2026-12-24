@@ -257,7 +257,7 @@ export function makeClutter(THREE, scene, P, T, M, mergeGeometries, WU = null) {
     const gc2 = document.createElement('canvas'); gc2.width = gc2.height = 32; const g3 = gc2.getContext('2d'), gr2 = g3.createRadialGradient(16, 16, 0, 16, 16, 16);   // the light it throws on the wall
     gr2.addColorStop(0, 'rgba(255,255,255,1)'); gr2.addColorStop(0.35, 'rgba(255,255,255,0.35)'); gr2.addColorStop(1, 'rgba(255,255,255,0)'); g3.fillStyle = gr2; g3.fillRect(0, 0, 32, 32);
     const im2 = inst(new THREE.PlaneGeometry(2.2, 2.6).translate(0, -0.25, -0.15), lanWall, lanterns, lp, null, false); if (im2) { lanWall.map = new THREE.CanvasTexture(gc2); im2.receiveShadow = false; } }
-  const nightLanterns = k => { lanGlass.color.copy(LAN_OFF).lerp(LAN_ON, Math.min(1, k * 1.4)).multiplyScalar(1 + k * 1.6); lanWall.color.setRGB(0.55, 0.36, 0.16).multiplyScalar(k * k); lanWall.visible = k > 0.02; };
+  const nightLanterns = k => { lanGlass.color.copy(LAN_OFF).lerp(LAN_ON, Math.min(1, k * 1.4)).multiplyScalar(1 + k * 1.6); lanWall.color.setRGB(0.55, 0.33, 0.15).multiplyScalar(k * k * 0.6); lanWall.visible = k > 0.02; };
 
   // ------------------------------------------------ house numbers: blue enamel plates beside the front doors (odd one side, even the other)
   const NUMS = [];                                                                    // which number a door has: errandplan.mjs (the notes on the doors use the same addresses)

@@ -3,13 +3,14 @@
 //   most between sunset and an hour after, the odd one already at teatime), its own light (tungsten warm, a cooler
 //   fluorescent kitchen, the blue flicker of a television), a glow brightest low in the room and darker at the curtains,
 //   and goes dark again late in the evening. One mesh, its glow drawn additively over the glass;
-// - the street lamps: a halo round each lantern (seen across the town), a warm pool of light on the ground under it,
-//   and the three lamps nearest you as real point lights, so walls, trees and passers-by beside you are lit by them.
+// - the street lamps: a halo round each lantern (seen across the town), a beam in the mist; the light they throw on
+//   the town is worked out for all lamps together in lampfield.mjs (no light objects, no sheets of light on the ground).
 // uNight (0 by day, 1 in the dark) and the clock come from daytime.mjs.
 
 import { overSnow } from './snowglsl.mjs';
 import { evening } from './homelight.mjs';
-export function makeNight(THREE, scene, P, T, M = null) {
+import { makeLamps } from './lampfield.mjs';
+export function makeNight(THREE, scene, P, T, M = null, lanterns = []) {   // lanterns: those by the front doors (clutter.mjs)
   const DARK = []; let dark = true;
   const NOOP = { value: null }, U = { uOpen: M?.kit?.userData.uOpen ?? NOOP, uKit: { value: M?.kit?.map ?? null }, uNight: { value: 0 }, uMin: { value: 390 }, uTime: { value: 0 }, uHalfH: { value: 300 }, uFog: { value: 0 }, uFogFar: { value: 900 } };   // uFog / uFogFar from weather.mjs (step 6b)
   // ------------------------------------------------ the windows
@@ -54,26 +55,8 @@ export function makeNight(THREE, scene, P, T, M = null) {
     if (Math.abs(gy) < 1e-6) for (const w of PAVE) { if (Math.hypot(w.c[0] - m[0], w.c[1] - m[1]) > w.R + r) continue; const next = []; for (const e of low) { const [i, o] = split(e, w.q); if (i) fan(i, () => 0.155, put); next.push(...o); } low = next; }
     for (const e of low) fan(e, () => gy + 0.035, put); };
   // ------------------------------------------------ the street lamps: pools on the ground, halos round the lanterns
-  const lamps = P.LAMPS.map(l => Object.assign([l.p[0], P.terrainY(l.p[0], l.p[1]), l.p[1]], { lift: l.lift ?? 0 }));
+  const lamps = P.LAMPS.map(l => [l.p[0], P.terrainY(l.p[0], l.p[1]), l.p[1]]);
   {
-    const cv = document.createElement('canvas'); cv.width = cv.height = 64; const cx = cv.getContext('2d'), gr = cx.createRadialGradient(32, 32, 0, 32, 32, 32);
-    gr.addColorStop(0, 'rgba(255,255,255,1)'); gr.addColorStop(0.35, 'rgba(255,255,255,0.55)'); gr.addColorStop(0.7, 'rgba(255,255,255,0.16)'); gr.addColorStop(1, 'rgba(255,255,255,0)'); cx.fillStyle = gr; cx.fillRect(0, 0, 64, 64);
-    const t = new THREE.CanvasTexture(cv);
-    const pm = new THREE.MeshBasicMaterial({ map: t, color: 0xffc27a, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, opacity: 0, fog: true });
-    const BRs = P.BRIDGES.map(b => `abs(vPW.x - ${b.x.toFixed(1)}) < ${(b.w / 2).toFixed(2)}`).join(' || ');
-    pm.onBeforeCompile = sh => {                 // the pool stops at the quay's edge: no light lying in the air over the canal (bridge decks keep it)
-      sh.vertexShader = 'varying vec3 vPW;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n vPW = (modelMatrix * vec4(position, 1.0)).xyz;');
-      sh.fragmentShader = 'varying vec3 vPW;\n' + sh.fragmentShader.replace('void main() {', `void main() { if (abs(vPW.z) < ${(P.CANAL.wharf + 0.12).toFixed(2)} && vPW.x > ${P.CANAL.gates[0][0].toFixed(1)} && vPW.x < ${P.CANAL.gates[1][1].toFixed(1)} && !(${BRs})) discard;`);
-      sh.fragmentShader = sh.fragmentShader.replace('#include <fog_fragment>', '#ifdef USE_FOG\n  gl_FragColor.rgb *= 1.0 - smoothstep(fogNear, fogFar, vFogDepth);\n#endif'); };   // added light fades into the fog (to black, not to grey)
-    pm.customProgramCacheKey = () => 'pool6d';
-    const pos = [], uv = []; let base = [0, 0, 0];             // the light lies on whatever is under it: the street, and the raised pavements 12 cm up
-    const lie = (a, b) => P.terrainY(a, b) + 0.035 + (base.lift ?? 0) + Math.min(0.16, Math.abs(P.terrainY(a, b + 0.3) - P.terrainY(a, b - 0.3)));
-    const put = (x, y, z) => { pos.push(x, y, z); uv.push((x - base[0]) / 11 + 0.5, 0.5 - (z - base[2]) / 11); };
-    for (base of lamps) { const [x, , z] = base, q = (x0, z0, w) => [[x0, z0], [x0, z0 + w], [x0 + w, z0 + w], [x0 + w, z0]], flat = [-5.5, 0, 5.5].every(a => [-5.5, 0, 5.5].every(b => Math.abs(P.terrainY(x + a, z + b)) < 1e-6));
-      if (flat) drape(q(x - 5.5, z - 5.5, 11), 0, put); else for (let i = 0; i < 22; i++) for (let j = 0; j < 22; j++) fan(q(x - 5.5 + i / 2, z - 5.5 + j / 2, 0.5), lie, put); }   // on the Belvedere's bank: over the slope and its grass
-    const pg = new THREE.BufferGeometry(); pg.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); pg.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
-    const pools = new THREE.Mesh(pg, pm); pools.name = 'lamp pools'; pools.frustumCulled = false;
-    pools.renderOrder = 2; scene.add(pools); DARK.push(pools); LOW.push(pools); overSnow(pm); U.pools = pm;
     // halos: points at the lanterns, a soft glow a metre and a half across, more than a little haze in the October night
     const hg = new THREE.BufferGeometry(); hg.setAttribute('position', new THREE.Float32BufferAttribute(lamps.flatMap(([x, y, z]) => [x, y + 4.03, z]), 3));
     const hm = new THREE.ShaderMaterial({ uniforms: U, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
@@ -159,16 +142,13 @@ export function makeNight(THREE, scene, P, T, M = null) {
     lamps.forEach(([x, y, z], i) => cones.setMatrixAt(i, M4.makeTranslation(x, y + 3.95, z)));
     cones.frustumCulled = false; cones.renderOrder = 7; scene.add(cones); DARK.push(cones);
   }
-  // the three nearest lamps light their surroundings for real (the count never changes, so nothing recompiles)
-  const real = [0, 1, 2].map(() => { const l = new THREE.PointLight(0xffc68a, 0, 16, 1.6); scene.add(l); return l; });
-  // up on the wall-walk the lanterns under its roofs are among them (the wet streets mirror only the street lamps)
-  const hi = (T?.high?.lamps ?? []).map(l => [l.p[0], l.p[1] - 0.45 - 3.9, l.p[2], l.k ?? 6]), wl = (P.WHARF_LAMPS ?? []).map(l => [0, 1, 2].map(k => l.p[k] + l.n[k] * 0.3)), all = [...lamps, ...hi, ...wl.map(([x, y, z]) => [x, y - 3.9, z, 4.5])], img = [...lamps.map(([x, y, z]) => [x, y + 4.03, z]), ...wl];   // (wl: down on the wharves, wharflamps.mjs)
-  let near = [];
+  const FIELD = makeLamps(THREE, P, T, lanterns);                 // what all the lamps throw on fronts, trees, boats and streets
+  const img = [...lamps.map(([x, y, z]) => [x, y + 4.03, z]), ...(P.WHARF_LAMPS ?? []).map(l => [0, 1, 2].map(k => l.p[k] + l.n[k] * 0.3))];   // those that wet streets and the canal mirror
+  let first = true;
   function update(dt, pos, night, min, halfH) {
     U.uNight.value = night; U.uMin.value = min; U.uTime.value += dt; U.uHalfH.value = halfH;
-    U.pools.opacity = night * 0.55; if (night > 0 !== dark) { dark = night > 0; for (const m of DARK) m.visible = dark; }   // by day none of it gives any light: not drawn at all
-    if ((U.t = (U.t || 0) + dt) > 0.5 || !near.length) { U.t = 0; near = all.map((l, i) => [Math.hypot(l[0] - pos.x, (l[1] + 2.5 - pos.y) * (l[3] ? 1.5 : 0.5), l[2] - pos.z), i]).sort((a, b) => a[0] - b[0]).slice(0, 3); }
-    near.forEach(([d, i], k) => { const [x, y, z, f] = all[i]; real[k].position.set(x, y + 3.9, z); real[k].intensity = night * (f ?? 14); });
+    FIELD.set(night); if (night > 0 !== dark) { dark = night > 0; for (const m of DARK) m.visible = dark; }   // by day none of it gives any light: not drawn at all
+    if ((U.t = (U.t || 0) + dt) > 0.5 || first) { U.t = 0; first = false; }      // twice a second: which lamps the wet ground mirrors
     if (WU) {
       if (U.t === 0) { const n8 = img.map((l, i) => [Math.hypot(l[0] - pos.x, l[2] - pos.z), i]).sort((a, b) => a[0] - b[0]).slice(0, 8); n8.forEach(([, i], k) => WU.uLmp.value[k].set(...img[i])); }
       WU.uLmpK.value = night;                                       // lamps mirrored in wet ground
@@ -178,5 +158,5 @@ export function makeNight(THREE, scene, P, T, M = null) {
   }
   function smoothstep01(a, b, x) { const t = Math.max(0, Math.min(1, (x - a) / (b - a))); return t * t * (3 - 2 * t); }
   function setFog(k, far) { U.uFog.value = k; U.uFogFar.value = far; }
-  return { update, setFog, U, lift: y => { for (const m of LOW) m.position.y = y; } };                          // the light lies on the snow, not under it (snow.mjs)
+  return { update, setFog, U, FIELD, lift: y => { for (const m of LOW) m.position.y = y; } };                          // the light lies on the snow, not under it (snow.mjs)
 }

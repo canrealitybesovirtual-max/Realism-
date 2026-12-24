@@ -8,15 +8,13 @@ export function makeHigh(THREE, scene, T, M, { RAPIER = null, world = null, body
     const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(b.p, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(b.n, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(b.u, 2)); g.setAttribute('color', new THREE.Float32BufferAttribute(b.c, 3)); g.computeBoundingSphere();
     const m = new THREE.Mesh(g, M[b.mat]); m.userData.town = 1; m.castShadow = m.receiveShadow = true; m.matrixAutoUpdate = false; group.add(m); b.p = b.n = b.u = b.c = null;
   }
-  // ---- lanterns under the roofs: a small iron lantern on a hook, its glass lit from dusk, a warm pool on the boards under it
+  // ---- lanterns under the roofs: a small iron lantern on a hook, its glass lit from dusk (its light: lampfield.mjs)
   const L = H.lamps, iron = new THREE.MeshLambertMaterial({ color: 0x24211e }), glass = new THREE.MeshBasicMaterial({ color: 0x3a362e }), m4 = new THREE.Matrix4();
   const box = (w, h, d, y) => { const g = new THREE.BoxGeometry(w, h, d); g.translate(0, y, 0); return g; };
   const add = (g, mat) => { const im = new THREE.InstancedMesh(g, mat, L.length); L.forEach((l, k) => { m4.makeRotationY(k * 1.3).setPosition(l.p[0], l.p[1], l.p[2]); im.setMatrixAt(k, m4); }); im.computeBoundingSphere(); group.add(im); return im; };
   add(box(0.012, 0.26, 0.012, -0.13), iron); add(box(0.2, 0.03, 0.2, -0.27), iron); add(box(0.15, 0.025, 0.15, -0.52), iron); add(new THREE.CylinderGeometry(0.075, 0.055, 0.22, 4).rotateY(Math.PI / 4).translate(0, -0.395, 0), glass);
-  const pool = new THREE.ShaderMaterial({ transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, uniforms: { uK: { value: 0 } }, vertexShader: 'varying vec2 vP; void main() { vP = uv * 2.0 - 1.0; gl_Position = projectionMatrix * modelViewMatrix * instanceMatrix * vec4(position, 1.0); }', fragmentShader: 'uniform float uK; varying vec2 vP; void main() { float r = dot(vP, vP); gl_FragColor = vec4(vec3(1.0, 0.55, 0.24) * uK * 0.2 * pow(max(0.0, 1.0 - r), 2.0), 1.0);\n#include <tonemapping_fragment>\n#include <colorspace_fragment>\n}' });
-  const pg = new THREE.PlaneGeometry(2, 2).rotateX(-Math.PI / 2), pm = new THREE.InstancedMesh(pg, pool, L.length); L.forEach((l, k) => { m4.makeScale(l.w ?? 0.98, 1, l.d ?? 0.98).setPosition(l.p[0], l.y + 0.03, l.p[2]); pm.setMatrixAt(k, m4); }); pm.computeBoundingSphere(); pm.renderOrder = 2; group.add(pm);
   const LIT = new THREE.Color(1.0, 0.72, 0.36), OFF = new THREE.Color(0x3a362e); let was = -1;
-  function update(night) { const k = Math.min(1, night * 1.6); if (Math.abs(k - was) < 0.01) return; was = k; pool.uniforms.uK.value = k; pm.visible = k > 0.01; glass.color.copy(OFF).lerp(LIT, k); }
+  function update(night) { const k = Math.min(1, night * 1.6); if (Math.abs(k - was) < 0.01) return; was = k; glass.color.copy(OFF).lerp(LIT, k); }
   // ---- the leaves: hinge at the jamb, 4 cm thick, swinging into the room; t runs from the hinge, e through the thickness
   const TH = 0.04, D = H.perch.doors, V = [], pp = [], pn = [], pu = [], pc = [], S = { near: null, busy: 0 };
   const ST = [(CELL.paint[0] + 8) / AT, 1 - (CELL.paint[1] + 40) / AT], BRASS = [0.72, 0.56, 0.28];

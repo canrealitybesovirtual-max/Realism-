@@ -609,12 +609,13 @@ if (gGlass > 0.5 && vMapUv.x >= 1.0) { int wc = int(floor(vMapUv.x)); if (texelF
               float ev = wl.a * 64.0, rg = rf.a * 64.0, lit = dot(uSkyHor, vec3(0.3, 0.55, 0.15));
               if (y2 < ev) { float win = step(0.55, fract(x2 / 1.7)) * step(0.45, fract(y2 / 3.1)) * step(1.2, y2);         // window rows
                 sky = wl.rgb * lit * 0.62 * (1.0 - 0.6 * win);
+                sky += wl.rgb * lampE(vec3(x2, y2, sd * uQuay.y), vec3(0.0, 0.0, -sd)) * 0.2 * (1.0 - 0.6 * win);   // the lit fronts
                 sky += win * step(rh(floor(vec2(x2 / 1.7, y2 / 3.1)) + sd), 0.5) * vec3(1.0, 0.68, 0.32) * 0.5 * uLmpK; }       // lit windows at night
               else if (y2 < rg) sky = rf.rgb * lit * 0.55;
               // the quay trees stand in front of the houses (rows 4 / 5: crown centre height, half height)
               float t3 = (sd * 10.4 - vWPos.z) / R.z, x3 = vWPos.x + R.x * t3, y3 = vWPos.y + R.y * t3;
               if (t3 > 0.0 && t3 < t2) { vec4 tr = texture2D(uLine, vec2((x3 + 120.0) / 240.0, ((sd < 0.0 ? 4.0 : 5.0) + 0.5) / 6.0));
-                if (tr.b > 0.5 && abs(y3 - tr.r * 16.0) < tr.g * 8.0 * (0.8 + 0.4 * rh(floor(vec2(x3, y3) * 1.5))) && rh(floor(vec2(x3, y3) * 3.0) + 5.0) <= uCrL) sky = mix(uCrA, uCrB, rh(floor(vec2(x3, y3) * 2.0))) * lit * 0.6; } } } }       // (their colours and how full they are: landyear.mjs)
+                if (tr.b > 0.5 && abs(y3 - tr.r * 16.0) < tr.g * 8.0 * (0.8 + 0.4 * rh(floor(vec2(x3, y3) * 1.5))) && rh(floor(vec2(x3, y3) * 3.0) + 5.0) <= uCrL) sky = mix(uCrA, uCrB, rh(floor(vec2(x3, y3) * 2.0))) * (lit * 0.6 + lampE(vec3(x3, y3, sd * 10.0), vec3(0.0, 0.0, -sd)) * 0.25); } } } }       // (their colours and how full they are: landyear.mjs)
         // the bridges: the near face of each in the ray's way, stone except where the arches open
         if (abs(R.x) > 1e-3 && R.y > -0.2) { float best = 1e9;
           for (int i = 0; i < 3; i++) { if (uBr[i].y < 0.1) continue; float xf = uBr[i].x - sign(R.x) * uBr[i].y * 0.5, tb = (xf - vWPos.x) / R.x;

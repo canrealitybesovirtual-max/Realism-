@@ -59,7 +59,7 @@ export function openRoofs(A, cols, uppers, { roofs, windows, sills, hexRGB }) {
     const cell = CELL.pane, w = { code: old[0]?.code ?? 0, cell: old[0]?.cell, wall: 'B', u0, u1, y0: y + 0.02, y1, out: dc, rd: 0.1, n: [-F.n[0], -F.n[1]], live: true, bal: true, attic: true, a: W(u0, y, dc), b: W(u1, y, dc), f: FL.f }; if (!old.length) throw new Error('no window code for the terrace of ' + H.id);
     H.wins.push(w); FL.hallWins.push(w); w.room = H.hallRoom ??= {}; H.terr = { dc, top: y + PH + 0.1, w };
     const o = W(0, 0, dc), cx = cell[0] / AT, cw = cell[2] / AT, cy = cell[1] / AT, chh = cell[3] / AT; doors.push({ id: H.id, kind: 'terrace', label: 'Terrace doors', name, o: [o[0], o[2]], r: [-F.r[0], -F.r[1]], n: [-F.n[0], -F.n[1]], u0: -u1, u1: -u0, y0: y + 0.02, y1, y, d: 0.06, uv: [w.code + cx, w.code + cx + cw, 1 - cy - chh, 1 - cy], col: [0.79, 0.75, 0.67], w });
-    const l = W(u1 + 0.42 < sM - 0.3 ? u1 + 0.42 : u0 - 0.42, y + 2.0, dc + 0.14); lamps.push({ p: l, y, w: 1.5, d: 1.2, k: 1.5 }); box('metal', ...(u1 + 0.42 < sM - 0.3 ? [u1 + 0.41, u1 + 0.43] : [u0 - 0.43, u0 - 0.41]), y + 1.985, y + 2.005, dc, dc + 0.15, [1, 1, 1], 'tblrk');
+    const lu = u1 + 0.42 < sM - 0.3 ? u1 + 0.42 : u0 - 0.42, l = W(lu, y + 2.0, dc + 0.14); lamps.push({ p: l, q: W(lu, y + 1.6, dc + 0.95), y, w: 1.5, d: 1.2, k: 1.5 }); box('metal', ...(u1 + 0.42 < sM - 0.3 ? [u1 + 0.41, u1 + 0.43] : [u0 - 0.43, u0 - 0.41]), y + 1.985, y + 2.005, dc, dc + 0.15, [1, 1, 1], 'tblrk');
     places.push({ id: H.id, name, H, F, y, s0: -sI, s1: sI, d0: dc, d1: dI, door: [u0, u1], ch: ch?.[1] ?? null, hotel: H.id === 'hotel' });
   }
 

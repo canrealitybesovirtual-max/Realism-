@@ -14,6 +14,11 @@ import { stepWheel, train } from './mill.mjs';
 import { testBodies } from './bodytest.mjs';
 import { testFauna } from './faunatest.mjs';
 import { lampAt } from './homelight.mjs';
+import { lampList, bakeLamps, lampLight, ZONES } from './lampfield.mjs';
+import { GATE_LAMPS } from './gates.mjs';
+import { VLAMPS } from './hautval.mjs';
+import { MLAMP } from './moulin.mjs';
+import { FLAMP } from './fermeplan.mjs';
 
 let bad = 0; const fail = (...m) => { console.log('FAIL', ...m); bad++; };
 // the layout checker and the walk routes run beside the build checks (three processes, the slowest sets the time)
@@ -26,6 +31,14 @@ const run = async (f, ...a) => { for (let i = 0; ; i++) { await turn(); const r 
 const CHECK = run('check.mjs'), LAND = run('landtest.mjs'), HILL = run('uptest.mjs'), CAVES = run('cellarcheck.mjs'), SIGHTS = run('sighttest.mjs'), SPEEDS = run('speedtest.mjs'), WALKS = [0, 1].map(k => run('walk.mjs', `${k}/2`)), UPPER = [run('upcheck.mjs', 'geo'), ...[0, 1].map(k => run('upcheck.mjs', `${k}/2`))];      // the upper floors: designed, built and every stair climbed
 
 const t0 = performance.now(), T = buildTown(THREE), ms = performance.now() - t0;
+// the light of the lamps (lampfield.mjs): streets and fronts lit, houses and yards behind them dark, every lamp's place covered
+{ const L = lampList({ ...P, LAMPS: [...P.LAMPS, ...GATE_LAMPS, ...VLAMPS, MLAMP, FLAMP] }, T), { V } = bakeLamps(P, T, L), at = (n, p, f, a, b) => { const v = lampLight(V, p, f); if (!(v >= a && v <= b)) fail('lamplight', n, v.toFixed(3), 'not within', a, b); }, up = [0, 1, 0];
+  if (V.some(v => !(Math.abs(v) < 60))) fail('lamplight: a number out of bounds');
+  for (const l of L) if (!ZONES.some(Z => l.p[0] > Z.x0 + 2 && l.p[0] < Z.x0 + Z.nx - 2 && l.p[2] > Z.z0 + 2 && l.p[2] < Z.z0 + Z.nz - 2 && l.p[1] > Z.y0 && l.p[1] < Z.y0 + 19.6)) fail('a lamp outside the lamp field', l.p);
+  at('under the quay lamps', [28, 0, 10], up, 1.2, 3); at('the middle of the quay', [30, 0, 15], up, 0.3, 1.2); at('a front on the quay', [30, 1.5, 20.9], [0, 0, -1], 0.2, 1.2); at('the same front under the roof', [30, 9, 20.9], [0, 0, -1], 0, 0.2);
+  at('a yard behind the houses', [60, 0, 35], up, 0, 0.05); at('inside a house', [30, 1, 26], up, 0, 0.05); at('the Moulin gate', [-78, 0, 94], up, 0.4, 3); at('Porche Ouest', [-14, 0, 52], up, 0.3, 3); at('the wharf arch', [0, -3.2, 6.8], up, 0.4, 5);
+  at('the hotel\'s roof terrace', [7.9, 13.4, -30.6], up, 0.1, 3);
+  at('the mill yard', [-150, 0, 22], up, 0.3, 3); at('the farm yard', [156, 3.72, 180], up, 0.3, 3); at('Haut-Val', [-540, 49, -400], up, 0.3, 3); }
 const byMat = new Map(); let draws = 0;
 // the square's lamps stand clear of the benches, and no lamp, bench or tree on another
 { const B = P.BENCHES.filter(b => b.park), near = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]); for (const l of P.LAMPS.filter(q => q.kind === 'square')) { for (const b of B) if (near(l.p, b.p) < 1.4 || (Math.abs((l.p[0] - b.p[0]) * b.face[1] - (l.p[1] - b.p[1]) * b.face[0]) < 0.6 && ((l.p[0] - b.p[0]) * b.face[0] + (l.p[1] - b.p[1]) * b.face[1]) > 0 && near(l.p, b.p) < 2.5)) fail('lamp in front of a bench', l.p, b.p); for (const t of P.TREES) if (near(l.p, t.p) < 1.3) fail('lamp against a tree', l.p, t.p); } }

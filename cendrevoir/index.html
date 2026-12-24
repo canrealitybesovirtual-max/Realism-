@@ -139,6 +139,7 @@ import { makeGrass, farSward } from './grass.mjs';
 import { makeShutters } from './shutters.mjs';
 import { makeFlags } from './flags.mjs';
 import { installSnow, noSnow } from './snowglsl.mjs';
+import { installLamps } from './lampfield.mjs';
 import { makeSnow } from './snow.mjs';
 import { makeAdvent } from './advent.mjs';
 import { makeFeasts } from './feasts.mjs';
@@ -223,6 +224,7 @@ scene.fog = new THREE.Fog(FOG, 70, 900);
 scene.background = FOG;
 const camera = new THREE.PerspectiveCamera(70, innerWidth / innerHeight, 0.1, 2600);
 const rig = new THREE.Group(); rig.add(camera); scene.add(rig);
+installLamps(THREE);                                     // and so is the light of the street lamps (lampfield.mjs)
 installSnow(THREE);                                      // snow is part of every matt material from the start (snowglsl.mjs)
 const SKYG = new THREE.Group(); scene.add(SKYG);   // sky dome, stars, sun disc, mist veil: follow the head's position but never the rig's turn (VR snap turns)
 setRes(); addEventListener('resize', setRes);
@@ -774,7 +776,7 @@ const FARBANK = makeFarBank(THREE, scene, P);                                   
 const VOILE = makeVoile(THREE, scene, T, HIGH.doors, WIND);                    // voile at the French doors, filled by the wind while they stand open
 UP = makeUpstairs(THREE, scene, P, T, M, tex, { RAPIER, world, body: undefined, quiet: f => PHYS.quiet(f), solid: UPCOL, small: TOUCHDEV });   // the houses' upper floors
 CAVE = makeCellars(THREE, scene, P, T, UP, { small: TOUCHDEV, rig, rooms: I => ICULL.get(I.chunk)?.m ?? [], back: () => { sun.shadow.needsUpdate = renderer.shadowMap.needsUpdate = true; } });   // and the cellars under some of them
-const NIGHT = makeNight(THREE, scene, P, T, M);                            // lit windows, lamp pools and halos
+const NIGHT = makeNight(THREE, scene, P, T, M, CLUT.lanAll);                            // lit windows, lamp pools and halos
 const WEEDS = makeWeeds(THREE, scene, P, T, M.water.userData.u.uTime, WIND);   // weeds and grass at the foot of the walls
 const FLAGS = makeFlags(THREE, scene, P, WIND.U.uW);   // the museum's flags in the wind
 const MAIRIE = makeMairie(THREE, scene, T, WIND.U.uW);
@@ -1053,7 +1055,7 @@ if (QS.get('gang') !== 'off') SIGHT.gang();   // small still things of one look 
 const WARM = makeWarm(THREE, renderer, scene, camera, POST); WARM.first();                 // shaders compiled side by side, and ahead of time
 RAYS.stop(); Math.hypot = (a, b = 0, c = 0, d = 0) => Math.sqrt(a * a + b * b + c * c + d * d);      // the browser's own packs its arguments into an array: a few thousand calls a frame, all garbage
 renderer.setAnimationLoop(frame);
-window.__THREE = THREE; window.__cdv = { ROOMS, SHOPLIT, WARM, world, FLOES, FAUNA, VOILE, HVAL, FEASTS, FIRE, FERME, FASC, MILL, PHYS, SIGHT, SHUTD, BOOK, BODIES, PLAY, PETANQUE, THROW, SWING, HIGH, SNOW, ADVENT, UPL, FOLIAGE, ROLLS, AFLOAT, HOTEL, SURF, WATER, DUNK, OUTSIDE, GATES, GRASSOUT, SEAS, YEAR, CAL, TREEY, UP, CAVE, FACADE, ITEMS, STREET, RUN, COVER, STORM, WIND, hemi, ICULL, RUST, MOSS, PUD, STAIRS, FOUNT, CORV, BUGS, FISH, SUNP, STAIN, STEPS, DSIGN, DIAL, GARG, VENTS, SET, saveGame, loadGame, MAP, SEATS, TABLE, FISHING, BELLS, GRAF, BIRDH, HFRONT, REEDS, SHROOMS, FALL, WEBS, DROPS, CRUISE, CIVIC, VANE, ROOFS, CROPS, GARD, SQUIR, DOGS, SWANS, LITTER, groundAt, FLAGS, SHUT, GRASS, DEW, VFOG, DRIPS, CONTR, MURM, POST, NLIFE, HERONS, STORKS, CATS, CLUT, MYSH, CLOUDS, WEATHER, SHOP, DAY, VIBES, LIFE, BOATS, ROW, LOCK, use, P, T, PL, LEAVES, toggleLeaf, M, sun, teleport, keys, renderer, scene, camera, world, frame, step, rig, XR, headW, setPose: (yaw, pitch) => { PL.yaw = yaw; PL.pitch = pitch; } };
+window.__THREE = THREE; window.__cdv = { NIGHT, ROOMS, SHOPLIT, WARM, world, FLOES, FAUNA, VOILE, HVAL, FEASTS, FIRE, FERME, FASC, MILL, PHYS, SIGHT, SHUTD, BOOK, BODIES, PLAY, PETANQUE, THROW, SWING, HIGH, SNOW, ADVENT, UPL, FOLIAGE, ROLLS, AFLOAT, HOTEL, SURF, WATER, DUNK, OUTSIDE, GATES, GRASSOUT, SEAS, YEAR, CAL, TREEY, UP, CAVE, FACADE, ITEMS, STREET, RUN, COVER, STORM, WIND, hemi, ICULL, RUST, MOSS, PUD, STAIRS, FOUNT, CORV, BUGS, FISH, SUNP, STAIN, STEPS, DSIGN, DIAL, GARG, VENTS, SET, saveGame, loadGame, MAP, SEATS, TABLE, FISHING, BELLS, GRAF, BIRDH, HFRONT, REEDS, SHROOMS, FALL, WEBS, DROPS, CRUISE, CIVIC, VANE, ROOFS, CROPS, GARD, SQUIR, DOGS, SWANS, LITTER, groundAt, FLAGS, SHUT, GRASS, DEW, VFOG, DRIPS, CONTR, MURM, POST, NLIFE, HERONS, STORKS, CATS, CLUT, MYSH, CLOUDS, WEATHER, SHOP, DAY, VIBES, LIFE, BOATS, ROW, LOCK, use, P, T, PL, LEAVES, toggleLeaf, M, sun, teleport, keys, renderer, scene, camera, world, frame, step, rig, XR, headW, setPose: (yaw, pitch) => { PL.yaw = yaw; PL.pitch = pitch; } };
 if (QS.has('nostart')) document.getElementById('start').style.display = 'none';
 </script>
 </body>

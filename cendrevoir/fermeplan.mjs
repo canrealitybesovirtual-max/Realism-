@@ -41,7 +41,7 @@ export const DRINK = [{ pen: 'cows', x: 174.4, z: 178.6, l: 1.9, w: 1.1 }, { pen
 // what the goats stand on: [x, z, half size, height over the ground, kind]
 export const PERCH = [[161.4, 198.2, 0.85, 0.46, 'drum'], [164.6, 200.8, 0.95, 0.72, 'rock'], [166.0, 199.4, 0.7, 0.36, 'rock'], [162.2, 203.0, 0.75, 0.5, 'logs']];
 export const HUT = { x: 167.4, z: 203.2, w: 2.6, d: 2.2 };                      // the goats' hut
-export const FLAMP = { p: [BARN.x0 - 0.75, 180.2], n: [-1, 0], kind: 'console', lift: 0.07 };        // the lantern on the barn wall, over the well and the trough (its light lies on the paving)
+export const FLAMP = { p: [BARN.x0 - 0.75, 180.2], n: [-1, 0], kind: 'console' };        // the lantern on the barn wall, over the well and the trough
 export const TABLE = { x: 129.4, z: 175.6, face: 1 };                          // the honesty table by the lane
 
 const DIPOUT = 9.5;

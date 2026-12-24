@@ -56,11 +56,6 @@ export function makeLeaves(THREE, o) {
     m.customProgramCacheKey = () => 'leaf1' + (float ? 'f' : ''); clouds?.(m); return m;
   }
   const matL = material(false), matF = material(true);
-  // under the street lamps the light on the ground is a sheet laid over it (nightlights.mjs): after dark the leaves tint what falls on them, or they would drown in it
-  const matN = new THREE.ShaderMaterial({ uniforms: { uRad, uWetL: WU.uWet, uK: { value: 0 }, uOld: { value: matL.color }, ...THREE.UniformsUtils.clone(THREE.UniformsLib.fog) }, fog: true, side: THREE.DoubleSide, transparent: true, depthWrite: false, blending: THREE.CustomBlending, blendSrc: THREE.DstColorFactor, blendDst: THREE.ZeroFactor, blendSrcAlpha: THREE.ZeroFactor, blendDstAlpha: THREE.OneFactor, polygonOffset: true, polygonOffsetFactor: 0, polygonOffsetUnits: -4,
-    vertexShader: `#include <fog_pars_vertex>\n${VD0(false)} void main() { ${VB0(false)} ${VT0(false)} vec4 mvPosition = modelViewMatrix * vec4(transformed, 1.0); gl_Position = projectionMatrix * mvPosition;\n#include <fog_vertex>\n }`,
-    fragmentShader: `uniform float uK; uniform vec3 uOld; varying vec3 vL, vLC; varying float vW;\n#include <fog_pars_fragment>\n void main() { ${FC0} lc = min(lc * uOld * 2.3 * (1.0 - 0.3 * vW), vec3(1.25)); float k = uK;\n#ifdef USE_FOG\n k *= 1.0 - smoothstep(fogNear, fogFar, vFogDepth);\n#endif\n gl_FragColor = vec4(mix(vec3(1.0), lc, k), 1.0); } }` });
-  const nightly = [], twin = (m, all) => { const w = new THREE.Mesh(m.geometry, matN); w.renderOrder = 6; w.frustumCulled = m.frustumCulled; w.matrixAutoUpdate = false; w.visible = false; scene.add(w); nightly.push({ m, w, all }); };
   // ------------------------------------------------ the buckets: every lying leaf has a slot for good
   const L0 = LIT.list, n0 = L0.length / 9, trees = LIT.trees, bmap = new Map(), B = [], cellOf = (x, z) => Math.floor(x / CELL) * 4096 + Math.floor(z / CELL);
   const bucket = (x, z) => { const k = cellOf(x, z); let b = bmap.get(k); if (!b) { b = { i: B.length, ids: [], ne: 0, made: 0 }; bmap.set(k, b); B.push(b); } return b; };
@@ -82,12 +77,12 @@ export function makeLeaves(THREE, o) {
     b.g = geo(b === FB ? NFALL : b.nb, ['aP', 'aQ', 'aC'], [b.P, b.Q, b.C]); b.aP = b.g.attributes.aP; b.aQ = b.g.attributes.aQ; b.aC = b.g.attributes.aC;
     { let x0 = 1e9, x1 = -1e9, y0 = 1e9, y1 = -1e9, z0 = 1e9, z1 = -1e9; for (let l = 0; l < b.nb; l++) { const x = b.P[l * 4], y = b.P[l * 4 + 1], z = b.P[l * 4 + 2]; x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y); z0 = Math.min(z0, z); z1 = Math.max(z1, z); }
       if (!b.nb) { x0 = x1 = y0 = y1 = z0 = z1 = 0; } b.g.boundingSphere = new THREE.Sphere(new THREE.Vector3((x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2), Math.hypot(x1 - x0, y1 - y0, z1 - z0) / 2 + 0.3); b.g.boundingBox = new THREE.Box3(new THREE.Vector3(x0 - 0.3, y0 - 0.3, z0 - 0.3), new THREE.Vector3(x1 + 0.3, y1 + 0.3, z1 + 0.3)); }
-    b.m = new THREE.Mesh(b.g, matL); b.m.receiveShadow = true; b.m.frustumCulled = b !== FB; b.m.matrixAutoUpdate = false; scene.add(b.m); twin(b.m, b === FB); b.count = b === FB ? NFALL : b.nb;
+    b.m = new THREE.Mesh(b.g, matL); b.m.receiveShadow = true; b.m.frustumCulled = b !== FB; b.m.matrixAutoUpdate = false; scene.add(b.m); b.count = b === FB ? NFALL : b.nb;
     for (let l = 0; l < b.nb; l++) { home.set([b.P[l * 4], b.P[l * 4 + 1], b.P[l * 4 + 2], b.P[l * 4 + 3]], (b.off + l) * 4); put(b.off + l); } b.ids = null;
   }
   // ------------------------------------------------ the live ones
   const A = makePlates(LIVE + 1), lP = new Float32Array(LIVE * 4), lC = new Float32Array((LIVE + 1) * 4), gid = new Int32Array(LIVE + 1), st = new Uint8Array(LIVE + 1), tm = new Float32Array(LIVE + 1), age = new Float32Array(LIVE + 1), TQ = new Float32Array((LIVE + 1) * 4), ty = new Float32Array(LIVE + 1), rn = new Int16Array(LIVE + 1), gyA = new Float32Array(LIVE + 1); let n = 0, air = 0;
-  const lg = geo(0, ['aP', 'aQ', 'aC'], [lP, A.q.subarray(0, LIVE * 4), lC.subarray(0, LIVE * 4)]), lm = new THREE.Mesh(lg, matL), LR = [0, 1, 2].map(() => ({ start: 0, count: 0 })), LA = ['aP', 'aQ', 'aC'].map(k => lg.attributes[k]); lg.setDrawRange(...NEAR); for (const a of LA) a.setUsage(THREE.DynamicDrawUsage); lm.frustumCulled = false; lm.receiveShadow = true; lm.matrixAutoUpdate = false; scene.add(lm); twin(lm, true);
+  const lg = geo(0, ['aP', 'aQ', 'aC'], [lP, A.q.subarray(0, LIVE * 4), lC.subarray(0, LIVE * 4)]), lm = new THREE.Mesh(lg, matL), LR = [0, 1, 2].map(() => ({ start: 0, count: 0 })), LA = ['aP', 'aQ', 'aC'].map(k => lg.attributes[k]); lg.setDrawRange(...NEAR); for (const a of LA) a.setUsage(THREE.DynamicDrawUsage); lm.frustumCulled = false; lm.receiveShadow = true; lm.matrixAutoUpdate = false; scene.add(lm);
   const AIR = 0, SETTLE = 1, STREAM = 2;
   const drop = i => { const j = --n; if (i === j) return; for (const [a, w] of COPY) a.copyWithin(i * w, j * w, j * w + w); }, COPY = [[A.p, 3], [A.v, 3], [A.q, 4], [A.w, 3], [A.kn, 1], [A.ks, 1], [A.kb, 1], [A.ba, 1], [A.kc, 1], [A.s, 1], [lC, 4], [gid, 1], [st, 1], [tm, 1], [age, 1], [TQ, 4], [ty, 1], [rn, 1], [gyA, 1]];
   // a lying leaf starts to move
@@ -250,8 +245,7 @@ export function makeLeaves(THREE, o) {
     if ((tick -= dt) <= 0) { tick = 0.4; nearT.length = 0; for (const c of crowns) if (S.amt[c.k] > 0 && Math.hypot(c.x - VP.x, c.z - VP.z) < 28) nearT.push(c); nearA.length = 0; for (const w of awn) if (Math.hypot(w.a[0] - VP.x, w.a[2] - VP.z) < 44) nearA.push(w); { const f = (o.cover?.S.fold ?? 0) > 0.25; if (f && !folded) foldAwnings(); folded = f; }
       ED ??= eddies(LIT.plots, dx, dz, (x, z) => !housed(x, z) && Math.abs(z) > C.wharf + 0.6 && P.insideWalls(x, z)); en.n = 0; for (let i = 0; i < ED.length && en.n < 4; i++) if (Math.hypot(ED[i].x - VP.x, ED[i].z - VP.z) < REACH + 1) near[en.n++] = i;
       for (const b of B) { const s = b.g.boundingSphere, nr = b === FB || Math.hypot(s.center.x - VP.x, s.center.z - VP.z) - s.radius < (lite ? 8 : 16); if (nr !== b.nr) { b.nr = nr; b.g.setDrawRange(...(nr ? NEAR : FAR)); } }
-      { const u = (WEATHER.W.cold?.sn ?? 0) > 0.02; if (u !== buried) { buried = u; counts(); } }
-      const nk = o.night(); matN.uniforms.uK.value = Math.min(1, nk * 1.2); for (const q of nightly) { const s = q.m.geometry.boundingSphere; q.w.visible = nk > 0.05 && q.m.visible && (q.all || Math.hypot(s.center.x - VP.x, s.center.z - VP.z) - s.radius < (lite ? 22 : 45)); } }
+      { const u = (WEATHER.W.cold?.sn ?? 0) > 0.02; if (u !== buried) { buried = u; counts(); } } }
     if (lm.visible) {
       if (S.want > 0 && tries < MORE * 2 && laid < MORE) layMore();
       for (const c of nearT) { const g = gust(c.x, c.z, t, dx, dz) * bv * 0.5; if (rnd() < dt * 0.34 * S.amt[c.k] * Math.min(2.2, 0.25 + 0.9 * g * g)) shed(c); }
