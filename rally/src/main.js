@@ -130,6 +130,12 @@ async function start(vr, override, xrReq) {
   const vrs = new VRSeat({ renderer, rig, camera, scene, car, q, input, noWheel: net?.role === 'codriver' });   // src/xr/vr.js: seat, wheel, dash HUD, haptics, comfort
   Object.defineProperty(vrs, 'units', { get: () => settings.units });   // dash display speed unit
   const mirrors = new Mirrors(renderer, scene, car, q, chunks.veg, camera);   // src/render/mirrors.js: door + rear-view mirrors
+  // Out of view, out of the pass. three calls this before every pass over the scene (the picture's, each mirror's), with the camera
+  // it is about to sort for, posed for this frame: in the headset the one that holds both eyes. So nothing has to be guessed ahead.
+  const frustum = new THREE.Frustum(), viewProj = new THREE.Matrix4();
+  scene.matrixAutoUpdate = false;   // it never moves; while three thinks it may, the matrices of all that stands still under it are multiplied anew with it
+  scene.onBeforeRender = (r, s, cam) => { if (!(cam.layers.mask & 1)) return;   // (a mirror's own car: a layer of its own)
+    frustum.setFromProjectionMatrix(viewProj.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse)); stage.cull(frustum); chunks.cull(frustum); };
   let camMode = vr ? 0 : Math.max(0, ['cockpit', 'chase', 'bonnet'].indexOf(params.get('cam') || settings.camera)); const CAMS = ['cockpit', 'chase', 'bonnet'];
   // preload the start area before the clock starts
   const walkOn = (!apK && !params.has('auto') && !params.has('mpauto')) || params.has('prestage');   // walk round the car before the start (tests go straight to the countdown)
@@ -331,7 +337,11 @@ async function start(vr, override, xrReq) {
     if (vrLoading) vload.render();
     const still = frozen && !xr ? (st.stillN = (st.stillN || 0) + 1) : (st.stillN = 0);   // solo pause on the desktop: nothing moves, the canvas keeps the last image
     if (still > 2 && still % 30 !== 0) { /* menu stays responsive on slow devices: no redraw of a frozen scene (every 30th frame redraws, e.g. after a resize) */ }
-    else if (!loadingFast || (frames & 15) === 0) { lookUpdate(xr ? renderer.xr.getCamera() : camera); mirrors.update(inCar, xr ? vrs.opt : null); render(renderer, scene, camera); }   // the occasional draw compiles shaders as chunks arrive
+    else if (!loadingFast || (frames & 15) === 0) {   // (while it loads the occasional draw compiles shaders as chunks arrive)
+      lookUpdate(xr ? renderer.xr.getCamera() : camera);
+      scene.updateMatrixWorld(); scene.matrixWorldAutoUpdate = false;   // once for all the passes of the frame: nothing moves between them
+      mirrors.update(inCar, xr ? vrs.opt : null); render(renderer, scene, camera); scene.matrixWorldAutoUpdate = true;
+    }
     frameMs = frameMs * 0.9 + (performance.now() - t1 + (t1 - now)) * 0.1; frames++; fpsT += dt; if (fpsT > 0.5) { fps = frames / fpsT; frames = 0; fpsT = 0; }
     if (showProf) {
       const i = renderer.info, m = performance.memory;
