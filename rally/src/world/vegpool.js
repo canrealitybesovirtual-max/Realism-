@@ -49,7 +49,7 @@ import { IMPREF, LODT, FADE_T, DITHER } from '../render/veg.js';
 import { treeTint } from '../render/treelook.js';
 
 const _m = new THREE.Matrix4(), _q = new THREE.Quaternion(), _e = new THREE.Euler(), _v = new THREE.Vector3(), _s = new THREE.Vector3();
-const _f = new THREE.Frustum(), _pm = new THREE.Matrix4(), _sph = new THREE.Sphere(), _pos = new THREE.Vector3(), _pc = new THREE.Matrix4();
+const _f = new THREE.Frustum(), _pm = new THREE.Matrix4(), _pos = new THREE.Vector3(), _pc = new THREE.Matrix4();
 // numbers in and out of the forest rays (eye, target, own crown, limit, result, good enough): a double handed to or from a
 // function is a heap object, 10,000 of them a frame
 const R = new Float64Array(10);
@@ -86,6 +86,17 @@ function lodFade(m) {
   m.needsUpdate = true;
 }
 const SOFT = /^(sap|deadTree|brush|shrub|scrub|desertBush|lpFir[789]$)/;   // crossfade like the trees; their far end is nothing instead of an impostor
+// how far inside the view (its six planes, F) a point lies: a sphere of radius r there is out of it if this is under -r
+const F = new Float64Array(24);
+function inside(x, y, z) { let d = Infinity; for (let k = 0; k < 24; k += 4) { const s = F[k] * x + F[k + 1] * y + F[k + 2] * z + F[k + 3]; if (s < d) d = s; } return d; }
+// An instance buffer remembers which slots have changed (first, last) and only those go to the GPU. Ranges it has not fetched
+// yet (the mesh was not drawn meanwhile) stay: three clears them once they are up.
+const stale = (a, n) => { if (n < a.lo) a.lo = n; if (n > a.hi) a.hi = n; }, fresh = a => { a.lo = 1e9; a.hi = -1; return a.setUsage(THREE.DynamicDrawUsage); };
+function send(a) {
+  if (a.hi < 0) return; const sz = a.itemSize, r = a.updateRanges[0]; let o = a.lo * sz, e = (a.hi + 1) * sz;
+  if (r) { o = Math.min(o, r.start); e = Math.max(e, r.start + r.count); r.start = o; r.count = e - o; } else a.addUpdateRange(o, e - o);
+  a.needsUpdate = true; a.lo = 1e9; a.hi = -1;
+}
 const smooth01 = t => (t <= 0 ? 0 : t >= 1 ? 1 : t * t * (3 - 2 * t));
 const newList = () => ({ n: 0, e: [], i: [], c: [] });     // instances of a band: chunk entry, index in it, crossfade code (> 0: leaving). Grows only: a cleared array gives its memory back, which is garbage every pass
 const add = (L, e, i, c) => { const n = L.n++; L.e[n] = e; L.i[n] = i; L.c[n] = c; };
@@ -118,12 +129,12 @@ export class VegPool {
     this.chunks = new Map(); this.ref = new THREE.Vector3(1e9, 0, 0); this.from = this.ref.clone(); this.refT = 0; this.dirty = true;
     const o = q.occ || {};
     this.occ = { full: o.full ?? 2.6, cull: o.cull ?? 0, R: o.R ?? 0, ms: o.ms ?? 0, size: o.size || [0.6, 1.6], keep: o.keep ?? 15 };
-    this.dirtyBlocks = new Set(); this.sw = { list: [], k: 0, i: 0, n: 0, t: -1e9, at: new THREE.Vector3(1e9, 0, 0), due: true };
+    this.dirtyBlocks = new Set(); this.ids = 0; this.sw = { list: [], k: 0, i: 0, n: 0, t: -1e9, at: new THREE.Vector3(1e9, 0, 0), due: true };
     this.kinds = []; this.byKi = []; let imp = null;
     KIND.forEach((k, ki) => {
       const L = lib[k]; if (!L || !L.bands.length) return;
       const r = Math.max(L.size.x, L.size.z, L.size.y) * 0.6;
-      const bands = L.bands.map((b, bi) => ({ ...b, last: bi === L.bands.length - 1, near: b.d !== Infinity, cap: 0, n: 0, meshes: [], mat: null, col: null, inst: null, cand: null, back: null, thin: b.thin || 0, thinS: 1 }));
+      const bands = L.bands.map((b, bi) => ({ ...b, last: bi === L.bands.length - 1, near: b.d !== Infinity, cap: 0, n: 0, meshes: [], mat: null, col: null, inst: null, id: null, sz: null, cand: null, back: null, thin: b.thin || 0, thinS: 1 }));
       const K = { k, ki, sp: spOf(k), r, cy: L.size.y * 0.5, H: L.size.y, D: Math.max(L.size.x, L.size.z), bands, layer: -1 };
       // Quest: ground cover past its first band thinned (q.groundThin of the instances dropped, the rest drawn a
       // little bigger so the cover reads the same at that distance); grass tufts are the biggest triangle share
@@ -171,7 +182,7 @@ export class VegPool {
     const per = [];
     veg.forEach((arr, ki) => {
       const K = this.byKi[ki];
-      if (!arr) return; const n = arr.length / IREC, e = { ki, n, arr, ox, oz, M: new Float32Array(n * 16), C: new Float32Array(n * 3), G: new Float32Array(n * 2), P: new Float32Array(n * 3) }, { G, P } = e;
+      if (!arr) return; const n = arr.length / IREC, e = { ki, n, id: this.newIds(n), arr, ox, oz, M: new Float32Array(n * 16), C: new Float32Array(n * 3), G: new Float32Array(n * 2), P: new Float32Array(n * 3) }, { G, P } = e;
       for (let i = 0; i < n; i++) { const o = i * IREC; G[i * 2] = arr[o + 8] ?? 0.5; G[i * 2 + 1] = arr[o + 4]; P[i * 3] = arr[o] + ox; P[i * 3 + 1] = arr[o + 1] - 0.05; P[i * 3 + 2] = arr[o + 2] + oz; }
       if (K?.direct || K?.k === 'brush') cells(e); if (!K?.direct) { for (let i = 0; i < n; i++) write(e, i, K?.sp); e.done?.fill(1); }
       if (K?.direct && K.bands.some(b => b.thin)) { e.h = new Uint16Array(n); for (let i = 0; i < n; i++) e.h[i] = ((i * 2654435761) >>> 0) % 1000; }   // which ones a thinned band leaves out (h < thin)
@@ -201,6 +212,8 @@ export class VegPool {
     if (c.g) this.gridPut(c, c.g);
     if (this.far) this.farAdd(key, per);
   }
+  // numbers for n instances, never given twice: by them put() knows what a slot of a band's buffers holds
+  newIds(n) { const id = this.ids; this.ids += n; return id; }
   // look.js CasterSets rebuilds when ver changes: once the plants of a chunk near enough to cast into the shadow maps are
   // in the drawn lists, at the end of the next pass (a row of chunks arriving 600 m away changes nothing there)
   casters(x, z) { if ((x - this.ref.x) ** 2 + (z - this.ref.z) ** 2 < 320 * 320) this.cast = true; }
@@ -211,7 +224,7 @@ export class VegPool {
     if (!M0.has(i)) M0.set(i, e.M.slice(at, at + 16));
     _m.fromArray(M0.get(i)); _v.setFromMatrixPosition(_m);
     if (a > 0) _m.premultiply(_pm.makeRotationAxis(_s.set(dz, 0, -dx).normalize(), a)).setPosition(_v);
-    _m.toArray(e.M, at);
+    _m.toArray(e.M, at); e.id = this.newIds(e.n);
     if (e.blk) { const b = this.far, o = (e.blk.o + e.fo + i) * 16; b.mat.array.set(e.M.subarray(at, at + 16), o); b.mat.addUpdateRange(o, 16); b.mat.needsUpdate = true; }
   }
   remove(key) {
@@ -343,7 +356,8 @@ export class VegPool {
     // grown buffers keep their contents (the far band is filled incrementally); a new attribute uploads whole
     const cap = Math.max(16, Math.ceil(n * 1.4)), mat = new THREE.InstancedBufferAttribute(new Float32Array(cap * 16), 16), col = new THREE.InstancedBufferAttribute(new Float32Array(cap * 3), 3), inst = new THREE.InstancedBufferAttribute(new Float32Array(cap * 2), 2);
     if (b.mat) { mat.array.set(b.mat.array); col.array.set(b.col.array); inst.array.set(b.inst.array); }
-    mat.setUsage(THREE.DynamicDrawUsage); col.setUsage(THREE.DynamicDrawUsage); inst.setUsage(THREE.DynamicDrawUsage);
+    fresh(mat); fresh(col); fresh(inst);
+    if (b !== this.far) { const id = new Float64Array(cap).fill(-1), sz = new Float64Array(cap); if (b.id) { id.set(b.id); sz.set(b.sz); } b.id = id; b.sz = sz; }   // what each slot holds: put()
     for (const m of b.meshes) { this.scene.remove(m); m.dispose(); }
     b.meshes = b.parts.map(p => {
       const g = p.geo; g.setAttribute('aInst', inst);
@@ -450,23 +464,27 @@ export class VegPool {
     a.needsUpdate = true; this.dirtyBlocks.clear();
   }
   upload(b, n) {
-    if (!b.mat && n === 0) return;
+    if (!b.mat) return;
     for (const m of b.meshes) { m.count = n; m.visible = n > 0 || this.warmFrames > 0; }
-    for (const [a, sz] of [[b.mat, 16], [b.col, 3], [b.inst, 2]]) { a.clearUpdateRanges(); if (n) a.addUpdateRange(0, n * sz); a.needsUpdate = true; }
+    send(b.mat); send(b.col); send(b.inst);
   }
   // for the profile panel (main.js, F3): trees drawn as a model, as an impostor, not at all
   counts() { const n = [0, 0, 0]; for (const c of this.chunks.values()) for (const e of c.per) if (e.tau) for (const b of e.bd) n[b === HID ? 2 : b === IMP ? 1 : 0]++; return n; }
-  // one instance into the draw list of band b, at size s
+  // one instance into the draw list of band b, at size s. Most slots hold what they held the frame before: nothing to write
   put(K, b, e, i, s, code) {
     if (b.n >= b.cap) this.ensure(K, b, b.n + 1);
-    const n = b.n++, M = b.mat.array, C = b.col.array, I = b.inst.array, S = e.M, o = i * 16, m = n * 16;   // plain copies: subarray() views here were ~1k short-lived objects per frame
-    for (let k = 0; k < 16; k++) M[m + k] = S[o + k];
-    if (s !== 1) for (let k = 0; k < 11; k++) if ((k & 3) !== 3) M[m + k] *= s;
-    C[n * 3] = e.C[i * 3]; C[n * 3 + 1] = e.C[i * 3 + 1]; C[n * 3 + 2] = e.C[i * 3 + 2]; I[n * 2] = e.G[i * 2]; I[n * 2 + 1] = code;   // aInst.y: LOD crossfade code (0: plain)
+    const n = b.n++, I = b.inst.array, id = e.id + i, same = b.id[n] === id;
+    if (!same || b.sz[n] !== s) {
+      const M = b.mat.array, S = e.M, o = i * 16, m = n * 16; b.sz[n] = s; stale(b.mat, n);   // plain copies: subarray() views here were ~1k short-lived objects per frame
+      for (let k = 0; k < 16; k++) M[m + k] = S[o + k];
+      if (s !== 1) for (let k = 0; k < 11; k++) if ((k & 3) !== 3) M[m + k] *= s;
+    }
+    if (!same) { const C = b.col.array; b.id[n] = id; C[n * 3] = e.C[i * 3]; C[n * 3 + 1] = e.C[i * 3 + 1]; C[n * 3 + 2] = e.C[i * 3 + 2]; stale(b.col, n); }
+    if (!same || I[n * 2 + 1] !== Math.fround(code)) { I[n * 2] = e.G[i * 2]; I[n * 2 + 1] = code; stale(b.inst, n); }   // aInst.y: LOD crossfade code (0: plain)
   }
   inView(e, i, K, pos) {
-    const P = e.P, sc = e.G[i * 2 + 1], c = _sph.center; c.x = P[i * 3]; c.y = P[i * 3 + 1] + K.cy * sc; c.z = P[i * 3 + 2]; _sph.radius = K.r * sc + 2;
-    return c.distanceToSquared(pos) <= 64 || _f.intersectsSphere(_sph);
+    const P = e.P, sc = e.G[i * 2 + 1], x = P[i * 3], y = P[i * 3 + 1] + K.cy * sc, z = P[i * 3 + 2], dx = x - pos.x, dy = y - pos.y, dz = z - pos.z;
+    return dx * dx + dy * dy + dz * dz <= 64 || inside(x, y, z) >= -(K.r * sc + 2);
   }
   // ground cover of one chunk entry, by its distance now
   gather(e, K, pos) {
@@ -475,7 +493,8 @@ export class VegPool {
       const j0 = e.at[k], j1 = e.at[k + 1]; if (j0 === j1) continue;
       const mx = e.ox + ((k % CN) + 0.5) * CG, mz = e.oz + (Math.floor(k / CN) + 0.5) * CG, cx = Math.max(0, Math.abs(mx - x) - CG / 2), cz = Math.max(0, Math.abs(mz - z) - CG / 2), c2 = cx * cx + cz * cz; if (c2 >= R2) continue;
       if (!e.done[k]) { e.done[k] = 1; for (let j = j0; j < j1; j++) write(e, e.ord[j], null); }
-      _sph.center.set(mx, (e.lo[k] + e.hi[k]) / 2, mz); _sph.radius = CG * 0.71 + (e.hi[k] - e.lo[k]) / 2 + K.r * 2 + 2; if (c2 > 64 && !_f.intersectsSphere(_sph)) continue;
+      const half = CG * 0.71 + (e.hi[k] - e.lo[k]) / 2, deep = inside(mx, (e.lo[k] + e.hi[k]) / 2, mz); if (c2 > 64 && deep < -(half + K.r * 2 + 2)) continue;
+      const all = deep >= half;   // the whole cell is in view: so is every plant of it
       for (let j = j0; j < j1; j++) {
         const i = e.ord[j], dx = P[i * 3] - x, dz = P[i * 3 + 2] - z, d2 = dx * dx + dz * dz; if (d2 >= R2) continue;
         const d = Math.sqrt(d2); let bi = 0; while (bi < last && d > B[bi].d) bi++;
@@ -485,7 +504,7 @@ export class VegPool {
           const t = smooth01((d - b.z0) / (b.d - b.z0)), nx = B[bi + 1];
           s = nx && !(h && h[i] < nx.thin) ? s + (nx.thinS - s) * t : s * (1 - t); if (s < 0.04) continue;
         }
-        if (this.inView(e, i, K, pos)) this.put(K, b, e, i, s, 0);
+        if (all || this.inView(e, i, K, pos)) this.put(K, b, e, i, s, 0);
       }
     }
   }
@@ -526,7 +545,7 @@ export class VegPool {
     this.flushVis();
     // widened frustum (fov x1.35 + 8 m behind) for the near bands
     const pc = _pc.copy(camera.projectionMatrix); pc.elements[0] /= 1.45; pc.elements[5] /= 1.45;
-    _f.setFromProjectionMatrix(_pm.multiplyMatrices(pc, camera.matrixWorldInverse));
+    _f.setFromProjectionMatrix(_pm.multiplyMatrices(pc, camera.matrixWorldInverse)); for (let k = 0; k < 6; k++) { const { normal: v, constant } = _f.planes[k]; F[k * 4] = v.x; F[k * 4 + 1] = v.y; F[k * 4 + 2] = v.z; F[k * 4 + 3] = constant; }
     let drawn = 0;
     for (const K of this.kinds) for (const b of K.bands) if (b.near) b.n = 0;
     for (const c of this.chunks.values()) {
