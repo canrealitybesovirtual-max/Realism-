@@ -52,7 +52,7 @@ const _m = new THREE.Matrix4(), _q = new THREE.Quaternion(), _e = new THREE.Eule
 const _f = new THREE.Frustum(), _pm = new THREE.Matrix4(), _pos = new THREE.Vector3(), _pc = new THREE.Matrix4();
 // numbers in and out of the forest rays (eye, target, own crown, limit, result, good enough): a double handed to or from a
 // function is a heap object, 10,000 of them a frame
-const R = new Float64Array(10);
+const R = new Float64Array(10), V = new Float64Array(4);   // V: the car and its heading, for rearPut()
 const OC = 4, ON = CHUNK / OC;                         // occlusion grid: 4 m cells, 32 x 32 per chunk
 const HREF = 14;                                       // m: tree height the band distances are tuned for
 const IMP = 100, HID = 101;                             // tree bands past the model bands 0, 1 ...: impostor, hidden
@@ -89,13 +89,12 @@ const SOFT = /^(sap|deadTree|brush|shrub|scrub|desertBush|lpFir[789]$)/;   // cr
 // how far inside the view (its six planes, F) a point lies: a sphere of radius r there is out of it if this is under -r
 const F = new Float64Array(24);
 function inside(x, y, z) { let d = Infinity; for (let k = 0; k < 24; k += 4) { const s = F[k] * x + F[k + 1] * y + F[k + 2] * z + F[k + 3]; if (s < d) d = s; } return d; }
-// An instance buffer remembers which slots have changed (first, last) and only those go to the GPU. Ranges it has not fetched
-// yet (the mesh was not drawn meanwhile) stay: three clears them once they are up.
-const stale = (a, n) => { if (n < a.lo) a.lo = n; if (n > a.hi) a.hi = n; }, fresh = a => { a.lo = 1e9; a.hi = -1; return a.setUsage(THREE.DynamicDrawUsage); };
-function send(a) {
-  if (a.hi < 0) return; const sz = a.itemSize, r = a.updateRanges[0]; let o = a.lo * sz, e = (a.hi + 1) * sz;
+// Slots lo..hi of an instance buffer go to the GPU, together with what it has not fetched yet (the mesh was not drawn meanwhile):
+// three clears the ranges once they are up
+function send(a, lo, hi) {
+  const sz = a.itemSize, r = a.updateRanges[0]; let o = lo * sz, e = (hi + 1) * sz;
   if (r) { o = Math.min(o, r.start); e = Math.max(e, r.start + r.count); r.start = o; r.count = e - o; } else a.addUpdateRange(o, e - o);
-  a.needsUpdate = true; a.lo = 1e9; a.hi = -1;
+  a.needsUpdate = true;
 }
 const smooth01 = t => (t <= 0 ? 0 : t >= 1 ? 1 : t * t * (3 - 2 * t));
 const newList = () => ({ n: 0, e: [], i: [], c: [] });     // instances of a band: chunk entry, index in it, crossfade code (> 0: leaving). Grows only: a cleared array gives its memory back, which is garbage every pass
@@ -355,8 +354,9 @@ export class VegPool {
     // grown buffers keep their contents (the far band is filled incrementally); a new attribute uploads whole
     const cap = Math.max(16, Math.ceil(n * 1.4)), mat = new THREE.InstancedBufferAttribute(new Float32Array(cap * 16), 16), col = new THREE.InstancedBufferAttribute(new Float32Array(cap * 3), 3), inst = new THREE.InstancedBufferAttribute(new Float32Array(cap * 2), 2);
     if (b.mat) { mat.array.set(b.mat.array); col.array.set(b.col.array); inst.array.set(b.inst.array); }
-    fresh(mat); fresh(col); fresh(inst);
+    mat.setUsage(THREE.DynamicDrawUsage); col.setUsage(THREE.DynamicDrawUsage); inst.setUsage(THREE.DynamicDrawUsage);
     if (b !== this.far) { const id = new Float64Array(cap).fill(-1), sz = new Float64Array(cap); if (b.id) { id.set(b.id); sz.set(b.sz); } b.id = id; b.sz = sz; }   // what each slot holds: put()
+    b.lo = 1e9; b.hi = -1;
     for (const m of b.meshes) { this.scene.remove(m); m.dispose(); }
     b.meshes = b.parts.map(p => {
       const g = p.geo; g.setAttribute('aInst', inst);
@@ -465,25 +465,26 @@ export class VegPool {
   upload(b, n) {
     if (!b.mat) return;
     for (const m of b.meshes) { m.count = n; m.visible = n > 0 || this.warmFrames > 0; }
-    send(b.mat); send(b.col); send(b.inst);
+    if (b.hi >= 0) { send(b.mat, b.lo, b.hi); send(b.col, b.lo, b.hi); send(b.inst, b.lo, b.hi); b.lo = 1e9; b.hi = -1; }
   }
   // for the profile panel (main.js, F3): trees drawn as a model, as an impostor, not at all
   counts() { const n = [0, 0, 0]; for (const c of this.chunks.values()) for (const e of c.per) if (e.th) for (const b of e.bd) n[b === HID ? 2 : b === IMP ? 1 : 0]++; return n; }
-  // one instance into the draw list of band b, at size s. Most slots hold what they held the frame before: nothing to write
+  // one instance into the draw list of band b, at size s. A slot that holds just that from the frame before is left alone;
+  // lo, hi: the first and the last one written
   put(K, b, e, i, s, code) {
     if (b.n >= b.cap) this.ensure(K, b, b.n + 1);
-    const n = b.n++, I = b.inst.array, id = e.id + i, same = b.id[n] === id;
-    if (!same || b.sz[n] !== s) {
-      const M = b.mat.array, S = e.M, o = i * 16, m = n * 16; b.sz[n] = s; stale(b.mat, n);   // plain copies: subarray() views here were ~1k short-lived objects per frame
-      for (let k = 0; k < 16; k++) M[m + k] = S[o + k];
-      if (s !== 1) for (let k = 0; k < 11; k++) if ((k & 3) !== 3) M[m + k] *= s;
-    }
-    if (!same) { const C = b.col.array; b.id[n] = id; C[n * 3] = e.C[i * 3]; C[n * 3 + 1] = e.C[i * 3 + 1]; C[n * 3 + 2] = e.C[i * 3 + 2]; stale(b.col, n); }
-    if (!same || I[n * 2 + 1] !== Math.fround(code)) { I[n * 2] = e.G[i * 2]; I[n * 2 + 1] = code; stale(b.inst, n); }   // aInst.y: LOD crossfade code (0: plain)
+    const n = b.n++, I = b.inst.array, id = e.id + i, other = b.id[n] !== id; if (!other && b.sz[n] === s && I[n * 2 + 1] === Math.fround(code)) return;
+    const M = b.mat.array, S = e.M, o = i * 16, m = n * 16;   // plain copies: subarray() views here were ~1k short-lived objects per frame
+    M[m] = S[o] * s; M[m + 1] = S[o + 1] * s; M[m + 2] = S[o + 2] * s; M[m + 4] = S[o + 4] * s; M[m + 5] = S[o + 5] * s; M[m + 6] = S[o + 6] * s; M[m + 8] = S[o + 8] * s; M[m + 9] = S[o + 9] * s; M[m + 10] = S[o + 10] * s;
+    M[m + 12] = S[o + 12]; M[m + 13] = S[o + 13]; M[m + 14] = S[o + 14]; M[m + 15] = 1; b.sz[n] = s; I[n * 2 + 1] = code;   // aInst.y: LOD crossfade code (0: plain)
+    if (other) { const C = b.col.array, c = e.C; b.id[n] = id; C[n * 3] = c[i * 3]; C[n * 3 + 1] = c[i * 3 + 1]; C[n * 3 + 2] = c[i * 3 + 2]; I[n * 2] = e.G[i * 2]; }
+    if (n < b.lo) b.lo = n; b.hi = Math.max(b.hi, n);
   }
   inView(e, i, K, pos) {
-    const P = e.P, sc = e.G[i * 2 + 1], x = P[i * 3], y = P[i * 3 + 1] + K.cy * sc, z = P[i * 3 + 2], dx = x - pos.x, dy = y - pos.y, dz = z - pos.z;
-    return dx * dx + dy * dy + dz * dz <= 64 || inside(x, y, z) >= -(K.r * sc + 2);
+    const P = e.P, sc = e.G[i * 2 + 1], x = P[i * 3], y = P[i * 3 + 1] + K.cy * sc, z = P[i * 3 + 2], dx = x - pos.x, dy = y - pos.y, dz = z - pos.z, r = -(K.r * sc + 2);
+    if (dx * dx + dy * dy + dz * dz <= 64) return true;
+    for (let k = 0; k < 24; k += 4) if (F[k] * x + F[k + 1] * y + F[k + 2] * z + F[k + 3] < r) return false;
+    return true;
   }
   // ground cover of one chunk entry, by its distance now
   gather(e, K, pos) {
@@ -509,23 +510,23 @@ export class VegPool {
   }
   // the verge behind the car at (x, z) that drives toward (fx, fz): a wedge as wide as the mirrors see
   rear(x, z, fx, fz) {
-    for (const r of this.rears) r.b.n = 0;
+    V[0] = x; V[1] = z; V[2] = fx; V[3] = fz; for (const r of this.rears) r.b.n = 0;
     for (const c of this.chunks.values()) { if (Math.abs(c.cx - x) > 64 + REAR || Math.abs(c.cz - z) > 64 + REAR) continue;
       for (const e of c.per) { const K = this.byKi[e.ki]; if (!K?.rears) continue;
-        if (!e.at) { for (const r of K.rears) for (let i = 0; i < e.n; i++) this.rearPut(r, e, i, x, z, fx, fz); continue; }   // (a few to a chunk)
+        if (!e.at) { for (const r of K.rears) for (let i = 0; i < e.n; i++) this.rearPut(r, e, i); continue; }   // (a few to a chunk)
         const reach = K.rears.at(-1).d1 + CG * 0.71;
         for (let k = 0; k < CN * CN; k++) {
           const j0 = e.at[k], j1 = e.at[k + 1]; if (j0 === j1) continue;
           const mx = e.ox + ((k % CN) + 0.5) * CG - x, mz = e.oz + (Math.floor(k / CN) + 0.5) * CG - z; if (mx * fx + mz * fz > CG * 0.71 || mx * mx + mz * mz > reach * reach) continue;
           if (!e.done[k]) { e.done[k] = 1; for (let j = j0; j < j1; j++) write(e, e.ord[j], null); }
-          for (const r of K.rears) for (let j = j0; j < j1; j++) this.rearPut(r, e, e.ord[j], x, z, fx, fz);
+          for (const r of K.rears) for (let j = j0; j < j1; j++) this.rearPut(r, e, e.ord[j]);
         }
       }
     }
     for (const { b } of this.rears) { this.upload(b, b.n); for (const m of b.meshes) m.visible = false; }
   }
-  rearPut({ K, d0, d1, b }, e, i, x, z, fx, fz) {
-    const dx = e.P[i * 3] - x, dz = e.P[i * 3 + 2] - z, back = -(dx * fx + dz * fz), d = Math.hypot(dx, dz);
+  rearPut({ K, d0, d1, b }, e, i) {
+    const fx = V[2], fz = V[3], dx = e.P[i * 3] - V[0], dz = e.P[i * 3 + 2] - V[1], back = -(dx * fx + dz * fz), d = Math.sqrt(dx * dx + dz * dz);
     if (back < -1 || d < d0 || d >= d1 || Math.abs(dx * fz - dz * fx) > 4 + back || (e.h && e.h[i] < b.thin)) return;
     this.put(K, b, e, i, b.thinS * (b.last ? 1 - smooth01((d / d1 - 0.75) * 4) : 1), 0);
   }
