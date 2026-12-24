@@ -355,7 +355,7 @@ export function buildInterior(A, cols, I, S, H) {
   function cafeFit() {
   // ------------------------------------------------ the bar: zinc counter with a panelled front, brass foot rail
   const ct = I.counter, cd0 = ct.d, cd1 = ct.d + ct.deep, cs0 = ct.s[0], cs1 = ct.s[1];
-  { const a = W((cs0 + cs1) / 2, 0, cd1 + 0.5), b = W((cs0 + cs1) / 2, 0, cd1); STAFF = { p: a, face: [b[0] - a[0], b[2] - a[2]], top: ct.h }; }
+  { const a = W((cs0 + cs1) / 2, 0, cd1 + 0.5), b = W((cs0 + cs1) / 2, 0, cd1); STAFF = { p: a, face: [b[0] - a[0], b[2] - a[2]], top: ct.h, half: Math.abs(cs1 - cs0) / 2 }; }
   box(ID, 'i_wood', cs0, cs1, 0, ct.h - 0.05, cd0 + 0.04, cd1, mulc(OAK, 0.8), 'X');
   for (let s = cs0; s < cs1 - 1e-6; s += 0.5) { const se = Math.min(cs1, s + 0.5);
     uvq('i_panel', W(s, 0, cd0 + 0.04), W(s, ct.h - 0.05, cd0 + 0.04), W(se, ct.h - 0.05, cd0 + 0.04), W(se, 0, cd0 + 0.04), [s, 0], [s, 1], [se, 1], [se, 0], mulc(OAK, 0.85), dir(0, 0, -1)); }
@@ -555,7 +555,7 @@ export function buildInterior(A, cols, I, S, H) {
     // behind, a glass case of pastries on its front half, small things on top
     function counter(it, T, w2, z0, z1) {
       const col = C(it.col), h = it.h;
-      if (!STAFF) { const a = PT(T, 0, 0, z1 + 0.5), b = PT(T, 0, 0, z1); STAFF = { p: a, face: [b[0] - a[0], b[2] - a[2]], top: h }; }
+      if (!STAFF) { const a = PT(T, 0, 0, z1 + 0.5), b = PT(T, 0, 0, z1); STAFF = { p: a, face: [b[0] - a[0], b[2] - a[2]], top: h, half: w2 }; }
       box(T, 'i_plain', -w2 + 0.02, w2 - 0.02, 0, 0.1, z0 + 0.05, z1, mulc(col, 0.45), 'zt');
       const n = Math.max(1, Math.round(it.w / 0.7));
       if (it.vitrine) {                                                    // glazed front: frames, glass, two shelves of boxes behind

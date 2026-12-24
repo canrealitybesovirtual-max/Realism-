@@ -5277,3 +5277,6 @@ Lab (6 guns): grip R/L fires, off-angle grips settle, barrel grab can't fire, re
 - First view: (-19.3, -9.5) with no trunk in it. One more note says where your flat is; the town plan marks it "Chez vous".
 - `fovFor(f)` in index.html: held upright a phone opens the view until 54 degrees fit across (it was 39). Set the camera's field of view through `SETFOV` / `fovFor`. The notes keep clear of the round buttons.
 - M.needles thin out within 1.4 m of the eye, like the leaves.
+
+## Cendrevoir: counters serve along their whole length
+- interior.mjs `staff.half` = half the counter's width; shops.mjs `alongTill` measures from the nearest part of the counter, so E works anywhere in front of it (before: only near its middle; the bakery refused you in front of its glass case).

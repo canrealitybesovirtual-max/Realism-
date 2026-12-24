@@ -84,7 +84,12 @@ export function makeShops(THREE, scene, camera, P, T, sfx = {}) {
   // in front of an open stall (null: not there), the same rule for its prompt and for E
   const atStall = (k, pos) => { const d = Math.hypot(pos.x - k.stall.x, pos.z - (k.stall.z + k.stall.face * 1.1)); return d < 2.3 && Math.abs(pos.x - k.stall.x) < 1.5 && Math.abs(pos.y - k.g.position.y) < 1.5 ? d : null; };
   // E at the counter: open the panel
-  function nearKeeper(pos) { const h = keepers[S.inside]; if (h?.stall && h.g.visible && atStall(h, pos) !== null) return S.inside; let best = null, bd = 2.8; for (const id in keepers) { const k = keepers[id]; if (!k.g.visible || k.stall || pos.y < k.g.position.y - 1.6) continue; const d = Math.hypot(pos.x - k.g.position.x, pos.z - k.g.position.z); if (d < bd && Math.abs(pos.y - k.g.position.y) < 1.5) { bd = d; best = id; } } return best; }   // the nearest counter
+  // how far you are from a counter: anywhere along its length serves, not only its middle
+  const alongTill = (k, pos) => {
+    const dx = pos.x - k.g.position.x, dz = pos.z - k.g.position.z, f = k.I?.staff, h = Math.max(0, (f?.half ?? 0) - 0.3); if (!h) return Math.hypot(dx, dz);
+    const n = Math.hypot(f.face[0], f.face[1]) || 1, u = (dx * f.face[1] - dz * f.face[0]) / n, v = (dx * f.face[0] + dz * f.face[1]) / n; return Math.hypot(Math.max(0, Math.abs(u) - h), v);
+  };
+  function nearKeeper(pos) { const h = keepers[S.inside]; if (h?.stall && h.g.visible && atStall(h, pos) !== null) return S.inside; let best = null, bd = 2.8; for (const id in keepers) { const k = keepers[id]; if (!k.g.visible || k.stall || pos.y < k.g.position.y - 1.6) continue; const d = alongTill(k, pos); if (d < bd && Math.abs(pos.y - k.g.position.y) < 1.5) { bd = d; best = id; } } return best; }   // the nearest counter
   // E that found nothing: inside an open shop, where its counter is; at a stall's place outside its hours, when it opens
   function nothing(pos, yaw) {
     const side = (dx, dz) => { const a = Math.atan2(-dx, -dz) - yaw, d = Math.atan2(Math.sin(a), Math.cos(a)); return Math.abs(d) < 0.6 ? 'ahead' : Math.abs(d) > 2.4 ? 'behind you' : d > 0 ? 'to your left' : 'to your right'; };
