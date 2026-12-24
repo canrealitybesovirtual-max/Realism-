@@ -9,6 +9,7 @@ from scipy.spatial import cKDTree
 SHELL = ('wall', 'moulding', 'joinery', 'print')
 REACH = .14            # a moulding stands no further off its wall
 LIKE = .22             # metres to look for open wall round a moulding
+NEAR = .12             # closer than this its light alone counts: the foot of the skirting stands so far from the first open strip
 
 
 def raster(room, size):
@@ -57,8 +58,9 @@ class Relief:
     def __init__(self, room, size):
         self.own, self.pos, self.base = raster(room, size)
         self.wall = self.own == 0
-        # One texel more than what is covered: its edge already sees the moulding from below.
-        self.shut = nd.binary_dilation(buried(room, self.own, self.pos, self.base), iterations=1) & self.wall
+        # One texel more than what is covered: its edge already sees the moulding from below. The foot of the wall ends under the boards
+        # (y 0.01), where no lamp shines and the sky does from below: the skirting must not take its light from there.
+        self.shut = (nd.binary_dilation(buried(room, self.own, self.pos, self.base), iterations=1) | (self.pos[..., 1] < .02)) & self.wall
         self.open = self.wall & ~self.shut
         self.size = size
         self.raised = (self.own == 1) | (self.own == 2)
@@ -94,7 +96,7 @@ class Relief:
         env = own_env[self.raised]
         lent, ok = self.lend(lit, self.near_raised)
         far = self.near_raised[0][:, 0]
-        k = np.where(ok, 1 - np.clip((far - .1) / (LIKE - .1), 0, 1), 0)[:, None]
+        k = np.where(ok, 1 - np.clip((far - NEAR) / (LIKE - NEAR), 0, 1), 0)[:, None]
         env = env * (1 - k) + lent * k
         full = np.zeros_like(img)
         full[self.raised] = env

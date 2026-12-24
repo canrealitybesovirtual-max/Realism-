@@ -274,18 +274,18 @@ function cage(add: Add, h: Housing): void {
       );
   });
   const wire: [number, number, number, number, number][] = [
-    [C.x1, 0.14, 1, 0, 1],
-    [C.x1, 0.76, 1, 0, 1],
-    [-2.54, C.z0, 0, -1, 1],
-    [-2.54, C.z1, 0, 1, 1],
-    [C.x0, 0.45, -1, 0, 1],
+    [C.x1, C.z - 0.31, 1, 0, 1],
+    [C.x1, C.z + 0.31, 1, 0, 1],
+    [C.x, C.z0, 0, -1, 1],
+    [C.x, C.z1, 0, 1, 1],
+    [C.x0, C.z, -1, 0, 1],
   ];
   wire.forEach(([x, z, nx, nz], i) => {
     const at = h.cage === 'tall' ? C.y + 0.3 : C.y + 0.22;
     add(`cage:climb${i}`, null, 'climb', x, at, z, Math.atan2(nx, nz), V(x, top, z), { climb: true, snap: 0.15 });
   });
   if (h.cage === 'tall')
-    add('cage:deck', null, 'perch', -2.54, C.y + C.storey + DECK.thick, (DECK.z0 + DECK.z1) / 2, 0, V(-2.54, C.y + C.storey + 0.05, 1), {
+    add('cage:deck', null, 'perch', C.x, C.y + C.storey + DECK.thick, (DECK.z0 + DECK.z1) / 2, 0, V(C.x, C.y + C.storey + 0.05, C.z + 0.55), {
       cap: 4,
     });
 }

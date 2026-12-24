@@ -1,10 +1,11 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { slab } from './room';
 import { reflective, type RoomUniforms } from './roomMaterial';
 import shape from './floorLamp.json';
 
 /**
- * A brass reading lamp with a linen shade between the cage and the dressing table: the light the rats' evenings are seen by.
+ * A brass reading lamp with a linen shade between the cage table and the desk: the light the rats' evenings are seen by.
  * Its light on the room is baked from the same numbers (tools/room/floorlamp.py), so shape and pool of light belong together.
  */
 const { r0, y0, r1, y1 } = shape.shade,
@@ -57,6 +58,7 @@ export class FloorLamp {
     add(tapes(), this.shade);
     add(new THREE.SphereGeometry(BULB.r, 24, 16).translate(0, BULB.y, 0), this.bulb, false);
     add(cordGeometry(), cord, false);
+    add(socketGeometry(), new THREE.MeshStandardMaterial({ color: new THREE.Color(0.8, 0.785, 0.755), roughness: 0.34, name: 'socket' }), false);
     g.add(contactShade());
 
     // Reflection photographs see a dimmer lamp: smeared over a coarse picture it would whiten every polished board.
@@ -165,19 +167,48 @@ function tapes(): THREE.BufferGeometry {
   return mergeGeometries([band(y0 - 0.0006, 0.011), band(y1 - 0.0104, 0.011)])!;
 }
 
-/** The flex leaves the foot, reaches the skirting and runs along it behind the cage table. */
+/** The wall socket behind the cage table that the lamp hangs on: its middle on the face of the panel, in the room. */
+const SOCKET = new THREE.Vector3(-2.911, 0.3, -0.1).sub(new THREE.Vector3().fromArray(shape.at));
+
+/** The flex leaves the foot towards the wall, follows the skirting behind the cage table and climbs to its plug. */
 function cordGeometry(): THREE.BufferGeometry {
+  const { x, y, z } = SOCKET,
+    wall = x + 0.028;
   const line = new THREE.CatmullRomCurve3(
     [
-      [-0.128, 0.006, 0.01],
-      [-0.17, 0.004, 0.03],
-      [-0.215, 0.004, 0.09],
-      [-0.236, 0.004, 0.2],
-      [-0.24, 0.004, 0.42],
-      [-0.24, 0.004, 0.9],
-    ].map(([x, y, z]) => new THREE.Vector3(x, y, z)),
+      [-0.1, 0.006, 0.09],
+      [-0.15, 0.004, 0.14],
+      [wall + 0.035, 0.004, 0.26],
+      [wall + 0.004, 0.004, 0.37],
+      [wall, 0.004, 0.5],
+      [wall, 0.005, z - 0.07],
+      [wall, 0.03, z - 0.012],
+      [wall, 0.1, z],
+      [wall, y - 0.06, z],
+      [x + 0.032, y - 0.022, z],
+    ].map(p => new THREE.Vector3().fromArray(p)),
   );
-  return new THREE.TubeGeometry(line, 48, 0.0032, 7);
+  // The plug: a round body with a short collar for the flex.
+  const plug = new THREE.CylinderGeometry(0.0175, 0.0195, 0.03, 28).rotateZ(-Math.PI / 2).translate(x + 0.024, y, z),
+    collar = new THREE.CylinderGeometry(0.0075, 0.0048, 0.02, 14).translate(x + 0.032, y - 0.022, z);
+  return mergeGeometries([new THREE.TubeGeometry(line, 72, 0.0032, 7), plug, collar])!;
+}
+
+/** Plate and raised rim of the socket. */
+function socketGeometry(): THREE.BufferGeometry {
+  const rim = new THREE.LatheGeometry(
+    v2([
+      [0.0205, 0.004],
+      [0.0205, 0.0095],
+      [0.0225, 0.0105],
+      [0.0245, 0.0095],
+      [0.0255, 0.005],
+    ]),
+    40,
+  ).rotateX(Math.PI / 2);
+  return mergeGeometries([slab(0.078, 0.078, 0.005, 0.007), rim.toNonIndexed()])!
+    .rotateY(Math.PI / 2)
+    .translate(SOCKET.x, SOCKET.y, SOCKET.z);
 }
 
 /** The bakes of sky and sun do not know the lamp: a soft dark ring where the foot meets the floor. */

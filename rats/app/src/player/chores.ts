@@ -99,7 +99,7 @@ export function* sweep(c: Ctx): Task {
     for (let i = 0; i < 4; i++)
       for (let t = 0; t < 0.85;) {
         const k = smooth(0, 1, t / 0.85),
-          z = i % 2 ? 0.66 - 0.4 * k : 0.26 + 0.4 * k;
+          z = CAGE.z + (i % 2 ? 0.21 - 0.4 * k : 0.4 * k - 0.19);
         p.set(xs[i]!, c.space.floor + 0.012, z);
         m.into(c.space, p, bristle, back.set(0.45 * m.side, 0.85, 0.1), 0.85);
         if (i || m.gap < 0.09) t += yield;

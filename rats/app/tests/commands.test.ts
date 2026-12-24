@@ -47,11 +47,11 @@ describe('the shop and the cupboard', () => {
     expect(k.cmd.refill(item(k, 'foodBowl').id)).toBeNull(); expect(item(k, 'foodBowl').amount).toBe(150);
   });
   it('places, moves and puts away without losing or making things', () => {
-    const k = kit(3); expect(k.cmd.place('rope', 'cage', -2.5, 0.82, 0.3, 0)).toMatch(/none of those/);
+    const k = kit(3); expect(k.cmd.place('rope', 'cage', -2.5, 0.82, -0.15, 0)).toMatch(/none of those/);
     k.cmd.buy('chewBlock', 2); expect(k.s.economy.stock['chewBlock']).toBe(2);
-    expect(k.cmd.place('chewBlock', 'cage', -2.5, 0.824, 0.6, 0)).toBeNull(); expect(k.s.economy.stock['chewBlock']).toBe(1);
+    expect(k.cmd.place('chewBlock', 'cage', -2.5, 0.824, 0.15, 0)).toBeNull(); expect(k.s.economy.stock['chewBlock']).toBe(1);
     const it = k.s.items[k.s.items.length - 1]!;
-    expect(k.cmd.move(it.id, -2.45, 0.824, 0.4, 1)).toBeNull(); expect(k.cmd.move('nope', 0, 0, 0, 0)).toMatch(/not there/); expect(k.cmd.move(it.id, NaN, 0, 0, 0)).toMatch(/not a place/);
+    expect(k.cmd.move(it.id, -2.45, 0.824, -0.05, 1)).toBeNull(); expect(k.cmd.move('nope', 0, 0, 0, 0)).toMatch(/not there/); expect(k.cmd.move(it.id, NaN, 0, 0, 0)).toMatch(/not a place/);
     expect(k.cmd.store(it.id)).toBeNull(); expect(k.s.economy.stock['chewBlock']).toBe(2);
     expect(k.cmd.place('chewBlock', 'maze', 0, 0, 0, 0)).toMatch(/does not belong/);
     k.s.economy.money = 100; k.cmd.buy('maze');
@@ -60,7 +60,7 @@ describe('the shop and the cupboard', () => {
   it('keeps the last bowl and bottle where they are, and gives the food back', () => {
     const k = kit(3), bowl = item(k, 'foodBowl'), food = k.s.economy.stock['food']!, amount = bowl.amount;
     expect(k.cmd.store(bowl.id)).toMatch(/need a food bowl/); expect(k.cmd.store(item(k, 'waterBottle').id)).toMatch(/need water/);
-    k.cmd.buy('bowl'); expect(k.cmd.place('foodBowl', 'cage', -2.5, 0.824, 0.33, 0)).toBeNull();
+    k.cmd.buy('bowl'); expect(k.cmd.place('foodBowl', 'cage', -2.5, 0.824, -0.12, 0)).toBeNull();
     expect(item(k, 'foodBowl').amount).toBe(amount); expect(k.cmd.store(bowl.id)).toBeNull();
     expect(k.s.economy.stock['food']! + k.s.items.find((i) => i.kind === 'foodBowl')!.amount).toBeCloseTo(food + amount, 6);
   });

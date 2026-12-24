@@ -46,7 +46,7 @@ if (q.get('light') === 'stage') {
   const { createStage } = await import('../src/render/stage');
   const lamps = new Set((q.get('lamps') ?? '').split(',')), state = { time: { bio: num('hour', 13) * 3600, speed: 1, savedAt: 0 }, rats: {}, room: { lamps: { pendant: lamps.has('pendant'), ceiling: lamps.has('ceiling'), vanity: lamps.has('vanity') }, curtains: num('curtains', 1) }, settings: { quality, reducedMotion: false } } as unknown as GameState;
   const stage = await createStage(canvas, { quality }); ({ renderer, scene, camera } = stage); stage.resize(innerWidth, innerHeight, devicePixelRatio);
-  place.fromArray(vec('place') ?? [-2.45, 0.83, 0.45]);
+  place.fromArray(vec('place') ?? [-2.45, 0.83, 0]);
   const tray = new THREE.Mesh(new THREE.BoxGeometry(0.6, 0.02, 1.0), new THREE.MeshStandardMaterial({ color: 0xcdbb9c, roughness: 0.95 })); tray.position.copy(place).y -= 0.01; tray.receiveShadow = true; if (!q.has('place')) scene.add(tray);
   if (q.has('focus')) stage.setFocus(num('focus', 0.3));
   draw = dt => { stage.update(dt || 0.2, state); stage.render(); };

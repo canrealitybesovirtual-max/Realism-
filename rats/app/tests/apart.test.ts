@@ -163,7 +163,7 @@ describe('two rats never share a place', () => {
     const [a, b] = rts as [RatRuntime, RatRuntime],
       put = (r: RatRuntime, x: number, z: number, yaw: number): void => {
         const B = r.body;
-        B.pos.set(CAGE.x + x, B.pos.y, 0.5 + z);
+        B.pos.set(CAGE.x + x, B.pos.y, CAGE.z + 0.05 + z);
         B.prevPos.copy(B.pos);
         B.fwd.set(Math.sin(yaw), 0, Math.cos(yaw));
         B.prevFwd.copy(B.fwd);

@@ -91,7 +91,7 @@ def slab(T, y0, y1):
 def main():
     A = os.path.join(APP, 'assets-src')
     r = math.pi / 2
-    table = np.array([[math.cos(r), 0, math.sin(r), -2.54], [0, 1, 0, 0], [-math.sin(r), 0, math.cos(r), 0.45], [0, 0, 0, 1]], float)
+    table = np.array([[math.cos(r), 0, math.sin(r), -2.54], [0, 1, 0, 0], [-math.sin(r), 0, math.cos(r), 0], [0, 0, 0, 1]], float)
     T = np.concatenate([triangles(os.path.join(A, 'bedroom.glb')), triangles(os.path.join(A, 'cage_table.glb'), table)])
     solid, over = slab(T, 0.035, 0.08), slab(T, 0.08, 0.80)
     pack = lambda g: base64.b64encode(np.packbits(g.ravel(), bitorder='little').tobytes()).decode()

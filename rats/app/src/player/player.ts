@@ -563,7 +563,7 @@ export class Act {
       zone === 'cage'
         ? c.mode === 'lean' && c.aim.zone === 'cage'
           ? c.aim.spot.clone()
-          : new Vector3(CAGE.x1 - 0.17, c.space.floor, 0.45)
+          : new Vector3(CAGE.x1 - 0.17, c.space.floor, CAGE.z)
         : c.aim.spot.clone();
     if (zone === 'cage' && c.mode !== 'lean') this.enter('lean');
     this.start(this.putDown(zone, spot));

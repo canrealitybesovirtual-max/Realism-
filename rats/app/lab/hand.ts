@@ -17,7 +17,7 @@ const stage = await createStage(document.getElementById('c') as HTMLCanvasElemen
 const loader = new GLTFLoader(), world = await createWorld({ map: stage.map, bus: makeBus(), rng: makeRng(1), loadModel: async u => (await loader.loadAsync(u)).scene }), props = new Props(world.materials);
 const HOLDS: Partial<Record<PoseId, PropId>> = { pinch: 'treat', clicker: 'clicker', clickerDown: 'clicker', grip: 'brush' };
 stage.resize(innerWidth, innerHeight, 1); const cols = Math.min(num('cols', 4), ids.length), gap = num('gap', 0.2), [yaw, pitch, roll] = (q.get('turn') ?? '0,0,0').split(',').map(v => Number(v) * Math.PI / 180);
-const at = new THREE.Vector3(-1.95, 1.15, 0.45), eye = new THREE.Vector3(-1.0, 1.25, 0.45), c = stage.camera; c.position.copy(eye); c.lookAt(at); c.fov = num('fov', 34); c.updateProjectionMatrix();
+const at = new THREE.Vector3(-1.95, 1.15, 0), eye = new THREE.Vector3(-1.0, 1.25, 0), c = stage.camera; c.position.copy(eye); c.lookAt(at); c.fov = num('fov', 34); c.updateProjectionMatrix();
 const arms = ids.map((id, i) => {
   const arm = hands.arm(q.has('left') ? -1 : 1); arm.bend(POSES[id]); const x = (i % cols - (cols - 1) / 2) * gap, y = (Math.floor(i / cols) - (Math.ceil(ids.length / cols) - 1) / 2) * -gap;
   const wrist = at.clone().add(new THREE.Vector3(0.09, y, -x)), turn = new THREE.Quaternion().setFromEuler(new THREE.Euler(pitch!, Math.PI / 2 + yaw!, roll!, 'YXZ'));

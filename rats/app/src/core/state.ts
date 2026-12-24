@@ -12,24 +12,24 @@ export const defaultSettings = (): Settings => ({
 });
 
 /**
- * The cage as you furnished it the evening before: kind, x, z, yaw, amount. You stand at +X, so the doorway of the box, the open side of the
+ * The cage as you furnished it the evening before: kind, x, z from the middle of the cage, yaw, amount. You stand at +X, so the doorway of the box, the open side of the
  * wheel and the mouth of the tunnel look that way, and nothing tall stands between you and the middle of the floor.
  */
 const FURNITURE: readonly (readonly [ItemKind, number, number, number, number])[] = [
-  ['nestBox', -2.732, 0.095, Math.PI / 2, 0],
-  ['nesting', -2.745, 0.112, 0.4, 12],
-  ['wheel', -2.742, 0.798, Math.PI / 2, 0],
-  ['tunnel', -2.62, 0.335, 1.43, 0],
-  ['hammock', -2.645, 0.468, 0, 0],
-  ['chewBlock', -2.395, 0.045, 0.62, 1],
-  ['foodBowl', -2.468, 0.63, 0, 120],
-  ['waterBottle', -2.42, 0.95, Math.PI, 230],
-  ['ball', -2.4, 0.262, 0, 0],
+  ['nestBox', -2.732, -0.355, Math.PI / 2, 0],
+  ['nesting', -2.745, -0.338, 0.4, 12],
+  ['wheel', -2.742, 0.348, Math.PI / 2, 0],
+  ['tunnel', -2.62, -0.115, 1.43, 0],
+  ['hammock', -2.645, 0.018, 0, 0],
+  ['chewBlock', -2.395, -0.405, 0.62, 1],
+  ['foodBowl', -2.468, 0.18, 0, 120],
+  ['waterBottle', -2.42, 0.5, Math.PI, 230],
+  ['ball', -2.4, -0.188, 0, 0],
 ];
 
 /** A new save: half past five on the first evening, two bonded young sisters from a rescue already settling in. */
 /** Where a new game begins. */
-export const START: readonly [number, number, number] = [-1.35, 0.01, 1.03];
+export const START: readonly [number, number, number] = [-1.2, 0.01, 0.85];
 
 export function newGame(seed: number): GameState {
   const rng = makeRng(seed), bio = 17.5 * HOUR;
@@ -46,12 +46,12 @@ export function newGame(seed: number): GameState {
     },
     alerts: [], marks: {}, maze: { layout: 0, runs: [] },
     room: { lamps: { pendant: true, ceiling: false, vanity: false }, curtains: 1 },
-    // The first look: the cage in the evening light, the laptop beyond it.
-    player: { pos: [...START], yaw: 0.862, pitch: -0.36 },
+    // The first look: the cage in the evening light, the lamp, the desk and the laptop beyond it.
+    player: { pos: [...START], yaw: 0.88, pitch: -0.32 },
     seen: {}, settings: defaultSettings(),
   };
   for (const [kind, x, z, yaw, amount] of FURNITURE) {
-    const it: PlacedItem = { id: newId(s, 'i'), kind, zone: 'cage', x, y: CAGE.y + CAGE.bed, z, yaw, wear: 0, amount, variant: 0 };
+    const it: PlacedItem = { id: newId(s, 'i'), kind, zone: 'cage', x, y: CAGE.y + CAGE.bed, z: CAGE.z + z, yaw, wear: 0, amount, variant: 0 };
     s.items.push(it);
   }
 

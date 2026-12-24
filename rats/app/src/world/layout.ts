@@ -27,7 +27,7 @@ export const cz = (x: number, _z: number): number => local.z - x;
 
 /** Upright bars: where the first stands and how far apart they are, along the short sides (x) and the front (z). */
 const SIDE_BARS = [-2.842, 0.012604] as const;
-const FRONT_BARS = [-0.054, 0.012575] as const;
+const FRONT_BARS = [-0.504, 0.012575] as const;
 /** Middle of the gap between two bars nearest to v. */
 const gapAt = (v: number, [first, pitch]: readonly [number, number]): number => first + (Math.floor((v - first) / pitch) + 0.5) * pitch;
 

@@ -101,7 +101,7 @@ describe('walking', () => {
       return d;
     };
     for (const [x, z, max] of [
-      [-1.7, 0.45, 0.35],
+      [-1.7, CAGE.z, 0.35],
       [-2.2, -1.2, 0.8],
       [-1.35, -0.6, 0.35],
       [-0.36, 0.825, 0.75],
@@ -117,14 +117,14 @@ describe('the camera', () => {
     { housing } = state,
     space = new CageSpace(),
     shot: Shot = {
-      at: new Vector3(-2.5, 0.86, 0.3),
+      at: new Vector3(-2.5, 0.86, CAGE.z - 0.15),
       facing: new Vector3(0, 0, 1),
       width: 0.2,
       height: 0.07,
       pace: 0,
       hidden: false,
       empty: false,
-      parts: PARTS.map(() => new Vector3(-2.5, 0.87, 0.3)),
+      parts: PARTS.map(() => new Vector3(-2.5, 0.87, CAGE.z - 0.15)),
       chosen: false,
       others: [],
     },
@@ -138,7 +138,7 @@ describe('the camera', () => {
   /** What each mode asks for; the laptop view is where the stage puts it, in front of the desk. */
   const views: Record<string, (v: View, t: number) => void> = {
     walk: v => {
-      facing(v, eye.set(-1.5, 1.62, 0.6), at.set(-2.55, 1, 0.42));
+      facing(v, eye.set(-1.5, 1.62, CAGE.z + 0.15), at.set(-2.55, 1, CAGE.z - 0.03));
       v.fov = 62;
     },
     corner: v => {
@@ -220,13 +220,13 @@ describe('the camera', () => {
           camera = new PerspectiveCamera(),
           to = new Vector3(),
           seen = new Vector3(),
-          s: Shot = { ...shot, at: new Vector3(-2.5, 0.85, 0.3), facing: new Vector3(0, 0, 1), chosen, others: [], parts: PARTS.map(() => new Vector3()) };
+          s: Shot = { ...shot, at: new Vector3(-2.5, 0.85, CAGE.z - 0.15), facing: new Vector3(0, 0, 1), chosen, others: [], parts: PARTS.map(() => new Vector3()) };
         s.others.push(s.at);
         let turn = 0,
           travel = 0,
           lost = 0,
           frames = 0;
-        l.enter(0.45);
+        l.enter(CAGE.z);
         for (let leg = 0; leg < 40; leg++) {
           to.set(rng.range(CAGE.x0 + 0.05, CAGE.x1 - 0.04), rng.chance(0.2) ? rng.range(0.9, 1.15) : 0.85, rng.range(CAGE.z0 + 0.05, CAGE.z1 - 0.05));
           const pace = rng.range(0.1, 0.45);
@@ -296,8 +296,8 @@ describe('the camera', () => {
         w = new Watching(),
         l = new Lean(),
         v: View = { x: 0, y: 0, z: 0, yaw: 0, pitch: 0, fov: 0 },
-        from = new Vector3(-1.7, 1.2, 0.5);
-      l.enter(1);
+        from = new Vector3(-1.7, 1.2, CAGE.z + 0.05);
+      l.enter(CAGE.z + 0.55);
       w.reset();
       let all = 0,
         clear = 0,
@@ -346,7 +346,7 @@ describe('the camera', () => {
       w = new Watching(),
       l = new Lean(),
       v: View = { x: 0, y: 0, z: 0, yaw: 0, pitch: 0, fov: 0 },
-      from = new Vector3(-1.7, 1.2, 0.5),
+      from = new Vector3(-1.7, 1.2, CAGE.z + 0.05),
       way = new Vector3(),
       door = new Vector3();
     cage.sync(1, h.s);
@@ -368,7 +368,7 @@ describe('the camera', () => {
       };
     // Out in the open before the box, then in its far corner.
     put(0.055, 0.19);
-    l.enter(1);
+    l.enter(CAGE.z + 0.55);
     w.reset();
     see(4, null);
     expect(w.shot.empty).toBe(false);
@@ -420,7 +420,7 @@ describe('a hand in the cage', () => {
       rng = makeRng(5),
       camera = new PerspectiveCamera();
     space.sync(1, state);
-    camera.position.set(-1.45, 1.42, 0.45);
+    camera.position.set(-1.45, 1.42, CAGE.z);
     camera.rotation.set(-0.4, Math.PI / 2, 0, 'YXZ');
     camera.updateMatrixWorld();
     const elbow = new Vector3(),
@@ -453,7 +453,7 @@ describe('a hand in the cage', () => {
         );
         for (let i = 0, m = rng.int(8, 110); i < m; i++) {
           if (rest) l.rest();
-          else if (out) l.to(tip.set(-1.85, 1.1, 0.45 + 0.2 * side), POINT.palm, new Vector3(-1, 0, 0), new Vector3(0, 1, 0));
+          else if (out) l.to(tip.set(-1.85, 1.1, CAGE.z + 0.2 * side), POINT.palm, new Vector3(-1, 0, 0), new Vector3(0, 1, 0));
           else l.into(space, goal, local);
           const seen = l.shown;
           old.copy(l.at);

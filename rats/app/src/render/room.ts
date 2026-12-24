@@ -246,33 +246,35 @@ function unpack(m: THREE.Mesh): void {
   m.matrixWorld.identity();
 }
 
+/** A plate with round corners and a small bevel, lying in x and y, its front towards +z. */
+export function slab(w: number, h: number, d: number, r: number): THREE.ExtrudeGeometry {
+  const s = new THREE.Shape(),
+    x = w / 2,
+    y = h / 2;
+  s.moveTo(-x + r, -y);
+  s.lineTo(x - r, -y);
+  s.quadraticCurveTo(x, -y, x, -y + r);
+  s.lineTo(x, y - r);
+  s.quadraticCurveTo(x, y, x - r, y);
+  s.lineTo(-x + r, y);
+  s.quadraticCurveTo(-x, y, -x, y - r);
+  s.lineTo(-x, -y + r);
+  s.quadraticCurveTo(-x, -y, -x + r, -y);
+  return new THREE.ExtrudeGeometry(s, {
+    depth: d,
+    bevelEnabled: true,
+    bevelSize: 0.0012,
+    bevelThickness: 0.0012,
+    bevelSegments: 3,
+    curveSegments: 6,
+  });
+}
+
 /** A rocker switch beside the door: the ceiling lights need something to press. Bevelled plate, rocker, two screws' worth of depth. */
 function switchPlate(): THREE.Group {
   const g = new THREE.Group();
   g.name = 'light switch';
   const mat = new THREE.MeshPhysicalMaterial({ color: col(0.8, 0.785, 0.755), roughness: 0.32, clearcoat: 0.4, clearcoatRoughness: 0.2 });
-  const slab = (w: number, h: number, d: number, r: number): THREE.ExtrudeGeometry => {
-    const s = new THREE.Shape(),
-      x = w / 2,
-      y = h / 2;
-    s.moveTo(-x + r, -y);
-    s.lineTo(x - r, -y);
-    s.quadraticCurveTo(x, -y, x, -y + r);
-    s.lineTo(x, y - r);
-    s.quadraticCurveTo(x, y, x - r, y);
-    s.lineTo(-x + r, y);
-    s.quadraticCurveTo(-x, y, -x, y - r);
-    s.lineTo(-x, -y + r);
-    s.quadraticCurveTo(-x, -y, -x + r, -y);
-    return new THREE.ExtrudeGeometry(s, {
-      depth: d,
-      bevelEnabled: true,
-      bevelSize: 0.0012,
-      bevelThickness: 0.0012,
-      bevelSegments: 3,
-      curveSegments: 6,
-    });
-  };
   const frame = new THREE.Mesh(slab(0.082, 0.082, 0.005, 0.006), mat),
     key = new THREE.Mesh(slab(0.056, 0.056, 0.004, 0.003), mat);
   key.position.z = 0.0062;

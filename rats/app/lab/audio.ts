@@ -8,7 +8,7 @@ import { leadIn, Voices } from '../src/audio/voices';
 import { makeBus } from '../src/core/bus';
 import { HOUR, type GameState, type SoundEvent, type SurfaceKind } from '../src/core/types';
 
-const CAGE: [number, number, number] = [-2.54, 0.9, 0.45];
+const CAGE: [number, number, number] = [-2.54, 0.9, 0];
 const state = { seed: 1, time: { bio: 20 * HOUR, speed: 1, savedAt: 0 }, room: { lamps: {}, curtains: 1 }, settings: { volume: 0.8, muted: false }, economy: { money: 0 } } as unknown as GameState;
 const camera = new THREE.PerspectiveCamera();
 const stand = (d: number) => { camera.position.set(CAGE[0] + d, CAGE[1], CAGE[2]); camera.lookAt(...CAGE); camera.updateMatrixWorld(); };

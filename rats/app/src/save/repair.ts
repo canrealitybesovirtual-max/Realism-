@@ -5,6 +5,7 @@ import {
 } from '../core/types';
 import { coatOf } from '../sim/coat';
 import { ALLELES, founderGenome, LOCI, TRAITS } from '../sim/genetics';
+import { CAGE } from '../world/kinds';
 import { createRat, NEVER } from '../sim/rats';
 
 /** A field reader: gives back a good value whatever it is handed, noting the path when it had to change something. */
@@ -162,7 +163,7 @@ export function repair(raw: Record<string, unknown>): { state: GameState; mended
     marks: map(() => num(bio)),
     maze: obj<GameState['maze']>({ layout: num(0), runs: list(obj<GameState['maze']['runs'][number]>({ ratId: key, bio: num(bio), seconds: num(0, 0), length: num(0, 0), errors: num(0, 0), path: list(num(0)) })) }),
     room: obj<GameState['room']>({ lamps: obj({ pendant: bool(true), ceiling: bool(false), vanity: bool(false) }), curtains: unit(1) }),
-    player: obj<GameState['player']>({ pos: triple([-1.5, 0.01, 0.6]), yaw: num(Math.PI / 2), pitch: num(0, -1.6, 1.6) }),
+    player: obj<GameState['player']>({ pos: triple([-1.5, 0.01, CAGE.z + 0.15]), yaw: num(Math.PI / 2), pitch: num(0, -1.6, 1.6) }),
     seen: map(() => bool(true)),
     settings: obj<GameState['settings']>({
       quality: one(['auto', 'low', 'medium', 'high', 'ultra'] as const, 'auto'), volume: unit(d.volume), muted: bool(d.muted), sensitivity: num(d.sensitivity, 0.05, 10), invertY: bool(d.invertY), fov: num(d.fov, 30, 120),

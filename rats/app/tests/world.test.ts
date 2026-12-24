@@ -108,7 +108,7 @@ describe('using things', () => {
   });
   it('lever pays once per press and has to come up again', async () => {
     const k = await make(s => {
-        item(s, 'lever', 'cage', -2.5, 0.83, 0.5);
+        item(s, 'lever', 'cage', -2.5, 0.83, CAGE.z + 0.05);
       }),
       a = k.offer('lever');
     let n = 0;
@@ -149,7 +149,7 @@ describe('using things', () => {
     for (let i = 0; i < 100; i++) k.w.use(k.offer('chew', block.id), 'r', 1, k.s);
     expect(block.wear).toBeCloseTo(w0 + 100 / 9000, 5);
     const n0 = k.s.items.length,
-      spot = new Vector3(-2.5, cageFloor(k.s.housing), 0.5),
+      spot = new Vector3(-2.5, cageFloor(k.s.housing), CAGE.z + 0.05),
       t = k.w.spawn('treat', 'cage', spot, k.s);
     expect(k.s.items.length).toBe(n0 + 1);
     expect(k.w.use(k.offer('treat', t.id), 'r', 1, k.s)).toBeGreaterThan(0);
@@ -161,7 +161,7 @@ describe('using things', () => {
   });
   it('a nudged ball rolls, stays in the cage and comes to rest', async () => {
     const k = await make(s => {
-        item(s, 'ball', 'cage', -2.5, 0.83, 0.5);
+        item(s, 'ball', 'cage', -2.5, 0.83, CAGE.z + 0.05);
       }),
       ball = byKind(k.s, 'ball');
     let far = 0;
@@ -219,12 +219,12 @@ describe('picture', () => {
   it('a furnished cage stays a handful of draws and nothing is rebuilt while nothing changes', async () => {
     const k = await make(s => {
         for (const [q, x, z] of [
-          ['ball', -2.4, 0.5],
-          ['treat', -2.5, 0.6],
-          ['shelf', CAGE.x0, 0.3],
-          ['rope', -2.45, 0.42],
+          ['ball', -2.4, 0.05],
+          ['treat', -2.5, 0.15],
+          ['shelf', CAGE.x0, -0.15],
+          ['rope', -2.45, -0.03],
         ] as const)
-          item(s, q, 'cage', x, 0.95, z);
+          item(s, q, 'cage', x, 0.95, CAGE.z + z);
       }),
       draws = (): number => {
         let n = 0;
@@ -294,12 +294,12 @@ describe('picture', () => {
   it('previews where something would come to rest without touching the state', async () => {
     const k = await make(),
       n = JSON.stringify(k.s),
-      free = k.w.preview('tunnel', 'cage', new Vector3(-2.5, 0.85, 0.5), 0.3, k.s);
+      free = k.w.preview('tunnel', 'cage', new Vector3(-2.5, 0.85, CAGE.z + 0.05), 0.3, k.s);
     expect(JSON.stringify(k.s)).toBe(n);
     if (free) expect(free.x).toBeGreaterThan(CAGE.x0);
-    const bottle = k.w.preview('waterBottle', 'cage', new Vector3(-2.24, 0.9, 0.7), 0, k.s)!;
+    const bottle = k.w.preview('waterBottle', 'cage', new Vector3(-2.24, 0.9, CAGE.z + 0.25), 0, k.s)!;
     expect(bottle).not.toBeNull();
-    expect(((bottle.z + 0.054) / 0.012575) % 1).toBeCloseTo(0.5, 3);
+    expect(((bottle.z - CAGE.z0 + 0.002) / 0.012575) % 1).toBeCloseTo(0.5, 3);
     expect(CAPACITY.waterBottle).toBe(250);
     expect(k.w.preview('wheel', 'bed', new Vector3(0, 1, 0), 0, k.s)).toBeNull();
   });
@@ -321,7 +321,7 @@ describe('sharing out the cage', () => {
       expect(halfOf(q.z)).not.toBe(halfOf(twin.z));
     }
     // One already standing in the cage goes over before the cupboard is opened.
-    item(s, 'foodBowl', 'cage', -2.4, 0.83, 0.5);
+    item(s, 'foodBowl', 'cage', -2.4, 0.83, CAGE.z + 0.05);
     expect((planDivider(s) as Share[]).find(q => q.kind === 'foodBowl')!.item?.kind).toBe('foodBowl');
     expect(s.housing.divider).toBe(false);
   });

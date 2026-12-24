@@ -7,7 +7,7 @@ import { DAY, SAVE_VERSION, type GameState } from '../src/core/types';
 import { autosave } from '../src/save/autosave';
 import { indexedDb, local, memory, type Backend } from '../src/save/backend';
 import { pack, seal, unseal } from '../src/save/codec';
-import { migrate, type Raw, type Step } from '../src/save/migrate';
+import { migrate, STEPS, type Raw, type Step } from '../src/save/migrate';
 import { createStore } from '../src/save/store';
 
 const plain = (s: GameState) => JSON.parse(pack(s)) as Raw;
@@ -18,7 +18,7 @@ function lived(): GameState {
   a.illness = { kind: 'mites', since: s.time.bio - DAY, severity: 0.31234567, treated: true };
   a.pregnancy = { fatherId: b.id, sire: b.genome, conceived: s.time.bio - 5 * DAY, due: s.time.bio + 17 * DAY, litter: 9, coi: 0.01 };
   a.skills = { spin: { level: 0.4, trials: 31, lastBio: s.time.bio }, come: { level: 0.9, trials: 80, lastBio: s.time.bio } };
-  a.places.push({ x: -2.4, y: 0.81, z: 0.4, zone: 'cage', kind: 'food', value: 0.7, bio: s.time.bio });
+  a.places.push({ x: -2.4, y: 0.81, z: -0.05, zone: 'cage', kind: 'food', value: 0.7, bio: s.time.bio });
   a.learn = { q: { 'spin|spin': 0.123456789 }, seen: [1, 2, 3] };
   s.memorials.push({ rat: { id: 'r0', name: 'Old Biscuit', sex: 'm', coat: b.coat, born: 0, motherId: null, fatherId: null, source: 'bred' }, died: 5, cause: 'old age', words: 'He liked the hammock.\nAnd peas.', photo: 'data:image/webp;base64,AAAA' });
   s.maze.runs.push({ ratId: a.id, bio: 9, seconds: 22.5, length: 4.2, errors: 3, path: [0, 0.5, 1, 1.5] });
@@ -101,11 +101,25 @@ describe('migration', () => {
     } },
   ];
   it('runs the steps in order and lands on the current version', () => {
-    const input = old(), frozen = JSON.stringify(input), { state, from, mended } = migrate(input, steps);
+    const input = old(), frozen = JSON.stringify(input), { state, from, mended } = migrate(input, [...steps, ...STEPS]);
     expect([from, state.version, state.economy.money, state.time.bio]).toEqual([0, SAVE_VERSION, 64, 41.5 * 3600]);
     expect(Object.keys(state.rats)).toHaveLength(2);
     expect(mended).toEqual([]);
     expect(JSON.stringify(input)).toBe(frozen);
+  });
+  it('takes the cage with all that is in it to where it stands now, and nothing else', () => {
+    const now = plain(lived()), was = structuredClone(now), back = (o: Raw, k = 'z') => { o[k] = Math.round(((o[k] as number) + 0.45) * 1e5) / 1e5; };
+    was.version = 1;
+    for (const i of was.items as Raw[]) back(i);
+    for (const r of Object.values(was.rats as Record<string, Raw>)) { back(r.pos as Raw, '2'); (r.places as Raw[]).forEach((p) => back(p)); }
+    const out = { id: 'i900', kind: 'ball', zone: 'floor', x: 0, y: 0.01, z: 0.8, yaw: 0, wear: 0, amount: 0, variant: 0 };
+    (now.items as Raw[]).push({ ...out }); (was.items as Raw[]).push({ ...out });
+    (now.player as Raw).pos = [-1.72, 0.01, 0]; (was.player as Raw).pos = [-1.72, 0.01, 0.45];
+    const { state, mended } = migrate(was);
+    expect(mended).toEqual([]);
+    expect(plain(state)).toEqual(now);
+    (was.player as Raw).pos = [0.9, 0.01, 1.2];
+    expect(migrate(was).state.player.pos).toEqual([0.9, 0.01, 1.2]);
   });
   it('chains several steps', () => {
     const order: number[] = [], mk = (from: number): Step => ({ from, about: '', up: (s) => { order.push(from); return from === 0 ? steps[0]!.up(s) : s; } });

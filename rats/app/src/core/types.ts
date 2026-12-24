@@ -181,7 +181,7 @@ export interface Settings {
   volume: number; muted: boolean; sensitivity: number; invertY: boolean; fov: number; reducedMotion: boolean; leftHanded: boolean; units: 'metric' | 'imperial'; hints: boolean;
 }
 
-export const SAVE_VERSION = 1;
+export const SAVE_VERSION = 2;
 export interface GameState {
   version: number;
   seed: number;

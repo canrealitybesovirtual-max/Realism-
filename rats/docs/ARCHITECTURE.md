@@ -19,8 +19,8 @@ Source is `rats/app` (Vite + TypeScript + three 0.186). The build goes to `rats/
 - Bed: mattress top y about 0.42-0.52, x -1.16..0.54, z -1.70..0.19, headboard at z -1.74..-1.96, frame to z 0.19.
 - Dressing table (desk) top y 0.73, x -2.87..-1.47, z -1.92..-1.42, with a round vanity lamp at (-2.62, 0.93, -1.67). Red stool (-2.17, 0.49, -1.25). Laptop at (-2.2, 0.73, -1.62) facing +Z.
 - TV wall z 1.46-1.54; TV shelf x -1.22..0.31, y 0.46..0.66, z 1.24..1.54. Door x 0.55..1.32 at z 1.6.
-- Lamps: `Hanging light` pendant over the marble bedside table (0.9, 0.95, -1.48); `roof Light` spots and `Round light` ceiling panel (-0.73, 3.35, -0.2); `Little light` vanity ring; the brass floor lamp at (-2.62, 0, -0.58) between cage and dressing table, bulb at y 1.35 (`src/render/floorLamp.ts`, its light baked by `tools/room/floorlamp.py`).
-- Cage table: `cage_table.glb` at (-2.54, 0, 0.45) rot Y 90 deg, top y 0.80. Cage: `rat_cage.glb` at (-2.54, 0.80, 0.45) rot Y 90 deg: 1.0 m along world Z, 0.6 along X, 0.4 high. The door faces the room (+X).
+- Lamps: `Hanging light` pendant over the marble bedside table (0.9, 0.95, -1.48); `roof Light` spots and `Round light` ceiling panel (-0.73, 3.35, -0.2); `Little light` vanity ring; the brass floor lamp at (-2.58, 0, -0.82) between cage table and dressing table, bulb at y 1.35, plugged in behind the cage table (`src/render/floorLamp.ts`, its light baked by `tools/room/floorlamp.py`).
+- Cage table: `cage_table.glb` at (-2.54, 0, 0) rot Y 90 deg, top y 0.80, whole length against the open panelled wall (z -0.57..0.57). Cage: `rat_cage.glb` at (-2.54, 0.80, 0) rot Y 90 deg: 1.0 m along world Z, 0.6 along X, 0.4 high. The door faces the room (+X). In code everything about the cage is measured from `CAGE` in `world/kinds.ts`; saves from before it moved (version 1) are moved along by `save/migrate.ts`.
 
 ## Modules
 | Folder | Exports | Job |

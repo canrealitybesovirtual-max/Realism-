@@ -9,26 +9,26 @@ import type { Housing, ItemKind, Where } from '../core/types';
 export const CAGE = {
   x: -2.54,
   y: 0.8,
-  z: 0.45,
+  z: 0,
   /** Inner faces of the wire walls. */
   x0: -2.84,
   x1: -2.238,
-  z0: -0.052,
-  z1: 0.95,
+  z0: -0.502,
+  z1: 0.5,
   storey: 0.405,
   /** Door opening in the +X wall; the hinge is on its high-z side. */
-  door: { z0: 0.334, z1: 0.564, y0: 0.889, y1: 1.089, hingeZ: 0.5662, hingeX: -2.233, swing: 1.92 },
+  door: { z0: -0.116, z1: 0.114, y0: 0.889, y1: 1.089, hingeZ: 0.1162, hingeX: -2.233, swing: 1.92 },
   /** Bedding surface and bare tray above the table top. */
   bed: 0.024,
   tray: 0.0065,
   /** Edges of the table top around it. */
-  table: { x0: -2.893, x1: -2.187, z0: -0.117, z1: 1.017 },
+  table: { x0: -2.893, x1: -2.187, z0: -0.567, z1: 0.567 },
 } as const;
 
-/** The upper floor of the tall cage: a deck over the half nearest the TV wall side, reached by a ramp along the back wall. */
-export const DECK = { z0: CAGE.z0, z1: 0.42, thick: 0.012, ramp: { z0: 0.42, z1: 0.9, w: 0.1 } } as const;
+/** The upper floor of the tall cage: a deck over the half on the dressing table's side, reached by a ramp along the back wall. */
+export const DECK = { z0: CAGE.z0, z1: -0.03, thick: 0.012, ramp: { z0: -0.03, z1: 0.45, w: 0.1 } } as const;
 /** Sliding panel that splits the cage in two halves. */
-export const DIVIDER_Z = 0.31;
+export const DIVIDER_Z = -0.14;
 
 export const cageTop = (h: Housing): number => CAGE.y + CAGE.storey * (h.cage === 'tall' ? 2 : 1);
 export const cageFloor = (h: Housing): number => CAGE.y + (h.bedding === 'none' ? CAGE.tray : CAGE.bed);

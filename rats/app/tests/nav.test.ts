@@ -28,10 +28,10 @@ function* along(p: PathStep[]): Generator<{ p: Vector3; how: string }> {
 }
 const solid = (m: WorldModel, zone: Where): Box[] => m.placed.filter((p) => p.item.zone === zone).flatMap((p) => p.boxes);
 const furnish = (s: GameState): void => {
-  item(s, 'shelf', 'cage', CAGE.x0, CAGE.y + 0.2, 0.3);
-  item(s, 'ramp', 'cage', -2.6, 0, 0.3);
-  item(s, 'rope', 'cage', -2.5, 0, 0.5);
-  item(s, 'tunnel', 'cage', -2.4, 0, 0.6, 0, 2);
+  item(s, 'shelf', 'cage', CAGE.x0, CAGE.y + 0.2, CAGE.z - 0.15);
+  item(s, 'ramp', 'cage', -2.6, 0, CAGE.z - 0.15);
+  item(s, 'rope', 'cage', -2.5, 0, CAGE.z + 0.05);
+  item(s, 'tunnel', 'cage', -2.4, 0, CAGE.z + 0.15, 0, 2);
 };
 
 describe('the furnished cage', () => {
@@ -81,7 +81,7 @@ describe('the furnished cage', () => {
     expect(roomFor(hub, 'cage', inNest, 0.12)).toBe(false);
     expect(openSpot(hub, 'floor', new Vector3(0, 0, 0.3), 0.12, out)).toBe(true);
     expect(roomFor(hub, 'floor', out, 0.12)).toBe(true);
-    const middle = new Vector3(CAGE.x, CAGE.y, 0.5);
+    const middle = new Vector3(CAGE.x, CAGE.y, CAGE.z + 0.05);
     expect(openSpot(hub, 'cage', middle, 0.09, out)).toBe(true);
     expect(roomFor(hub, 'cage', out, 0.09)).toBe(true);
     expect(out.distanceTo(middle)).toBeLessThan(0.42);
@@ -96,7 +96,7 @@ describe('the furnished cage', () => {
         expect(p, f.id).not.toBeNull();
         expect(p!.every((q) => q.how === 'walk' || q.how === 'squeeze')).toBe(true);
       }
-    expect(m.project(new Vector3(-2.5, 0.85, 0.5), 'cage', a)).toBe(true);
+    expect(m.project(new Vector3(-2.5, 0.85, CAGE.z + 0.05), 'cage', a)).toBe(true);
   });
   it('a closed cage holds every one of 10,000 random paths, and none cuts through a thing', () => {
     let longest = 0;
@@ -208,8 +208,8 @@ describe('the furnished cage', () => {
 });
 
 describe('the open door', () => {
-  const ledge = new Vector3(CAGE.x1 + 0.026, CAGE.y, 0.2),
-    inside = new Vector3(-2.45, CAGE.y + 0.02, 0.45);
+  const ledge = new Vector3(CAGE.x1 + 0.026, CAGE.y, CAGE.z - 0.25),
+    inside = new Vector3(-2.45, CAGE.y + 0.02, CAGE.z);
   it('lets a rat out onto the table ledge only while open', () => {
     const { m, s } = setup();
     expect(m.path(inside, ledge, 'cage', ADULT)).toBeNull();
@@ -411,8 +411,8 @@ describe('a search spread over steps', () => {
     const { m } = setup(furnish),
       first = { waiting: false },
       second = { waiting: false },
-      from = new Vector3(-2.75, 0.82, 0.05),
-      to = new Vector3(-2.3, 0.82, 0.9),
+      from = new Vector3(-2.75, 0.82, CAGE.z - 0.4),
+      to = new Vector3(-2.3, 0.82, CAGE.z + 0.45),
       ask = (job: { waiting: boolean }, left: number): PathStep[] | null => m.path(from, to, 'cage', { ...ADULT, job, work: { left } });
     expect(ask(first, 70)).toBeNull();
     expect(first.waiting).toBe(true);

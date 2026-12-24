@@ -143,15 +143,15 @@ export function mazeView(out: View, aspect: number, eye = new Vector3(), at = ne
 /** Behind the start screen: a slow, small drift with the cage and the evening light in view. */
 export function introView(out: View, t: number, aspect: number, still: boolean, eye = new Vector3(), at = new Vector3()): void {
   const s = still ? 0 : 1;
-  at.set(CAGE.x + 0.12, 0.99, CAGE.z + 0.02);
-  eye.set(-1.28 + 0.05 * Math.sin(t * 0.11) * s, 1.2 + 0.025 * Math.sin(t * 0.083 + 1) * s, CAGE.z + 0.34 + 0.12 * Math.sin(t * 0.067) * s);
+  at.set(CAGE.x + 0.04, 0.99, CAGE.z - 0.12);
+  eye.set(CAGE.x + 1.54 + 0.05 * Math.sin(t * 0.11) * s, 1.3 + 0.025 * Math.sin(t * 0.083 + 1) * s, CAGE.z + 0.42 + 0.12 * Math.sin(t * 0.067) * s);
   facing(out, eye, at);
-  out.fov = fovFor(44, aspect);
+  out.fov = fovFor(47, aspect);
 }
 
 /** Places to sit. The eye is that of a seated person; one can look all round. */
 export const SEATS = {
-  stool: { x: -2.166, y: 1.2, z: -1.25, outX: -1.72, outZ: -0.95, lookX: -2.45, lookZ: 0.35, lookY: 0.98 },
-  bed: { x: -1.12, y: 1.23, z: -0.28, outX: -1.6, outZ: -0.1, lookX: -2.5, lookZ: 0.42, lookY: 0.98 },
+  stool: { x: -2.166, y: 1.2, z: -1.25, outX: -1.72, outZ: -0.95, lookX: -2.45, lookZ: CAGE.z - 0.1, lookY: 0.98 },
+  bed: { x: -1.12, y: 1.23, z: -0.28, outX: -1.6, outZ: -0.1, lookX: -2.5, lookZ: CAGE.z - 0.03, lookY: 0.98 },
 } as const;
 export type Seat = keyof typeof SEATS;

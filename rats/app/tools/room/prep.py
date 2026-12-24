@@ -15,7 +15,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 SRC = os.path.abspath(os.path.join(HERE, '..', '..', 'assets-src'))
 work = sys.argv[1]
 os.makedirs(work, exist_ok=True)
-PLACE = {'bedroom': None, 'laptop': placed(-2.2, 0.73, -1.62), 'cage_table': placed(-2.54, 0, 0.45, np.pi / 2)}
+PLACE = {'bedroom': None, 'laptop': placed(-2.2, 0.73, -1.62), 'cage_table': placed(-2.54, 0, 0, np.pi / 2)}
 
 
 def prims(model):

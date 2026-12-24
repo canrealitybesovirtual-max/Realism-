@@ -8,7 +8,7 @@ import { createStage } from '../src/render/stage';
 
 const q = new URLSearchParams(location.search), num = (k: string, d: number) => q.has(k) ? +q.get(k)! : d;
 const VIEWS: Record<string, [number[], number[], number]> = {
-  door: [[1.0, 1.62, 1.2], [-1.7, 0.85, -0.5], 68], bed: [[-0.2, 1.12, -0.7], [-2.5, 0.95, 0.35], 62], cage: [[-1.55, 1.25, 0.5], [-2.54, 0.93, 0.4], 48],
+  door: [[1.0, 1.62, 1.2], [-1.7, 0.85, -0.5], 68], bed: [[-0.2, 1.12, -0.7], [-2.5, 0.95, -0.1], 62], cage: [[-1.55, 1.25, 0.05], [-2.54, 0.93, -0.05], 48],
   desk: [[-1.6, 1.45, 0.1], [-2.3, 0.9, -1.9], 62], mirror: [[-2.0, 1.55, 0.35], [-2.1, 1.35, -1.95], 66], window: [[-2.2, 1.6, -0.3], [1.8, 1.25, 0.2], 66],
   tv: [[-0.3, 1.6, -1.1], [-1.1, 0.9, 1.5], 72], laptop: [[0, 0, 0], [0, 0, 0], 0], alcove: [[-0.4, 1.6, -0.6], [-3.2, 1.0, 1.5], 62], floor: [[-1.75, 0.35, 0.6], [0.6, 0.15, -0.6], 60],
 };
@@ -33,10 +33,10 @@ if (q.get('prop') !== '0') {
   // Stand-ins with rat-like size and materials, a wire frame, and a ball in the sun.
   const g = new THREE.Group(), fur = new THREE.MeshStandardMaterial({ color: 0x5b4a3c, roughness: 0.8 }), wire = new THREE.MeshStandardMaterial({ color: 0x9c9fa3, metalness: 1, roughness: 0.32 });
   const add = (geo: THREE.BufferGeometry, m: THREE.Material, x: number, y: number, z: number) => { const o = new THREE.Mesh(geo, m); o.position.set(x, y, z); o.castShadow = o.receiveShadow = true; g.add(o); return o; };
-  add(new THREE.CapsuleGeometry(0.032, 0.12, 8, 20).rotateX(Math.PI / 2), fur, -2.42, 0.835, 0.3); add(new THREE.CapsuleGeometry(0.032, 0.12, 8, 20).rotateZ(Math.PI / 2), fur, -1.0, 0.045, 0.2);
-  add(new THREE.CapsuleGeometry(0.032, 0.12, 8, 20).rotateX(Math.PI / 2), fur, -0.4, 0.52, -0.6); add(new THREE.SphereGeometry(0.04, 32, 20), new THREE.MeshStandardMaterial({ color: 0xffffff, metalness: 1, roughness: 0.05 }), -2.3, 0.84, 0.75);
+  add(new THREE.CapsuleGeometry(0.032, 0.12, 8, 20).rotateX(Math.PI / 2), fur, -2.42, 0.835, -0.15); add(new THREE.CapsuleGeometry(0.032, 0.12, 8, 20).rotateZ(Math.PI / 2), fur, -1.0, 0.045, 0.2);
+  add(new THREE.CapsuleGeometry(0.032, 0.12, 8, 20).rotateX(Math.PI / 2), fur, -0.4, 0.52, -0.6); add(new THREE.SphereGeometry(0.04, 32, 20), new THREE.MeshStandardMaterial({ color: 0xffffff, metalness: 1, roughness: 0.05 }), -2.3, 0.84, 0.3);
   const bar = new THREE.CylinderGeometry(0.0011, 0.0011, 0.4, 6), rods = new THREE.InstancedMesh(bar, wire, 160), m = new THREE.Matrix4(); let k = 0;
-  for (let i = 0; i < 80; i++) { m.setPosition(-2.24, 1.0, -0.05 + i * 0.0126); rods.setMatrixAt(k++, m); m.setPosition(-2.84, 1.0, -0.05 + i * 0.0126); rods.setMatrixAt(k++, m); }
+  for (let i = 0; i < 80; i++) { m.setPosition(-2.24, 1.0, -0.5 + i * 0.0126); rods.setMatrixAt(k++, m); m.setPosition(-2.84, 1.0, -0.5 + i * 0.0126); rods.setMatrixAt(k++, m); }
   rods.castShadow = rods.receiveShadow = true; g.add(rods); scene.add(g);
 }
 const page = document.createElement('canvas'); page.width = 1280; page.height = 876;

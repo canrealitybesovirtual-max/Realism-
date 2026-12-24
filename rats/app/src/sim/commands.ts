@@ -1,5 +1,5 @@
 import { DAY, SPEEDS, type Bus, type Commands, type GameState, type ItemKind, type LampId, type PlacedItem, type Rat, type Rng } from '../core/types';
-import { CAPACITY, ZONES } from '../world/kinds';
+import { CAGE, CAPACITY, ZONES } from '../world/kinds';
 import { halfOf } from '../world/divide';
 import { again, recordAlerts, say } from './alerts';
 import { BEDDING_STOCK, BOWL_G, catalogEntry, VET_CHECKUP, VET_NEUTER, VET_TREAT, type StockKey } from './catalog';
@@ -163,7 +163,7 @@ export function createCommands(getState: () => GameState, bus: Bus, rng: Rng, no
       // Stale pellets and chewed-up paper leave with the bedding.
       for (const i of s.items) if (i.kind === 'foodBowl' && i.wear > 0.6) fillBowl(s, i);
       s.items = s.items.filter((i) => !(i.zone === 'cage' && i.kind === 'nesting' && i.amount < 0.25 * START_AMOUNT('nesting')));
-      bus.emit('sound', { id: 'rustle', pos: [-2.54, 0.85, 0.45], gain: 0.6, pitch: 0.9, surface: 'bedding' });
+      bus.emit('sound', { id: 'rustle', pos: [CAGE.x, CAGE.y + 0.05, CAGE.z], gain: 0.6, pitch: 0.9, surface: 'bedding' });
       changed('housing');
       return null;
     },

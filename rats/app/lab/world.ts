@@ -23,11 +23,11 @@ const map = await (await fetch('/assets/room/map.json')).json() as RoomMap, stat
 h.cage = q.has('tall') ? 'tall' : 'standard'; h.bedding = (q.get('bedding') ?? 'paper') as Housing['bedding']; h.beddingClean = 1 - num('soil', 0); h.doorOpen = q.has('door'); h.divider = q.has('divider');
 const item = (kind: ItemKind, zone: Where, x: number, z: number, yaw = 0, o: Partial<PlacedItem> = {}): PlacedItem => { const i: PlacedItem = { id: `i${state.next++}`, kind, zone, x, y: CAGE.y + 0.03, z, yaw, wear: num('wear', 0.25), amount: (CAPACITY[kind] ?? 0) * num('amount', 0.85), variant: num('variant', 0), ...o }; state.items.push(i); return i; };
 let focus: PlacedItem | null = null; const kinds: readonly ItemKind[] = ['foodBowl', 'waterBottle', 'wheel', 'tunnel', 'hammock', 'nestBox', 'chewBlock', 'digBox', 'shelf', 'ramp', 'rope', 'lever', 'gap', 'ball', 'treat', 'nesting'];
-if (q.has('full')) { item('shelf', 'cage', CAGE.x0, 0.3, 0, { y: 1.02 }); item('ramp', 'cage', -2.6, 0.3); item('rope', 'cage', -2.45, 0.42); item('ball', 'cage', -2.32, 0.42); item('treat', 'cage', -2.4, 0.5); }
+if (q.has('full')) { item('shelf', 'cage', CAGE.x0, -0.15, 0, { y: 1.02 }); item('ramp', 'cage', -2.6, -0.15); item('rope', 'cage', -2.45, -0.03); item('ball', 'cage', -2.32, -0.03); item('treat', 'cage', -2.4, 0.05); }
 if ((kinds as readonly string[]).includes(view)) {
   state.items.length = 0; const yaw = num('yaw', view === 'waterBottle' || view === 'shelf' ? 0 : 0.6);
-  focus = item(view as ItemKind, 'cage', view === 'waterBottle' ? CAGE.x1 : view === 'shelf' ? CAGE.x0 : -2.54, view === 'waterBottle' ? 0.82 : 0.47, yaw, { y: view === 'shelf' ? 1.0 : CAGE.y + 0.03 });
-  if (view === 'treat') for (let i = 0; i < 5; i++) item('treat', 'cage', -2.54 + 0.011 * Math.cos(i * 1.3), 0.47 + 0.012 * Math.sin(i * 1.3), i); if (view === 'ramp') item('shelf', 'cage', CAGE.x0, 0.47, 0, { y: 1.0 });
+  focus = item(view as ItemKind, 'cage', view === 'waterBottle' ? CAGE.x1 : view === 'shelf' ? CAGE.x0 : -2.54, CAGE.z + (view === 'waterBottle' ? 0.37 : 0.02), yaw, { y: view === 'shelf' ? 1.0 : CAGE.y + 0.03 });
+  if (view === 'treat') for (let i = 0; i < 5; i++) item('treat', 'cage', -2.54 + 0.011 * Math.cos(i * 1.3), CAGE.z + 0.02 + 0.012 * Math.sin(i * 1.3), i); if (view === 'ramp') item('shelf', 'cage', CAGE.x0, CAGE.z + 0.02, 0, { y: 1.0 });
 }
 if (view === 'maze') {
   const C = MAZE.cell, w = (i: number, j: number, along: boolean): PlacedItem => item('mazeWall', 'maze', MAZE_X0 + (along ? i : i + 0.5) * C, MAZE_Z0 + (along ? j + 0.5 : j) * C, along ? Math.PI / 2 : 0);
@@ -42,7 +42,7 @@ world.setQuality((q.get('q') ?? 'high') as 'high'); world.sync(state); scene.add
 const plank = (w: number, d: number, y: number, x: number, z: number, c: number): Mesh => { const m = new Mesh(new PlaneGeometry(w, d), new MeshStandardMaterial({ color: c, roughness: 0.7 })); m.rotation.x = -Math.PI / 2; m.position.set(x, y, z); m.receiveShadow = true; scene.add(m); return m; };
 if (view === 'maze') plank(6, 6, 0.01, -0.4, 0.8, 0x8d7664); else {
   const t = plank(0.706, 1.134, CAGE.y, CAGE.x, CAGE.z, 0xffffff); const c = document.createElement('canvas'); c.width = c.height = 256; const g = c.getContext('2d')!; g.fillStyle = '#a9764f'; g.fillRect(0, 0, 256, 256); for (let i = 0; i < 900; i++) { g.fillStyle = `rgba(${60 + Math.random() * 60},${30 + Math.random() * 30},10,.09)`; g.fillRect(Math.random() * 256, Math.random() * 256, 90, 1); } const tx = new CanvasTexture(c); tx.colorSpace = SRGBColorSpace; tx.wrapS = tx.wrapT = RepeatWrapping; (t.material as MeshStandardMaterial).map = tx;
-  const wall = new Mesh(new PlaneGeometry(6, 4), new MeshStandardMaterial({ color: 0xd8d2c8, roughness: 0.9 })); wall.rotation.y = Math.PI / 2; wall.position.set(-2.95, 1.5, 0.45); wall.receiveShadow = true; scene.add(wall);
+  const wall = new Mesh(new PlaneGeometry(6, 4), new MeshStandardMaterial({ color: 0xd8d2c8, roughness: 0.9 })); wall.rotation.y = Math.PI / 2; wall.position.set(-2.95, 1.5, CAGE.z); wall.receiveShadow = true; scene.add(wall);
 }
 const cam = new PerspectiveCamera(num('fov', 40), innerWidth / innerHeight, 0.01, 40), target = new Vector3(CAGE.x, CAGE.y + 0.17, CAGE.z); let dist = num('dist', 1.45), az = num('az', 62), el = num('el', 20);
 if (view === 'maze') { target.set(MAZE.x, 0.05, MAZE.z); dist = num('dist', 2.1); az = num('az', 200); el = num('el', 48); }

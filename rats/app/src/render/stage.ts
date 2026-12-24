@@ -123,7 +123,7 @@ export async function createStage(canvas: HTMLCanvasElement, opts: StageOptions 
     scene = new THREE.Scene(),
     camera = new THREE.PerspectiveCamera(62, 1, 0.02, 40);
   camera.position.set(0.2, 1.6, 1.1);
-  camera.lookAt(-2.2, 0.95, 0.1);
+  camera.lookAt(-2.2, 0.95, -0.1);
   camera.layers.enable(DETAIL_LAYER);
   camera.userData.lens = lens; // what is out of focus can be drawn with less care (rig/view.ts)
   scene.add(camera, lights.grid);

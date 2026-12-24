@@ -121,7 +121,7 @@ describe('mover', () => {
       M = new Mover(B),
       o = m.affordances('cage').find((q) => q.kind === 'climb')!,
       hit = { pos: new Vector3(), normal: new Vector3(), surface: 'floor' as const };
-    expect(m.project(new Vector3(CAGE.x, CAGE.y + 0.03, 0.75), 'cage', hit, 0.5)).toBe(true);
+    expect(m.project(new Vector3(CAGE.x, CAGE.y + 0.03, CAGE.z + 0.3), 'cage', hit, 0.5)).toBe(true);
     B.pos.copy(hit.pos);
     const way = m.path(B.pos, o.pos, 'cage', ADULT)!;
     expect(way).toBeTruthy();

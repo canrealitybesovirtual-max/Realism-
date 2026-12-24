@@ -7,12 +7,13 @@ from mathutils import Vector
 from mathutils.bvhtree import BVHTree
 import numpy as np
 from glb import meshes, placed
+from floorlamp import J as LAMP
 
 APP = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..'))
 SRC = os.path.join(APP, 'assets-src')
 room = meshes(f'{SRC}/bedroom.glb')
 laptop = meshes(f'{SRC}/laptop.glb', placed(-2.2, 0.73, -1.62))
-table = meshes(f'{SRC}/cage_table.glb', placed(-2.54, 0, 0.45, np.pi / 2))
+table = meshes(f'{SRC}/cage_table.glb', placed(-2.54, 0, 0, np.pi / 2))
 FLOOR = 0.01
 
 
@@ -69,6 +70,8 @@ def box(name, ms, solid=True, lo=None, hi=None):
     return {'name': name, 'min': [round(float(x), 3) for x in a], 'max': [round(float(x), 3) for x in b], 'solid': solid}
 
 
+(LX, _, LZ), FOOT = LAMP['at'], .135
+round3 = lambda *v: [round(float(x), 3) for x in v]
 boxes = [
     box('bed', by['Plane.004'] + by['Scene N.004'], lo=(None, 0, None), hi=(None, 0.52, None)),
     box('headboard', by['Plane.006']),
@@ -79,20 +82,20 @@ boxes = [
     box('tv shelf', by['Tv shelf']),
     box('tv', by['TV']),
     box('cage table', table, lo=(None, 0, None)),
-    {'name': 'cage', 'min': [-2.85, 0.80, -0.06], 'max': [-2.23, 1.27, 0.96], 'solid': True},
+    {'name': 'cage', 'min': [-2.85, 0.80, -0.51], 'max': [-2.23, 1.27, 0.51], 'solid': True},
     box('vanity lamp', by['Circle.007'] + by['Circle.010'], solid=False),
     box('laptop', laptop, solid=False),
     box('pendant lamp', by['Hanging light'], solid=False),
     box('door', by['Door base'], solid=False),
     # The brass lamp the game builds itself (src/render/floorLamp.json).
-    {'name': 'floor lamp', 'min': [-2.755, 0, -0.715], 'max': [-2.485, 1.505, -0.445], 'solid': True},
+    {'name': 'floor lamp', 'min': round3(LX - FOOT, 0, LZ - FOOT), 'max': round3(LX + FOOT, 1.505, LZ + FOOT), 'solid': True},
     # Heavy cloth hangs in front of the glass wall: the player stops at it.
     box('curtain', by['curtain'], lo=(1.43, 0, None)),
 ]
 
-# Walls: wall line pulled in by the skirting. Alcove behind the cage table (x -3.58..-2.9, z 0.64..1.72).
+# Walls: wall line pulled in by the skirting. Alcove beside the cage table (x -3.58..-2.9, z 0.64..1.72).
 outline = [-2.89, -1.94, 1.42, -1.94, 1.42, 1.52, -1.43, 1.52, -1.43, 1.71, -3.56, 1.71, -3.56, 0.66, -2.89, 0.66,
-           -2.89, -0.435, -2.475, -0.435, -2.475, -0.725, -2.89, -0.725]      # round the foot of the floor lamp
+           *round3(-2.89, LZ + FOOT, LX + FOOT, LZ + FOOT, LX + FOOT, LZ - FOOT, -2.89, LZ - FOOT)]      # round the foot of the floor lamp
 json.dump({'boxes': boxes, 'bed': bed, 'desk': desk, 'floorY': FLOOR, 'outline': outline},
           open(f'{APP}/public/assets/room/map.json', 'w'), separators=(',', ':'))
 for b in boxes:

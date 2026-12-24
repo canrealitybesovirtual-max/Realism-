@@ -68,7 +68,8 @@ async function watch(seeds: readonly number[], hours: readonly number[]): Promis
 
 describe('against the world', () => {
   it('keeps body, legs, head and tail out of wheel, walls, tunnel, wire and floors over many minutes', async () => {
-    const all = await watch([5, 11, 23, 42], [18, 21]),
+    // Enough evenings that one rat who is groomed for half a minute in the corner of the nest does not decide the share.
+    const all = await watch([5, 11, 17, 23, 31, 42], [18, 21]),
       share = (n: number): number => (100 * n) / all.looks;
     expect(all.looks).toBeGreaterThan(8000);
     for (const [k, [past, deep, where]] of all.past) {
@@ -77,7 +78,7 @@ describe('against the world', () => {
       expect(share(past), `${k}: % of looks past the skin`).toBeLessThan(/(wheel rim|nest wall) \/ tail$/.test(k) ? 3 : 1);
       expect(share(deep), `${k}: % of looks deep inside, last ${where}`).toBeLessThan(0.1);
     }
-  }, 240000);
+  }, 420000);
   it('a ball gives way to a rat that walks into it, and is never inside one', () => {
     const { m, s } = setup((g) => {
         g.items.length = 0;

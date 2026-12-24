@@ -24,7 +24,7 @@ state.settings.quality = quality; state.settings.reducedMotion = q.has('still');
 for (const l of (q.get('lamps') ?? '').split(',').filter(Boolean)) state.room.lamps[l as LampId] = true;
 state.housing.doorOpen = q.has('door'); Object.assign(state.economy.stock, { treat: 12, tunnel: 1, hammock: 1, ball: 1, mazeWall: 12, rope: 1, food: 3000, beddingPaper: 3 });
 for (const r of Object.values(state.rats)) { if (q.has('trust')) r.trust = num('trust', 0.5); if (q.has('where')) { r.where = q.get('where') as Where; r.pos = r.where === 'bed' ? [-0.4, 0.55, -0.5] : r.where === 'floor' ? [-1.5 + rng() * 0.5, 0.01, 0.1 + rng() * 0.4] : r.pos; } }
-if (q.has('full')) for (const [kind, x, z, y] of [['shelf', -2.84, 0.3, 1.02], ['ball', -2.32, 0.42, 0.82]] as [ItemKind, number, number, number][]) state.items.push({ id: `i${state.next++}`, kind, zone: 'cage', x, y, z, yaw: 0, wear: 0.2, amount: CAPACITY[kind] ?? 0, variant: 0 } satisfies PlacedItem);
+if (q.has('full')) for (const [kind, x, z, y] of [['shelf', -2.84, -0.15, 1.02], ['ball', -2.32, -0.03, 0.82]] as [ItemKind, number, number, number][]) state.items.push({ id: `i${state.next++}`, kind, zone: 'cage', x, y, z, yaw: 0, wear: 0.2, amount: CAPACITY[kind] ?? 0, variant: 0 } satisfies PlacedItem);
 
 const stage = await createStage(document.getElementById('c') as HTMLCanvasElement, { quality }), loader = new GLTFLoader();
 const world = await createWorld({ map: stage.map, bus, rng: makeRng(1), bedding: state.housing.bedding, loadModel: async url => (await loader.loadAsync(url)).scene });

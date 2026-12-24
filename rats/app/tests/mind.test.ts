@@ -258,7 +258,7 @@ describe('daily life', () => {
         agents = (h.minds as unknown as { hub: { agents: Map<string, { asleep: boolean }> } }).hub.agents,
         box = h.s.items.find((i) => i.kind === 'nestBox')!,
         k = rats.map(() => ({ act: '', slept: -1, played: -1e9 }));
-      h.you.set(-1.45, 1.35, 0.5);
+      h.you.set(-1.45, 1.35, CAGE.z + 0.05);
       h.run(
         1500,
         (t) => {
@@ -369,7 +369,7 @@ describe('senses and nerves', () => {
       x = h.rt(r),
       seen: string[] = [];
     const bang = (what: 'bang' | 'door' = 'bang'): void =>
-      h.minds.stimulus({ kind: 'sound', what, loud: 0.9, pos: new Vector3(-1.9, 1.2, 0.4), byPlayer: true });
+      h.minds.stimulus({ kind: 'sound', what, loud: 0.9, pos: new Vector3(-1.9, 1.2, CAGE.z - 0.05), byPlayer: true });
     bang();
     let first = 0;
     h.run(25, () => {
@@ -414,7 +414,7 @@ describe('senses and nerves', () => {
     expect(went.has('hand')).toBe(false);
     let near = false;
     h.run(20, () => {
-      h.minds.stimulus({ kind: 'offer', what: 'treat', pos: new Vector3(-2.35, 0.86, 0.45) });
+      h.minds.stimulus({ kind: 'offer', what: 'treat', pos: new Vector3(-2.35, 0.86, CAGE.z) });
       near ||= ag.goal === 'hand';
     });
     expect(near).toBe(true);
@@ -425,8 +425,8 @@ describe('senses and nerves', () => {
         near = 9,
         ate = -1;
       const { h, r } = alone(7, { trust }),
-        hand = new Vector3(-2.33, 0.86, 0.45);
-      h.you.set(-1.8, 1.4, 0.45);
+        hand = new Vector3(-2.33, 0.86, CAGE.z);
+      h.you.set(-1.8, 1.4, CAGE.z);
       h.bus.on('reach', (e) => {
         reached = true;
         if (ate < 0 && e.what === 'treat') {
@@ -477,7 +477,7 @@ describe('senses and nerves', () => {
         90,
         (t) => {
           const k = Math.min(1, Math.max(0, t - 3));
-          h.you.set(-1.35 - 0.5 * k, 1.6 - 0.45 * k, 1.03 - 0.55 * k);
+          h.you.set(-1.35 - 0.5 * k, 1.6 - 0.45 * k, CAGE.z + 0.58 - 0.55 * k);
           for (const r of rats) {
             fright = Math.max(fright, h.rt(r).mood.fear);
             const said = h.minds.describe(r.id);
@@ -522,7 +522,7 @@ describe('training in the cage', () => {
     });
     at(h.s, 20);
     const r = h.add('m', 100, { trust: 0.75 }),
-      hand = new Vector3(-2.3, 0.86, 0.45),
+      hand = new Vector3(-2.3, 0.86, CAGE.z),
       ag = (
         h.minds as unknown as {
           hub: { clock: number; agents: Map<string, { full: number; learner: { latest(t: number): { a: string; x: number } | null } }> };
@@ -530,7 +530,7 @@ describe('training in the cage', () => {
       ).hub,
       a = (): ReturnType<typeof ag.agents.get> => ag.agents.get(r.id);
     h.run(5);
-    h.you.set(-1.85, 1.3, 0.45);
+    h.you.set(-1.85, 1.3, CAGE.z);
     const pay = (): void => h.minds.stimulus({ kind: 'treat', ratId: r.id, pos: hand }),
       snap = (): void => h.minds.stimulus({ kind: 'click', pos: hand });
     if (click)
@@ -635,7 +635,7 @@ describe('training in the cage', () => {
     });
     at(h.s, 20);
     const r = h.add('f', 100, { trust: 0.8 }),
-      hand = new Vector3(-2.3, 0.86, 0.45),
+      hand = new Vector3(-2.3, 0.86, CAGE.z),
       lesson = () => ({ ...h.minds.lesson!(r.id)! }),
       ask = (after: number): void => {
         let due = -1;
@@ -652,7 +652,7 @@ describe('training in the cage', () => {
         }
         off();
       };
-    h.you.set(-1.85, 1.3, 0.45);
+    h.you.set(-1.85, 1.3, CAGE.z);
     h.run(3);
     expect(lesson().click).toBe(0);
     expect(lesson().did).toBe(null);

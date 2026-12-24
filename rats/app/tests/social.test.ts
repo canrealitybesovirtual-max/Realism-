@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { DAY, type GameState, type Rat } from '../src/core/types';
+import { CAGE } from '../src/world/kinds';
 import { at, clear, friends, house, type House } from './mindkit';
 
 // (These play out long stretches of life; a busy machine needs its time.)
@@ -130,7 +131,7 @@ describe('living together', () => {
         return p;
       }),
       lost = pups[5]!;
-    lost.pos = [-2.5, 0.83, 0.75];
+    lost.pos = [-2.5, 0.83, CAGE.z + 0.3];
     h.run(1);
     let back = -1;
     h.run(120, (t) => {
