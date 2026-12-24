@@ -62,6 +62,8 @@ export class Aim {
     slack: number,
     skip: RatId | null,
     skip2: RatId | null,
+    /** Empty hands touch only what they see; a treat or a click is meant for the rat behind the boards. */
+    boards = false,
   ): void {
     const { ray } = this,
       cam = this.stage.camera;
@@ -112,6 +114,8 @@ export class Aim {
           this.point.copy(best.point);
         }
       }
+    // Nobody is seen through the boards of a shut nest box: a press on it means the box, or its lid could not be reached while they are at home.
+    if (boards && close && this.item?.kind === 'nestBox' && !this.item.lid) wall = this.distance;
     // Rats last: they win over whatever they sit on, in or in front of.
     let found: RatId | null = null,
       away = Math.min(ray.far, wall),
@@ -120,8 +124,8 @@ export class Aim {
       const rt = minds.runtimes.get(id);
       if (!rt || id === skip || id === skip2 || (close && rt.rat.where !== 'cage')) continue;
       const exact = view.raycast(ray);
-      if (exact !== null) {
-        if (exact < away || (miss > 0 && exact < wall)) {
+      if (exact !== null && exact < wall) {
+        if (exact < away || miss > 0) {
           found = id;
           away = exact;
           miss = 0;

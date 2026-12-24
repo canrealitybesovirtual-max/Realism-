@@ -13,7 +13,9 @@ export type Textures = Record<(typeof NAMES)[number] | (typeof RELIEFS)[number],
   lumps(): Promise<readonly [Texture, Texture]>;
 };
 /** Metres one texture tile covers. */
-export const TILE = { wood: 0.6, fleece: 0.2, card: 0.24, soil: 0.2, bedding: 0.24 };
+export const TILE = { wood: 0.6, fleece: 0.2, card: 0.24, soil: 0.2, bedding: 0.4 };
+/** Hemp and shavings were pictured at their own size; the torn paper is shown larger than it was baked, a crumb about a centimetre across as in the shop. */
+const LITTER_TILE: Record<Litter, number> = { paper: TILE.bedding, hemp: 0.24, aspen: 0.24 };
 /** Metres one relief tile covers. */
 export const FINE_TILE = { wood: 0.07, fleece: 0.034, card: 0.045 };
 /** Width of the paper strips a cardboard tube is wound from, metres. */
@@ -56,7 +58,7 @@ export async function loadTextures(base: string): Promise<Textures> {
   out.litter = kind => {
     let p = litter.get(kind);
     if (!p) {
-      p = Promise.all([get(`${kind}_c`, TILE.bedding), get(`${kind}_nh`, TILE.bedding)]);
+      p = Promise.all([get(`${kind}_c`, LITTER_TILE[kind]), get(`${kind}_nh`, LITTER_TILE[kind])]);
       litter.set(kind, p);
     }
     return p;

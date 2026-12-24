@@ -81,21 +81,46 @@ export const refuge = (a: Agent): Affordance | null =>
       (dread(a, o.pos) > 0.6 ? 0.3 : 1) * (1.2 * a.hub.coverOf(o) + 0.25 * o.value()) - 0.7 * d - (o.users.size ? 0.05 * o.users.size : 0),
   ) ?? best(a, 'sleep', (o, d) => a.hub.coverOf(o) - 0.7 * d);
 
-/** Room to lie next to the others: the free spot around `c` with the least overlap, a body's width apart. */
+/** How far apart the middles of two rats are that lie fur on fur. */
+const touching = (a: Agent, b: Agent): number => 0.052 * (a.size + b.size);
+/** The friend that lies nearest in the same bed. */
+export function bedmate(a: Agent, from = a.body.pos): Agent | null {
+  let near = 0.26,
+    mate: Agent | null = null;
+  for (const o of a.hub.list) {
+    if (o === a || o.zone !== a.zone || !o.packed || Math.abs(o.body.pos.y - from.y) > 0.05 || (a.rat.bonds[o.id]?.affinity ?? -1) < 0.1) continue;
+    const d = o.body.pos.distanceTo(from);
+    if (d < near && Math.abs(o.cover - a.hub.world.cover(from, a.zone)) < 0.25) {
+      near = d;
+      mate = o;
+    }
+  }
+  return mate;
+}
+/** Room to lie next to the others: the spot around `c` with the least overlap, against a friend if one is there. */
 export function besideOthers(a: Agent, c: Vector3, out: Vector3): void {
   const { hub } = a,
-    h = hub.hit;
+    h = hub.hit,
+    mate = bedmate(a, c);
   let top = 1e9;
   out.copy(c);
-  for (let i = 0; i < 13; i++) {
-    const ring = i === 0 ? 0 : i < 7 ? 0.055 : 0.1,
-      ang = i * 1.047 + (i > 6 ? 0.5 : 0);
-    p.set(c.x + Math.cos(ang) * ring * a.size, c.y, c.z + Math.sin(ang) * ring * a.size);
+  for (let i = 0; i < (mate ? 21 : 13); i++) {
+    if (i < 13) {
+      const ring = i === 0 ? 0 : (i < 7 ? 0.055 : 0.1) * a.size,
+        ang = i * 1.047 + (i > 6 ? 0.5 : 0);
+      p.set(c.x + Math.cos(ang) * ring, c.y, c.z + Math.sin(ang) * ring);
+    } else {
+      const m = mate!.body.pos,
+        ang = i * 0.785,
+        r = touching(a, mate!);
+      p.set(m.x + Math.cos(ang) * r, m.y, m.z + Math.sin(ang) * r);
+    }
     if (!hub.world.project(p, a.zone, h, 0.05) || len(h.pos.x - p.x, h.pos.z - p.z) > 0.012 || Math.abs(h.pos.y - c.y) > 0.03) continue;
-    let bad = ring * 0.6;
+    let bad = (0.6 * len(h.pos.x - c.x, h.pos.z - c.z)) / a.size;
+    if (mate) bad += 1.5 * Math.max(0, mate.body.pos.distanceTo(h.pos) - touching(a, mate));
     for (const o of hub.list)
       if (o !== a && o.zone === a.zone) {
-        const want = 0.052 * (o.size + a.size),
+        const want = touching(a, o),
           goal = o.packed && o.mover.busy ? o.mover.goal : o.body.pos,
           d = goal.distanceTo(h.pos);
         if (d < want) bad += 3 * (want - d);

@@ -1,5 +1,5 @@
 /** The whole player with the real world, minds and rules, in a page that is not there: what one presses goes in, where eyes and hands are comes out. */
-import { BoxGeometry, Group, Mesh, Object3D, PerspectiveCamera, Quaternion, Scene, Vector3, type Raycaster } from 'three';
+import { BoxGeometry, DoubleSide, Group, Mesh, MeshBasicMaterial, Object3D, PerspectiveCamera, Quaternion, Scene, Vector3, type Raycaster } from 'three';
 import { vi } from 'vitest';
 import { makeBus } from '../src/core/bus';
 import { makeRng } from '../src/core/rng';
@@ -9,6 +9,8 @@ import { createMinds } from '../src/mind/minds';
 import type { Arm } from '../src/player/hand/model';
 import { createPlayer, type FullPlayer, type PlayerOptions } from '../src/player/player';
 import { PARTS, partsOf } from '../src/player/sight';
+import { touchGeometry } from '../src/render/floorLamp';
+import lampShape from '../src/render/floorLamp.json';
 import { advance } from '../src/sim/care';
 import { createCommands } from '../src/sim/commands';
 import { morphOf } from '../src/sim/lifecycle';
@@ -123,6 +125,7 @@ class Page extends EventTarget {
   createElement = (): unknown => ({ style: {}, setAttribute: () => undefined, remove: () => undefined });
 }
 
+const standing = (m: Mesh, at: number[]): Mesh => (m.position.fromArray(at), m.updateMatrixWorld(), m);
 export async function play(o: { seed?: number; change?: (s: GameState) => void; w?: number; h?: number } = {}): Promise<Play> {
   const seed = o.seed ?? 1,
     s = newGame(seed),
@@ -170,6 +173,7 @@ export async function play(o: { seed?: number; change?: (s: GameState) => void; 
   const camera = new PerspectiveCamera(62, size.w / size.h, 0.02, 30),
     scene = new Scene(),
     lost = (): Object3D => new Object3D(),
+    lamp = standing(new Mesh(touchGeometry(), new MeshBasicMaterial({ side: DoubleSide })), lampShape.at),
     arms: Bones[] = [],
     minds = createMinds({ world, bus, rng: makeRng(seed + 90), morphOf, playerPos: v => v.copy(camera.position) }),
     commands = createCommands(
@@ -201,7 +205,7 @@ export async function play(o: { seed?: number; change?: (s: GameState) => void; 
       camera,
       quality: 'high',
       map,
-      fixtures: { lamps: { pendant: [], ceiling: [], vanity: [] }, curtains: [], laptop: lost(), screen: new Mesh(), door: null, stool: lost(), bed: [] },
+      fixtures: { lamps: { pendant: [lamp], ceiling: [], vanity: [] }, curtains: [], laptop: lost(), screen: new Mesh(), door: null, stool: lost(), bed: [] },
       laptopPose: (_a: number, p: Vector3, t: Vector3) => (p.set(-2.2, 1.02, -1.3), t.set(-2.2, 0.86, -1.62), 34),
       setFocus: (m: number | null) => (out.focus = m),
     } as unknown as Stage,

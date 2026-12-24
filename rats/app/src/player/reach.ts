@@ -159,8 +159,8 @@ export class CageSpace {
         }
       if (best > 0) break;
     }
-    out.share = bestShare;
-    return best > 0 && bestShare === 1;
+    out.share = best > 0 ? bestShare : Math.min(bestShare, 0.99);
+    return out.share === 1;
   }
   /** How far a sleeve from a wrist over an open nest box to the door stays above the wall that it crosses. */
   private overWall(o: Placed, a: Vector3, b: Vector3): number {

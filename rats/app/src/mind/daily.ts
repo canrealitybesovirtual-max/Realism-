@@ -7,7 +7,7 @@ import { openSpot, roomFor } from './crowd';
 import { isNursing, nursery, pupsOf } from './family';
 import { aware, remember } from './memory';
 import { HUNGER_RISE, THIRST_RISE } from './needs';
-import { besideOthers, NO, best, quietSpot, wander } from './places';
+import { bedmate, besideOthers, NO, best, quietSpot, wander } from './places';
 import { clamp, ramp, toward } from './util';
 
 /** Rates of `World.use`: grams and millilitres per second. */
@@ -195,28 +195,47 @@ export function bedPick(a: Agent): Affordance | null {
     return a.wary > 0.4 && a.hub.coverOf(o) < 0.8 ? s - 0.6 : s;
   });
 }
+/** Rats sleep in a heap: one whose friend lies at the other end of the bed moves up to it. */
+function* nestle(a: Agent): Script {
+  const mate = bedmate(a),
+    to = new Vector3();
+  if (!mate || mate.mover.busy || mate.body.pos.distanceTo(a.body.pos) < 0.125 * a.size) return;
+  besideOthers(a, mate.body.pos, to);
+  if (to.distanceTo(mate.body.pos) < 0.13 * a.size) yield* a.go(to, { gait: 'creep' });
+}
 /** Who lies against it. */
 const bedfellow = (a: Agent): Agent | undefined =>
   a.hub.list.find((o) => o !== a && o.zone === a.zone && o.packed && o.body.pos.distanceTo(a.body.pos) < 0.13 * a.size);
+/** The bed a good friend lies in, if there is one. */
+const friendsBed = (a: Agent): Affordance | null =>
+  isNursing(a)
+    ? null
+    : best(a, 'sleep', (o) => {
+        let s = NO;
+        for (const f of a.hub.list) if (f !== a && f.asleep && o.users.has(f.id)) s = Math.max(s, a.rat.bonds[f.id]?.affinity ?? NO);
+        return s > 0.4 ? s : NO;
+      });
+function* goToBed(a: Agent, bed: Affordance, at: Vector3): Script<boolean> {
+  a.leave();
+  bed.users.add(a.id);
+  besideOthers(a, bed.pos, at);
+  a.packed = true;
+  if (!(yield* a.go(at, { gait: 'amble' })) && a.body.pos.distanceTo(bed.pos) > 0.12) {
+    a.shun(bed);
+    return false;
+  }
+  a.home = bed.id;
+  remember(a, 'nest', bed.pos, 0.2);
+  return true;
+}
 export function* sleep(a: Agent): Script {
   const { hub } = a,
     r = hub.rng,
-    bed = bedPick(a),
     at = new Vector3(),
     n = a.needs;
+  let bed = bedPick(a);
   try {
-    if (bed) {
-      a.leave();
-      bed.users.add(a.id);
-      besideOthers(a, bed.pos, at);
-      a.packed = true;
-      if (!(yield* a.go(at, { gait: 'amble' })) && a.body.pos.distanceTo(bed.pos) > 0.12) {
-        a.shun(bed);
-        return;
-      }
-      a.home = bed.id;
-      remember(a, 'nest', bed.pos, 0.2);
-    }
+    if (bed && !(yield* goToBed(a, bed, at))) return;
     a.packed = true;
     // (In bed nobody is asked to step aside.)
     a.hold = 1;
@@ -236,6 +255,7 @@ export function* sleep(a: Agent): Script {
     yield* a.pose('rest', r.range(4, 9) * k, { power: 0.2 });
     // A contented rat grinds its teeth softly as it drifts off.
     if (a.rt.mood.joy > 0.2 && a.fear < 0.1 && r.chance(0.4)) yield* brux(a, r.range(2.5, 6) * k);
+    yield* nestle(a);
     a.asleep = true;
     a.sleptAt = hub.clock;
     hub.state.marks[bedOf(a.id)] = hub.state.time.bio;
@@ -253,6 +273,10 @@ export function* sleep(a: Agent): Script {
       // (Asked to shuffle over, it lies down anew.)
       yield () => a.act.t > until || rested() || (a.act.id === 'rest' && !a.mover.busy);
       if (rested() || a.act.t <= until) continue;
+      // Whoever wakes up alone while a friend sleeps elsewhere goes and lies down with it.
+      const other = !mate && r.chance(0.6) ? friendsBed(a) : null;
+      a.asleep = false;
+      if (other && other !== bed && (yield* goToBed(a, other, at))) bed = other;
       if (!(yield* stir(a, bed ? at : a.body.pos.clone()))) break;
       bed?.users.add(a.id);
     }
@@ -284,14 +308,19 @@ function* stir(a: Agent, bed: Vector3): Script<boolean> {
         ? mate.body.pos.clone().multiplyScalar(2).sub(a.body.pos)
         : new Vector3(bed.x + Math.sin(w) * 0.05 * a.size, bed.y, bed.z + Math.cos(w) * 0.05 * a.size);
     // (Only to another place in the same bed.)
-    if (hub.world.project(to, a.zone, hub.hit, 0.03) && Math.abs(hub.hit.pos.y - a.body.pos.y) < 0.02 && hub.world.cover(hub.hit.pos, a.zone) > a.cover - 0.2)
+    if (hub.world.project(to, a.zone, hub.hit, 0.03) && Math.abs(hub.hit.pos.y - a.body.pos.y) < 0.02 && hub.world.cover(hub.hit.pos, a.zone) > a.cover - 0.2) {
+      // Round its friend or over it, not through: a sleeper is not to be ploughed along.
+      a.packed = false;
       yield* a.go(hub.hit.pos, { gait: 'creep' });
+      a.packed = true;
+    }
   } else if (k < 0.74 && a.needs.thirst > 0.22) {
     a.packed = false;
     yield* drink(a);
     if (!(yield* a.go(bed, { gait: 'amble' }))) return false;
     a.packed = true;
   }
+  yield* nestle(a);
   yield* a.turn(q.set(r.range(-1, 1), 0, r.range(-1, 1)).add(a.body.pos), 1.6);
   yield* a.pose('rest', r.range(2, 5) * hub.short, { power: 0.2 });
   return (a.asleep = true);

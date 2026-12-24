@@ -114,7 +114,7 @@ float nostrils( vec3 p ) {
   float over = 1.0 - smoothstep( 0.0, 0.5, dot( facet, normalize( vNormal ) ) );
   // With shells on top this is the floor of the coat: roots in the dark. Without them it stands for the whole coat.
   float shells = ( 1.0 - 0.85 * uEdge ) * smoothstep( 0.45, 1.0, vRestLie.w ) * smoothstep( 0.02, 0.10, len ) * ( 1.0 - lids ) * ( 1.0 - over );
-  float close = 1.0 - smoothstep( 0.0016, 0.0032, uHair.x * ( 1.0 + uHair.y ) );
+  float close = 1.0 - smoothstep( 0.0009, 0.0018, uHair.x * ( 1.0 + uHair.y ) );
   vec4 who = vec4( 0.5 ); vec3 fur_ = vec3( 0.0 ); gGloss = 1.0;
   if ( shells < 0.999 ) {
     float stroke = mix( coatStrokes( who ), 0.42, lids ); who = mix( who, vec4( 0.5 ), lids );
@@ -204,11 +204,12 @@ uniform sampler2D uDetail, uMasks; uniform vec4 uEyeAt;`,
   // Toward bare skin (ears, paws, tail) the hairs grow shorter before they stop.
   float taper = mix( 0.25, 1.0, smoothstep( 0.012, 0.075, vShell.y / max( uFur.w, 0.3 ) ) );
   vec4 who; float a = coatStrands( clamp( h * ( 1.0 - 0.28 * gLock ), 0.0, 1.0 ) / taper, who );
+  h = clamp( h + gOn, 0.0, 1.0 );
   a *= min( 1.0, vRestLie.w * 4.0 );          // hairs turn to haze as the coat hands over to the plain skin
   // Along the outline the eye looks through many shells at once. Equal alphas cover the same samples of a pixel, so what lies behind one
   // another does not add up there by itself and the edge of the coat would be a sieve.
   float rim = 1.0 - abs( dot( normalize( vNormal ), normalize( vViewPosition ) ) );
-  a = 1.0 - pow( 1.0 - a, 1.0 + 2.5 * rim * rim );
+  a = 1.0 - pow( 1.0 - a, 1.0 + 2.5 * rim * rim * ( 1.0 - h ) );
   if ( a < 0.10 ) discard;
   vec4 m = texture2D( uMasks, vSkinUv );
   if ( m.r > 0.75 + 0.2 * who.x ) discard;
@@ -334,7 +335,16 @@ export function ratMaterials(shared: SharedUniforms, normalMap: THREE.Texture | 
     s.vertexShader = patch(s.vertexShader, BODY_VERT);
     s.fragmentShader = patch(s.fragmentShader, BODY_FRAG);
   });
-  const shells = std({ alphaToCoverage: true });
+  // The coat leaves alpha 0 in the picture: "shaded already". Occlusion read from depth takes every hair for a wall and fills the coat with
+  // soot (render/post.ts).
+  const shells = std({
+    alphaToCoverage: true,
+    blending: THREE.CustomBlending,
+    blendSrc: THREE.OneFactor,
+    blendDst: THREE.ZeroFactor,
+    blendSrcAlpha: THREE.ZeroFactor,
+    blendDstAlpha: THREE.ZeroFactor,
+  });
   link(shells, 'rat-shells', s => {
     s.vertexShader = '#define SHELLS\n' + patch(s.vertexShader, BODY_VERT);
     s.fragmentShader = patch(s.fragmentShader, SHELL_FRAG);

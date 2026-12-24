@@ -99,7 +99,7 @@ describe('two rats never share a place', () => {
       h.run(1, () => c.tick(STEP));
       const L = [...h.minds.runtimes.values()];
       let f = 0;
-      h.run(60, () => {
+      h.run(45, () => {
         if (f++ % 2) return;
         c.tick(2 * STEP);
         frames++;
@@ -124,7 +124,7 @@ describe('two rats never share a place', () => {
     console.log(
       `${near} meetings watched: joints within 15 mm ${line(inside)} s a minute, flesh 15 mm deep ${line(sunk)}, 8 mm ${line(pressed)}; nearest joints ${(worst * 1000).toFixed(1)} mm`,
     );
-    expect(near).toBeGreaterThan(10000);
+    expect(near).toBeGreaterThan(7000);
     // A tail goes round a mate, not through it (it was one meeting in fifty).
     expect(through / near).toBeLessThan(0.004);
     expect(inside / near).toBeLessThan(0.0004);

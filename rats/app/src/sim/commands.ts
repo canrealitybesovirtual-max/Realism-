@@ -176,7 +176,7 @@ export function createCommands(getState: () => GameState, bus: Bus, rng: Rng, no
         addStock(s, BEDDING_STOCK[kind], -1);
       }
       h.bedding = kind; h.beddingClean = 1;
-      bus.emit('sound', { id: 'rustle', pos: [-2.54, 0.85, 0.45], gain: 0.6, pitch: 0.9, surface: 'bedding' });
+      bus.emit('sound', { id: 'rustle', pos: [CAGE.x, CAGE.y + 0.05, CAGE.z], gain: 0.6, pitch: 0.9, surface: 'bedding' });
       changed('housing');
       return null;
     },

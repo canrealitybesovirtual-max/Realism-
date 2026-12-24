@@ -27,10 +27,9 @@ const FURNITURE: readonly (readonly [ItemKind, number, number, number, number])[
   ['ball', -2.4, -0.188, 0, 0],
 ];
 
-/** A new save: half past five on the first evening, two bonded young sisters from a rescue already settling in. */
 /** Where a new game begins. */
 export const START: readonly [number, number, number] = [-1.2, 0.01, 0.85];
-
+/** A new save: half past five on the first evening, two bonded young sisters from a rescue already settling in. */
 export function newGame(seed: number): GameState {
   const rng = makeRng(seed), bio = 17.5 * HOUR;
   const s: GameState = {

@@ -72,32 +72,32 @@ describe('living together', () => {
     expect((n['allogroom'] ?? 0) + (n['greet'] ?? 0)).toBeGreaterThan(4);
   }, 60000);
   it('friends sleep in a heap, strangers do not at first', () => {
-    const heap = (affinity: number): number => {
-      const h = house(11, full);
-      at(h.s, 9);
-      const a = h.add('f', 100),
-        b = h.add('f', 105);
-      if (affinity > 0) friends(h.s, a, b, affinity);
-      h.run(1);
+    // (The share of the time both are asleep. In a few homes they start out in two beds, or at two ends of one, and find together in the course of the day.)
+    const heap = (affinity: number, seeds: readonly number[]): number => {
       let together = 0,
         asleep = 0;
-      h.run(
-        420,
-        () => {
-          if (agent(h, a).asleep && agent(h, b).asleep) {
+      for (const seed of seeds) {
+        const h = house(seed, full);
+        at(h.s, 9);
+        const a = h.add('f', 100),
+          b = h.add('f', 105);
+        if (affinity > 0) friends(h.s, a, b, affinity);
+        h.run(
+          360,
+          () => {
+            if (!agent(h, a).asleep || !agent(h, b).asleep) return;
             asleep++;
-            if (h.rt(a).body.pos.distanceTo(h.rt(b).body.pos) < 0.16) together++;
-          }
-        },
-        60,
-      );
+            if (h.rt(a).body.pos.distanceTo(h.rt(b).body.pos) < 0.15) together++;
+          },
+          60,
+        );
+      }
       return together / Math.max(1, asleep);
     };
-    const known = heap(0.9),
-      new_ = heap(0);
-    console.log(`asleep side by side: friends ${(known * 100).toFixed(0)} %, strangers ${(new_ * 100).toFixed(0)} %`);
-    expect(known).toBeGreaterThan(0.6);
-    expect(new_).toBeLessThan(known - 0.25);
+    const known = heap(0.9, [1, 3, 5, 8, 10, 11]),
+      new_ = heap(0, [2, 11]);
+    expect(known).toBeGreaterThan(0.75);
+    expect(new_).toBeLessThan(0.2);
   });
   it('strangers meet stiffly, again and again, and are friends within days', () => {
     const h = house(4, full);

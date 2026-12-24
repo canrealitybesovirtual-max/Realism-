@@ -229,7 +229,7 @@ export function unstick(a: Agent): void {
     a.place(h.pos, h.normal);
   } else if (d > 0.012) {
     a.drop();
-    a.mover.settle(h.pos, B.fwd, h.normal, 0.15 + d * 2);
+    a.mover.settle(h.pos, B.fwd, h.normal, 0.15 + d * 2, d > 0.04);
     a.set('walk', { power: 0.4 });
   }
 }

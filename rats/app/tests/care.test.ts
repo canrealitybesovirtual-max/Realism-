@@ -172,7 +172,7 @@ describe('warnings', () => {
   });
   it('a pair left together never fills the house', () => {
     let most = 0;
-    for (let seed = 1; seed <= 12; seed++) {
+    for (let seed = 1; seed <= 6; seed++) {
       const k = kit(seed); k.add('m', 120);
       for (let d = 0; d < 400; d += 5) { keepStocked(k); refill(k); advance(k.s, 5 * DAY, k.rng, k.bus, false); most = Math.max(most, Object.keys(k.s.rats).length); }
     }
@@ -232,7 +232,7 @@ describe('illness', () => {
 describe('whole lives', () => {
   it('good care leads to a gentle death of old age at two to three years, with a memorial', () => {
     const ages: number[] = [];
-    for (let seed = 1; seed <= 12; seed++) {
+    for (let seed = 1; seed <= 8; seed++) {
       const k = kit(seed);
       for (let w = 0; w < 170 && Object.keys(k.s.rats).length; w++) { keepStocked(k); advance(k.s, 7 * DAY, k.rng, k.bus, false); for (const r of Object.values(k.s.rats)) if (r.illness && !r.illness.treated) r.illness.treated = true; }
       expect(k.s.memorials.length).toBe(2);

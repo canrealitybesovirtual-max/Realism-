@@ -64,7 +64,7 @@ export class FloorLamp {
     // Reflection photographs see a dimmer lamp: smeared over a coarse picture it would whiten every polished board.
     cloth.onBeforeRender = (_r, _s, cam) => this.shine((cam as THREE.PerspectiveCamera).fov < 0 ? 0.35 : 1);
 
-    this.touch = new THREE.Mesh(new THREE.CylinderGeometry(r1 + 0.03, r0 + 0.04, y1 + 0.03, 12).translate(0, (y1 + 0.03) / 2, 0));
+    this.touch = new THREE.Mesh(touchGeometry(), new THREE.MeshBasicMaterial({ side: THREE.DoubleSide }));
     this.touch.visible = false;
     this.touch.name = 'floor lamp';
     g.add(this.touch);
@@ -148,6 +148,21 @@ function brassGeometry(): THREE.BufferGeometry {
   );
   return mergeGeometries(parts.map(p => (p.index ? p.toNonIndexed() : p)))!;
 }
+
+/** A little more than the lamp itself, foot, rod and shade each for itself: past the thin rod one points at the desk behind it. */
+export const touchGeometry = (): THREE.BufferGeometry =>
+  new THREE.LatheGeometry(
+    v2([
+      [0.15, 0],
+      [0.15, 0.05],
+      [0.045, 0.06],
+      [0.045, y0 - 0.02],
+      [r0 + 0.03, y0 - 0.02],
+      [r1 + 0.03, y1 + 0.03],
+      [0, y1 + 0.03],
+    ]),
+    12,
+  );
 
 /** Folded tape round both rims. */
 function tapes(): THREE.BufferGeometry {

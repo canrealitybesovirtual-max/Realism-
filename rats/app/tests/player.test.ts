@@ -497,7 +497,7 @@ describe('a hand in the cage', () => {
       } as unknown as Arm;
     box.lid = true;
     space.sync(1, state);
-    camera.position.set(-1.6, 1.4, 0.45);
+    camera.position.set(-1.6, 1.4, CAGE.z);
     camera.rotation.set(-0.4, Math.PI / 2, 0, 'YXZ');
     camera.updateMatrixWorld();
     const rim = box.y + D.nest.h;

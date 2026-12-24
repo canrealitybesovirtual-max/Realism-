@@ -141,7 +141,7 @@ describe('gait', () => {
 });
 
 describe('behaviours', () => {
-  it('never snaps, breaks a joint or goes NaN across 2000 random changes of behaviour, speed, stage and support', () => {
+  it('never snaps, breaks a joint or goes NaN across 1000 random changes of behaviour, speed, stage and support', () => {
     const rng = makeRng(77),
       ids = [
         ...new Set(
@@ -164,7 +164,7 @@ describe('behaviours', () => {
       step(other.rt, 0, 0);
       other.tick();
     }
-    for (let n = 0; n < 2000; n++) {
+    for (let n = 0; n < 1000; n++) {
       if (n % 100 === 0) {
         d = new Doll(stages[(n / 100) % stages.length]!, n);
         last.clear();

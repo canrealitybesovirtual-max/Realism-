@@ -37,7 +37,8 @@ float bodyShade( vec3 p, vec3 n ) {
     if ( q > r * 40.0 ) continue;
     open *= 1.0 - 0.92 * min( 1.0, max( 0.0, dot( n, v ) ) * inversesqrt( q ) * r / max( q, r * 0.6 ) );
   }
-  return open;
+  // Never quite black: the coat itself throws some light on what it lies against.
+  return 0.14 + 0.86 * open;
 }
 `;
 

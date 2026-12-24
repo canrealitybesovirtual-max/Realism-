@@ -3,8 +3,19 @@
  * texture sent to the graphics chip while someone plays. What is hidden or out of view now is shown for that one frame. The room must have
  * been drawn as it is before: its reflections are photographed then, and must not show all this.
  */
-import { InstancedMesh, type DirectionalLight, type Object3D } from 'three';
+import { DoubleSide, InstancedMesh, Mesh, MeshStandardMaterial, type DirectionalLight, type Object3D } from 'three';
 import type { Stage } from '../core/types';
+import { ballForm } from '../world/look/small';
+
+let held: Mesh | null = null;
+/** What rats carry in their mouths gets its material when the first one picks something up. This one is made the same way, so its shader is there by then. */
+export function withHeld(samples: Object3D): Object3D {
+  if (!held) {
+    held = new Mesh(ballForm(), new MeshStandardMaterial({ vertexColors: true, roughness: 0.86, side: DoubleSide }));
+    held.castShadow = held.receiveShadow = true;
+  }
+  return samples.add(held);
+}
 
 export function showAll(stage: Stage, samples: Object3D, draw: () => void): void {
   const undo: (() => void)[] = [() => stage.scene.remove(samples)];

@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import type { Morph, Rat } from '../core/types';
+import { spaceHairs } from './fur';
 import { RatBody, type RatAssets } from './model';
 
 const X = new THREE.Vector3(1, 0, 0),
@@ -193,17 +194,13 @@ export class Studio {
       .add(at);
     this.camera.lookAt(at);
     this.camera.updateMatrixWorld();
-    const mm = (2 * Math.tan((this.camera.fov * Math.PI) / 360) * this.camera.position.distanceTo(at)) / px,
-      step = Math.max(0, Math.log2((2.3 * mm) / 0.00026)),
-      k = Math.floor(step);
     b.shellCount = 32;
     b.furMesh = 0;
     u.uSoft.value = 0;
     b.eye = this.camera;
     b.shells.visible = m.fur > 0.03;
     u.uFur.value.x = b.shells.visible ? 1 : 0;
-    u.uHair.value.x = 0.00026 * 2 ** k;
-    u.uHair.value.y = step - k;
+    spaceHairs(u, px / (2 * Math.tan((this.camera.fov * Math.PI) / 360) * this.camera.position.distanceTo(at)));
     u.uSway.value.set(0, -0.16, 0);
     const half = { type: THREE.HalfFloatType, samples: 4 };
     if (!this.shot || this.shot.width !== px) {

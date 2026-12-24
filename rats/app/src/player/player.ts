@@ -347,13 +347,14 @@ export class Act {
     else if (this.hands.letGo()) this.taken = true;
   }
 
-  /** A click with the pointer still free: on the cage or the laptop it goes there at once instead of only catching the mouse. */
+  /** A click with the pointer still free: the cage, the laptop or a lamp answers at once instead of the click only catching the mouse. */
   private press(): boolean {
     const { c } = this;
     if (this.carry.holding || this.hands.busy) return false;
     this.cast(true);
-    const { kind, rat } = c.aim;
-    if (kind === 'laptop') this.enter('laptop');
+    const { kind, rat, lamp } = c.aim;
+    if (lamp && c.mode !== 'intro') this.switchLamp(lamp);
+    else if (kind === 'laptop') this.enter('laptop');
     else if (kind === 'cage' || kind === 'door' || (kind === 'rat' && c.state.rats[rat!]?.where === 'cage')) this.enter('lean');
     else return false;
     return true;
@@ -672,6 +673,7 @@ export class Act {
       this.slack,
       this.carry.holding,
       this.carry.shoulder,
+      c.tool === 'hand',
     );
     this.hover();
   }

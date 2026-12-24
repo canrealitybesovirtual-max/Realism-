@@ -54,7 +54,9 @@ void main() {
     t1 = g + max( t1 - g, - 1.5707963 ); t2 = g + min( t2 - g, 1.5707963 );
     sum += ln * 0.25 * ( - cos( 2.0 * t1 - g ) + cos( g ) + 2.0 * t1 * sin( g ) - cos( 2.0 * t2 - g ) + cos( g ) + 2.0 * t2 * sin( g ) );
   }
-  float ao = clamp( sum / float( SLICES ), 0.0, 1.0 );
+  // A rat's coat has worked out its own shade and says so with alpha 0 (rig/material.ts): read from depth every hair is a wall, and the coat
+  // would fill with soot.
+  float ao = mix( 1.0, clamp( sum / float( SLICES ), 0.0, 1.0 ), smoothstep( 0.8, 1.0, texture2D( tSrc, vUv ).a ) );
   gl_FragColor = vec4( mix( ao, 1.0, smoothstep( 6.0, 9.0, - p.z ) ), - p.z, 0.0, 1.0 );
 }`;
 
@@ -92,6 +94,8 @@ void main() {
  *  every outline back in. */
 const SHADED = /* glsl */ `
 uniform sampler2D tAo; uniform float uAoOn;
+/** The share of a pixel, by the alpha of the scene, that takes no occlusion: wire adds to it (above 1), a coat leaves 0. */
+float exempt( float a ) { return clamp( max( a - 1.0, 5.0 - 5.0 * a ), 0.0, 1.0 ); }
 vec3 shaded( vec3 c, float a ) {
   // Bright things (lamps, sky) hide their own occlusion.
   a = mix( a, 1.0, smoothstep( 1.5, 5.0, dot( c, vec3( 0.2126, 0.7152, 0.0722 ) ) ) );
@@ -109,10 +113,10 @@ varying vec2 vUv; uniform sampler2D tSrc; uniform highp sampler2D tDepth; unifor
 uniform float toneMappingExposure;
 ${DEPTH}${COC}${SHADED}
 void main() {
-  vec4 s[ 4 ]; float least = 1e3, wire = 0.0;
+  vec4 s[ 4 ]; float least = 1e3, free = 0.0;
   for ( int i = 0; i < 4; i ++ ) {
     vec2 uv = vUv + ( vec2( float( i & 1 ), float( i >> 1 ) ) - 0.5 ) * uTexel; vec4 c = texture2D( tSrc, uv );
-    s[ i ] = vec4( c.rgb, viewZ( texture2D( tDepth, uv ).r ) ); wire += 0.25 * clamp( c.a - 1.0, 0.0, 1.0 );
+    s[ i ] = vec4( c.rgb, viewZ( texture2D( tDepth, uv ).r ) ); free += 0.25 * exempt( c.a );
     least = min( least, s[ i ].a );
   }
   vec4 sum = vec4( 0.0 );
@@ -121,7 +125,7 @@ void main() {
     sum += vec4( s[ i ].rgb * k, k );
   }
   sum.rgb /= sum.a;
-  if ( uAoOn > 0.5 ) sum.rgb = shaded( sum.rgb, mix( texture2D( tAo, vUv ).r, 1.0, wire ) );
+  if ( uAoOn > 0.5 ) sum.rgb = shaded( sum.rgb, mix( texture2D( tAo, vUv ).r, 1.0, free ) );
   // A lamp far beyond white opens into a disc of its own colour, not into a hole burnt in the picture.
   gl_FragColor = vec4( sum.rgb * min( 1.0, uMost / max( sum.r, max( sum.g, sum.b ) ) ), coc( least ) / uMaxCoc );
 }`;
@@ -203,9 +207,10 @@ float aoAt( vec2 uv ) {
 }
 void main() {
   vec4 lit = texture2D( tSrc, vUv ); vec3 c = lit.rgb;
-  if ( uAoOn > 0.5 ) c = shaded( c, mix( aoAt( vUv ), 1.0, clamp( lit.a - 1.0, 0.0, 1.0 ) ) );
+  if ( uAoOn > 0.5 ) c = shaded( c, mix( aoAt( vUv ), 1.0, exempt( lit.a ) ) );
   if ( uDofOn > 0.5 ) c = focused( c );
-  if ( uBloom > 0.0 ) c = mix( c, texture2D( tBloom, vUv ).rgb, uBloom );
+  // Glow comes from what is brighter than white: spread from every pale wall it would lie as milk over a black coat and the darks.
+  if ( uBloom > 0.0 ) { vec3 g = texture2D( tBloom, vUv ).rgb; c = mix( c, g, uBloom * smoothstep( 1.8, 6.0, toneMappingExposure * dot( g, vec3( 0.2126, 0.7152, 0.0722 ) ) ) ); }
   vec2 q = ( vUv - 0.5 ) * vec2( 1.0, 0.82 ); c *= 1.0 - uVignette * smoothstep( 0.12, 0.55, dot( q, q ) );
   gl_FragColor = sRGBTransferOETF( vec4( CustomToneMapping( max( c, vec3( 0.0 ) ) ), 1.0 ) );
   // Triangular noise of one 8-bit step: no bands on smooth walls.
@@ -379,13 +384,15 @@ export class Post {
   get target(): THREE.WebGLRenderTarget {
     return this.scene;
   }
-  /** Makes the shaders of the chain ready. */
-  warm(): void {
+  /** Makes the shaders of the chain ready, and of what is drawn over the finished picture. */
+  warm(over: THREE.Scene): void {
     for (const m of Object.values(this.mats)) {
       this.quad.material = m;
       this.r.setRenderTarget(m === this.mats.edges ? null : this.graded);
       this.r.compile(this.quad, this.cam);
     }
+    this.r.setRenderTarget(this.graded);
+    this.r.compile(over, this.cam);
     this.r.setRenderTarget(null);
   }
 

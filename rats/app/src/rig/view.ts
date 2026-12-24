@@ -3,14 +3,13 @@ import type { Morph, QualityLevel, Rat, RatId, RatRuntime, RatView } from '../co
 import { hash32 } from '../core/rng';
 import { Animator, type AnimatorOut } from './animator';
 import { share, SPEC, type FurSpec, type LevelCost, type Share } from './budget';
+import { spaceHairs } from './fur';
 import { RatBody, type RatAssets } from './model';
 
 /** The coat grows out in this share of a second: done before a camera that leans in has arrived. */
 const GROW = 3.5;
 /** Pixels per model metre from which on limbs shade the body. */
 const LIMBS_FROM = 700;
-/** Hair spacing at the skin when seen close, metres. */
-const HAIR = 0.00026;
 const larger = (a: View, b: View): number => b.score - a.score || a.order - b.order;
 const size = new THREE.Vector2(), v = new THREE.Vector3(), w = new THREE.Vector3(), camPos = new THREE.Vector3();
 const q = new THREE.Quaternion(), m4 = new THREE.Matrix4(), frustum = new THREE.Frustum(), ball = new THREE.Sphere();
@@ -112,7 +111,7 @@ class View implements RatView, Share {
     this.score = s / this.away * (this.seen ? 1 : 0.02);
     this.ppm = s / (this.all.pixel() * this.away);
     const fur = this.body.mats.uniforms.uFur.value;
-    this.tall = this.morph.fur > 0.03 ? fur.y * Math.min(1, fur.w * 1.4) * this.ppm : 0;
+    this.tall = this.morph.fur > 0.03 ? 0.45 * fur.z * Math.min(1, fur.w * 1.4) * this.ppm : 0;
     this.blur = this.all.blurAt(this.away);
   }
 
@@ -151,9 +150,7 @@ class View implements RatView, Share {
     b.shells.visible = on; u.uFur.value.x = on ? this.fur : 0;
     if (this.count) { b.shellCount = this.count; b.furMesh = this.mesh; }
     u.uSoft.value = 1 - THREE.MathUtils.smoothstep(tall, 4.5, 16);
-    // Hairs stay a little over two pixels apart whatever the distance: finer ones would only shimmer.
-    const step = Math.max(0, Math.log2(2.3 / ppm / HAIR)), k = Math.floor(step);
-    u.uHair.value.x = HAIR * 2 ** k; u.uHair.value.y = step - k;
+    spaceHairs(u, ppm);
     b.whiskers.visible = ppm > spec.whiskers; b.skin.castShadow = ppm > spec.shadow || this.away < 1.2;
     const env = this.all.envMap(); if (b.mats.eyes.envMap !== env) { b.mats.eyes.envMap = env; b.mats.eyes.needsUpdate = true; }
   }

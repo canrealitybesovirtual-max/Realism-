@@ -34,7 +34,7 @@ import { createUi, type GameUi } from '../ui/ui';
 import { createWorld, type WorldExtras } from '../world/world';
 import { Awake } from './awake';
 import { Footsteps } from './footsteps';
-import { showAll } from './warm';
+import { showAll, withHeld } from './warm';
 
 const STEP = 1 / 60,
   LONGEST = 0.1;
@@ -124,7 +124,7 @@ export class Game {
     const stage = await createStage(o.canvas, {
       quality: state.settings.quality,
       hour: (state.time.bio / 3600) % 24,
-      samples: () => things!.samples(),
+      samples: () => withHeld(things!.samples()),
       dress: q => things!.materials.setFine(q !== 'low'),
       onProgress: p => o.onProgress(0.6 * p, 'Opening the curtains'),
     });
@@ -287,7 +287,7 @@ export class Game {
   private async warm(): Promise<void> {
     this.simulate(STEP);
     this.draw(0.2);
-    showAll(this.stage, this.world.samples(), () => this.draw(0.2));
+    showAll(this.stage, withHeld(this.world.samples()), () => this.draw(0.2));
     const first = this.minds.runtimes.values().next().value;
     if (first) await this.factory.portrait(first.rat, first.morph, 320).catch(() => undefined);
     for (let i = 0; i < 2; i++) {

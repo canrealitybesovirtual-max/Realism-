@@ -1,5 +1,5 @@
 /** The player's way through the game: what one clicks from afar, what cards say, keeping the home, and the little things round it. */
-import { BoxGeometry, Mesh, Object3D, PerspectiveCamera } from 'three';
+import { BoxGeometry, Mesh, Object3D, PerspectiveCamera, Vector3 } from 'three';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { newGame } from '../src/core/state';
 import { DAY, type Player, type Rat, type Stage, type World } from '../src/core/types';
@@ -16,8 +16,9 @@ import { keepCard } from '../src/ui/copy';
 import { createGuide } from '../src/ui/guide';
 import { MazeTale } from '../src/ui/mazeTale';
 import { within } from '../src/ui/ratPanel';
-import { MAZE, MAZE_X0, MAZE_Z0 } from '../src/world/kinds';
+import { CAGE, MAZE, MAZE_X0, MAZE_Z0 } from '../src/world/kinds';
 import { house } from './mindkit';
+import { play } from './playkit';
 import { map } from './worldkit';
 import three from '../node_modules/three/build/three.module.js?raw';
 
@@ -51,11 +52,35 @@ describe('from the door', () => {
   });
 });
 
+describe('the floor lamp', () => {
+  it('goes off and on at a click on its shade, while the mouse is still free', async () => {
+    const g = await play({});
+    g.player.enter('walk');
+    g.run(0.5);
+    const on = g.s.room.lamps.pendant,
+      click = (x: number, y: number, z: number): void => {
+        const at = g.shows(new Vector3(x, y, z));
+        g.pointer('move', at.x, at.y);
+        g.pointer('down', at.x, at.y);
+        g.run(0.06);
+        g.pointer('up', at.x, at.y);
+        g.run(1.5);
+      };
+    click(-2.58, 1.35, -0.82);
+    expect(g.s.room.lamps.pendant).toBe(!on);
+    click(-2.58, 1.35, -0.82);
+    expect(g.s.room.lamps.pendant).toBe(on);
+    // Beside its thin rod one points past it.
+    click(-2.58, 0.7, -0.93);
+    expect(g.s.room.lamps.pendant).toBe(on);
+  });
+});
+
 describe('the open card', () => {
   const s = newGame(3),
     [rat] = Object.values(s.rats) as [Rat];
   it('keeps lesson and cues while one leans in, at whichever end of the cage the rat is', () => {
-    for (const z of [-0.05, 0.45, 0.95]) expect(within(rat, 'lean', { x: -2.8, z }, [-1.6, 1.5, 0.2])).toBe(true);
+    for (const z of [CAGE.z0, CAGE.z, CAGE.z1]) expect(within(rat, 'lean', { x: -2.8, z }, [-1.6, 1.5, 0.2])).toBe(true);
     expect(within(rat, 'lean', undefined, [-1.6, 1.5, 0.2])).toBe(true);
     expect(within(rat, 'walk', { x: -2.3, z: 0.4 }, [-1.7, 1.5, 0.4])).toBe(false);
     const loose = { ...rat, where: 'floor' } as Rat;

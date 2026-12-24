@@ -59,7 +59,7 @@ try {
     g.see = (n = 3) => { hold(); for (let i = 0; i < n; i++) { if (free) for (const [id, rt] of g.minds.runtimes) g.views.get(id).update(rt, 1, 0, cam, x => g.views.get(x) ?? null); g.draw(0.1); } };
     g.look = (eye, at, fov = 45, focus = null) => { free = eye ? { eye: new V(...eye), at: new V(...at), fov, focus } : null; hold(); };
     g.near = (id, dist = 0.3, az = 0.6, el = 0.2, fov = 40) => { const f = g.minds.runtimes.get(id).body.fwd; g.views.get(id).headPos(h); const t = Math.atan2(f.x, f.z) + az; g.look([h.x + Math.sin(t) * Math.cos(el) * dist, h.y + Math.sin(el) * dist, h.z + Math.cos(t) * Math.cos(el) * dist], [h.x - f.x * 0.05, h.y - 0.01, h.z - f.z * 0.05], fov, dist); };
-    g.wire = on => g.world.root.traverse(o => { if (o.material === g.world.materials.wire) o.visible = on; });
+    g.wire = on => { g.world.materials.wire.visible = on; };
     g.hud = on => { document.getElementById('ui').style.visibility = on ? '' : 'hidden'; };
     g.rat = patch => { const src = Object.values(g.state.rats)[0], r = Object.assign(structuredClone(src), { id: `r${g.state.next++}`, learn: null, bonds: {}, places: [] }, patch); g.state.rats[r.id] = r; g.bus.emit('changed', { what: 'rats' }); return r.id; };
     if (q !== 'auto') { g.state.settings.quality = q; g.stage.frame(16, g.state); }

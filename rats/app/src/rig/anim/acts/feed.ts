@@ -22,7 +22,8 @@ function riseTo(p: Pose, y: number, z: number): number {
  * On its haunches, food in both hands in front of the chest. low 0 = at the teeth, 1 = held under the chin while it chews or looks about.
  */
 export function sitWith(c: Ctx, p: Pose, low: number, jaw: number): void {
-  sit(p, 1, 0.05 + 0.05 * noise(c.u * 0.2, 5));
+  // Now bent over the food in a ball, now up with it in front of the chest: chest, hands and food rise two centimetres.
+  sit(p, 1, 0.05 + 0.05 * noise(c.u * 0.2, 5) + 0.2 * ss(noise(c.u * 0.23, 11 + 90 * c.rnd(3)), -0.05, 0.4));
   // Short arms and a big head: a young one bows down to its hands.
   const bow = c.morph.pup * (1 - low);
   p[C.nx]! += 0.35 * bow - 0.16 * low;
@@ -35,15 +36,15 @@ export function sitWith(c: Ctx, p: Pose, low: number, jaw: number): void {
     roll = dir * Math.sin(Math.PI * ss(tw - n, 0.55, 1)) * 0.0021;
   for (let i = 0; i < 2; i++) {
     const r = i ? -roll : roll;
-    face(p, i, 1, 0.0066 - small - 0.4 * r, -0.0325 + r + 0.0006 * jaw, 0.0468 - 0.6 * r, -0.85, -0.25, -1.35);
+    face(p, i, 1, 0.0066 - small - 0.4 * r, -0.029 + r + 0.0006 * jaw, 0.043 - 0.6 * r, -0.85, -0.25, -1.35);
     const o = paw(i);
     p[o + F.head] = 1 - low;
     p[o + F.x] = (0.0066 - small - 0.4 * r) * (i ? -1 : 1);
     p[o + F.y] = 0.003 + r;
     p[o + F.z] = 0.062 - 0.6 * r;
     curl(p, i, 1 + 40 * r);
-    // Elbows out: the upper arms lie against the cheeks and no daylight shows between jaw and arm.
-    p[o + F.out] = 0.45;
+    // Elbows out: the upper arms lie against the cheeks and hardly any daylight shows between jaw and arm.
+    p[o + F.out] = 0.9;
   }
 }
 

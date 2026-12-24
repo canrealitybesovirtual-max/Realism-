@@ -31,10 +31,10 @@ const MOST: Record<QualityLevel, readonly [fine: number, all: number]> = {
 /** Weak devices look at every so many-th piece only: they lie sparser there, but reach farther. Those along the wire all stay: they break the edge. */
 const SPARSE = { low: 3, medium: 1, high: 1, ultra: 1 } as const;
 /** Half size of a crumb and of a larger flake in metres, and how close they lie. Torn paper is mostly crumbs, one in twelve is a flake. */
-const CRUMB = [0.0013, 0.0056] as const;
-const FLAKE = [0.0056, 0.0098] as const;
-const FLAKES = 0.08;
-const PITCH = 0.0068;
+const CRUMB = [0.0022, 0.0095] as const;
+const FLAKE = [0.0085, 0.015] as const;
+const FLAKES = 0.1;
+const PITCH = 0.0112;
 /** Pieces along the wire: how many altogether, how many of them lie out on the table and how many on the lip of the tray. */
 const ALONG = 1700,
   SPILT = 60,
@@ -43,7 +43,7 @@ const ALONG = 1700,
 const CRUMBS = 11;
 /** A piece's dome: rings this far from its crown, in radians, of so many points. What lies lower is buried. */
 const FINE = { rings: [0.42, 0.88, 1.36, 1.86], round: 11 } as const;
-const COARSE = { rings: [0.72, 1.62], round: 6 } as const;
+const COARSE = { rings: [0.72, 1.62], round: 8 } as const;
 /** Distances and apparent sizes are sorted into this many bins to find where the nearest and the largest ones end. */
 const BINS = 96;
 const PER = 8;
@@ -141,7 +141,7 @@ export class Fluff {
     const rng = makeRng(77);
     const out: number[] = [];
     const size = (flake: boolean): number =>
-      flake ? rng.range(...FLAKE) : Math.min(CRUMB[1], Math.max(CRUMB[0], 0.0029 * Math.exp(rng.gauss(0, 0.42))));
+      flake ? rng.range(...FLAKE) : Math.min(CRUMB[1], Math.max(CRUMB[0], 0.0048 * Math.exp(rng.gauss(0, 0.42))));
     const piece = (x: number, y: number, z: number, s: number, flake: boolean): void => {
       const shape = flake ? CRUMBS + Math.floor(rng() * (16 - CRUMBS)) : Math.floor(rng() * CRUMBS);
       out.push(x, y, z, rng() * 6.283, s, shape, rng.gauss(0, flake ? 0.45 : 0.7), rng.range(0.9, 1.06));
@@ -153,7 +153,7 @@ export class Fluff {
         const s = size(flake);
         const px = Math.min(Math.max(x + rng.range(-e, e), CAGE.x0 + s), CAGE.x1 - s);
         const pz = Math.min(Math.max(z + rng.range(-e, e), CAGE.z0 + s), CAGE.z1 - s);
-        piece(px, flake ? rng.range(-0.0016, 0.0012) : rng.range(-0.0022, 0.0012) - s * 0.2, pz, s, flake);
+        piece(px, flake ? rng.range(-0.0045, 0) : rng.range(-0.003, 0.0008) - s * 0.35, pz, s, flake);
       }
     this.strewn = out.length / PER;
     const along = 2 * (CAGE.x1 - CAGE.x0 + CAGE.z1 - CAGE.z0);
@@ -167,7 +167,8 @@ export class Fluff {
       // the bars, so that the pile has no ruled edge.
       const inward = spilt ? -(0.012 + rng() ** 2 * 0.034) : lip ? 0.006 - rng() ** 1.6 * 0.0095 : rng() ** 2.2 * 0.022;
       const [x, z] = edge(t, inward);
-      if (spilt) piece(x, CAGE.y + s * 0.4, z, s, flake);
+      // (Alone on the dark table only small ones look like paper.)
+      if (spilt) piece(x, CAGE.y + s * 0.25, z, s * 0.6, false);
       else if (lip) piece(x, CAGE.y + CAGE.lip + s * 0.35 + rng() ** 2 * 0.006, z, s, flake);
       else piece(x, rng.range(-0.006, 0.0035), z, s, flake);
     }

@@ -4,6 +4,7 @@ import type { Rat } from '../src/core/types';
 import type { Agent } from '../src/mind/agent';
 import { allogroom, playFight } from '../src/mind/social';
 import { WorldModel } from '../src/world/model';
+import { CAGE } from '../src/world/kinds';
 import { at, clear, friends, house, type House } from './mindkit';
 
 vi.setConfig({ testTimeout: 60000 });
@@ -36,7 +37,7 @@ describe('manners', () => {
       h.run(
         90,
         (t) => {
-          if (t > 20 && t < 21) h.you.set(-1.9, 1.5, 0.45);
+          if (t > 20 && t < 21) h.you.set(-1.9, 1.5, CAGE.z);
           const seen = rats.some((r) => h.w.cover(h.rt(r).body.pos, 'cage') < 0.8);
           run = seen ? 0 : run + 1 / 60;
           longest = Math.max(longest, run);

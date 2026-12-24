@@ -51,11 +51,12 @@ export function installChunks(): void {
 			float phi = interleavedGradientNoise( gl_FragCoord.xy ) * 0.8, open = 0.0, near = 0.0;
 			for ( int i = 0; i < 8; i ++ ) open += texture( map, vec3( c.xy + vogelDiskSample( i, 8, phi ) * wide, c.z - back ) );
 			if ( open < 0.01 ) return 0.0;
-			// Wires a hand away draw lines: taken without the noise, which on a pale coat would be a weave.
+			// Wires a hand away draw lines: taken without the noise, which on a pale coat would be a weave. Both looks count what is between half
+			// a metre and three quarters away, or light would slip through where a curtain passes from the one to the other and scribble its folds.
 			for ( int i = 0; i < 4; i ++ ) {
 				vec2 p = vec2( float( i & 1 ), float( i >> 1 ) ) - 0.5;
 				p = c.xy + ( p + vec2( 0.45, - 0.45 ) * p.yx ) * fine;
-				near += texture( map, vec3( p, c.z - back ) ) - texture( map, vec3( p, c.z ) );
+				near += texture( map, vec3( p, c.z - 1.36 * back ) ) - texture( map, vec3( p, c.z ) );
 			}
 			return open / 8.0 * ( 1.0 - near / 4.0 );
 		}

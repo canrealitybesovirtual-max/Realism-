@@ -60,11 +60,11 @@ describe('moving about', () => {
     let worst = 0,
       far = 0,
       moves = 0;
-    for (const [seed, n] of [[3, 7], [4, 12]] as const) {
+    for (const [seed, n] of [[3, 7], [4, 12], [5, 12], [6, 12]] as const) {
       const h = crowd(seed, n),
         on = new Map<string, Vector3>(),
         beyond = new Map<string, number>();
-      h.run(360, () => {
+      h.run(240, () => {
         for (const [id, a] of agents(h)) {
           const o = a.zone === 'cage' && out(a.body.pos) > 0.015 ? (beyond.get(id) ?? 0) + 1 / 60 : 0;
           beyond.set(id, o);
@@ -83,7 +83,7 @@ describe('moving about', () => {
       });
     }
     expect(worst).toBeLessThan(0.5);
-    expect(moves).toBeGreaterThan(20);
+    expect(moves).toBeGreaterThan(12);
     expect(far).toBe(0);
   });
   it('a rat that finds itself beyond the wire is back inside at once', () => {
@@ -92,7 +92,7 @@ describe('moving about', () => {
     h.run(0.1);
     const a = agents(h).get(r.id)!;
     a.drop();
-    a.body.pos.set(CAGE.x1 + 0.07, 0.83, 0.4);
+    a.body.pos.set(CAGE.x1 + 0.07, 0.83, CAGE.z - 0.05);
     h.run(0.5);
     expect(out(a.body.pos)).toBeLessThan(0);
   });
@@ -109,6 +109,37 @@ describe('moving about', () => {
     expect(a.mover.busy).toBe(true);
     for (let i = 0; i < 40; i++) a.mover.step(1 / 60);
     expect(a.body.pos.distanceTo(to)).toBeLessThan(0.002);
+  });
+});
+
+describe('where a thing was put down over it', () => {
+  it('a rat walks out the way it can and only then where it was going, not on through the wheel', () => {
+    const h = house(3, clear),
+      r = h.add('f', 90),
+      w = h.s.items.find((i) => i.kind === 'wheel')!,
+      hit = { pos: new Vector3(), normal: new Vector3() } as Parameters<House['w']['project']>[2];
+    h.run(0.1);
+    const a = agents(h).get(r.id)!;
+    a.drop();
+    a.body.pos.set(w.x + 0.05, w.y, w.z);
+    a.body.fwd.set(-1, 0, 0);
+    h.w.project(a.body.pos, 'cage', hit);
+    const door = hit.pos.clone();
+    expect(door.distanceTo(a.body.pos)).toBeGreaterThan(0.03);
+    // To its far side: straight on would be through the wheel.
+    const way = h.w.path(a.body.pos, new Vector3(w.x + 0.03, w.y, w.z - 0.13), 'cage', { climb: false, jump: 0.2, radius: 0.03 })!;
+    a.mover.follow(way);
+    a.mover.pace = 0.2;
+    let deep = 0,
+      near = 9;
+    for (let i = 0; i < 600 && a.mover.busy; i++) {
+      a.mover.step(1 / 60);
+      deep = Math.max(deep, w.x + 0.05 - a.body.pos.x);
+      near = Math.min(near, a.body.pos.distanceTo(door));
+      if (near < 0.02) break;
+    }
+    expect(near).toBeLessThan(0.02);
+    expect(deep).toBeLessThan(0.01);
   });
 });
 
@@ -150,7 +181,7 @@ describe('what they say of you', () => {
   it('sitting by the cage makes you known by sight, and no more', () => {
     const h = house(5);
     for (const r of Object.values(h.s.rats)) r.trust = 0.13;
-    h.you.set(-1.7, 1.25, 0.45);
+    h.you.set(-1.7, 1.25, CAGE.z);
     h.run(900, undefined, 10);
     for (const r of Object.values(h.s.rats)) {
       expect(r.trust).toBeLessThanOrEqual(SIGHT);

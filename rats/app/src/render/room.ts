@@ -232,6 +232,8 @@ export function buildRoom(gltf: THREE.Object3D, u: RoomUniforms, maps: [THREE.Te
 
 /** How far off a piece that goes all round the room counts as: some of it is always near, most of it is not. */
 const ROUND = 2;
+/** Closer than this the curtain is always whole: its hem is a row of folds, and with a third of them it looks torn. */
+const HEM = 2.6;
 /**
  * The index of a rich piece holds all its triangles and behind them a third as many over the same points (tools/room/pack.mjs). Mirrors, shadows
  * and reflections draw the few, the eye does so from afar.
@@ -243,7 +245,7 @@ function sparse(m: THREE.Mesh, full: number, whole: { value: number }): void {
   g.setDrawRange(full, few);
   m.onBeforeRender = (_r, _s, camera) => {
     const away = box.containsPoint(camera.position) ? ROUND : box.distanceToPoint(camera.position);
-    if (camera.name === EYE && away < whole.value) g.setDrawRange(0, full);
+    if (camera.name === EYE && away < (m.name === 'curtain' ? Math.max(whole.value, HEM) : whole.value)) g.setDrawRange(0, full);
   };
   m.onAfterRender = () => g.setDrawRange(full, few);
 }

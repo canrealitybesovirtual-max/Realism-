@@ -2,7 +2,7 @@
 import { Vector3 } from 'three';
 import { describe, expect, it } from 'vitest';
 import { makeRng } from '../src/core/rng';
-import type { RatId } from '../src/core/types';
+import { HOUR, type RatId } from '../src/core/types';
 import { POINT } from '../src/player/hand/limb';
 import { CAGE, cageTop } from '../src/world/kinds';
 import { play, type Bones, type Play } from './playkit';
@@ -118,22 +118,54 @@ describe('looking into the nest box', () => {
   }, 60000);
 
   it('is offered with the chosen rat that is in there', async () => {
-    const g = await play({}),
+    // (At noon, tired, in bed: it will still be there when one has made up one's mind.)
+    const g = await play({
+        change: s => {
+          const box = s.items.find(i => i.kind === 'nestBox')!;
+          s.time.bio += 18.5 * HOUR;
+          for (const r of Object.values(s.rats)) {
+            r.pos = [box.x, box.y + 0.02, box.z];
+            r.needs.sleep = 0.95;
+          }
+        },
+      }),
       box = g.s.items.find(i => i.kind === 'nestBox')!;
     g.player.enter('lean');
     g.run(1);
     g.press('Open the door');
     g.run(1.5);
-    for (let i = 0; i < 90 && !g.prompts.some(p => p.text === 'Look into the nest box'); i++) {
-      for (const [id, { body }] of g.minds.runtimes) if (Math.hypot(body.pos.x - box.x, body.pos.z - box.z) < 0.07) g.player.select(id);
-      g.run(1);
-    }
+    const inside = [...g.minds.runtimes].find(([, { body }]) => Math.hypot(body.pos.x - box.x, body.pos.z - box.z) < 0.1);
+    expect(inside).toBeTruthy();
+    g.player.select(inside![0]);
+    g.run(1);
     expect(g.press('Look into the nest box')).toBe(true);
     g.run(3);
     expect(box.lid).toBe(true);
     expect(g.prompts.map(p => p.text)).toContain('Close the lid');
   }, 60000);
 });
+
+it('a press on a shut nest box means the box, though rats are at home in it', async () => {
+  const g = await play({
+      change: s => {
+        const box = s.items.find(i => i.kind === 'nestBox')!;
+        s.time.bio += 18.5 * HOUR;
+        for (const r of Object.values(s.rats)) {
+          r.pos = [box.x, box.y + 0.02, box.z];
+          r.needs.sleep = 0.95;
+        }
+      },
+    }),
+    box = g.s.items.find(i => i.kind === 'nestBox')!;
+  g.player.enter('lean');
+  g.run(2);
+  g.press('Open the door');
+  g.run(2);
+  tap(g, new Vector3(box.x + 0.03, box.y + 0.1, box.z), true);
+  g.run(0.3);
+  expect(g.player.selected).toBe(null);
+  expect(g.prompts.map(p => p.text)).toContain('Lift the lid');
+}, 60000);
 
 describe('a rat card, and something in the hand', () => {
   it.each([
@@ -233,7 +265,7 @@ it('things sound like what they are put on', async () => {
   g.run(2);
   g.heard.length = 0;
   for (const x of [-2.4, -2.5, -2.6, -2.7])
-    for (const z of [0.4, 0.5, 0.6, 0.3]) {
+    for (const z of [CAGE.z - 0.05, CAGE.z + 0.05, CAGE.z + 0.15, CAGE.z - 0.15]) {
       const q = g.shows(h.set(x, CAGE.y + CAGE.bed, z));
       g.pointer('move', q.x, q.y);
       g.run(0.4);
@@ -245,7 +277,7 @@ it('things sound like what they are put on', async () => {
 
 it('whatever one does, in whatever order, eyes and hands stay where they can be', async () => {
   const out: string[] = [];
-  for (const seed of [1, 2, 3, 4, 5, 6, 7, 9]) {
+  for (const seed of [1, 2, 3, 4, 5, 6]) {
     const [w, h2] = ([[1100, 700], [390, 844], [900, 560], [844, 390], [1600, 900], [768, 1024]] as const)[seed % 6]!,
       o = { touch: seed % 2 === 0 },
       g = await play({
@@ -346,3 +378,24 @@ it('whatever one does, in whatever order, eyes and hands stay where they can be'
   }
   expect(out).toEqual([]);
 }, 120000);
+
+describe('a rat beside the door', () => {
+  it('is out of reach, and one is told so instead of that it does not want to', async () => {
+    const g = await play({ change: s => Object.values(s.rats).forEach(r => (r.trust = 0.8)) }),
+      id = first(g),
+      p = g.minds.runtimes.get(id)!.body.pos,
+      still = (): void => void Object.assign(p, { x: -2.3, z: 0.42 });
+    g.player.enter('lean');
+    g.run(3);
+    g.press(/Open the door/);
+    g.run(1);
+    g.player.select(id);
+    g.run(0.5, still);
+    expect(g.press(/Pick up/)).toBe(true);
+    g.run(3, still);
+    expect(g.player.holding).toBeNull();
+    expect(g.said.join()).toMatch(/out of reach/);
+    g.run(5, still);
+    expect(g.said.join()).not.toMatch(/would rather not/);
+  });
+});

@@ -188,6 +188,8 @@ export class Mover {
     this.best = 1e9;
     if (!this.join()) {
       // The path starts at the nearest standable spot; lead in from where the body is.
+      // (From well off it, as under a wheel that was put down over it, by way of that spot and not straight through things.)
+      if (this.p[0]!.distanceTo(this.body.pos) > 0.03 * this.size && this.count < MAX) this.leadIn();
       this.p[0]!.copy(this.body.pos);
       const d = this.p[0]!.distanceTo(this.p[1]!) - this.cum[1]!;
       for (let k = 1; k < this.count; k++) this.cum[k] = this.cum[k]! + d;
@@ -197,6 +199,17 @@ export class Mover {
       this.t = 0;
       this.aim = 0.3;
     }
+  }
+  private leadIn(): void {
+    for (let k = this.count++; k > 0; k--) {
+      this.p[k]!.copy(this.p[k - 1]!);
+      this.nn[k]!.copy(this.nn[k - 1]!);
+      this.how[k] = this.how[k - 1]!;
+      this.surf[k] = this.surf[k - 1]!;
+      this.cum[k] = this.cum[k - 1]!;
+    }
+    this.nn[0]!.copy(this.body.up);
+    this.how[1] = 'walk';
   }
   /**
    * Is it already some way along? (It thinks again half way up a step, and the way begins at the last good standing place behind it.)

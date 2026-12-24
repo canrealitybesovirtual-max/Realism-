@@ -2,6 +2,7 @@ import 'fake-indexeddb/auto';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { IDBFactory } from 'fake-indexeddb';
 import { makeBus } from '../src/core/bus';
+import { makeRng } from '../src/core/rng';
 import { newGame } from '../src/core/state';
 import { DAY, SAVE_VERSION, type GameState } from '../src/core/types';
 import { autosave } from '../src/save/autosave';
@@ -9,6 +10,8 @@ import { indexedDb, local, memory, type Backend } from '../src/save/backend';
 import { pack, seal, unseal } from '../src/save/codec';
 import { migrate, STEPS, type Raw, type Step } from '../src/save/migrate';
 import { createStore } from '../src/save/store';
+import { WorldModel } from '../src/world/model';
+import { map } from './worldkit';
 
 const plain = (s: GameState) => JSON.parse(pack(s)) as Raw;
 /** A few weeks in: every optional corner of the state filled at least once. */
@@ -120,6 +123,18 @@ describe('migration', () => {
     expect(plain(state)).toEqual(now);
     (was.player as Raw).pos = [0.9, 0.01, 1.2];
     expect(migrate(was).state.player.pos).toEqual([0.9, 0.01, 1.2]);
+  });
+  it('finds another spot on the floor for what lay where the table stands now', () => {
+    const was = plain(newGame(4)); was.version = 1;
+    const floor: [string, number, number][] = [['ball', -2.5, -0.3], ['nestBox', -2.2, 0.5], ['ball', -2.58, -0.82], ['chewBlock', -2.2, -0.5], ['ball', -2.24, -0.52], ['foodBowl', -2.4, -0.8]];
+    floor.forEach(([kind, x, z], i) => (was.items as Raw[]).push({ id: `f${i}`, kind, zone: 'floor', x, y: 0.01, z, yaw: 0, wear: 0, amount: 10, variant: 0 }));
+    const { state } = migrate(was), m = new WorldModel(map, makeBus(), makeRng(1)), clear = (x: number, z: number) => m.ground('floor')!.clear(x, z);
+    expect(floor.filter(([, x, z]) => clear(x, z) <= 0).length).toBeGreaterThan(0);
+    m.sync(state);
+    for (const i of state.items.filter(i => i.id[0] === 'f')) {
+      expect(m.get(i.id), i.kind).toBeTruthy();
+      expect(clear(i.x, i.z), `${i.kind} stands in something`).toBeGreaterThan(0.01);
+    }
   });
   it('chains several steps', () => {
     const order: number[] = [], mk = (from: number): Step => ({ from, about: '', up: (s) => { order.push(from); return from === 0 ? steps[0]!.up(s) : s; } });

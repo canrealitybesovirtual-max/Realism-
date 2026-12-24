@@ -32,7 +32,7 @@ export interface FurUniforms {
 export const LIMBS = 13;
 export function furUniforms(): FurUniforms {
   return {
-    uFur: { value: new THREE.Vector4(0, 0.0042, 0.0085, 1) },
+    uFur: { value: new THREE.Vector4(0, 0.0030, 0.0095, 1) },
     uHair: { value: new THREE.Vector4(0.0003, 0, 1, 1) },
     uSway: { value: new THREE.Vector3() },
     uTouch: { value: new THREE.Vector4(0, 0, 0, 0.01) },
@@ -43,6 +43,16 @@ export function furUniforms(): FurUniforms {
     uEdge: { value: 0 },
     uLimb: { value: new Float32Array(LIMBS * 8) },
   };
+}
+
+/** Hair spacing at the skin when seen close, metres. */
+const HAIR = 0.00016;
+/** Hairs stand a good pixel apart whatever the distance: thicker ones look like bristles, finer ones would only shimmer. ppm = pixels per metre. */
+export function spaceHairs(u: FurUniforms, ppm: number): void {
+  const step = Math.max(0, Math.log2(1.3 / ppm / HAIR)),
+    k = Math.floor(step);
+  u.uHair.value.x = HAIR * 2 ** k;
+  u.uHair.value.y = step - k;
 }
 
 /** White noise (hair by hair) and a smooth tiling volume (clumps, mottling), made once. */
@@ -154,7 +164,7 @@ export const FUR_VERT = /* glsl */ `
     float facing = dot( normalize( normalMatrix * fN ), normalize( - ( modelViewMatrix * vec4( transformed, 1.0 ) ).xyz ) );
     float grown = uFur.x * ( 1.0 - uEdge * smoothstep( 0.22, 0.74, facing ) );
   #endif
-  float H = len * uFur.y * ( 1.0 + 0.75 * rexy ) * ( 1.0 - 0.72 * press ) * grown;
+  float H = len * uFur.y * ( 1.0 + 1.45 * rexy ) * ( 1.0 - 0.72 * press ) * grown;
   float T = len * uFur.z * ( 1.0 - 0.45 * rexy ) * grown;
   #ifdef SHELLS
     float h = 1.0 - ( float( gl_InstanceID ) + 0.5 ) / uHair.z;
@@ -203,6 +213,8 @@ varying vec2 vSkinUv;
 float thinness() {
   return texture( uNoise3, vRest * 9.0 + uSeed.xyz ).w * 0.75 + texture( uNoise3, vRest * 41.0 + uSeed.yzx ).w * 0.25;
 }
+/** How much farther out on its hair than the shell this grain of the picture was taken. */
+float gOn;
 /** Hair roots on one grid: returns the coverage of this fragment at height h, and the four numbers of the hair that covers it. */
 float strand( vec2 q, vec2 dir, float cell, float h, float slide, float keep, float footprint, float seed, inout vec4 who, inout float best ) {
   vec2 g = q / cell + seed * 17.0;
@@ -237,6 +249,9 @@ float coatStrands( float h, out vec4 who ) {
   const mat2 R1 = mat2( 0.921, 0.389, -0.389, 0.921 ), R2 = mat2( 0.565, 0.825, -0.825, 0.565 ), R3 = mat2( 0.208, 0.978, -0.978, 0.208 );
   // Half the way the hair goes sideways from one shell to the next, and some more.
   float slide = 0.62 * uFur.z * vShell.y * ( 0.55 + 0.9 * h ) / uHair.z + 1e-6;
+  // Every grain of the picture looks a little before or behind its shell, or a hair would be a string of beads.
+  float grain = texelFetch( uHash, ivec2( floor( q / ( c * 0.41 ) ) ) & 255, 0 ).z - 0.5;
+  gOn = grain / uHair.z; h += gOn; q += d * grain * slide * 1.6;
   float a = strand( R2 * q, R2 * d, c * 2.0, h, slide, k * mix( f, 1.0, coarse ), 0.30, 1.37, who, best ), wide = f * coarse;
   if ( wide < 0.98 ) a = max( a, strand( R1 * q, R1 * d, c, h, slide, k * ( 1.0 - wide ), 0.40, 0.0, who, best ) );
   if ( wide > 0.02 ) a = max( a, strand( R3 * q, R3 * d, c * 4.0, h, slide, k * wide, 0.28, 2.71, who, best ) );
@@ -249,7 +264,7 @@ float coatStrands( float h, out vec4 who ) {
 float coatStrokes( out vec4 who ) {
   // Turned out of the axes of the body, or the grid of the noise would show as knitting.
   const mat3 A = mat3( 0.36, 0.48, - 0.8, - 0.8, 0.6, 0.0, 0.48, 0.64, 0.6 );
-  float cell = uHair.x * 1.15;
+  float cell = uHair.x * 1.1;
   // Steps no longer than the grain of the noise, or its dashes would repeat along the hair like corduroy.
   vec3 at = A * vRest, along = A * vRestLie.xyz * cell * 0.9;
   vec4 a = vec4( 0.0 ), b = vec4( 0.0 );
@@ -353,7 +368,7 @@ void RE_Direct_Rat(
  */
 float ringSheen( vec3 n, vec3 v ) {
   float tv = dot( gT, v ), rim = 1.0 - clamp( dot( n, v ), 0.0, 1.0 );
-  return sqrt( max( 0.0, 1.0 - tv * tv ) ) * ( 0.09 + 0.13 * rim * rim * rim ) * gGloss * sqrt( max( gHairAo, 0.0 ) );
+  return sqrt( max( 0.0, 1.0 - tv * tv ) ) * ( 0.065 + 0.13 * rim * rim * rim ) * gGloss * sqrt( max( gHairAo, 0.0 ) );
 }
 void RE_IndirectDiffuse_Rat(
   const in vec3 irradiance, const in vec3 geometryPosition, const in vec3 geometryNormal, const in vec3 geometryViewDir,

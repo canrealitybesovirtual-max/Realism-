@@ -318,6 +318,8 @@ export async function createStage(canvas: HTMLCanvasElement, opts: StageOptions 
     // A sun patch in the room makes the eye close a little; early in the morning the light is soft without one.
     const soft = Math.max(into, 0.85 - 0.5 * THREE.MathUtils.smoothstep(day.altitude, 15, 50));
     let want = (3.9 + (4.1 - 2.3 * soft * day.day) * day.day) / (dayMean * (Math.pow(level, 0.76) + 0.02));
+    // By the moon alone it gives a little more, or a dark rat would be a hole in the picture.
+    want *= 1 + (0.3 + 0.4 * focusAmt) * day.night * (1 - Math.max(lamp.pendant, lamp.ceiling, lamp.vanity));
     // Looking closely by day the eye settles on what it looks at: the far end of the room is dim, and a pale coat in the low sun is not.
     if (focusAmt > 0.01 && day.day > 0) {
       v.copy(camera.position).addScaledVector(fwd, Math.min(focusAt, 1.5));
@@ -403,7 +405,7 @@ export async function createStage(canvas: HTMLCanvasElement, opts: StageOptions 
       }),
       things = [...kinds.values()];
     post.define(LEVELS[q]);
-    post.warm();
+    post.warm(dust.scene);
     post.define(spec);
     for (let i = 0; i < things.length; ) {
       dress(q);

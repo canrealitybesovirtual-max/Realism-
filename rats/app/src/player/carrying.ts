@@ -256,7 +256,8 @@ export class Carrying {
       if (!willing) {
         // Follow it, unhurried. One that keeps running is not picked up: chasing would undo weeks of patience.
         let t = 0,
-          hurry = 0;
+          hurry = 0,
+          short = 0;
         const under = r.trust >= 0.3;
         m.pose = 'relaxed';
         c.props.show(m.arm, null);
@@ -291,7 +292,12 @@ export class Carrying {
           if (near && m.gap < 0.03) break;
           const dt: number = yield;
           t += dt;
+          // Beside the door the wire is in the way: say so at once, and wait there with an open hand in case it comes.
+          const told = short > 1.2;
+          if (inCage && m.goal.share < 1 && t > 0.8) short += dt;
+          if (!told && short > 1.2) say(c, `${r.name} is just out of reach, beside the door. Keep still: ${r.sex === 'f' ? 'she' : 'he'} may come to your hand.`);
           if (rt.body.speed > 0.35 && m.gap < 0.35) hurry += dt;
+          if (told && t > 6) return;
           if (t > 6 || hurry > 1.6) return void say(c, `${r.name} would rather not be picked up now. Sit still for a while, or offer a treat.`);
         }
         c.minds().stimulus({ kind: 'offer', pos: m.at, what: null });

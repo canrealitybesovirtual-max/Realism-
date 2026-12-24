@@ -77,6 +77,8 @@ export interface Materials {
   wood: MeshStandardMaterial;
   solid: MeshStandardMaterial;
   fabric: MeshPhysicalMaterial;
+  /** The same, for cloth that sags under a rat. */
+  sling: MeshPhysicalMaterial;
   card: MeshStandardMaterial;
   soil: MeshStandardMaterial;
   bedding: MeshStandardMaterial;
@@ -165,6 +167,10 @@ export function makeMaterials(t: Textures, bedding: Bedding): Materials {
       if(vSurf.w>0.&&abs(dot(normalize(vNormal),normalize(vViewPosition)))<vSurf.w*.42*(1.1-fineT.b*1.3)) discard;
     #endif`,
   );
+
+  // Cloth that sags changes its shape, for which three wants another shader: were it the same material, it would look that up anew at every draw.
+  const { onBeforeCompile, customProgramCacheKey } = fabric,
+    sling = Object.assign(fabric.clone(), { onBeforeCompile, customProgramCacheKey });
 
   // Kraft board wound from three strips: extra = 1 shows the seams where they meet (V runs across the strips, one strip per unit of STRIP).
   const card = new MeshStandardMaterial({ map: t.card_c, normalMap: t.card_n, normalScale: new Vector2(0.6, 0.6), side: DoubleSide });
@@ -291,6 +297,7 @@ export function makeMaterials(t: Textures, bedding: Bedding): Materials {
     wood,
     solid,
     fabric,
+    sling,
     card,
     soil,
     bedding: bed,
@@ -300,7 +307,7 @@ export function makeMaterials(t: Textures, bedding: Bedding): Materials {
     wire,
     u,
     setFine(on) {
-      for (const m of [wood, fabric, card, bed]) {
+      for (const m of [wood, fabric, sling, card, bed]) {
         if ((m.defines!.FINE === '') === on) continue;
         if (on) m.defines!.FINE = '';
         else delete m.defines!.FINE;

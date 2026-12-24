@@ -7,7 +7,7 @@ import { TILE } from './textures';
 /** What the parts of the bedding mesh are, in aBed.z. */
 export const BED = { surface: 0, loose: 1, spilt: 1.25, dropping: 2 } as const;
 /** How deep the gaps between the pieces look, metres. */
-const DEPTH = 0.011;
+const DEPTH = 0.015;
 /** The surface lies this much lower where loose lumps cover it, so that a paw stands level with their tops. */
 const SINK = 0.0022;
 /** Lumps are thinned out over the last part of their reach, so that no line shows where they end: the last stands this much nearer than the first. */
@@ -82,6 +82,8 @@ export function litterShader(u: Live, pulp: Texture, heights: Bedding): (s: Shad
         if(aBed.z>.5&&aBed.z<1.1) transformed=mix(vec3(aBed.x,${C.y.toFixed(4)},aBed.y),transformed,smoothstep(.25,.32,texture2D(uShade,vCage).r));
         if(abs(aBed.z-1.25)>.1&&(aBed.z>.5||aBed.w<.5)) transformed.y+=bedAt(aBed.xy);
         if(aBed.z<.5) transformed.y-=${SINK}*covered(transformed)*smoothstep(0.,.02,vWall);
+        // Down the slope of a heap, and down its side at the wire, the picture runs on with the fall instead of being stretched.
+        if(aBed.z<.5) vMapUv+=(aBed.w>.5?normal.xz:-objectNormal.xz*step(.5,normal.y))*bedAt(aBed.xy)*${(1 / TILE.bedding).toFixed(3)};
         vAt=transformed; vOpen=hollow(aBed.xy); vLip=aBed.z<.5?aBed.w:0.;`,
       );
     s.fragmentShader = s.fragmentShader
@@ -236,7 +238,7 @@ export function fluffShader(u: Live, form: IUniform<Texture>, shape: IUniform<Te
         diffuseColor.a=clamp(edge/max(fwidth(edge),1e-4)+.5,0.,1.);
         if(diffuseColor.a<.02) discard;
         // Soft pulp passes light on, so its shading is never as hard as its shape.
-        lump=normalize(lump+vec3(felt.r-.5,.75,felt.g-.5)*vec3(.35,1.,.35));
+        lump=normalize(lump+vec3(felt.r-.5,1.5,felt.g-.5)*vec3(.35,1.,.35));
         normal=normalize((viewMatrix*vec4(lump,0.)).xyz);
         // What we see of it faces us: where the picture's normals turn away at the rim they would draw a black line round every crumb.
         vec3 here=normalize(vViewPosition);

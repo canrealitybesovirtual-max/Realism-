@@ -72,6 +72,7 @@ export class View {
   private bedVersion = 0;
   private readonly fluff: Fluff;
   private readonly treats: InstancedMesh;
+  private readonly saggingDepth = new MeshDepthMaterial();
   private runs: Mesh | null = null;
   private quality: QualityLevel = 'high';
   private forms = makeForms();
@@ -372,7 +373,8 @@ export class View {
         });
       }
       case 'hammock': {
-        const q = this.mesh(hammockCloth(hash32(p.item.id)), m.fabric);
+        const q = this.mesh(hammockCloth(hash32(p.item.id)), m.sling);
+        q.customDepthMaterial = this.saggingDepth;
         q.morphTargetInfluences = [0];
         q.morphTargetDictionary = { load: 0 };
         const webs = new Webbing(p.item.id);
