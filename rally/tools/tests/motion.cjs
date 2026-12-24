@@ -132,7 +132,10 @@ async function install() {
     G.view.update = function (dt, v, mode) { upd.call(this, dt, v, mode); if (!S) return; if (!S[2].length) { cam.rotateY(S[2] * RAD); cam.rotateX(S[3] * RAD); return; }
       const f = veh.forward, l = new fwd.constructor(f.z, 0, -f.x), pt = a => veh.p.clone().addScaledVector(l, a[0]).addScaledVector(f, a[2]).setY(veh.p.y - h0 + a[1]); cam.position.copy(pt(S[2])); cam.up.copy(UP); cam.lookAt(pt(S[3])); cam.fov = 50; cam.updateProjectionMatrix(); };
     M.still = true;   // the clock stands within a frame: what is done for so many milliseconds a frame is done to its end, on a busy machine too
-    await M.goto(s); M.rail.v = 0; const t0 = U.uTime.value, hold = Object.getOwnPropertyDescriptor(U.uTime, 'value');
+    await M.goto(s); M.rail.v = 0;
+    // how long the car stood and rolled before the rails took it is the machine's affair: no tracks of that, the wheels at the same angle
+    { const F = G.fx; F.ta.fill(0); F.taA.clearUpdateRanges(); F.taA.addUpdateRange(0, F.ta.length); F.taA.needsUpdate = true; F.tcur = 0; for (const K of F.trk) { K.on = false; K.x = K.z = 1e9; K.seg = K.live = -1; } for (const w of veh.wheels) w.spin = 0; }
+    const t0 = U.uTime.value, hold = Object.getOwnPropertyDescriptor(U.uTime, 'value');
     for (const V of [['seat', 0, 0, 0], ['left', 0, 48, -6], ['right', 0, -48, -4], ['up', 0, -15, 24], ['back', 0, 165, -4], ['chase', 1, 0, 0], ['side', 1, [4.2, 1.3, 2.6], [0, 0.7, 0]], ['ground', 1, [2.2, 0.7, 7], [3.4, 0, 12]]]) { if (only.length && !only.includes(V[0])) continue;
       S = V; while (G.getCam() !== V[1]) { window.dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyC', key: 'c' })); window.dispatchEvent(new KeyboardEvent('keyup', { code: 'KeyC', key: 'c' })); await M.frame(); await M.frame(); }
       M.rail.s = s; for (let k = 0; k < 160 || (k < 640 && (k % 160 || C.pending.size || C.stageQ.length || C.inbox.length)); k++) await M.frame();
