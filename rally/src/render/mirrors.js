@@ -16,7 +16,8 @@
 // there while the head moves, so it is drawn again only when the eye has moved by a centimetre or two, when the light on
 // the car has changed (it turns, drives on through shadows), or once a second: one mirror at a time and, on Quest, never
 // in the frame of the world pass.
-//   Rays that leave the picture (a glass seen from outside at odd angles) end in the environment map: sky, trees, ground.
+//   Rays that pass the picture's edge see the edge go on; far past it (a glass seen from outside at odd angles) they end in
+// the environment map: sky, trees, ground.
 // Cost control of the world pass: no shadow-map pass, vegetation from the far impostor tier only (the near tiers are
 // frustum-culled for the main camera, so behind the car they would be holes), on Quest the view to 260 m, no
 // post-processing, the main pass's shader variants (see target()), nothing at all while no glass is in view.
@@ -123,7 +124,9 @@ void main() {
     was = in_front; q -= dq;
   }
   q = max(was < 0. ? before : q, q1);
-  c = D + A * q; vec2 s = c.xy / c.w; vec2 e = abs(s); float in_ = c.w > 0. ? smoothstep(1., .985, max(e.x, e.y)) * plain : 0.;
+  // past the picture's edge (the car has turned or driven on since) the edge goes on: the road just behind is still road,
+  // the sky's tone there flashed as a pale strip along the bottom of the glass
+  c = D + A * q; vec2 s = c.xy / c.w; vec2 e = abs(s); float in_ = c.w > 0. ? smoothstep(4., 2., max(e.x, e.y)) * plain : 0.; s = clamp(s, -.99, .99);
   vec3 L = in_ > 0. ? texture2D(tWorld, s * .5 + .5).rgb : vec3(0.);
   if (in_ < 1.) L = mix(ADDED(textureCubeUV(tEnv, mat3(modelMatrix) * R, .15).rgb), L, in_);
   L = (car.rgb + L * (1. - car.a)) * REFLECT;
