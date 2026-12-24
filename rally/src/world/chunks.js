@@ -132,7 +132,7 @@ export class Chunks {
             if (vis > 0.) { c = mix(1., crowns(q, hv, max(k, .62), px / 3.), vis); crN = (crN + vec3(-hv.x, .7, -hv.y) * .5) * vis; }
             // groups of trees of one age stay visible longer
             return c * (1. + .36 * (swN(q / 27.) - .5) * (1. - smoothstep(5., 14., px))); }`)
-        .replace('void main() {', 'void main() {\n float px = min(length(dFdx(vFarW)), length(dFdy(vFarW))); vec2 hv = vFarW.xz - cameraPosition.xz; if (length(hv) < viewBand(viewR(hv), uViewH.zw).x) discard; hv = normalize(hv);')
+        .replace('void main() {', 'void main() {\n float px = min(length(dFdx(vFarW)), length(dFdy(vFarW))); vec2 hv = vFarW.xz - cameraPosition.xz; if (length(hv) < viewBand(viewR(hv), min(uViewH.zw, .8)).x) discard; hv = normalize(hv);')   // .8: the sheet starts below the streamed ground, before its canopy rises (on a grid of 50-110 m): cut where it rises, its edge hung in the air with sky under it
         .replace('#include <color_fragment>', fringe ? `#include <color_fragment>
           { // tooth line: one crown per cell of the contour, some missing where the wood is open
             float u = mix(vFarW.x, vFarW.z, step(.7071, abs(hv.x))), pu = length(vec2(dFdx(u), dFdy(u))), lv = max(0., log2(pu * 3.5 / 5.5)), l0 = floor(lv), cover = clamp(vCan * 2.6, 0., 1.), top = 0.;
