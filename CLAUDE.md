@@ -5229,3 +5229,6 @@ Lab (6 guns): grip R/L fires, off-angle grips settle, barrel grab can't fire, re
 - lean.mjs: `sent(texture)` drops an atlas canvas once it is on the graphics card, `shed(geometry, names)` an attribute's copy: never use them on anything redrawn, raycast or cut later. If the browser loses the graphics (phones), the game saves itself and loads anew.
 - V8 keeps everything a closure's block scope holds: a module's build lists of meshes must be emptied (`length = 0`) or the old geometry stays in memory.
 - speedtest.mjs checks the welded rooms, far shapes and copied things corner by corner.
+
+## Cendrevoir: bike stands off the doorways
+- plan.mjs BIKE_STANDS: the stands before the pharmacy, bakery, post office and library stood in front of their doors (the library's inside a lime tree). test.mjs now fails if a bike stand, bench or bin stands within 0.9 m of a door's axis up to 2.6 m out, or a tree up to 2.2 m out.

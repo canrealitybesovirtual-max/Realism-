@@ -1671,7 +1671,7 @@ export const GRAVES = (() => {
   }
   return out;
 })();
-export const BIKE_STANDS = [[-23, -18.6], [-21.8, -18.6], [-14.2, -40.5], [-14.2, -41.7], [-30, 19.2], [-28.8, 19.2], [-4.6, 43], [-4.6, 44.2]].map(p => ({ p, along: Math.abs(p[1]) === 18.6 || Math.abs(p[1]) === 19.2 ? 'z' : 'x' }))
+export const BIKE_STANDS = [[-26.6, -18.6], [-25.4, -18.6], [-14.2, -42], [-14.2, -43.1], [-26.6, 19.2], [-25.4, 19.2], [-4.6, 48.2], [-4.6, 49.3]].map(p => ({ p, along: Math.abs(p[1]) === 18.6 || Math.abs(p[1]) === 19.2 ? 'z' : 'x' }))
   .concat([-41.2, -40.3, -39.4, -38.5].map(x => ({ p: [x, 56.85], along: 'z', y: 0 })));      // under the bicycle shelter in Cour Ouest (lanes.mjs)
 // ---------------------------------------------------------------- PS1 props converted from CC0 scans (props.mjs, step 4)
 // { m: model in props.mjs, p: [x, z], y: floor height (default terrain), dy: stacked on something, yaw (rad, 0 = model's +z) }
