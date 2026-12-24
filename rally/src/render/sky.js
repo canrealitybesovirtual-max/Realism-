@@ -294,7 +294,7 @@ export function makeSky(scene, renderer, B, weather, q, biome = 'forest') {
       }`,
   });
   domeMat.addEventListener('dispose', cl.dispose);
-  const dome = new THREE.Mesh(new THREE.SphereGeometry(3800, 48, 24), domeMat); dome.frustumCulled = false; dome.renderOrder = -1;
+  const dome = new THREE.Mesh(new THREE.SphereGeometry(3800, 48, 24), domeMat); dome.frustumCulled = false; dome.renderOrder = 0.9;   // after everything solid, on what is left of the view (the stones' shades, a multiplier, come at 1: fx.js)
   scene.add(dome);
   // ---- the sun light (look.js turns it into shadow cascades)
   const sun = new THREE.DirectionalLight(sunCol, sunI);

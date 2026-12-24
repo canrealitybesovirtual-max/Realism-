@@ -671,6 +671,9 @@ export async function buildCar(seedText = '1977', opts = {}) {
   let view = '';
   // ---- crew: driver (hands on the real rim, head toward the road) and co-driver (reading the book)
   const crew = opts.crew !== false && lod === 0 ? await makeCrew(root, sw, eye, !!driver, { ...opts, controls, model }) : null;
+  // drawn before every other solid thing (sky.js: the sky after them all): the cabin covers half the view from the seat, and
+  // what lies behind a pixel that is already there is never shaded. One order for all its parts: they keep their own among them
+  root.traverse(o => { if (o.isMesh && !o.renderOrder && !o.material.transparent) o.renderOrder = -0.7; });
   // ---- dents: push paint vertices near the impact toward the car's centre
   const _d = new THREE.Vector3(), centre = new THREE.Vector3(0, 0.65, 0);
   let dirt0 = 0.2, lastT = 0, lastHeatT = 0, dirt = dirt0, dirtSet = false; U.uDirt.value = dirt0;   // the stage's own d0 once the wheels stand on it
