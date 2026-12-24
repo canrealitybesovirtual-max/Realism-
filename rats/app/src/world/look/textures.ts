@@ -1,5 +1,6 @@
-import { DataTexture, LinearFilter, LinearMipmapLinearFilter, RepeatWrapping, SRGBColorSpace, Texture } from 'three';
+import { DataTexture, LinearFilter, LinearMipmapLinearFilter, RepeatWrapping, SRGBColorSpace, type Texture } from 'three';
 import type { Housing } from '../../core/types';
+import { bitmap, picture } from '../../render/pictures';
 
 export type Litter = Exclude<Housing['bedding'], 'none'>;
 const NAMES = ['wood_c', 'wood_n', 'fleece_c', 'fleece_n', 'card_c', 'card_n', 'soil_c', 'soil_n'] as const;
@@ -26,20 +27,15 @@ const tiled = (t: Texture): void => {
   t.anisotropy = 8;
 };
 
-/** By `fetch`, like everything else, so that a broken connection is tried again (game/net.ts); an `<img>` would simply fail. */
-async function picture(url: string, imageOrientation: ImageOrientation): Promise<ImageBitmap> {
-  const r = await fetch(url);
-  if (!r.ok) throw new Error(`${url}: ${r.status}`);
-  return createImageBitmap(await r.blob(), { imageOrientation, premultiplyAlpha: 'none', colorSpaceConversion: 'none' });
-}
+/** Every picture that will be asked for with this bedding in the cage. */
+export const textureFiles = (base: string, kind: Litter): string[] =>
+  [...NAMES, ...RELIEFS, `${kind}_c`, `${kind}_nh`, ...(kind === 'paper' ? ['fluff_c', 'fluff_n'] : [])].map(n => `${base}${n}.webp`);
 
 export async function loadTextures(base: string): Promise<Textures> {
   const out = {} as Textures;
   const litter = new Map<Litter, Promise<readonly [Texture, Texture]>>();
   const get = async (name: string, size: number): Promise<Texture> => {
-    const t = new Texture(await picture(`${base}${name}.webp`, 'flipY'));
-    t.flipY = false;
-    t.needsUpdate = true;
+    const t = await picture(`${base}${name}.webp`, { imageOrientation: 'flipY' });
     tiled(t);
     if (name.endsWith('_c')) t.colorSpace = SRGBColorSpace;
     t.repeat.setScalar(1 / size);
@@ -50,7 +46,7 @@ export async function loadTextures(base: string): Promise<Textures> {
       out[n] = await get(n, TILE[n.split('_')[0] as keyof typeof TILE]);
     }),
     ...RELIEFS.map(async n => {
-      const image = await picture(`${base}${n}.webp`, 'none');
+      const image = await bitmap(`${base}${n}.webp`);
       out[n] = relief(image);
       image.close();
     }),

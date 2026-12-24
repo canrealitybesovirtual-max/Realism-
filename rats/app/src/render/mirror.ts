@@ -24,7 +24,7 @@ export class WallMirror {
     boxMin: THREE.Vector3,
     boxMax: THREE.Vector3,
   ) {
-    this.rt = new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, samples: 4 });
+    this.rt = new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, samples: 4, resolveDepthBuffer: false });
     mesh.geometry.computeBoundingBox();
     this.bounds = mesh.geometry.boundingBox!.clone().applyMatrix4(mesh.matrixWorld);
     this.mat = new THREE.ShaderMaterial({
@@ -200,8 +200,9 @@ void main() {
     r.shadowMap.needsUpdate = false;
     this.mesh.visible = false;
     r.setRenderTarget(this.rt);
-    r.clear();
     r.render(scene, c);
+    // Still the same moment for the picture that comes next: bones, instances and films need not be brought up to date again.
+    r.info.render.frame--;
     r.setRenderTarget(rt);
     this.mesh.visible = true;
     r.shadowMap.autoUpdate = auto;

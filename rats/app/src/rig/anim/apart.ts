@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import type { BehaviourId, RatRuntime } from '../../core/types';
-import type { Frame } from './gait';
-import { clamp } from './math';
+import { type Frame, toWorld } from './gait';
+import { clamp, hang } from './math';
 import { C, F, paw, type Pose } from './pose';
 import { bone } from './rig';
 
@@ -136,7 +136,7 @@ export class Apart {
       at.z += this.moved[i * 3 + 2]!;
       if (!meets(size(i, head, fat) * f.scale, rt, mates, sleepy, alpha)) continue;
       n.applyQuaternion(inv).multiplyScalar(1 / f.scale);
-      at.copy(b.at).multiplyScalar(h).applyQuaternion(Q[b.joint]!).add(P[b.joint]!);
+      hang(at.copy(b.at).multiplyScalar(h), Q[b.joint]!, P[b.joint]!);
       this.answer(b.joint, k, dt);
       any = true;
     }
@@ -226,8 +226,7 @@ function place(i: number, f: Frame, P: readonly THREE.Vector3[], Q: readonly THR
   const b = FLESH[i]!;
   out.copy(b.at);
   if (b.joint === HEAD) out.multiplyScalar(head);
-  out.applyQuaternion(Q[b.joint]!).add(P[b.joint]!);
-  return out.multiplyScalar(f.scale).applyQuaternion(f.q).add(f.pos);
+  return toWorld(f, hang(out, Q[b.joint]!, P[b.joint]!), out);
 }
 /** Has it turned far since its flesh was noted? */
 const turned = (o: RatRuntime, w: Float64Array): boolean => {

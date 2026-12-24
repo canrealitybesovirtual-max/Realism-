@@ -87,6 +87,31 @@ describe('against the world', () => {
       expect(share(deep), `${k}: % of looks deep inside, last ${where}`).toBeLessThan(k === 'tunnel / legs' ? 0.2 : 0.1);
     }
   }, 420000);
+  it('a paw has ground under it up to the very edge of the bed', () => {
+    const h = house(5),
+      around = new Around(h.s, h.w),
+      rat = h.add('f', 90),
+      z = -1;
+    let on = -0.4,
+      off = 2;
+    while (off - on > 1e-4) {
+      const x = (on + off) / 2;
+      if (Number.isNaN(h.w.floorAt('bed', x, z))) off = x;
+      else on = x;
+    }
+    rat.where = 'bed';
+    h.run(STEP);
+    const rt = h.minds.runtimes.get(rat.id)!;
+    around.enter(rt);
+    for (const back of [0, 0.003, 0.02]) {
+      const at = new Vector3(on - back, 0, z),
+        n = new Vector3();
+      at.y = h.w.floorAt('bed', at.x, z);
+      expect(around.ground(at, n)).toBeCloseTo(at.y, 6);
+      expect(n.length()).toBeCloseTo(1, 6);
+      expect(n.y).toBeGreaterThan(0);
+    }
+  });
   it('a ball gives way to a rat that walks into it, and is never inside one', () => {
     const { m, s } = setup(g => {
         g.items.length = 0;

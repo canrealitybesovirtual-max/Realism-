@@ -69,10 +69,14 @@ export class Eyes {
       return false;
     }
     if (mode !== 'lean') return false;
-    const fit = S.sensitivity / Math.max(300, this.c.stage.renderer.domElement.clientHeight),
-      aspect = this.c.stage.camera.aspect;
-    if (input.drag.x || input.drag.y) lean.orbit(input.drag.x * fit * 1.4, input.drag.y * fit * 1.1 * up);
-    if (input.pan.x || input.pan.y) lean.pan(input.pan.x * fit, input.pan.y * fit, aspect);
+    const { drag, pan } = input,
+      { aspect } = this.c.stage.camera;
+    if (drag.x || drag.y || pan.x || pan.y) {
+      // (Asking the page for a size makes it lay itself out: only when there is something to measure by it.)
+      const fit = S.sensitivity / Math.max(300, this.c.stage.renderer.domElement.clientHeight);
+      if (drag.x || drag.y) lean.orbit(drag.x * fit * 1.4, drag.y * fit * 1.1 * up);
+      if (pan.x || pan.y) lean.pan(pan.x * fit, pan.y * fit, aspect);
+    }
     if (input.x) lean.pan(-input.x * dt * 0.9, 0, aspect);
     return zoom !== 0 && lean.closer(zoom);
   }

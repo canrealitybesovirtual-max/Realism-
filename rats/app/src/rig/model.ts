@@ -1,8 +1,8 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
-import { KTX2Loader } from 'three/addons/loaders/KTX2Loader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import type { CoatLook, Morph, QualityLevel, RatFactory } from '../core/types';
+import { transcoder } from '../render/transcoder';
 import type { RigInfo } from './animator';
 import type { LevelCost } from './budget';
 import { setCoat } from './coat';
@@ -10,9 +10,13 @@ import { bends } from './folds';
 import { LIMBS, noiseTextures } from './fur';
 import { ratMaterials, type RatMaterials, type SharedUniforms } from './material';
 import { Studio } from './portrait';
-import { join, reducer, type Span } from './reduce';
 import { Views } from './view';
 
+/** A run of the shared index. */
+export interface Span {
+  start: number;
+  count: number;
+}
 /** One level of detail. Skin, shadow caster and coat are runs of one index, so they share buffers and morph texture. */
 export interface Level {
   body: THREE.InstancedBufferGeometry;
@@ -37,8 +41,9 @@ export interface RatAssets {
   dispose(): void;
 }
 
+/** Where in look.bin each level's data lie. `runs`: lengths of the runs of the index: skin, shade, then the coat. */
 interface LookFile {
-  levels: { vertices: number; lie: number; region: number; form: number; index?: number; indices?: number; wide?: boolean }[];
+  levels: { vertices: number; lie: number; region: number; form: number; index: number; runs: number[] }[];
 }
 
 export interface RatFactoryOptions {
@@ -65,36 +70,17 @@ export async function loadRatFactory(o: RatFactoryOptions): Promise<RatFactory> 
   };
 }
 
-/** Triangles and slack (metres) of the meshes drawn at each level. The scan has far more than a picture can show: 20k of them stay
- *  within a tenth of a millimetre of all 55k. */
-const MESH: readonly { skin: [number, number]; shade: [number, number]; fur: readonly [number, number][] }[] = [
-  {
-    skin: [20000, 0.00012],
-    shade: [2600, 0.0008],
-    fur: [
-      [7000, 0.0003],
-      [4200, 0.0005],
-      [2600, 0.0008],
-      [1800, 0.0012],
-    ],
-  },
-  {
-    skin: [9000, 0.0003],
-    shade: [2600, 0.0008],
-    fur: [
-      [4200, 0.0005],
-      [2600, 0.0008],
-      [1800, 0.0012],
-    ],
-  },
-  { skin: [3700, 0.0004], shade: [1800, 0.0016], fur: [] },
-];
-
-const TEXTURES = ['detail', 'normal', 'orm', 'masks'] as const;
+const TEXTURES = ['detail', 'normal', 'orm', 'masks'] as const,
+  BASE = `${import.meta.env.BASE_URL}assets/rat/`;
+/** Low quality never draws the finest body. */
+const bodies = (coarse: boolean): number[] => (coarse ? [1, 2] : [0, 1, 2]);
+/** The files `loadRatFactory` will ask for. */
+export const ratFiles = (q: QualityLevel): string[] =>
+  ['rig.json', 'look.json', 'look.bin', ...bodies(q === 'low').map(i => `rat_lod${i}.glb`), ...TEXTURES.map(n => `${n}.ktx2`)].map(f => BASE + f);
 
 export async function loadRatAssets(
   renderer: THREE.WebGLRenderer,
-  base = `${import.meta.env.BASE_URL}assets/rat/`,
+  base = BASE,
   onProgress?: (share: number) => void,
   coarse = false,
 ): Promise<RatAssets> {
@@ -110,12 +96,10 @@ export async function loadRatAssets(
       if (!r.ok) throw new Error(`${f}: ${r.status}`);
       return r;
     });
-  // Written without `..`: under the very name the room asked for it, it is not fetched a second time.
-  const ktx = new KTX2Loader().setTranscoderPath(base.replace(/[^/]+\/$/, 'room/basis/')).detectSupport(renderer);
   const gltf = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
   // Compressed textures keep video memory at a quarter.
   const texture = async (name: string): Promise<THREE.Texture> => {
-    const t: THREE.Texture = await ktx.loadAsync(`${base}${name}.ktx2`);
+    const t: THREE.Texture = await transcoder(renderer).loadAsync(`${base}${name}.ktx2`);
     t.flipY = false;
     t.colorSpace = THREE.NoColorSpace;
     t.wrapS = t.wrapT = THREE.ClampToEdgeWrapping;
@@ -127,13 +111,12 @@ export async function loadRatAssets(
     step(get('rig.json').then(r => r.json() as Promise<RigInfo>)),
     step(get('look.json').then(r => r.json() as Promise<LookFile>)),
     step(get('look.bin').then(r => r.arrayBuffer())),
-    Promise.all((coarse ? [1, 2] : [0, 1, 2]).map(i => step(model(i)))),
+    Promise.all(bodies(coarse).map(i => step(model(i)))),
     Promise.all(TEXTURES.map(n => step(texture(n)))),
   ]);
-  ktx.dispose();
 
   let morphs: Record<string, number> = {};
-  const build = async (m: { scene: THREE.Group }, i: number): Promise<Level> => {
+  const build = (m: { scene: THREE.Group }, i: number): Level => {
     const part = (n: string): THREE.SkinnedMesh => {
       const o = m.scene.getObjectByName(n) as THREE.SkinnedMesh | undefined;
       if (!o?.isSkinnedMesh) throw new Error(`rat_lod${i}: mesh ${n} is missing`);
@@ -154,16 +137,13 @@ export async function loadRatAssets(
     g.setAttribute('region', new THREE.BufferAttribute(new Uint8Array(bin, extra.region, n * 4), 4, true));
     g.setAttribute('form', new THREE.BufferAttribute(new Uint8Array(bin, extra.form, n * 4), 4, true));
     bends(g, src.index!.array);
-    const all = src.index!.array,
-      hair = extra.indices
-        ? extra.wide
-          ? new Uint32Array(bin, extra.index!, extra.indices)
-          : new Uint16Array(bin, extra.index!, extra.indices)
-        : null,
-      mesh = MESH[i]!,
-      reduce = await reducer(src, rig.joints);
-    const { index, spans } = join([reduce(all, ...mesh.skin), reduce(all, ...mesh.shade), ...mesh.fur.map(f => reduce(hair!, ...f))], n);
-    g.setIndex(index);
+    const spans: Span[] = [];
+    let end = 0;
+    for (const count of extra.runs) {
+      spans.push({ start: end, count });
+      end += count;
+    }
+    g.setIndex(new THREE.BufferAttribute(n > 65535 ? new Uint32Array(bin, extra.index, end) : new Uint16Array(bin, extra.index, end), 1));
     const eyes = part('eyes').geometry,
       mouth = part('mouth').geometry,
       whiskers = part('whiskers').geometry,
@@ -182,15 +162,15 @@ export async function loadRatAssets(
       whiskers,
     };
   };
-  const levels = await Promise.all(models.map((m, i) => build(m, coarse ? i + 1 : i)));
+  const levels = models.map((m, i) => build(m, coarse ? i + 1 : i));
   if (coarse) levels.unshift(levels[0]!);
   let fetching: Promise<void> | null = null;
   const finest = (): Promise<void> => {
     if (levels[0] !== levels[1]) return Promise.resolve();
     // Without a connection the rats simply stay as they are, and the next change of quality tries again.
     fetching ??= model(0).then(
-      async m => {
-        levels[0] = await build(m, 0);
+      m => {
+        levels[0] = build(m, 0);
       },
       () => {
         fetching = null;
@@ -249,9 +229,22 @@ const noRay = (): void => {
 const toJoint = new THREE.Matrix4(),
   DIR = new THREE.Vector3();
 
+/** Three goes over a whole scene before every picture. There is nothing left to do under a rat: `RatBody.place` has done it, once per pose. */
+class Root extends THREE.Group {
+  override updateMatrixWorld(): void {}
+}
+/** Worked out and sent to the graphics chip when the joints have moved, not anew for each picture, mirror and shadow they are drawn in. */
+class Joints extends THREE.Skeleton {
+  moved = true;
+  override update(): void {
+    if (this.moved) super.update();
+    this.moved = false;
+  }
+}
+
 /** The visible body of one rat: skeleton, meshes and materials. Knows how it looks, not what it does. */
 export class RatBody {
-  readonly root = new THREE.Group();
+  readonly root = new Root();
   readonly bones: Record<string, THREE.Bone> = {};
   readonly mats: RatMaterials;
   readonly skin: THREE.SkinnedMesh;
@@ -268,7 +261,10 @@ export class RatBody {
   private shown: Level;
   /** The camera the picture is made for; others get a thinner coat. */
   eye: THREE.Camera | null = null;
-  private readonly skeleton: THREE.Skeleton;
+  private readonly skeleton: Joints;
+  /** From the world back to the rat, for all meshes; and how many children of the root are its own (what it carries is hung there as well). */
+  private readonly back = new THREE.Matrix4();
+  private readonly own: number;
   private readonly at = new Map<string, THREE.Vector3>();
   private readonly parts: THREE.SkinnedMesh[];
   private readonly rods: readonly (readonly [THREE.Bone, THREE.Bone, number])[];
@@ -281,6 +277,8 @@ export class RatBody {
       const b = new THREE.Bone(),
         p = new THREE.Vector3(...j.at);
       b.name = j.name;
+      // Nobody asks a joint for its angles: three would keep them in step with every turn.
+      b.quaternion._onChange(() => {});
       this.bones[j.name] = b;
       this.at.set(j.name, p);
       list.push(b);
@@ -288,9 +286,11 @@ export class RatBody {
       b.position.copy(p);
       if (up) b.position.sub(up);
       (j.parent ? this.bones[j.parent]! : this.root).add(b);
+      // Nothing to be drawn hangs from a joint: three passes them all by, for every picture and every shadow map.
+      b.visible = !!j.parent;
     }
     this.rods = RODS.map(([a, b, r]) => [this.bones[a]!, this.bones[b]!, r] as const);
-    this.skeleton = new THREE.Skeleton(
+    this.skeleton = new Joints(
       list,
       list.map(b => new THREE.Matrix4().setPosition(this.at.get(b.name)!.clone().negate())),
     );
@@ -300,6 +300,8 @@ export class RatBody {
       const o = new THREE.SkinnedMesh(g, m);
       o.name = name;
       o.bind(this.skeleton, new THREE.Matrix4());
+      o.matrixWorld = this.root.matrixWorld;
+      o.bindMatrixInverse = this.back;
       o.boundingSphere = BOUNDS;
       o.receiveShadow = true;
       o.renderOrder = order;
@@ -334,6 +336,20 @@ export class RatBody {
       this.mats.uniforms.uHair.value.z = n;
     };
     this.parts = [this.skin, this.shells, this.eyes, this.mouth, this.whiskers];
+    this.own = this.root.children.length;
+  }
+
+  /** Works out where everything is in the world, once root and joints have been moved. (Parents come before their children.) */
+  place(): void {
+    const { root, skeleton } = this;
+    root.updateWorldMatrix(true, false);
+    this.back.copy(root.matrixWorld).invert();
+    for (const b of skeleton.bones) {
+      b.updateMatrix();
+      b.matrixWorld.multiplyMatrices(b.parent!.matrixWorld, b.matrix);
+    }
+    for (let i = this.own; i < root.children.length; i++) root.children[i]!.updateWorldMatrix(false, true);
+    skeleton.moved = true;
   }
 
   setLevel(i: number): void {
@@ -372,6 +388,7 @@ export class RatBody {
       if (coat.dumbo) inv(`ear_${s}`, 1.12, 1.0, 1.06);
       else inv(`ear_${s}`, 1, 1, 1);
     }
+    this.skeleton.moved = true;
   }
   private limb(name: string, next: string, k: number): void {
     const p = this.at.get(name)!,

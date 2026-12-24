@@ -2,7 +2,7 @@
  * The running game: owns the state and the order in which everything happens in a frame.
  * Player and camera first, then fixed simulation steps, then what is drawn, heard and written on screen.
  */
-import { Cache, Matrix4 } from 'three';
+import { Matrix4 } from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { createAudio } from '../audio/audio';
@@ -23,15 +23,17 @@ import {
   type World,
 } from '../core/types';
 import { createMinds } from '../mind/minds';
+import { handFiles } from '../player/hand/model';
 import { createPlayer, type FullPlayer } from '../player/player';
 import { createStage } from '../render/stage';
+import { dropTranscoder } from '../render/transcoder';
 import { Around } from '../rig/anim/around';
-import { loadRatFactory } from '../rig/model';
+import { loadRatFactory, ratFiles } from '../rig/model';
 import { advance, timeAway, type Away } from '../sim/care';
 import { createCommands } from '../sim/commands';
 import { morphOf } from '../sim/lifecycle';
 import { createUi, type GameUi } from '../ui/ui';
-import { createWorld, type WorldExtras } from '../world/world';
+import { createWorld, worldFiles, type WorldExtras } from '../world/world';
 import { Awake } from './awake';
 import { Footsteps } from './footsteps';
 import { Telly } from './telly';
@@ -113,8 +115,6 @@ export class Game {
 
   static async load(o: GameOptions): Promise<Game> {
     const { bus, state } = o;
-    // Two loaders ask for the same texture transcoder; nothing else is wanted twice, so this is emptied again at the end.
-    Cache.enabled = true;
     // Commands first: they write down the alerts that catching up on time away may raise.
     const commands = createCommands(
       () => state,
@@ -130,30 +130,35 @@ export class Game {
       samples: () => withHeld(things!.samples()),
       dress: q => things!.materials.setFine(q !== 'low'),
       onProgress: p => o.onProgress(0.6 * p, 'Opening the curtains'),
+      others: q => [...worldFiles(state.housing.bedding), ...ratFiles(q), ...handFiles()],
     });
     stage.resize(innerWidth, innerHeight, devicePixelRatio);
     const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
 
     o.onProgress(0.62, 'Filling the water bottle');
-    const world = await createWorld({
-      map: stage.map,
-      bus,
-      rng: makeRng(hash32(`world ${state.seed}`)),
-      bedding: state.housing.bedding,
-      loadModel: async url => (await loader.loadAsync(url)).scene,
-    });
-    things = world;
-    world.setQuality(stage.quality);
-    world.sync(state);
-    stage.scene.add(world.root);
-
-    o.onProgress(0.72, 'Waking the rats');
-    const factory = await loadRatFactory({
+    // The rats are asked for at the same time: their textures are unpacked beside the main thread, which builds the cage meanwhile.
+    const rats = loadRatFactory({
       renderer: stage.renderer,
       envMap: () => stage.scene.environment,
       quality: stage.quality,
       onProgress: p => o.onProgress(0.72 + 0.18 * p),
     });
+    const [world, factory] = await Promise.all([
+      createWorld({
+        map: stage.map,
+        bus,
+        rng: makeRng(hash32(`world ${state.seed}`)),
+        bedding: state.housing.bedding,
+        loadModel: async url => (await loader.loadAsync(url)).scene,
+      }),
+      rats,
+    ]);
+    o.onProgress(0.9, 'Waking the rats');
+    things = world;
+    world.setQuality(stage.quality);
+    world.sync(state);
+    stage.scene.add(world.root);
+
     const rng = makeRng(hash32(`mind ${state.seed} ${Math.floor(state.time.bio)}`));
     const minds = createMinds({ world, bus, rng, morphOf, playerPos: v => v.copy(stage.camera.position) });
     const portrait = (r: RatId | Rat, size: number): Promise<string> => {
@@ -195,8 +200,7 @@ export class Game {
     await g.warm();
     // Sound comes last: it is not needed before the first tap, and here it no longer competes with what is.
     g.audio = createAudio(bus);
-    Cache.enabled = false;
-    Cache.clear();
+    dropTranscoder();
     o.onProgress(1);
     return g;
   }

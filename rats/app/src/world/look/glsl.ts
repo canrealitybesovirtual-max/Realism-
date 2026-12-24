@@ -1,18 +1,41 @@
 import type { DataTexture, IUniform, WebGLProgramParametersWithUniforms } from 'three';
 
 export type Shader = WebGLProgramParametersWithUniforms;
-/** Value noise that does not depend on a texture. */
+/**
+ * Value noise that does not depend on a texture: vn(vec3) in space, vn(vec2, z) in the plane z and vn(float, y, z) along a line, y and z whole
+ * numbers. The three agree where they meet; the fewer directions, the fewer corners of the grid have to be worked out.
+ */
 export const NOISE = /* glsl */ `
+const uvec3 GRID=uvec3(1597334673u,3812015801u,2798796415u);
+uvec3 spot(vec3 i){ return uvec3(ivec3(i))*GRID; }
 float h31(vec3 p){
-  uvec3 q=uvec3(ivec3(p))*uvec3(1597334673u,3812015801u,2798796415u);
-  return float((q.x^q.y^q.z)*1597334673u)/4294967295.;
+  uvec3 q=spot(p);
+  return float((q.x^q.y^q.z)*GRID.x)*2.3283064365386963e-10; // 0..1
+}
+float vnLine(uint x, uint yz, float f){
+  vec2 c=vec2((uvec2(x,x+GRID.x)^yz)*GRID.x)*2.3283064365386963e-10;
+  return mix(c.x,c.y,f);
+}
+float vnPlane(uvec3 q, vec2 f){
+  uvec2 x=uvec2(q.x,q.x+GRID.x);
+  vec4 c=vec4((uvec4(x,x)^uvec4(uvec2(q.y),uvec2(q.y+GRID.y))^q.z)*GRID.x)*2.3283064365386963e-10;
+  c.xy=mix(c.xz,c.yw,f.x);
+  return mix(c.x,c.y,f.y);
 }
 float vn(vec3 p){
-  vec3 i=floor(p), f=fract(p);
+  vec3 i=floor(p), f=p-i;
   f=f*f*(3.-2.*f);
-  float a=mix(mix(h31(i),h31(i+vec3(1,0,0)),f.x),mix(h31(i+vec3(0,1,0)),h31(i+vec3(1,1,0)),f.x),f.y);
-  float b=mix(mix(h31(i+vec3(0,0,1)),h31(i+vec3(1,0,1)),f.x),mix(h31(i+vec3(0,1,1)),h31(i+vec3(1,1,1)),f.x),f.y);
-  return mix(a,b,f.z);
+  uvec3 q=spot(i);
+  return mix(vnPlane(q,f.xy),vnPlane(uvec3(q.xy,q.z+GRID.z),f.xy),f.z);
+}
+float vn(vec2 p, float z){
+  vec2 i=floor(p), f=p-i;
+  return vnPlane(spot(vec3(i,z)),f*f*(3.-2.*f));
+}
+float vn(float x, float y, float z){
+  float i=floor(x), f=x-i;
+  uvec3 q=spot(vec3(i,y,z));
+  return vnLine(q.x,q.y^q.z,f*f*(3.-2.*f));
 }`;
 
 /** Inputs of the materials that change while the game runs. */

@@ -7,6 +7,7 @@ import { createHash } from 'node:crypto';
 import { existsSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { squeeze } from '../squeeze.mjs';
 const tools = resolve(process.env.NODE_TOOLS), here = dirname(fileURLToPath(import.meta.url)), work = process.argv[2];
 const req = createRequire(tools + '/'), imp = async n => import(pathToFileURL(req.resolve(n)).href);
 const esm = async (n, f) => import(pathToFileURL(resolve(tools, 'node_modules', n, f)).href);   // packages without a CommonJS entry
@@ -57,5 +58,6 @@ for (const mesh of doc.getRoot().listMeshes()) {
 }
 const dst = resolve(here, '../../public/assets/room');
 await io.write(`${dst}/room.glb`, doc);
+squeeze(`${dst}/room.glb`);
 await import('../transcoder.mjs');      // the texture transcoder, changed to run without 'unsafe-eval'
 console.log('room.glb', (statSync(`${dst}/room.glb`).size / 1048576).toFixed(2), 'MB');

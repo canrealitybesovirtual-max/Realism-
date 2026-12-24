@@ -4,10 +4,10 @@ import { ACTS } from './anim/acts';
 import { Apart } from './anim/apart';
 import { Contact } from './anim/contact';
 import { Ctx, restPose } from './anim/ctx';
-import { type Frame, Gait } from './anim/gait';
+import { type Frame, Gait, toWorld } from './anim/gait';
 import { Life } from './anim/life';
-import { Limb } from './anim/limb';
-import { clamp, eulerQ, lerp, limitQ, spring, ss, TAU } from './anim/math';
+import { type Ask, Limb } from './anim/limb';
+import { basisQ, clamp, eulerAt, eulerQ, hang, lerp, limitQ, spring, square, ss, TAU } from './anim/math';
 import { C, F, N, PAW, paw, type Pose } from './anim/pose';
 import { bone, BONES, Rig, type RigInfo, TAIL } from './anim/rig';
 import { Tail, type TailPose } from './anim/tail';
@@ -66,7 +66,8 @@ const v = new THREE.Vector3(),
   hip = new THREE.Vector3(),
   knee = new THREE.Vector3(),
   heel = new THREE.Vector3(),
-  mat = new THREE.Matrix4();
+  A = new Float64Array(3),
+  ask: Ask = { lift: 0, curl: 0, out: 0, ground: 0, legs: 1 };
 
 /** What a rat does with its paws in the ground, and how deep they go there (m); all other paws stay on top. */
 const INTO: Partial<Record<BehaviourId, number>> = { dig: 0.012 };
@@ -101,6 +102,8 @@ export class Animator {
   private into = 0;
   private around: Surroundings | null = null;
   private grip = 0;
+  /** How far a joint of a leg may turn in this frame (rad). */
+  private pace = 9;
   /** How far each knee and elbow is swung out of the way of a wall (rad). */
   private readonly swivel = new Float64Array(4);
   private readonly gait: Gait;
@@ -154,16 +157,19 @@ export class Animator {
   private lookYaw = 0;
   private lookPitch = 0;
   private lookIn = 0;
-  /** Trunk and head before reaching for a mark, and the reach on top. */
+  /** The channels `spine` last worked from. */
+  private readonly laid = new Float64Array(C.jaw).fill(NaN);
   private bunch = 0;
+  /** Trunk and head before reaching for a mark, and the reach on top. */
   private readonly free = new Float64Array(C.jaw);
   private readonly fix = new Float64Array(C.jaw * 2);
   private readonly fix2 = new Float64Array(C.jaw * 2);
   private readonly slope = new Float64Array(4);
   private readonly tailPose: TailPose = { up: 0, side: 0, curl: 0, curlX: 0, hold: 0 };
   private readonly toeAt: readonly number[];
-  private readonly pawP = new THREE.Vector3();
-  private readonly pawQ = new THREE.Quaternion();
+  /** Where the steps have the paws in this frame. */
+  private readonly pawP = [0, 1, 2, 3].map(() => new THREE.Vector3());
+  private readonly pawQ = [0, 1, 2, 3].map(() => new THREE.Quaternion());
   private readonly inv = new THREE.Quaternion();
 
   constructor(
@@ -224,12 +230,11 @@ export class Animator {
       v.addScaledVector(w, -Math.tan(rt.mount.slope)).normalize();
     }
     if (this.around && b.mode === 'ground') this.around.snug(t, w, f.fwd, f.scale);
-    w.addScaledVector(v, -w.dot(v));
+    square(w, v);
     if (w.lengthSq() < 1e-6) w.set(0, 0, 1).addScaledVector(v, -v.z);
     w.normalize();
     f.left.crossVectors(v, w);
-    mat.makeBasis(f.left, v, w);
-    q.setFromRotationMatrix(mat);
+    basisQ(f.left, v, w, q);
     const far = this.started ? t.distanceTo(this.truePos) : 9;
     if (far > 0.22 * Math.max(1, f.scale)) {
       this.truePos.copy(t);
@@ -458,6 +463,7 @@ export class Animator {
     if (p[C.fold]! > 0.001) this.fold(p, c, p[C.fold]!);
     // Going into a new posture the reach comes in over a tenth of a second or two, however far it is.
     this.settle(p, this.fix, dt, lerp(13, 40, ss(c.t, 0.15, 0.8)));
+    for (let i = 0; i < 4; i++) g.pose(i, track, this.pawP[i]!, this.pawQ[i]!, this.inv, this.rim);
     if (this.loose < 1) this.support(p, legs);
     // Mates give way to each other; what is solid gives way to nobody.
     this.apart.step(rt, f, p, this.headScale, dt, this.alpha);
@@ -522,7 +528,7 @@ export class Animator {
       // (Laid there on purpose, and then let go.)
       tp.hold = Math.max(tp.hold, 0.4 * Math.abs(k), 0.8 * ss(Math.abs(this.coil[1]!), 0.05, 0.4) * (1 - amp));
     }
-    v.copy(this.rig.off[TAIL1]!).applyQuaternion(Q[PELVIS]!).add(P[PELVIS]!);
+    hang(v.copy(this.rig.off[TAIL1]!), Q[PELVIS]!, P[PELVIS]!);
     this.tail.update(dt, f, v, Q[PELVIS]!, tp, m.tail, grounded || mode === 'ride', carried ? null : this.around, rt.near);
     this.write(p, m, out, rt.rat.coat.dumbo);
     if (rt.act.holding || this.held) this.hold(rt, p, dt, out);
@@ -666,32 +672,38 @@ export class Animator {
     p[C.nx]! -= 0.12 * k;
   }
 
-  /** Forward kinematics of the trunk and head from the channels, inside the joint limits. */
+  /** Forward kinematics of the trunk and head from the channels, inside the joint limits. Asked for after every change: joints that have not turned since stay as they are. */
   private spine(p: Pose): void {
-    const P = this.P,
-      Q = this.Q,
-      L = this.L,
-      lim = this.rig.lim,
-      off = this.rig.off;
-    eulerQ(p[C.rx]!, p[C.ry]!, p[C.rz]!, Q[0]!);
-    const at = P[PELVIS]!.copy(off[PELVIS]!);
-    at.x += p[C.hx]!;
-    at.y += p[C.hy]!;
-    at.z += p[C.hz]!;
-    P[0]!.copy(off[PELVIS]!).applyQuaternion(Q[0]!).negate().add(at);
-    this.bunch = clamp(p[C.bunch]!);
-    let prev = 0;
-    for (let k = 0; k < CHAIN.length; k++) {
-      const i = CHAIN[k]!,
-        l = lim[i]!,
-        b = k === 0 ? -1 : k < 3 ? C.lx : k < 5 ? C.ux : k === 5 ? C.nx : C.dx,
-        h = k > 0 && k < 5 ? 0.5 : 1;
-      if (b < 0) L[i]!.identity();
-      else eulerQ(clamp(p[b]! * h, l[0]!, l[1]!), clamp(p[b + 1]! * h, l[2]!, l[3]!), clamp(p[b + 2]! * h, l[4]!, l[5]!), L[i]!);
-      Q[i]!.copy(Q[prev]!).multiply(L[i]!);
-      if (k > 0) P[i]!.copy(off[i]!).multiplyScalar(this.link(i)).applyQuaternion(Q[prev]!).add(P[prev]!);
-      prev = i;
+    const { P, Q, L, laid } = this,
+      { lim, off } = this.rig;
+    let moved = p[C.bunch] !== laid[C.bunch];
+    for (let c: number = C.hx; c <= C.rz; c++) if (p[c] !== laid[c]) moved = true;
+    if (moved) {
+      eulerAt(p, C.rx, Q[0]!);
+      const at = P[PELVIS]!.copy(off[PELVIS]!);
+      at.x += p[C.hx]!;
+      at.y += p[C.hy]!;
+      at.z += p[C.hz]!;
+      P[0]!.copy(off[PELVIS]!).applyQuaternion(Q[0]!).negate().add(at);
+      Q[PELVIS]!.copy(Q[0]!);
+      this.bunch = clamp(p[C.bunch]!);
     }
+    for (let k = 1; k < CHAIN.length; k++) {
+      const i = CHAIN[k]!,
+        prev = CHAIN[k - 1]!,
+        b = k < 3 ? C.lx : k < 5 ? C.ux : k === 5 ? C.nx : C.dx;
+      if (p[b] !== laid[b] || p[b + 1] !== laid[b + 1] || p[b + 2] !== laid[b + 2]) {
+        const l = lim[i]!,
+          h = k < 5 ? 0.5 : 1;
+        for (let c = 0; c < 3; c++) A[c] = clamp(p[b + c]! * h, l[2 * c]!, l[2 * c + 1]!);
+        eulerAt(A, 0, L[i]!);
+        moved = true;
+      }
+      if (!moved) continue;
+      Q[i]!.copy(Q[prev]!).multiply(L[i]!);
+      hang(P[i]!.copy(off[i]!).multiplyScalar(this.link(i)), Q[prev]!, P[prev]!);
+    }
+    for (let c = 0; c < C.jaw; c++) laid[c] = p[c]!;
   }
 
   /** Share of its full length a joint of the trunk keeps from the one before it. A rat's neck stands upright in the loose skin of its shoulders. */
@@ -757,7 +769,7 @@ export class Animator {
     this.shift(p, to, k, 0.4 * most);
   }
   private teeth(out: THREE.Vector3): THREE.Vector3 {
-    return out.copy(this.rig.bite).sub(this.rig.at[HEAD]!).multiplyScalar(this.headScale).applyQuaternion(this.Q[HEAD]!).add(this.P[HEAD]!);
+    return hang(out.subVectors(this.rig.bite, this.rig.at[HEAD]!).multiplyScalar(this.headScale), this.Q[HEAD]!, this.P[HEAD]!);
   }
   /** Move the whole trunk so that the teeth come nearer to `to`, by `most` metres at the utmost. */
   private shift(p: Pose, to: THREE.Vector3, k: number, most: number): void {
@@ -800,8 +812,8 @@ export class Animator {
         .applyQuaternion(this.Q[HEAD]!)
         .add(this.P[HEAD]!).y;
     if (tall < low) return;
-    this.toWorld(t, v);
-    this.toWorld(w.set(0, 0.03, 0), w);
+    toWorld(this.frame, t, v);
+    toWorld(this.frame, w.set(0, 0.03, 0), w);
     const top = v.y;
     if (!a.push(v, w, 0.027 * this.headScale * s)) return;
     const k = clamp((top - v.y) / s / (tall - low));
@@ -815,8 +827,7 @@ export class Animator {
     const P = this.P,
       Q = this.Q,
       off = this.rig.off,
-      g = this.gait,
-      inv = q2.copy(this.frame.q).invert();
+      g = this.gait;
     let left = REACH;
     for (let n = 0; n < 5; n++) {
       let most = 0;
@@ -828,12 +839,11 @@ export class Animator {
         // A paw takes hold of the body and lets go of it gradually.
         const hold = (1 - ss(foot.free, 0.05, 0.5)) * (foot.swing ? Math.max(1 - ss(foot.u, 0, 0.3), ss(foot.u, 0.7, 1)) : 1);
         if (hold <= 0) continue;
-        g.pose(i, this.track, this.pawP, this.pawQ, inv, this.rim);
         const j = fore ? S4 : PELVIS;
         w.copy(off[limb.iu]!);
         if (fore) w.multiplyScalar(lerp(1, legs, 0.5)).add(off[SCAP[i]!]!);
-        w.applyQuaternion(Q[j]!).add(P[j]!);
-        const over = (limb.short(w, this.pawP, this.pawQ, legs, fore ? 0.55 : 0.6, v) - (fore ? 0.004 : 0)) * hold;
+        hang(w, Q[j]!, P[j]!);
+        const over = (limb.short(w, this.pawP[i]!, this.pawQ[i]!, legs, fore ? 0.55 : 0.6, v) - (fore ? 0.004 : 0)) * hold;
         if (over > most) {
           most = over;
           t.copy(v);
@@ -856,11 +866,6 @@ export class Animator {
     for (let i = 0; i < C.jaw; i++) p[i] = this.free[i]! + spring(v, i * 2, p[i]! - this.free[i]!, om, dt);
     this.spine(p);
   }
-  /** A point of the body in the world. */
-  private toWorld(p: THREE.Vector3, out: THREE.Vector3): THREE.Vector3 {
-    return out.copy(p).multiplyScalar(this.frame.scale).applyQuaternion(this.frame.q).add(this.frame.pos);
-  }
-
   /** With a wall close behind it, a rat lays its tail round its own flank. -1 right .. 1 left, 0 = there is room to stretch it out. */
   private tailRoom(dt: number): number {
     this.coilIn -= dt;
@@ -881,9 +886,9 @@ export class Animator {
   }
   /** How far a point on the floor behind the hips lies beyond a wall. */
   private gap(x: number, z: number): number {
-    this.toWorld(t.set(x, 0.012, z), v);
+    toWorld(this.frame, t.set(x, 0.012, z), v);
     t.copy(v);
-    this.toWorld(w.set(0, 0.02, -0.05), w);
+    toWorld(this.frame, w.set(0, 0.02, -0.05), w);
     return this.around!.push(v, w, 0.004 * this.frame.scale) ? v.distanceTo(t) / this.frame.scale : 0;
   }
 
@@ -892,19 +897,17 @@ export class Animator {
       Q = this.Q,
       L = this.L,
       off = this.rig.off,
-      f = this.track,
-      g = this.gait,
-      pos = this.pawP,
-      rot = this.pawQ;
-    this.inv.copy(f.q).invert();
+      g = this.gait;
     this.grip += clamp((g.narrow ? 1 : 0) - this.grip, -dt / 0.12, dt / 0.12);
+    ask.legs = legs;
     for (let i = 0; i < 4; i++) {
       const fore = i < 2,
         o = paw(i),
         foot = g.feet[i]!,
         free = ss(foot.free, 0, 1),
-        limb = this.limbs[i]!;
-      g.pose(i, f, pos, rot, this.inv, this.rim);
+        limb = this.limbs[i]!,
+        pos = this.pawP[i]!,
+        rot = this.pawQ[i]!;
       if (free > 0) {
         t.set(p[o + F.x]!, p[o + F.y]!, p[o + F.z]!);
         eulerQ(p[o + F.pitch]!, p[o + F.yaw]!, p[o + F.roll]!, q);
@@ -912,15 +915,12 @@ export class Animator {
           along = p[o + F.body]!;
         if (along > 0) {
           const j = fore ? S4 : PELVIS;
-          v.copy(t).sub(this.rig.at[j]!).applyQuaternion(Q[j]!).add(P[j]!);
+          hang(v.subVectors(t, this.rig.at[j]!), Q[j]!, P[j]!);
           t.lerp(v, along);
           q.slerp(q2.copy(Q[j]!).multiply(q), along);
         }
         if (h > 0) {
-          v.set(p[o + F.hx]!, p[o + F.hy]!, p[o + F.hz]!)
-            .multiplyScalar(this.headScale)
-            .applyQuaternion(Q[HEAD]!)
-            .add(P[HEAD]!);
+          hang(v.set(p[o + F.hx]!, p[o + F.hy]!, p[o + F.hz]!).multiplyScalar(this.headScale), Q[HEAD]!, P[HEAD]!);
           t.lerp(v, h);
           q.slerp(q2.copy(Q[HEAD]!).multiply(q), h);
         }
@@ -935,35 +935,39 @@ export class Animator {
         const k = i ? -1 : 1,
           s = Q[S4]!;
         top = SCAP[i]!;
-        P[top]!.copy(off[top]!).applyQuaternion(s).add(P[S4]!);
-        v.copy(pos).sub(P[top]!).applyQuaternion(q.copy(s).invert());
+        hang(P[top]!.copy(off[top]!), s, P[S4]!);
+        v.subVectors(pos, P[top]!).applyQuaternion(q.copy(s).invert());
         const glide = clamp((v.z - 0.022) / 0.055, -1, 1) * 0.3,
           l = this.rig.lim[top]!;
         eulerQ(clamp(-glide, l[0]!, l[1]!), 0, clamp(k * ss(v.x * k, 0.012, 0.05) * 0.14, l[4]!, l[5]!), q);
-        this.turnTo(top, q, this.placed ? 14 * dt : 9);
+        this.pace = this.placed ? 14 * dt : 9;
+        this.turnTo(top, q);
         Q[top]!.copy(s).multiply(L[top]!);
       }
       v.copy(off[limb.iu]!);
       if (fore) v.multiplyScalar(lerp(1, legs, 0.5));
-      hip.copy(v.applyQuaternion(Q[up]!).add(P[top]!));
-      const lift = lerp(foot.lift, 0, free);
-      const down = foot.swing ? Math.max(1 - ss(foot.u, 0, 0.35), ss(foot.u, 0.65, 1)) : 1;
-      const toes = p[o + F.curl]! + 0.7 * this.grip * (1 - free),
-        out = p[o + F.out]!;
-      limb.solve(hip, Q[up]!, pos, rot, lift, down * (1 - free), toes, legs, out);
-      if (this.solid && this.tuckIn(i, limb, hip, Q[up]!, legs, dt))
-        limb.solve(hip, Q[up]!, pos, rot, lift, down * (1 - free), toes, legs, out + this.swivel[i]!);
+      hip.copy(hang(v, Q[up]!, P[top]!));
+      ask.lift = lerp(foot.lift, 0, free);
+      ask.ground = (foot.swing ? Math.max(1 - ss(foot.u, 0, 0.35), ss(foot.u, 0.65, 1)) : 1) * (1 - free);
+      ask.curl = p[o + F.curl]! + 0.7 * this.grip * (1 - free);
+      ask.out = p[o + F.out]!;
+      limb.solve(hip, Q[up]!, pos, rot, ask);
+      if (this.solid && this.tuckIn(i, limb, hip, Q[up]!, legs, dt)) {
+        ask.out += this.swivel[i]!;
+        limb.solve(hip, Q[up]!, pos, rot, ask);
+      }
       this.down[i] = !foot.swing && free === 0;
       foot.used = limb.lift;
       foot.miss = limb.miss;
       // A posture that leaves a standing paw out of reach takes the paw along once; it does not drag it back and forth.
       if (this.down[i] && limb.miss > 0.0005 && g.amp < 0.15) g.drag(i, this.track, limb.err, dt);
       // Muscle has a top speed; a paw that is given a wholly new job swings over instead of flipping.
-      const most = this.placed ? 40 * dt : 9;
-      this.turnTo(limb.iu, limb.qu, most);
-      this.turnTo(limb.il, limb.ql, most);
-      this.turnTo(limb.ifoot, limb.qf, most * 1.28);
-      this.turnTo(limb.itoe, limb.qt, most * 1.28);
+      this.pace = this.placed ? 40 * dt : 9;
+      this.turnTo(limb.iu, limb.qu);
+      this.turnTo(limb.il, limb.ql);
+      this.pace *= 1.28;
+      this.turnTo(limb.ifoot, limb.qf);
+      this.turnTo(limb.itoe, limb.qt);
     }
   }
 
@@ -973,10 +977,16 @@ export class Animator {
   private keep(p: THREE.Vector3, from: THREE.Vector3, r: number, floor: boolean, rise: number): boolean {
     const s = this.frame.scale,
       a = this.solid!;
-    this.toWorld(p, v);
-    this.toWorld(from, w);
+    toWorld(this.frame, p, v);
+    toWorld(this.frame, from, w);
     let hit = a.push(v, w, r * s);
-    const over = floor ? a.height(v.x, v.y + 0.03 * s, v.z) + (rise - this.into) * s - v.y : 0;
+    let over = 0;
+    if (floor) {
+      const { y } = v;
+      v.y = y + 0.03 * s;
+      over = a.height(v) + (rise - this.into) * s - y;
+      v.y = y;
+    }
     if (over > 0) {
       if (over > 0.004) {
         a.ground(v, w);
@@ -1001,11 +1011,11 @@ export class Animator {
     return Math.abs(this.swivel[i]!) > 0.01;
   }
 
-  private turnTo(i: number, to: THREE.Quaternion, most: number): void {
+  private turnTo(i: number, to: THREE.Quaternion): void {
     const l = this.L[i]!,
       a = l.angleTo(to);
-    if (a > most) {
-      l.slerp(to, most / a);
+    if (a > this.pace) {
+      l.slerp(to, this.pace / a);
       limitQ(l, this.rig.lim[i]!);
     } else l.copy(to);
   }

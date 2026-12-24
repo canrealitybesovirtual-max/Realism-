@@ -74,8 +74,12 @@ export function noiseTextures(): { hash: THREE.DataTexture; smooth: THREE.Data3D
   // Two octaves of value noise on a 32-cube, stretched to fill 0..1.
   const n = 32,
     d = new Uint8Array(n * n * n * 4),
-    f = new Float32Array(n * n * n);
-  const ease = (t: number) => t * t * (3 - 2 * t);
+    f = new Float32Array(n * n * n),
+    low = new Uint8Array(n),
+    high = new Uint8Array(n),
+    way = new Float64Array(n);
+  const ease = (t: number) => t * t * (3 - 2 * t),
+    mix = (a: number, b: number, t: number) => a + (b - a) * t;
   for (let c = 0; c < 4; c++) {
     f.fill(0);
     for (const [g, amp] of [
@@ -84,29 +88,28 @@ export function noiseTextures(): { hash: THREE.DataTexture; smooth: THREE.Data3D
     ] as const) {
       const lat = new Float32Array(g * g * g);
       for (let i = 0; i < lat.length; i++) lat[i] = rnd();
-      const k = g / n,
-        at = (x: number, y: number, z: number) => lat[(z % g) * g * g + (y % g) * g + (x % g)];
+      // The same for every row: the lattice points on both sides, and how far it is from one to the other.
+      for (let i = 0; i < n; i++) {
+        const at = (i * g) / n;
+        low[i] = at | 0;
+        high[i] = (low[i] + 1) % g;
+        way[i] = ease(at - low[i]);
+      }
       for (let z = 0, i = 0; z < n; z++)
-        for (let y = 0; y < n; y++)
+        for (let y = 0; y < n; y++) {
+          const a = (low[z] * g + low[y]) * g,
+            b = (low[z] * g + high[y]) * g,
+            c = (high[z] * g + low[y]) * g,
+            d = (high[z] * g + high[y]) * g;
           for (let x = 0; x < n; x++, i++) {
-            const X = x * k,
-              Y = y * k,
-              Z = z * k,
-              x0 = X | 0,
-              y0 = Y | 0,
-              z0 = Z | 0,
-              u = ease(X - x0),
-              v = ease(Y - y0),
-              w = ease(Z - z0);
-            const m = (a: number, b: number, t: number) => a + (b - a) * t;
-            f[i] +=
-              amp *
-              m(
-                m(m(at(x0, y0, z0), at(x0 + 1, y0, z0), u), m(at(x0, y0 + 1, z0), at(x0 + 1, y0 + 1, z0), u), v),
-                m(m(at(x0, y0, z0 + 1), at(x0 + 1, y0, z0 + 1), u), m(at(x0, y0 + 1, z0 + 1), at(x0 + 1, y0 + 1, z0 + 1), u), v),
-                w,
-              );
+            const p = low[x],
+              q = high[x],
+              u = way[x];
+            const near = mix(mix(lat[a + p], lat[a + q], u), mix(lat[b + p], lat[b + q], u), way[y]),
+              far = mix(mix(lat[c + p], lat[c + q], u), mix(lat[d + p], lat[d + q], u), way[y]);
+            f[i] += amp * mix(near, far, way[z]);
           }
+        }
     }
     let lo = 9,
       hi = -9;
@@ -209,9 +212,12 @@ varying vec3 vRest, vRestN, vHairT;
 varying vec4 vRestLie, vRegion, vForm, vShell;
 varying vec2 vSkinUv;
 
+/** The smooth noise at p. It has one size only, and is asked for it: a look whose size has to be found out is always done on Windows, whatever
+ *  condition it stands in. */
+vec4 uneven( vec3 p ) { return textureLod( uNoise3, p, 0.0 ); }
 /** Where a moulting or double rex coat is thin: patches a centimetre or two wide with frayed edges, 0..1. */
 float thinness() {
-  return texture( uNoise3, vRest * 9.0 + uSeed.xyz ).w * 0.75 + texture( uNoise3, vRest * 41.0 + uSeed.yzx ).w * 0.25;
+  return uneven( vRest * 9.0 + uSeed.xyz ).w * 0.75 + uneven( vRest * 41.0 + uSeed.yzx ).w * 0.25;
 }
 /** How much farther out on its hair than the shell this grain of the picture was taken. */
 float gOn;
@@ -235,10 +241,10 @@ float strand( vec2 q, vec2 dir, float cell, float h, float slide, float keep, fl
 float coatStrands( float h, out vec4 who ) {
   who = vec4( 0.5 ); float best = 0.0;
   vec3 an = abs( vRestN );
-  vec3 clump = texture( uNoise3, vRest * 34.0 ).xyz - 0.5, fine = texture( uNoise3, vRest * 130.0 ).yzx - 0.5;
+  vec3 clump = uneven( vRest * 34.0 ).xyz - 0.5, fine = uneven( vRest * 130.0 ).yzx - 0.5;
   vec3 p = vRest + ( clump * mix( 0.0016, 0.0034, uAge.x ) + fine * 0.00034 ) * h;
   // Rex hair is waved: neighbouring hairs swing together, a full turn and more from root to tip.
-  if ( uAge.x > 0.0 ) p += ( texture( uNoise3, vRest * 75.0 + vec3( 0.0, 0.0, h * 0.55 ) ).zxy - 0.5 ) * 0.0034 * uAge.x * h;
+  if ( uAge.x > 0.0 ) p += ( uneven( vRest * 75.0 + vec3( 0.0, 0.0, h * 0.55 ) ).zxy - 0.5 ) * 0.0034 * uAge.x * h;
   vec2 q, d;
   if ( an.y > an.x && an.y > an.z ) { q = p.xz; d = vRestLie.xz; } else if ( an.x > an.z ) { q = p.zy; d = vRestLie.zy; } else { q = p.xy; d = vRestLie.xy; }
   d /= length( d ) + 1e-4;
@@ -270,8 +276,8 @@ float coatStrokes( out vec4 who ) {
   vec4 a = vec4( 0.0 ), b = vec4( 0.0 );
   for ( int i = 0; i < 7; i ++ ) {
     float way = float( i ) - 3.0;
-    a += texture( uNoise3, ( at + along * way ) / ( 9.0 * cell ) );
-    b += texture( uNoise3, ( at + along * 2.0 * way ).yzx / ( 18.0 * cell ) );
+    a += uneven( ( at + along * way ) / ( 9.0 * cell ) );
+    b += uneven( ( at + along * 2.0 * way ).yzx / ( 18.0 * cell ) );
   }
   // The fine strokes give way to the wider ones as they shrink below a pixel. Averages crowd round the middle: spread them again.
   who = clamp( ( mix( a, b, uHair.y ) / 7.0 - 0.5 ) * 3.0 + 0.5, 0.0, 1.0 );
@@ -311,8 +317,9 @@ float limbShadow( vec3 l ) {
     float al = dot( along, l ), ol = dot( o, l );
     float s = clamp( ( dot( o, along ) - ol * al ) / max( dot( along, along ) - al * al, 1e-8 ), 0.0, 1.0 ), t = s * al - ol;
     if ( t <= 0.0 ) continue;
-    float d = length( o + l * t - along * s ), r = a.w;
-    float dark = 1.0 - smoothstep( - 1.0, 1.0, ( d - r * 0.8 ) / ( r * 0.35 + t * 0.4 ) );
+    vec3 off = o + l * t - along * s; float d = dot( off, off ), r = a.w, edge = r * 0.35 + t * 0.4;
+    if ( d >= ( r * 0.8 + edge ) * ( r * 0.8 + edge ) ) continue;
+    float dark = 1.0 - smoothstep( - 1.0, 1.0, ( sqrt( d ) - r * 0.8 ) / edge );
     lit *= 1.0 - 0.8 * dark * smoothstep( 0.2 * r, r, t ) * r / ( r + 0.35 * t );
   }
   return lit;
@@ -398,6 +405,9 @@ void RE_IndirectSpecular_Rat(
   reflectedLight.indirectDiffuse += gOpen * irradiance * material.diffuseContribution * RECIPROCAL_PI * mix( vec3( 1.0 ),
     hairFill( material.diffuseContribution ), gFur );
 }
+// Light wraps round hair and shines through ears: it counts from behind as well.
+#undef FACES
+#define FACES( l ) true
 #undef RE_Direct
 #undef RE_IndirectDiffuse
 #undef RE_IndirectSpecular

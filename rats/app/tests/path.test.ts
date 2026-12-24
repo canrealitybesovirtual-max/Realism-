@@ -277,9 +277,11 @@ describe('the screen', () => {
 });
 
 describe('shaders ahead of time', () => {
-  it('three gathers the light grid when it compiles, and says so when it has changed', () => {
+  it('three gathers the light grid when it compiles, counts a picture before it gathers it, and says so when it has changed', () => {
     const mended = patchThree(three);
-    expect(mended.length).toBeGreaterThan(three.length);
+    expect(mended).toMatch(/isLightProbeGrid \) currentRenderState\.pushLightProbeGrid\( object \);\s*else if/);
+    expect(mended.indexOf('this.info.render.frame ++')).toBeLessThan(mended.indexOf('projectObject( scene, camera, 0'));
+    expect(mended.split('this.info.render.frame ++').length).toBe(2);
     expect(() => patchThree(mended.replace('targetScene.traverseVisible', 'x'))).toThrow(/three has changed/);
   });
 });

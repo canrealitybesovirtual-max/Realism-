@@ -46,7 +46,7 @@ const CONTACT: ReadonlySet<BehaviourId> = new Set(['wrestle', 'pin', 'pinned', '
 const ROOTED: ReadonlySet<BehaviourId> = new Set(['eat', 'drink', 'allogroom', 'groomed', 'wrestle', 'pin', 'pinned', 'nurse', 'pressLever']);
 
 /** Where a body lies in this step. */
-class Trunk {
+export class Trunk {
   readonly x = new Float64Array(BALLS);
   readonly y = new Float64Array(BALLS);
   readonly z = new Float64Array(BALLS);
@@ -94,12 +94,6 @@ class Trunk {
     this.lay(a);
   }
 }
-const trunks = new WeakMap<Agent, Trunk>();
-const trunkOf = (a: Agent): Trunk => {
-  let t = trunks.get(a);
-  if (!t) trunks.set(a, (t = new Trunk()));
-  return t;
-};
 /** Does it take part in the pushing at all? */
 const solid = (a: Agent): boolean => (a.body.mode === 'ground' || a.body.mode === 'climb' || a.body.mode === 'air') && a.hub.nav(a.zone);
 /** A sleeper hardly stirs; one with its paws full stays put; a heavy rat gives less than a light one. */
@@ -140,7 +134,7 @@ export function separate(hub: Hub, dt: number): void {
     if (was.length < n * n) was = new Float32Array(n * n);
     was.fill(0);
   }
-  for (const a of L) trunkOf(a).begin(a, dt);
+  for (const a of L) a.trunk.begin(a, dt);
   company(L);
   near.length = 0;
   for (let i = 1; i < n; i++)
@@ -168,8 +162,8 @@ export function separate(hub: Hub, dt: number): void {
     if (a.body.mode === 'ground' && a.mover.phase !== 'path' && (a.mover.phase === 'turn' || Math.abs(a.body.turn) > 0.4)) swing(a, dt);
 }
 const close = (a: Agent, b: Agent): boolean => {
-  const A = trunkOf(a),
-    B = trunkOf(b),
+  const A = a.trunk,
+    B = b.trunk,
     r = A.reach + B.reach + 0.02;
   return Math.abs(A.x[MID]! - B.x[MID]!) < r && Math.abs(A.z[MID]! - B.z[MID]!) < r && Math.abs(A.y[MID]! - B.y[MID]!) < r;
 };
@@ -178,18 +172,18 @@ const joined = (a: Agent, b: Agent): boolean => !!a.duet && a.duet === b.duet &&
 
 /** Who is within reach of whom: the animator fits their bodies together. */
 function company(L: readonly Agent[]): void {
-  for (const a of L) (a.rt.near ??= []).length = 0;
-  for (let i = 1; i < L.length; i++)
-    for (let j = 0; j < i; j++) {
-      const a = L[i]!,
-        b = L[j]!,
-        A = a.body.pos,
-        B = b.body.pos,
+  for (const a of L) {
+    const list = (a.rt.near ??= []),
+      A = a.body.pos;
+    let n = 0;
+    for (const b of L) {
+      const B = b.body.pos,
         r = 0.13 * (a.size + b.size);
-      if (a.zone !== b.zone || Math.abs(A.x - B.x) > r || Math.abs(A.z - B.z) > r || Math.abs(A.y - B.y) > r) continue;
-      a.rt.near!.push(b.rt);
-      b.rt.near!.push(a.rt);
+      if (a !== b && a.zone === b.zone && Math.abs(A.x - B.x) <= r && Math.abs(A.z - B.z) <= r && Math.abs(A.y - B.y) <= r) list[n++] = b.rt;
     }
+    // (Cut to length only at the end: a list that is emptied first is made anew in every step.)
+    if (list.length > n) list.length = n;
+  }
 }
 
 // ─────────────────────────────── over the top
@@ -203,10 +197,10 @@ const BACK = 0.074,
   CLIMB = 0.32,
   STROLL = 0.18;
 /** One of them is on its way over the other. */
-const passing = (a: Agent, b: Agent): boolean => (trunkOf(a).over === b && a.mover.busy) || (trunkOf(b).over === a && b.mover.busy);
+const passing = (a: Agent, b: Agent): boolean => (a.trunk.over === b && a.mover.busy) || (b.trunk.over === a && b.mover.busy);
 /** Is there head room, level ground, and a mate that lies or stands still enough? */
 function climbable(a: Agent, o: Agent): boolean {
-  const t = trunkOf(o);
+  const t = o.trunk;
   return (
     !a.mover.tight &&
     Number.isNaN(a.mover.toDoor(0.25, q, v)) &&
@@ -219,7 +213,7 @@ function climbable(a: Agent, o: Agent): boolean {
     o.cover < 0.7 &&
     !t.over &&
     !t.ridden &&
-    !trunkOf(a).ridden &&
+    !a.trunk.ridden &&
     a.size < 1.5 * o.size &&
     !(o.duet && CONTACT.has(o.act.id))
   );
@@ -241,14 +235,14 @@ function across(A: Trunk, B: Trunk): boolean {
 }
 /** Carry a rat up over the mate in its way and down again: its middle rises with the back under its paws, and it tips with the slope. */
 function clamber(a: Agent, dt: number): void {
-  const t = trunkOf(a),
+  const t = a.trunk,
     m = t.mount,
     o = t.over,
     B = a.body;
   let lift = 0,
     slope = 0;
   if (o) {
-    const u = trunkOf(o),
+    const u = o.trunk,
       s = a.size,
       fore = back(u, o.size, B.pos.x + B.fwd.x * HEAD * s, B.pos.z + B.fwd.z * HEAD * s),
       hind = back(u, o.size, B.pos.x - B.fwd.x * HIPS * s, B.pos.z - B.fwd.z * HIPS * s),
@@ -274,7 +268,7 @@ function clamber(a: Agent, dt: number): void {
 
 /** Pushed along further than one leans: whoever was only standing about walks off instead of being slid over the floor. */
 function stepAside(a: Agent): void {
-  const t = trunkOf(a);
+  const t = a.trunk;
   if (t.shifted < 0.022 || !t.by) return;
   t.shifted = 0;
   if (a.duet || a.hold > 1 || a.asleep || a.packed || a.mover.busy || a.body.mode !== 'ground' || ROOTED.has(a.act.id)) return;
@@ -282,8 +276,8 @@ function stepAside(a: Agent): void {
 }
 /** One pair: true while they still had to be moved. */
 function press(a: Agent, b: Agent, key: number, dt: number, last: boolean): boolean {
-  const A = trunkOf(a),
-    B = trunkOf(b);
+  const A = a.trunk,
+    B = b.trunk;
   let deep = 0,
     sum = 0,
     x = 0,
@@ -523,7 +517,7 @@ export function lookAhead(a: Agent, dt: number): number {
   let veer = 0,
     free = 1;
   // Somebody's paws are on its back: it stands still for them.
-  if (trunkOf(a).ridden) return 0;
+  if (a.trunk.ridden) return 0;
   if (m.phase === 'aim') return landing(a) ? 1 : 0;
   // Whoever sits before its nose is not in its way when it is about to turn round.
   if (m.behind > 1.2) return atDoor(a);
@@ -535,8 +529,8 @@ export function lookAhead(a: Agent, dt: number): number {
       thick = 0;
     for (const o of a.hub.list) {
       if (o === a || o.zone !== a.zone || !solid(o) || Math.abs(o.body.pos.y - B.pos.y) > 0.06 || (o.packed && a.packed) || inBed(a, o)) continue;
-      if (trunkOf(a).over === o) continue;
-      const t = trunkOf(o),
+      if (a.trunk.over === o) continue;
+      const t = o.trunk,
         far = B.pos.distanceTo(o.body.pos);
       if (far > 0.4) continue;
       for (let k = 0; k < BALLS; k++) {
@@ -570,9 +564,9 @@ export function lookAhead(a: Agent, dt: number): number {
         // In a tube or a doorway there is no way round: the stronger pushes on, the other gives ground.
         free *= veer || (m.tight && !(who.mover.busy && outranks(who, a))) ? Math.max(0.4, wait) : wait;
         // It has waited long enough: over the top, as rats do.
-        if (a.passing > 0 && first < 0.02 && !trunkOf(a).over && climbable(a, who)) {
-          trunkOf(a).over = who;
-          trunkOf(a).begun = false;
+        if (a.passing > 0 && first < 0.02 && !a.trunk.over && climbable(a, who)) {
+          a.trunk.over = who;
+          a.trunk.begun = false;
           veer = 0;
         }
       }
@@ -580,7 +574,7 @@ export function lookAhead(a: Agent, dt: number): number {
   }
   free = Math.min(free, atDoor(a));
   // Up there it goes with care, but it does not stop.
-  if (trunkOf(a).over) free = Math.min(Math.max(free, 0.4), STROLL / Math.max(0.05, m.pace));
+  if (a.trunk.over) free = Math.min(Math.max(free, 0.4), STROLL / Math.max(0.05, m.pace));
   m.veer = toward(m.veer, veer, (veer ? 0.3 : 0.12) * dt);
   return free;
 }
@@ -599,7 +593,7 @@ function atDoor(a: Agent): number {
   let taken = false;
   for (const o of a.hub.list) {
     if (o === a || o.zone !== a.zone || !solid(o)) continue;
-    const t = trunkOf(o),
+    const t = o.trunk,
       busy = o.mover.busy;
     let inside = false;
     for (let k = 0; k < BALLS; k++) {
@@ -625,7 +619,7 @@ function landing(a: Agent): boolean {
   const at = a.mover.landing;
   for (const o of a.hub.list) {
     if (o === a || o.zone !== a.zone || o.body.mode === 'air') continue;
-    const t = trunkOf(o);
+    const t = o.trunk;
     if (Math.abs(o.body.pos.y - at.y) > 0.05) continue;
     for (let k = 0; k < BALLS; k++) if (len(t.x[k]! - at.x, t.z[k]! - at.z) < t.r[k]! + 0.045 * a.size) return false;
   }

@@ -18,7 +18,9 @@ export function foodHeap(): { geometry: BufferGeometry; /** index count after ea
     ends: number[] = [],
     C = 24,
     cell = (inner * 2) / C,
-    top = new Float32Array(C * C);
+    top = new Float32Array(C * C),
+    ball = blob(1, 1),
+    pea = blob(0.0031, 1);
   const well = (x: number, z: number): number => {
     const r = Math.hypot(x, z),
       e = r - (inner - 0.0135);
@@ -88,18 +90,18 @@ export function foodHeap(): { geometry: BufferGeometry; /** index count after ea
       kind === 0
         ? pellet(len, rad, i)
         : kind === 1
-          ? shaped(blob(1, 1), p => {
+          ? shaped(ball.clone(), p => {
               const t = (p.y + 1) / 2;
               p.set(p.x * 0.0027 * (1.1 - 0.6 * t * t), p.y * 0.0048, p.z * 0.0016 * (1.1 - 0.3 * t));
             })
           : kind === 2
-            ? shaped(blob(1, 1), p => {
+            ? shaped(ball.clone(), p => {
                 const t = (p.y + 1) / 2;
                 p.set(p.x * 0.0036 * (0.55 + 0.5 * t), p.y * 0.0043, p.z * 0.0024 * (0.6 + 0.4 * t));
               })
             : kind === 3
-              ? blob(0.0031, 1)
-              : shaped(blob(1, 1), p => {
+              ? pea
+              : shaped(ball.clone(), p => {
                   p.set(p.x * 0.0034, p.y * 0.0048, p.z * 0.0009 + 0.0009 * Math.sin(p.y * 2.2));
                 });
     const tone = rng.range(0.74, 1.22),
@@ -125,8 +127,10 @@ export function foodHeap(): { geometry: BufferGeometry; /** index count after ea
     return Math.min(Math.max(Math.floor((z + inner) / cell), 0), C - 1) * C + Math.min(Math.max(Math.floor((x + inner) / cell), 0), C - 1);
   }
   function each(x: number, z: number, r: number, f: (k: number) => void): void {
-    for (let j = 0; j < C; j++)
-      for (let i = 0; i < C; i++) if (Math.hypot((i + 0.5) * cell - inner - x, (j + 0.5) * cell - inner - z) < r) f(j * C + i);
+    const from = (v: number): number => Math.max(0, Math.floor((v - r + inner) / cell - 0.5)),
+      to = (v: number): number => Math.min(C - 1, Math.ceil((v + r + inner) / cell - 0.5));
+    for (let j = from(z), last = to(z); j <= last; j++)
+      for (let i = from(x), end = to(x); i <= end; i++) if (Math.hypot((i + 0.5) * cell - inner - x, (j + 0.5) * cell - inner - z) < r) f(j * C + i);
   }
   function raise(x: number, z: number, a: Vector3, len: number, y: number): void {
     for (let t = -1; t <= 1; t += 0.5)

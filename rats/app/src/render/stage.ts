@@ -1,12 +1,12 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
-import { KTX2Loader } from 'three/addons/loaders/KTX2Loader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
+import { ahead } from '../core/net';
 import type { GameState, LampId, QualityLevel, RoomMap, Stage } from '../core/types';
 import { installChunks } from './chunks';
 import { ContactShade } from './contact';
 import { daylightAt, bounceWeights, makeDaylight, mixDaylight } from './daylight';
-import { LightMaps, type LightMeta } from './lightmaps';
+import { lightFiles, LightMaps, type LightMeta } from './lightmaps';
 import { makeRoomUniforms, reflective } from './roomMaterial';
 import { buildRoom } from './room';
 import { Curtains } from './curtains';
@@ -17,11 +17,13 @@ import { GardenView } from './view';
 import { Dust } from './dust';
 import { ReflectionProbes } from './probes';
 import { WallMirror } from './mirror';
-import { nearFirst } from './order';
+import { hiddenLast, nearFirst } from './order';
+import { decodeAgain, picture } from './pictures';
+import { transcoder } from './transcoder';
 import { Post } from './post';
 import { Tv } from './tv';
-import { AutoQuality, DETAIL_LAYER, guessLevel, LEVELS } from './quality';
-import { Beam, KeyLight } from './lights';
+import { AutoQuality, cardName, DETAIL_LAYER, firstLevel, guessLevel, LEVELS } from './quality';
+import { Beam, KeyLight, shadowOnly } from './lights';
 import { CAGE as FOOT } from '../world/kinds';
 import { EYE } from '../world/look/wire';
 
@@ -36,6 +38,8 @@ export interface StageOptions {
   /** Puts the shader switches of a level on everything that is not the stage's own, or takes them back. */
   dress?: (q: QualityLevel) => void;
   onProgress?: (share: number) => void;
+  /** Files that others will want at this level: they follow the room's own. */
+  others?: (q: QualityLevel) => string[];
 }
 
 const LAMP_IDS: readonly LampId[] = ['pendant', 'ceiling', 'vanity'];
@@ -83,12 +87,28 @@ function shaderOf(o: THREE.Mesh): string {
   ].join();
 }
 
+/** Asked to change this, three would make a new picture on the chip and send it all of the pixels again: a halt whenever the level changes. */
+function sharpen({ state, properties, getContext }: THREE.WebGLRenderer, t: THREE.Texture, anisotropy: number): void {
+  if (t.anisotropy === anisotropy) return;
+  t.anisotropy = anisotropy;
+  const made = (properties.get(t) as { __webglTexture?: WebGLTexture }).__webglTexture,
+    gl = getContext(),
+    ext = gl.getExtension('EXT_texture_filter_anisotropic');
+  if (!made || !ext) return;
+  state.bindTexture(gl.TEXTURE_2D, made);
+  gl.texParameterf(gl.TEXTURE_2D, ext.TEXTURE_MAX_ANISOTROPY_EXT, anisotropy);
+  state.unbindTexture();
+}
+
 export async function createStage(canvas: HTMLCanvasElement, opts: StageOptions = {}): Promise<Stage> {
-  installChunks();
   const base = opts.base ?? `${import.meta.env.BASE_URL}assets/room/`;
-  // A canvas without alpha: fur and fluff write their cover into it, and the page would shine through their edges.
-  const context = canvas.getContext('webgl2', { alpha: false, antialias: true, powerPreference: 'high-performance' }) ?? undefined;
+  let level: QualityLevel = opts.quality && opts.quality !== 'auto' ? opts.quality : firstLevel();
+  // A canvas without alpha: fur and fluff write their cover into it, and the page would shine through their edges. Only low draws the room into it
+  // and needs it to smooth edges and to have depth; to every other level it is given one finished picture.
+  const low = level === 'low',
+    context = canvas.getContext('webgl2', { alpha: false, antialias: low, depth: low, powerPreference: 'high-performance' }) ?? undefined;
   const renderer = new THREE.WebGLRenderer({ canvas, context });
+  installChunks(/direct3d/.test(cardName(renderer.getContext())));
   renderer.toneMapping = THREE.CustomToneMapping;
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFShadowMap;
@@ -97,9 +117,7 @@ export async function createStage(canvas: HTMLCanvasElement, opts: StageOptions 
   // Light is summed in floating point pictures. Every WebGL 2 device of the last ten years can draw into them.
   if (!renderer.extensions.has('EXT_color_buffer_float') && !renderer.extensions.has('EXT_color_buffer_half_float'))
     throw new Error('WebGL: no floating point pictures');
-  const touch = matchMedia('(pointer: coarse)').matches;
-  const auto = new AutoQuality(guessLevel(renderer.getContext()), touch);
-  let level: QualityLevel = opts.quality && opts.quality !== 'auto' ? opts.quality : auto.level;
+  const auto = new AutoQuality(guessLevel(renderer.getContext()), matchMedia('(pointer: coarse)').matches);
   let spec = LEVELS[level];
 
   // ── load
@@ -115,10 +133,9 @@ export async function createStage(canvas: HTMLCanvasElement, opts: StageOptions 
       if (!r.ok) throw new Error(`${f}: ${r.status}`);
       return r.json() as Promise<T>;
     });
-  const ktx = new KTX2Loader().setTranscoderPath(`${base}basis/`).detectSupport(renderer);
-  const gltf = new GLTFLoader().setKTX2Loader(ktx).setMeshoptDecoder(MeshoptDecoder);
-  const bitmap = new THREE.ImageBitmapLoader();
-  bitmap.setOptions({ premultiplyAlpha: 'none', colorSpaceConversion: 'none' });
+  const gltf = new GLTFLoader().setKTX2Loader(transcoder(renderer)).setMeshoptDecoder(MeshoptDecoder);
+  const soon = sunLayers(bounceWeights(daylightAt(opts.hour ?? CALM_HOUR, makeDaylight()).beamHour, new Float32Array(6)));
+  ahead([`${base}room.glb`, ...lightFiles(base, spec.lightmap, soon), ...(opts.others?.(level) ?? [])]);
   const [map, meta, probeRaw, model, photo, sunlit] = await Promise.all([
     step(json<RoomMap>('map.json'), 0.02),
     step(json<LightMeta>('light.json'), 0.01),
@@ -130,21 +147,21 @@ export async function createStage(canvas: HTMLCanvasElement, opts: StageOptions 
       0.05,
     ),
     step(gltf.loadAsync(`${base}room.glb`), 0.42),
-    step(bitmap.loadAsync(`${base}view.webp`), 0.07),
-    step(bitmap.loadAsync(`${base}sunlit.webp`), 0.03),
+    step(picture(`${base}view.webp`), 0.07),
+    step(picture(`${base}sunlit.webp`), 0.03),
   ]);
-  ktx.dispose();
   const half = new Uint16Array(probeRaw),
     probeData = new Float32Array(half.length);
   for (let i = 0; i < half.length; i++) probeData[i] = THREE.DataUtils.fromHalfFloat(half[i]);
   const lights = new LightMaps(renderer, meta, probeData, base);
-  const soon = bounceWeights(daylightAt(opts.hour ?? CALM_HOUR, makeDaylight()).beamHour, new Float32Array(6));
-  await step(lights.load(spec.lightmap, sunLayers(soon)), 0.4);
+  await step(lights.load(spec.lightmap, soon), 0.4);
 
   // ── scene
   const lens = new THREE.Vector3(),
     scene = new THREE.Scene(),
     camera = new THREE.PerspectiveCamera(62, 1, 0.02, 40);
+  // Several pictures are taken of it in a frame: `update` brings all its places up to date once for all of them.
+  scene.matrixWorldAutoUpdate = false;
   camera.name = EYE;
   camera.position.set(0.2, 1.6, 1.1);
   camera.lookAt(-2.2, 0.95, -0.1);
@@ -161,12 +178,14 @@ export async function createStage(canvas: HTMLCanvasElement, opts: StageOptions 
   reflective(view.glassMaterial, uni);
   const stand = new FloorLamp(uni);
   scene.add(stand.group);
+  hiddenLast(scene);
   room.shiny.push(stand.brass);
   room.fixtures.lamps.pendant.push(stand.touch);
   // Straight to the canvas (low) there is no grain from the picture chain: the walls have their own, or smooth light shows its 8-bit steps.
   for (const m of room.shiny) m.dithering = true;
   const beam = new Beam(scene),
     key = new KeyLight(scene, room.group, [curtains.heavy, stand.group]);
+  shadowOnly(beam.wall, beam, key);
   const contact = new ContactShade(scene);
   const px = { value: 700 };
   const dust = new Dust(LEVELS.ultra.dust, beam.light, px);
@@ -301,7 +320,10 @@ export async function createStage(canvas: HTMLCanvasElement, opts: StageOptions 
     sunHeld = SUN_SHOWN / (patch + SUN_SHOWN);
     // Drawn curtains meet: the shadow map is too coarse for the seam between them and would strew specks of light along the wall.
     const slit = THREE.MathUtils.smoothstep(o, 0, 0.1);
-    beam.aim(day.dir, tmp.copy(day.beam).multiplyScalar(into * sunHeld * slit), 1 + 0.9 * day.night, moved || first, dt, spec.sunEvery);
+    // What a lit lamp leaves of the moon is less than the screen can show: switched off, no pixel and no shadow map is asked for it.
+    const held = into * sunHeld * slit,
+      seen = exposure < 0 || day.beam.b * held * exposure > 5e-4;
+    beam.aim(day.dir, tmp.copy(day.beam).multiplyScalar(seen ? held : 0), 1 + 0.9 * day.night, moved || first, dt, spec.sunEvery);
     view.update(day, time);
     // The lamps' share of uSrc is set above: sources for the normal-map response and for the light that moving things block.
     uni.uSrc.value[0].set(WINDOW.x, WINDOW.y, WINDOW.z, lum(day.sky) * free * 2.4);
@@ -387,12 +409,8 @@ export async function createStage(canvas: HTMLCanvasElement, opts: StageOptions 
     mirror.scale = spec.mirror;
     mirror.every = spec.mirrorEvery;
     post.configure({ samples: spec.samples, ao: spec.ao, bloom: spec.bloom, dof: spec.dof });
-    const an = Math.min(spec.anisotropy, renderer.capabilities.getMaxAnisotropy());
-    for (const t of room.textures)
-      if (t.anisotropy !== an) {
-        t.anisotropy = an;
-        t.needsUpdate = true;
-      }
+    post.spare(spec.post, spec.ao > 0);
+    for (const t of room.textures) sharpen(renderer, t, Math.min(spec.anisotropy, renderer.capabilities.getMaxAnisotropy()));
   }
   /**
    * Makes the shaders of a level ready, a few in every frame, while the present level goes on being drawn. Those for the canvas and those
@@ -425,7 +443,7 @@ export async function createStage(canvas: HTMLCanvasElement, opts: StageOptions 
       }),
       things = [...kinds.values()];
     post.define(LEVELS[q]);
-    post.warm(dust.scene);
+    post.warm(dust.scene, LEVELS[q].post);
     post.define(spec);
     for (let i = 0; i < things.length; ) {
       dress(q);
@@ -575,6 +593,7 @@ export async function createStage(canvas: HTMLCanvasElement, opts: StageOptions 
       if (focus !== null) focusAt += (focus - focusAt) * (1 - Math.exp(-dt * 7));
       post.setFocus(focusAt, focusAmt);
       adapt(dt, state);
+      scene.updateMatrixWorld();
       if (first) {
         warmShadows();
         probes.flush(lights.version, lights.level());
@@ -594,20 +613,14 @@ export async function createStage(canvas: HTMLCanvasElement, opts: StageOptions 
         post.render(scene, camera, dust.scene);
       } else {
         dust.over(lens.setScalar(0), null, camera);
-        renderer.setRenderTarget(null);
-        renderer.render(scene, camera);
-        renderer.autoClear = false;
-        renderer.render(dust.scene, camera);
-        renderer.autoClear = true;
+        post.direct(scene, camera, dust.scene);
       }
     },
     resize(w, h, ratio) {
       width = Math.max(1, w);
       height = Math.max(1, h);
       dpr = ratio;
-      const k = Math.min(ratio, spec.dpr) * auto.scale;
-      renderer.setPixelRatio(k);
-      renderer.setSize(width, height, false);
+      renderer.setDrawingBufferSize(width, height, Math.min(ratio, spec.dpr) * auto.scale);
       post.resize(renderer.domElement.width, renderer.domElement.height);
       camera.aspect = width / height;
       camera.updateProjectionMatrix();
@@ -632,7 +645,7 @@ export async function createStage(canvas: HTMLCanvasElement, opts: StageOptions 
     async revive() {
       lights.forget();
       rested = false;
-      await lights.load(spec.lightmap, sunLayers(bounce));
+      await Promise.all([decodeAgain(), lights.load(spec.lightmap, sunLayers(bounce))]);
       beam.light.shadow.needsUpdate = key.light.shadow.needsUpdate = true;
       first = true; // light, shadow maps and reflections are made anew, as at the start
     },

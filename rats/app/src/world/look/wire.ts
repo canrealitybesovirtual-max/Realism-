@@ -94,9 +94,9 @@ export function wireMaterial(u: Live): MeshStandardMaterial {
       );
     s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>\nvarying vec4 vWire;\n${NOISE}`).replace(
       '#include <roughnessmap_fragment>',
-      `float roughnessFactor=roughness*(.8+.45*vn(vec3(vWire.x*300.,1.,2.)));
-        diffuseColor.a*=vWire.w*(smoothstep(-1.,1.,vWire.y+vWire.z)-smoothstep(-1.,1.,vWire.y-vWire.z));
-        if(diffuseColor.a<.02) discard;`,
+      `diffuseColor.a*=vWire.w*(smoothstep(-1.,1.,vWire.y+vWire.z)-smoothstep(-1.,1.,vWire.y-vWire.z));
+        if(diffuseColor.a<.02) discard;
+        float roughnessFactor=roughness*(.8+.45*vn(vWire.x*300.,1.,2.));`,
     );
   };
   wire.customProgramCacheKey = () => 'rat-wire';

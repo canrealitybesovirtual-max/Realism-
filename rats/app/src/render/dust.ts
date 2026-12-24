@@ -109,6 +109,6 @@ void main() {
     u.uDir.value.copy(this.sun.position).sub(this.sun.target.position).normalize();
     u.uMap.value = sh.map?.depthTexture ?? null;
     u.uMat.value.copy(sh.matrix);
-    this.points.material.visible = !!u.uMap.value && beam.g > 0.002;
+    this.scene.visible = !!u.uMap.value && beam.g > 0.002;
   }
 }

@@ -26,6 +26,9 @@ interface Fine {
   tone: number;
 }
 
+/** Fine unevenness of a worn surface, 0..1. */
+const GRIT = 'float grit=vn(vObj*220.)*.6+vn(vObj*61.)*.4;';
+
 /**
  * Adds per-vertex roughness, metalness, ambient occlusion and small procedural wear to a standard material.
  * `body` may change diffuseColor and roughnessFactor; with FINE defined, `fineT` holds the relief there (0.5 = level).
@@ -43,7 +46,6 @@ function surfaced(m: MeshStandardMaterial, key: string, body: string, fine?: Fin
       .replace(
         '#include <roughnessmap_fragment>',
         `float roughnessFactor=vSurf.x;
-        float grit=vn(vObj*220.)*.6+vn(vObj*61.)*.4;
         vec3 fineT=vec3(.5);
         #ifdef FINE
           fineT=texture2D(uFine,vMapUv*${(fine?.times ?? 1).toFixed(3)}).rgb;
@@ -125,12 +127,13 @@ export function makeMaterials(t: Textures, bedding: Bedding): Materials {
   surfaced(
     wood,
     'rat-wood',
-    `float g0=dot(diffuseColor.rgb,vec3(.33));
+    `${GRIT} float g0=dot(diffuseColor.rgb,vec3(.33));
     roughnessFactor+=(.42-g0)*.3+(grit-.5)*.1-(fineT.b-.5)*.35;
+    float q=vMapUv.y*${(TILE.wood / 0.0027).toFixed(1)}, soft=clamp(fwidth(q),.02,.6);
     if(vSurf.w>.5){
-      float q=vMapUv.y*${(TILE.wood / 0.0027).toFixed(1)}, soft=clamp(fwidth(q),.02,.6), k=abs(fract(q)-.5);
+      float k=abs(fract(q)-.5);
       float across=smoothstep(.25-soft,.25+soft,k), glue=1.-smoothstep(.0,.035+soft,abs(k-.25));
-      float open=mix(vn(vec3(vMapUv.x*2600.,vMapUv.y*1500.,2.)),.5,min(1.,soft*2.));
+      float open=mix(vn(vMapUv*vec2(2600.,1500.),2.),.5,min(1.,soft*2.));
       diffuseColor.rgb*=mix(vec3(1.03),vec3(.74,.67,.58)*(.8+.4*open),across);
       diffuseColor.rgb*=1.-.42*glue*(1.-min(1.,soft*1.4));
       roughnessFactor+=.1+.1*across;
@@ -144,10 +147,11 @@ export function makeMaterials(t: Textures, bedding: Bedding): Materials {
   surfaced(
     solid,
     'rat-solid',
-    `roughnessFactor*=1.+(grit-.5)*mix(.28,.12,vSurf.y);
+    `${GRIT} roughnessFactor*=1.+(grit-.5)*mix(.28,.12,vSurf.y);
+    vec3 q=vObj*780.; float grows=length(fwidth(q));
     if(vSurf.w>0.){
-      vec3 q=vObj*780., c=floor(q);
-      float r=h31(c), near=1.-smoothstep(.35,1.1,length(fwidth(q)));
+      vec3 c=floor(q);
+      float r=h31(c), near=1.-smoothstep(.35,1.1,grows);
       vec3 at=vec3(h31(c+17.),h31(c+31.),h31(c+47.))*.5-.25;
       float size=.1+.24*h31(c+5.), spot=step(1.-.045*vSurf.w,r)*smoothstep(size,size*.55,length(fract(q)-.5-at));
       diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.10,.065,.045),spot*.8*mix(.35,1.,near));
@@ -168,7 +172,7 @@ export function makeMaterials(t: Textures, bedding: Bedding): Materials {
   surfaced(
     fabric,
     'rat-fleece',
-    'diffuseColor.rgb*=.92+.16*vn(vObj*95.); roughnessFactor=min(1.,vSurf.x+.05*grit);',
+    `${GRIT} diffuseColor.rgb*=.92+.16*vn(vObj*95.); roughnessFactor=min(1.,vSurf.x+.05*grit);`,
     fine(t.fleece_d, 'fleece', 0.75, 0.55),
     `#ifdef FINE
       if(vSurf.w>0.&&abs(dot(normalize(vNormal),normalize(vViewPosition)))<vSurf.w*.42*(1.1-fineT.b*1.3)) discard;

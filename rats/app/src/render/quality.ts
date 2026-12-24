@@ -108,10 +108,15 @@ export const LEVELS: Record<QualityLevel, LevelSpec> = {
 };
 const ORDER: QualityLevel[] = ['low', 'medium', 'high', 'ultra'];
 
+/** What the browser calls the graphics card and the way to it, in small letters. */
+export function cardName(gl: WebGLRenderingContext | WebGL2RenderingContext): string {
+  const ext = gl.getExtension('WEBGL_debug_renderer_info');
+  return String(ext ? gl.getParameter(ext.UNMASKED_RENDERER_WEBGL) : gl.getParameter(gl.RENDERER)).toLowerCase();
+}
+
 /** First guess from what the browser tells about the device. */
 export function guessLevel(gl: WebGLRenderingContext | WebGL2RenderingContext): QualityLevel {
-  const ext = gl.getExtension('WEBGL_debug_renderer_info');
-  const name = String(ext ? gl.getParameter(ext.UNMASKED_RENDERER_WEBGL) : gl.getParameter(gl.RENDERER)).toLowerCase();
+  const name = cardName(gl);
   const touch = matchMedia('(pointer: coarse)').matches,
     mem = (navigator as { deviceMemory?: number }).deviceMemory ?? 8;
   if (/swiftshader|llvmpipe|software|basic render/.test(name)) return 'low';
@@ -120,6 +125,15 @@ export function guessLevel(gl: WebGLRenderingContext | WebGL2RenderingContext): 
   if (/hd graphics (\d|family)|hd graphics, or similar/.test(name)) return 'low'; // before Iris and the unnumbered UHD of 2020
   if (/intel|uhd|iris|vega \d\b|mx\d{3}/.test(name)) return 'medium';
   return 'high';
+}
+
+/** The same before there is a canvas to draw on: how that one is made depends on the level. */
+export function firstLevel(): QualityLevel {
+  const gl = document.createElement('canvas').getContext('webgl2');
+  if (!gl) return 'low';
+  const level = guessLevel(gl);
+  gl.getExtension('WEBGL_lose_context')?.loseContext();
+  return level;
 }
 
 const STEP = 0.15,

@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { basisQ, clamp, limitQ } from './math';
+import { basisQ, clamp, limitQ, roll, square, unit } from './math';
 import { bone, type Rig } from './rig';
 
 const a = new THREE.Vector3(),
@@ -27,16 +27,21 @@ const PASSES = 6,
   GRIP = new THREE.Vector3(0, -0.0035, 0.001);
 
 const frameQ = (dir: THREE.Vector3, up: THREE.Vector3, out: THREE.Quaternion): THREE.Quaternion => {
-  a.copy(dir);
-  b.copy(up).addScaledVector(a, -up.dot(a)).normalize();
-  c.crossVectors(a, b);
-  return basisQ(a, b, c, out);
+  unit(square(b.copy(up), dir));
+  return basisQ(dir, b, c.crossVectors(dir, b), out);
 };
-const bendX = (v: THREE.Vector3, x: number, out: THREE.Vector3): THREE.Vector3 => {
-  const s = Math.sin(x),
-    k = Math.cos(x);
-  return out.set(v.x, v.y * k - v.z * s, v.y * s + v.z * k);
-};
+
+/** What a leg is asked for besides the place of its paw. */
+export interface Ask {
+  /** Heel lift; toe curl; how far the knee is swung outward about the hip-ankle line (rad). */
+  lift: number;
+  curl: number;
+  out: number;
+  /** 1 = planted (toes stay flat, the heel lifts further when the leg would not reach), 0 = free. */
+  ground: number;
+  /** Length of the long bones, 1 = a grown rat's. */
+  legs: number;
+}
 
 /**
  * One leg: two long bones and a foot that rolls over its toe joint. The elbow / knee is a true hinge about the rig's x axis, the shoulder / hip takes the rest.
@@ -96,7 +101,7 @@ export class Limb {
   }
   /** How far the upper joint is from being able to keep a planted paw (m); out = direction it should move. */
   short(top: THREE.Vector3, toe: THREE.Vector3, qFoot: THREE.Quaternion, legs: number, most: number, out: THREE.Vector3): number {
-    this.ankle(toe, qA.copy(qFoot).multiply(q3.setFromAxisAngle(X, most)), out).sub(top);
+    this.ankle(toe, roll(qFoot, most, qA), out).sub(top);
     const d = out.length(),
       over = d - this.far * legs * 0.97;
     out.multiplyScalar(1 / Math.max(d, 1e-6));
@@ -113,10 +118,8 @@ export class Limb {
     const l = axis.length();
     if (l < 1e-5) return 0;
     axis.multiplyScalar(1 / l);
-    a.subVectors(knee, top);
-    a.addScaledVector(axis, -a.dot(axis));
-    b.subVectors(to, top);
-    b.addScaledVector(axis, -b.dot(axis));
+    square(a.subVectors(knee, top), axis);
+    square(b.subVectors(to, top), axis);
     return Math.atan2(c.crossVectors(a, b).dot(axis), a.dot(b)) * this.side;
   }
   /** Middle of the grip of a hand, just under the root of its fingers, for the local rotations L of all bones. */
@@ -133,74 +136,14 @@ export class Limb {
     ankle.copy(this.o2).applyQuaternion(q1.multiply(this.ql)).multiplyScalar(legs).add(knee);
   }
 
-  /**
-   * top: upper joint and qTop: rotation of the bone above it (model space); toe: target of the toe joint; qFoot: flat-foot orientation;
-   * out: knee swung outward about the hip-ankle line; lift: wanted heel lift; curl: toe curl;
-   * ground: 1 = planted (toes stay flat, the heel lifts further when the leg would not reach), 0 = free.
-   */
-  solve(
-    top: THREE.Vector3,
-    qTop: THREE.Quaternion,
-    toe: THREE.Vector3,
-    qFoot: THREE.Quaternion,
-    lift: number,
-    ground: number,
-    curl: number,
-    legs: number,
-    out = 0,
-  ): void {
-    const far = this.far * legs * 0.9995,
-      near = this.near * legs * 1.0005;
-    let h = lift;
-    this.ankle(toe, qA.copy(qFoot).multiply(q3.setFromAxisAngle(X, h)), W);
-    if (ground > 0 && W.distanceTo(top) > far) {
-      let lo = h,
-        hi = 1.15;
-      for (let i = 0; i < 8; i++) {
-        const m = (lo + hi) / 2;
-        if (this.ankle(toe, qA.copy(qFoot).multiply(q3.setFromAxisAngle(X, m)), W).distanceTo(top) > far) lo = m;
-        else hi = m;
-      }
-      h = lift + (hi - lift) * ground;
-      this.ankle(toe, qA.copy(qFoot).multiply(q3.setFromAxisAngle(X, h)), W);
-    }
-    if (ground < 1 && W.distanceTo(top) > far) {
-      // A free paw that is asked too far straightens its wrist toward the target.
-      q1.setFromUnitVectors(K.copy(this.foot).applyQuaternion(qA).normalize(), E.subVectors(toe, top).normalize()).multiply(qA);
-      q2.copy(qA);
-      let lo = 0,
-        hi = 1;
-      for (let i = 0; i < 6; i++) {
-        const m = (lo + hi) / 2;
-        if (this.ankle(toe, qA.slerpQuaternions(q2, q1, m), W).distanceTo(top) > far) lo = m;
-        else hi = m;
-      }
-      qA.slerpQuaternions(q2, q1, hi * (1 - ground));
-      this.ankle(toe, qA, W);
-    }
-    this.lift = h;
+  /** top: upper joint and qTop: rotation of the bone above it (model space); toe: target of the toe joint; qFoot: flat-foot orientation. */
+  solve(top: THREE.Vector3, qTop: THREE.Quaternion, toe: THREE.Vector3, qFoot: THREE.Quaternion, ask: Ask): void {
+    const { ground, curl } = ask;
+    this.heel(top, toe, qFoot, ask);
     inv.copy(qTop).invert();
     // The ankle limits can turn the foot; then the leg is solved again for the ankle that still puts the toes on their spot.
     for (let pass = 0; ; pass++) {
-      axis.subVectors(W, top).applyQuaternion(inv);
-      const len = axis.length(),
-        d = clamp(len, near, far) / legs;
-      axis.multiplyScalar(1 / Math.max(len, 1e-6));
-      const open = Math.acos(clamp((d * d - this.k) / (2 * this.r), -1, 1)),
-        x = this.mid > 0 ? this.mid - open : this.mid + open;
-      this.ql.setFromAxisAngle(X, x);
-      u.copy(this.o1)
-        .add(bendX(this.o2, x, E))
-        .normalize();
-      pole.copy(this.restPole).applyQuaternion(turn.setFromUnitVectors(this.restAxis, axis));
-      if (out) pole.applyAxisAngle(axis, out * this.side);
-      this.qu.copy(frameQ(axis, pole, q1)).multiply(frameQ(u, this.o1, q2).invert());
-      limitQ(this.qu, this.rig.lim[this.iu]!);
-      q1.copy(qTop).multiply(this.qu);
-      q2.copy(q1).multiply(this.ql);
-      E.copy(this.o1).applyQuaternion(q1).add(K.copy(this.o2).applyQuaternion(q2)).multiplyScalar(legs).add(top); // where the ankle really is
-      this.qf.copy(q3.copy(q2).invert()).multiply(qA);
-      if (limitQ(this.qf, this.rig.lim[this.ifoot]!)) qA.copy(q2).multiply(this.qf);
+      this.bones(top, qTop, ask);
       K.copy(this.foot).applyQuaternion(qA).add(E);
       const miss = K.distanceTo(toe);
       if (pass === 0 || miss < this.miss) {
@@ -223,5 +166,72 @@ export class Limb {
     if (ground < 1) this.qt.slerp(q3.identity(), 1 - ground);
     if (curl) this.qt.premultiply(q3.setFromAxisAngle(X, curl));
     limitQ(this.qt, this.rig.lim[this.itoe]!);
+  }
+  /** How the foot stands (qA) and where that puts the ankle (W): as asked, or as it has to for the leg to reach. */
+  private heel(top: THREE.Vector3, toe: THREE.Vector3, qFoot: THREE.Quaternion, { lift, ground, legs }: Ask): void {
+    const far = this.far * legs * 0.9995;
+    let h = lift;
+    this.ankle(toe, roll(qFoot, h, qA), W);
+    if (ground > 0 && W.distanceTo(top) > far) {
+      let lo = h,
+        hi = 1.15;
+      for (let i = 0; i < 8; i++) {
+        const m = (lo + hi) / 2;
+        if (this.ankle(toe, roll(qFoot, m, qA), W).distanceTo(top) > far) lo = m;
+        else hi = m;
+      }
+      h = lift + (hi - lift) * ground;
+      this.ankle(toe, roll(qFoot, h, qA), W);
+    }
+    if (ground < 1 && W.distanceTo(top) > far) {
+      // A free paw that is asked too far straightens its wrist toward the target.
+      q1.setFromUnitVectors(K.copy(this.foot).applyQuaternion(qA).normalize(), E.subVectors(toe, top).normalize()).multiply(qA);
+      q2.copy(qA);
+      let lo = 0,
+        hi = 1;
+      for (let i = 0; i < 6; i++) {
+        const m = (lo + hi) / 2;
+        if (this.ankle(toe, qA.slerpQuaternions(q2, q1, m), W).distanceTo(top) > far) lo = m;
+        else hi = m;
+      }
+      qA.slerpQuaternions(q2, q1, hi * (1 - ground));
+      this.ankle(toe, qA, W);
+    }
+    this.lift = h;
+  }
+  /** The two long bones for an ankle at W, and the foot (qA) as far as its joint lets it. E = where the ankle comes to be. */
+  private bones(top: THREE.Vector3, qTop: THREE.Quaternion, { legs, out }: Ask): void {
+    const { o1, o2, ql } = this;
+    axis.subVectors(W, top).applyQuaternion(inv);
+    const len = Math.sqrt(axis.x * axis.x + axis.y * axis.y + axis.z * axis.z),
+      to = 1 / Math.max(len, 1e-6),
+      d = clamp(len, this.near * legs * 1.0005, this.far * legs * 0.9995) / legs;
+    axis.x *= to;
+    axis.y *= to;
+    axis.z *= to;
+    const open = Math.acos(clamp((d * d - this.k) / (2 * this.r), -1, 1)),
+      x = this.mid > 0 ? this.mid - open : this.mid + open;
+    ql.x = Math.sin(x / 2);
+    ql.w = Math.cos(x / 2);
+    // The whole leg, bent so, as seen from the upper bone.
+    const s = Math.sin(x),
+      k = Math.cos(x);
+    u.x = o1.x + o2.x;
+    u.y = o1.y + (o2.y * k - o2.z * s);
+    u.z = o1.z + (o2.y * s + o2.z * k);
+    unit(u);
+    pole.copy(this.restPole).applyQuaternion(turn.setFromUnitVectors(this.restAxis, axis));
+    if (out) pole.applyAxisAngle(axis, out * this.side);
+    this.qu.copy(frameQ(axis, pole, q1)).multiply(frameQ(u, o1, q2).invert());
+    limitQ(this.qu, this.rig.lim[this.iu]!);
+    q1.copy(qTop).multiply(this.qu);
+    q2.copy(q1).multiply(ql);
+    E.copy(o1).applyQuaternion(q1);
+    K.copy(o2).applyQuaternion(q2);
+    E.x = (E.x + K.x) * legs + top.x;
+    E.y = (E.y + K.y) * legs + top.y;
+    E.z = (E.z + K.z) * legs + top.z;
+    this.qf.copy(q3.copy(q2).invert()).multiply(qA);
+    if (limitQ(this.qf, this.rig.lim[this.ifoot]!)) qA.copy(q2).multiply(this.qf);
   }
 }

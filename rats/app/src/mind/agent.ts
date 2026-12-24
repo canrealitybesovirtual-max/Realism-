@@ -1,6 +1,6 @@
 import { Vector3 } from 'three';
 import type { Act, Affordance, Attempt, BehaviourId, Body, Needs, NavOptions, PathJob, Rat, RatId, RatRuntime, Where } from '../core/types';
-import { askRoom, openWay } from './crowd';
+import { askRoom, openWay, Trunk } from './crowd';
 import type { Hub } from './hub';
 import { Learner, readMemory, type CueTrick } from './learning';
 import { readMaze, type MazeMemory } from './maze';
@@ -145,6 +145,8 @@ export class Agent {
   cover = 0;
   readonly coverAt = new Vector3(0, -9, 0);
   coverOf = -1;
+  /** Its body as the others run into it. */
+  readonly trunk = new Trunk();
   /** The maze it knows best, saved inside its learning. */
   maze!: MazeMemory;
   /** How strong the wish was that started what it is doing. */

@@ -35,6 +35,37 @@ export function spring(v: Float64Array, i: number, target: number, omega: number
   return v[i]!;
 }
 
+/** Leaves of v what stands square to the unit vector n. */
+export function square(v: THREE.Vector3, n: THREE.Vector3): THREE.Vector3 {
+  const k = v.x * n.x + v.y * n.y + v.z * n.z;
+  v.x -= n.x * k;
+  v.y -= n.y * k;
+  v.z -= n.z * k;
+  return v;
+}
+
+/** Makes v one long (nothing stays nothing). */
+export function unit(v: THREE.Vector3): THREE.Vector3 {
+  const k = 1 / (Math.sqrt(v.x * v.x + v.y * v.y + v.z * v.z) || 1);
+  v.x *= k;
+  v.y *= k;
+  v.z *= k;
+  return v;
+}
+
+/** Turns v by q and hangs it from p. (Three's `applyQuaternion` and `add` in one: this is most of what a skeleton asks for.) */
+export function hang(v: THREE.Vector3, q: THREE.Quaternion, p: THREE.Vector3): THREE.Vector3 {
+  const { x, y, z } = v,
+    { x: qx, y: qy, z: qz, w } = q,
+    a = 2 * (qy * z - qz * y),
+    b = 2 * (qz * x - qx * z),
+    c = 2 * (qx * y - qy * x);
+  v.x = x + w * a + qy * c - qz * b + p.x;
+  v.y = y + w * b + qz * a - qx * c + p.y;
+  v.z = z + w * c + qx * b - qy * a + p.z;
+  return v;
+}
+
 /** Quaternion of an orthonormal basis (columns). */
 export function basisQ(x: THREE.Vector3, y: THREE.Vector3, z: THREE.Vector3, out: THREE.Quaternion): THREE.Quaternion {
   const m11 = x.x,
@@ -47,35 +78,75 @@ export function basisQ(x: THREE.Vector3, y: THREE.Vector3, z: THREE.Vector3, out
     m23 = z.y,
     m33 = z.z,
     tr = m11 + m22 + m33;
+  // (Written part by part: numbers handed to a method are garbage a moment later.)
   if (tr > 0) {
     const s = 0.5 / Math.sqrt(tr + 1);
-    return out.set((m32 - m23) * s, (m13 - m31) * s, (m21 - m12) * s, 0.25 / s);
-  }
-  if (m11 > m22 && m11 > m33) {
+    out.x = (m32 - m23) * s;
+    out.y = (m13 - m31) * s;
+    out.z = (m21 - m12) * s;
+    out.w = 0.25 / s;
+  } else if (m11 > m22 && m11 > m33) {
     const s = 2 * Math.sqrt(1 + m11 - m22 - m33);
-    return out.set(0.25 * s, (m12 + m21) / s, (m13 + m31) / s, (m32 - m23) / s);
-  }
-  if (m22 > m33) {
+    out.x = 0.25 * s;
+    out.y = (m12 + m21) / s;
+    out.z = (m13 + m31) / s;
+    out.w = (m32 - m23) / s;
+  } else if (m22 > m33) {
     const s = 2 * Math.sqrt(1 + m22 - m11 - m33);
-    return out.set((m12 + m21) / s, 0.25 * s, (m23 + m32) / s, (m13 - m31) / s);
+    out.x = (m12 + m21) / s;
+    out.y = 0.25 * s;
+    out.z = (m23 + m32) / s;
+    out.w = (m13 - m31) / s;
+  } else {
+    const s = 2 * Math.sqrt(1 + m33 - m11 - m22);
+    out.x = (m13 + m31) / s;
+    out.y = (m23 + m32) / s;
+    out.z = 0.25 * s;
+    out.w = (m21 - m12) / s;
   }
-  const s = 2 * Math.sqrt(1 + m33 - m11 - m22);
-  return out.set((m13 + m31) / s, (m23 + m32) / s, 0.25 * s, (m21 - m12) / s);
+  return out;
 }
 
+const E = new Float64Array(3);
 /** q = Rx(x) Ry(y) Rz(z). */
 export function eulerQ(x: number, y: number, z: number, out: THREE.Quaternion): THREE.Quaternion {
-  const c1 = Math.cos(x / 2),
-    s1 = Math.sin(x / 2),
-    c2 = Math.cos(y / 2),
-    s2 = Math.sin(y / 2),
-    c3 = Math.cos(z / 2),
-    s3 = Math.sin(z / 2);
-  return out.set(s1 * c2 * c3 + c1 * s2 * s3, c1 * s2 * c3 - s1 * c2 * s3, c1 * c2 * s3 + s1 * s2 * c3, c1 * c2 * c3 - s1 * s2 * s3);
+  E[0] = x;
+  E[1] = y;
+  E[2] = z;
+  return eulerAt(E, 0, out);
+}
+/** The same for three angles that stand in a list from place i on. (A number handed over by itself leaves garbage behind, a list does not.) */
+export function eulerAt(a: Float64Array, i: number, out: THREE.Quaternion): THREE.Quaternion {
+  const x = a[i]! / 2,
+    y = a[i + 1]! / 2,
+    z = a[i + 2]! / 2,
+    c1 = Math.cos(x),
+    s1 = Math.sin(x),
+    c2 = Math.cos(y),
+    s2 = Math.sin(y),
+    c3 = Math.cos(z),
+    s3 = Math.sin(z);
+  out.x = s1 * c2 * c3 + c1 * s2 * s3;
+  out.y = c1 * s2 * c3 - s1 * c2 * s3;
+  out.z = c1 * c2 * s3 + s1 * s2 * c3;
+  out.w = c1 * c2 * c3 - s1 * s2 * s3;
+  return out;
+}
+
+/** out = q, turned further by a about its own x axis: what a hinge does. */
+export function roll(q: THREE.Quaternion, a: number, out: THREE.Quaternion): THREE.Quaternion {
+  const { x, y, z, w } = q,
+    s = Math.sin(a / 2),
+    c = Math.cos(a / 2);
+  out.x = x * c + w * s;
+  out.y = y * c + z * s;
+  out.z = z * c - y * s;
+  out.w = w * c - x * s;
+  return out;
 }
 
 /** Keep a local rotation inside its joint limits (as Rx Ry Rz angles). Returns true when it had to change. */
-export function limitQ(q: THREE.Quaternion, l: Float64Array, give = 1): boolean {
+export function limitQ(q: THREE.Quaternion, l: Float64Array): boolean {
   const { x, y, z, w } = q;
   const m13 = 2 * (x * z + w * y),
     m23 = 2 * (y * z - w * x),
@@ -85,11 +156,14 @@ export function limitQ(q: THREE.Quaternion, l: Float64Array, give = 1): boolean 
   const ex = Math.atan2(-m23, m33),
     ey = Math.asin(clamp(m13, -1, 1)),
     ez = Math.atan2(-m12, m11);
-  const cx = clamp(ex, l[0]! * give, l[1]! * give),
-    cy = clamp(ey, l[2]! * give, l[3]! * give),
-    cz = clamp(ez, l[4]! * give, l[5]! * give);
+  const cx = clamp(ex, l[0]!, l[1]!),
+    cy = clamp(ey, l[2]!, l[3]!),
+    cz = clamp(ez, l[4]!, l[5]!);
   if (cx === ex && cy === ey && cz === ez) return false;
-  eulerQ(cx, cy, cz, q);
+  E[0] = cx;
+  E[1] = cy;
+  E[2] = cz;
+  eulerAt(E, 0, q);
   return true;
 }
 

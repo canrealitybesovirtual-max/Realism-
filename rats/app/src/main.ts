@@ -3,7 +3,7 @@ import { hash32 } from './core/rng';
 import { newGame } from './core/state';
 import type { GameState } from './core/types';
 import { Game } from './game/game';
-import { patientFetch } from './game/net';
+import { patientFetch } from './core/net';
 import { autosave, type Autosave } from './save/autosave';
 import { keep } from './save/keep';
 import { createStore } from './save/store';
@@ -21,7 +21,8 @@ let game: Game | null = null,
   saving: Autosave | null = null,
   bytes = 0,
   waited = 0,
-  steps = 0;
+  steps = 0,
+  shown = 0;
 const store = createStore({
   say: text => {
     if (game) game.ui.toast(text);
@@ -33,7 +34,11 @@ const store = createStore({
 
 const progress = (text?: string): void => {
   waited = 0;
-  start.progress(0.02 + 0.97 * (0.75 * Math.min(1, bytes / TO_LOAD) + 0.25 * steps), text);
+  const at = 0.02 + 0.97 * (0.75 * Math.min(1, bytes / TO_LOAD) + 0.25 * steps);
+  // Files come in thousands of pieces: the moon moves with every pixel, not with every piece.
+  if (!text && at - shown < 0.002) return;
+  shown = at;
+  start.progress(at, text);
 };
 /** A part that neither comes nor fails would leave the door shut for ever. Counted in ticks, so that a slow device hard at work is not hurried. */
 const watch = setInterval(() => {

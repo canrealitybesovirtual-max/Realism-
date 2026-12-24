@@ -160,6 +160,7 @@ class View implements RatView, Share {
     this.skipped = this.order % 4;
     this.root.position.fromArray(rat.pos);
     this.root.scale.setScalar(morph.scale);
+    this.body.place();
     this.dress(rat, morph);
   }
 
@@ -212,7 +213,7 @@ class View implements RatView, Share {
         this.out.morphs.lick ?? 0,
         this.out.morphs.bunch ?? 0,
       );
-      this.root.updateWorldMatrix(true, true);
+      this.body.place();
       this.body.setLimbs(ppm > LIMBS_FROM);
     }
     if (this.seen || this.fresh) {

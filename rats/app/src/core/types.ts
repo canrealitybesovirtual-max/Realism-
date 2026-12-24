@@ -492,8 +492,8 @@ export interface Surroundings {
   snug(pos: THREE.Vector3, fwd: THREE.Vector3, was: THREE.Vector3, scale: number): void;
   /** The ground here is folded cloth: a body lies on ridges narrower than itself. */
   readonly rough: boolean;
-  /** Height of the highest thing at (x, z) that is no higher than y: ground, board, cloth or tube as it is drawn (-Infinity: none). The ground of the zone counts even above y. */
-  height(x: number, y: number, z: number): number;
+  /** Height of the highest thing at p that is no higher than p itself: ground, board, cloth or tube as it is drawn (-Infinity: none). The ground of the zone counts even above it. */
+  height(p: THREE.Vector3): number;
   /** The same for a point (NaN: none there), with the slope over a paw's length. */
   ground(p: THREE.Vector3, normal: THREE.Vector3): number;
   /** Is it standing on a round perch, thinner than its stance? */

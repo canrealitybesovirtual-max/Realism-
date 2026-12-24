@@ -21,6 +21,7 @@ const raise = (h: number): boolean => {
 };
 
 const mid = (x: number, a: number, b: number): number => (x < a ? a : x > b ? b : x);
+const EDGE = new Float64Array(3);
 
 export interface Solid {
   /** Moves P out of the thing, back to the side O is on. True when it had to move. */
@@ -202,11 +203,11 @@ export class Tube implements Solid {
   }
 }
 
-/** Something thin that gives: its height over (x, z) is asked for each time. A rat is above it or below it. */
+/** Something thin that gives: its height over a point (x y z) is asked for each time. A rat is above it or below it. */
 export class Field implements Solid {
   readonly floor = true;
   constructor(
-    private readonly height: (x: number, z: number) => number,
+    private readonly height: (at: Float64Array) => number,
     private readonly hx: number,
     private readonly z0: number,
     private readonly z1: number,
@@ -214,18 +215,25 @@ export class Field implements Solid {
     /** Nothing gets under it (soil in a box, a solid ramp's foot). */
     private readonly full = false,
   ) {}
-  private at(x: number, z: number): number {
-    return x < -this.hx || x > this.hx || z < this.z0 || z > this.z1 ? NaN : this.height(x, z);
+  /** Whether a point is above or under it, and not beside it. */
+  private over(at: Float64Array): boolean {
+    return at[0]! >= -this.hx && at[0]! <= this.hx && at[2]! >= this.z0 && at[2]! <= this.z1;
   }
   top(): boolean {
-    const h = this.at(T[0]!, T[2]!);
+    if (!this.over(T)) return false;
+    const h = this.height(T);
     return this.full ? raise(h) : face(h);
   }
   push(r: number): boolean {
-    const h = this.at(P[0]!, P[2]!);
+    if (!this.over(P)) return false;
+    const h = this.height(P);
     if (h !== h) return false;
-    const from = this.at(mid(O[0]!, -this.hx, this.hx), mid(O[2]!, this.z0, this.z1)),
-      above = this.full || O[1]! > from - this.thick / 2;
+    let above = this.full;
+    if (!above) {
+      EDGE[0] = mid(O[0]!, -this.hx, this.hx);
+      EDGE[2] = mid(O[2]!, this.z0, this.z1);
+      above = O[1]! > this.height(EDGE) - this.thick / 2;
+    }
     if (above ? P[1]! >= h + r : P[1]! <= h - this.thick - r) return false;
     P[1] = above ? h + r : h - this.thick - r;
     return true;

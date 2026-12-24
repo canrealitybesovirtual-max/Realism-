@@ -82,8 +82,8 @@ function clothMaterial(m: THREE.MeshStandardMaterial, u: CurtainUniforms, throug
   float open = mix( 1.0, 0.45, vPress ) * mix( 0.72, 1.0, smoothstep( 1.47, 1.64, vClothPos.x ) );
   vec3 back = uBack;
   #if NUM_DIR_LIGHTS > 0
-    float sunBack = getShadowSun();
-    back += directionalLights[ 0 ].color * abs( dot( normal, directionalLights[ 0 ].direction ) ) * sunBack;
+    if ( directionalLights[ 0 ].color != vec3( 0.0 ) )
+      back += directionalLights[ 0 ].color * abs( dot( normal, directionalLights[ 0 ].direction ) ) * getShadowSun();
   #endif
   reflectedLight.indirectDiffuse += back * uThrough * open * RECIPROCAL_PI;`,
       )

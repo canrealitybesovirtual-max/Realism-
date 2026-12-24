@@ -4,7 +4,7 @@ import type { Bedding } from '../bedding';
 import type { Ground } from '../ground';
 import { CAGE, CLIMB_DEPTH, D, DECK, DIVIDER_Z, HEADROOM, MAZE, MAZE_X0, MAZE_Z0, cageFloor, cageTop, deckTop } from '../kinds';
 import { cageParts, perches, type Placed } from '../layout';
-import { dist3, distXZ, lx, lz, type Box } from '../shapes';
+import { distXZ, lx, lz, nearer, type Box } from '../shapes';
 import { hammockSag } from '../surfaces';
 import { Graph, type Via } from './graph';
 import { Patch } from './patch';
@@ -17,14 +17,17 @@ const X = V(1, 0, 0),
 const TUBE: SurfaceKind[] = ['card', 'fabric', 'plastic'];
 const RAISED_EDGE = 0.014; // a body may overhang an open edge by this much more than a wall allows
 
-/** Free half-width among upright boxes for a rat standing at height y. */
-const around = (boxes: readonly Box[], x: number, y: number, z: number, start: number, skip = ''): number => {
+/** Does this box stand in the way of a rat walking at height y? */
+const inWay = (b: Box, y: number): boolean => b.y - b.hy < y + HEADROOM && b.y + b.hy > y + 0.006;
+/** Those of the boxes that do, but for the thing it walks on. Sorted out once, not for every cell of a level place. */
+const standing = (boxes: readonly Box[], y: number, skip = ''): Box[] => boxes.filter(b => (skip === '' || b.id !== skip) && inWay(b, y));
+/** Free half-width among upright boxes. */
+const around = (boxes: readonly Box[], x: number, z: number, start: number): number => {
   let d = start;
-  for (const b of boxes)
-    if ((skip === '' || b.id !== skip) && b.y - b.hy < y + HEADROOM && b.y + b.hy > y + 0.006) {
-      const c = distXZ(b, x, z);
-      if (c < d) d = c;
-    }
+  for (const b of boxes) {
+    const c = distXZ(b, x, z);
+    if (c < d) d = c;
+  }
   return d;
 };
 
@@ -106,7 +109,8 @@ function open(b: Build, zone: Where, ground: Ground): void {
     base = ground.height(cx, cz),
     y = Number.isNaN(base) ? 0 : base,
     flat = zone === 'maze' || zone === 'floor';
-  const y0 = zone === 'floor' ? ground.height(-1.6, 0.6) : zone === 'maze' ? MAZE.y : y;
+  const y0 = zone === 'floor' ? ground.height(-1.6, 0.6) : zone === 'maze' ? MAZE.y : y,
+    solid = standing(b.boxes, y0);
   b.floor = b.g.add(
     level(zone, {
       x: cx,
@@ -125,7 +129,7 @@ function open(b: Build, zone: Where, ground: Ground): void {
       }),
       clear: (x, z) => {
         const q = ground.height(x, z);
-        return Number.isNaN(q) ? -1 : around(b.boxes, x, q, z, ground.clear(x, z));
+        return Number.isNaN(q) ? -1 : around(flat ? solid : standing(b.boxes, q), x, z, ground.clear(x, z));
       },
     }),
   );
@@ -142,7 +146,8 @@ function cage(b: Build, h: Housing, bedding: Bedding): void {
     hx = (C.x1 - C.x0) / 2,
     hz = (C.z1 - C.z0) / 2;
   b.boxes.push(...cageParts(h));
-  const split = (z: number): number => (h.divider ? Math.abs(z - DIVIDER_Z) - 0.003 : 9);
+  const split = (z: number): number => (h.divider ? Math.abs(z - DIVIDER_Z) - 0.003 : 9),
+    low = standing(b.boxes, y0);
   b.floor = g.add(
     level('cage', {
       x: mx,
@@ -154,11 +159,12 @@ function cage(b: Build, h: Housing, bedding: Bedding): void {
       cell: 0.015,
       surface: h.bedding === 'none' ? 'plastic' : 'bedding',
       height: (u, v) => bedding.height(C.x0 + u, C.z0 + v),
-      clear: (x, z) => around(b.boxes, x, y0, z, Math.min(hx - Math.abs(x - mx), hz - Math.abs(z - mz), split(z))),
+      clear: (x, z) => around(low, x, z, Math.min(hx - Math.abs(x - mx), hz - Math.abs(z - mz), split(z))),
     }),
   );
   if (tall) {
     const d = DECK,
+      onIt = standing(b.boxes, deckTop, 'deck'),
       deck = g.add(
         level('deck', {
           x: mx,
@@ -170,7 +176,7 @@ function cage(b: Build, h: Housing, bedding: Bedding): void {
           cell: 0.015,
           surface: 'wood',
           item: 'deck',
-          clear: (x, z) => around(b.boxes, x, deckTop, z, Math.min(hx - Math.abs(x - mx), z - d.z0, d.z1 - z + RAISED_EDGE, split(z)), 'deck'),
+          clear: (x, z) => around(onIt, x, z, Math.min(hx - Math.abs(x - mx), z - d.z0, d.z1 - z + RAISED_EDGE, split(z))),
         }),
       );
     b.tops.push(deck);
@@ -204,7 +210,8 @@ function cage(b: Build, h: Housing, bedding: Bedding): void {
   const yb = y0 + 0.07,
     wall = (name: string, o: Vector3, u: Vector3, len: number, door: boolean): Patch => {
       const n = new Vector3().crossVectors(Y, u).normalize(),
-        dr = CAGE.door;
+        dr = CAGE.door,
+        near = covers(b.boxes, o, n);
       return g.add(
         new Patch({
           name,
@@ -220,10 +227,15 @@ function cage(b: Build, h: Housing, bedding: Bedding): void {
           clear: (a, v) => {
             const x = o.x + u.x * a,
               y = o.y + v,
-              z = o.z + u.z * a;
+              z = o.z + u.z * a,
+              at = u.x === 0 ? z : x;
             let d = Math.min(a, len - a, v, top - 0.02 - yb - v) + 0.024;
             if (h.divider && name !== 'left' && name !== 'right') d = Math.min(d, split(z));
-            for (const q of b.boxes) d = Math.min(d, wallGap(q, x, y, z, n));
+            for (const q of near) {
+              const da = Math.abs(at - q.at) - q.half,
+                dy = Math.abs(y - q.y) - q.hy;
+              if (da < d && dy < d) d = Math.min(d, da <= 0 && dy <= 0 ? Math.max(da, dy) : Math.hypot(Math.max(da, 0), Math.max(dy, 0)));
+            }
             if (door && h.doorOpen)
               d = Math.min(
                 d,
@@ -239,6 +251,7 @@ function cage(b: Build, h: Housing, bedding: Bedding): void {
   const left = wall('left', V(C.x1, yb, C.z0), V(-1, 0, 0), hx * 2, false),
     right = wall('right', V(C.x0, yb, C.z1), X.clone(), hx * 2, false);
   b.walls.push(front, back, left, right);
+  const high = b.boxes.filter(q => q.y + q.hy > top - CLIMB_DEPTH);
   const ceil = (b.ceiling = g.add(
     new Patch({
       name: 'ceiling',
@@ -254,9 +267,7 @@ function cage(b: Build, h: Housing, bedding: Bedding): void {
       clear: (u, v) => {
         const x = C.x0 + u,
           z = C.z1 - v;
-        let d = Math.min(u, hx * 2 - u, v, hz * 2 - v, split(z));
-        for (const q of b.boxes) if (q.y + q.hy > top - CLIMB_DEPTH) d = Math.min(d, distXZ(q, x, z));
-        return d;
+        return around(high, x, z, Math.min(u, hx * 2 - u, v, hz * 2 - v, split(z)));
       },
     }),
   ));
@@ -322,7 +333,7 @@ function cage(b: Build, h: Housing, bedding: Bedding): void {
             let c = Math.min(w, len - w);
             for (const q of b.boxes)
               if (q.y > a.y + 0.012 && q.y - q.hy < a.y + 0.075) c = Math.min(c, distXZ(q, x, z));
-              else if (q.id !== id && dist3(q, x, a.y, z) < 0.004) c = -1;
+              else if (q.id !== id && nearer(q, x, a.y, z, 0.004)) c = -1;
             return Math.min(c, split(z));
           },
         }),
@@ -375,17 +386,25 @@ function cage(b: Build, h: Housing, bedding: Bedding): void {
   });
 }
 
-/** Free half-width on a wall next to a box that takes up its climbing depth. */
-function wallGap(q: Box, x: number, y: number, z: number, n: Vector3): number {
-  const ex = Math.abs(q.c) * q.hx + Math.abs(q.s) * q.hz,
-    ez = Math.abs(q.s) * q.hx + Math.abs(q.c) * q.hz,
-    along = Math.abs(n.x) > 0.5;
-  const depth = along ? (q.x - x) * n.x - ex : (q.z - z) * n.z - ez,
-    far = along ? (q.x - x) * n.x + ex : (q.z - z) * n.z + ez;
-  if (depth > CLIMB_DEPTH || far < 0) return 9;
-  const du = along ? Math.abs(z - q.z) - ez : Math.abs(x - q.x) - ex,
-    dv = Math.abs(y - q.y) - q.hy;
-  return du <= 0 && dv <= 0 ? Math.max(du, dv) : Math.hypot(Math.max(du, 0), Math.max(dv, 0));
+/** What a box covers of a wall whose climbing depth it takes up: a stretch along it and one up it. */
+interface Cover {
+  at: number;
+  half: number;
+  y: number;
+  hy: number;
+}
+/** All that stands against the wall through o with normal n. */
+function covers(boxes: readonly Box[], o: Vector3, n: Vector3): Cover[] {
+  const side = Math.abs(n.x) > 0.5,
+    out: Cover[] = [];
+  for (const q of boxes) {
+    const ex = Math.abs(q.c) * q.hx + Math.abs(q.s) * q.hz,
+      ez = Math.abs(q.s) * q.hx + Math.abs(q.c) * q.hz,
+      off = side ? (q.x - o.x) * n.x : (q.z - o.z) * n.z,
+      deep = side ? ex : ez;
+    if (off - deep <= CLIMB_DEPTH && off + deep >= 0) out.push({ at: side ? q.z : q.x, half: side ? ez : ex, y: q.y, hy: q.hy });
+  }
+  return out;
 }
 /** Patches whose axes were given the other way round get their normal turned up. */
 const flip = (p: Patch): void => {
@@ -399,6 +418,7 @@ function things(b: Build, p: Placed): void {
     main = p.boxes[0];
   const top = (name: string, q: Box, surface: SurfaceKind, inset = 0): Patch => {
     const y = q.y + q.hy,
+      round = standing(b.boxes, y, id),
       t = g.add(
         level(name, {
           x: q.x,
@@ -410,7 +430,7 @@ function things(b: Build, p: Placed): void {
           cell: 0.015,
           surface,
           item: id,
-          clear: (x, z, u, v) => around(b.boxes, x, y, z, Math.min(u, 2 * (q.hx - inset) - u, v, 2 * (q.hz - inset) - v) + RAISED_EDGE, id),
+          clear: (x, z, u, v) => around(round, x, z, Math.min(u, 2 * (q.hx - inset) - u, v, 2 * (q.hz - inset) - v) + RAISED_EDGE),
         }),
       );
     b.tops.push(t);
@@ -489,6 +509,7 @@ function things(b: Build, p: Placed): void {
         ix = d.x / 2 - d.t,
         iz = d.z / 2 - d.t,
         y = p.y + d.fill,
+        round = standing(b.boxes, y, id),
         pit = g.add(
           level('dig box', {
             x: p.x,
@@ -501,7 +522,7 @@ function things(b: Build, p: Placed): void {
             surface: 'bedding',
             item: id,
             cover: 0.3,
-            clear: (x, z, u, v) => around(b.boxes, x, y, z, Math.min(u, 2 * ix - u, v, 2 * iz - v), id),
+            clear: (x, z, u, v) => around(round, x, z, Math.min(u, 2 * ix - u, v, 2 * iz - v)),
           }),
         );
       b.tops.push(pit);
@@ -517,7 +538,8 @@ function things(b: Build, p: Placed): void {
       const m = D.hammock,
         y = p.y,
         hx = m.x / 2,
-        hz = m.z / 2;
+        hz = m.z / 2,
+        round = standing(b.boxes, y, id);
       b.tops.push(
         g.add(
           level('hammock', {
@@ -532,7 +554,7 @@ function things(b: Build, p: Placed): void {
             item: id,
             cover: 0.55,
             height: (u, v) => -hammockSag(u / m.x, v / m.z),
-            clear: (x, z, u, v) => around(b.boxes, x, y, z, Math.min(u, m.x - u, v, m.z - v) + 0.006, id),
+            clear: (x, z, u, v) => around(round, x, z, Math.min(u, m.x - u, v, m.z - v) + 0.006),
           }),
         ),
       );
@@ -631,7 +653,7 @@ function hops(b: Build): void {
         s = Math.max(0, (t - 0.4) / 0.6),
         px = x + (x1 - x) * s,
         pz = z + (z1 - z) * s;
-      for (const o of boxes) if (dist3(o, px, y, pz) < (own !== '' && o.id === own ? 0.004 : 0.016)) return false;
+      for (const o of boxes) if (nearer(o, px, y, pz, own !== '' && o.id === own ? 0.004 : 0.016)) return false;
     }
     return true;
   };
@@ -713,7 +735,7 @@ function hops(b: Build): void {
           const s = i / 10,
             y = A.y + (B.y - A.y) * s + 0.035 + 0.05 * Math.sin(Math.PI * s);
           for (const o of boxes)
-            if (dist3(o, A.x + gx * s, y, A.z + gz * s) < 0.012) {
+            if (nearer(o, A.x + gx * s, y, A.z + gz * s, 0.012)) {
               clear = false;
               break;
             }

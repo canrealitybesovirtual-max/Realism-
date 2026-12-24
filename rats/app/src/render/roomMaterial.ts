@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { swap } from './chunks';
+import { DOES, GRID, MAY, SOFT, swap } from './chunks';
 
 /** Uniforms shared by every light-mapped surface. */
 export interface RoomUniforms {
@@ -40,7 +40,9 @@ vec3 roomDir( vec3 d ) {
 }
 vec3 mainLightDir() {
   vec3 l = vec3( 0.0 );
-  for ( int i = 0; i < 5; i ++ ) { vec3 v = uSrc[ i ].xyz - vRoomPos; float q = dot( v, v ); l += v * inversesqrt( q ) * uSrc[ i ].w / ( q + 0.35 ); }
+  for ( int i = 0; i < 5; i ++ ) if ( uSrc[ i ].w > 0.0 ) {
+    vec3 v = uSrc[ i ].xyz - vRoomPos; float q = dot( v, v ); l += v * inversesqrt( q ) * uSrc[ i ].w / ( q + 0.35 );
+  }
   return normalize( l + vec3( 0.0, 1e-5, 0.0 ) );
 }
 // The picture of the room knows nothing of what stands between a floor board and the lamp it mirrors: at full strength lamps and window lie on
@@ -70,25 +72,33 @@ export function roomMaterial<T extends THREE.MeshStandardMaterial>(m: T, u: Room
       );
     const C = THREE.ShaderChunk as Record<string, string>;
     const env = C.envmap_physical_pars_fragment.replaceAll('envMapRotation * reflectVec', 'roomDir( reflectVec )');
-    let begin = swap(C.lights_fragment_begin, 'irradiance += getLightProbeGridIrradiance( probeWorldPos, probeWorldNormal );', '');
-    // Light 0 is the sun; light 1 only throws the shadows of moving things onto the baked light.
-    const dir = begin.search(/getDirectionalLightInfo\(/),
-      direct = 'RE_Direct( directLight, geometryPosition, geometryNormal, geometryViewDir, geometryClearcoatNormal, material, reflectedLight );';
+    let begin = swap(C.lights_fragment_begin, GRID, '');
+    // Light 0 is the sun; light 1 only throws the shadows of moving things onto the baked light. It is a big soft source: the shadow melts away
+    // with the distance behind the thing that throws it, and before the map ends.
+    const dir = begin.search(/getDirectionalLightInfo\(/);
     begin =
       begin.slice(0, dir) +
       swap(
-        begin.slice(dir),
-        direct,
+        swap(
+          begin.slice(dir),
+          MAY,
+          `
+		#if UNROLLED_LOOP_INDEX == 0
+		${MAY}
+		#else
+		vec3 kc = vDirectionalShadowCoord[ i ].xyz / vDirectionalShadowCoord[ i ].w;
+		float faces = saturate( dot( nonPerturbedNormal, directLight.direction ) * 6.0 );
+		float gone = max( smoothstep( 0.49, 0.62, kc.z ), smoothstep( 0.38, 0.5, max( abs( kc.x - 0.5 ), abs( kc.y - 0.5 ) ) ) );
+		if ( directLight.color.g > 1e-6 && faces > 0.0 && gone < 1.0 ) {
+		#endif
+`,
+        ),
+        DOES,
         `
 		#if UNROLLED_LOOP_INDEX == 0
-		${direct}
+		${DOES}
 		#else
-		if ( directionalLight.color.g > 1e-6 ) keyShadow = mix( 1.0, directLight.color.g / directionalLight.color.g, saturate( dot( nonPerturbedNormal, directLight.direction ) * 6.0 ) );
-		#if NUM_DIR_LIGHT_SHADOWS > 1
-		// A big soft source: the shadow melts away with the distance behind the thing that throws it, and before the map ends.
-		vec3 kc = vDirectionalShadowCoord[ 1 ].xyz / vDirectionalShadowCoord[ 1 ].w;
-		keyShadow = mix( keyShadow, 1.0, max( smoothstep( 0.49, 0.62, kc.z ), smoothstep( 0.38, 0.5, max( abs( kc.x - 0.5 ), abs( kc.y - 0.5 ) ) ) ) );
-		#endif
+		keyShadow = mix( mix( 1.0, directLight.color.g / directionalLight.color.g, faces ), 1.0, gone ); }
 		#endif
 `,
       );
@@ -97,10 +107,13 @@ export function roomMaterial<T extends THREE.MeshStandardMaterial>(m: T, u: Room
       'irradiance += lightMapIrradiance;',
       `
 		vec3 ngW = ${relief ? 'normalize( vBase )' : 'normalize( ( vec4( nonPerturbedNormal, 0.0 ) * viewMatrix ).xyz )'};
-		vec3 npW = normalize( ( vec4( geometryNormal, 0.0 ) * viewMatrix ).xyz ), lW = mainLightDir();
-		float g0 = dot( ngW, lW ) * 0.5 + 0.5, g1 = dot( npW, lW ) * 0.5 + 0.5;
-		float turned = clamp( ( 0.22 + g1 * g1 ) / ( 0.22 + g0 * g0 ), 0.45, 1.8 );
-		${relief ? FAR : ''}
+		float turned = 1.0;
+		#if defined( USE_NORMALMAP ) || ${relief ? 1 : 0}
+			vec3 npW = normalize( ( vec4( geometryNormal, 0.0 ) * viewMatrix ).xyz ), lW = mainLightDir();
+			float g0 = dot( ngW, lW ) * 0.5 + 0.5, g1 = dot( npW, lW ) * 0.5 + 0.5;
+			turned = clamp( ( 0.22 + g1 * g1 ) / ( 0.22 + g0 * g0 ), 0.45, 1.8 );
+			${relief ? FAR : ''}
+		#endif
 		lightMapIrradiance *= turned * mix( 1.0, keyShadow, uKeyShare ) * bodyShade( vRoomPos, ngW );
 		roomOcc = clamp( dot( lightMapIrradiance, vec3( 0.2126, 0.7152, 0.0722 ) ) / uEnvE, 0.0, 1.0 );
 		float pool = max( 1.0, dot( lightMapIrradiance, vec3( 0.2126, 0.7152, 0.0722 ) ) * uKnee );
@@ -136,6 +149,8 @@ export function reflective<T extends THREE.MeshStandardMaterial>(m: T, u: RoomUn
       .replace('#include <project_vertex>', '#include <project_vertex>\nvRoomPos = ( modelMatrix * vec4( transformed, 1.0 ) ).xyz;');
     s.fragmentShader = s.fragmentShader
       .replace('#include <common>', '#include <common>\n' + PARS)
+      // Window panes are black but for what they mirror.
+      .replace('#include <lights_fragment_begin>', swap(THREE.ShaderChunk.lights_fragment_begin, SOFT, 'max3( material.diffuseContribution ) > 1e-5'))
       .replace(
         '#include <envmap_physical_pars_fragment>',
         (THREE.ShaderChunk as Record<string, string>).envmap_physical_pars_fragment.replaceAll(

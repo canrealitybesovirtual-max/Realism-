@@ -1,5 +1,6 @@
-import { rmSync } from 'node:fs';
+import { globSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
+import { gzipSync } from 'node:zlib';
 import { defineConfig, type Plugin } from 'vite';
 import { PATCHED, patchThree } from './src/render/patchThree.ts';
 
@@ -24,6 +25,27 @@ function trim(): Plugin {
   };
 }
 
+/** Hosts compress scripts and text on the way, but send shapes and sounds just as they are: these are packed here, and core/net.ts unpacks them. */
+function pack(): Plugin {
+  let out = '';
+  return {
+    name: 'pack',
+    apply: 'build',
+    configResolved(c) {
+      out = resolve(c.root, c.build.outDir);
+    },
+    closeBundle() {
+      for (const f of globSync('assets/**/*.{glb,bin,mp3}', { cwd: out })) {
+        const path = resolve(out, f),
+          plain = readFileSync(path),
+          packed = gzipSync(plain, { level: 9, memLevel: 9 });
+        // A saving of less than three per cent is not worth the unpacking.
+        if (packed.length < 0.97 * plain.length) writeFileSync(path, packed);
+      }
+    },
+  };
+}
+
 /** Mends three on its way into the game: once here for the build, once for the copy the development server makes. */
 const mend: Plugin = { name: 'mend-three', transform: (code, id) => (PATCHED.test(id) ? { code: patchThree(code), map: null } : null) };
 
@@ -33,5 +55,5 @@ export default defineConfig({
   build: { outDir: '../play', emptyOutDir: true, target: 'es2022', chunkSizeWarningLimit: 2000 },
   worker: { format: 'es' },
   optimizeDeps: { rolldownOptions: { plugins: [mend] } },
-  plugins: [mend, trim()],
+  plugins: [mend, trim(), pack()],
 });

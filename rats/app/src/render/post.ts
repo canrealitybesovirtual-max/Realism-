@@ -1,10 +1,9 @@
 import * as THREE from 'three';
-import { FXAAShader } from 'three/addons/shaders/FXAAShader.js';
 
 /**
  * HDR picture chain: multisampled scene -> ambient occlusion from depth -> depth of field of the shaded picture at half size -> bloom -> grade, tone map,
  * dither -> dust -> edge filter for what multisampling cannot catch (glints on gold rods, wires against the window).
- * Low quality never comes here: it draws straight to the canvas.
+ * Low quality has none of this: it is drawn straight to the canvas, or to one picture as good as the canvas (`plain`).
  */
 export interface PostOptions {
   samples: number;
@@ -174,12 +173,15 @@ void main() {
 
 const FINAL = /* glsl */ `
 varying vec2 vUv; uniform sampler2D tSrc, tBloom, tDof, tPre; uniform highp sampler2D tDepth;
-uniform vec2 uTexel, uAoTexel; uniform float uBloom, uDofOn, uTime, uVignette;
+uniform vec2 uTexel, uAoTexel, uLens; uniform float uMaxCoc, uBloom, uDofOn, uTime, uVignette;
 #include <tonemapping_pars_fragment>
-${DEPTH}${COC}${SHADED}
+${DEPTH}${SHADED}
+// Blur radius from depth as stored: both go with one over the distance, so it is a straight line.
+float coc( float d ) { return clamp( uLens.x * d + uLens.y, - uMaxCoc, uMaxCoc ); }
+float blurred( float d ) { return smoothstep( uTexel.y * 0.4, uTexel.y * 1.8, abs( coc( d ) ) ); }
 // The blurred half-size picture laid over the sharp one: near an outline only blur of the pixel's own side is taken.
-vec3 focused( vec3 sharp ) {
-  float c0 = coc( viewZ( texture2D( tDepth, vUv ).r ) ), own = c0 / uMaxCoc;
+vec3 focused( vec3 sharp, float depth ) {
+  float own = coc( depth ) / uMaxCoc;
   vec2 t = uTexel * 2.0, p = vUv / t - 0.5, i = floor( p ), f = p - i;
   vec4 sum = vec4( 0.0 ); float w = 1e-4;
   for ( int k = 0; k < 4; k ++ ) {
@@ -190,16 +192,15 @@ vec3 focused( vec3 sharp ) {
   sum /= w;
   // Hair covers only part of a pixel, but its depth is all its own or all that of what lies behind: taken alone it would cut the outline of a
   // sharp coat into steps. So the change from sharp to blurred is that of the pixel and those round it.
-  float soft = 0.0;
-  for ( int y = -1; y <= 1; y ++ ) for ( int x = -1; x <= 1; x ++ )
-    soft += smoothstep( uTexel.y * 0.4, uTexel.y * 1.8, abs( coc( viewZ( texture2D( tDepth, vUv + vec2( float( x ), float( y ) ) * uTexel ).r ) ) ) );
+  float soft = blurred( depth );
+  for ( int i = 0; i < 9; i ++ ) if ( i != 4 ) soft += blurred( texture2D( tDepth, vUv + vec2( float( i % 3 - 1 ), float( i / 3 - 1 ) ) * uTexel ).r );
   // Under the veil of something in front the half-size picture is background and veil in one already.
   return mix( sharp, sum.rgb, max( soft / 9.0, smoothstep( 0.0, 0.3, sum.a ) ) );
 }
-float aoAt( vec2 uv ) {
+float aoAt( vec2 uv, float depth ) {
   // Joint upsample of the half-size occlusion. A pixel whose own surface none of the four saw takes the darkest: along an outline that is
   // the shade beside it, where a mean would leave a string of bright dots.
-  float z = viewZ( texture2D( tDepth, uv ).r ), s = 0.0, w = 1e-4, least = 1.0;
+  float z = viewZ( depth ), s = 0.0, w = 1e-4, least = 1.0;
   for ( int y = 0; y < 2; y ++ ) for ( int x = 0; x < 2; x ++ ) {
     vec2 q = ( floor( uv / uAoTexel - 0.5 ) + vec2( float( x ), float( y ) ) + 0.5 ) * uAoTexel; vec2 t = texture2D( tAo, q ).rg;
     float k = exp( - abs( t.g - z ) / ( 0.02 * z + 1e-4 ) ) ; s += t.r * k; w += k; least = min( least, t.r ); }
@@ -207,8 +208,9 @@ float aoAt( vec2 uv ) {
 }
 void main() {
   vec4 lit = texture2D( tSrc, vUv ); vec3 c = lit.rgb;
-  if ( uAoOn > 0.5 ) c = shaded( c, mix( aoAt( vUv ), 1.0, exempt( lit.a ) ) );
-  if ( uDofOn > 0.5 ) c = focused( c );
+  float depth = uAoOn + uDofOn > 0.5 ? texture2D( tDepth, vUv ).r : 1.0;
+  if ( uAoOn > 0.5 ) c = shaded( c, mix( aoAt( vUv, depth ), 1.0, exempt( lit.a ) ) );
+  if ( uDofOn > 0.5 ) c = focused( c, depth );
   // Glow comes from what is brighter than white: spread from every pale wall it would lie as milk over a black coat and the darks.
   if ( uBloom > 0.0 ) { vec3 g = texture2D( tBloom, vUv ).rgb; c = mix( c, g, uBloom * smoothstep( 1.8, 6.0, toneMappingExposure * dot( g, vec3( 0.2126, 0.7152, 0.0722 ) ) ) ); }
   vec2 q = ( vUv - 0.5 ) * vec2( 1.0, 0.82 ); c *= 1.0 - uVignette * smoothstep( 0.12, 0.55, dot( q, q ) );
@@ -217,6 +219,50 @@ void main() {
   vec3 n = vec3( gl_FragCoord.xy, uTime ); n = fract( n.xyx * vec3( 0.1031, 0.1030, 0.0973 ) ); n += dot( n, n.yxz + 33.33 );
   gl_FragColor.rgb += ( fract( ( n.xxy + n.yxx ) * n.zyx ) + fract( ( n.yyx + n.zxy ) * n.xzy ) - 1.0 ) / 255.0;
 }`;
+
+/**
+ * FXAA as in three's FXAAShader (NVIDIA's white paper, after Jasper Flick), pixel for pixel. Nearly every pixel has no edge: those are done after the
+ * five looks that tell, where three's takes ten.
+ */
+const EDGES = /* glsl */ `
+varying vec2 vUv; uniform sampler2D tSrc; uniform vec2 uTexel;
+float lum( vec3 c ) { return dot( c, vec3( 0.3, 0.59, 0.11 ) ); }
+float at( vec2 uv ) { return lum( textureLod( tSrc, uv, 0.0 ).rgb ); }
+float near( float x, float y ) { return at( vUv + uTexel * vec2( x, y ) ); }
+/** Walks along an edge until its brightness changes or it is far enough. Returns where, and by how much. */
+vec3 walk( vec2 uv, vec2 dir, float edge, float enough ) {
+  float d = 0.0;
+  for ( int i = 0; i < 6; i ++ ) {
+    uv += dir * ( i == 0 ? 1.0 : i == 1 ? 1.5 : i == 5 ? 4.0 : 2.0 );
+    d = at( uv ) - edge;
+    if ( abs( d ) >= enough ) return vec3( uv, d );
+  }
+  return vec3( uv + dir * 8.0, d );
+}
+void main() {
+  gl_FragColor = texture2D( tSrc, vUv );
+  float m = lum( gl_FragColor.rgb ), n = near( 0.0, 1.0 ), e = near( 1.0, 0.0 ), s = near( 0.0, -1.0 ), w = near( -1.0, 0.0 ),
+    most = max( max( max( max( n, e ), s ), w ), m ), contrast = most - min( min( min( min( n, e ), s ), w ), m );
+  if ( contrast < max( 0.0312, 0.063 * most ) ) return;
+  float ne = near( 1.0, 1.0 ), nw = near( -1.0, 1.0 ), se = near( 1.0, -1.0 ), sw = near( -1.0, -1.0 );
+  // A lone speck is mixed with what is round it.
+  float speck = smoothstep( 0.0, 1.0, clamp( abs( ( 2.0 * ( n + e + s + w ) + ne + nw + se + sw ) * ( 1.0 / 12.0 ) - m ) / contrast, 0.0, 1.0 ) );
+  speck *= speck;
+  // Along a longer edge the step goes where the edge is on its way.
+  bool level = abs( n + s - 2.0 * m ) * 2.0 + abs( ne + se - 2.0 * e ) + abs( nw + sw - 2.0 * w )
+    >= abs( e + w - 2.0 * m ) * 2.0 + abs( ne + nw - 2.0 * n ) + abs( se + sw - 2.0 * s );
+  float up = level ? n : e, down = level ? s : w, rise = abs( up - m ), fall = abs( down - m );
+  vec2 across = level ? vec2( 0.0, uTexel.y ) : vec2( uTexel.x, 0.0 ), along = level ? vec2( uTexel.x, 0.0 ) : vec2( 0.0, uTexel.y );
+  if ( rise < fall ) across = - across;
+  float edge = ( m + ( rise < fall ? down : up ) ) * 0.5, enough = max( rise, fall ) * 0.25;
+  vec3 a = walk( vUv + across * 0.5, along, edge, enough ), b = walk( vUv + across * 0.5, - along, edge, enough );
+  float da = level ? a.x - vUv.x : a.y - vUv.y, db = level ? vUv.x - b.x : vUv.y - b.y;
+  bool brighter = ( da <= db ? a.z : b.z ) >= 0.0;
+  float slide = brighter == ( m - edge >= 0.0 ) ? 0.0 : 0.5 - min( da, db ) / ( da + db );
+  gl_FragColor = texture2D( tSrc, vUv + across * max( speck, slide ) );
+}`;
+
+const COPY = /* glsl */ `uniform sampler2D tSrc; void main() { gl_FragColor = texelFetch( tSrc, ivec2( gl_FragCoord.xy ), 0 ); }`;
 
 const LEVELS = 6;
 const NEEDS_DEPTH = ['ao', 'pre', 'final'] as const;
@@ -233,7 +279,12 @@ export class Post {
   private filled: THREE.WebGLRenderTarget;
   private graded: THREE.WebGLRenderTarget;
   private chain: THREE.WebGLRenderTarget[] = [];
-  private mats: Record<'ao' | 'blur' | 'down' | 'up' | 'pre' | 'dof' | 'fill' | 'final' | 'edges', THREE.ShaderMaterial>;
+  /** Low quality on a canvas that does not smooth edges by itself: takes its place. Marked like this, three tone maps and encodes as for the canvas. */
+  private plain = Object.assign(
+    new THREE.WebGLRenderTarget(4, 4, { samples: 4, colorSpace: THREE.SRGBColorSpace, internalFormat: 'RGBA8', resolveDepthBuffer: false }),
+    { isXRRenderTarget: true },
+  );
+  private mats: Record<'ao' | 'blur' | 'down' | 'up' | 'pre' | 'dof' | 'fill' | 'final' | 'edges' | 'copy', THREE.ShaderMaterial>;
   private quad = new THREE.Mesh<THREE.PlaneGeometry, THREE.Material>(new THREE.PlaneGeometry(2, 2));
   private cam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
   private w = 4;
@@ -242,10 +293,13 @@ export class Post {
   private focus = 1;
   private strength = 0;
   private frame = 0;
+  /** The canvas does not smooth edges by itself. */
+  private readonly bare: boolean;
   /** Share of the glow round bright things. In a white room by day a full one would lay a veil over every dark. */
   glow = 1;
 
   constructor(private r: THREE.WebGLRenderer) {
+    this.bare = !r.getContextAttributes().antialias;
     const rt = (o: THREE.RenderTargetOptions = {}) => new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, depthBuffer: false, ...o });
     this.ao = [rt({ format: THREE.RGFormat }), rt({ format: THREE.RGFormat })];
     this.pre = rt();
@@ -291,8 +345,7 @@ export class Post {
       fill: mk(DOF_FILL, { tDof: this.dof.texture, tPre: this.pre.texture, uMaxCoc: MAX_COC }, { defines: { TAPS: 32 } }),
       final: mk(FINAL, {
         tPre: this.pre.texture,
-        uAperture: 0,
-        uFocus: 1,
+        uLens: new THREE.Vector2(),
         uMaxCoc: MAX_COC,
         tSrc: null,
         tAo: null,
@@ -307,7 +360,8 @@ export class Post {
         uVignette: 0.16,
         toneMappingExposure: 1,
       }),
-      edges: mk(FXAAShader.fragmentShader, { tDiffuse: this.graded.texture, resolution: new THREE.Vector2() }),
+      edges: mk(EDGES, { tSrc: this.graded.texture }),
+      copy: mk(COPY, { tSrc: this.plain.texture }),
     };
     this.build();
   }
@@ -357,7 +411,14 @@ export class Post {
     this.dof.setSize(hw, hh);
     this.filled.setSize(hw, hh);
     this.graded.setSize(w, h);
+    this.plain.setSize(w, h);
     this.chain.forEach((t, i) => t.setSize(Math.max(2, w >> (i + 1)), Math.max(2, h >> (i + 1))));
+  }
+  /** Lets go of the pictures a level does not draw. They are made again when next drawn into. */
+  spare(post: boolean, ao: boolean): void {
+    if (post) this.plain.dispose();
+    else for (const t of [this.scene, this.pre, this.dof, this.filled, this.graded, ...this.chain]) t.dispose();
+    if (!post || !ao) for (const t of this.ao) t.dispose();
   }
   /** Focus distance and how much of the effect to show (0..1, eased by the stage). */
   setFocus(metres: number, strength: number): void {
@@ -384,14 +445,17 @@ export class Post {
     return this.scene;
   }
   /** Makes the shaders of the chain ready, and of what is drawn over the finished picture. */
-  warm(over: THREE.Scene): void {
-    for (const m of Object.values(this.mats)) {
+  warm(over: THREE.Scene, post: boolean): void {
+    const { edges, copy, ...rest } = this.mats,
+      make = (m: THREE.Object3D, to: THREE.WebGLRenderTarget | null): void => {
+        this.r.setRenderTarget(to);
+        this.r.compile(m, this.cam);
+      };
+    for (const m of post ? [...Object.values(rest), edges] : [copy]) {
       this.quad.material = m;
-      this.r.setRenderTarget(m === this.mats.edges ? null : this.graded);
-      this.r.compile(this.quad, this.cam);
+      make(this.quad, m === edges || m === copy ? null : this.graded);
     }
-    this.r.setRenderTarget(this.graded);
-    this.r.compile(over, this.cam);
+    make(over, post ? this.graded : null);
     this.r.setRenderTarget(null);
   }
 
@@ -401,20 +465,28 @@ export class Post {
     this.r.render(this.quad, this.cam);
   }
 
+  /** Low quality: the scene, and over it what goes onto the finished picture. */
+  direct(world: THREE.Scene, cam: THREE.PerspectiveCamera, over: THREE.Scene): void {
+    const r = this.r;
+    r.setRenderTarget(this.bare ? this.plain : null);
+    r.render(world, cam);
+    r.autoClear = false;
+    if (over.visible) r.render(over, cam);
+    if (this.bare) this.pass(this.mats.copy, null);
+    r.autoClear = true;
+  }
+
   /** over: drawn onto the finished picture, before its edges are smoothed. */
   render(world: THREE.Scene, cam: THREE.PerspectiveCamera, over: THREE.Scene): void {
     const r = this.r,
       M = this.mats,
       tx = 1 / this.w,
       ty = 1 / this.h,
-      depth = this.scene.depthTexture!;
+      depth = this.scene.depthTexture!,
+      dof = this.o.dof > 0 && this.strength > 0.01;
+    this.scene.resolveDepthBuffer = this.o.ao > 0 || dof || over.visible; // who reads the depth below
     r.setRenderTarget(this.scene);
     r.render(world, cam);
-    const auto = r.shadowMap.autoUpdate,
-      need = r.shadowMap.needsUpdate,
-      clear = r.autoClear;
-    r.shadowMap.autoUpdate = false;
-    r.shadowMap.needsUpdate = false;
     r.autoClear = false;
     for (const k of NEEDS_DEPTH) {
       M[k].uniforms.uNear.value = cam.near;
@@ -439,15 +511,16 @@ export class Post {
       b.uDir.value.set(0, ay);
       this.pass(M.blur, this.ao[0]);
     }
-    const dof = this.o.dof > 0 && this.strength > 0.01,
-      f = M.final.uniforms;
+    const f = M.final.uniforms;
     if (dof) {
       const u = M.pre.uniforms,
-        wide = MAX_COC * this.strength;
+        wide = MAX_COC * this.strength,
+        bend = (this.aperture * this.focus) / cam.near;
       u.tSrc.value = this.scene.texture;
       u.uTexel.value.set(tx, ty);
-      u.uFocus.value = f.uFocus.value = this.focus;
-      u.uAperture.value = f.uAperture.value = this.aperture;
+      u.uFocus.value = this.focus;
+      u.uAperture.value = this.aperture;
+      f.uLens.value.set(bend * (1 - cam.near / cam.far), this.aperture - bend);
       u.uMaxCoc.value = f.uMaxCoc.value = M.dof.uniforms.uMaxCoc.value = M.fill.uniforms.uMaxCoc.value = wide;
       u.uMost.value = BRIGHTEST / r.toneMappingExposure;
       u.uAoOn.value = this.o.ao ? 1 : 0;
@@ -487,11 +560,9 @@ export class Post {
     f.uTime.value = this.frame = (this.frame + 1) % 251;
     f.toneMappingExposure.value = r.toneMappingExposure;
     this.pass(M.final, this.graded);
-    r.render(over, cam);
-    M.edges.uniforms.resolution.value.set(tx, ty);
+    if (over.visible) r.render(over, cam);
+    M.edges.uniforms.uTexel.value.set(tx, ty);
     this.pass(M.edges, null);
-    r.shadowMap.autoUpdate = auto;
-    r.shadowMap.needsUpdate = need;
-    r.autoClear = clear;
+    r.autoClear = true;
   }
 }

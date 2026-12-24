@@ -62,6 +62,13 @@ void main() {
   gl_FragColor = vec4( s / w, 1.0 );
 }`;
 
+const folder = (size: 1024 | 2048): string => (size === 2048 ? 'lm2k' : 'lm1k');
+/** The files `LightMaps.load` will ask for. */
+export const lightFiles = (base: string, size: 1024 | 2048, sun: readonly number[]): string[] =>
+  [...LAYERS.slice(0, MAIN).map(l => `${folder(size)}/${l}`), ...sun.map(i => `lm1k/${LAYERS[i]}`)].flatMap(l =>
+    [0, 1].map(a => `${base}${l}_${a}.webp`),
+  );
+
 /** An Object3D the renderer recognises as a light probe volume (three's own shader reads it). */
 export class ProbeGrid extends THREE.Object3D {
   readonly isLightProbeGrid = true;
@@ -171,7 +178,7 @@ export class LightMaps {
    */
   async load(size: 1024 | 2048, sun: readonly number[] = []): Promise<void> {
     const turn = ++this.turn,
-      dir = size === 2048 ? 'lm2k' : 'lm1k';
+      dir = folder(size);
     const [next] = await Promise.all([Promise.all(LAYERS.slice(0, MAIN).map(l => this.pair(dir, l))), ...sun.map(i => this.sun(i))]);
     // Quality changed again while these were on their way: the later call decides.
     if (turn !== this.turn) {
@@ -298,11 +305,7 @@ export class LightMaps {
       (u.wSun.value[s] as THREE.Vector3).setScalar(0);
     }
     const r = this.renderer,
-      rt = r.getRenderTarget(),
-      auto = r.shadowMap.autoUpdate,
-      need = r.shadowMap.needsUpdate;
-    r.shadowMap.autoUpdate = false;
-    r.shadowMap.needsUpdate = false;
+      rt = r.getRenderTarget();
     (u.uKeep.value as THREE.Vector2).fromArray(a ? KEEP.room : KEEP.walls);
     this.quad.material = this.sum;
     r.setRenderTarget(this.draft);
@@ -311,8 +314,6 @@ export class LightMaps {
     r.setRenderTarget(this.targets[a]);
     r.render(this.quad, this.cam);
     r.setRenderTarget(rt);
-    r.shadowMap.autoUpdate = auto;
-    r.shadowMap.needsUpdate = need;
   }
 
   private sumProbes(): void {

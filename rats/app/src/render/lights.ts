@@ -16,6 +16,29 @@ export const SASHES = [
 const WIN = { x: 1.8, y0: 0.0, y1: 2.86, z0: -1.21, z1: 1.49 };
 
 /**
+ * The picture a light draws its shadows into. three would pair the depth with four bytes of colour per point that nobody reads: here it is one.
+ * Returns true when the size changed and it has to be drawn anew.
+ */
+function mapSize(s: THREE.DirectionalLightShadow, n: number): boolean {
+  if (s.mapSize.x === n) return false;
+  s.mapSize.set(n, n);
+  s.map?.depthTexture?.dispose();
+  s.map?.dispose();
+  const depth = new THREE.DepthTexture(n, n, THREE.UnsignedIntType);
+  depth.compareFunction = THREE.LessEqualCompare;
+  depth.minFilter = depth.magFilter = THREE.LinearFilter;
+  s.map = new THREE.WebGLRenderTarget(n, n, { format: THREE.RedFormat, depthTexture: depth });
+  s.camera.updateProjectionMatrix();
+  s.needsUpdate = true;
+  return true;
+}
+
+/** Draws a mesh into the shadow maps of these lights only. In every other picture it would cost its pixels and show nothing. */
+export function shadowOnly(m: THREE.Mesh, ...lights: { readonly light: THREE.DirectionalLight }[]): void {
+  m.intersectsFrustum = f => lights.some(l => l.light.shadow.getFrustum() === f);
+}
+
+/**
  * Direct sun or moon. Its shadow camera is fitted to the window as seen from the sun, so every texel lands in the beam;
  * a wall with a hole in it, drawn only into the shadow map, cuts the beam to the opening.
  */
@@ -25,6 +48,8 @@ export class Beam {
   private last = new THREE.Vector3();
   private since = 0;
   private p = new THREE.Vector3();
+  /** The wall round the window, for shadow maps only. */
+  readonly wall = new THREE.Mesh(frameGeometry(), new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: false, side: THREE.DoubleSide }));
 
   constructor(scene: THREE.Scene) {
     const l = this.light;
@@ -37,23 +62,14 @@ export class Beam {
     l.shadow.camera.far = BEAM.far;
     l.target.position.copy(this.centre);
     scene.add(l, l.target);
-    const wall = new THREE.Mesh(frameGeometry(), new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: false, side: THREE.DoubleSide }));
-    wall.castShadow = true;
-    wall.name = 'window wall shadow';
-    wall.matrixAutoUpdate = false;
-    wall.renderOrder = -20;
-    scene.add(wall);
+    this.wall.castShadow = true;
+    this.wall.name = 'window wall shadow';
+    this.wall.matrixAutoUpdate = false;
+    scene.add(this.wall);
   }
   /** Returns true when the map was thrown away and has to be drawn anew. */
   size(n: number): boolean {
-    const s = this.light.shadow;
-    if (s.mapSize.x === n) return false;
-    s.mapSize.set(n, n);
-    s.map?.depthTexture?.dispose();
-    s.map?.dispose();
-    s.map = null;
-    s.needsUpdate = true;
-    return true;
+    return mapSize(this.light.shadow, n);
   }
   /** soft: 1 for the sun; the moon's edges are drawn wider, as an eye that can hardly see them does. */
   aim(dir: THREE.Vector3, colour: THREE.Color, soft: number, force: boolean, dt: number, every: number): void {
@@ -174,15 +190,8 @@ export class KeyLight {
   }
 
   size(n: number): boolean {
-    const s = this.light.shadow;
-    if (s.mapSize.x === n) return false;
-    s.mapSize.set(n, n);
-    s.map?.depthTexture?.dispose();
-    s.map?.dispose();
-    s.map = null;
-    s.radius = (9 * n) / 1024;
-    s.needsUpdate = true;
-    return true;
+    this.light.shadow.radius = (9 * n) / 1024;
+    return mapSize(this.light.shadow, n);
   }
   update(
     dt: number,

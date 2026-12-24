@@ -1,17 +1,21 @@
 import * as THREE from 'three';
 import type { RatRuntime, Surroundings } from '../../core/types';
-import { clamp, eulerQ, lerp, ss } from './math';
+import { clamp, eulerQ, lerp, square, ss, unit } from './math';
 import { type Rig, TAIL } from './rig';
 import type { Frame } from './gait';
 
 const q = new THREE.Quaternion(),
+  nod = new THREE.Quaternion(),
   held = new THREE.Quaternion(),
   par = new THREE.Quaternion(),
   inv = new THREE.Quaternion();
 const d = new THREE.Vector3(),
   at = new THREE.Vector3(),
   from = new THREE.Vector3(),
+  asked = new THREE.Vector3(),
   slope = new THREE.Vector3();
+/** A surface on its way to `note`: its normal and its distance from the origin. (Numbers handed over as arguments would leave garbage.) */
+const SURFACE = new Float64Array(4);
 
 /** Sharpest bend between two links, and between the pelvis and the first (rad): thirty small vertebrae make curves, never corners. */
 export const BEND = 0.64;
@@ -35,6 +39,9 @@ const MATES = 48,
   FUR = 0.002,
   TOUCH = 5 * TAIL;
 
+/** Along the tail: how hard muscle at least still tries against what will not give, and how readily a bend springs back. */
+const LEAST = Float64Array.from({ length: TAIL }, (_, i) => lerp(0.5, 0.05, Math.sqrt(i / TAIL))),
+  SPRINGY = Float64Array.from({ length: TAIL }, (_, i) => lerp(0.1, 0.012, i / TAIL));
 /** Joints of the thick end that move with the body when the rest sleeps. */
 const DOZE = 5;
 /** How many links on it looks out for what it has to turn away from. */
@@ -71,6 +78,14 @@ export class Tail {
   private readonly len = new Float64Array(TAIL + 1);
   private readonly thick = new Float64Array(TAIL + 1);
   private readonly ease = new Float64Array(TAIL + 1);
+  /** `thick` of a grown rat. */
+  private readonly girth: Float64Array;
+  /** How firmly the shape is held in this frame, and how much of the muscle beyond the thick end is at work. */
+  private hold = 0;
+  private tone = 1;
+  /** What that comes to at each link: the share of its way muscle hauls it in one step, and how much of a bend springs back. */
+  private readonly haul = new Float64Array(TAIL);
+  private readonly spring = new Float64Array(TAIL);
   /** Whether each joint lay on or against something in the last step. */
   private readonly lies = new Uint8Array(TAIL + 1);
   /** Surfaces felt in this step: normal and distance, the joint that feels it, and whether it is the middle of the link before that joint. */
@@ -103,7 +118,9 @@ export class Tail {
   private most = 0;
   readonly out: THREE.Quaternion[] = Array.from({ length: TAIL }, () => new THREE.Quaternion());
 
-  constructor(private readonly rig: Rig) {}
+  constructor(private readonly rig: Rig) {
+    this.girth = Float64Array.from(this.thick, (_, i) => Math.max(0.0014, 0.85 * (rig.info.tailRadius[i] ?? 0.0008)));
+  }
   reset(): void {
     this.ready = false;
   }
@@ -124,28 +141,42 @@ export class Tail {
       L = f.scale * length;
     for (let i = 1; i <= TAIL; i++) {
       len[i] = rig.tailLen[i - 1]! * L;
-      thick[i] = f.scale * Math.max(0.0014, 0.85 * (rig.info.tailRadius[i] ?? 0.0008));
+      thick[i] = f.scale * this.girth[i]!;
     }
     root.copy(f.q).multiply(qPelvis);
     held.copy(root);
     this.stem.copy(rig.tailDir[0]!).applyQuaternion(held);
     // On its back a rat does not hold its tail in the air: what is up there falls.
     const upright = ss(d.set(0, 1, 0).applyQuaternion(held).y, -0.7, 0.05),
-      hold = s.hold * upright;
-    // The held shape, link by link, in the world.
+      hold = (this.hold = s.hold * upright);
+    // The held shape, link by link, in the world. (All joints but the first are bent alike.)
+    let sin = 0,
+      cos = 1;
     for (let i = 0; i < TAIL; i++) {
-      eulerQ(i ? s.curlX : s.up, 0, 0, q);
+      if (i < 2) {
+        const half = (i ? s.curl : s.side) / 2;
+        sin = Math.sin(half);
+        cos = Math.cos(half);
+        eulerQ(i ? s.curlX : s.up, 0, 0, nod);
+      }
       // Sideways is along the floor, however the rat lies or sits; only of a tail that hangs straight down its back says which way that is.
       const { x, y, z, w } = held,
         dir = rig.tailDir[i]!;
-      d.set(2 * (x * y + z * w), 1 - 2 * (x * x + z * z), 2 * (y * z - x * w));
-      d.addScaledVector(dir, -d.dot(dir));
+      d.x = 2 * (x * y + z * w);
+      d.y = 1 - 2 * (x * x + z * z);
+      d.z = 2 * (y * z - x * w);
+      square(d, dir);
       d.y += 0.2;
-      q.multiply(par.setFromAxisAngle(d.normalize(), i ? s.curl : s.side));
-      d.copy(rig.tailDir[i]!)
+      unit(d);
+      par.x = d.x * sin;
+      par.y = d.y * sin;
+      par.z = d.z * sin;
+      par.w = cos;
+      q.copy(nod).multiply(par);
+      d.copy(dir)
         .applyQuaternion(q)
         .toArray(bent, 3 * i);
-      d.copy(rig.tailDir[i]!)
+      d.copy(dir)
         .applyQuaternion(held.multiply(q))
         .toArray(want, 3 * i);
     }
@@ -176,7 +207,8 @@ export class Tail {
     const still = 1 - ss(this.stay.distanceTo(foot) / f.scale, 0.002, 0.008);
     this.calm += (still - this.calm) * (1 - Math.exp(-dt * (still > this.calm ? 1.5 : 12)));
     // Then it sleeps, and costs nothing: only its thick end still goes along with the breathing.
-    this.idle = !fresh && this.calm > 0.95 && this.tone(hold) < 0.1 && !(this.idle > SLEEP && this.pressed()) ? this.idle + dt : 0;
+    this.tone = 1 - this.calm * (1 - ss(hold, 0.45, 0.8));
+    this.idle = !fresh && this.calm > 0.95 && this.tone < 0.1 && !(this.idle > SLEEP && this.pressed()) ? this.idle + dt : 0;
     if (this.idle > SLEEP) {
       if (this.idle - dt <= SLEEP) for (let k = 0; k < 3 * DOZE; k++) this.bed[k] = p[k]!;
       v.fill(0);
@@ -192,10 +224,13 @@ export class Tail {
     // A tail that has only just come to be is given a moment to find its place first.
     const steps = fresh ? 40 : clamp(Math.ceil(dt / TICK), 1, 5),
       h = fresh ? TICK : Math.min(dt, 0.05) / steps;
-    for (let k = 1; k <= steps && h > 0; k++) {
-      d.lerpVectors(this.last, foot, k / steps);
-      this.step(h, f, hold, upright, ground, around, d.x, d.y, d.z);
+    for (let i = 0; i < TAIL; i++) {
+      const u = i / (TAIL - 1),
+        stiff = lerp(90 - 83 * Math.sqrt(u), 140 - 80 * u, hold) * lerp(0.12, 1, upright);
+      this.haul[i] = 1 - Math.exp(-h * stiff);
+      this.spring[i] = this.tone * (SPRINGY[i]! + 0.15 * hold);
     }
+    for (let k = 1; k <= steps && h > 0; k++) this.step(h, f, ground, around, d.lerpVectors(this.last, foot, k / steps));
     this.bones();
   }
 
@@ -205,9 +240,7 @@ export class Tail {
     par.copy(root);
     for (let i = 0; i < TAIL; i++) {
       const o = this.out[i]!;
-      d.fromArray(p, 3 * i + 3)
-        .sub(at.fromArray(p, 3 * i))
-        .normalize();
+      unit(d.fromArray(p, 3 * i + 3).sub(at.fromArray(p, 3 * i)));
       o.setFromUnitVectors(rig.tailDir[i]!, d.applyQuaternion(inv.copy(par).invert()));
       par.multiply(o);
     }
@@ -232,7 +265,7 @@ export class Tail {
         let deep = Math.abs(TURNS[n]!) * 1e-5;
         if (around) {
           if (around.push(at, from, thick[i]!)) deep += Math.hypot(at.x - x, at.z - z);
-          at.set(x, Math.max(y, around.height(x, y + 0.02, z) + thick[i]!), z);
+          at.set(x, Math.max(y, around.height(at.set(x, y + 0.02, z)) + thick[i]!), z);
         }
         if (deep >= best) continue;
         best = deep;
@@ -243,23 +276,12 @@ export class Tail {
     }
   }
 
-  private step(
-    h: number,
-    f: Frame,
-    hold: number,
-    upright: number,
-    ground: boolean,
-    around: Surroundings | null,
-    x: number,
-    y: number,
-    z: number,
-  ): void {
+  /** foot: where its root is at the end of this step. */
+  private step(h: number, f: Frame, ground: boolean, around: Surroundings | null, foot: THREE.Vector3): void {
     const { p, was, v, ease, lies, face, by, went, will } = this;
     was.set(p);
     this.most = this.fresh ? Infinity : WHIP * h * f.scale;
-    p[0] = x;
-    p[1] = y;
-    p[2] = z;
+    foot.toArray(p);
     const drag = Math.exp(-h * (20 + 30 * this.calm)),
       fall = G * h * h;
     for (let i = 1, k = 3; i <= TAIL; i++, k += 3) {
@@ -269,13 +291,13 @@ export class Tail {
       p[k + 2]! += v[k + 2]! * loss * h;
       ease[i] = lerp(0.1, 1, i / TAIL) * (lies[i] ? 0.6 : 1);
     }
-    this.muscle(h, f, hold, upright);
+    this.muscle(h, f);
     this.touch(f, ground, around);
     for (let n = 0; n < ROUNDS; n++) {
-      this.settle(hold);
+      this.settle();
       if (n & 1) this.lay();
     }
-    this.grip(h, hold);
+    this.grip(h);
     this.lay();
     this.slow();
     for (let i = 1, k = 3; i <= TAIL; i++, k += 3) {
@@ -288,6 +310,8 @@ export class Tail {
       v[k + 1] = b * g;
       v[k + 2] = c * g;
     }
+    const less = 1 - Math.exp(-h * 12),
+      more = 1 - Math.exp(-h * 3);
     for (let i = 0, k = 0; i < TAIL; i++, k += 3) {
       const a = went[k]!,
         b = went[k + 1]!,
@@ -295,8 +319,8 @@ export class Tail {
         // (Of what it asked for, the part that came about.)
         got = a * (p[k + 3]! - was[k + 3]!) + b * (p[k + 4]! - was[k + 4]!) + c * (p[k + 5]! - was[k + 5]!),
         all = a * a + b * b + c * c;
-      const to = all > 1e-14 ? clamp(got / all, lerp(0.5, 0.05, Math.sqrt(i / TAIL)), 1) : 1;
-      will[i]! += (to - will[i]!) * (1 - Math.exp(-h * (to < will[i]! ? 12 : 3)));
+      const to = all > 1e-14 ? clamp(got / all, LEAST[i]!, 1) : 1;
+      will[i]! += (to - will[i]!) * (to < will[i]! ? less : more);
     }
     // What pushes it out of something does not throw it.
     for (let n = 0, e = 0; n < this.faces; n++, e += 4) {
@@ -313,15 +337,15 @@ export class Tail {
    * Muscle draws every link toward the held shape: each joint bends as asked from wherever the link before it really points,
    * and the firmer the hold, the more the whole keeps its direction in the world.
    */
-  private muscle(h: number, f: Frame, hold: number, upright: number): void {
-    const { p, was, want, bent, arc, len, lies, root, rig, will, went } = this;
+  private muscle(h: number, f: Frame): void {
+    const { p, was, want, bent, arc, len, lies, root, rig, will, went, hold } = this;
     let { x: qx, y: qy, z: qz, w: qw } = root,
       px = 0,
       py = 0,
       pz = 0,
       pull = Infinity;
     const swing = SWING * h * f.scale,
-      firm = hold * this.tone(hold);
+      firm = hold * this.tone;
     for (let i = 0, k = 0; i < TAIL; i++, k += 3) {
       // The asked for direction, carried along by the bends so far.
       let x = bent[k]!,
@@ -346,9 +370,7 @@ export class Tail {
       // What lies on the floor stays lying: muscle that lifts the whole tail has to be asked for.
       if (lies[i] && ty > -0.1 * force) ty -= (ty + 0.1 * force) * clamp(1 - 1.6 * hold) * clamp(i / 3);
       const l = len[i + 1]! / Math.sqrt(tx * tx + ty * ty + tz * tz + 1e-12),
-        u = i / (TAIL - 1),
-        stiff = lerp(90 - 83 * Math.sqrt(u), 140 - 80 * u, hold) * lerp(0.12, 1, upright),
-        m = (1 - Math.exp(-h * stiff)) * will[i]! * force;
+        m = this.haul[i]! * will[i]! * force;
       a = (p[k]! + tx * l - p[k + 3]!) * m;
       b = (p[k + 1]! + ty * l - p[k + 4]!) * m;
       c = (p[k + 2]! + tz * l - p[k + 5]!) * m;
@@ -395,11 +417,6 @@ export class Tail {
     }
   }
 
-  /** How much of the muscle beyond the thick end is at work. */
-  private tone(hold: number): number {
-    return 1 - this.calm * (1 - ss(hold, 0.45, 0.8));
-  }
-
   /** Notes every surface near a joint or the middle of a link, as the plane it may not cross. Each is looked for from the joint before, which is on the right side of every wall. */
   private touch(f: Frame, ground: boolean, around: Surroundings | null): void {
     const { p, thick, lies } = this,
@@ -412,17 +429,23 @@ export class Tail {
         n = this.faces;
       lies[i] = 0;
       // (What is felt last has the last word: the floor, not a flank that gives.)
-      if (this.near) this.part(i, r - FUR * f.scale, m);
+      if (this.near) this.part(i, f);
       at.fromArray(p, k);
       if (around) {
-        if (around.push(at, from, r + m)) this.plane(i, 0, p[k]!, p[k + 1]!, p[k + 2]!, m);
-        const y = around.height(at.x, at.y + 0.003 * f.scale, at.z) + r;
+        asked.copy(at);
+        if (around.push(at, from, r + m)) this.plane(i, 0, f);
+        const low = at.y;
+        at.y = low + 0.003 * f.scale;
+        const y = around.height(at) + r;
+        at.y = low;
         const deep = y - p[k + 1]!;
         if (deep > -m) {
           // Deep in a slope too steep to lie on the way out is back, not up.
           slope.set(0, 1, 0);
           if (deep > 0.005 * f.scale && (around.ground(at, slope), slope.y >= 0.6)) slope.set(0, 1, 0);
-          this.note(i, 0, slope.x, slope.y, slope.z, slope.x * p[k]! + slope.y * y + slope.z * p[k + 2]!);
+          slope.toArray(SURFACE);
+          SURFACE[3] = slope.x * p[k]! + slope.y * y + slope.z * p[k + 2]!;
+          this.note(i, 0);
           at.y = Math.max(at.y, y);
         }
         // A link whose ends are both clear can still cut across an edge.
@@ -430,10 +453,10 @@ export class Tail {
           d.fromArray(p, k - 3)
             .add(at)
             .multiplyScalar(0.5);
-          const { x, y: h, z } = d;
+          asked.copy(d);
           if (around.push(d, from, 0.8 * r + m)) {
             at.copy(d);
-            this.plane(i, 1, x, h, z, m);
+            this.plane(i, 1, f);
             at.fromArray(p, k);
             around.push(at, from, r);
           }
@@ -442,22 +465,35 @@ export class Tail {
       } else if (ground) {
         const { up, pos } = f,
           c = up.dot(pos) + r;
-        if (up.dot(at) < c + m) this.note(i, 0, up.x, up.y, up.z, c);
+        if (up.dot(at) < c + m) {
+          up.toArray(SURFACE);
+          SURFACE[3] = c;
+          this.note(i, 0);
+        }
       }
     }
   }
-  /** The surface that moved the point (x, y, z) to `at`, which is m further than it had to go. */
-  private plane(i: number, mid: number, x: number, y: number, z: number, m: number): void {
-    const a = at.x - x,
-      b = at.y - y,
-      c = at.z - z,
+  /** The surface that moved the point `asked` to `at`, which is a margin further than it had to go. */
+  private plane(i: number, mid: number, f: Frame): void {
+    const a = at.x - asked.x,
+      b = at.y - asked.y,
+      c = at.z - asked.z,
       l = Math.sqrt(a * a + b * b + c * c);
-    if (l > 1e-7) this.note(i, mid, a / l, b / l, c / l, (a * at.x + b * at.y + c * at.z) / l - m);
+    if (!(l > 1e-7)) return;
+    SURFACE[0] = a / l;
+    SURFACE[1] = b / l;
+    SURFACE[2] = c / l;
+    SURFACE[3] = (a * at.x + b * at.y + c * at.z) / l - MARGIN * f.scale;
+    this.note(i, mid);
   }
-  private note(i: number, mid: number, x: number, y: number, z: number, c: number): void {
+  private note(i: number, mid: number): void {
     const n = this.faces,
       { face: e, p } = this,
-      k = 3 * i;
+      k = 3 * i,
+      x = SURFACE[0]!,
+      y = SURFACE[1]!,
+      z = SURFACE[2]!,
+      c = SURFACE[3]!;
     if (n === TOUCH) return;
     let on = x * p[k]! + y * p[k + 1]! + z * p[k + 2]!;
     if (mid) on = 0.5 * (on + x * p[k - 3]! + y * p[k - 2]! + z * p[k - 1]!);
@@ -473,8 +509,8 @@ export class Tail {
   }
 
   /** One round of give and take: surfaces, sharpest bends, lengths. */
-  private settle(hold: number): void {
-    const { p, len, ease, face, by, mid, arc } = this;
+  private settle(): void {
+    const { p, len, ease, face, by, mid, arc, spring } = this;
     for (let n = 0, e = 0; n < this.faces; n++, e += 4) {
       const k = 3 * by[n]!,
         x = face[e]!,
@@ -494,7 +530,6 @@ export class Tail {
       p[k + 1]! += y * deep;
       p[k + 2]! += z * deep;
     }
-    const soft = this.tone(hold);
     // Bends. The nearer one is to the sharpest there may be, the more it is shared out over the links around it.
     for (let i = 1, k = 3; i < TAIL; i++, k += 3) {
       const a = len[i]!,
@@ -508,7 +543,7 @@ export class Tail {
       const c = (x0 * x1 + y0 * y1 + z0 * z1) / (a * b),
         // 0 straight .. 1 as sharp as it goes.
         t = Math.max(0, (1 - c) / (1 - COS)),
-        s = t > 1 ? 1 : Math.min(1, soft * (lerp(0.1, 0.012, i / TAIL) + 0.15 * hold) + 0.5 * t * t),
+        s = t > 1 ? 1 : Math.min(1, spring[i]! + 0.5 * t * t),
         o = t > 1 ? 1 - Math.sqrt(1 / t) : 1,
         wa = i > 1 ? ease[i - 1]! : 0,
         wm = 4 * ease[i]!,
@@ -549,9 +584,9 @@ export class Tail {
   }
 
   /** Dry friction: what lies on something and is hardly moved stays where it was. */
-  private grip(h: number, hold: number): void {
+  private grip(h: number): void {
     const { p, was, lies } = this,
-      most = GRIP * G * h * h * clamp(1.2 - hold);
+      most = GRIP * G * h * h * clamp(1.2 - this.hold);
     for (let i = 1, k = 3; i <= TAIL; i++, k += 3) {
       if (!lies[i]) continue;
       const x = p[k]! - was[k]!,
@@ -601,9 +636,8 @@ export class Tail {
         Y = p[k - 2]!,
         Z = p[k - 1]!,
         l = len[i]!,
-        most = i > 1 ? BEND : ROOT,
-        C = Math.cos(most),
-        S = Math.sin(most);
+        C = i > 1 ? COS : COS_ROOT,
+        S = i > 1 ? SIN : SIN_ROOT;
       let x = p[k]! - X,
         y = p[k + 1]! - Y,
         z = p[k + 2]! - Z,
@@ -683,10 +717,11 @@ export class Tail {
     }
   }
   /** Round or over the body of another rat, not through it. All joints that meet one go round it on the same side. */
-  private part(i: number, r: number, margin: number): void {
+  private part(i: number, f: Frame): void {
     const { p, mates: m } = this,
-      k = 3 * i;
-    let deep = -margin,
+      k = 3 * i,
+      r = this.thick[i]! - FUR * f.scale;
+    let deep = -MARGIN * f.scale,
       at = -1;
     for (let j = 0; j < 4 * this.near; j += 4) {
       const x = p[k]! - m[j]!,
@@ -727,10 +762,17 @@ export class Tail {
       this.roundX = x;
       this.roundZ = z;
     }
-    this.note(i, 0, x, y, z, x * X + y * Y + z * Z + far);
+    SURFACE[0] = x;
+    SURFACE[1] = y;
+    SURFACE[2] = z;
+    SURFACE[3] = x * X + y * Y + z * Z + far;
+    this.note(i, 0);
   }
 }
 const UP = new THREE.Vector3(0, 1, 0),
   TURNS = [0, 0.3, -0.3, 0.6, -0.6];
 const COS = Math.cos(BEND),
+  SIN = Math.sin(BEND),
+  COS_ROOT = Math.cos(ROOT),
+  SIN_ROOT = Math.sin(ROOT),
   EASE = 1 / Math.sqrt(1 + BEND * BEND);

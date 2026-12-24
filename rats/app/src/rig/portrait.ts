@@ -183,7 +183,7 @@ export class Studio {
     b.dress(rat.coat, m);
     b.setMorphs(m, 1 - m.eyesOpen, 1 - m.eyesOpen, 0.4, 0, 0);
     this.pose(b, m, rat.coat.dumbo);
-    b.root.updateMatrixWorld(true);
+    b.place();
     b.setLimbs(true);
     const grown = THREE.MathUtils.smoothstep(m.ears, 0.4, 1),
       wide = THREE.MathUtils.lerp(0.138, 0.104, grown);

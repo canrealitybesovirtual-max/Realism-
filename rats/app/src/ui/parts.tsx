@@ -67,7 +67,7 @@ export function Meter({ v, tone = '', label }: { v: number; tone?: '' | 'good' |
   const p = Math.round(clamp01(v) * 100);
   return (
     <span class={`meter ${tone}`} role="meter" aria-label={label} aria-valuemin={0} aria-valuemax={100} aria-valuenow={p}>
-      <i style={{ width: `${p && Math.max(p, 3)}%` }} />
+      <i style={{ transform: `translateX(${(p && Math.max(p, 3)) - 100}%)` }} />
     </span>
   );
 }

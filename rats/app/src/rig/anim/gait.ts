@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import type { Surroundings } from '../../core/types';
-import { clamp, frac, hash, lerp, ss, TAU } from './math';
+import { basisQ, clamp, frac, hang, hash, lerp, square, ss, TAU } from './math';
 import { F, paw, type Pose } from './pose';
 
 /** The rat's body frame in the world (model space = this frame, scaled). */
@@ -11,6 +11,14 @@ export interface Frame {
   fwd: THREE.Vector3;
   left: THREE.Vector3;
   scale: number;
+}
+/** A point of the body in the world. */
+export function toWorld(f: Frame, p: THREE.Vector3, out: THREE.Vector3): THREE.Vector3 {
+  const s = f.scale;
+  out.x = p.x * s;
+  out.y = p.y * s;
+  out.z = p.z * s;
+  return hang(out, f.q, f.pos);
 }
 
 class Foot {
@@ -156,28 +164,28 @@ export class Gait {
     }
     const pad = 0.007 * f.scale,
       y0 = at.y;
-    core.copy(at).sub(f.pos);
-    core.addScaledVector(f.left, -core.dot(f.left)).add(f.pos);
+    square(core.subVectors(at, f.pos), f.left).add(f.pos);
     core.y += 0.03 * f.scale;
     at.y += pad;
     a.push(at, core, pad);
     // Folds and rims this high it steps up onto; what is steeper or drops deeper than a leg is long it does not step into: it lands short of it.
     const most = 0.045 * f.scale,
       top = y0 + STEP_UP * f.scale;
-    at.y = y0;
-    if (Math.abs(a.height(at.x, top, at.z) - y0) > most) {
+    at.y = top;
+    if (Math.abs(a.height(at) - y0) > most) {
       slope.copy(at);
       let near = 0,
         far = 1;
       for (let n = 0; n < 4; n++) {
         const k = (near + far) / 2;
-        if (Math.abs(a.height(lerp(core.x, slope.x, k), top, lerp(core.z, slope.z, k)) - y0) > most) far = k;
+        at.x = lerp(core.x, slope.x, k);
+        at.z = lerp(core.z, slope.z, k);
+        if (Math.abs(a.height(at) - y0) > most) far = k;
         else near = k;
       }
       at.x = lerp(core.x, slope.x, near);
       at.z = lerp(core.z, slope.z, near);
     }
-    at.y = top;
     const y = a.ground(at, slope);
     at.y = y0;
     if (Math.abs(y - y0) <= most) {
@@ -191,7 +199,8 @@ export class Gait {
     if (!a || this.narrow || f.up.y < 0.8) return;
     for (const t of this.feet) {
       if (t.swing || t.free > 0.3) continue;
-      const y = a.height(t.at.x, t.at.y + 0.012 * f.scale, t.at.z);
+      v.copy(t.at).y += 0.012 * f.scale;
+      const y = a.height(v);
       if (Math.abs(y - t.at.y) < 0.045 * f.scale) t.at.y += (y - t.at.y) * (1 - Math.exp(-dt * 30));
     }
   }
@@ -372,7 +381,7 @@ export class Gait {
           t.n.copy(t.nTo);
           t.lift = 0;
           t.h.copy(f.fwd).applyAxisAngle(f.up, clamp(turn * lead, -0.5, 0.5));
-          t.h.addScaledVector(t.n, -t.h.dot(t.n)).normalize();
+          square(t.h, t.n).normalize();
         } else {
           const u = t.u,
             e = u * u * (3 - 2 * u),
@@ -382,7 +391,7 @@ export class Gait {
           t.at.lerpVectors(t.from, t.to, m).addScaledVector(f.up, (t.height + rise * 0.9) * arc);
           t.n.lerpVectors(t.n0, t.nTo, e).normalize();
           t.h.lerpVectors(t.h0, f.fwd, e);
-          t.h.addScaledVector(t.n, -t.h.dot(t.n)).normalize();
+          square(t.h, t.n).normalize();
           // Peel off the toes, fold, then reach with the toes up and settle flat.
           const peel = (fore ? 0.95 : 0.7) * Math.sin(Math.PI * clamp(u / 0.62)),
             reach = (fore ? -0.35 : -0.25) * Math.sin(Math.PI * clamp((u - 0.55) / 0.45));
@@ -436,8 +445,7 @@ export class Gait {
     r.crossVectors(v, w).normalize();
     w.crossVectors(r, v);
     pos.addScaledVector(v, this.toeHeight[i]!);
-    mat.makeBasis(r, v, w);
-    q.setFromRotationMatrix(mat);
+    basisQ(r, v, w, q);
   }
 
   /** Sway of the body with the steps, added to the pose channels by the animator. */
@@ -445,4 +453,3 @@ export class Gait {
     return Math.cos(TAU * (this.phase - c));
   }
 }
-const mat = new THREE.Matrix4();

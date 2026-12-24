@@ -47,6 +47,8 @@ export function dist3(b: Box, x: number, y: number, z: number): number {
   if (h <= 0 && v <= 0) return Math.max(h, v);
   return Math.hypot(Math.max(h, 0), Math.max(v, 0));
 }
+/** Is a point closer to a box than d (> 0)? Most boxes are ruled out by their height alone. */
+export const nearer = (b: Box, x: number, y: number, z: number, d: number): boolean => Math.abs(y - b.y) - b.hy < d && dist3(b, x, y, z) < d;
 
 /** Overlap of two turned boxes (separating axes), with `gap` metres kept between them. */
 export function overlap(a: Box, b: Box, gap = 0): boolean {

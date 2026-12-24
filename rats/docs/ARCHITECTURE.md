@@ -38,6 +38,9 @@ Source is `rats/app` (Vite + TypeScript + three 0.186). The build goes to `rats/
 | `save/` | save/load/migrate/export/import | IndexedDB, else localStorage, else the tab itself; `keep.ts` asks the browser not to throw it away and knows where it will |
 | `main.ts` | | boot, loop, wiring |
 
+## Loading
+`core/net.ts` stands in for `fetch`: it tries again, unpacks what the build has gzipped (`pack` in `vite.config.ts`: shapes, light grid and sounds, which hosts send as they are), and `ahead(files)` fetches in order what is sure to be wanted, so the net works while the processor builds. The lists come from the modules that ask for the files (`lightFiles`, `worldFiles`, `ratFiles`, `handFiles`; `tests/files.test.ts`): a file loaded at the start in a new place belongs on one of them. Pictures go through `render/pictures.ts`, which keeps the file and not the pixels. The triangles of skin, shadow and coat are worked out by `tools/look/bake.mjs`, not in the game.
+
 ## Rat skeleton (fixed names)
 All joints have IDENTITY rest rotation in model space (only translations), so `bone.quaternion` is directly a rotation about model axes (+Z nose, +Y up, +X left). Adult scale is built in (model scale 1 = 300 g adult, nose to tail base about 0.21 m).
 `root > pelvis > spine1 > spine2 > spine3 > spine4 > neck > head`; `head > jaw, nose, ear_l, ear_r, eye_l, eye_r, whisk_l, whisk_r`;

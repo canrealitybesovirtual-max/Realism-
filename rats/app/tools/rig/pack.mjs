@@ -7,6 +7,7 @@ import { EXTMeshoptCompression } from '@gltf-transform/extensions';
 import { MeshoptEncoder, MeshoptSimplifier } from 'meshoptimizer';
 import { encodeToKTX2 } from 'ktx2-encoder';
 import sharp from 'sharp';
+import { squeezeKtx2 } from '../squeeze.mjs';
 
 const [work, out] = process.argv.slice(2, 4).map(p => path.resolve(p));
 fs.mkdirSync(out, { recursive: true });
@@ -143,10 +144,10 @@ for (const [name, o] of Object.entries({ detail: { quality: 82 }, normal: { qual
   if (!process.argv.includes('--ktx')) continue;
   // colour-space-free data: UASTC where error shows (normal, masks, flow), ETC1S for the rest
   const uastc = name === 'normal' || name === 'masks' || name === 'flow';
-  const ktx = await encodeToKTX2(new Uint8Array(fs.readFileSync(src)), {
+  const ktx = squeezeKtx2(Buffer.from(await encodeToKTX2(new Uint8Array(fs.readFileSync(src)), {
     isUASTC: uastc, generateMipmap: true, isPerceptual: false, isSetKTX2SRGBTransferFunc: false, needSupercompression: uastc,
     isNormalMap: name === 'normal', qualityLevel: 200, compressionLevel: 2, enableRDO: uastc, rdoQualityLevel: 1.5, uastcLDRQualityLevel: 1, imageDecoder: decode,
-  });
+  })));
   fs.writeFileSync(path.join(out, `${name}.ktx2`), ktx);
   console.log(name, 'webp', fs.statSync(path.join(out, `${name}.webp`)).size >> 10, 'KB, ktx2', ktx.length >> 10, 'KB');
 }

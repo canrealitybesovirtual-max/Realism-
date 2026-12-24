@@ -27,3 +27,12 @@ function farSide(item: Item): number {
 
 export const nearFirst = (a: Item, b: Item): number =>
   a.groupOrder - b.groupOrder || a.renderOrder - b.renderOrder || farSide(a) - farSide(b) || a.id - b.id;
+
+/**
+ * What is mostly hidden by things as large as itself, so that near and far cannot tell: a sheet under the covers, window frames behind the
+ * curtain, walls behind their mouldings, what closes the gaps behind those, and the garden outside. These come after everything else, in this order.
+ */
+const LAST = { sheet: 1, joinery: 1, wall: 2, backing: 3, garden: 4 };
+export function hiddenLast(scene: Object3D): void {
+  for (const [name, place] of Object.entries(LAST)) scene.getObjectByName(name)!.renderOrder = place;
+}

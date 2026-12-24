@@ -2,7 +2,7 @@ import type { Housing } from '../core/types';
 import { CAGE, D, DIVIDER_Z, cageFloor } from './kinds';
 import type { Placed } from './layout';
 import { noise3 } from './noise';
-import { distXZ } from './shapes';
+import { distXZ, type Box } from './shapes';
 
 const NX = 49;
 const NZ = 81;
@@ -18,6 +18,10 @@ const BANK = 0.0095;
 /** How far from a thing the pile has forgotten it, and where between the two it is lowest: rats walk round things, close along their sides. */
 const APART = 0.075;
 const TRACK = { at: 0.032, deep: 0.0045, wide: 0.017 } as const;
+
+/** Where a vertex of the field lies. */
+const alongX = (k: number): number => CAGE.x0 + (k % NX) * BED_CELL.x;
+const alongZ = (k: number): number => CAGE.z0 + Math.floor(k / NX) * BED_CELL.z;
 
 const smooth = (t: number): number => {
   const k = Math.min(1, Math.max(0, t));
@@ -38,6 +42,10 @@ export class Bedding {
   readonly field = new Float32Array(NX * NZ);
   /** Bumped when `field` changes, for the renderer. */
   version = 1;
+  /** The pile without anything in it, by whether the divider is in, and how high crumbs reach up the foot of things: the slow parts of `rest`. */
+  private readonly pile = new Float64Array(NX * NZ);
+  private readonly crumbs = Float64Array.from({ length: NX * NZ }, (_, k) => 0.003 + 0.0024 * noise3(alongX(k) * 30, alongZ(k) * 30, 3));
+  private split: boolean | null = null;
   private kind: Housing['bedding'] = 'none';
   private base = 0;
   private seen = '';
@@ -54,8 +62,12 @@ export class Bedding {
     const now = `${h.bedding}${h.divider}${[...inside, ...spouts].map(p => [p.kind, p.item.variant, p.x, p.z, p.yaw].join()).join(';')}`;
     if (now === this.seen) return;
     this.seen = now;
-    for (let j = 0; j < NZ; j++)
-      for (let i = 0; i < NX; i++) this.rest[j * NX + i] = heaped(CAGE.x0 + i * BED_CELL.x, CAGE.z0 + j * BED_CELL.z, h, inside, spouts);
+    if (this.split !== h.divider) {
+      this.split = h.divider;
+      for (let k = 0; k < this.pile.length; k++) this.pile[k] = heaped(alongX(k), alongZ(k), h.divider);
+    }
+    const things = inside.map(p => ({ p, boxes: p.kind === 'gap' ? p.boxes : p.boxes.slice(0, 1) }));
+    for (let k = 0; k < this.rest.length; k++) this.rest[k] = round(alongX(k), alongZ(k), this.pile[k]!, this.crumbs[k]!, things, spouts);
     this.add();
   }
   /** Fresh or raked bedding lies as it was heaped in. */
@@ -138,10 +150,10 @@ const SPOUT = 0.05;
 /** What stands in the bedding with a foot of its own. */
 const GROUNDED: ReadonlySet<string> = new Set(['foodBowl', 'wheel', 'tunnel', 'nestBox', 'chewBlock', 'digBox', 'lever', 'gap']);
 
-/** Height over the level where nobody has walked yet. */
-function heaped(x: number, z: number, h: Housing, placed: readonly Placed[], spouts: readonly Placed[]): number {
+/** Height over the level where nothing stands and nobody has walked yet. */
+function heaped(x: number, z: number, divider: boolean): number {
   const ex = Math.min(x - CAGE.x0, CAGE.x1 - x);
-  const ez = Math.min(z - CAGE.z0, CAGE.z1 - z, h.divider ? Math.abs(z - DIVIDER_Z) : 9);
+  const ez = Math.min(z - CAGE.z0, CAGE.z1 - z, divider ? Math.abs(z - DIVIDER_Z) : 9);
   const e = Math.min(ex, ez);
   let y = -0.0015 + 0.0105 * noise3(x * 8 + 3, z * 8, 5) + 0.0062 * noise3(x * 17, z * 17 + 7, 2) + 0.0026 * noise3(x * 34, z * 34, 4);
   // Kicked up against the wire: a crest that wanders to and fro and dies down here and there, sloping off to the bars.
@@ -152,7 +164,17 @@ function heaped(x: number, z: number, h: Housing, placed: readonly Placed[], spo
   // At the bars themselves the pile leans on them, never far from the lip of the tray. The door swings out over a low sill.
   y *= 0.4 + 0.6 * smooth(e / 0.016);
   const d = CAGE.door;
-  y = Math.min(y, 0.003 + 0.5 * Math.hypot(CAGE.x1 - x, Math.max(0, d.z0 - z, z - d.z1)));
+  return Math.min(y, 0.003 + 0.5 * Math.hypot(CAGE.x1 - x, Math.max(0, d.z0 - z, z - d.z1)));
+}
+/** The same round what stands there; `foot` is how high the crumbs reach at this spot. */
+function round(
+  x: number,
+  z: number,
+  y: number,
+  foot: number,
+  things: readonly { p: Placed; boxes: readonly Box[] }[],
+  spouts: readonly Placed[],
+): number {
   // Rats sit to drink: it is packed down there, and the spout stays free.
   for (const p of spouts) {
     const off = Math.hypot(x - p.x - Math.sin(p.yaw) * SPOUT, z - p.z - Math.cos(p.yaw) * SPOUT);
@@ -160,14 +182,12 @@ function heaped(x: number, z: number, h: Housing, placed: readonly Placed[], spo
   }
   let near = 0;
   let by = 0;
-  for (const p of placed) {
-    const d =
-      p.kind === 'foodBowl'
-        ? Math.hypot(x - p.x, z - p.z) - D.bowl.r
-        : Math.min(...(p.kind === 'gap' ? p.boxes : [p.boxes[0]!]).map(q => distXZ(q, x, z)));
+  for (const { p, boxes } of things) {
+    let d = Infinity;
+    if (p.kind === 'foodBowl') d = Math.hypot(x - p.x, z - p.z) - D.bowl.r;
+    else for (const q of boxes) d = Math.min(d, distXZ(q, x, z));
     if (d > APART) continue;
     // A few crumbs high against its foot, so that no seam shows.
-    const foot = 0.003 + 0.0024 * noise3(x * 30, z * 30, 3);
     let here = d > 0 ? foot * Math.exp(-((d / 0.014) ** 2)) - TRACK.deep * Math.exp(-(((d - TRACK.at) / TRACK.wide) ** 2)) : under(p, x, z, d, foot);
     if (p.kind === 'tunnel' && d > 0) here += BANK * 0.7 * Math.exp(-((d / 0.02) ** 2));
     for (const k of p.keep) {

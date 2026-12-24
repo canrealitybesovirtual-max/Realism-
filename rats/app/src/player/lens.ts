@@ -39,12 +39,11 @@ export class Lens {
       s.fragmentShader = s.fragmentShader
         .replace('#include <common>', '#include <common>\nvarying float vThin; uniform vec3 uRat; uniform float uRound, uGone;')
         .replace(
-          '#include <opaque_fragment>',
-          // Soft toward the sides; a little less light is held back than by the bar itself, as two eyes would have it.
-          // What is left of a bar in front is a shade, never a light: its glint and most of its shine are spread too wide to be seen.
+          '#include <metalnessmap_fragment>',
+          // Soft toward the sides; a little less light is held back than by the bar itself, as two eyes would have it. Worked out before the
+          // light, which a bar that cannot be seen does without.
           `{ float round = clamp( dot( normalize( vNormal ), normalize( vViewPosition ) ), 0.0, 1.0 ), away = vViewPosition.z;
           diffuseColor.a *= mix( 1.0, ( 1.0 - vThin ) * 1.1 * round * round, smoothstep( 0.0, 0.35, vThin ) );
-          outgoingLight = max( vec3( 0.0 ), outgoingLight - 0.9 * vThin * reflectedLight.directSpecular ) * ( 1.0 - 0.55 * vThin );
           float near = 1.0 - smoothstep( 0.26, 0.56, away );
           if ( uRat.z < 0.0 ) {
             float beside = distance( vViewPosition.xy * uRat.z / away, uRat.xy ), before = smoothstep( 0.015, 0.05, - uRat.z - away );
@@ -52,6 +51,12 @@ export class Lens {
           }
           diffuseColor.a *= 1.0 - uGone * near;
           if ( diffuseColor.a < 0.004 ) discard; }
+        #include <metalnessmap_fragment>`,
+        )
+        .replace(
+          '#include <opaque_fragment>',
+          // What is left of a bar in front is a shade, never a light: its glint and most of its shine are spread too wide to be seen.
+          `outgoingLight = max( vec3( 0.0 ), outgoingLight - 0.9 * vThin * reflectedLight.directSpecular ) * ( 1.0 - 0.55 * vThin );
         #include <opaque_fragment>`,
         );
     };

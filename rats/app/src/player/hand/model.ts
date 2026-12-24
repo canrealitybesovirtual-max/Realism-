@@ -6,6 +6,7 @@ import * as THREE from 'three';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { clone } from 'three/addons/utils/SkeletonUtils.js';
+import { picture } from '../../render/pictures';
 import { DETAIL_LAYER } from '../../render/quality';
 import { FINGER_JOINTS, POSE_SIZE } from './poses';
 
@@ -21,22 +22,17 @@ export interface HandAssets {
   dispose(): void;
 }
 
+const BASE = `${import.meta.env.BASE_URL}assets/hand/`;
+/** The files `loadHand` will ask for. */
+export const handFiles = (): string[] => ['hand.glb', 'skin_c.webp', 'skin_n.webp', 'skin_r.webp', 'knit_c.webp', 'knit_n.webp'].map(f => BASE + f);
+
 /** `small` keeps the textures at half size, for devices short of memory. */
-export async function loadHand(small: boolean, base = `${import.meta.env.BASE_URL}assets/hand/`): Promise<HandAssets> {
+export async function loadHand(small: boolean, base = BASE): Promise<HandAssets> {
   const tex = async (name: string, srgb: boolean, size: number): Promise<THREE.Texture> => {
-    const r = await fetch(base + name);
-    if (!r.ok) throw new Error(`${name}: ${r.status}`);
-    const o: ImageBitmapOptions = {
-      premultiplyAlpha: 'none',
-      colorSpaceConversion: 'none',
-      ...(small && { resizeWidth: size / 2, resizeHeight: size / 2, resizeQuality: 'high' }),
-    };
-    const t = new THREE.Texture((await createImageBitmap(await r.blob(), o)) as unknown as HTMLImageElement);
-    t.flipY = false;
+    const t = await picture(base + name, small ? { resizeWidth: size / 2, resizeHeight: size / 2, resizeQuality: 'high' } : {});
     t.wrapS = t.wrapT = THREE.RepeatWrapping;
     t.anisotropy = 4;
     t.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace;
-    t.needsUpdate = true;
     return t;
   };
   const [gltf, colour, bumps, rough, stitch, knit] = await Promise.all([
@@ -94,6 +90,8 @@ void RE_Direct_Skin( const in IncidentLight directLight, const in vec3 geometryP
   vec3 wrapped = saturate( ( d + spread ) / ( ( 1.0 + spread ) * ( 1.0 + spread ) ) );
   reflectedLight.directDiffuse += max( wrapped - saturate( d ), vec3( 0.0 ) ) * directLight.color * BRDF_Lambert( material.diffuseContribution );
 }
+#undef FACES
+#define FACES( l ) true
 #undef RE_Direct
 #define RE_Direct RE_Direct_Skin`,
     );

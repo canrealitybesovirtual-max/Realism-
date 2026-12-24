@@ -22,7 +22,8 @@ import type { Placed } from './layout';
 import { WorldModel } from './model';
 import { box, type Box } from './shapes';
 import type { Materials } from './look/materials';
-import { View } from './look/view';
+import type { Litter } from './look/textures';
+import { View, viewFiles } from './look/view';
 
 export interface WorldOptions {
   map: RoomMap;
@@ -48,9 +49,13 @@ export interface WorldExtras {
   dispose(): void;
 }
 
+const litter = (bedding?: Housing['bedding']): Litter => (bedding && bedding !== 'none' ? bedding : 'paper');
+/** The files `createWorld` will ask for. */
+export const worldFiles = (bedding: Housing['bedding']): string[] => viewFiles(litter(bedding));
+
 export async function createWorld(o: WorldOptions): Promise<World & WorldExtras> {
   const model = new WorldModel(o.map, o.bus, o.rng),
-    view = await View.load(model, o.loadModel, o.bedding && o.bedding !== 'none' ? o.bedding : 'paper');
+    view = await View.load(model, o.loadModel, litter(o.bedding));
   return new LiveWorld(model, view);
 }
 

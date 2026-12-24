@@ -3,7 +3,7 @@
 //   lie     Int8 x4           direction the hair lies in (model space, welded across UV seams) and hair length 0..1
 //   region  Uint8 x4          ear (thin, lit through), wet nose leather, himalayan points, paws
 //   form    Uint8 x4          hollows of the body (128 flat, more = hollow), then for ears: rim 0..1, way from root to tip, angle about the root
-//   index   Uint16/32         the triangles that carry hair, for the shells (level 0 and 1)
+//   index   Uint16/32         the triangles that are drawn, run after run: skin, shadow caster, and coat from fine to coarse (level 0 and 1)
 // Run again whenever tools/rig/pack.mjs has written new GLBs or textures.
 import fs from 'node:fs';
 import path from 'node:path';
@@ -11,6 +11,32 @@ import { NodeIO } from '@gltf-transform/core';
 import { EXTMeshoptCompression } from '@gltf-transform/extensions';
 import { MeshoptDecoder, MeshoptEncoder } from 'meshoptimizer';
 import sharp from 'sharp';
+import { reducer } from './reduce.mjs';
+
+/** Triangles and slack (metres) of the meshes drawn at each level. The scan has far more than a picture can show: 20k of them stay
+ *  within a tenth of a millimetre of all 55k. */
+const MESH = [
+  {
+    skin: [20000, 0.00012],
+    shade: [2600, 0.0008],
+    fur: [
+      [7000, 0.0003],
+      [4200, 0.0005],
+      [2600, 0.0008],
+      [1800, 0.0012],
+    ],
+  },
+  {
+    skin: [9000, 0.0003],
+    shade: [2600, 0.0008],
+    fur: [
+      [4200, 0.0005],
+      [2600, 0.0008],
+      [1800, 0.0012],
+    ],
+  },
+  { skin: [3700, 0.0004], shade: [1800, 0.0016], fur: [] },
+];
 
 const dir = path.resolve(process.argv[2] ?? 'public/assets/rat');
 await MeshoptDecoder.ready;
@@ -248,9 +274,7 @@ for (const level of [0, 1, 2]) {
       1 - st(-0.112, -0.078, p[2]),
     );
     region.set(
-      [ear, 1 - st(0.0028, 0.0062, toNose), point, Math.min(1, paw + shin * low * low)].map(v =>
-        Math.round(Math.min(1, Math.max(0, v)) * 255),
-      ),
+      [ear, 1 - st(0.0028, 0.0062, toNose), point, Math.min(1, paw + shin * low * low)].map(v => Math.round(Math.min(1, Math.max(0, v)) * 255)),
       i * 4,
     );
     form.set(
@@ -258,22 +282,33 @@ for (const level of [0, 1, 2]) {
       i * 4,
     );
   }
-  const L = { vertices: n, lie: put(lie), region: put(region), form: put(form) };
-  if (level < 2) {
-    const keep = [];
-    for (let t = 0; t < I.length; t += 3)
-      if (Math.max(len[I[t]], len[I[t + 1]], len[I[t + 2]]) > 0.025 && Math.min(skin[I[t]], skin[I[t + 1]], skin[I[t + 2]]) < 0.9)
-        keep.push(I[t], I[t + 1], I[t + 2]);
-    const idx = n > 65535 ? new Uint32Array(keep) : new Uint16Array(keep);
-    L.index = put(idx);
-    L.indices = idx.length;
-    L.wide = n > 65535;
-  }
+  const hair = [];
+  for (let t = 0; t < I.length; t += 3)
+    if (Math.max(len[I[t]], len[I[t + 1]], len[I[t + 2]]) > 0.025 && Math.min(skin[I[t]], skin[I[t + 1]], skin[I[t + 2]]) < 0.9)
+      hair.push(I[t], I[t + 1], I[t + 2]);
+  const { skin: whole, shade, fur } = MESH[level],
+    reduce = await reducer(
+      P,
+      N,
+      J,
+      Float64Array.from(W, w => w / wmax),
+      rig.joints,
+    ),
+    runs = [reduce(I, ...whole), reduce(I, ...shade), ...fur.map(f => reduce(hair, ...f))],
+    all = runs.flatMap(r => [...r]);
+  const L = {
+    vertices: n,
+    lie: put(lie),
+    region: put(region),
+    form: put(form),
+    index: put(n > 65535 ? new Uint32Array(all) : new Uint16Array(all)),
+    runs: runs.map(r => r.length),
+  };
   meta.levels.push(L);
   const hist = new Array(10).fill(0);
   for (let i = 0; i < n; i++) hist[Math.min(9, Math.floor(len[i] * 10))]++;
   console.log(
-    `lod${level}: ${n} vertices, ${I.length / 3} triangles, ${(L.indices ?? 0) / 3} with hair; length histogram ${hist.join(' ')}`,
+    `lod${level}: ${n} vertices, ${I.length / 3} triangles, ${hair.length / 3} with hair, drawn as ${L.runs.map(r => r / 3).join(' + ')}; length histogram ${hist.join(' ')}`,
   );
 }
 fs.writeFileSync(path.join(dir, 'look.bin'), Buffer.concat(chunks));

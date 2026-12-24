@@ -1,6 +1,6 @@
 import type { GameState, SaveStore } from '../core/types';
 import { bestBackend, type Backend } from './backend';
-import { pack, SaveError, seal, unseal } from './codec';
+import { packGame, SaveError, seal, unseal } from './codec';
 import { migrate, type Opened } from './migrate';
 import { takeOver } from './windows';
 
@@ -69,7 +69,7 @@ export function createStore(options: StoreOptions = {}): SaveStore {
   const write = async (s: GameState): Promise<void> => {
     if (refused) throw new SaveError(refused);
     s.time.savedAt = now();
-    const text = seal(pack(s)),
+    const text = seal(packGame(s)),
       entries: Record<string, string> = { current: text };
     if (last) {
       entries.previous = last;
@@ -137,7 +137,7 @@ export function createStore(options: StoreOptions = {}): SaveStore {
         });
       return job;
     },
-    toText: s => seal(pack(s)),
+    toText: s => seal(packGame(s)),
     fromText(t) {
       const json = unseal(t);
       let raw: unknown;

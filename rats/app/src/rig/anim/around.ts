@@ -18,6 +18,8 @@ interface Thing {
   solids: Solid[];
   /** Those of them that can be stood on. */
   floors: Solid[];
+  /** The space its walls enclose, when it is nothing but walls: whatever is well inside has nothing to do with it. */
+  room?: THREE.Box3;
 }
 /** A round bar: perch or rope. */
 interface Pole {
@@ -28,10 +30,11 @@ interface Pole {
   r: number;
   perch: boolean;
 }
-type Shape = Pick<Thing, 'reach' | 'solids'>;
+type Shape = Pick<Thing, 'reach' | 'solids' | 'room'>;
 type Places = Pick<World, 'floorAt' | 'softAt' | 'version'>;
 
-const v = new THREE.Vector3();
+const v = new THREE.Vector3(),
+  FOUND = new Float64Array(1);
 /** Half the length over which a slope is felt (m). */
 const PAW = 0.006;
 /** The doorway of a nest box is cut this far above its foot (m). */
@@ -50,7 +53,7 @@ function walls(hx: number, hz: number, h: number, t: number, hole: Hole | null =
 }
 
 function shape(it: PlacedItem, world: Places): Shape | null {
-  const soft = (x: number, z: number): number => world.softAt(it.id, x, z) - it.y;
+  const soft = (at: Float64Array): number => world.softAt(it.id, at[0]!, at[2]!) - it.y;
   switch (it.kind) {
     case 'nestBox': {
       const n = D.nest,
@@ -113,7 +116,7 @@ function shape(it: PlacedItem, world: Places): Shape | null {
 }
 /** A board that climbs by `rise` over `run` along z, from its low end at -run / 2. */
 const slope = (half: number, run: number, rise: number, lift: number): Field =>
-  new Field((_x, z) => lift + rise * (z / run + 0.5), half, -run / 2, run / 2, D.ramp.t);
+  new Field(at => lift + rise * (at[2]! / run + 0.5), half, -run / 2, run / 2, D.ramp.t);
 
 /**
  * What a rat's body can feel of the place it is in: the ground under each paw, walls beside it, a perch in its grip.
@@ -163,14 +166,20 @@ export class Around implements Surroundings {
       new Panel(2, z[1] + t, t, [x[0], c.y - 0.05], [x[1], top]),
       new Panel(1, top + t, t, [x[0], z[0]], [x[1], z[1]]),
     ];
-    if (housing.divider) solids.push(new Panel(2, DIVIDER_Z, 0.003, [x[0], c.y], [x[1], top]));
+    const inner: Solid[] = [];
+    if (housing.divider) inner.push(new Panel(2, DIVIDER_Z, 0.003, [x[0], c.y], [x[1], top]));
     if (housing.cage === 'tall') {
       const r = DECK.ramp,
         foot = cageFloor(housing);
-      solids.push(new Panel(1, deckTop - DECK.thick / 2, DECK.thick / 2, [x[0], DECK.z0], [x[1], DECK.z1]));
+      inner.push(new Panel(1, deckTop - DECK.thick / 2, DECK.thick / 2, [x[0], DECK.z0], [x[1], DECK.z1]));
       add('cage', x[0] + r.w / 2, foot, (r.z0 + r.z1) / 2, Math.PI, { reach: 0.3, solids: [slope(r.w / 2, r.z1 - r.z0, deckTop - foot, 0)] });
     }
-    add('cage', 0, 0, 0, 0, { reach: Infinity, solids });
+    add('cage', 0, 0, 0, 0, {
+      reach: Infinity,
+      solids,
+      room: new THREE.Box3(new THREE.Vector3(x[0], -Infinity, z[0]), new THREE.Vector3(x[1], top, z[1])),
+    });
+    if (inner.length) add('cage', 0, 0, 0, 0, { reach: Infinity, solids: inner });
     for (const p of perches(housing)) this.bar('cage', p.a, p.b, PERCH_R, true);
   }
   /** A ramp leans on whatever stands at its high end: its rise shows in how high that is. */
@@ -205,25 +214,29 @@ export class Around implements Surroundings {
     this.rat = rt;
     const b = rt.body,
       z = (this.zone = rt.rat.where),
-      far = 0.3 * rt.morph.scale;
-    this.near.length = 0;
-    this.bars.length = 0;
+      far = 0.3 * rt.morph.scale,
+      { near, bars } = this;
+    // (Cut to length only at the end: a list that is emptied first grows from nothing again.)
+    let things = 0,
+      poles = 0;
     this.pole = null;
     for (const s of this.things) {
       const dx = b.pos.x - s.x,
         dz = b.pos.z - s.z,
         r = s.reach + far;
-      if (s.zone === z && dx * dx + dz * dz < r * r) this.near.push(s);
+      if (s.zone === z && dx * dx + dz * dz < r * r) near[things++] = s;
     }
+    near.length = things;
     // One too big for the tube it stands in is squeezed, not turned inside out.
-    for (const s of this.near) for (const t of s.solids) if (t instanceof Tube) t.within = this.inside(s, t, b.pos);
+    for (const s of near) for (const t of s.solids) if (t instanceof Tube) t.within = this.inside(s, t, b.pos);
     for (const p of this.poles) {
       if (p.zone !== z) continue;
       const k = v.subVectors(b.pos, p.a).dot(p.dir),
         d = v.addScaledVector(p.dir, -mid(k, 0, p.length)).length();
-      if (d < far) this.bars.push(p);
+      if (d < far) bars[poles++] = p;
       if (p.perch && b.mode === 'ground' && k > -0.02 && k < p.length + 0.02 && d < p.r + 0.012) this.pole = p;
     }
+    bars.length = poles;
   }
 
   private inside(s: Thing, t: Tube, p: THREE.Vector3): boolean {
@@ -266,7 +279,13 @@ export class Around implements Surroundings {
       }
   }
 
-  height(x: number, y: number, z: number): number {
+  height(p: THREE.Vector3): number {
+    this.find(p);
+    return FOUND[0]!;
+  }
+  /** Leaves the height in FOUND. (Asked for hundreds of times a frame: a number that is handed back is garbage a moment later.) */
+  private find(p: THREE.Vector3): void {
+    const { x, y, z } = p;
     const floor = this.world.floorAt(this.zone, x, z);
     let best = floor === floor ? floor : -Infinity;
     this.on = null;
@@ -284,10 +303,10 @@ export class Around implements Surroundings {
       best = H[0]! + s.y;
       this.on = s;
     }
-    return best;
+    FOUND[0] = best;
   }
   ground(p: THREE.Vector3, normal: THREE.Vector3): number {
-    const y = this.height(p.x, p.y, p.z);
+    const y = this.height(p);
     normal.set(0, 1, 0);
     if (y === -Infinity) return this.rat ? backs(this.rat, p, NaN, normal) : y;
     // The slope over a paw's length, on whatever it stands on; at an edge the side that is there speaks for both.
@@ -297,10 +316,10 @@ export class Around implements Surroundings {
     normal.normalize();
     return this.rat ? backs(this.rat, p, y, normal) : y;
   }
-  /** How much higher the same surface is a little to one side, NaN when it ends before. (The ground of a zone never does, however steep.) */
+  /** How much higher the same surface is a little to one side, NaN when it ends before. (The ground of a zone may be as steep as it likes, but a bed has an edge.) */
   private step(p: THREE.Vector3, dx: number, dz: number, y: number, on: Thing | null): number {
-    const h = this.height(p.x + dx, p.y + PAW, p.z + dz);
-    return this.on === on && (!on || Math.abs(h - y) < 2 * PAW) ? h - y : NaN;
+    const h = this.height(v.set(p.x + dx, p.y + PAW, p.z + dz));
+    return this.on === on && (on ? Math.abs(h - y) < 2 * PAW : h > -Infinity) ? h - y : NaN;
   }
 
   grip(at: THREE.Vector3, out: number, normal: THREE.Vector3): boolean {
@@ -328,6 +347,7 @@ export class Around implements Surroundings {
   push(p: THREE.Vector3, from: THREE.Vector3, r: number): boolean {
     let moved = false;
     for (const s of this.near) {
+      if (s.room && within(s.room, p, r) && within(s.room, from, r)) continue;
       const dx = p.x - s.x,
         dz = p.z - s.z,
         ex = from.x - s.x,
@@ -349,17 +369,34 @@ export class Around implements Surroundings {
       p.y = s.y + P[1];
       p.z = s.z - P[0] * s.sin + P[2] * s.cos;
     }
-    for (const b of this.bars) {
-      const k = v.subVectors(p, b.a).dot(b.dir);
-      if (k < 0 || k > b.length) continue;
-      const d = v.addScaledVector(b.dir, -k).length();
-      if (d >= b.r + r) continue;
+    for (const { a, dir, length, r: thick } of this.bars) {
+      let x = p.x - a.x,
+        y = p.y - a.y,
+        z = p.z - a.z;
+      const k = x * dir.x + y * dir.y + z * dir.z;
+      if (k < 0 || k > length) continue;
+      x -= dir.x * k;
+      y -= dir.y * k;
+      z -= dir.z * k;
+      const d = Math.sqrt(x * x + y * y + z * z);
+      if (d >= thick + r) continue;
       moved = true;
-      if (d < 1e-5) p.y += b.r + r;
-      else p.addScaledVector(v, (b.r + r) / d - 1);
+      if (d < 1e-5) p.y += thick + r;
+      else {
+        const g = (thick + r) / d - 1;
+        p.x += x * g;
+        p.y += y * g;
+        p.z += z * g;
+      }
     }
     return moved;
   }
 }
+/** Is a ball of radius r inside, and touching no side? (With a hair to spare, for one that has just been put against a wall.) */
+const within = (b: THREE.Box3, p: THREE.Vector3, r: number): boolean => {
+  const { min, max } = b,
+    d = r + 1e-6;
+  return p.x - min.x > d && max.x - p.x > d && p.z - min.z > d && max.z - p.z > d && max.y - p.y > d;
+};
 /** Slope from the heights a step before and after (NaN: nothing there). */
 const tilt = (a: number, b: number): number => (a !== a ? (b !== b ? 0 : b / PAW) : b !== b ? -a / PAW : (b - a) / (2 * PAW));

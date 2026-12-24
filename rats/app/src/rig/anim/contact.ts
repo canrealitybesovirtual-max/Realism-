@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import type { Morph, Surroundings } from '../../core/types';
-import type { Frame } from './gait';
-import { clamp } from './math';
+import { type Frame, toWorld } from './gait';
+import { clamp, hang } from './math';
 import { C, type Pose } from './pose';
 import { bone, type Rig } from './rig';
 
@@ -67,7 +67,6 @@ const ROOM = 0.032;
 
 const c = new THREE.Vector3(),
   n = new THREE.Vector3(),
-  w = new THREE.Vector3(),
   from = new THREE.Vector3(),
   arm = new THREE.Vector3(),
   steep = new THREE.Vector3(),
@@ -76,17 +75,18 @@ const c = new THREE.Vector3(),
 
 /** How far a ball at p has to be lifted to lie on the ground, and on the ridges on either side of its middle when that is folded. */
 function rise(around: Surroundings, p: THREE.Vector3, r: number): number {
-  let y = around.height(p.x, p.y, p.z) + r;
+  let y = around.height(p) + r;
   if (around.rough) {
-    const a = SIDE * r,
+    const { x, z } = p,
+      a = SIDE * r,
       b = Math.sqrt(1 - SIDE * SIDE) * r;
-    y = Math.max(
-      y,
-      around.height(p.x + a, p.y, p.z) + b,
-      around.height(p.x - a, p.y, p.z) + b,
-      around.height(p.x, p.y, p.z + a) + b,
-      around.height(p.x, p.y, p.z - a) + b,
-    );
+    for (let i = 0; i < 4; i++) {
+      p.x = i === 0 ? x + a : i === 1 ? x - a : x;
+      p.z = i === 2 ? z + a : i === 3 ? z - a : z;
+      y = Math.max(y, around.height(p) + b);
+    }
+    p.x = x;
+    p.z = z;
   }
   return y - p.y;
 }
@@ -102,7 +102,10 @@ export class Contact {
   giveZ = 0;
   /** How deep something still is where it may not be (m): the place is too small for the posture. */
   left = 0;
+  /** Per ball: its middle as seen from its joint in the standing rat, where it is now in the rat, and where in the world. */
+  private readonly arm: readonly THREE.Vector3[];
   private readonly mid = BALLS.map(() => new THREE.Vector3());
+  private readonly world = BALLS.map(() => new THREE.Vector3());
   private readonly gain = new Float64Array(2 + 2 * BENDS.length);
   constructor(
     private readonly rig: Rig,
@@ -110,7 +113,9 @@ export class Contact {
     private readonly Q: readonly THREE.Quaternion[],
     /** Works out joints from channels again. */
     private readonly spine: (p: Pose) => void,
-  ) {}
+  ) {
+    this.arm = BALLS.map(b => b.at.clone().sub(rig.at[b.joint]!));
+  }
 
   /**
    * floor: how much of the ground counts (0 in the air, and in the wheel, whose rim is wall and ground in one).
@@ -134,10 +139,10 @@ export class Contact {
   /** Is ball i in something? n = the way out in the body's own axes, as long as it is deep. */
   private ask(i: number, f: Frame, m: Morph, around: Surroundings | null, floor: number): boolean {
     const b = BALLS[i]!,
-      at = this.mid[i]!,
+      at = this.mid[i]!.copy(this.arm[i]!),
       s = f.scale,
       big = b.joint === HEAD ? m.head : 1;
-    at.copy(b.at).sub(this.rig.at[b.joint]!).multiplyScalar(big).applyQuaternion(this.Q[b.joint]!).add(this.P[b.joint]!);
+    hang(at.multiplyScalar(big), this.Q[b.joint]!, this.P[b.joint]!);
     const round = b.fat * Math.max(0, m.fat) + b.belly * m.belly + b.pup * m.pup,
       low = (b.floor * big + round) * s;
     if (!around) {
@@ -146,15 +151,14 @@ export class Contact {
       n.set(0, over * floor, 0);
       return true;
     }
-    c.copy(at).multiplyScalar(s).applyQuaternion(f.q).add(f.pos);
-    w.copy(c);
+    const w = toWorld(f, at, this.world[i]!);
+    c.copy(w);
     if (b.from < 0)
       from
         .copy(f.up)
         .multiplyScalar(0.04 * s)
         .add(f.pos);
-    else from.copy(this.mid[b.from]!).multiplyScalar(s).applyQuaternion(f.q).add(f.pos);
-    around.push(c, from, (b.wall * big + 0.6 * round) * s);
+    around.push(c, b.from < 0 ? from : this.world[b.from]!, (b.wall * big + 0.6 * round) * s);
     if (floor > 0) {
       const y = rise(around, c, low);
       if (y > 0.003) {
@@ -219,6 +223,7 @@ export class Contact {
   }
   /** How far a point moves along n when it is turned about an axis through `o`, per radian. */
   private lever(a: THREE.Vector3, o: THREE.Vector3, at: THREE.Vector3): number {
-    return a.dot(arm.subVectors(at, o).cross(n));
+    arm.subVectors(at, o).cross(n);
+    return a.x * arm.x + a.y * arm.y + a.z * arm.z;
   }
 }

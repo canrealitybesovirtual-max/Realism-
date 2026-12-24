@@ -62,13 +62,19 @@ float gLock = 0.0;
 const vec3 WHITE_HAIR = vec3( 0.80, 0.765, 0.70 );
 float lum3( vec3 c ) { return dot( c, vec3( 0.2126, 0.7152, 0.0722 ) ); }
 
+/** How uneven the coat is at this spot: the same for every hair asked about, so it is looked up once, before the first. */
+vec4 gUneven, gMottle; float gStripe = 0.0;
+void coatNoise() {
+  vec3 q = vRest + uSeed.xyz * 0.37;
+  gUneven = uneven( q * 11.0 ); gMottle = uneven( q * 37.0 );
+  if ( uCoat.y > 0.0 ) gStripe = uneven( vec3( vRest.z * 7.0 + uSeed.x, uSeed.y, uSeed.z ) ).z;
+}
 /**
  * Colour of a hair. h: 0 root .. 1 tip of the coat, r: four random numbers of this hair, m: the masks texel.
  * whole: 1 = the mean of the whole coat as seen from far away (no shells drawn).
  */
 vec3 hairColour( float h, vec4 r, vec4 m, float whole ) {
-  vec3 q = vRest + uSeed.xyz * 0.37;
-  vec4 n1 = texture( uNoise3, q * 11.0 ), n2 = texture( uNoise3, q * 37.0 );
+  vec4 n1 = gUneven, n2 = gMottle;
   float ragged = ( n2.x - 0.5 ) * 7.0 + ( r.x - 0.5 ) * 3.0;
   // ── pigment by place
   float belly = ( m.b - 0.5 ) * 40.0;                                   // mm inside the belly
@@ -102,8 +108,7 @@ vec3 hairColour( float h, vec4 r, vec4 m, float whole ) {
   if ( uCoat.y > 0.0 ) {
     float hood = ( m.g - 0.5 ) * 40.0 + ( n1.x - 0.5 ) * 16.0 + ragged;
     // The stripe narrows, wanders and breaks behind the shoulders, differently in each rat.
-    float along = texture( uNoise3, vec3( vRest.z * 7.0 + uSeed.x, uSeed.y, uSeed.z ) ).z;
-    hood -= smoothstep( 0.0, -0.022, vRest.z ) * smoothstep( 0.66 - 0.22 * uSeed.w, 0.76 - 0.20 * uSeed.w, along ) * ( 2.0 + 15.0 * uSeed.w );
+    hood -= smoothstep( 0.0, -0.022, vRest.z ) * smoothstep( 0.66 - 0.22 * uSeed.w, 0.76 - 0.20 * uSeed.w, gStripe ) * ( 2.0 + 15.0 * uSeed.w );
     white = uCoat.y * ( 1.0 - smoothstep( - soft, soft, hood ) );
   }
   if ( uCoat.z > 0.0 ) {
@@ -140,13 +145,13 @@ vec3 earColour( vec3 c ) {
   float dark = 1.0 - smoothstep( 0.04, 0.42, lum3( uBase ) );
   c = mix( c, vec3( 0.50, 0.350, 0.318 ), 0.62 );
   c = mix( c, mix( vec3( 0.115, 0.082, 0.074 ), uBase, 0.35 ), dark * mix( 0.56, 0.72, rim ) );
-  float wander = texture( uNoise3, vRest * 55.0 + uSeed.xyz ).x - 0.5;
-  float trunk = abs( texture( uNoise3, vec3( turn * 0.21 + wander * 0.10, along * 0.16, uSeed.x ) ).y - 0.5 );
-  float twig = abs( texture( uNoise3, vec3( turn * 0.52 + wander * 0.16, along * 0.42, uSeed.y ) ).z - 0.5 );
+  float wander = uneven( vRest * 55.0 + uSeed.xyz ).x - 0.5;
+  float trunk = abs( uneven( vec3( turn * 0.21 + wander * 0.10, along * 0.16, uSeed.x ) ).y - 0.5 );
+  float twig = abs( uneven( vec3( turn * 0.52 + wander * 0.16, along * 0.42, uSeed.y ) ).z - 0.5 );
   float vein = 0.8 * ( 1.0 - smoothstep( 0.0, 0.050, trunk ) ) + 0.5 * ( 1.0 - smoothstep( 0.0, 0.045, twig ) ) * smoothstep( 0.35, 0.7, along );
   c *= mix( vec3( 1.0 ), vec3( 0.84, 0.69, 0.70 ), min( 1.0, vein ) * smoothstep( 0.15, 0.4, along ) * ( 1.0 - rim ) );
   c *= mix( 0.80, 1.0, smoothstep( 0.15, 0.75, along ) );                // the cup is deep
-  float down = texture( uNoise3, vRest * vec3( 420.0, 130.0, 420.0 ) ).w;
+  float down = uneven( vRest * vec3( 420.0, 130.0, 420.0 ) ).w;
   return c * ( 0.88 + 0.24 * down ) + 0.035 * down * ( 1.0 - 0.6 * dark );
 }
 
@@ -156,7 +161,7 @@ vec3 earColour( vec3 c ) {
  */
 vec2 wrinkles( vec3 p ) {
   float bend = smoothstep( 0.40, 0.60, vForm.x ) * ( 1.0 - vRegion.w );
-  float warp = texture( uNoise3, p * 12.0 + uSeed.xyz ).x * 7.0, gaps = texture( uNoise3, p * vec3( 38.0, 38.0, 26.0 ) + uSeed.yzx ).y;
+  float warp = uneven( p * 12.0 + uSeed.xyz ).x * 7.0, gaps = uneven( p * vec3( 38.0, 38.0, 26.0 ) + uSeed.yzx ).y;
   float neck = bend * smoothstep( 0.022, 0.034, p.z ) * ( 1.0 - smoothstep( 0.052, 0.062, p.z ) );
   vec2 at = vec2( p.z * 640.0 + warp, p.z * 1850.0 + warp * 2.6 ), s = max( sin( at ), 0.0 ), s3 = s * s * s;
   vec2 deep = vec2( 0.75 * neck, smoothstep( 0.40, 0.70, gaps ) * ( 0.17 + 0.42 * bend ) * ( 1.0 - 0.7 * smoothstep( 0.056, 0.068, p.z ) ) );
@@ -173,9 +178,9 @@ vec3 skinColour( vec4 m, float tone ) {
   if ( bare > 0.0 ) {
     // Newborns are red-pink and glassy; pigment gathers under the skin of the back some days before the hair is through.
     vec3 q = vRest + uSeed.xyz * 0.37;
-    float flush = texture( uNoise3, q * 14.0 ).y;
+    float flush = uneven( q * 14.0 ).y;
     // Thin skin: blood gathers in the limbs, the muzzle and the folds; fine vessels run over the flanks.
-    float vein = 1.0 - smoothstep( 0.0, 0.055, abs( texture( uNoise3, q * vec3( 31.0, 44.0, 31.0 ) ).z - 0.5 ) );
+    float vein = 1.0 - smoothstep( 0.0, 0.055, abs( uneven( q * vec3( 31.0, 44.0, 31.0 ) ).z - 0.5 ) );
     vec3 raw = mix( vec3( 0.60, 0.240, 0.225 ), vec3( 0.74, 0.415, 0.380 ), flush );
     raw = mix( raw, vec3( 0.66, 0.150, 0.135 ), 0.45 * max( vRegion.w, vRegion.z * 0.7 ) );
     raw = mix( raw, vec3( 0.60, 0.17, 0.20 ), 0.22 * vein );

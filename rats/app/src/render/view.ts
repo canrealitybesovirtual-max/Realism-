@@ -28,51 +28,55 @@ float box( vec2 p, vec4 r ) {
 // Sunlight on the garden, between the two pictures the hour lies between.
 float sunlit( vec2 uv ) {
   vec2 q = clamp( uv, 0.002, 0.998 ) * 0.5;
-  float a = texture2D( tSunlit, q + uHours.xy ).g, b = texture2D( tSunlit, q + uHours.zw ).g;
+  float a = textureLod( tSunlit, q + uHours.xy, 0.0 ).g, b = textureLod( tSunlit, q + uHours.zw, 0.0 ).g;
   return mix( a * a, b * b, uBlend );
 }
 void main() {
   vec3 d = normalize( vDir );
   float az = atan( d.z, d.x ), el = asin( clamp( d.y, -1.0, 1.0 ) );
   vec2 uv = vec2( az / ${(2 * AZ).toFixed(5)} + 0.5, ( ${EL_TOP.toFixed(5)} - el ) / ${(EL_TOP - EL_BOTTOM).toFixed(5)} );
-  // sky
-  float h = clamp( d.y, 0.0, 1.0 );
-  vec3 sky = mix( uHorizon, uZenith, pow( h, 0.58 ) );
-  vec2 cp = d.xz / ( d.y + 0.16 ) * 1.3 + vec2( uDrift, uDrift * 0.21 );
-  float cl = vnoise( cp * 1.4 ) * 0.55 + vnoise( cp * 3.1 + 7.0 ) * 0.28 + vnoise( cp * 7.3 + 3.0 ) * 0.17;
-  cl = smoothstep( 0.5 + 0.1 * sin( uDrift * 5.0 ), 0.86, cl ) * smoothstep( 0.0, 0.12, d.y ) * ( 1.0 - uNight );
-  float s = max( dot( d, uSunDir ), 0.0 );
-  vec3 cloudCol = uHorizon * 0.92 + uSunCol * ( 0.035 + 0.10 * pow( s, 6.0 ) );
-  sky = mix( sky, cloudCol, cl * 0.62 );
-  sky += uSunCol * ( 0.05 * pow( s, 24.0 ) + 0.30 * pow( s, 320.0 ) ) * ( 1.0 - 0.5 * cl );
-  if ( uNight > 0.01 ) {
-    vec2 g = vec2( az, el ) * 95.0, c = floor( g ); float r = hash( c );
-    vec2 o = vec2( hash( c + 3.1 ), hash( c + 8.7 ) ) * 0.7 + 0.15;
-    float st = smoothstep( 0.16, 0.0, length( fract( g ) - o ) ) * step( 0.93, r ) * ( r - 0.93 ) * 14.0;
-    sky += vec3( 0.85, 0.92, 1.05 ) * st * 0.03 * uNight * ( 1.0 - cl ) * smoothstep( 0.05, 0.4, d.y );
-    float m = dot( d, uMoonDir );
-    float disc = smoothstep( 0.999940, 0.999965, m );
-    sky += vec3( 0.95, 0.97, 1.0 ) * uNight * ( disc * 0.5 + 0.012 * pow( max( m, 0.0 ), 900.0 ) );
-  }
-  // garden
+  // Where the photograph shows garden the sky behind it is not worked out, and the other way round.
   vec4 t = texture2D( tView, uv, 0.35 );
-  vec3 land = pow( t.rgb, vec3( 2.2 ) ) * 1.9;
-  // The camera saw the lawn as poster green; grass is a duller, yellower colour. In reflections it is greyer still.
-  float grey = dot( land, vec3( 0.25, 0.62, 0.13 ) );
-  land = mix( land, vec3( grey ), 0.36 + uPale ) * vec3( 1.06, 0.94, 0.95 );
-  // Failing light takes the colour with it, and the trees stand darker than the sky.
-  land = mix( land, grey * vec3( 0.36, 0.42, 0.5 ), smoothstep( 0.0, 0.9, uDusk ) * 0.88 );
-  vec3 lit = land * ( uGarden + uGardenSun * sunlit( uv ) );
-  // haze over the far trees, in the colour of the horizon
-  lit = mix( lit, uHorizon * 0.32, 0.10 * smoothstep( -0.12, -0.015, el ) * ( 1.0 - smoothstep( 0.02, 0.25, el ) ) );
-  // lamps behind the panes of the house: panes are the dark parts of these three rectangles
-  float pane = box( uv, vec4( 0.7475, 0.4630, 0.8325, 0.5030 ) ) + box( uv, vec4( 0.8465, 0.4540, 0.9430, 0.5180 ) ) * 0.55
-    + box( uv, vec4( 0.9700, 0.4560, 1.0, 0.5140 ) );
-  float dark = 1.0 - smoothstep( 0.05, 0.16, dot( land, vec3( 0.333 ) ) );
-  lit += uLamp * pane * ( 0.12 + 0.88 * dark ) * ( 0.75 + 0.25 * vnoise( uv * 160.0 ) );
-  // their light on the terrace wall and the lawn below
-  vec2 q = ( uv - vec2( 0.845, 0.54 ) ) * vec2( 1.5, 3.4 );
-  lit += land * uLamp * 0.16 * exp( - dot( q, q ) * 9.0 );
+  vec3 sky = vec3( 0.0 ), lit = vec3( 0.0 );
+  if ( t.a < 1.0 ) {
+    float h = clamp( d.y, 0.0, 1.0 );
+    sky = mix( uHorizon, uZenith, pow( h, 0.58 ) );
+    vec2 cp = d.xz / ( d.y + 0.16 ) * 1.3 + vec2( uDrift, uDrift * 0.21 );
+    float cl = vnoise( cp * 1.4 ) * 0.55 + vnoise( cp * 3.1 + 7.0 ) * 0.28 + vnoise( cp * 7.3 + 3.0 ) * 0.17;
+    cl = smoothstep( 0.5 + 0.1 * sin( uDrift * 5.0 ), 0.86, cl ) * smoothstep( 0.0, 0.12, d.y ) * ( 1.0 - uNight );
+    float s = max( dot( d, uSunDir ), 0.0 );
+    vec3 cloudCol = uHorizon * 0.92 + uSunCol * ( 0.035 + 0.10 * pow( s, 6.0 ) );
+    sky = mix( sky, cloudCol, cl * 0.62 );
+    sky += uSunCol * ( 0.05 * pow( s, 24.0 ) + 0.30 * pow( s, 320.0 ) ) * ( 1.0 - 0.5 * cl );
+    if ( uNight > 0.01 ) {
+      vec2 g = vec2( az, el ) * 95.0, c = floor( g ); float r = hash( c );
+      vec2 o = vec2( hash( c + 3.1 ), hash( c + 8.7 ) ) * 0.7 + 0.15;
+      float st = smoothstep( 0.16, 0.0, length( fract( g ) - o ) ) * step( 0.93, r ) * ( r - 0.93 ) * 14.0;
+      sky += vec3( 0.85, 0.92, 1.05 ) * st * 0.03 * uNight * ( 1.0 - cl ) * smoothstep( 0.05, 0.4, d.y );
+      float m = dot( d, uMoonDir );
+      float disc = smoothstep( 0.999940, 0.999965, m );
+      sky += vec3( 0.95, 0.97, 1.0 ) * uNight * ( disc * 0.5 + 0.012 * pow( max( m, 0.0 ), 900.0 ) );
+    }
+  }
+  if ( t.a > 0.0 ) {
+    vec3 land = pow( t.rgb, vec3( 2.2 ) ) * 1.9;
+    // The camera saw the lawn as poster green; grass is a duller, yellower colour. In reflections it is greyer still.
+    float grey = dot( land, vec3( 0.25, 0.62, 0.13 ) );
+    land = mix( land, vec3( grey ), 0.36 + uPale ) * vec3( 1.06, 0.94, 0.95 );
+    // Failing light takes the colour with it, and the trees stand darker than the sky.
+    land = mix( land, grey * vec3( 0.36, 0.42, 0.5 ), smoothstep( 0.0, 0.9, uDusk ) * 0.88 );
+    lit = land * ( uGarden + uGardenSun * sunlit( uv ) );
+    // haze over the far trees, in the colour of the horizon
+    lit = mix( lit, uHorizon * 0.32, 0.10 * smoothstep( -0.12, -0.015, el ) * ( 1.0 - smoothstep( 0.02, 0.25, el ) ) );
+    // lamps behind the panes of the house: panes are the dark parts of these three rectangles
+    float pane = box( uv, vec4( 0.7475, 0.4630, 0.8325, 0.5030 ) ) + box( uv, vec4( 0.8465, 0.4540, 0.9430, 0.5180 ) ) * 0.55
+      + box( uv, vec4( 0.9700, 0.4560, 1.0, 0.5140 ) );
+    float dark = 1.0 - smoothstep( 0.05, 0.16, dot( land, vec3( 0.333 ) ) );
+    lit += uLamp * pane * ( 0.12 + 0.88 * dark ) * ( 0.75 + 0.25 * vnoise( uv * 160.0 ) );
+    // their light on the terrace wall and the lawn below
+    vec2 q = ( uv - vec2( 0.845, 0.54 ) ) * vec2( 1.5, 3.4 );
+    lit += land * uLamp * 0.16 * exp( - dot( q, q ) * 9.0 );
+  }
   gl_FragColor = vec4( mix( sky, lit, t.a ) * uGain, 1.0 );
   #include <tonemapping_fragment>
   #include <colorspace_fragment>
@@ -86,18 +90,10 @@ export class GardenView {
   private glass: THREE.Mesh<THREE.PlaneGeometry, THREE.MeshPhysicalMaterial>;
 
   /** photo: the garden under cloud; sunlit: the sun on it at SUN_HOURS. */
-  constructor(photo: ImageBitmap, sunlit: ImageBitmap) {
-    const texture = (image: ImageBitmap, mipmaps: boolean): THREE.Texture => {
-      const t = new THREE.Texture(image as unknown as HTMLImageElement);
-      t.colorSpace = THREE.NoColorSpace;
-      t.flipY = false;
-      t.premultiplyAlpha = false;
-      t.generateMipmaps = mipmaps;
-      t.minFilter = mipmaps ? THREE.LinearMipmapLinearFilter : THREE.LinearFilter;
-      t.anisotropy = mipmaps ? 2 : 1;
-      t.needsUpdate = true;
-      return t;
-    };
+  constructor(photo: THREE.Texture, sunlit: THREE.Texture) {
+    photo.anisotropy = 2;
+    sunlit.generateMipmaps = false;
+    sunlit.minFilter = THREE.LinearFilter;
     this.mat = new THREE.ShaderMaterial({
       side: THREE.BackSide,
       depthWrite: false,
@@ -105,8 +101,8 @@ export class GardenView {
       vertexShader: /* glsl */ `varying vec3 vDir; void main() { vDir = position; gl_Position = projectionMatrix * modelViewMatrix * vec4( position, 1.0 ); }`,
       fragmentShader: FRAG,
       uniforms: {
-        tView: { value: texture(photo, true) },
-        tSunlit: { value: texture(sunlit, false) },
+        tView: { value: photo },
+        tSunlit: { value: sunlit },
         uHours: { value: new THREE.Vector4() },
         uBlend: { value: 0 },
         uZenith: { value: new THREE.Color() },

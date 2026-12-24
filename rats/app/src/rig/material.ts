@@ -70,7 +70,7 @@ const AROUND = /* glsl */ `
   #ifdef USE_LIGHT_PROBES_GRID
   {
     vec3 cell = ( clamp( ( probeWorldPos - probesMin ) / ( probesMax - probesMin ), 0.0, 1.0 ) * ( probesResolution - 1.0 ) + 0.5 ) / probesResolution;
-    gAround = 0.886227 * texture( probesSH, vec3( cell.xy, ( cell.z * probesResolution.z + 1.0 ) / ( 7.0 * ( probesResolution.z + 2.0 ) ) ) ).rgb;
+    gAround = 0.886227 * textureLod( probesSH, vec3( cell.xy, ( cell.z * probesResolution.z + 1.0 ) / ( 7.0 * ( probesResolution.z + 2.0 ) ) ), 0.0 ).rgb;
   }
   #endif`;
 const EXIT = /* glsl */ `
@@ -121,6 +121,7 @@ float nostrils( vec3 p ) {
   float shells = ( 1.0 - 0.85 * uEdge ) * smoothstep( 0.45, 1.0, vRestLie.w ) * smoothstep( 0.02, 0.10, len ) * ( 1.0 - lids ) * ( 1.0 - over );
   float close = 1.0 - smoothstep( 0.0009, 0.0018, uHair.x * ( 1.0 + uHair.y ) );
   vec4 who = vec4( 0.5 ); vec3 fur_ = vec3( 0.0 ); gGloss = 1.0;
+  coatNoise();
   if ( shells < 0.999 ) {
     float stroke = mix( coatStrokes( who ), 0.42, lids ); who = mix( who, vec4( 0.5 ), lids );
     gGloss = mix( 1.35, 0.80 + 2.7 * stroke * stroke, close );
@@ -141,7 +142,7 @@ float nostrils( vec3 p ) {
   float shutEye = max( bare, uPup.z * 0.35 ) * uPup.z * ( 1.0 - smoothstep( - 0.0006, 0.0042, offEye ) );
   float lightEye = smoothstep( 0.02, 0.12, uEye.r );
   vec3 margin = mix( uBase * 0.35 + vec3( 0.004, 0.003, 0.003 ), vec3( 0.55, 0.22, 0.19 ), lightEye );
-  float hole = nostrils( vRest );
+  float hole = vRest.z > 0.102 ? nostrils( vRest ) : 0.0;
   gFur *= 1.0 - lid;
   // Dark eyes sit in a dark ring; without shells the bare skin round them would show pink.
   skin_ = mix( skin_, mix( uBase * 0.6 + 0.004, skin_ * 0.8, lightEye ), ( 1.0 - 0.6 * lightEye ) * ( 1.0 - bare ) * ( 1.0 - smoothstep( 0.0022,
@@ -172,7 +173,7 @@ float nostrils( vec3 p ) {
     vec3 n0 = normalize( mix( nonPerturbedNormal, facet, over ) );
     normal = normalize( mix( n0, normal, ( 1.0 - over ) * relief * mix( 1.0, 0.85, gFur ) ) );
     if ( bare > 0.01 ) {
-      vec3 grain = texture( uNoise3, vRest * 260.0 ).xyz - 0.5;
+      vec3 grain = uneven( vRest * 260.0 ).xyz - 0.5;
       vec3 g = gT * wrinkles( vRest ).y * ( 1.0 - lids ) + ( viewMatrix * vec4( grain * 0.25, 0.0 ) ).xyz;
       normal = normalize( normal + ( g - n0 * dot( g, n0 ) ) * bare * ( 1.0 - m.r ) );
     }
@@ -224,6 +225,7 @@ uniform sampler2D uDetail, uMasks; uniform vec4 uEyeAt;`,
   if ( uAge.z > 0.0 ) a *= smoothstep( 0.0, 0.7, cover );          // the first fuzz comes in as a haze, not hair by hair
   // As the coat thins out, its last hairs take on exactly the colour and light of the plain skin under them (BODY_FRAG).
   float near = smoothstep( 0.10, 0.85, vRestLie.w );
+  coatNoise();
   diffuseColor = vec4( hairColour( h, mix( who, vec4( 0.5, 0.5, 0.5, 0.4 ), 0.6 * uSoft ), m, 0.65 * uSoft ), a );
   if ( near < 0.999 ) diffuseColor.rgb = mix( hairColour( 0.8, vec4( 0.5 ), m, 1.0 ) * 0.98, diffuseColor.rgb, near );
   diffuseColor.rgb *= 1.0 + mix( 0.42, 0.22, uSoft ) * gLock * near;

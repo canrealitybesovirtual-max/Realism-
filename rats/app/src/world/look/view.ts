@@ -29,8 +29,12 @@ import { bubbles, WaterColumn } from './water';
 import { Webbing } from './webbing';
 import { runLines } from './runs';
 import { makeMaterials, type Materials } from './materials';
-import { blankTextures, loadTextures } from './textures';
+import { blankTextures, loadTextures, textureFiles, type Litter } from './textures';
 import { ballForm, bottleGlass, build, Buckets, hammockCloth, mazeBoard, nestLid, paddle, soil, treatForm, wheelRotor } from './things';
+
+const BASE = `${import.meta.env.BASE_URL}assets/cage/`;
+/** The files `View.load` will ask for. */
+export const viewFiles = (litter: Litter): string[] => [`${BASE}cage.glb`, ...textureFiles(BASE, litter)];
 
 type Area = 'cage' | 'room' | 'maze';
 /** Moving or draining parts of one item. */
@@ -82,9 +86,8 @@ export class View {
   private readonly v = new Vector3();
   private readonly one = new Vector3(1, 1, 1);
 
-  static async load(model: WorldModel, loadModel: (url: string) => Promise<Object3D>, litter: Exclude<Housing['bedding'], 'none'>): Promise<View> {
-    const base = `${import.meta.env.BASE_URL}assets/cage/`,
-      [cage, tex] = await Promise.all([loadModel(`${base}cage.glb`), typeof document === 'undefined' ? blankTextures() : loadTextures(base)]);
+  static async load(model: WorldModel, loadModel: (url: string) => Promise<Object3D>, litter: Litter): Promise<View> {
+    const [cage, tex] = await Promise.all([loadModel(`${BASE}cage.glb`), typeof document === 'undefined' ? blankTextures() : loadTextures(BASE)]);
     const m = makeMaterials(tex, model.bedding);
     await m.setBedding(litter);
     return new View(model, cage, m);
@@ -199,6 +202,8 @@ export class View {
       const b = all.map(B => B[mat]).filter(q => !q.empty);
       if (b.length) {
         const q = this.mesh(Bucket.join(b), m[mat]);
+        // The tray is part of this and all but its rim lies under the bedding: drawn after that, it costs little (render/order.ts).
+        if (area === 'cage' && mat === 'solid' && h.bedding !== 'none') q.renderOrder = 1;
         this.still[area].push(q);
         this.root.add(q);
       }

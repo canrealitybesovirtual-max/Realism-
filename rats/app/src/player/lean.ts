@@ -509,7 +509,7 @@ export class Lean {
       pitch = way.pitch;
     for (const a of TURNS)
       for (const b of needs.hold ? OVER_THE_ARM : TILTS) {
-        const c = this.cost(a, b, base, h, shot, sight, needs, aspect);
+        const c = this.cost(a, b, base, h, shot, sight, needs, aspect, best);
         if (c < best) {
           best = c;
           yaw = a;
@@ -576,11 +576,15 @@ export class Lean {
     return 1 / n;
   }
 
-  /** How much is wrong with a view turned this far aside and down: 0 = the rat is in plain sight and nothing else is in the way. */
-  private cost(a: number, b: number, base: number, h: Housing, shot: Shot, sight: Sight, needs: Needs, aspect: number): number {
+  /**
+   * How much is wrong with a view turned this far aside and down: 0 = the rat is in plain sight and nothing else is in the way.
+   * Faults only add up: one that is no better than the `best` so far is not looked at to the end.
+   */
+  private cost(a: number, b: number, base: number, h: Housing, shot: Shot, sight: Sight, needs: Needs, aspect: number, best = Infinity): number {
     const { p, r } = this,
       yaw = this.want.yaw + a,
-      pitch = base + b;
+      pitch = base + b,
+      enough = best + 1e-9;
     if (Math.abs(yaw) > ASIDE || pitch < 0.06 || pitch > STEEP) return 99;
     if (needs.hold) this.beside(needs.arm, yaw, this.mid);
     else this.mid.copy(this.goal);
@@ -591,6 +595,7 @@ export class Lean {
     if (h.doorOpen && leaf(p, shot.at)) cost += 0.7;
     // The door on the side of the hand that is at work: then the arm stays at the edge of the picture.
     if (needs.side && (doorZ - p.z) * needs.side > -0.04) cost += 0.6;
+    if (cost >= enough) return cost;
     const waits = needs.hold && shot.empty;
     if (!waits) {
       if (crossed(p, shot.at, h.doorOpen)) cost += 0.25;
@@ -599,6 +604,7 @@ export class Lean {
       const d = p.distanceTo(shot.at) || 1,
         toward = ((p.x - shot.at.x) * shot.facing.x + (p.z - shot.at.z) * shot.facing.z) / d;
       cost += shot.hidden ? 1 - toward : 0.22 * (1 - toward);
+      if (cost >= enough) return cost;
     }
     if (needs.arm) {
       this.reach(p, needs.arm);
@@ -622,7 +628,9 @@ export class Lean {
     for (const [x, y, k] of SPOTS) {
       r.set(mid.x + rx * x * w, Math.max(floor, mid.y + (y * w) / aspect), mid.z + rz * x * w);
       r.lerp(p, 0.12);
-      if (sight.blocked(p, r) || (needs.arm && this.sleeve(p, r))) clutter += k;
+      if (!sight.blocked(p, r) && !(needs.arm && this.sleeve(p, r))) continue;
+      clutter += k;
+      if (cost + (1.8 * clutter) / SPOTS_ALL >= enough) return enough;
     }
     cost += (1.8 * clutter) / SPOTS_ALL;
     if (!needs.hold || !needs.arm) return cost;
