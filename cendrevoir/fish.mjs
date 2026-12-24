@@ -5,6 +5,7 @@
 // (one instanced draw: depth tints and blurs them), so they cost nothing on the Quest. And green frogs on the lily
 // pads at the quiet west end: crouched, throat pulsing; come close and they leap into the water with a plop and a
 // ring, climbing back onto a pad a while later.
+import { Flesh, hex, hs } from './fermebeasts.mjs';
 import { WATER } from './watersim.mjs';
 export function makeFish(THREE, scene, P, boats = [], reeds = null, sfx = {}) {
   const C = P.CANAL, Y = C.yWater, W = C.water, rnd = (() => { let s = 9; return () => ((s = (s * 16807) % 2147483647) / 2147483647); })();
@@ -59,27 +60,22 @@ export function makeFish(THREE, scene, P, boats = [], reeds = null, sfx = {}) {
   // ---------------------------------------------------------------- frogs on the lily pads
   const pads = reeds?.padList ?? [], Yp = (reeds?.Y ?? Y) + 0.012, frogs = [];
   const pick = []; for (let i = 0; i < pads.length && pick.length < 7; i += Math.max(1, Math.floor(pads.length / 7))) if (pads[i].s > 0.22) pick.push(i);
-  const fbody = new THREE.Group();
-  const skin = new THREE.MeshLambertMaterial({ color: 0x5a7a34 }), belly = new THREE.MeshLambertMaterial({ color: 0xc8c08a }), eye = new THREE.MeshLambertMaterial({ color: 0x1a1612 }), dark = new THREE.MeshLambertMaterial({ color: 0x3a4a22 });
-  const mkFrog = () => {
-    const g = new THREE.Group();
-    const b = new THREE.Mesh(new THREE.SphereGeometry(0.04, 8, 6), skin); b.scale.set(1, 0.62, 1.35); b.position.set(0, 0.024, 0); b.rotation.x = -0.25; g.add(b);
-    const hd = new THREE.Mesh(new THREE.SphereGeometry(0.028, 8, 6), skin); hd.scale.set(1.15, 0.7, 1); hd.position.set(0, 0.03, -0.045); g.add(hd);
-    const th = new THREE.Mesh(new THREE.SphereGeometry(0.018, 6, 4), belly); th.position.set(0, 0.018, -0.05); g.add(th); g.userData.throat = th;
+  // a green frog (Pelophylax, 7-8 cm): pointed snout, hump at the hips, folded thighs with dark bars, long toes, gold-rimmed eyes, a pale line down the back; one mesh, painted per corner
+  const frogG = (() => { const F = new Flesh(), gr = hex('#56642f'), dk = hex('#33391d'), be = hex('#b9b294'), li = hex('#8f9a52'), o = { b: [0], m: null };
+    const skin = p => { const n = hs(Math.round(p[0] * 160) + 40, Math.round(p[2] * 130) + 60); return p[1] < 0.011 ? be : Math.abs(p[0]) < 0.0035 && p[1] > 0.02 ? li : n > 0.72 ? dk : gr; };
+    F.loft([[-0.041, 0.021, 0.004, 0.003], [-0.036, 0.0215, 0.011, 0.007], [-0.026, 0.024, 0.0175, 0.0115], [-0.012, 0.026, 0.021, 0.0145], [0.004, 0.0265, 0.0225, 0.017], [0.018, 0.025, 0.0205, 0.0175], [0.03, 0.019, 0.013, 0.012], [0.036, 0.014, 0.004, 0.004]].map(([z, y, w, h]) => ({ p: [0, y, z], w, h, up: [0, 1, 0] })), 12, { ...o, c: skin });
     for (const s of [-1, 1]) {
-      const e = new THREE.Mesh(new THREE.SphereGeometry(0.009, 6, 4), eye); e.position.set(s * 0.017, 0.046, -0.052); g.add(e);
-      const lid = new THREE.Mesh(new THREE.SphereGeometry(0.011, 6, 4), skin); lid.scale.y = 0.6; lid.position.set(s * 0.017, 0.05, -0.05); g.add(lid);
-      const thigh = new THREE.Mesh(new THREE.SphereGeometry(0.02, 6, 4), dark); thigh.scale.set(0.7, 0.55, 1.5); thigh.position.set(s * 0.04, 0.012, 0.03); thigh.rotation.y = s * 0.5; g.add(thigh);
-      const foot = new THREE.Mesh(new THREE.BoxGeometry(0.014, 0.004, 0.035), dark); foot.position.set(s * 0.05, 0.003, -0.005); foot.rotation.y = s * 0.3; g.add(foot);
-      const arm = new THREE.Mesh(new THREE.BoxGeometry(0.008, 0.02, 0.008), skin); arm.position.set(s * 0.024, 0.01, -0.05); g.add(arm);
-    }
-    const stripe = new THREE.Mesh(new THREE.BoxGeometry(0.008, 0.003, 0.06), new THREE.MeshLambertMaterial({ color: 0x8ab04a })); stripe.position.set(0, 0.049, 0.0); stripe.rotation.x = -0.25; g.add(stripe);
-    g.traverse(o => { if (o.isMesh) o.castShadow = false; });
-    return g;
-  };
+      F.blob([s * 0.0125, 0.0365, -0.0245], [0.0058, 0.0062, 0.0062], { ...o, c: p => p[1] > 0.0405 ? gr : hex('#a88430') }, 8, 6); F.blob([s * 0.0172, 0.0365, -0.0255], [0.0018, 0.0026, 0.0038], { ...o, c: hex('#0b0a08') }, 6, 4);   // eye, pupil
+      const leg = (P, W, c) => F.loft(P.map((q, i) => ({ p: [s * q[0], q[1], q[2]], w: W[i], h: W[i] })), 7, { ...o, up: [0, 1, 0.01], c });
+      leg([[0.012, 0.016, 0.028], [0.024, 0.015, 0.014], [0.032, 0.012, -0.004]], [0.0085, 0.0085, 0.005], p => Math.sin(p[2] * 520) > 0.55 ? dk : p[1] < 0.009 ? be : gr);        // thigh forward, shank back, foot forward again
+      leg([[0.032, 0.012, -0.004], [0.034, 0.009, 0.012], [0.03, 0.005, 0.027]], [0.0052, 0.0058, 0.0032], p => Math.sin(p[2] * 520 + 1) > 0.5 ? dk : gr);
+      leg([[0.03, 0.004, 0.027], [0.037, 0.0025, 0.012], [0.043, 0.002, -0.002]], [0.003, 0.0032, 0.002], gr);
+      for (const a of [-0.35, 0.05, 0.45]) leg([[0.042, 0.002, 0.0], [0.043 + Math.sin(a) * 0.016, 0.001, -Math.cos(a) * 0.016]], [0.0018, 0.0008], gr);
+      leg([[0.014, 0.017, -0.017], [0.023, 0.012, -0.013], [0.0215, 0.002, -0.024]], [0.0052, 0.004, 0.0022], gr); for (const a of [-0.6, 0, 0.6]) leg([[0.0215, 0.0016, -0.024], [0.0215 + Math.sin(a) * 0.008, 0.001, -0.024 - Math.cos(a) * 0.008]], [0.0014, 0.0007], gr); }
+    const q = F.geo(THREE), G = new THREE.BufferGeometry(); for (const k of ['position', 'normal', 'color']) G.setAttribute(k, q.attributes[k]); G.setIndex(q.index); return G; })(), frogM = new THREE.MeshLambertMaterial({ vertexColors: true });
+  const mkFrog = () => new THREE.Mesh(frogG, frogM);
   pick.forEach((pi, i) => { const pd = pads[pi], g = mkFrog(), s = 0.9 + rnd() * 0.35; g.scale.setScalar(s); g.position.set(pd.x, Yp, pd.z); g.rotation.y = rnd() * 6.28; scene.add(g);
-    frogs.push({ g, pad: pi, home: pi, st: 'sit', t: 0, back: 0, from: new THREE.Vector3(), to: new THREE.Vector3(), ph: rnd() * 6.28 }); });
-  void fbody;
+    frogs.push({ g, sc: s, pad: pi, home: pi, st: 'sit', t: 0, back: 0, from: new THREE.Vector3(), to: new THREE.Vector3(), ph: rnd() * 6.28 }); });
   const ring = [];                                                                // splash rings when they leap in
   const rgeo = new THREE.RingGeometry(0.92, 1, 24).rotateX(-Math.PI / 2), rmat = new THREE.MeshBasicMaterial({ color: 0xdfe6ea, transparent: true, opacity: 0, depthWrite: false });
   for (let k = 0; k < 6; k++) { const m = new THREE.Mesh(rgeo, rmat.clone()); m.visible = false; scene.add(m); ring.push({ m, t: 9 }); }
@@ -119,7 +115,7 @@ export function makeFish(THREE, scene, P, boats = [], reeds = null, sfx = {}) {
       const pd = pads[fr.pad], d = pos ? Math.hypot(pos.x - pd.x, pos.z - pd.z) : 99;
       if (fr.st === 'sit') {
         fr.g.position.y = Yp + 0.6 * WATER.h(pd.x, pd.z);
-        fr.g.userData.throat && fr.g.children[2].scale.setScalar(1 + 0.25 * Math.max(0, Math.sin((t + fr.ph) * 5)));   // the throat pulsing
+        { const s = fr.sc; fr.g.scale.set(s * (1 + 0.012 * Math.sin((t + fr.ph) * 5)), s * (1 + 0.035 * Math.max(0, Math.sin((t + fr.ph) * 5))), s); }   // breathing in the throat
         if (d < 2.4) { fr.st = 'leap'; fr.t = 0; fr.from.copy(fr.g.position); const a = Math.atan2(pd.z - pos.z, pd.x - pos.x); fr.to.set(pd.x + Math.cos(a) * 0.7, Y - 0.05, pd.z + Math.sin(a) * 0.7); fr.g.rotation.y = -a - Math.PI / 2; }
       } else if (fr.st === 'leap') {
         fr.t += dt * 2.4; const u = Math.min(1, fr.t);

@@ -5142,3 +5142,17 @@ Lab (6 guns): grip R/L fires, off-angle grips settle, barrel grab can't fire, re
 - grass.mjs: every tuft has its own farthest distance (no edge at 18 m). Belvedere beds take the plants' mean colour with distance (`uBed`, by phase in planting.mjs).
 - Saving while you row keeps everything and puts you back on the wharf you boarded from. Reloads checked at the sluice, farm, terrace, cellar, upstairs, village, castle, boat and in lying snow.
 - Maps: oratory, Chez les Klipfel, the mill on the hill sheet. Horlogerie and Le Cercle are lighter by day, hotel shower cabins dimmer.
+
+## Cendrevoir: the town's animals, close up (one kit for all; headset check needed)
+- fauna.mjs `fauna(THREE, scene)` (window.__cdv.FAUNA) = one kit for pigeons, mallards, swans, herons, storks, crows, cats, dogs and squirrels: one skinned instanced draw a species (bones and two coat colours a animal in a float texture), one draw for all their shadows (cast + contact). `K.add(name, n, { range })` gives `S.color(i, c0, c1, seed, variant)`, `S.bird(i, state, dt)`, `S.quad(i, state, dt)`, `S.hide(i)`, `S.end(px, pz)` (call once a frame). Its meshes stay frustumCulled false.
+- fauna-shapes.mjs: `SHAPES` (bodies from ring lofts of fermebeasts.mjs `Flesh`, real sizes, 1350-2200 triangles, coat patterns in GLSL by body region) and `POSES` (sit, loaf, curl, side, sphinx ...). Going from one pose to another slides between rows of numbers: they get up and lie down.
+- In the kit yaw 0 looks along +z. Ducks and swans keep their old yaw (-z), so `+ Math.PI` when you aim a camera or anything else at them.
+- Feet are planted in the world and only lifted ones move (`walk` in fauna.mjs); `gnd(x, z)` in the state puts each foot on its own height; on snow they stand in it.
+- Pigeons (life.mjs): six coats, head bob, peck, preen, sit; they fly to the ridges of gable roofs near by and sit in a loose row (`rows`), no longer on chimney pots. Bread put down on a square brings them walking to it, pecking it away (`LIFE.crumbs`, wired in index.html after CATS).
+- Swans come for bread thrown into the canal like the ducks (afloat.mjs `swans`, `d.bread`); ducks and swans sleep with the bill in the back feathers after dark.
+- Herons pass a bridge by the middle of its arch. Squirrels cling to the real bark (`bark` in squirrels.mjs repeats index.html's tree size, turn and lean: keep both the same). Frogs are one painted mesh each (were 11).
+- Cats, the spaniel and the yard dog also go in while more than 3 cm of snow lies. They only change while you are 12-14 m away.
+- Makers that run before index.html creates `world` (dogs, squirrels) must not call `groundAt` when they are made.
+- faunatest.mjs (in test.mjs): no NaN, 2600 triangles at most, planted feet do not stray, pigeons reach the roofs in the rain, sit at least 20 cm apart and come home.
+- Farm animals in shots with a detached camera need `FERME.S.all = true`.
+- Only animals in front of the eye are drawn (`FAUNA.eye(camera)`): set `FAUNA.every = true` for shots with a detached camera.

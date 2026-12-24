@@ -13,7 +13,7 @@ export function floats(it) { const f = specOf(it).f; return BREAD.has(f) ? { sub
 export function refuses(it) { const s = specOf(it); return isRubbish(it) || isGlass(it) ? 'Not in the canal: there are bins on the quays' : s.f === 'canne' ? 'Not the rod' : /^CLE DE CHAMBRE|^PECHE|^PERMIS/.test(it.n) ? 'You still need that' : ''; }
 
 export function makeAfloat(THREE, o) {
-  const { P, LOCK, BOATS, ITEMS, ducks, say, spray } = o, C = P.CANAL, W = C.water, MAX = 6, L = [], pool = [], S = { n: 0 };
+  const { P, LOCK, BOATS, ITEMS, ducks, swans, say, spray } = o, C = P.CANAL, W = C.water, MAX = 6, L = [], pool = [], S = { n: 0 };
   const X0 = -112, X1 = 114, OUT = { x: 0, y: 0, z: 0 }, V = new THREE.Vector3(), E = new THREE.Euler();
   const boatAt = (x, z, m = 0) => { for (const b of BOATS.list) { if (!b.g.visible) continue; const c = Math.cos(b.yaw), s = Math.sin(b.yaw); if (Math.abs((x - b.x) * c - (z - b.z) * s) < b.len / 2 + m && Math.abs((x - b.x) * s + (z - b.z) * c) < b.beam / 2 + m) return b; } return null; };
   const edge = x => { for (const b of P.BRIDGES) if (Math.abs(x - b.x) < b.w / 2 + 0.2) return W - P.BRIDGE.pier - 0.15; return W - 0.15; };
@@ -51,7 +51,7 @@ export function makeAfloat(THREE, o) {
       }
       g.position.set(q.x, q.y, q.z); E.set(q.rx, q.yaw, q.rz, 'YXZ'); g.quaternion.setFromEuler(E);
     }
-    if ((tick -= dt) <= 0) { tick = 0.5; for (const q of L) if (q.in && q.f?.bread && q.t > 0.8 && q.t < q.f.up) for (const d of ducks) if (d.st !== 'fly' && (!d.feed || d.feed.gone) && Math.hypot(d.x - q.x, d.z - q.z) < 18 && LOCK.levelAt(q.x) === C.yWater && q.kin < 5) { d.feed = q; const a = Math.atan2(d.z - q.z, d.x - q.x), n = q.kin++; if (n === 0) q.a0 = a; let best = 0, bd = 9; for (let k = 0; k < 5; k++) if (!(q.used & 1 << k)) { const e = q.a0 + k * 1.2566, f = Math.abs(Math.atan2(Math.sin(e - a), Math.cos(e - a))); if (f < bd) { bd = f; best = k; } } q.used |= 1 << best; d.fa = q.a0 + best * 1.2566; } }       // life.mjs steers them
+    if ((tick -= dt) <= 0) { tick = 0.5; for (const q of L) if (q.in && q.f?.bread && q.t > 0.8 && q.t < q.f.up && q.eat < 1 && LOCK.levelAt(q.x) === C.yWater) for (const d of swans ?? []) if (!d.gone && !d.bread && d.busk < 0.2 && Math.hypot(d.x - q.x, d.z - q.z) < 14 && swans.filter(e => e.bread === q).length < 3) d.bread = q; for (const q of L) if (q.in && q.f?.bread && q.t > 0.8 && q.t < q.f.up) for (const d of ducks) if (d.st !== 'fly' && (!d.feed || d.feed.gone) && Math.hypot(d.x - q.x, d.z - q.z) < 18 && LOCK.levelAt(q.x) === C.yWater && q.kin < 5) { d.feed = q; const a = Math.atan2(d.z - q.z, d.x - q.x), n = q.kin++; if (n === 0) q.a0 = a; let best = 0, bd = 9; for (let k = 0; k < 5; k++) if (!(q.used & 1 << k)) { const e = q.a0 + k * 1.2566, f = Math.abs(Math.atan2(Math.sin(e - a), Math.cos(e - a))); if (f < bd) { bd = f; best = k; } } q.used |= 1 << best; d.fa = q.a0 + best * 1.2566; } }       // life.mjs steers them
   }
   return { S, L, aim, toss, update };
 }

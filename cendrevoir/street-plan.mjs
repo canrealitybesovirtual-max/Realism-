@@ -68,7 +68,7 @@ export const CORNERS = (() => { const c = [], add = (x, z, lx, lz, o = {}) => c.
   for (const s of [-1, 1]) add(103.93, -57.66 + s * 1.5, 1, 0, { y: 0.12, h: 0.45, r: 0.17 });                                   // the workshop's carriage door
   return c; })();
 export const inPaving = t => (t.kind === 'plane' && t.p[1] > -110) || t.kind === 'lime';
-const hash = (x, z) => { const h = Math.sin(x * 12.9898 + z * 78.233) * 43758.5453; return h - Math.floor(h); };   // the tree's own size (index.html draws it with the same hash)
+export const hash = (x, z) => { const h = Math.sin(x * 12.9898 + z * 78.233) * 43758.5453; return h - Math.floor(h); };   // the tree's own size (index.html draws it with the same hash)
 export const treeScale = t => 0.85 + 0.3 * hash(t.p[1], t.p[0]);
 export const GRATE_R = 0.76, PIT = 0.55, GUARD_R = 0.36, GUARD_H = 1.55;
 

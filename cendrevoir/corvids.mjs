@@ -8,7 +8,8 @@
 // tail, hitches up the trunk in little jumps spiralling round it, pecks at the bark in bouts and now and then drums.
 // Near the top of the trunk it drops off and flies to the foot of the other oak with the bounding flight (a burst of
 // wing beats, wings shut, a dip). Come within 7 m and it slips round to the far side of the trunk; within 3 m it flies.
-// Trunk surfaces are found by rays at load, so it sits on the bark of the trees as drawn. Crows are instanced (4 draws).
+// Trunk surfaces are found by rays at load, so it sits on the bark of the trees as drawn. Crows are instanced (one draw).
+import { fauna, COL } from './fauna.mjs';
 export function makeCorvids(THREE, scene, P, T) {
   let seed = 9173; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
   const V = (x, y, z) => new THREE.Vector3(x, y, z);
@@ -23,33 +24,6 @@ export function makeCorvids(THREE, scene, P, T) {
   const ray = new THREE.Raycaster(), DN = V(0, -1, 0);
 
   // ======================================================================== crows
-  const L = (c, k) => { const col = new THREE.Color(c); return g => { const n = g.attributes.position.count, a = new Float32Array(n * 3); for (let i = 0; i < n; i++) { a[i * 3] = col.r * k; a[i * 3 + 1] = col.g * k; a[i * 3 + 2] = col.b * k; } g.setAttribute('color', new THREE.BufferAttribute(a, 3)); return g; }; };
-  const ell = (rx, ry, rz, x, y, z, rot, col) => { const g = new THREE.SphereGeometry(1, 9, 6); g.scale(rx, ry, rz); g.rotateX(rot); g.translate(x, y, z); return col(g.toNonIndexed()); };
-  const merge = list => { let n = 0; for (const g of list) n += g.attributes.position.count; const p = new Float32Array(n * 3), nr = new Float32Array(n * 3), c = new Float32Array(n * 3); let o = 0;
-    for (const g of list) { const k = g.attributes.position.count; p.set(g.attributes.position.array, o * 3); nr.set(g.attributes.normal.array, o * 3); c.set(g.attributes.color.array, o * 3); o += k; }
-    const geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.BufferAttribute(p, 3)); geo.setAttribute('normal', new THREE.BufferAttribute(nr, 3)); geo.setAttribute('color', new THREE.BufferAttribute(c, 3)); return geo; };
-  const plum = L(0x16181d, 1), plum2 = L(0x22262e, 1), bill = L(0x101012, 1), legC = L(0x18181a, 1);
-  // body: feet at the origin, length along +z (head forward), perched with the body tipped up ~25 deg
-  const crowBody = merge([
-    ell(0.068, 0.072, 0.14, 0, 0.15, 0.0, -0.42, plum),                                         // body
-    ell(0.06, 0.05, 0.11, 0, 0.13, 0.04, -0.3, plum2),                                          // breast feathers, a shade lighter
-    ...[-1, 1].map(s => ell(0.022, 0.06, 0.15, s * 0.058, 0.165, -0.04, -0.45, plum2)),          // folded wings along the flanks
-    (() => { const g = new THREE.BoxGeometry(0.075, 0.012, 0.17); g.rotateX(-0.55); g.translate(0, 0.1, -0.17); return plum(g.toNonIndexed()); })(),   // tail, dipping back
-    ...[-1, 1].map(s => { const g = new THREE.CylinderGeometry(0.006, 0.006, 0.085, 4); g.translate(s * 0.03, 0.043, 0.01); return legC(g.toNonIndexed()); }),
-    ...[-1, 1].map(s => { const g = new THREE.BoxGeometry(0.012, 0.006, 0.06); g.translate(s * 0.03, 0.003, 0.025); return legC(g.toNonIndexed()); }),
-  ]);
-  // head on its own pivot (the neck at 0, 0.22, 0.09 in the body frame) so it can turn
-  const crowHead = merge([
-    ell(0.042, 0.042, 0.05, 0, 0.01, 0.02, 0, plum),
-    (() => { const g = new THREE.ConeGeometry(0.017, 0.062, 6); g.rotateX(Math.PI / 2); g.scale(1, 1.15, 1); g.translate(0, 0.0, 0.085); return bill(g.toNonIndexed()); })(),
-    ...[-1, 1].map(s => ell(0.006, 0.006, 0.006, s * 0.034, 0.02, 0.045, 0, L(0x2a2420, 1))),  // dark eyes
-  ]);
-  // a wing: arm narrow, hand broad with fingered primaries; hinge at x = 0, wing out along +x, flat in xz
-  const wingShape = new THREE.Shape(); wingShape.moveTo(0, 0.06); wingShape.lineTo(0.2, 0.08); wingShape.lineTo(0.3, 0.07);
-  for (let k = 0; k < 5; k++) { const x = 0.3 + k * 0.035; wingShape.lineTo(x + 0.03, 0.05 - k * 0.012); wingShape.lineTo(x + 0.035, -0.02 - k * 0.02); }
-  wingShape.lineTo(0.33, -0.1); wingShape.lineTo(0.15, -0.09); wingShape.lineTo(0, -0.06); wingShape.lineTo(0, 0.06);
-  const wingGeo = new THREE.ShapeGeometry(wingShape); wingGeo.rotateX(Math.PI / 2); L(0x14161b, 1)(wingGeo);
-  const crowMat = new THREE.MeshLambertMaterial({ vertexColors: true }), wingMat = new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide });
   // ridge perches: gable roofs (ridge along the frame's a) and gable-front roofs (ridge along b), not the landmarks
   const ridges = [];
   for (const r of T.roofs ?? []) {
@@ -78,49 +52,41 @@ export function makeCorvids(THREE, scene, P, T) {
     for (let k = 0; k < 7; k++) { const s = ridgeSpot(); crows.push({ ...s, st: 'perch', t: 5 + rnd() * 60 }); if (k % 3 === 0) { const m = { ...s }; const R = 0.55; m.x += Math.sin(s.yaw + 1.57) * R; m.z += Math.cos(s.yaw + 1.57) * R; crows.push({ ...m, st: 'perch', t: 10 + rnd() * 60 }); } }
     for (let k = 0; k < 5; k++) crows.push({ ...fieldSpot(), st: 'walk', t: 2 + rnd() * 6 });
   }
-  const NC = crows.length;
-  const iBody = new THREE.InstancedMesh(crowBody, crowMat, Math.max(1, NC)), iHead = new THREE.InstancedMesh(crowHead, crowMat, Math.max(1, NC)),
-    iWL = new THREE.InstancedMesh(wingGeo, wingMat, Math.max(1, NC)), iWR = new THREE.InstancedMesh(wingGeo, wingMat, Math.max(1, NC));
-  for (const m of [iBody, iHead, iWL, iWR]) { m.frustumCulled = false; m.castShadow = true; scene.add(m); }
-  crows.forEach(c => { c.ph = rnd() * 100; c.hy = 0; c.hyT = 0; c.bow = 0; c.flap = 0; c.from = null; });
-  const m4 = new THREE.Matrix4(), mB = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler(), sc = V(1, 1, 1), p = V(0, 0, 0), hn = V(0, 0.22, 0.09), zero = V(0, 0, 0), one = V(1, 1, 1);
+  const NC = crows.length, K = fauna(THREE, scene), CB = K.add('crow', Math.max(1, NC), { range: 230 }), ease = (a, b, k) => a + (b - a) * Math.min(1, k), snow = (x, z) => K.snow ? K.snow(x, z) * 0.7 : 0;
+  crows.forEach((c, i) => { Object.assign(c, { i, ph: rnd() * 100, hy: 0, hyT: 0, from: null, dn: 0, bw: 0, v: 0, turn: c.yaw, yt: c.yaw }); CB.color(i, COL(['#1b1c21', '#1f2025', '#18191e'][i % 3]), [1, 1, 1], 1 + i * 2, 0);
+    c.q = { x: 0, y: 0, z: 0, yaw: 0, pitch: 0, roll: 0, sc: 0.95 + 0.1 * rnd(), nk: [0, 0, 0, 0, 0], hy: 0, hr: 0, hz: 0, open: 0, f1: 0, f2: 0, tw: 0, fan: 0, tail: 0, legs: 0, crouch: 0, air: false, gnd: null }; c.gf = (x, z) => ground(x, z) + snow(x, z); });
   let t = 0;
-  function crowFly(c, to) { c.from = { x: c.x, y: c.y, z: c.z }; c.to = to; c.st = 'fly'; c.ft = 0; const d = Math.hypot(to.x - c.x, to.z - c.z); c.fdur = Math.max(2, d / 9 + Math.abs(to.y - c.y) / 6); c.yaw = Math.atan2(to.x - c.x, to.z - c.z); }
+  function crowFly(c, to) { c.from = { x: c.x, y: c.y, z: c.z }; c.to = to; c.st = 'fly'; c.ft = 0; const d = Math.hypot(to.x - c.x, to.z - c.z); c.fdur = Math.max(2.4, d / 9 + Math.abs(to.y - c.y) / 6); }
+  const turn = (c, to, r) => { const d = Math.atan2(Math.sin(to - c.yaw), Math.cos(to - c.yaw)); c.yaw += Math.sign(d) * Math.min(Math.abs(d), r); return Math.abs(d); };
   function updateCrows(dt, pos) {
     let scare = false;
     if (pos) for (const c of crows) if (!c.roof && c.st !== 'fly' && Math.hypot(pos.x - c.x, pos.z - c.z) < 14 && Math.abs(pos.y - c.y) < 4) scare = true;
-    crows.forEach((c, i) => {
-      c.t -= dt; let pitch = 0, bob = 0, wing = -1;
+    for (const c of crows) { const q = c.q; c.t -= dt; let dn = 0, bow = 0, land = 0;
       if (c.st === 'fly') {
-        c.ft += dt; const f = Math.min(1, c.ft / c.fdur), s = f * f * (3 - 2 * f), arc = Math.sin(f * Math.PI) * (2.5 + c.fdur * 0.6);
-        c.x = c.from.x + (c.to.x - c.from.x) * s; c.z = c.from.z + (c.to.z - c.from.z) * s; c.y = c.from.y + (c.to.y - c.from.y) * s + arc;
-        pitch = 0.5 - (f < 0.15 ? (0.15 - f) * 3 : 0) + (f > 0.85 ? (f - 0.85) * 4 : 0);           // level in the air, tipped up taking off and landing
-        wing = Math.sin(c.ft * 22 + c.ph) * 0.55 * (f > 0.4 && f < 0.7 ? 0.35 : 1);                 // steady rowing beats, a short glide mid-way
-        if (f >= 1) { c.x = c.to.x; c.y = c.to.y; c.z = c.to.z; c.yaw = c.to.yaw; c.roof = c.to.roof; c.st = c.roof ? 'perch' : 'walk'; c.t = c.roof ? 20 + rnd() * 80 : 4 + rnd() * 10; }
-      } else if (c.st === 'perch') {
+        c.ft += dt; const f = Math.min(1, c.ft / c.fdur), s = f * f * (3 - 2 * f), ox = c.x, oy = c.y, oz = c.z, arc = Math.sin(f * Math.PI) * (2.5 + c.fdur * 0.6);
+        c.x = c.from.x + (c.to.x - c.from.x) * s; c.z = c.from.z + (c.to.z - c.from.z) * s; c.y = c.from.y + (c.to.y - c.from.y) * s + arc; const vx = c.x - ox, vz = c.z - oz, vy = (c.y - oy) / Math.max(dt, 1e-3); land = Math.max(0, 1 - (1 - f) * c.fdur / 0.9);
+        const was = c.yaw; turn(c, land > 0.4 ? c.to.yaw : Math.hypot(vx, vz) > 1e-4 ? Math.atan2(vx, vz) : c.yaw, dt * 4); const gl = f > 0.45 && f < 0.68 ? 1 : 0; c.gl = ease(c.gl ?? 0, gl, dt * 4); const w = c.ft * 25 + c.ph, a = 1 - c.gl;   // steady rowing beats, a short glide mid-way
+        q.f1 = Math.sin(w) * 0.62 * a + 0.12 + 0.12 * c.gl; q.f2 = Math.sin(w - 0.95) * 0.36 * a - 0.12; q.tw = Math.cos(w) * -0.18 * a; q.roll = ease(q.roll, Math.max(-0.5, Math.min(0.5, -(c.yaw - was) / Math.max(dt, 1e-3) * 0.25)), dt * 4); q.pitch = ease(q.pitch, 0.36 - Math.max(-0.4, Math.min(0.6, vy * 0.1)) - land * 0.7, dt * 7); q.open = ease(q.open, 1, dt * 9); q.fan = land; q.legs = land > 0.4 ? 0 : 1; q.air = true; q.hy = 0; q.hz = q.crouch = 0; const n = q.nk; n[0] = ease(n[0], 0.6, dt * 6); n[1] = ease(n[1], 0.25, dt * 6); n[2] = ease(n[2], 0, dt * 6); n[3] = ease(n[3], -0.2, dt * 6); n[4] = ease(n[4], -0.85 + land * 0.5, dt * 6);
+        if (f >= 1) { c.x = c.to.x; c.y = c.to.y; c.z = c.to.z; c.turn = c.yaw; c.roof = c.to.roof; c.st = c.roof ? 'perch' : 'walk'; c.t = c.roof ? 20 + rnd() * 80 : 4 + rnd() * 10; c.v = 0; }
+        q.x = c.x; q.y = c.y; q.z = c.z; q.yaw = c.yaw; q.shk = 0; CB.bird(c.i, q, dt); continue;
+      }
+      if (c.st === 'perch') {
         if (c.t < 0) { c.t = 0; if (rnd() < 0.3) crowFly(c, rnd() < 0.35 ? fieldSpot() : ridgeSpot()); else c.t = 15 + rnd() * 40; }
         c.hyT -= dt; if (c.hyT < 0) { c.hy = (rnd() - 0.5) * 1.6; c.hyT = 1 + rnd() * 4; }
         if (c.bowT === undefined || c.bowT < 0) c.bowT = 6 + rnd() * 20; c.bowT -= dt;
-        const b = c.bowT < 1.4 ? Math.max(0, Math.sin((1.4 - c.bowT) / 1.4 * Math.PI * 3)) : 0; pitch = b * 0.5; bob = -b * 0.01;   // three bows with the call
+        bow = c.bowT < 1.4 ? Math.max(0, Math.sin((1.4 - c.bowT) / 1.4 * Math.PI * 3)) : 0;           // three bows with the call
       } else {                                                                                       // walking and pecking in the garden
-        if (scare) { const s = ridgeSpot(); crowFly(c, s); return; }
-        if (c.t < 0) { c.t = 3 + rnd() * 8; if (rnd() < 0.08) { crowFly(c, ridgeSpot()); return; } c.yaw += (rnd() - 0.5) * 2; c.peck = rnd() < 0.5; }
-        if (!c.peck) { const sp = 0.35; c.x += Math.sin(c.yaw) * sp * dt; c.z += Math.cos(c.yaw) * sp * dt; bob = Math.abs(Math.sin(t * 9 + c.ph)) * 0.012; c.gt = (c.gt ?? 0) - dt; if (c.gt < 0) { c.gt = 0.5; c.y = ground(c.x, c.z); }
-          if (c.x < -55 || c.x > 55 || c.z > -149 || c.z < -175) c.yaw = Math.atan2(-c.x, -162 - c.z); }
-        else { const pk = Math.max(0, Math.sin(t * 5 + c.ph)); pitch = pk * pk * 0.9; }
-        c.hy = Math.sin(t * 0.7 + c.ph) * 0.5;
+        if (scare) { crowFly(c, ridgeSpot()); continue; }
+        if (c.t < 0) { c.t = 3 + rnd() * 8; if (rnd() < 0.08) { crowFly(c, ridgeSpot()); continue; } c.turn = c.yaw + (rnd() - 0.5) * 2; c.peck = rnd() < 0.5; }
+        if (c.x < -55 || c.x > 55 || c.z > -149 || c.z < -175) { c.turn = Math.atan2(-c.x * 0.2, -162 - c.z); c.peck = false; } const off = turn(c, c.turn, dt * 1.8);
+        c.v = ease(c.v, c.peck || off > 1 ? 0 : 0.36, dt * 6); c.x += Math.sin(c.yaw) * c.v * dt; c.z += Math.cos(c.yaw) * c.v * dt; c.y = ease(c.y, ground(c.x, c.z), dt * 12);
+        if (c.peck) { const u = (t * 0.85 + c.ph) % 1; dn = u < 0.34 ? Math.sin(u / 0.34 * Math.PI) : 0; } c.hy = Math.sin(t * 0.7 + c.ph) * 0.6;
       }
-      // body
-      q.setFromEuler(e.set(pitch, c.yaw, 0, 'YXZ')); p.set(c.x, c.y + bob, c.z); mB.compose(p, q, one); iBody.setMatrixAt(i, mB);
-      // head: from the neck point, turned and tipped
-      m4.compose(hn, q.setFromEuler(e.set(0, c.st === 'fly' ? 0 : c.hy, 0, 'YXZ')), one); iHead.setMatrixAt(i, m4.premultiply(mB));
-      // wings: only out in flight (folded wings are part of the body)
-      if (wing < -0.9) { m4.compose(zero, q, zero); iWL.setMatrixAt(i, m4); iWR.setMatrixAt(i, m4); }
-      else for (const [s, im] of [[1, iWR], [-1, iWL]]) {
-        m4.compose(V(s * 0.05, 0.17, 0.02), q.setFromEuler(e.set(-0.42, 0, s * wing, 'XYZ')), sc.set(s, 1, 1)); im.setMatrixAt(i, m4.premultiply(mB));
-      }
-    });
-    for (const m of [iBody, iHead, iWL, iWR]) m.instanceMatrix.needsUpdate = true;
+      c.dn = ease(c.dn, dn, dt * 18); c.bw = ease(c.bw, bow, dt * 14); const D = c.dn, b = c.bw, n = q.nk, u = (CB.A[c.i].ph * 2) % 1; q.hz = Math.min(1, c.v * 4) * 0.02 * (u < 0.6 ? 0.5 - u / 0.6 : (u - 0.6) / 0.4 - 0.5); q.pitch = ease(q.pitch, 0.76 * D + 0.42 * b, dt * 16); q.crouch = 0.08 * D; q.roll = ease(q.roll, 0, dt * 6);
+      n[0] = 0.5 * D + 0.1 * b; n[1] = 0.25 * D + 0.1 * b; n[2] = 0.1 * D; n[3] = 0; n[4] = -0.05 * D - 0.35 * b; q.hy = ease(q.hy, c.hy * (1 - D), dt * 7); q.open = ease(q.open, 0, dt * 7); q.f1 = ease(q.f1, 0.4, dt * 6); q.f2 = ease(q.f2, 0, dt * 6); q.fan = ease(q.fan, b * 0.6, dt * 8); q.legs = 0; q.air = false; q.gnd = c.roof ? null : c.gf;
+      q.x = c.x; q.y = c.y + (c.roof ? 0 : snow(c.x, c.z)); q.z = c.z; q.yaw = c.yaw; q.shk = c.roof ? 0 : 1; CB.bird(c.i, q, dt);
+    }
+    CB.end(pos?.x, pos?.z);
   }
 
   // ======================================================================== woodpecker

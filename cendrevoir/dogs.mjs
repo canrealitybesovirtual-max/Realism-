@@ -4,57 +4,22 @@
 //   then lays the head back down once you go.
 // - A black-and-tan yard dog lying in front of its kennel in a courtyard, chained to a ring on the kennel, a steel water
 //   bowl beside it: head on its paws; it raises the head and watches you while you are in the court, ears up.
-// Each dog is a few vertex-coloured parts (body, head on a neck pivot, tail) in one material.
+// Stay by them and they get to their feet, wagging. Bodies and poses: fauna.mjs.
 import { bakeParts } from './melt.mjs';
+import { fauna, COL } from './fauna.mjs';
+import { at } from './fermebeasts.mjs';
+import { POSES } from './fauna-shapes.mjs';
 export function makeDogs(THREE, scene, P, T, CLUT) {
-  const R = (a, b) => { const h = Math.sin(a * 12.9898 + b * 78.233) * 43758.5453; return h - Math.floor(h); };
-  const mat = new THREE.MeshLambertMaterial({ vertexColors: true });
-  const paint = (g, f) => { g = g.index ? g.toNonIndexed() : g; const p = g.attributes.position, c = new Float32Array(p.count * 3); for (let i = 0; i < p.count; i++) c.set(f(p.getX(i), p.getY(i), p.getZ(i), i), i * 3); g.setAttribute('color', new THREE.BufferAttribute(c, 3)); return g; };
-  const merge = gs => { const ps = [], cs = []; for (const g of gs) { const p = g.attributes.position, c = g.attributes.color; for (let i = 0; i < p.count; i++) { ps.push(p.getX(i), p.getY(i), p.getZ(i)); cs.push(c.getX(i), c.getY(i), c.getZ(i)); } }
-    const o = new THREE.BufferGeometry(); o.setAttribute('position', new THREE.Float32BufferAttribute(ps, 3)); o.setAttribute('color', new THREE.Float32BufferAttribute(cs, 3)); o.computeVertexNormals(); return o; };
-  const ell = (sx, sy, sz, x, y, z, f, det = 2) => paint(new THREE.IcosahedronGeometry(1, det).scale(sx, sy, sz).translate(x, y, z), f);
-  const cap = (r, L, x, y, z, rx, ry, rz, f) => paint(new THREE.CapsuleGeometry(r, L, 3, 7).rotateX(rx).rotateY(ry).rotateZ(rz).translate(x, y, z), f);
-  const mesh = (g, parent) => { const m = new THREE.Mesh(g, mat); m.castShadow = true; m.receiveShadow = true; parent.add(m); return m; };
+  const K0 = fauna(THREE, scene), SP = K0.add('spaniel', 1, { range: 90 }), YD = K0.add('beauceron', 1, { range: 90 }), ease = (a, b, k) => a + (b - a) * Math.min(1, k);
+  SP.color(0, COL('#a86234'), COL('#cfc8ba'), 1, 0); YD.color(0, COL('#1d1b1b'), COL('#9a5f30'), 1, 0);
+  const mk = (S, kind, x, y, z, yaw, pose) => ({ S, kind, x, y, z, yaw, t: 0, look: 0, wag: 0, stay: 0, up: 0, hy: 0, hp: 0, bl: 3, q: { x, y, z, yaw, sc: 1, pose, hy: 0, hp: 0, hr: 0, eL: 0, eR: 0, ts: [0, 0, 0, 0], tu: [0, 0, 0, 0], gnd: null, breath: 0, rate: 2.2 } });
   const dogs = [];
-  // ------------------------------------------------ the spaniel: lying on its right side (spine along z, head to -z, legs out to +x)
-  const ORANGE = [0.62, 0.32, 0.12], WHITE = [0.9, 0.87, 0.8], NOSE = [0.42, 0.24, 0.18];
-  const brit = (x, y, z) => { const n = Math.sin(x * 23 + z * 17) * Math.sin(z * 29 - x * 11 + 1.3) + Math.sin(y * 31 + z * 13) * 0.5; return n > 0.15 ? ORANGE.map(v => v * (0.9 + 0.2 * R(x, z))) : WHITE.map(v => v * (0.94 + 0.08 * R(z, x))); };
-  const spaniel = () => { const G = new THREE.Group();
-    const body = merge([ell(0.15, 0.105, 0.3, 0.0, 0.105, 0.04, brit), ell(0.12, 0.1, 0.12, -0.02, 0.105, -0.22, (x, y, z) => z < -0.27 ? WHITE : brit(x, y, z)),    // torso, deep chest
-      cap(0.035, 0.18, 0.15, 0.035, -0.2, 0, 0, -Math.PI / 2 - 0.15, (x, y, z) => x > 0.26 ? WHITE : brit(x, y, z)), cap(0.033, 0.17, 0.14, 0.06, -0.15, 0, 0, -Math.PI / 2 + 0.1, (x, y, z) => x > 0.24 ? WHITE : brit(x, y, z)),   // forelegs out
-      cap(0.045, 0.14, 0.13, 0.04, 0.2, 0, 0, -Math.PI / 2 + 0.2, brit), cap(0.04, 0.13, 0.13, 0.08, 0.27, 0, 0, -Math.PI / 2 - 0.1, (x, y, z) => x > 0.24 ? WHITE : brit(x, y, z))]);   // hind legs (thighs and hocks)
-    G.userData.chest = mesh(body, G);
-    const H = new THREE.Group(); H.position.set(-0.02, 0.1, -0.31); G.add(H);       // the neck: the head turns and lifts about here
-    mesh(merge([ell(0.075, 0.065, 0.09, 0, 0.0, -0.08, (x, y, z) => (z < -0.11 && Math.abs(x) < 0.03) ? WHITE : ORANGE),                         // skull (lying on its side: the face looks to -z)
-      ell(0.045, 0.04, 0.07, 0.0, -0.012, -0.18, (x, y, z) => z < -0.235 ? NOSE : WHITE),                                                          // muzzle
-      ell(0.022, 0.08, 0.05, 0.065, -0.035, -0.07, () => ORANGE.map(v => v * 0.85)), ell(0.022, 0.08, 0.05, -0.065, -0.035, -0.07, () => ORANGE.map(v => v * 0.85))]), H);   // drooping ears
-    H.rotation.z = Math.PI / 2 - 0.05;                                            // asleep: the head lies on its side on the step like the body
-    const Tl = new THREE.Group(); Tl.position.set(0.0, 0.12, 0.33); G.add(Tl);
-    mesh(merge([cap(0.025, 0.08, 0, 0, 0.05, Math.PI / 2, 0, 0, () => WHITE)]), Tl);   // the breton's short tail
-    G.rotation.z = 0; return { G, H, Tl, kind: 'side' }; };
-  // ------------------------------------------------ the yard dog: lying on its belly (sphinx), forelegs out, head on the paws
-  const BLACK = [0.07, 0.065, 0.06], TAN = [0.55, 0.33, 0.14];
-  const bt = (x, y, z) => (y < 0.09 || z < -0.38) ? TAN.map(v => v * (0.9 + 0.2 * R(x, z))) : BLACK;
-  const yardDog = () => { const G = new THREE.Group();
-    const body = merge([ell(0.15, 0.14, 0.36, 0, 0.16, 0.02, bt), ell(0.14, 0.15, 0.15, 0, 0.19, -0.26, (x, y, z) => y < 0.12 ? TAN : BLACK),
-      ell(0.08, 0.1, 0.16, 0.13, 0.1, 0.22, bt), ell(0.08, 0.1, 0.16, -0.13, 0.1, 0.22, bt),                                                          // folded hind legs
-      cap(0.035, 0.26, 0.07, 0.035, -0.45, Math.PI / 2, 0, 0, () => TAN), cap(0.035, 0.26, -0.07, 0.035, -0.45, Math.PI / 2, 0, 0, () => TAN)]);   // forelegs out in front
-    G.userData.chest = mesh(body, G);
-    const H = new THREE.Group(); H.position.set(0, 0.28, -0.36); G.add(H);
-    mesh(merge([ell(0.085, 0.08, 0.1, 0, 0.0, -0.06, (x, y, z) => (y > 0.03 && Math.abs(x) > 0.035 && z < -0.08) ? TAN : BLACK),                   // skull, tan brows
-      ell(0.05, 0.045, 0.1, 0, -0.03, -0.18, (x, y, z) => z < -0.26 ? [0.04, 0.04, 0.04] : TAN),                                                    // long muzzle, black nose
-      paint(new THREE.ConeGeometry(0.035, 0.09, 4).translate(0.045, 0.1, -0.04), () => BLACK), paint(new THREE.ConeGeometry(0.035, 0.09, 4).translate(-0.045, 0.1, -0.04), () => BLACK)]), H);   // pricked ears
-    const Tl = new THREE.Group(); Tl.position.set(0.0, 0.12, 0.38); G.add(Tl);
-    mesh(merge([cap(0.03, 0.3, 0.1, -0.08, 0.14, Math.PI / 2 - 0.2, 0.6, 0, (x, y, z) => z > 0.25 ? TAN : BLACK)]), Tl);   // the tail lying along the ground
-    const collar = new THREE.Mesh(new THREE.TorusGeometry(0.1, 0.012, 4, 14), new THREE.MeshLambertMaterial({ color: 0x8a2a1e })); collar.position.set(0, 0.24, -0.33); collar.rotation.x = Math.PI / 2 - 0.5; G.add(collar);
-    return { G, H, Tl, kind: 'sphinx' }; };
   // ------------------------------------------------ where they lie
   const near = (list, x, z, r) => (list ?? []).some(t => Math.hypot(t.x - x, t.z - z) < r);
   const door = ['jardins-se.2', 'jardins-se.0', 'jardins-sw.4', 'ilot-e-s.0'].map(id => T.houseDoors.find(d => d.id === id)).find(d => { if (!d) return false;
     const s = (d.s0 + d.s1) / 2, x = d.o[0] + d.r[0] * s + d.n[0] * 0.7, z = d.o[1] + d.r[1] * s + d.n[1] * 0.7; return !near(CLUT.potAll, x, z, 1.3) && !near(CLUT.pkAll, x, z, 1.3); });
-  if (door) { const d = spaniel(), s = (door.s0 + door.s1) / 2 + 0.15, x = door.o[0] + door.r[0] * s + door.n[0] * 0.62, z = door.o[1] + door.r[1] * s + door.n[1] * 0.62;
-    d.G.position.set(x, door.y, z); d.G.rotation.y = Math.atan2(door.r[0], door.r[1]) + Math.PI;   // lying along the doorstep, back to the door
-    scene.add(d.G); dogs.push({ ...d, x, z, y: door.y, look: 0, wag: 0, ph: 1.3, rest: Math.PI / 2 - 0.05 }); }
+  if (door) { const s = (door.s0 + door.s1) / 2 + 0.15, x = door.o[0] + door.r[0] * s + door.n[0] * 0.62, z = door.o[1] + door.r[1] * s + door.n[1] * 0.62;
+    dogs.push(mk(SP, 'side', x, door.y, z, Math.atan2(-door.n[1], door.n[0]), POSES.spaniel.side)); }   // lying along the doorstep, his back to the door, legs out
   // the yard dog: a courtyard wall that has a building behind it, away from doors and the court's woodpile and bins
   const PL = T.plots ?? [], doors = [...(T.houseDoors ?? []), ...(T.doors ?? [])].map(d => d.p ?? [d.o[0] + d.r[0] * (d.s0 + d.s1) / 2, d.o[1] + d.r[1] * (d.s0 + d.s1) / 2]);
   const used = (CLUT.court ?? []).flat(); let yard = null;
@@ -91,7 +56,6 @@ export function makeDogs(THREE, scene, P, T, CLUT) {
     const bowl = add(new THREE.CylinderGeometry(0.11, 0.08, 0.06, 14, 1, true), steel, 0.62, 0.03, 0.5); bowl.material = steel.clone(); bowl.material.side = THREE.DoubleSide;
     add(new THREE.CircleGeometry(0.095, 14).rotateX(-Math.PI / 2), new THREE.MeshPhongMaterial({ color: 0x5a6a70, shininess: 100 }), 0.62, 0.045, 0.5);   // water in it
     add(new THREE.TorusGeometry(0.035, 0.007, 4, 10), new THREE.MeshLambertMaterial({ color: 0x2a2a2a }), KW / 2 + 0.005, 0.3, KD / 2 - 0.15).rotation.y = Math.PI / 2;   // the ring for the chain
-    const dg = yardDog(); dg.G.position.set(0.15, 0, KD / 2 + 0.75); dg.G.rotation.y = Math.PI; K.add(dg.G);   // lying in front of the door, facing the court
     // the chain from the ring to the collar, slack on the ground (links instanced along a sagging path)
     const a = new THREE.Vector3(KW / 2 + 0.01, 0.3, KD / 2 - 0.15), pts = [];
     const L = new THREE.InstancedMesh(new THREE.TorusGeometry(0.014, 0.004, 3, 6).scale(1.5, 1, 1), new THREE.MeshLambertMaterial({ color: 0x333336 }), 40), m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), X = new THREE.Vector3(1, 0, 0), one = new THREE.Vector3(1, 1, 1);
@@ -100,30 +64,30 @@ export function makeDogs(THREE, scene, P, T, CLUT) {
       for (let i = 0; i < 40; i++) { const d = pts[i + 1].clone().sub(pts[i]).normalize(); q.setFromUnitVectors(X, d); if (i % 2) q.multiply(new THREE.Quaternion().setFromAxisAngle(X, Math.PI / 2)); L.setMatrixAt(i, m4.compose(pts[i].clone().lerp(pts[i + 1], 0.5), q, one)); }
       L.instanceMatrix.needsUpdate = true; L.computeBoundingSphere(); };
     K.add(L);
-    bakeParts(THREE, [K], { movers: [dg.G] });
-    K.updateMatrixWorld(true); const w = new THREE.Vector3(); dg.G.getWorldPosition(w);
-    const D = { ...dg, x: w.x, z: w.z, y: y0, look: 0, wag: 0, ph: 0.4, rest: -0.55, K };
-    // in the rain he lies in his kennel with only his head out of the door
-    D.shelter = inn => { dg.G.position.set(inn ? 0 : 0.15, inn ? 0.08 : 0, inn ? KD / 2 - 0.4 : KD / 2 + 0.75); lay(inn ? new THREE.Vector3(0.1, 0.2, KD / 2 - 0.02) : new THREE.Vector3(0.15, 0.24, KD / 2 + 1.08), inn ? 0.45 : 0); K.updateMatrixWorld(true); dg.G.getWorldPosition(w); D.x = w.x; D.z = w.z; };
-    dogs.push(D); D.shelter(false);
-    dg.H.rotation.x = -0.55; }
+    bakeParts(THREE, [K], { movers: [] });
+    K.updateMatrixWorld(true); const w = new THREE.Vector3(), D = mk(YD, 'sphinx', 0, y0, 0, K.rotation.y, POSES.beauceron.rest), cl = new THREE.Vector3(), was = new THREE.Vector3(9, 9, 9);
+    // in the rain he lies in his kennel with only his head and paws out of the door
+    D.shelter = inn => { w.set(inn ? 0 : 0.15, inn ? 0.08 : 0, inn ? KD / 2 - 0.36 : KD / 2 + 0.62); K.localToWorld(w); D.x = w.x; D.y = w.y; D.z = w.z; was.set(9, 9, 9); };
+    // the chain hangs from the collar's ring, wherever the neck is
+    D.chain = c => { cl.copy(c); K.worldToLocal(cl); if (cl.distanceTo(was) < 0.012) return; was.copy(cl); lay(cl.clone(), D.inn ? 0.45 : 0); };
+    dogs.push(D); D.shelter(false); }
   // ------------------------------------------------ alive: breathing; head up and turned to you when near; the tail
-  const tmp = new THREE.Vector3();
+  const col = new THREE.Vector3(), PS = { side: POSES.spaniel, sphinx: POSES.beauceron };
   function update(dt, pos, rain = 0) {
-    for (const d of dogs) { d.t = (d.t ?? 0) + dt;
-      const dist = Math.hypot(pos.x - d.x, pos.z - d.z), inn = rain > 0.05; if (inn !== !!d.inn && dist > 14) { d.inn = inn; if (d.shelter) d.shelter(inn); else d.G.visible = !inn; }   // out of the rain while you are not by: the spaniel is let in, the yard dog goes into his kennel
-      if (!d.G.visible) continue;
-      const close = dist < (d.kind === 'side' ? 4 : 7) && Math.abs(pos.y - d.y) < 1.5;   // pos: the player's feet
-      d.look += ((close ? 1 : 0) - d.look) * Math.min(1, dt * (close ? 2.2 : 0.5));
-      const br = Math.sin(d.t * (d.kind === 'side' ? 1.5 : 1.8) + d.ph);              // a sleeping dog breathes slowly, 14-17 a minute
-      d.G.userData.chest.scale.set(1 + br * 0.025 * (d.kind === 'side' ? 1 : 0.6), 1 + br * 0.02, 1);
-      // the head: from its rest to looking at you
-      tmp.set(pos.x, 0, pos.z); d.G.worldToLocal(tmp); const yaw = Math.atan2(-tmp.x, -tmp.z);
-      if (d.kind === 'side') { d.H.rotation.set(-0.15 * d.look, Math.max(-1.1, Math.min(1.1, yaw)) * d.look, d.rest * (1 - d.look)); d.H.position.y = 0.1 + 0.12 * d.look; }
-      else d.H.rotation.set(d.rest * (1 - d.look) + 0.1 * d.look, Math.max(-1, Math.min(1, yaw)) * d.look, 0);
-      d.wag = close ? Math.sin(d.t * (d.kind === 'side' ? 9 : 5)) * d.look : 0;      // the spaniel's tail thumps on the step; the yard dog's sweeps slowly
-      if (d.kind === 'side') d.Tl.rotation.set(0, 0, d.wag * 0.5); else d.Tl.rotation.set(0, d.wag * 0.35, 0);
+    for (const d of dogs) { d.t += dt; const q = d.q, R = PS[d.kind], sp = d.kind === 'side';
+      const dist = Math.hypot(pos.x - d.x, pos.z - d.z), inn = rain > 0.05; if (inn !== !!d.inn && dist > 14) { d.inn = inn; if (d.shelter) d.shelter(inn); }   // out of the rain while you are not by: the spaniel is let in, the yard dog goes into his kennel
+      if (sp && d.inn) { d.S.hide(0); d.S.end(pos.x, pos.z); continue; }
+      const close = dist < (sp ? 4 : 7) && Math.abs(pos.y - d.y) < 1.5;   // pos: the player's feet
+      d.stay = Math.max(0, Math.min(sp ? 3.4 : 2.2, d.stay + (close && dist < (sp ? 2.6 : 3.6) ? dt : -dt * 0.5))); if (d.stay > (sp ? 3 : 1.6) && !d.inn) d.up = 1; else if (!close) d.up = 0;
+      const p = d.up ? 'stand' : close ? (sp ? 'up' : 'sphinx') : sp ? 'side' : 'rest'; q.rate = p === 'side' || p === 'rest' ? 1.3 : 2.6; if ((d.bl -= dt) < -0.13) d.bl = 2.5 + (d.t * 7.3 % 4); q.pose = R[p]; if (d.bl < 0 && close) { d.R ??= new Float64Array(q.pose.length); d.R.set(q.pose); d.R[31] = 7; q.pose = d.R; }
+      // the head turns to you; his tail thumps on the step, or sweeps when he stands
+      let hy = 0, hp = 0; if (close) { const a = Math.atan2(pos.x - d.x, pos.z - d.z) - d.yaw; hy = Math.max(-1.35, Math.min(1.35, Math.atan2(Math.sin(a), Math.cos(a)))); hp = -Math.max(-0.2, Math.min(0.7, Math.atan2(pos.y + 1.55 - d.y - (d.up ? 0.6 : 0.35), Math.max(0.7, dist)))) * 0.8; }
+      d.hy = ease(d.hy, hy, dt * 3); d.hp = ease(d.hp, hp, dt * 3); d.look = ease(d.look, close ? 1 : 0, dt * 2); q.hy = d.hy; q.hp = d.hp; q.hr = close ? 0.16 * Math.max(0, Math.sin(d.t * 0.5)) : 0; q.jaw = close && !sp ? 0.1 + 0.05 * Math.sin(d.t * 14) : 0;
+      const w = close ? Math.sin(d.t * (sp ? 13 : 8)) * d.look * (sp ? 0.55 : d.up ? 0.4 : 0.2) : 0; for (let k = 0; k < 4; k++) q.ts[k] = w * (sp ? 0.5 : 0.45); q.tu[0] = d.up && !sp ? 0.7 * d.look : 0; q.tu[1] = q.tu[0] * 0.4;
+      q.breath = Math.sin(d.t * (close ? 3 : 1.6)) * (sp ? 1.6 : 2); q.x = d.x; q.y = d.y; q.z = d.z; q.yaw = d.yaw; d.S.quad(0, q, dt);
+      if (d.chain && dist < 60) { const m = d.S.B[3]; at(m, 0, 0.555, 0.32, col3); col.set(d.x + col3[0], d.y + col3[1], d.z + col3[2]); d.chain(col); } d.S.end(pos.x, pos.z);
     }
   }
-  return { update, dogs: dogs.map(d => ({ kind: d.kind, x: +d.x.toFixed(1), z: +d.z.toFixed(1) })) };
+  const col3 = [0, 0, 0];
+  return { update, dogs };
 }

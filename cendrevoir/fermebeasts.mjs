@@ -151,6 +151,7 @@ const _b = new Float64Array(9);
 function basis(ax, ay, az, bx, by, bz, px, py, pz, o) { let yx = bx - ax, yy = by - ay, yz = bz - az, l = Math.hypot(yx, yy, yz) || 1e-6; yx /= l; yy /= l; yz /= l; let xx = py * yz - pz * yy, xy = pz * yx - px * yz, xz = px * yy - py * yx; l = Math.hypot(xx, xy, xz) || 1e-6; xx /= l; xy /= l; xz /= l; o[0] = xx; o[3] = xy; o[6] = xz; o[1] = yx; o[4] = yy; o[7] = yz; o[2] = xy * yz - xz * yy; o[5] = xz * yx - xx * yz; o[8] = xx * yy - xy * yx; }
 function boneTo(o, rest, ra, ax, ay, az, bx, by, bz, px, py, pz) { basis(ax, ay, az, bx, by, bz, px, py, pz, _b); for (let r = 0; r < 3; r++) for (let c = 0; c < 3; c++) o[r * 4 + c] = _b[r * 3] * rest[c * 3] + _b[r * 3 + 1] * rest[c * 3 + 1] + _b[r * 3 + 2] * rest[c * 3 + 2]; const w = [ax, ay, az]; for (let r = 0; r < 3; r++) o[r * 4 + 3] = w[r] - o[r * 4] * ra[0] - o[r * 4 + 1] * ra[1] - o[r * 4 + 2] * ra[2]; }
 
+export { Flesh, mul, joint, at, basis, boneTo, hex, hs };                                             // fauna.mjs builds the town's birds, cats and dogs with them
 export const SIZES = { cow: [1.36, 1.1], horse: [1.6, 1.2], sheep: [0.72, 0.52], goat: [0.76, 0.5], hen: [0.42, 0.17], goose: [0.74, 0.3] };        // height, half length
 
 export function makeBeasts(THREE, scene, counts, { shade = null, small = false, gy } = {}) {

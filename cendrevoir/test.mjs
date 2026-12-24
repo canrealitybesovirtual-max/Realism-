@@ -12,6 +12,7 @@ import { testWater } from './watertest.mjs';
 import { testLeaves, testRolls } from './leaftest.mjs';
 import { stepWheel, train } from './mill.mjs';
 import { testBodies } from './bodytest.mjs';
+import { testFauna } from './faunatest.mjs';
 import { lampAt } from './homelight.mjs';
 
 let bad = 0; const fail = (...m) => { console.log('FAIL', ...m); bad++; };
@@ -118,6 +119,7 @@ for (const e of P.PROPS) {
 { const { streetIssues } = await import('./street-plan.mjs'), bad = streetIssues(P, T), S = T.street; for (const b of bad) fail('street furniture', ...b);
   if (S.colliders.some(c => !c.thin)) fail('street furniture collider without thin: leaves would lie on its top (groundAt)');
   console.log(`street: ${S.bollards.length} bollards, ${S.posts.length} sign posts, ${S.walls.length} wall signs, ${S.hydrants.length} hydrants, ${S.covers.length} flush covers, ${S.grates.length} tree grates, ${S.pits.length} pits, ${S.guards.length} guards, ${S.corners.length} corner stones`); }
+testFauna(THREE, P, T, fail);
 { const RAPIER = (await import('../cqc/vendor/rapier/rapier.es.js')).default; await RAPIER.init(); testBodies(THREE, RAPIER, P, fail); }
 testLeaves(fail, P); testRolls(fail, THREE);
 // light and thin plates on the ground lie on real height: a sloped polygon offset pulls them over the wheels standing in them
