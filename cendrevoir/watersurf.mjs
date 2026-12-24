@@ -13,7 +13,7 @@ export function makeWaterSurface(THREE, o) {
   const Q = { full: { nx: 288, nz: 60, dx: 1 / 6, terms: 3, hz: 60, end: 3.5 }, lite: { nx: 144, nz: 40, dx: 0.25, terms: 2, hz: 30, end: 3 } };
   U.uWvW.value = new THREE.Vector4(0, 1, C.yWater, 0); U.uWvC.value = new THREE.Vector4(0, 0, 1, 1); U.uWvTm = WU.uTime;
   const LV = (P.FEATURES ?? []).find(f => f.kind === 'lavoir'), S = { q: 'off', k: 0, want: 0, reg: '', on: false, ms: 0, flow: 0, surge: 0, drops: 0, shifts: 0 };
-  let sim = null, tex = null, buf = null, mesh = null, mat = null, acc = 0, key = '', keyT = 0, x0w = 0, x1w = 0, fl0 = 0, calm = 0;
+  let sim = null, tex = null, buf = null, Y = null, mesh = null, mat = null, acc = 0, key = '', keyT = 0, x0w = 0, x1w = 0, fl0 = 0, calm = 0;
   const hF = new Float32Array(1), hU = new Uint32Array(hF.buffer), hB = new Uint32Array(512), hS = new Uint32Array(512);     // (three's own toHalfFloat, without its range checks: 4 numbers a cell, every step)
   for (let i = 0; i < 256; i++) { const e = i - 127, b = e < -27 ? 0 : e < -14 ? 0x0400 >> (-e - 14) : e <= 15 ? (e + 15) << 10 : 0x7c00, q = e < -27 ? 24 : e < -14 ? -e - 1 : e <= 15 ? 13 : e < 128 ? 24 : 13; hB[i] = b; hB[i | 256] = b | 0x8000; hS[i] = hS[i | 256] = q; }
   const half = v => { hF[0] = v; const f = hU[0], e = f >>> 23; return hB[e] + ((f & 0x7fffff) >> hS[e]); };
@@ -99,9 +99,10 @@ export function makeWaterSurface(THREE, o) {
   // ------------------------------------------------ to the card: height, slopes, and how high the walls were wetted
   function pack(dt, ahead) {
     const { nx, nz, dx, h, v, wet, solid } = sim, i2 = 1 / (2 * dx), dry = dt * 0.0011, lap = 0.012;
+    if (!Y || Y.length !== nx * nz) Y = new Float64Array(nx * nz); for (let q = 0; q < Y.length; q++) Y[q] = h[q] + v[q] * ahead;
     for (let j = 0, q = 0; j < nz; j++) for (let i = 0; i < nx; i++, q++) {
       const p = q * 4; if (solid[q]) { buf[p] = buf[p + 1] = buf[p + 2] = buf[p + 3] = 0; continue; }
-      const y = h[q] + v[q] * ahead, l = i > 0 && !solid[q - 1] ? h[q - 1] + v[q - 1] * ahead : y, r = i < nx - 1 && !solid[q + 1] ? h[q + 1] + v[q + 1] * ahead : y, a = j > 0 && !solid[q - nx] ? h[q - nx] + v[q - nx] * ahead : y, b = j < nz - 1 && !solid[q + nx] ? h[q + nx] + v[q + nx] * ahead : y;
+      const y = Y[q], l = i > 0 && !solid[q - 1] ? Y[q - 1] : y, r = i < nx - 1 && !solid[q + 1] ? Y[q + 1] : y, a = j > 0 && !solid[q - nx] ? Y[q - nx] : y, b = j < nz - 1 && !solid[q + nx] ? Y[q + nx] : y;
       const e = wet[q] - dry; wet[q] = y + lap > e ? y + lap : e;
       buf[p] = half(y); buf[p + 1] = half((r - l) * i2); buf[p + 2] = half((b - a) * i2); buf[p + 3] = half(wet[q]);
     }

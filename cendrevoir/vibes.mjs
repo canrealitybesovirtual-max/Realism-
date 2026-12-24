@@ -353,9 +353,9 @@ export function makeVibes(THREE, scene, P, T, sunDir, groundY = () => 0, occ = n
     U.uTime.value += dt; U.uHalfH.value = halfH; UF.uTime.value = U.uTime.value; UF.uHalfH.value = halfH;
     for (const m of mists) m.t.offset.x = (m.t.offset.x + dt * 0.004 * m.sp + 1) % 1;
     if (motes && (!I || I.church)) {                          // the motes drift only while you can see them
-      motes.t += dt; const { base, mp, ph, t } = motes;
+      motes.t += dt; const { base, mp, ph, t } = motes; if (nave.visible && motes.pts.visible) {
       for (let i = 0; i < ph.length; i++) { const p = ph[i]; mp[i * 3] = base[i * 3] + Math.sin(t * 0.21 + p) * 0.18; mp[i * 3 + 1] = base[i * 3 + 1] + Math.sin(t * 0.13 + p * 1.7) * 0.25 - ((t * 0.02 + p) % 1) * 0.15; mp[i * 3 + 2] = base[i * 3 + 2] + Math.cos(t * 0.17 + p * 0.6) * 0.18; }
-      motes.pts.geometry.attributes.position.needsUpdate = true;
+      motes.pts.geometry.attributes.position.needsUpdate = true; }
     }
     if (!S.ctx || S.ctx.state !== 'running') return;
     const inside = !!I, inChurch = !!I?.church, wharf = pos.y < -2, cellar = I && P.INTERIORS.find(x => x.id === I.id)?.type === 'cellar';

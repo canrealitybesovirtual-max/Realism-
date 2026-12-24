@@ -83,7 +83,7 @@ for (const L of LANES) if (!L.up) { let s = 0; L.len = L.pts.map((p, i) => (i ? 
 export function laneAt(x, z, pick = null) {
   let best = null;
   for (const L of LANES) { if ((pick && !pick(L)) || x < L.bb[0] || x > L.bb[2] || z < L.bb[1] || z > L.bb[3]) continue;
-    for (let i = 0; i + 1 < L.pts.length; i++) { const [ax, az] = L.pts[i], [bx, bz] = L.pts[i + 1], ex = bx - ax, ez = bz - az, l2 = ex * ex + ez * ez, t = Math.max(0, Math.min(1, ((x - ax) * ex + (z - az) * ez) / l2)), d = Math.hypot(x - ax - ex * t, z - az - ez * t);
+    for (let i = 0; i + 1 < L.pts.length; i++) { const [ax, az] = L.pts[i], [bx, bz] = L.pts[i + 1], ex = bx - ax, ez = bz - az, l2 = ex * ex + ez * ez, t = Math.max(0, Math.min(1, ((x - ax) * ex + (z - az) * ez) / l2)), qx = x - ax - ex * t, qz = z - az - ez * t; if (best && Math.max(Math.abs(qx), Math.abs(qz)) - L.hw > best.e) continue; const d = Math.hypot(qx, qz);
       if (!best || d - L.hw < best.e) best = { L, d, e: d - L.hw, s: L.len[i] + Math.sqrt(l2) * t }; } }
   return best;
 }

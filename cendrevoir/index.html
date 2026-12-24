@@ -59,6 +59,7 @@
 <script type="importmap">
 { "imports": { "three": "../cqc/vendor/three/build/three.module.js", "three/addons/": "../cqc/vendor/three/examples/jsm/", "@dimforge/rapier3d-compat": "../cqc/vendor/rapier/rapier.es.js" } }
 </script>
+<script id="files">/* every file of the game, asked for at once (preload.mjs writes this list) */ for (const f of `../cqc/vendor/rapier/rapier.es.js ../cqc/vendor/three/build/three.module.js ../cqc/vendor/three/examples/jsm/utils/BufferGeometryUtils.js advent afloat air altar angling apartments-data apartments bake banks bells bikes birdhouse boats bodies bookbox boules build calendar canalkit castle cats cellar-build cellar-kinds cellars-plan cellars church civic climate clouds clutter coldmodel contrails corvids crops cruiser daytime detail dogs doorsigns drips droppings dunk eggkit eggs errandplan errands facade-plan facades farbank fartown fascia fauna-shapes fauna feastkit feastplan feasts ferme-build ferme fermebeasts fermelife fermeplan fireworks fish fishing fishkit flags flatpieces floes fountain furniture gang garden gargoyles gatehouse gates goods goodsart goodskit goodsyear graffiti grass graves hautval herons high homelight homemirror hotelfront hotelgame hotelplan housefront hvchurch hvhouses hvkit hvlife hvoratory hvplan hvways insects interior kiosk kit lampfield landyear lanes lazyphys leafphys lean leaves life light litter lock mairie map marelle marketyear melt mill mirror monument moon moss moulin moulinplan murmur mushrooms myshadow nave newsyear nightlife nightlights notebook outland outlay outside perches petanque-rules petanque photo plan planting playthings post posteryear props puddles raincover rainfall rainglsl raybvh reeds rolls rooftop roommerge row rugart runoff rust season seasonlooks seasons seasonshop seats settings shopart shops shopwindow shutters sight signs slowshade snow snowglsl snowheaps snowplan springflowers squares squirrels stained stairs stars starsdata steps storks stormsky street-plan street sundial sunpatch surfaces swans swing tableservice terraces tex thin throw tips touch treefall treeyear upextra upfloor upkinds upland uplands uppers upplan upstairs useitems valley valleyfog vents vibes voile vrhud wallwalk warm watergate watersim watersurf weather weathervane webs weeds wet wharflamps wind`.split(' ')) { const l = document.createElement('link'); l.rel = 'modulepreload'; l.href = f[0] === '.' ? f : f + '.mjs'; document.head.append(l); }</script>
 <script type="module">
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
@@ -221,7 +222,9 @@ const say = t => { msgAt = /\(E[: ]/.test(t) || / \(trigger/.test(t) ? _msgP : n
 await RAPIER.init();
 
 // ---------------------------------------------------------------- renderer
+const QS_CHECK = /[?&]nostart/.test(location.search);
 const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+renderer.debug.checkShaderErrors = QS_CHECK;              // (asking the driver whether each shader linked makes the page wait for it: only the tests ask)
 const canvas = renderer.domElement;
 renderer.outputColorSpace = THREE.SRGBColorSpace;
 renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.05;
@@ -587,6 +590,7 @@ function nearLeaf(r = 2.2) { let best = null, bd = r; for (const D of LEAVES) { 
 function stepLeaves(dt) {
   for (const D of LEAVES) {
     const dx = PL.pos.x - D.mid[0], dz = PL.pos.z - D.mid[1], dist = Math.hypot(dx, dz);
+    if (D.rest) { if (D.want === 0 && D.ang === 0 && dist > 6) continue; D.rest = false; }                     // shut and out of reach: nothing to do
     // walking into the shut leaf pushes it open (either side)
     if (D.want === 0 && dist < 0.75 && leafLevel(D) && wish.lengthSq() > 0.04 && (wish.x * -dx + wish.z * -dz) > 0) { if (SHOP.doorOK(D.L.door, DAY.week(), PL.pos)) toggleLeaf(D, true); else if (!D.nag || performance.now() - D.nag > 3000) { D.nag = performance.now(); say(SHOP.closedMsg(D.L.door, DAY.week())); } }
     // the closer: shut again once nobody is in its swing for a while
@@ -597,7 +601,7 @@ function stepLeaves(dt) {
     // a swinging leaf never sweeps through you: while it moves with you inside its arc it lets you through (no jam in its collider)
     { const hd = Math.hypot(PL.pos.x - D.L.hinge[0], PL.pos.z - D.L.hinge[2]), sweep = Math.abs(D.want - D.ang) > 0.01 && hd < D.w + 0.35 && leafLevel(D); if (sweep !== !!D.ghost) { D.ghost = sweep; D.col.setEnabled(!sweep); } }
     const y = D.base + D.sgn * D.ang; D.g.rotation.y = y;
-    D.rb.setNextKinematicRotation(_lq.setFromAxisAngle(yUp, y));
+    D.rb.setNextKinematicRotation(_lq.setFromAxisAngle(yUp, y)); D.rest = D.want === 0 && D.ang === 0 && !D.v && !D.ghost;
   }
 }
 function insideOf(x, z, y = PL.pos.y) { return CAVE?.inside(x, z, y) || UP?.inside(x, z, y) || T.interiors.find(I => P.inRoom(I, x, z) && Math.abs(y - (I.floor ?? 0)) < (I.tall ?? 2.6)); }   // the cellars lie under the quay street: height counts

@@ -5280,3 +5280,10 @@ Lab (6 guns): grip R/L fires, off-angle grips settle, barrel grab can't fire, re
 
 ## Cendrevoir: counters serve along their whole length
 - interior.mjs `staff.half` = half the counter's width; shops.mjs `alongTill` measures from the nearest part of the counter, so E works anywhere in front of it (before: only near its middle; the bakery refused you in front of its glass case).
+
+## Cendrevoir: speed, fourth round (same town to the last bit, less work)
+- `buildTown` 18.4 > 12.5 s in Node (about -15 % in the browser), a step's script about -20 %. Proof: a SHA-1 over everything buildTown returns (full doubles) and a hash of every drawn geometry are unchanged; 5 views old against new differ in under 0.1 % of pixels (moving things).
+- Any change meant to be speed only should pass the same check: hash `buildTown(THREE)`'s result before and after. Never swap the native `Math.hypot` for a square root while the town is laid out (last bits decide furniture); `within2(a, b, r)` in uppers.mjs is the exact shortcut.
+- preload.mjs writes the list of all module files into index.html (`<script id="files">`), so the browser asks for all of them at once. standalone.mjs (ship) runs it; test.mjs fails when a new module is missing: `node preload.mjs`.
+- `renderer.debug.checkShaderErrors` is on only with `?nostart` (tests): asking after each shader made the page wait. Look for shader errors with `?nostart`.
+- raybvh.mjs: rays through instanced crowds only try copies whose ball they come near (loading only). Crows' ground is looked up by 2 m squares. The church's motes only move while the nave is drawn. A shut shop door over 6 m away is skipped (`D.rest`).

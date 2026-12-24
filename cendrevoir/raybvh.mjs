@@ -37,5 +37,17 @@ export function fastRays(THREE) {
     if (!hit.length) return; hit.sort((a, b) => a - b);
     const r = g.drawRange, s0 = r.start, c0 = r.count; for (const t of hit) { const s = t * 3; if (s < s0 || s >= s0 + c0) continue; r.start = s; r.count = 3; plain.call(this, rc, out, ray); } r.start = s0; r.count = c0;
   };
-  return { stop() { proto._computeIntersections = plain; } };
+  // a crowd of leaves: only the copies whose ball the ray comes near are tried (three makes a matrix for every one of them, every ray)
+  const crowd = THREE.InstancedMesh.prototype, all = crowd.raycast, balls = new WeakMap(), solo = new THREE.Mesh(), at = new THREE.Matrix4(), ball = new THREE.Sphere(), found = [];
+  crowd.raycast = function (rc, out) {
+    const n = this.count, A = this.instanceMatrix.array, g = this.geometry; if (n < 12 || !this.material) return all.call(this, rc, out);
+    if (this.boundingSphere === null) this.computeBoundingSphere(); if (!rc.ray.intersectsSphere(ball.copy(this.boundingSphere).applyMatrix4(this.matrixWorld))) return; if (g.boundingSphere === null) g.computeBoundingSphere();
+    const W = this.matrixWorld.elements, L = n * 16, G = g.boundingSphere, c = G.center; let C = balls.get(this), same = !!C && C.n === n && C.g[0] === c.x && C.g[1] === c.y && C.g[2] === c.z && C.g[3] === G.radius;
+    if (same) for (let i = 0; i < 16; i++) if (C.W[i] !== W[i]) { same = false; break; } if (same) { const Q = C.A; for (let i = 0; i < L; i++) if (Q[i] !== A[i]) { same = false; break; } }
+    if (!same) { C = { n, g: [c.x, c.y, c.z, G.radius], W: Float64Array.from(W), A: A.slice(0, L), S: new Float64Array(n * 4) }; for (let i = 0; i < n; i++) { ball.copy(G).applyMatrix4(at.fromArray(A, i * 16).premultiply(this.matrixWorld)); C.S[i * 4] = ball.center.x; C.S[i * 4 + 1] = ball.center.y; C.S[i * 4 + 2] = ball.center.z; C.S[i * 4 + 3] = (ball.radius + 1e-3) ** 2; } balls.set(this, C); }
+    const o = rc.ray.origin, d = rc.ray.direction, S = C.S; solo.geometry = g; solo.material = this.material; solo.matrixWorld = at;
+    for (let i = 0; i < n; i++) { const q = i * 4, x = S[q] - o.x, y = S[q + 1] - o.y, z = S[q + 2] - o.z, r2 = S[q + 3], l = x * x + y * y + z * z; if (l > r2) { const t = x * d.x + y * d.y + z * d.z; if (t < 0 || l - t * t > r2 + 1e-6 * l) continue; }
+      at.fromArray(A, i * 16).premultiply(this.matrixWorld); solo.raycast(rc, found); for (const h of found) { h.instanceId = i; h.object = this; out.push(h); } found.length = 0; }
+  };
+  return { stop() { proto._computeIntersections = plain; crowd.raycast = all; } };
 }

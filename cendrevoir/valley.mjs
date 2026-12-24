@@ -265,8 +265,9 @@ function buildRoads(gy, A) {
 }
 function nearRoad(x, z, m) {
   for (const R of ROADS) for (let i = 0; i + 1 < R.pts.length; i++) {
-    const [ax, az] = R.pts[i], [bx, bz] = R.pts[i + 1], dx = bx - ax, dz = bz - az, L2 = dx * dx + dz * dz;
-    const t = Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / L2));
+    const [ax, az] = R.pts[i], [bx, bz] = R.pts[i + 1], dx = bx - ax, dz = bz - az, l = R.w / 2 + m;
+    if (x < Math.min(ax, bx) - l || x > Math.max(ax, bx) + l || z < Math.min(az, bz) - l || z > Math.max(az, bz) + l) continue;
+    const t = Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / (dx * dx + dz * dz)));
     if (Math.hypot(x - ax - dx * t, z - az - dz * t) < R.w / 2 + m) return true;
   }
   return false;

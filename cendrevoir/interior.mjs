@@ -53,14 +53,13 @@ export function buildInterior(A, cols, I, S, H) {
     const ns = nx * F.r[0] + nz * F.r[1], nd = -(nx * F.n[0] + nz * F.n[1]);
     let day = 0;
     for (let i = 0; i < patches.length; i++) {
-      const q = patches[i], ws = q[0], wy = q[1], a = q[2], wd = q[3], pns = q[4], pnd = q[5], ls = ws - s, ly = wy - y, ld = wd - d, l2 = ls * ls + ly * ly + ld * ld, l = Math.sqrt(l2);
-      const cp = (ns * ls + ny * ly + nd * ld) / l, cw = ((s - ws) * pns + (d - wd) * pnd) / l;
-      if (cp > 0 && cw > 0) day += a * cp * cw / (Math.PI * Math.max(l2, 0.15));
+      const q = patches[i], ws = q[0], wy = q[1], a = q[2], wd = q[3], pns = q[4], pnd = q[5], ls = ws - s, ly = wy - y, ld = wd - d, e = ns * ls + ny * ly + nd * ld; if (!(e > 0)) continue; const f = (s - ws) * pns + (d - wd) * pnd; if (!(f > 0)) continue;
+      const l2 = ls * ls + ly * ly + ld * ld, l = Math.sqrt(l2), cp = e / l, cw = f / l;
+      day += a * cp * cw / (Math.PI * Math.max(l2, 0.15));
     }
     let lamp = 0;
-    for (const [ls0, ly0, ld0] of lamps) {
-      const ls = ls0 - s, ly = ly0 - y, ld = ld0 - d, l2 = ls * ls + ly * ly + ld * ld, l = Math.sqrt(l2);
-      const c = (ns * ls + ny * ly + nd * ld) / l; if (c > 0) lamp += (I.lampK ?? 0.55) * c / Math.max(l2, 0.25);
+    for (let i = 0; i < lamps.length; i++) {
+      const q = lamps[i], ls = q[0] - s, ly = q[1] - y, ld = q[2] - d, e = ns * ls + ny * ly + nd * ld; if (!(e > 0)) continue; const l2 = ls * ls + ly * ly + ld * ld, c = e / Math.sqrt(l2); lamp += (I.lampK ?? 0.55) * c / Math.max(l2, 0.25);
     }
     let ao = 1;
     for (let i = 0; i < 6; i++) { const q = i === 0 ? y : i === 1 ? yc - y : i === 2 ? s - sA : i === 3 ? sB - s : i === 4 ? d - dF : dB - d; if (q > 0.03) ao *= 1 - 0.3 * Math.exp(-q / 0.24); }

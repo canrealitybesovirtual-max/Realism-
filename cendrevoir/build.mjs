@@ -49,7 +49,7 @@ P.OUT.y = (x, z) => groundY(x, z);                                              
 // ---------------------------------------------------------------- triangle accumulator
 export class Acc {
   constructor() { this.parts = new Map(); this.tris = 0; this.rub = 1; }                      // rub: smaller stones on 'stone' while a cottage or a garden wall is built (coursed rubble, not ashlar)
-  bucket(mat, key) { const k = mat + '|' + key; let b = this.parts.get(k); if (!b) this.parts.set(k, b = { mat, chunk: key, p: [], n: [], u: [], c: [] }); return b; }
+  bucket(mat, key) { const o = this._o; if (o && o.mat === mat && o.chunk === key && this._p === this.parts && this._n === this.parts.size) return o; const k = mat + '|' + key; let b = this.parts.get(k); if (!b) this.parts.set(k, b = { mat, chunk: key, p: [], n: [], u: [], c: [] }); this._o = b; this._p = this.parts; this._n = this.parts.size; return b; }
   // one flat triangle; `face` = the direction it must face (winding flipped to match)
   tri(mat, a, b, c, col = WHITE, face = null, chunk = null) {
     let ux = b[0] - a[0], uy = b[1] - a[1], uz = b[2] - a[2], vx = c[0] - a[0], vy = c[1] - a[1], vz = c[2] - a[2];
@@ -57,7 +57,10 @@ export class Acc {
     nx /= l; ny /= l; nz /= l;
     if (face && nx * face[0] + ny * face[1] + nz * face[2] < 0) { const t = b; b = c; c = t; nx = -nx; ny = -ny; nz = -nz; }
     const B = this.bucket(mat, chunk ?? chunkOf((a[0] + b[0] + c[0]) / 3, (a[2] + b[2] + c[2]) / 3)), T = (TILE[mat] || 2) / (mat === 'stone' ? this.rub : 1), up = mat === 'timber' && Math.max(a[1], b[1], c[1]) - Math.min(a[1], b[1], c[1]) > 1.5 * Math.max(Math.abs(ux), Math.abs(vx), Math.abs(uz), Math.abs(vz));   // the grain of a post runs up it
-    for (const v of [a, b, c]) { B.p.push(v[0], v[1], v[2]); B.n.push(nx, ny, nz); const [s, t] = uvOf(v, nx, ny, nz); if (up) B.u.push(t / T, s / T); else B.u.push(s / T, t / T); this.col(B, col, v, nx, ny, nz); }
+    const flat = Math.abs(ny) > 0.92; let hx = 0, hz = 0, sx = 0, sy = 0, sz = 0, sl = 1;                       // uvOf() for all three corners at once
+    if (!flat) { hx = -nz; hz = nx; const hl = Math.hypot(hx, hz); hx /= hl; hz /= hl; sx = ny * hz; sy = nz * hx - nx * hz; sz = -ny * hx; sl = Math.hypot(sx, sy, sz); }
+    for (let i = 0; i < 3; i++) { const v = i === 0 ? a : i === 1 ? b : c, s = flat ? v[0] : v[0] * hx + v[2] * hz, t = flat ? v[2] : (v[0] * sx + v[1] * sy + v[2] * sz) / sl;
+      B.p.push(v[0], v[1], v[2]); B.n.push(nx, ny, nz); if (up) B.u.push(t / T, s / T); else B.u.push(s / T, t / T); this.col(B, col, v, nx, ny, nz); }
     this.tris++;
   }
   // a triangle with smooth per-vertex normals (rolling ground); texture coordinates from its face as tri() does
@@ -73,7 +76,7 @@ export class Acc {
   // vertex colour; with a `shade` hook set (interiors: baked light) the colour is lit per vertex
   col(B, col, v, nx, ny, nz) { if (this.shade) { const k = this.lit(v, nx, ny, nz); B.c.push(col[0] * k[0], col[1] * k[1], col[2] * k[2]); } else B.c.push(col[0], col[1], col[2]); }
   // the light on a corner: a quad's second triangle asks again for two of the first one's
-  lit(v, nx, ny, nz) { const L = this._l ??= [[], [], [], []]; for (const e of L) if (e[0] === v && e[1] === v[0] && e[2] === v[1] && e[3] === v[2] && Math.abs(e[4] - nx) < 1e-9 && Math.abs(e[5] - ny) < 1e-9 && Math.abs(e[6] - nz) < 1e-9 && e[8] === this.shade) return e[7];
+  lit(v, nx, ny, nz) { const L = this._l ??= [[], [], [], []]; for (let i = 0; i < 4; i++) { const e = L[i]; if (e[0] === v && e[1] === v[0] && e[2] === v[1] && e[3] === v[2] && Math.abs(e[4] - nx) < 1e-9 && Math.abs(e[5] - ny) < 1e-9 && Math.abs(e[6] - nz) < 1e-9 && e[8] === this.shade) return e[7]; }
     const e = L[this._i = ((this._i ?? 0) + 1) & 3]; e[0] = v; e[1] = v[0]; e[2] = v[1]; e[3] = v[2]; e[4] = nx; e[5] = ny; e[6] = nz; e[8] = this.shade; return e[7] = this.shade(v, nx, ny, nz); }
   quad(mat, a, b, c, d, col, face, chunk) { this.tri(mat, a, b, c, col, face, chunk); this.tri(mat, a, c, d, col, face, chunk); }
   // a triangle with given texture coordinates (atlas parts: the house kit)

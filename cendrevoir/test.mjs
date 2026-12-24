@@ -235,5 +235,7 @@ for (const p of [CHECK, LAND, HILL, CAVES, SIGHTS, SPEEDS, ...WALKS, ...UPPER]) 
 { // the light: lifted for the picture, put back exactly, never dimmer than the lamps were
   const { makeLight } = await import('./light.mjs'); const sun = { intensity: 2.2 }, hemi = { intensity: 1.7 }, L = makeLight({ sun, hemi });
   for (let e = -40; e <= 66; e += 2) { L.apply(e); L.apply(e); const a = sun.intensity / 2.2, b = hemi.intensity / 1.7; if (a < 1 || a > 2 || b < 1.2 || b > 4) fail('the light at', e, a, b); L.undo(); L.undo(); if (sun.intensity !== 2.2 || hemi.intensity !== 1.7) fail('the light is not put back', e); } }
+{ // the list of files the page asks for up front names every one (node preload.mjs writes it)
+  const L = await import('./preload.mjs'), have = new Set(L.listed()), want = L.list(); if (want.length < 200) fail('preload list', want.length); for (const f of want) if (!have.has(f)) fail('not preloaded: run node preload.mjs', f); for (const f of have) if (!want.includes(f)) fail('preloaded for nothing: run node preload.mjs', f); }
 console.log(bad ? `TESTS FAIL (${bad})` : 'TESTS OK');
 process.exitCode = bad ? 1 : 0;
