@@ -4,7 +4,7 @@
 // skylight propped open over a step stool in its drying loft: you stand up through the roof. Pure geometry, called by build.mjs
 // once the upper floors are designed; upfloor.mjs makes it solid (H.terr, H.sky), high.mjs hangs the doors.
 import { AT, CELL } from './kit.mjs';
-const TERR = { 'quai-n2.4': 'Your roof terrace', 'quai-n3.0': 'Hôtel du Val, the roof terrace' }, SKY = 'quai-s1.0';
+const TERR = { 'quai-n2.4': 'The roof terrace, Quai Nord 11', 'quai-n3.0': 'Hôtel du Val, the roof terrace' }, SKY = 'quai-s1.0';
 export const PH = 1.05;                                                   // parapets: chest high from the boards, the masonry a little under the rail
 const ZINC = [10, 9.1, 8.2], BOARD = [2.9, 3.25, 3.4];
 

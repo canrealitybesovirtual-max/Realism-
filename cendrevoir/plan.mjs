@@ -2,7 +2,8 @@
 // Single source of truth: check.mjs validates it, build.mjs turns it into geometry and colliders.
 import { APT_DOORS } from './apartments-data.mjs';
 import { hotelPlots } from './hotelplan.mjs';
-import { designApartments } from './apartments.mjs';
+import { designApartments, hallOf } from './apartments.mjs';
+import { FLATKINDS } from './flatkinds.mjs';
 // Units metres. x = east, z = south (north is -z), y = up. Street level is y = 0.
 // Rebuilt from the planning chat (docs/CHAT_TRANSCRIPT.md): 240 x 200 m town, 4 m grid, a split-level
 // canal (street, wharf, water) with three bridges, Le Petrin Square with the church of Saint-Val and the
@@ -345,7 +346,7 @@ export const FEATURES = [
 // ---------------------------------------------------------------- doors (the 16 places of step 1)
 // p = point on the facade, n = outward normal, level = street | wharf
 export const DOORS = [
-  { id: 'home', name: 'Your flat, Quai Nord 12', p: [-40, -21], n: S, kind: 'house' },
+  { id: 'home', name: 'Quai Nord 11 (your flat)', p: [-42.12, -21], n: S, kind: 'house' },
   { id: 'boulangerie', name: 'Boulangerie Moreau', p: [-23, -21], n: S, kind: 'shop' },
   { id: 'cafe', name: 'Cafe Le Petrin', p: [-16, -55.5], n: E, kind: 'shop' },
   { id: 'poste', name: 'La Poste', p: [-16, -40.5], n: E, kind: 'shop' },
@@ -597,34 +598,36 @@ export const INTERIORS = [{
     { k: 'board', s: 1.4, d: 7.69, y: 1.25, w: 0.8, h: 0.75, face: '-d', cell: 7 },
   ],
 }];
-// ---------------------------------------------------------------- your flat (step 9j): the ground floor of a canal house
-// Quai Nord 12: a front door with a fanlight between two tall casements; a 7.3 x 8.3 m sejour with an open kitchen at the
-// back, a marble chimneypiece with a fire, the bedroom and the shower room behind the back wall. Real sizes: worktop 0.90 m,
-// dining table 0.75 m, sofa seat 0.44 m, coffee table 0.42 m, cast-iron radiators under the windows.
+// ---------------------------------------------------------------- your flat (step 9j; its own front door off the hall since step 24)
+// Quai Nord 11, ground floor right: a 5.8 x 8.3 m studio behind the entrance hall (hallOf, further down). The fire on the
+// party wall with the sofa drawn up to it, the table by the window, kitchen along the back, a shower cabin beside it, the
+// bed in the far corner behind a folding screen. Real sizes: worktop 0.90 m, dining table 0.75 m, sofa seat 0.44 m.
 INTERIORS.push({
   id: 'home', type: 'home', plot: 'quai-n2.4', door: 'home', name: 'Your flat', wall: 0.3, front: 0.32, hinge: -1, back: 8.6,
-  floor: 'i_boards', wallCol: '#ece4d2', ceilCol: '#f1ebdd', dado: 'none', lampKind: 'shade', lampDrop: 1.25, lampK: 0.45, oak: '#b08a5a',
-  lamps: [[0.3, 6.3], [-1.9, 3.5]],
-  doors: [{ wall: 'back', s: -3.05, w: 0.8, h: 2.1, plate: false }, { wall: 'back', s: 3.05, w: 0.8, h: 2.1, plate: false }],
+  floor: 'i_boards', wallCol: '#ece4d2', ceilCol: '#f1ebdd', dado: 'none', lampKind: 'shade', lampDrop: 1.25, lampK: 0.42, oak: '#b08a5a',
+  lamps: [[0.0, 1.95], [-2.0, 4.2], [0.8, 7.0]], kinds: FLATKINDS, several: true,
+  doors: [{ wall: 'right', d: 5.2, w: 0.9, h: 2.06, open: true, plate: false }],
   fit: [
-    { k: 'kitchen', s: 0, d: 8.29, w: 4.6, dp: 0.62, h: 0.9, face: '-d', sink: -0.9, hob: 0.8, fridge: 1 },
-    { k: 'dining', s: 0.3, d: 6.3, w: 1.5, dp: 1.85, h: 0.75, face: '-d' },
-    { k: 'sofa', s: -3.17, d: 3.5, w: 2.1, dp: 0.9, h: 0.84, face: '+s', col: '#74807a' },
-    { k: 'rug', s: -1.95, d: 3.5, w: 2.4, dp: 2.2, face: '+s', col: '#8a3a2e' },
-    { k: 'ctable', s: -1.95, d: 3.5, w: 1.1, dp: 0.55, h: 0.42, face: '+s' },
-    { k: 'armchair', s: -0.85, d: 3.9, w: 0.82, dp: 0.82, h: 0.86, face: '-s', col: '#a87c5e' },
-    { k: 'mantel', s: 3.405, d: 3.6, w: 1.7, dp: 0.45, h: 1.15, face: '-s' },
-    { k: 'armchair', s: 2.2, d: 2.85, w: 0.82, dp: 0.82, h: 0.86, face: '+s', col: '#74807a' },
-    { k: 'bookcase', s: 3.46, d: 5.9, w: 1.6, dp: 0.34, h: 2.3, face: '-s' },
-    { k: 'dresser', s: -3.39, d: 6.0, w: 1.3, dp: 0.48, h: 2.0, face: '+s' },
+    { k: 'mantel', s: -3.405, d: 3.85, w: 1.7, dp: 0.45, h: 1.15, face: '+s' },
+    { k: 'rug', s: -2.0, d: 3.85, w: 2.4, dp: 2.0, face: '+s', col: '#8a3a2e' },
+    { k: 'ctable', s: -1.85, d: 3.85, w: 1.1, dp: 0.55, h: 0.42, face: '-s' },
+    { k: 'sofa', s: -0.72, d: 3.95, w: 2.1, dp: 0.9, h: 0.84, face: '-s', col: '#74807a' },
+    { k: 'armchair', s: -2.3, d: 2.45, w: 0.82, dp: 0.82, h: 0.86, face: '+d', col: '#a87c5e' },
+    { k: 'flamp', s: -0.72, d: 5.25, w: 0.4, dp: 0.4, h: 1.6, face: '-s' },
+    { k: 'dining', s: 0.0, d: 1.95, w: 1.5, dp: 1.85, h: 0.75, face: '-d' },
+    { k: 'bookcase', s: 1.725, d: 1.95, w: 1.4, dp: 0.34, h: 2.3, face: '-s' },
+    { k: 'armoire', s: 1.6, d: 3.45, w: 1.2, dp: 0.58, h: 2.1, face: '-s' },
+    { k: 'kitchen', s: -1.98, d: 8.29, w: 3.3, dp: 0.62, h: 0.9, face: '-d', sink: -0.3, hob: 0.38, fridge: 1 },
+    { k: 'sdb', s: -3.06, d: 6.0, w: 1.9, dp: 1.15, h: 2.26, face: '+s', flip: 1, basin: '#eef0ea' },
+    { k: 'bed', s: 1.05, d: 7.55, w: 1.5, dp: 2.05, h: 1.05, face: '-d', col: '#7a8c94', throw: '#8a4a34' },
+    { k: 'screen', s: -0.05, d: 7.3, w: 1.5, dp: 0.35, h: 1.7, face: '-s', col: '#c8b48e' },
     { k: 'radiator', s: -2.62, d: 0.39, w: 0.9, dp: 0.12, h: 0.7, face: '+d' },
-    { k: 'radiator', s: 2.62, d: 0.39, w: 0.9, dp: 0.12, h: 0.7, face: '+d' },
-    { k: 'hall', s: -1.4, d: 0.49, w: 0.95, dp: 0.34, h: 0.8, face: '+d' },
-    { k: 'flamp', s: -3.25, d: 4.9, w: 0.4, dp: 0.4, h: 1.6, face: '+s' },
-    { k: 'plant', s: 3.3, d: 0.8, w: 0.5, dp: 0.5, h: 1.2, face: '-s', kind: 'fern' },
-    { k: 'frame', s: -3.63, d: 3.5, y: 1.35, w: 1.2, h: 0.8, face: '+s', pic: 'canal' },
-    { k: 'frame', s: 3.63, d: 2.0, y: 1.45, w: 0.55, h: 0.7, face: '-s', pic: 'portrait' },
-    { k: 'frame', s: -1.4, d: 0.32, y: 1.45, w: 0.6, h: 0.45, face: '+d', pic: 'vines' },
+    { k: 'radiator', s: 0.0, d: 0.39, w: 0.9, dp: 0.12, h: 0.7, face: '+d' },
+    { k: 'hall', s: -1.3, d: 0.49, w: 0.8, dp: 0.34, h: 0.8, face: '+d' },
+    { k: 'plant', s: -3.3, d: 0.75, w: 0.5, dp: 0.5, h: 1.1, face: '+s', kind: 'fern' },
+    { k: 'mat', s: 1.44, d: 5.2, w: 0.8, dp: 0.5, h: 0.015, face: '-s', col: '#6a5a42' },
+    { k: 'frame', s: 1.89, d: 6.35, y: 1.5, w: 0.7, h: 0.5, face: '-s', pic: 'canal' },
+    { k: 'frame', s: 1.05, d: 8.59, y: 1.55, w: 0.55, h: 0.7, face: '-d', pic: 'portrait' },
   ],
 });
 // ---------------------------------------------------------------- the lock keeper's house (step 9k)
@@ -714,16 +717,17 @@ INTERIORS.push({
 INTERIORS.push({
   id: 'stube', type: 'home', plot: 'moulin-w.0', door: 'stube', name: 'Chez les Kieffer', wall: 0.3, front: 0.32, hinge: -1, back: 6.4,
   floor: 'i_boards', wallCol: '#eadcc0', ceilCol: '#d6c09a', dado: 'panel', wainscot: 1.1, beams: { step: 0.8, w: 0.16, h: 0.18 }, lampKind: 'shade', lampDrop: 0.85, lampK: 0.42, oak: '#7a5232',
-  lamps: [[-2.48, 1.24], [0.6, 3.6]],
-  doors: [{ wall: 'back', s: -0.4, w: 0.85, h: 2.0, plate: false }],
+  lamps: [[-2.48, 1.24], [-0.4, 3.7]], kinds: FLATKINDS,
+  doors: [{ wall: 'right', d: 2.75, w: 0.9, h: 2.06, open: true, plate: false }],
   fit: [
     { k: 'eckbank', s: -2.48, d: 1.24, w: 1.4, dp: 0.85, face: '-d' },
-    { k: 'kachelofen', s: 2.75, d: 5.9, w: 1.1, dp: 0.9, h: 1.95, face: '-d' },
-    { k: 'dresser', s: -3.4, d: 4.5, w: 1.4, dp: 0.48, h: 2.0, face: '+s' },
-    { k: 'clock', s: 3.47, d: 3.0, w: 0.5, dp: 0.3, h: 2.1, face: '-s' },
-    { k: 'rug', s: 0.3, d: 3.5, w: 2.2, dp: 1.6, face: '-d', col: '#7a2a24' },
-    { k: 'armchair', s: 1.2, d: 4.3, w: 0.82, dp: 0.82, h: 0.9, face: '+s', col: '#76806a' },
-    { k: 'frame', s: 0.9, d: 6.38, y: 1.5, w: 0.5, h: 0.62, face: '-d', pic: 'portrait' },
+    { k: 'kachelofen', s: 1.33, d: 5.9, w: 1.1, dp: 0.9, h: 1.95, face: '-d' },
+    { k: 'kitchen', s: -2.2, d: 6.09, w: 2.7, dp: 0.62, h: 0.9, face: '-d', sink: -0.5, hob: 0.4, fridge: -1, col: '#7a8a72' },
+    { k: 'dresser', s: -3.4, d: 4.15, w: 1.2, dp: 0.48, h: 2.0, face: '+s' },
+    { k: 'clock', s: 1.75, d: 4.3, w: 0.5, dp: 0.3, h: 2.1, face: '-s' },
+    { k: 'rug', s: -0.6, d: 3.6, w: 2.2, dp: 1.6, face: '-d', col: '#7a2a24' },
+    { k: 'armchair', s: 0.2, d: 4.7, w: 0.82, dp: 0.82, h: 0.9, face: '+s', col: '#76806a' },
+    { k: 'frame', s: 0.2, d: 6.38, y: 1.5, w: 0.5, h: 0.62, face: '-d', pic: 'portrait' },
     { k: 'frame', s: -3.63, d: 2.75, y: 1.4, w: 0.8, h: 0.55, face: '+s', pic: 'vines' },
     { k: 'plant', s: 1.0, d: 0.75, w: 0.45, dp: 0.45, h: 0.9, face: '-d', kind: 'fern' },
   ],
@@ -1476,6 +1480,8 @@ INTERIORS.push({
 });
 // ---------------------------------------------------------------- the flats behind every other house door (step 23, apartments.mjs)
 { const AP = designApartments(APT_DOORS, KIT); hotelPlots(AP); DOORS.push(...AP.doors); INTERIORS.push(...AP.interiors); }
+// your house's entrance hall and the Kieffers': made with the same rules, their rooms are the hand-made ones above
+for (const [id, name, ds, a, several, chunk, d] of [['home', 'The entrance hall, Quai Nord 11', 2.62, 1.96, true, 'home', 5.2], ['stube', 'Chez les Kieffer, the hall', 2.62, 1.96, false, 'stube', 2.75]]) { const I = INTERIORS.find(q => q.id === id), J = hallOf({ id: 'hall-' + id, plot: I.plot, door: id, name, chunk, ds, sMax: 3.645, wall: I.wall, front: I.front, back: I.back, cell: { a, b: null }, flats: [{ id, wall: 'left', d }], several, boxes: 5, hinge: 1, oak: I.oak, H: id === 'home' ? 90210 : 4711 }); I.cell = { s0: -3.645, s1: a - 0.06 }; I.hall = J; INTERIORS.push(J); }
 export function turretOf(I) {
   const d = DOORS.find(x => x.id === I.door), t = LANDMARKS.find(l => l.id === I.plot).turret, n = t.sides, c = I.turret, step = 2 * Math.PI / n;
   const Ro = t.r * Math.cos(Math.PI / n), Ri = Ro - c.wall, kd = ((Math.round(Math.atan2(d.n[1], d.n[0]) / step) % n) + n) % n;

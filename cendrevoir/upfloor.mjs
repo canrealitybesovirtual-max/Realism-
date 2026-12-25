@@ -134,7 +134,7 @@ export function* buildUpper(H, full = true) {
   { const fr = (H.I.front ?? 0.32) - H.jet; let a = -hw; for (const w of H.wins.filter(w => w.bal).sort((p, q) => p.u0 - q.u0)) { colB(a, w.u0, yU - 0.05, yT, -H.jet, fr); colB(w.u0, w.u1, w.y1, yT, -H.jet, fr); a = w.u1; } colB(a, hw, yU - 0.05, yT, -H.jet, fr); }   // (open where a French door leads onto a balcony: perches.mjs)
   colB(-hw, hw, H.L[0].y - 0.2, TR ? TR.top : yT, dBk, depth);
   // the ground floor behind the room: its back wall with the open doorway, the hall, the wall to what lies behind
-  const gd = H.I.doors.find(o => o.open), GD = { u0: gd.s - gd.w / 2, u1: gd.s + gd.w / 2, h: gd.h };
+  const gd = H.gdoor, GD = { u0: gd.s - gd.w / 2, u1: gd.s + gd.w / 2, h: gd.h };
   partCols(h0 - PART, h0, H.L[0].y, H.L[1].y, [GD]); if (H.back) colB(-hw, hw, H.L[0].y, H.L[1].y, h1, h1 + 0.2);
   const holeX = (FL, z) => !FL?.hole ? sMax : ST.type === 'straight' ? null : z === 'F' ? FL.hole.hA : FL.hole.hB, dm = ST.dm ?? h1 - ST.w;
   for (let k = 1; k <= nF; k++) { const FL = G[k], y = FL.y, low = k === 1 ? 0.05 : SLAB;
@@ -146,14 +146,19 @@ export function* buildUpper(H, full = true) {
 
   // ================================================ the stair hall, all the way up
   const LV = G.map((FL, k) => ({ y: FL.y, c: FL.attic ? Math.min(roofAt(0.9), FL.y + 2.9) : FL.ceil })), xEnd = k => { const FL = G[k], nx = G[k + 1], st = ST.st[k]; return ST.type === 'straight' ? (st ? st.eA : FL.hole.x0) : Math.min(FL.hole ? FL.hole.hA : 99, FL.hole ? FL.hole.hB : 99, st ? st.eA : 99); };
-  const lampX = LV.map((L, k) => (-sMax + Math.min(xEnd(k), sMax)) / 2), lampD = ST.type === 'straight' ? (h0 + ST.d0) / 2 : dm, lampY = LV.map((L, k) => G[k].attic ? Math.min(roofAt(lampX[k]) - 0.3, L.y + 2.15) : L.c - Math.min(0.42, Math.max(0.24, L.c - L.y - 2.12)));
+  const PX = G.map(FL => FL.flat ? FL.flat.px : null), sHalf = PART / 2;                             // the wall with a flat's own front door across the landing
+  const lampX = LV.map((L, k) => ((PX[k] ?? -sMax) + Math.min(xEnd(k), sMax)) / 2), lampD = ST.type === 'straight' ? (h0 + ST.d0) / 2 : dm, lampY = LV.map((L, k) => G[k].attic ? Math.min(roofAt(lampX[k]) - 0.3, L.y + 2.15) : L.c - Math.min(0.42, Math.max(0.24, L.c - L.y - 2.12)));
   const wellX = k => ST.type === 'straight' ? G[k].hole?.x0 ?? 99 : Math.min(G[k].hole?.hA ?? 99, G[k].hole?.hB ?? 99);
   const levelOf = y => { let k = 0; while (k + 1 < G.length && y > G[k + 1].y - 0.12) k++; return k; };
-  const hallLamps = LV.map((L, k) => [side * lampX[k], lampY[k], lampD, (s, y) => { const q = levelOf(y); return q === k || (Math.abs(q - k) === 1 && side * s > Math.min(wellX(Math.max(q, k)), xEnd(k))); }]);
+  const behind = (s, y) => { const p = PX[levelOf(y)]; return p != null && side * s < p; };               // in a flat's own hall
+  const flatLamps = G.flatMap((FL, k) => FL.flat ? [[side * (-sMax + PX[k]) / 2, lampY[k], (h0 + h1) / 2, (s, y) => levelOf(y) === k && side * s < PX[k]]] : []);
+  const hallLamps = LV.map((L, k) => [side * lampX[k], lampY[k], lampD, (s, y) => { if (behind(s, y)) return false; const q = levelOf(y); return q === k || (Math.abs(q - k) === 1 && side * s > Math.min(wellX(Math.max(q, k)), xEnd(k))); }]);
   const spill = []; for (const FL of H.floors) for (const R of FL.rooms) for (const o of R.doors) spill.push({ wall: R.zone, u0: o.u - o.w / 2, u1: o.u + o.w / 2, y0: R.y, y1: R.y + o.h, g: R.zone === 'F' ? h0 : h1, k: 0.16 });
   spill.push({ wall: 'F', u0: GD.u0, u1: GD.u1, y0: G[0].y, y1: G[0].y + GD.h, g: h0, k: 0.14 });
   const XE = LV.map((L, k) => xEnd(k)); A.sec = 'H'; A.room = 0; rooms.push({ idx: 0, y: H.L[0].y, get sched() { return H.hallRoom?.sched; }, id: H.id + '-hall', kind: 'hall', wins: H.floors.flatMap(q => q.hallWins) });
-  A.shade = lightFn(patchesOf([...H.floors.flatMap(q => q.hallWins), ...spill]), hallLamps, (s, y, d, q) => { const k = levelOf(y), L = LV[k]; q[0] = s + sMax; q[1] = sMax - s; q[2] = d - h0; q[3] = h1 - d; q[4] = side * s < XE[k] ? y - L.y : 9; q[5] = L.c - y; });
+  const hallD = (s, y, d, q) => { const k = levelOf(y), L = LV[k]; q[0] = s + sMax; q[1] = sMax - s; q[2] = d - h0; q[3] = h1 - d; q[4] = side * s < XE[k] ? y - L.y : 9; q[5] = L.c - y; if (PX[k] != null) { const x = side * s - PX[k]; if (x < 0) { if (side > 0) q[1] = -x - sHalf; else q[0] = -x - sHalf; } else if (side > 0) q[0] = x - sHalf; else q[1] = x - sHalf; } };
+  { const all = patchesOf([...H.floors.flatMap(q => q.hallWins), ...spill]), sO = lightFn(all.filter(p => !behind(p[0], p[1])), hallLamps, hallD), sI = PX.some(p => p != null) ? lightFn(all.filter(p => behind(p[0], p[1])), flatLamps, hallD) : null;
+    A.shade = !sI ? sO : (v, nx, ny, nz) => (behind((v[0] - ox) * rx + (v[2] - oz) * rz, v[1]) ? sI : sO)(v, nx, ny, nz); }
   for (let k = 0; k <= nF; k++) {
     const FL = G[k], nx = G[k + 1] ?? null, y = FL.y, at = FL.attic, cl = at ? 0 : FL.ceil, full_ = y + (FL.h || 0), st = ST.st[k] ?? null;
     // floors: the landing (and the ground), round the hole
@@ -182,13 +187,18 @@ export function* buildUpper(H, full = true) {
     const sk = mul(TRIM, 0.95), xe = Math.min(xEnd(k), sMax), s0 = Math.min(side * XL, side * xe), s1 = Math.max(side * XL, side * xe);
     skirt('F', h0, s0, s1, y, H1(dF), sk); skirt('B', h1, s0, s1, y, [...H1(dB), ...hB.filter(w => w.bal)], sk); side > 0 ? skirt('L', at ? XL : -sMax, h0, h1, y, [], sk) : skirt('R', at ? -XL : sMax, h0, h1, y, [], sk);
     for (const o of H1(dF)) lining({ ...o, h: o.h }, h0 - PART, h0, y, TRIM); for (const o of H1(dB)) lining(o, h1, h1 + PART, y, TRIM);
+    // a flat's own front door: the wall across the landing, its opening cased both sides (the leaf and the plate: flatdoors.mjs)
+    if (FL.flat) { const q = FL.flat, o = { u0: q.d - q.w / 2, u1: q.d + q.w / 2, y0: y, y1: y + q.h, h: q.h }, xi = q.px - sHalf, xo = q.px + sHalf, ti = side > 0 ? 'R' : 'L', tO = side > 0 ? 'L' : 'R', sa = Math.min(side * xi, side * xo), sb = Math.max(side * xi, side * xo);
+      for (const [t, at2] of [[ti, side * xi], [tO, side * xo]]) { wall('i_wall', t, at2, h0, h1, y, cl, [o], HALL); skirt(t, at2, h0, h1, y, [o], sk); archi(t, at2, o, y, TRIM); }
+      box('i_plain', sa - 0.006, sb + 0.006, y, y + o.h, o.u0 - 0.001, o.u0, TRIM, 'k'); box('i_plain', sa - 0.006, sb + 0.006, y, y + o.h, o.u1, o.u1 + 0.001, TRIM, 'f'); box('i_plain', sa - 0.006, sb + 0.006, y + o.h, y + o.h + 0.001, o.u0, o.u1, TRIM, 'b'); box('i_oak', sa - 0.01, sb + 0.01, y, y + 0.012, o.u0, o.u1, DARK, 'tlr');
+      colX(xi, xo, y, y + FL.h, h0, o.u0); colX(xi, xo, y, y + FL.h, o.u1, h1); colX(xi, xo, y + o.h, y + FL.h, o.u0, o.u1); }
     // partitions' colliders
     if (k) { const top = at ? y + 2.6 : y + FL.h; partCols(h0 - PART, h0, y, top, H1(dF)); if (H.back) partCols(h1, at && TR ? TR.dc : h1 + PART, y, top, [...H1(dB), ...hB.filter(w => w.bal).map(w => ({ u0: w.u0, u1: w.u1, h: w.y1 - y }))]); }
     yield;
     if (st) { ST.type === 'straight' ? straight(k, st) : turned(k, st); yield; }
     if (k === nF) guard(k);
-    lampAt(side * lampX[k], lampY[k], lampD, at ? roofAt(lampX[k]) : cl, k ? 'globe' : 'shade');
-    dressHall(k, FL, !k && H.cellar && H.cellar.kind !== 'straight' ? Math.min(xe, H.cellar.x0) : xe);
+    lampAt(side * lampX[k], lampY[k], lampD, at ? roofAt(lampX[k]) : cl, k ? 'globe' : 'shade'); if (FL.flat) lampAt(side * (-sMax + PX[k]) / 2, lampY[k], (h0 + h1) / 2, cl, 'shade');
+    dressHall(k, FL, FL.flat ? FL.flat.px - sHalf : !k && H.cellar && H.cellar.kind !== 'straight' ? Math.min(xe, H.cellar.x0) : xe);
     yield;
   }
 
@@ -308,7 +318,7 @@ export function* buildUpper(H, full = true) {
     if (!FL.hallWins?.some(w => w.wall === (side > 0 ? 'L' : 'R')) && !FL.attic) { items.push({ k: 'frame', s: end + side * 0.02, d: (h0 + h1) / 2, y: 1.45, w: 0.5 + u(1) * 0.25, h: 0.48, face: fc, pic: ['canal', 'village', 'mountain', 'vines', 'harbour', 'portrait'][Math.floor(u(2) * 6)], tone: tone(13) });
       if (items[0].pic === 'portrait') { items[0].w = 0.48; items[0].h = 0.6; } const kind = H.ends?.[k]; if (kind) { const [w0, dp, h] = { commode: [1, 0.42, 0.85], lowbooks: [1, 0.3, 0.85], trunk: [0.95, 0.42, 0.5], bench: [1, 0.42, 0.45], weddingchest: [1.1, 0.42, 0.6], plantstand: [0.4, 0.4, 1.25], clock: [0.46, 0.3, 2.0], hatstand: [0.44, 0.44, 1.85], suitcases: [0.76, 0.44, 0.85], birdcage: [0.4, 0.4, 1.55] }[kind], w = Math.min(w0, h1 - h0 - 0.7), hi = h > 1; items[0].y = 1.62; if (hi) items.length = 0;       // (no picture behind a tall piece)
         items.push({ k: kind, s: end + side * (dp / 2 + 0.01), d: hi && kind !== 'clock' ? h0 + 0.3 : (h0 + h1) / 2, w, dp, h, face: fc, mirror: false, col: kind === 'clock' ? H.clockCol : ['#7a6a5a', '#6a3a2a', '#5a6a4a', '#5a5a6a'][Math.floor(u(4) * 4)] }); } }
-    const free = [-sMax + 0.1, Math.min(xe, 9) - 0.15]; if (!k && !(ST.type === 'straight')) { const w = Math.min(1.1, free[1] - free[0]); if (w > 0.95 && !H.cellar) items.push({ k: 'hallstand', form: H.hallForm ?? 0, s: side * (free[0] + w / 2), d: h1 - 0.16, w, dp: 0.3, h: 0.8, face: '-d' }); }
+    const free = [-sMax + 0.1, Math.min(xe, 9) - 0.15]; if (!k && !(ST.type === 'straight')) { const w = Math.min(1.1, free[1] - free[0]); if (w > 0.95 && !H.cellar && !H.several) items.push({ k: 'hallstand', form: H.hallForm ?? 0, s: side * (free[0] + w / 2), d: h1 - 0.16, w, dp: 0.3, h: 0.8, face: '-d' }); }
     if (k && !H.back && !FL.hallWins.length && !FL.attic && len > 1.5) items.push({ k: 'frame', s: side * (-sMax + len * 0.5), d: h1 - 0.02, y: 1.5, w: 0.5, h: 0.62, face: '-d', pic: ['portrait', 'still', 'portrait', 'kids', 'abstract'][Math.floor(u(8) * 5)], tone: tone(9) });
     if (k && !FL.attic) for (const [z, d, face] of [['F', h0 + 0.02, '+d'], ['B', h1 - 0.02, '-d']]) { if (z === 'B' && !H.back) continue;      // the long walls between the doors: a picture in the middle of a wide enough stretch
       const ds = dl.filter(o => o.z === z).map(o => o.x).sort((a, b) => a - b), c = [-sMax - 0.35, ...ds, Math.min(xe, sMax) + 0.35]; let b = [0.95, 0]; for (let i = 0; i + 1 < c.length; i++) { const w = c[i + 1] - c[i] - 1.1; if (w > b[0]) b = [w, (c[i] + c[i + 1]) / 2]; }

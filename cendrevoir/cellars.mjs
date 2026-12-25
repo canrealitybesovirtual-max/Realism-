@@ -40,7 +40,7 @@ export function makeCellars(THREE, scene, P, T, UP, { small = false, rig = null,
   // are higher up again
   let deep = 0; const hid = [];
   function under(on, K) { if (on === deep) return; if (deep) { for (let i = 0; i < hid.length; i += 2) hid[i].layers.mask = hid[i + 1]; hid.length = 0; } deep = on;
-    if (!on) return back?.(); const mine = new Set(list.flatMap(q => [q.m, q.beam])); if (on === 1) { for (const m of UP.solids()) mine.add(m); for (const m of rooms?.(K.H ? K.H.I : T.interiors.find(I => I.id === K.key)) ?? []) mine.add(m); }
+    if (!on) return back?.(); const mine = new Set(list.flatMap(q => [q.m, q.beam])); if (on === 1) { for (const m of UP.solids()) mine.add(m); for (const m of rooms?.(K.H ? K.H.J : T.interiors.find(I => I.id === K.key)) ?? []) mine.add(m); }
     for (const r of scene.children) { if (r === rig || mine.has(r) || r.userData.goods) continue; r.traverse(o => { if (!o.isLight && !o.isCamera && !o.userData.goods && (o.isMesh || o.isPoints || o.isLine || o.isSprite) && o.layers.mask) { hid.push(o, o.layers.mask); o.layers.mask = 0; } }); } }
   function update(dt, cam, pos, o) { let want = null, wd = 1e9, dp = 0, dK = null;
     for (const q of list) { const K = q.K; q.d = Math.hypot(pos.x - q.c[0], pos.z - q.c[1]); if (q.d > DROP) { if (q.m || q.gen) drop(q); continue; }

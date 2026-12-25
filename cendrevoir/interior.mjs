@@ -16,7 +16,8 @@ export function buildInterior(A, cols, I, S, H) {
   const { F, h, p } = S, C = x => H.hexRGB(x), mulc = (c, k) => c.map(v => v * k), CH = 'in:' + (I.chunk ?? I.id);
   const y0 = S.floor, yc = S.ceil - y0;                                   // floor (absolute), ceiling height above it
   const RM = I.room ?? null;                                               // upstairs: one room of a house (upfloor.mjs), its own bounds, only its furniture and lamps
-  const sA = RM ? RM.s0 : -(F.hw - I.wall), sB = RM ? RM.s1 : F.hw - I.wall;
+  const CE = I.cell ?? null;                                               // one part of a ground floor (apartments.mjs): the entrance hall, or a flat beside it; each is a room of its own with a partition between
+  const sA = RM ? RM.s0 : CE ? CE.s0 : -(F.hw - I.wall), sB = RM ? RM.s1 : CE ? CE.s1 : F.hw - I.wall, inCell = o => !CE || (o.s0 > sA - 0.02 && o.s1 < sB + 0.02), DOOR = !CE || !!CE.door, MAIN = !CE || !!CE.main;
   const depth = Math.abs(F.n[0] * p.ux + F.n[1] * p.uz) > 0.5 ? 2 * p.hw : 2 * p.hd;
   const dF = RM ? RM.d0 : I.front ?? 0.14, dB = RM ? RM.d1 : I.back ?? depth - I.wall;               // I.back: a partition closes the shop off from the back rooms                                  // inner face of the shopfront, back wall
   const W = (s, y, d) => F.W(s, y0 + y, -d);
@@ -27,7 +28,7 @@ export function buildInterior(A, cols, I, S, H) {
   const TU = I.turret ? P.turretOf(I) : null, [sT, dT] = TU ? toF(...TU.c) : [0, 0];    // a museum's hollow turret: the hall
   // ------------------------------------------------ baked light
   // daylight comes in through the openings: the whole shopfront, or a house's windows and the door's fanlight
-  const opens = S.house ? [...S.wins.map(o => ({ s0: o.s0, s1: o.s1, y0: o.y0 - y0, y1: o.y1 - y0, d: o.rd })), { s0: h.s0, s1: h.s1, y0: S.yT - y0, y1: h.y1 - y0, d: S.rd }]
+  const opens = S.house ? [...S.wins.filter(inCell).map(o => ({ s0: o.s0, s1: o.s1, y0: o.y0 - y0, y1: o.y1 - y0, d: o.rd })), ...(DOOR ? [{ s0: h.s0, s1: h.s1, y0: S.yT - y0, y1: h.y1 - y0, d: S.rd }] : [])]
     : [{ s0: h.s0, s1: h.s1, y0: Math.max(0, h.y0 - y0), y1: h.y1 - y0, d: 0.1 }];
   const patches = []; for (const win of opens) for (let i = 0; i < 4; i++) for (let j = 0; j < 3; j++) {
     const ws = win.s0 + (i + 0.5) * (win.s1 - win.s0) / 4, wy = win.y0 + (j + 0.5) * (win.y1 - win.y0) / 3;
@@ -176,7 +177,8 @@ export function buildInterior(A, cols, I, S, H) {
     if (o.window) box(T, 'i_plain', -0.16, 0.16, 1.2, 1.5, 0.028, 0.032, C('#1e2a30'), 'z');   // the kitchen door's window
   }
   // an open cased doorway through the back partition into the stair hall (upfloor.mjs draws the hall's side of it)
-  function openDoor(o) { const T = { s: o.u, d: dB, a: 0 }, w2 = o.w / 2, c = C('#d8d0bc');
+  function openDoor(o) { const T = o.key === 'k' ? { s: o.u, d: dB, a: 0 } : o.key === 's' ? { s: sB, d: o.u, a: -Math.PI / 2 } : { s: sA, d: o.u, a: Math.PI / 2 }, w2 = o.w / 2, c = C(o.trim ?? '#d8d0bc');
+    if (o.through) { const t = o.through + 0.004; box(T, 'i_plain', -w2 - 0.001, -w2, 0, o.h, -0.004, t, c, 'X'); box(T, 'i_plain', w2, w2 + 0.001, 0, o.h, -0.004, t, c, 'x'); box(T, 'i_plain', -w2, w2, o.h, o.h + 0.001, -0.004, t, c, 'b'); box(T, 'i_oak', -w2, w2, 0, 0.014, -0.012, t + 0.008, C('#7a5a3e'), 'tzZ'); }      // the lining and oak threshold of a flat's own entrance (its leaf: flatdoors.mjs)
     box(T, 'i_plain', -w2 - 0.08, -w2, 0, o.h + 0.08, -0.022, 0, c, 'zxXt'); box(T, 'i_plain', w2, w2 + 0.08, 0, o.h + 0.08, -0.022, 0, c, 'zxXt'); box(T, 'i_plain', -w2, w2, o.h, o.h + 0.08, -0.022, 0, c, 'ztb'); }
   if (S.house) houseFront(); else {
   // the inner face of the shopfront: plaster above the glazing, the stallriser's back with a window board, mullion backs
@@ -198,7 +200,7 @@ export function buildInterior(A, cols, I, S, H) {
   // a house front: plaster with the door and window holes, deep reveals (the wall is dF thick), window boards,
   // the inner face of the casements and the fanlight, a painted skirting
   function houseFront() {
-    const yTop = h.y1 - y0, hs = [{ s0: h.s0, s1: h.s1, y0: 0, y1: yTop, door: true }, ...S.wins.map(o => ({ s0: o.s0, s1: o.s1, y0: o.y0 - y0, y1: o.y1 - y0, rd: o.rd }))];
+    const yTop = h.y1 - y0, hs = [...(DOOR ? [{ s0: h.s0, s1: h.s1, y0: 0, y1: yTop, door: true }] : []), ...S.wins.filter(inCell).map(o => ({ s0: o.s0, s1: o.s1, y0: o.y0 - y0, y1: o.y1 - y0, rd: o.rd }))];
     const xs = [...new Set([sA, sB, ...hs.flatMap(o => [o.s0, o.s1])])].sort((a, b) => a - b), face = dir(0, 0, 1);
     for (let k = 0; k + 1 < xs.length; k++) {
       const a = xs[k], b = xs[k + 1], o = hs.find(q => q.s0 <= a + 1e-6 && q.s1 >= b - 1e-6);
@@ -229,6 +231,7 @@ export function buildInterior(A, cols, I, S, H) {
           quad('i_plain', W(u0, 0.02, z0), W(u0, yr - 0.02, z0), W(u1, yr - 0.02, z1), W(u1, 0.02, z1), mulc(CU, sh), face);
           quad('i_plain', W(u1, 0.02, z1), W(u1, yr - 0.02, z1), W(u0, yr - 0.02, z0), W(u0, 0.02, z0), mulc(CU, sh * 0.75), dir(0, 0, -1)); }
         box(ID, 'i_plain', xa + 0.02, xb - 0.02, 0.95, 0.99, zc - 0.01, zc + 0.05, mulc(CU, 0.8), 'tbZ'); } }     // the tie-back
+    if (!DOOR) return;
     if (h.y1 - S.yT > 0.1) for (const [a, b, ya, yb] of P.fanBars(h.s0, h.s1, S.yT, h.y1)) box(ID, 'i_plain', a, b, ya - y0, yb - y0, S.rd - 0.03, S.rd + 0.03, mulc(S.fcol, 1.1), 'ZtbxX');
     if (S.plank) return;                                                                   // a cellar door: no architrave
     for (const sg of [-1, 1]) { const s0 = sg < 0 ? h.s0 - 0.09 : h.s1; box(ID, 'i_wood', s0, s0 + 0.09, 0, yTop + 0.09, dF, dF + 0.02, mulc(WALL, 0.92), 'ZxX'); }   // architrave
@@ -283,14 +286,18 @@ export function buildInterior(A, cols, I, S, H) {
     box(ID, m, sA, sB, yc - bm.h, yc, d - bm.w / 2, d + bm.w / 2, c, 'b'); box(ID, m, sA, sB, yc - bm.h - 0.004, yc, d - bm.w / 2, d + bm.w / 2, c, 'zZ'); }      // (the sides reach a little lower: no pinholes along the edge)
   if (TU) rotunda();
   // structure colliders: solid upper floors, the floor slab, the walls (the shopfront: glass with a door gap)
+  const wA = -(F.hw - I.wall), wB = F.hw - I.wall;
+  for (const q of I.parts ?? []) { const o = q.door, t = q.t / 2, tag = I.id + ' partition'; if (!o) { colL(q.s - t, q.s + t, 0, yc, dF, dB, tag); continue; } colL(q.s - t, q.s + t, 0, yc, dF, o.d - o.w / 2, tag); colL(q.s - t, q.s + t, 0, yc, o.d + o.w / 2, dB, tag); colL(q.s - t, q.s + t, o.h, yc, o.d - o.w / 2, o.d + o.w / 2, tag); }   // between the hall and the flats
+  if (MAIN) {
   H.colBox(cols, p.cx, p.cz, p.ux, p.uz, p.hw, p.hd, y0 + yc, S.e, 'building ' + p.id + ' (upper floors)');
   if (I.up) cols[cols.length - 1].up = I.up;                                 // a house with real floors above: solid only until you come near (upstairs.mjs)
   if (!I.well) H.colBox(cols, p.cx, p.cz, p.ux, p.uz, p.hw, p.hd, S.y0, y0, 'building ' + p.id + ' (floor)');
   else { const q = I.well, fl = (a, b, c, d) => colL(a, b, S.y0 - y0, 0, c, d, 'building ' + p.id + ' (floor)'); fl(-F.hw, F.hw, 0, q.d0); fl(-F.hw, F.hw, q.d1, depth); fl(-F.hw, q.s0, q.d0, q.d1); fl(q.s1, F.hw, q.d0, q.d1); }   // the floor round a cellar stair (cellars-plan.mjs)
-  colL(-F.hw, sA, 0, yc, 0, depth, I.id + ' wall'); colL(sB, F.hw, 0, yc, 0, depth, I.id + ' wall'); if (!I.well?.shop) colL(sA, sB, 0, yc, dB, depth, I.id + ' wall'); if (I.up) cols[cols.length - 1].up = I.up;
+  colL(-F.hw, wA, 0, yc, 0, depth, I.id + ' wall'); colL(wB, F.hw, 0, yc, 0, depth, I.id + ' wall'); if (!I.well?.shop) colL(wA, wB, 0, yc, dB, depth, I.id + ' wall'); if (I.up) cols[cols.length - 1].up = I.up;
   if (S.house) { colL(-F.hw, S.ds0, 0, yc, 0, dF, I.id + ' front wall'); colL(S.ds1, F.hw, 0, yc, 0, dF, I.id + ' front wall'); colL(S.ds0, S.ds1, h.y1 - y0, yc, 0, dF, I.id + ' door head'); }
   else { colL(sA, S.ds0 - 0.05, 0, yc, 0.06, dF + 0.02, 'shop window'); colL(S.ds1 + 0.05, sB, 0, yc, 0.06, dF + 0.02, 'shop window');
     colL(S.ds0 - 0.05, S.ds1 + 0.05, S.yT - y0, yc, 0.06, dF + 0.02, 'shop door head'); }
+  }
 
   const cellUV = (cell, u, v) => [((cell % 4) + u) / 4, 1 - (Math.floor(cell / 4) + 1 - v) / 4];   // the sign atlas: 4 x 4 boards
   let STAFF = null;                                                         // where the shopkeeper stands (step 11): behind the counter, facing the shop
@@ -311,10 +318,10 @@ export function buildInterior(A, cols, I, S, H) {
   }
   const pair = S.carriage ? [{ hinge: W(S.ds0, S.yD - y0, S.rd + 0.0225), along: [F.r[0], F.r[1]] }, { hinge: W(S.ds1, S.yD - y0, S.rd + 0.0225), along: [-F.r[0], -F.r[1]] }] : null;
   const sunWins = S.plank ? [] : opens.slice(0, 6).map(w => ({ q: [W(w.s0, w.y0, w.d), W(w.s1, w.y0, w.d), W(w.s1, w.y1, w.d), W(w.s0, w.y1, w.d)], n: [-F.n[0], -F.n[1]], house: !!S.house }));   // for the moving sun patches (sunpatch.mjs)
-  return { id: I.id, name: I.name, floor: y0, staff: STAFF, seats: SEATS, sunWins, chunk: CH, mirror: REFL ? mirrorOf(I, F, ROOM, C, lamps, S.plank ? [] : opens, y0) : null, front: [F.o[0], F.o[1], F.n[0], F.n[1]],
+  return { id: I.id, name: I.name, plot: I.plot, hall: !!I.isHall, floor: y0, staff: STAFF, seats: SEATS, sunWins, chunk: CH, mirror: REFL ? mirrorOf(I, F, ROOM, C, lamps, S.plank ? [] : opens, y0) : null, front: [F.o[0], F.o[1], F.n[0], F.n[1]],
     obb: !TU && Math.abs(F.n[0] * F.n[1]) > 1e-3 ? [F.o[0], F.o[1], F.r[0], F.r[1], F.n[0], F.n[1], sA, sB, dF, dB] : null,   // a slanted house: its box in the world holds half the lane (plan.mjs inRoom)
     rect: [Math.min(...corners.map(c => c[0])), Math.min(...corners.map(c => c[2])), Math.max(...corners.map(c => c[0])), Math.max(...corners.map(c => c[2]))],
-    leaf: leaf ?? { door: I.door, hinge: hp, w: S.ds1 - S.ds0, h: S.yT - S.yD, along, inward: [-F.n[0], -F.n[1]], col: S.fcol, glass: S.house ? null : [0.9, S.yT - S.yD - 0.1], bell: !S.house, plank: !!S.plank, pair } };
+    leaf: !DOOR ? null : leaf ?? { door: I.door, hinge: hp, w: S.ds1 - S.ds0, h: S.yT - S.yD, along, inward: [-F.n[0], -F.n[1]], col: S.fcol, glass: S.house ? null : [0.9, S.yT - S.yD - 0.1], bell: !S.house, plank: !!S.plank, pair } };
 
   // faces nobody can ever see: backs of things standing against the side walls, the back wall or a partition,
   // undersides resting on the floor, tops touching the ceiling (all behind the front 5 cm, so the window views and
@@ -1772,11 +1779,11 @@ const PO = RAILC, pl = wn > 0 && I.dado !== 'none' && I.dado !== 'tile';      //
       box(T, 'i_plain', -w2 + 0.08, w2 - 0.08, h - 0.12, h - 0.04, z0 + 0.08, z1, mulc(G1, 0.8), 'tbzxX'); box(T, 'i_plain', -w2 + 0.14, w2 - 0.14, h - 0.04, h, z0 + 0.14, z1, mulc(G1, 0.9), 'tzxX');
       box(T, 'i_plain', -w2 + 0.3, -w2 + 0.52, 0.32, 0.5, z0 - 0.022, z0 - 0.014, C('#2a2826'), 'z');                     // the little iron door of the fire
       for (const [xa, xb, za, zb] of [[-w2 + 0.04, w2 - 0.04, z0 + 0.04, z0 + 0.06], [-w2 + 0.04, -w2 + 0.06, z0 + 0.04, z1], [w2 - 0.06, w2 - 0.04, z0 + 0.04, z1]]) box(T, 'i_plain', xa, xb, 1.62, 1.64, za, zb, BRASS, 'tbzZxX');   // brass rail
-      const BN = mulc(OAK, 0.8), bh = 0.45;                                                                                // the Ofenbank, front and the open side
-      box(T, 'i_plain', -w2 - 0.42, w2, bh - 0.04, bh, z0 - 0.42, z0 - 0.02, BN, 'tbzZxX'); box(T, 'i_plain', -w2 - 0.42, -w2 - 0.02, bh - 0.04, bh, z0 - 0.02, z1, BN, 'tbzZxX');
-      for (const [x, z] of [[-w2 - 0.38, z0 - 0.38], [w2 - 0.05, z0 - 0.38], [-w2 - 0.38, z1 - 0.06]]) box(T, 'i_plain', x, x + 0.05, 0, bh - 0.04, z, z + 0.05, mulc(BN, 0.8), 'zZxX');
-      colT(T, -w2 - 0.05, w2 + 0.05, 0, h, z0 - 0.05, z1, 'kachelofen'); colT(T, -w2 - 0.42, w2, 0, bh, z0 - 0.42, z0 - 0.02, 'ofenbank'); colT(T, -w2 - 0.42, -w2 - 0.02, 0, bh, z0, z1, 'ofenbank');
-      SEAT(T, -0.1, z0 - 0.24, bh, [0, -1], 'stove bench', w2 - 0.2); SEAT(T, -w2 - 0.24, (z0 + z1) / 2, bh, [-1, 0], 'stove bench', Math.max(0, (z1 - z0) / 2 - 0.25));
+      const BN = mulc(OAK, 0.8), bh = 0.45, SB = it.front ? 0 : 0.42;                                                                                // the Ofenbank, front and the open side
+      box(T, 'i_plain', -w2 - SB, w2, bh - 0.04, bh, z0 - 0.42, z0 - 0.02, BN, 'tbzZxX'); if (SB) box(T, 'i_plain', -w2 - 0.42, -w2 - 0.02, bh - 0.04, bh, z0 - 0.02, z1, BN, 'tbzZxX');
+      for (const [x, z] of [[-w2 - SB + 0.04, z0 - 0.38], [w2 - 0.05, z0 - 0.38], ...(SB ? [[-w2 - 0.38, z1 - 0.06]] : [])]) box(T, 'i_plain', x, x + 0.05, 0, bh - 0.04, z, z + 0.05, mulc(BN, 0.8), 'zZxX');
+      colT(T, -w2 - 0.05, w2 + 0.05, 0, h, z0 - 0.05, z1, 'kachelofen'); colT(T, -w2 - SB, w2, 0, bh, z0 - 0.42, z0 - 0.02, 'ofenbank'); if (SB) colT(T, -w2 - 0.42, -w2 - 0.02, 0, bh, z0, z1, 'ofenbank');
+      SEAT(T, -0.1, z0 - 0.24, bh, [0, -1], 'stove bench', w2 - 0.2); if (SB) SEAT(T, -w2 - 0.24, (z0 + z1) / 2, bh, [-1, 0], 'stove bench', Math.max(0, (z1 - z0) / 2 - 0.25));
     }
     // ---- the Eckbank: a corner bench along two walls round the table (behind it, -z, and at its left, -x), a blue
     // Kelsch-check cloth, two chairs on the open sides; above the bench's corner the Herrgottswinkel: a corner shelf,
@@ -1820,9 +1827,9 @@ const PO = RAILC, pl = wn > 0 && I.dado !== 'none' && I.dado !== 'tile';      //
       cyl(T, 'i_plain', -0.13, zb + 0.15, 0.1, 0.08, h, h + 0.13, 8, C('#c8c0b0'), ''); cyl(T, 'i_plain', -0.13, zb + 0.15, 0.08, 0.025, h + 0.13, h + 0.17, 8, C('#c8c0b0'), 't');   // kettle
       box(T, 'i_plain', -0.155, -0.105, h + 0.17, h + 0.25, zb + 0.14, zb + 0.16, C('#2a2a2a'), 'zZxX');
       cyl(T, 'i_plain', 0.16, zb + 0.15, 0.055, 0.06, h, h + 0.17, 8, C('#3a5a8a'), 't');                                  // coffee pot (enamel)
-      const lx = w2 + 0.45; box(T, 'i_plain', lx - 0.22, lx + 0.22, 0, 0.32, zb, zb + 0.4, C('#8a6a3a'), 'zZxX');          // log basket
-      for (let k = 0; k < 5; k++) box({ ...loc(T, lx - 0.12 + (k % 3) * 0.12, zb + 0.2, (rnd() - 0.5) * 0.2), a: T.a + Math.PI / 2 + (rnd() - 0.5) * 0.2 }, 'i_plain', -0.2, 0.2, 0.26 + Math.floor(k / 3) * 0.08, 0.34 + Math.floor(k / 3) * 0.08, -0.04, 0.04, C('#6a4a30'), 'tzZxX');
-      colT(T, -w2, w2, 0, h, zb - 0.02, zb + 0.52, 'stove'); colT(T, lx - 0.22, lx + 0.22, 0, 0.35, zb, zb + 0.4, 'log basket');
+      const lx = (it.log ?? 1) * (w2 + 0.45); if (it.log !== 0) box(T, 'i_plain', lx - 0.22, lx + 0.22, 0, 0.32, zb, zb + 0.4, C('#8a6a3a'), 'zZxX');          // log basket
+      if (it.log !== 0) for (let k = 0; k < 5; k++) box({ ...loc(T, lx - 0.12 + (k % 3) * 0.12, zb + 0.2, (rnd() - 0.5) * 0.2), a: T.a + Math.PI / 2 + (rnd() - 0.5) * 0.2 }, 'i_plain', -0.2, 0.2, 0.26 + Math.floor(k / 3) * 0.08, 0.34 + Math.floor(k / 3) * 0.08, -0.04, 0.04, C('#6a4a30'), 'tzZxX');
+      colT(T, -w2, w2, 0, h, zb - 0.02, zb + 0.52, 'stove'); if (it.log !== 0) colT(T, lx - 0.22, lx + 0.22, 0, 0.35, zb, zb + 0.4, 'log basket');
     }
     // ---- the keeper's bureau: an oak desk with drawers, the passage ledger open, a telephone, the VHF radio and its
     // handset, a lamp, a mug of pencils; a chair pulled up

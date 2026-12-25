@@ -77,7 +77,7 @@ export const ROUTES = (() => {
       [S.x, S.z + 0.9], [S.x, S.z + 2.3], [S.x - 3, S.z + 2.4], [36.9, S.z + 2.5], [36.8, -92], [36.75, -89]], [S.towerTop - 0.1, S.towerTop + 0.3]]; })(),
     ['into the mairie past the wedding benches to the council table', [101.5, -44.51], [[104.6, -44.51], [106.2, -44.6], [107.8, -46.2], [109.5, -46.6]], [0.05, 0.6]],
     ['into the school along the windows to the teacher\'s platform', [-49.07, 74.5], [[-49.07, 71.6], [-47.0, 71.0], [-41.0, 70.9], [-40.2, 69.8]], [0.05, 0.6]],
-    ['into the Kieffers\' stube onto the rug', [-80.2, 41.56], [[-82.8, 41.56], [-84.4, 41.56], [-85.2, 41.3]], [0.05, 0.6]],
+    ['into the Kieffers\' stube onto the rug', [-80.2, 41.56], [[-82.8, 41.56], [-84.75, 41.5], [-84.75, 39.6], [-85.4, 38.6]], [0.05, 0.6]],
     ['into Rose Cottage past the table toward the fire', [-70.06, -59.48], [[-67.23, -58.20], [-66.5, -57.3], [-67.6, -55.72], [-68.03, -54.27]], [0.05, 0.6]],
     ['round the church by the churchyard lane', [30, -40], [[30, -75], [30, -107], [64, -107], [98, -107], [98, -75], [98, -50]], [-0.05, 0.3]],
     ['into Old Well Court', [-75, -58], [[-95, -56]], [-0.05, 0.2]],
@@ -120,7 +120,8 @@ export const ROUTES = (() => {
     ['into La Poste to the guichet', [-13.6, -39.5], [[-16.3, -39.5], [-18.0, -39.5], [-20.7, -39.0]], [0.05, 0.6]],
     ['into the Brasserie du Quai to the bar', [34, 18.8], [[34, 21.3], [35.6, 22.3], [35.6, 30.2], [37.5, 31.0]], [0.05, 0.6]],
     ['into the bibliotheque to the desk and the tables', [-4.6, 43], [[-7.3, 43], [-8.4, 43.4], [-8.9, 46.6], [-9.0, 44.0], [-9.6, 42.5]], [0.05, 0.6]],
-    ['into your flat past the fire to the kitchen', [-39.5, -18.5], [[-39.5, -20.5], [-39.6, -23.5], [-40.6, -25.0], [-40.9, -27.5], [-40.9, -28.6]], [0.05, 0.6]],
+    ['into your house, down the hall and through your own door to the kitchen', [-42.12, -18.5], [[-42.12, -20.5], [-42.3, -23.0], [-42.4, -26.2], [-40.5, -26.2], [-38.6, -26.6], [-37.6, -28.2]], [0.05, 0.6]],
+    ['down the hall past your door to the stair', [-42.12, -18.5], [[-42.12, -20.5], [-42.3, -23.0], [-42.2, -28.9]], [0.05, 0.6]],
     // out of the town and round it: both land gates, the postern and the allotments, all four towpaths, the stile into the orchard
     ['out by the Porte du Moulin down the Colmar road to the brook', [-78, 70], leg([[-78, 70], [-78, 140], [-80, 220], [-95, 288.5]]), [0.2, 3.5]],
     ['in by the Porte de l\'Ecluse from the Sainte-Odile road', [84, 232], leg([[84, 232], [78, 140], [78, 80]]), [-0.1, 0.4]],
@@ -128,7 +129,7 @@ export const ROUTES = (() => {
     ...[[-1, -1], [-1, 1], [1, -1], [1, 1]].map(([a, b]) => [`out along the towpath ${a < 0 ? 'west' : 'east'}, ${b < 0 ? 'north' : 'south'} bank, and up to the track`, a < 0 ? [-108, b * 6.45, -3.0] : [108, b * 6.45, 0.2], leg([[a * 108, b * 6.45], [a * 124, b * 6.5], [a * 170, b * 6.9], [a * 143, b * 6.9], ...(a < 0 ? [[-137, b * 15], [-136, b * 24]] : [[137, b * 14], [136, b * 24]]), [a * 136, b * 80]]), [-0.4, 0.6]]),
     ['over the stile into the orchard and the hay shelter', [-80, 170], leg([[-80, 170], [-110, 172], [-137, 170.2], [-142, 170], [-172, 172], [-204, 184.6]]), [0.1, 1.2]],
     ['round the walls on the outer track', [-136, 24], leg([[-136, 24], [-136, 109], [-129, 116], [-78, 116], [78, 116], [129, 116], [136, 109], [136, 24]]), [-0.4, 0.6]],
-    ['into your flat to the bread board on the worktop', [-39.5, -18.5], [[-39.5, -20.5], [-39.6, -25.4], [-38.2, -25.5], [-38.0, -28.2]], [0.05, 0.6]],
+    ['into your flat to the bread board on the worktop', [-42.12, -18.5], [[-42.12, -20.5], [-42.4, -26.2], [-40.5, -26.2], [-38.6, -26.8], [-37.2, -28.2]], [0.05, 0.6]],
     ['errands along Rue du Moulin, from the note at no. 4 to the doorstep of no. 1', [-78, 41], [[-78, 44.1], [-81.3, 44.1], [-78, 46], [-78, 60.4], [-74.7, 60.4]], [0.05, 0.6]],
     ['into the lock keeper\'s house to his bureau', [106, -18.5], [[106, -21.5], [106, -23.5], [103.3, -24.5], [103.0, -25.3]], [0.05, 0.6]],
     ['from the wharf into the wine cellar to the casks', [30, 6.5, -3.0], [[30, 8.0], [30, 9.8], [29.2, 11.0], [29.2, 16.6]], [-3.25, -3.1]],
@@ -186,6 +187,10 @@ if (import.meta.url === `file://${process.argv[1]}`) {
   const W = await makeWalker(); let bad = 0;
   const [k, n] = (/^(\d+)\/(\d+)$/.exec(process.argv[2] || '') || [0, 0, 1]).slice(1).map(Number);   // node walk.mjs 0/2: every second route (test.mjs runs the halves side by side)
   const only = process.argv[2] && !/^\d+\/\d+$/.test(process.argv[2]) ? process.argv[2].toLowerCase() : '';   // node walk.mjs cafe: the routes whose name has it
+  // every flat and family home on a ground floor: in from the street, along the hall to its door, a good step inside
+  { const T = W.T, HR = []; for (const J of P.INTERIORS) { if (!J.isHall) continue; const [ox, oz, nx, nz] = T.interiors.find(q => q.id === J.id).front, dr = T.doors.find(q => q.id === J.door), at = (s, d) => [ox - nz * s - nx * d, oz + nx * s - nz * d], ds = (dr.p[0] - ox) * -nz + (dr.p[1] - oz) * nx, mid = (J.cell.s0 + J.cell.s1) / 2;
+      J.doors.filter(q => q.flat).forEach((q, i) => { const sg = q.wall === 'right' ? 1 : -1, s = J.parts[i].s, k = J.cell.s1 - J.cell.s0 < 1.35 ? mid : Math.max(J.cell.s0 + 0.5, Math.min(J.cell.s1 - 0.5, s - sg * 0.6)); HR.push([`home: ${q.flat}`, at(ds, -1.2), [at(ds, 0.9), at(k, 1.9), at(k, q.d), at(s + sg * 0.8, q.d)], [-0.1, 1.2]]); }); }
+    if (HR.length < 80) { bad++; console.log('FAIL only', HR.length, 'homes off a hall'); } ROUTES.push(...HR); }
   for (const [name, s, pts, [ylo, yhi]] of ROUTES.filter((r, i) => only ? r[0].toLowerCase().includes(only) : i % n === k)) {
     W.at(s[0], s[1], s[2]);
     let ok = true; for (const [x, z] of pts) if (!W.go(x, z, 40)) { ok = false; break; }

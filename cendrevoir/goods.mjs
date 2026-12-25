@@ -166,4 +166,4 @@ export function buildItem(THREE, atlas, it, o = {}) {
 }
 export const CATALOGUE = LIST;
 // the bread board that is yours from the start: on the kitchen worktop of your flat
-export const BOARD = { at: [-37.95, 1.2004, -29.26], yaw: 0.09 };
+export const BOARD = { at: [-36.62, 1.2004, -29.26], yaw: 0.09 };

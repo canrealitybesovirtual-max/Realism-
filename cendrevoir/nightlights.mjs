@@ -101,7 +101,7 @@ export function makeNight(THREE, scene, P, T, M = null, lanterns = []) {   // la
       const A = [cx + tx * hw + nx * b0, cz + tz * hw + nz * b0], B = [cx - tx * hw + nx * b0, cz - tz * hw + nz * b0];
       sheet(A, B, nx, nz, dep, gy, [thr, off, hue + (lit || shop ? 4 : 0) + shop * 8, wk]);
     }
-    for (const I of T.interiors || []) { if (!T.uppers?.size || !I.sunWins) continue; const H = [...T.uppers.values()].find(H => H.id === I.id); if (!H || H.I.public) continue; const [out, on, bed, up] = evening(H.id); if (out) continue;      // the homes' see-through ground-floor windows: with their own lamps
+    for (const I of T.interiors || []) { if (!T.uppers?.size || !I.sunWins) continue; const H = T.uppers.get(I.plot); if (!H || H.I.public) continue; const [out, on, bed, up] = evening(H.id); if (out) continue;      // the homes' see-through ground-floor windows: with their own lamps
       for (const w of I.sunWins) { const [a, d] = w.q, l = Math.hypot(d[0] - a[0], d[2] - a[2]), ex = (d[0] - a[0]) / l * 0.4, ez = (d[2] - a[2]) / l * 0.4, nx = -w.n[0], nz = -w.n[1], o = 0.46; if (a[1] - H.L[0].y > 1.6) continue; const x0 = (a[0] + d[0]) / 2, z0 = (a[2] + d[2]) / 2;
         sheet([a[0] - ex + nx * o, a[2] - ez + nz * o], [d[0] + ex + nx * o, d[2] + ez + nz * o], nx, nz, 2.6, P.terrainY(x0 + nx, z0 + nz), [on / 0.85, bed, 4, (up - 345) / 130]); } }
     for (const f of T.shopFronts || []) {                           // shop windows: lit while the shop is open (shops() below; what stands before them: lampfield.mjs)

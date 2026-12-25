@@ -10,7 +10,12 @@
 import { floorsOf } from './kit.mjs';
 import { dressHotel } from './hotelplan.mjs';
 
+import { FAMILY } from './apartments.mjs';
 const r3 = v => Math.round(v * 1000) / 1000;
+// more households than names on the ground floors: the flats above
+const MOREFAM = ['Adam', 'Antoni', 'Bach', 'Baehr', 'Baltzer', 'Barth', 'Baumann', 'Beck', 'Berger', 'Biehler', 'Bischoff', 'Bitsch', 'Bohn', 'Bollinger', 'Braun', 'Brenner', 'Bucher', 'Burckel', 'Caspar', 'Christen', 'Clauss', 'Deck', 'Dietrich', 'Dreyer', 'Eber', 'Eckert', 'Egly', 'Ernst', 'Felder', 'Finck', 'Flory', 'Freund', 'Fritsch', 'Gass', 'Geiger', 'Gillig', 'Goetz', 'Grass', 'Gruber', 'Guth', 'Haas', 'Hahn', 'Hansen', 'Hatt', 'Heim', 'Heller', 'Hertz', 'Hess', 'Hirsch', 'Horn', 'Issler', 'Jacob', 'Jaeger', 'Joly', 'Kaiser', 'Karcher', 'Keller', 'Kern', 'Kessler', 'Kientz', 'Kirsch', 'Kling', 'Koch', 'Kopp', 'Kraemer', 'Kress', 'Kugler', 'Kuntz', 'Lamy', 'Lauer', 'Lehmann', 'Lepage', 'Litzler', 'Lorentz', 'Lux', 'Marx', 'Mathis', 'Maurer', 'Mercklen', 'Merkel', 'Metz', 'Mosser', 'Munch', 'Nagel', 'Neff', 'Obrecht', 'Oster', 'Pfister', 'Pierron', 'Rapp', 'Reeb', 'Reibel', 'Rieger', 'Rohmer', 'Rudolf', 'Sauer', 'Schaal', 'Scherrer', 'Schilling', 'Schlosser', 'Schott', 'Schreiber', 'Schuler', 'Schwartz', 'Seiler', 'Simon', 'Sommer', 'Specht', 'Stahl', 'Stein', 'Stephan', 'Straub', 'Strohm', 'Thomann', 'Trautmann', 'Uhl', 'Ulrich', 'Urban', 'Vetter', 'Vix', 'Voegel', 'Volk', 'Wack', 'Wendling', 'Werner', 'Widmer', 'Wild', 'Winter', 'Wirth', 'Witz', 'Zeller', 'Ziegler', 'Zind'];
+// a floor of its own household: its front door stands across the landing (FL.flat, the wall at x = px, the door's middle at d)
+const STAIRHEAD = 1.2, INNER = 1.55;                                     // landing left by the stair for everybody; least hall behind a flat's own door
 const hashStr = str => { let x = 2166136261; for (let i = 0; i < str.length; i++) { x ^= str.charCodeAt(i); x = Math.imul(x, 16777619); } return x >>> 0; };
 export const WALL = 0.3, PART = 0.12, SLAB = 0.24, GO = 0.25, FLOORS = ['ground floor', 'first floor', 'second floor', 'third floor', 'fourth floor'];
 const LINE = 1.02;                                                     // least width of landing in front of a room door
@@ -20,7 +25,7 @@ const LINE = 1.02;                                                     // least 
 export function pickUppers(P) {
   const out = new Map(), plots = P.plots(), dd = P.doors();
   for (const I of P.INTERIORS) {
-    if (I.type !== 'home' || !(I.apt || ['home', 'stube', 'eclusier', 'hotel'].includes(I.id))) continue;      // the flats and the hand-made homes (not the school, the workshop, the town hall)
+    if (I.type !== 'home' || I.isHall || I.second || !(I.apt || ['home', 'stube', 'eclusier', 'hotel'].includes(I.id))) continue;      // the flats and the hand-made homes (not the school, the workshop, the town hall)
     const p = plots.find(q => q.id === I.plot), door = dd.find(d => d.id === I.door); if (!p || !door || p.lm?.oriel) continue;
     const n = door.n, along = Math.abs(n[0] * p.ux + n[1] * p.uz) < 0.5; if (!along) continue;                     // the door on the plot's front
     const hw = p.hw, depth = 2 * p.hd, L = floorsOf(p), sMax = hw - WALL, h0 = r3(I.back + PART), rest = depth - WALL - h0;
@@ -32,20 +37,21 @@ export function pickUppers(P) {
     const ROOF = p.roof === 'gableFront' && p.style !== 'block' && Math.min(Math.tan(p.pitch * Math.PI / 180), 9 / hw) * hw > 4.0;
     if (ROOF && nUp === L.length - 1) { const t = L[nUp], nr = Math.ceil(t.h / 0.186); storeys.push({ k: nUp, y0: t.y, y1: t.y + t.h, h: t.h, n: nr, r: t.h / nr, attic: true }); }
     // the ground-floor doorway: one of the room's back doors, the stair on the side away from it
-    const cands = I.doors.map((o, i) => ({ o, i })).filter(c => c.o.wall === 'back').sort((a, b) => Math.abs(b.o.s) - Math.abs(a.o.s));
+    const J = I.hall ?? I, many = !!J.several, cands = J.doors.map((o, i) => ({ o, i })).filter(c => c.o.wall === 'back').sort((a, b) => Math.abs(b.o.s) - Math.abs(a.o.s));
     let best = null; const tanR = Math.min(Math.tan(p.pitch * Math.PI / 180), 9 / hw), uMax = hw - 2.3 / tanR - 0.42;     // how far off the ridge an attic door still has its height
     const want = u(1), order = want < (p.style === 'cottage' ? 0.75 : 0.34) ? ['straight', 'dog', 'wind'] : want < 0.68 ? ['wind', 'dog', 'straight'] : ['dog', 'wind', 'straight'];
-    const seek = sts => { for (const type of order) { for (const c of cands) for (const side of c.o.s < 0 ? [1, -1] : [-1, 1]) {
+    let part = many; const seek = sts => { for (const type of order) { for (const c of cands) for (const side of c.o.s < 0 ? [1, -1] : [-1, 1]) {
       const S = layStair(type, side, sts, sMax, h0, h1), dx = side * c.o.s, top = sts[sts.length - 1].attic ? S?.st[sts.length - 1] : null; if (!S || (type === 'straight' && (back || top))) continue;
       if (type === 'straight' ? S.gal < 0.92 : dx + 0.5 > S.st[0].eA - 0.05 || dx - 0.42 < -sMax) continue;
       if (type !== 'straight' && S.st.some(q => Math.min(q.eA, q.eB) + sMax < 1.3)) continue;                     // a landing you can turn on
+      if (part && (type === 'straight' || S.st.some((q, k) => !sts[k].attic && Math.min(q.eB, q.eA, sts[k + 1] ? S.st[k + 1].eA : 99) + sMax < STAIRHEAD + INNER))) continue;      // room for the stair head and, behind a flat's own door, its hall
       if (top && (top.eB - 0.44 < -uMax || (hw - top.eB - 0.3) * tanR - 0.2 < 2.0)) continue;                   // the attic: its doors under the ridge, headroom where the stair comes up
       return { S, c }; } } return null; };
-    best = seek(storeys); if (!best && storeys.length > 1 && storeys[storeys.length - 1].attic) { storeys.pop(); best = seek(storeys); }
+    best = seek(storeys); if (!best && part) { part = false; best = seek(storeys); } if (!best && storeys.length > 1 && storeys[storeys.length - 1].attic) { storeys.pop(); best = seek(storeys); }
     if (!best) continue;
-    clearWay(I, best.c.o.s, hw, (door.p[0] - p.cx) * -n[1] + (door.p[1] - p.cz) * n[0]);
-    const o = best.c.o; o.open = true; o.w = 0.9; o.h = 2.05; o.plate = false; I.up = p.id;
-    out.set(p.id, { id: I.id, plot: p.id, name: I.name, I, p, H, F: null, n, hw, depth, sMax, L, storeys, h0, h1, back, side: best.S.side, stair: best.S, doorS: o.s, attic: storeys.some(q => q.attic), wins: [], lofts: [], jet: 0 });
+    if (!I.hall) clearWay(I, best.c.o.s, hw, (door.p[0] - p.cx) * -n[1] + (door.p[1] - p.cz) * n[0]);
+    const o = best.c.o; o.open = true; o.w = 0.9; o.h = 2.05; o.plate = false; I.up = p.id; J.up = p.id;
+    out.set(p.id, { id: I.id, plot: p.id, name: I.name, I, J, gdoor: o, several: part, p, H, F: null, n, hw, depth, sMax, L, storeys, h0, h1, back, side: best.S.side, stair: best.S, doorS: o.s, attic: storeys.some(q => q.attic), wins: [], lofts: [], jet: 0 });
   }
   return out;
 }
@@ -104,7 +110,7 @@ const OAKS = ['#b08a5a', '#8a6440', '#9a7048', '#7a5638', '#a07a50', '#94704c'],
 const leastPic = (pics, fit, H, rnd) => { const U = [...new Set(pics)], n = p => 10 * fit.filter(f => f.k === 'frame' && f.pic === p).length + (H.pics[p] ?? 0), m = Math.min(...U.map(n)), L = U.filter(p => n(p) === m); return L[Math.floor(rnd() * L.length)]; };
 const WOODS = ['#2a2220', '#a8843a', '#5a3a24', '#8a7a62', '#d8d0c0', '#3a4a44'];
 const PICS = ['canal', 'portrait', 'vines', 'mountain', 'village', 'still', 'harbour', 'abstract', 'print'];
-const TITLE = { parents: 'the bedroom', child: "the children's room", teen: 'a bedroom', guest: 'the guest room', study: 'the study', music: 'the music room', bath: 'the bathroom', sewing: 'the sewing room', linen: 'the linen room', play: 'the playroom', studio: 'the studio', grandma: 'a bedroom', box: 'the box room', loft: 'the attic', den: 'the attic bedroom', drying: 'the drying loft', twin: 'the guest room', lodger: "the lodger's room", library: 'the library', sitting: 'the sitting room', dressing: 'the dressing room', models: 'the train room', winter: 'the garden room', games: 'the games room', photo: "the photographer's room", store: 'the apple store', hall: 'the landing', darkroom: 'the darkroom', cinema: 'the picture room', archive: 'the archive', costume: 'the wardrobe room' };
+const TITLE = { cook: 'the kitchen', parents: 'the bedroom', child: "the children's room", teen: 'a bedroom', guest: 'the guest room', study: 'the study', music: 'the music room', bath: 'the bathroom', sewing: 'the sewing room', linen: 'the linen room', play: 'the playroom', studio: 'the studio', grandma: 'a bedroom', box: 'the box room', loft: 'the attic', den: 'the attic bedroom', drying: 'the drying loft', twin: 'the guest room', lodger: "the lodger's room", library: 'the library', sitting: 'the sitting room', dressing: 'the dressing room', models: 'the train room', winter: 'the garden room', games: 'the games room', photo: "the photographer's room", store: 'the apple store', hall: 'the landing', darkroom: 'the darkroom', cinema: 'the picture room', archive: 'the archive', costume: 'the wardrobe room' };
 const DRYT = { wash: 'the drying loft', herbs: 'the herb loft', onions: 'the onion loft' };
 // what a home wants upstairs, by who lives there (first the parents' room and the bathroom, then its own list)
 const PROGRAM = { family: ['child', 'child', 'play', 'guest', 'study', 'linen'], reader: ['library', 'study', 'guest', 'linen', 'teen'], artist: ['studio', 'guest', 'teen', 'study', 'linen'], musician: ['music', 'guest', 'child', 'study', 'linen'], sewing: ['sewing', 'grandma', 'linen', 'guest', 'child'],
@@ -112,13 +118,14 @@ const PROGRAM = { family: ['child', 'child', 'play', 'guest', 'study', 'linen'],
 // ... and what the bigger houses do with the rooms that are left, a different handful in each
 const MORE = ['twin', 'lodger', 'sitting', 'dressing', 'models', 'winter', 'games', 'photo', 'teen', 'library', 'music', 'studio', 'grandma'], SMALL = new Set(['linen', 'sewing', 'study', 'dressing', 'teen', 'lodger', 'box', 'store']);
 // a room must have what its name says; else the next idea is tried
-const BEDS = ['bed', 'kidbed'], MUST = { parents: [BEDS, ['armoire', 'commode']], guest: [BEDS], grandma: [BEDS], child: [BEDS], teen: [BEDS, ['bureau']], twin: [BEDS], lodger: [BEDS, ['cane', 'armchair', 'kiddesk']], den: [BEDS], bath: [['tub'], ['washstand']], study: [['bureau'], ['bookcase']], library: [['bookcase'], ['armchair', 'cane', 'rocker']], music: [['upright']], sewing: [['sewing']], linen: [['linenpress']], play: [['traintable', 'dollhouse', 'toyshelf']], studio: [['easel'], ['painttable', 'canvases']], sitting: [['chester'], ['armchair', 'cane', 'rocker', 'ctable']], dressing: [['armoire'], ['chevalmirror', 'vanity']], models: [['traintable']], winter: [['cane'], ['plant']], games: [['babyfoot']], photo: [['camera'], ['backdrop']], store: [['applerack']], darkroom: [['darkbench']], cinema: [['moviescreen'], ['projector'], ['cinerow']], archive: [['bookcase']], costume: [['rail']] };
+const BEDS = ['bed', 'kidbed'], MUST = { cook: [['kitchen'], ['dining', 'teatable', 'gueridon']], parents: [BEDS, ['armoire', 'commode']], guest: [BEDS], grandma: [BEDS], child: [BEDS], teen: [BEDS, ['bureau']], twin: [BEDS], lodger: [BEDS, ['cane', 'armchair', 'kiddesk']], den: [BEDS], bath: [['tub'], ['washstand']], study: [['bureau'], ['bookcase']], library: [['bookcase'], ['armchair', 'cane', 'rocker']], music: [['upright']], sewing: [['sewing']], linen: [['linenpress']], play: [['traintable', 'dollhouse', 'toyshelf']], studio: [['easel'], ['painttable', 'canvases']], sitting: [['chester'], ['armchair', 'cane', 'rocker', 'ctable']], dressing: [['armoire'], ['chevalmirror', 'vanity']], models: [['traintable']], winter: [['cane'], ['plant']], games: [['babyfoot']], photo: [['camera'], ['backdrop']], store: [['applerack']], darkroom: [['darkbench']], cinema: [['moviescreen'], ['projector'], ['cinerow']], archive: [['bookcase']], costume: [['rail']] };
 // a back room with no window on that side of the house (a neighbour's wall there): only uses that do without daylight
 const DARK = ['darkroom', 'dressing', 'cinema', 'linen', 'archive', 'costume', 'box']; export const DARKOK = new Set([...DARK, 'store', 'bath', 'drying']);
 // a house owns one of some things, a few of others (counted over the whole house, the ground floor too)
 const CAP = { clock: 1, weddingchest: 1, cradle: 1, spinwheel: 1, gramophone: 1, telescope: 1, birdcage: 1, rods: 1, beekit: 1, noelbox: 1, pram: 1, shipmodel: 1, zinctub: 1, planchest: 1, mangle: 1, chesstable: 1, toybench: 1, rockinghorse: 1, demijohns: 1, camera: 1, babyfoot: 1, cello: 1, sledge: 1, rolls: 1, weigh: 1, trunk: 2, globe: 1, chevalmirror: 2, hatboxes: 2, suitcases: 2, dressform: 2, screen: 2, hatstand: 2, clotheshorse: 2, chester: 3, rocker: 2 };
 // what else stands in a room of each kind; the ones that have been used least in the town come first
 const ALSO = {
+  cook: ['lowbooks', 'plantstand', 'seat', 'birdcage', 'clock', 'commode', 'gramophone', 'demijohns', 'stool', 'gueridon', 'bookcase', 'hatstand', 'basket'],
   parents: ['screen', 'weddingchest', 'gueridon', 'seat', 'lowbooks', 'hatstand', 'cradle', 'plantstand', 'trunk', 'hatboxes', 'suitcases', 'chester', 'sidetable', 'bench', 'clock'],
   guest: ['suitcases', 'seat', 'lowbooks', 'weddingchest', 'screen', 'plantstand', 'bookcase', 'gueridon', 'hatstand', 'sidetable', 'bench', 'trunk', 'chester'],
   grandma: ['spinwheel', 'weddingchest', 'seat', 'plantstand', 'lowbooks', 'gramophone', 'birdcage', 'gueridon', 'sidetable', 'bookcase', 'chester', 'screen', 'clock'],
@@ -159,6 +166,7 @@ function deck(L, seed) { let bag = []; let x = seed; const r = () => ((x = (x * 
 export function designUppers(U, T) {
   // what the whole town has: how often each thing stands in each kind of room, and the sets already used (no two rooms alike)
   const TOWN = { use: new Map(), seen: new Set(), loft: deck(LOFTS, 7919), dark: deck(DARK, 104729), dry: deck(['wash', 'herbs', 'onions'], 1299709), form: deck([0, 1, 2, 3], 15485863), end: deck(['commode', 'lowbooks', 'bench', 'weddingchest', 'plantstand', 'hatstand', 'trunk', 'suitcases', 'birdcage', 'commode', 'lowbooks'], 32452843) };
+  const FAM = MOREFAM.filter(n => !FAMILY.includes(n)); let nf = 0; const family = h => { const i = (h % 97 + nf * 29) % FAM.length; nf++; return FAM.length ? FAM.splice(i, 1)[0] : MOREFAM[h % MOREFAM.length]; };
   for (const H of U.values()) {
     const { p, n, sMax, hw, depth, side, stair: ST, storeys, h0, h1 } = H, r = [-n[1], n[0]], o = [p.cx + n[0] * p.hd, p.cz + n[1] * p.hd];
     H.F = { o, r, n, hw, W: (s, y, d) => [o[0] + r[0] * s + n[0] * d, y, o[1] + r[1] * s + n[1] * d] }; H.jet = p.jetty ?? 0; const I = H.I, front = (I.front ?? 0.32) - H.jet;
@@ -172,9 +180,9 @@ export function designUppers(U, T) {
     const roofR = T.roofs.find(q => q.id === p.id), tanR = roofR?.tan ?? 0, eav = p.eaves;
     H.roof = H.attic ? { e: eav, tan: tanR, rise: tanR * hw } : null;
     if (H.attic && roofR) H.chim = roofR.chim.map(([a, b]) => { const x = p.cx + p.ux * a + roofR.v[0] * b, z = p.cz + p.uz * a + roofR.v[1] * b; return toF([x, 0, z]); });
-    const I0 = I.was ?? I, theme = I0.theme ?? { home: 'reader', stube: 'stube', eclusier: 'cottage' }[I.id] ?? 'home', wishes = (PROGRAM[theme] ?? PROGRAM.home).slice(); { const m = MORE.filter(k => !wishes.includes(k)); while (m.length) wishes.push(m.splice(Math.floor(rnd() * m.length), 1)[0]); }
+    const I0 = I.was ?? I, theme = I0.theme ?? { home: 'reader', stube: 'stube', eclusier: 'cottage' }[I.id] ?? 'home', wishesOf = th => { const wishes = (PROGRAM[th] ?? PROGRAM.home).slice(); const m = MORE.filter(k => !wishes.includes(k)); while (m.length) wishes.push(m.splice(Math.floor(rnd() * m.length), 1)[0]); return wishes; }; let wishes = wishesOf(theme);
     H.oak = I0.oak ?? pick(OAKS); H.boards = pick(BOARDS); H.trim = pick(['#efe9dc', '#e6decb', '#d8d2c0', '#c9c2ae', '#b8bfae', '#a9b3b6']); H.carpet = rnd() < 0.55 ? pick(['#7a2e28', '#3e4a5a', '#5a6a4a', '#6a4a3a', '#7a5a2a']) : null; H.hallCol = pick(['#ece2cc', '#e4dcc8', '#dfe0d2', '#ead8bc', '#e8d6c6', '#d9dcd8']); H.hallDado = rnd() < 0.5;
-    H.floors = []; let baths = 0, first = true; const used = {};
+    H.floors = []; let baths = 0, first = true, used = {};
     H.pics = {}; H.n = {}; for (const q of I0.fit) H.n[q.k] = (H.n[q.k] ?? 0) + 1; H.TOWN = TOWN; H.bath = { tile: new Set(), wall: new Set(), floor: new Set() }; H.wantClock = !H.n.clock && (H.H >>> 5) % 100 < 72;      // seven homes in ten have a longcase clock somewhere: one
     const nF = storeys.length;
     for (let f = 1; f <= nF; f++) {
@@ -183,7 +191,9 @@ export function designUppers(U, T) {
       // the hole in this floor: x from hA (over the departing side) / hB (the arriving side) to the party wall
       if (ST.type === 'straight') { FL.hole = { x0: sq.hole, x1: sq.eB, d0: ST.d0, d1: ST.d1 }; }
       else FL.hole = { hB: sq.eB, hA: nx ? Math.max(sq.eA, Math.min(nx.eA, sq.eA + 1.7)) : sq.eB };
-      const limit = k => ST.type === 'straight' ? [-sMax, sMax] : [-sMax, k === 'F' ? (nx ? Math.min(nx.eA, FL.hole.hA) : FL.hole.hA) : FL.hole.hB];   // how far along x a door can open on the landing
+      // a household of its own on this floor: a wall across the landing with its front door, the stair head left to everybody
+      if (H.several && !attic) { FL.flat = { px: r3(Math.min(FL.hole.hA, FL.hole.hB, nx ? nx.eA : 99) - STAIRHEAD), d: r3((h0 + h1) / 2), w: 0.88, h: 2.04, name: 'Chez les ' + family(H.H >>> f) }; baths = 0; used = {}; wishes = wishesOf(Object.keys(PROGRAM)[(H.H >>> (3 * f)) % 10]); }
+      const limit = k => FL.flat ? [-sMax, FL.flat.px - PART / 2] : ST.type === 'straight' ? [-sMax, sMax] : [-sMax, k === 'F' ? (nx ? Math.min(nx.eA, FL.hole.hA) : FL.hole.hA) : FL.hole.hB];   // how far along x a door can open on the landing
       const knee = attic ? hw - (1.0 + 0.2) / tanR : sMax;                                                       // attic rooms: a 1 m knee wall under the slope
       const sides = attic ? knee : sMax, W = H.wins.filter(w => attic ? w.attic && w.y0 < y + 1.6 : !w.attic && w.f === f);
       for (const zone of H.back ? ['F', 'B'] : ['F']) {
@@ -191,7 +201,7 @@ export function designUppers(U, T) {
         const d0 = zone === 'F' ? (attic ? Math.max(front, 0.34) : front) : h1 + PART, d1 = zone === 'F' ? h0 - PART : depth - WALL;
         const zw = W.filter(w => w.wall === zone).sort((a, b) => a.u0 - b.u0), lim = limit(zone).map(v => v * side).sort((a, b) => a - b);
         // partitions between the windows: every room at least 2.3 m wide (1.9 behind) and with its door on the landing
-        const wMin = zone === 'F' ? 2.3 : 2.0, total = 2 * sides, nWant = attic ? 1 : total > 13 ? 3 : total > 10.8 && d1 - d0 > 4 ? 3 : total > 5.5 ? 2 : 1;
+        const wMin = zone === 'F' ? 2.3 : d1 - d0 < 2 ? 3.3 : 2.0, total = 2 * sides, nWant = attic ? 1 : total > 13 ? 3 : total > 10.8 && d1 - d0 > 4 ? 3 : total > 5.5 ? 2 : 1;
         const okCut = (c, lo, hi) => c - lo >= wMin && hi - c >= wMin && !zw.some(w => c + 0.06 > w.u0 - 0.28 && c - 0.06 < w.u1 + 0.28);
         const cuts = []; const spots = []; for (let c = -sides + wMin; c <= sides - wMin; c += 0.05) spots.push(c);
         for (let k = 1; k < nWant; k++) { const lo = cuts.length ? cuts[cuts.length - 1] : -sides, tgt = lo + (sides - lo) * (1 / (nWant - k + 1)) + (rnd() - 0.5) * 0.7; let b = null, bd = 9;
@@ -222,19 +232,23 @@ export function designUppers(U, T) {
       const rs = FL.rooms, dark = R => !R.wins.length, area = R => (R.s1 - R.s0) * (R.d1 - R.d0), narrow = R => Math.min(R.s1 - R.s0, R.d1 - R.d0) < 2.35;
       if (attic) rs.forEach((R, i) => { R.kind = i === 0 ? (theme === 'artist' ? 'studio' : pick(['den', 'loft', 'den', 'play', 'loft'])) : pick(['drying', 'box', 'drying', 'box']); });
       else { const left = rs.slice();
-        if (first) { const b = left.filter(R => R.zone === 'F').sort((a, c) => (dark(a) - dark(c)) || area(c) - area(a))[0]; b.kind = 'parents'; left.splice(left.indexOf(b), 1); first = false; }
-        if (left.length && (baths === 0 || (baths === 1 && f >= 3 && left.length > 1))) { const b = left.slice().sort((a, c) => (dark(c) - dark(a)) || (narrow(c) - narrow(a)) || (a.zone < c.zone ? -1 : 1) || area(a) - area(c)).filter(R => R.zone === 'B' || !left.some(q => q.zone === 'B'))[0]; b.kind = 'bath'; baths++; left.splice(left.indexOf(b), 1); }
+        if (FL.flat) { const lit = left.filter(R => !dark(R)), take = (R, k) => { R.kind = k; left.splice(left.indexOf(R), 1); };      // a flat: the kitchen to live in, a bedroom, a bathroom, then what the household likes
+          const ck = lit.slice().sort((a, c) => (narrow(a) - narrow(c)) || area(c) - area(a) + (rs.length > 2 ? 0 : (a.zone < c.zone ? -9 : 9)))[0] ?? left[0]; take(ck, 'cook');
+          const lo = R => Math.min(R.s1 - R.s0, R.d1 - R.d0), hi = R => Math.max(R.s1 - R.s0, R.d1 - R.d0), pr = lit.filter(R => R !== ck && lo(R) > 2.2).sort((a, c) => (narrow(a) - narrow(c)) || area(c) - area(a))[0]; if (pr) take(pr, 'parents'); else ck.studio = true;
+          const ba = left.filter(R => (dark(R) || area(R) < 20) && (lo(R) > 1.9 || hi(R) > 3.2)).sort((a, c) => (dark(c) - dark(a)) || area(a) - area(c))[0]; if (ba) take(ba, 'bath'); else (pr ?? ck).cabin = true; }      // (no room a bath fits in: a shower cabin stands in the bedroom)
+        else if (first) { const b = left.filter(R => R.zone === 'F').sort((a, c) => (dark(a) - dark(c)) || area(c) - area(a))[0]; b.kind = 'parents'; left.splice(left.indexOf(b), 1); first = false; }
+        if (!FL.flat && left.length && (baths === 0 || (baths === 1 && f >= 3 && left.length > 1))) { const b = left.slice().sort((a, c) => (dark(c) - dark(a)) || (narrow(c) - narrow(a)) || (a.zone < c.zone ? -1 : 1) || area(a) - area(c)).filter(R => R.zone === 'B' || !left.some(q => q.zone === 'B'))[0]; b.kind = 'bath'; baths++; left.splice(left.indexOf(b), 1); }
         for (const R of left) { if (dark(R)) { R.kind = TOWN.dark(k => !used[k] && !rs.some(q => q !== R && q.kind === k) && (k !== 'cinema' || (area(R) > 11 && !narrow(R)))) ?? 'box'; continue; } const k = narrow(R) ? wishes.findIndex(w => SMALL.has(w)) : wishes.findIndex(w => area(R) < 13 || !TINY.has(w)); R.kind = (k < 0 ? null : wishes.splice(k, 1)[0]) ?? (narrow(R) ? (used.box ? 'store' : 'box') : 'guest'); } }
       for (const R of rs) for (const w of R.wins) w.room = R;
       rs.forEach((R, i) => { R.id = `${H.id}-${f}${R.zone}${i}`; 
         // furnished; if the room will not take what it needs (a bed that leaves no way round it), first a smaller set, then another use for it
-        const real = () => R.fit.filter(f => !LIGHT.has(f.k)).length, good = () => (MUST[R.kind] ?? []).every(g => R.fit.some(f => g.includes(f.k))) && real() >= (area(R) > 9 ? 4 : area(R) > 5.5 ? 3 : 2), was = R.kind;
+        const need = k => FL.flat && k === 'bath' ? [...MUST.bath, ['wc']] : R.cabin ? [...MUST[k], ['sdb']] : MUST[k] ?? [], real = () => R.fit.filter(f => !LIGHT.has(f.k)).length, good = () => need(R.kind).every(g => R.fit.some(f => g.includes(f.k))) && real() >= (area(R) > 9 ? 4 : area(R) > 5.5 ? 3 : 2), was = R.kind;
         const other = attic ? ['loft', 'den', 'drying', 'box'] : dark(R) ? DARK.filter(k => k !== was && !used[k] && k !== 'cinema').concat('box', 'store') : wishes.filter(k => narrow(R) ? SMALL.has(k) : area(R) < 13 || !TINY.has(k)).slice(0, 5).concat(['box', 'store', 'linen'].sort((a, b) => (used[a] ?? 0) - (used[b] ?? 0)));
-        const tries = [[was, 0], [was, 1], ...(was === 'parents' || was === 'bath' ? [] : other.map(k => [k, 0]))]; let best = null, twin = null;
+        const tries = [[was, 0], [was, 1], ...(was === 'parents' || was === 'bath' || was === 'cook' ? [] : other.map(k => [k, 0]))]; let best = null, twin = null;
         const setOf = () => R.kind + ' ' + (R.kind === 'loft' ? R.idea + ' ' : '') + R.fit.filter(f => !LIGHT.has(f.k)).map(f => f.k).sort().join(' ');
         seek: for (const [k, slim] of tries) for (let t = 0; t < (area(R) > 7 ? 7 : 3); t++) { R.kind = k; R.fit = []; R.lamps = []; R.ex = []; R.chim = null; R.slim = slim; if (k === 'loft') R.idea ??= TOWN.loft(); if (k === 'drying') R.dry ??= TOWN.dry(); furnish(H, R, rnd, pick, knee);
           if (good()) { best = null; if (!TOWN.seen.has(setOf())) { twin = null; break seek; } twin ??= { ...R }; continue; }                    // a set some other room in the town has already: shuffle again
-          if (twin) continue; const q = [real() + (k === was ? 1.5 : 0) - 3 * (MUST[k] ?? []).filter(g => !R.fit.some(f => g.includes(f.k))).length, { ...R }]; if (!best || q[0] > best[0]) best = q; if (t) break; }
+          if (twin) continue; const q = [real() + (k === was ? 1.5 : 0) - 3 * need(k).filter(g => !R.fit.some(f => g.includes(f.k))).length, { ...R }]; if (!best || q[0] > best[0]) best = q; if (t) break; }
         if (twin) { Object.assign(R, twin); best = null; } if (best) { Object.assign(R, best[1]); R.poor = true; } if (R.kind !== was) { const k = wishes.indexOf(R.kind); if (k >= 0) wishes.splice(k, 1, was); }
         TOWN.seen.add(setOf()); for (const f of R.fit) H.n[f.k] = (H.n[f.k] ?? 0) + 1; for (const e of R.ex) TOWN.use.set(R.kind + e, (TOWN.use.get(R.kind + e) ?? 0) + 1); if (R.kind === 'bath') { H.bath.tile.add(R.tile); H.bath.wall.add(R.wallCol); H.bath.floor.add(R.floor); }
         used[R.kind] = (used[R.kind] ?? 0) + 1; R.title = R.kind === 'bath' && !R.fit.some(f => f.k === 'tub') ? 'the washroom' : R.kind === 'loft' ? LOFTT[R.idea] : R.kind === 'drying' ? DRYT[R.dry] : TITLE[R.kind]; });
@@ -322,7 +336,12 @@ function furnish(H, R, rnd, pick, knee) {
     return onWall([away, near, inn], 'kidbed', 1.95, 0.95, 0.8, e, at, 0.5) ?? onWall([out, inn], 'kidbed', 1.95, 0.95, 0.5, e, at, 0.5); };
   const wardrobe = () => onWall([near, inn, away], 'armoire', 1.1, 0.6, 2.1, { col: rnd() < 0.5 ? pick(PAINT) : undefined }, 0.3 + rnd() * 0.5, 0.6);
   const chest = () => onWall([near, inn, away, out], 'commode', 1.0, 0.5, 0.85, { col: rnd() < 0.4 ? pick(PAINT) : undefined, jug: pick(['#efe9dc', '#c8d8e0', '#e8d0b0', '#b8c4a8']), mirror: rnd() < 0.7 }, rnd(), 0.5);
-  if (K === 'parents') { bed(W > 3.0 || D > 4.4); wardrobe(); chest(); if (area > 13) { onWall([out, near, away], 'vanity', 1.0, 0.45, 0.76, { cloth: pick(['#e8dcd0', '#d8c8c0', '#c8d0c8']) }, 0.5, 0.75); onFloor('chevalmirror', 0.6, 0.5, 1.7, pick(['+s', '-s', '-d']), {}, [rnd() < 0.5 ? 0 : 1, 0.1], 0.1); } stand([away === 'L' ? 0.85 : 0.15, 0.15]); if (area > 18) onWall([away, near], 'trunk', 0.95, 0.5, 0.5, { col: pick(RUGS) }, 0.9, 0.3); }
+  if (R.cabin || R.studio) { const c = { flip: pick([1, -1]), basin: pick(['#eef0ea', '#e2ebe6', '#e8e2d4']) }; if (R.studio) bed(false); if (R.cabin) onWall([away, near, inn], 'sdb', 1.9, 1.15, 2.26, c, pick([0.02, 0.98]), 0.5); }
+  if (K === 'cook') { const kw = r3(Math.max(1.8, Math.min(3.0, Math.max(W, D) - 1.6))), kx = { sink: r3(-kw * 0.18), hob: r3(kw * 0.12), fridge: pick([1, -1]), col: pick(PAINT) }, S3 = W > D ? [inn, away, near] : [away, near, inn];      // the run along a wall away from the window (its cupboards reach 2.2 m)
+    const k = onWall(S3, 'kitchen', kw, 0.62, 2.25, kx, 0.5, 0.85) ?? onWall([away, near, inn], 'kitchen', 1.8, 0.62, 2.25, { ...kx, sink: -0.33, hob: 0.22 }, 0.5, 0.75); if (k) k.h = 0.9;
+    const t = onFloor('dining', 1.5, 1.85, 0.75, '-d', { bare: rnd() < 0.5 }, [0.5, out === 'F' ? 0.35 : 0.65], 0.35) ?? onFloor('dining', 1.4, 1.75, 0.75, '-d', { bare: true }, [0.5, 0.5], 0.2) ?? onFloor('teatable', 0.7, 1.4, 0.74, pick(['-d', '+s']), {}, [0.5, 0.5], 0.2); if (t && rnd() < 0.6) rug(t.s, t.d, t.w + 1.0, t.dp + 0.9);
+    if (area > 13) onWall([near, away, inn], 'dresser', 1.2, 0.48, 2.0, {}, rnd(), 0.5); if (area > 16) { const u = pick(UPH); onWall([away, near, inn], 'chester', 1.5, 0.86, 0.78, { n: 2, col: u }, rnd(), 0.5) ?? onFloor('armchair', 0.8, 0.8, 0.88, pick(['-d', '+s', '-s']), { col: u }, [rnd() < 0.5 ? 0.1 : 0.9, 0.2], 0.15); } }
+  else if (K === 'parents') { bed(W > 3.0 || D > 4.4); wardrobe(); chest(); if (area > 13) { onWall([out, near, away], 'vanity', 1.0, 0.45, 0.76, { cloth: pick(['#e8dcd0', '#d8c8c0', '#c8d0c8']) }, 0.5, 0.75); onFloor('chevalmirror', 0.6, 0.5, 1.7, pick(['+s', '-s', '-d']), {}, [rnd() < 0.5 ? 0 : 1, 0.1], 0.1); } stand([away === 'L' ? 0.85 : 0.15, 0.15]); if (area > 18) onWall([away, near], 'trunk', 0.95, 0.5, 0.5, { col: pick(RUGS) }, 0.9, 0.3); }
   else if (K === 'guest' || K === 'grandma') { bed(W > 3.3 && rnd() < 0.5, { ns: W > 2.9 }); wardrobe(); chest(); if (K === 'grandma') { onFloor('rocker', 0.56, 0.8, 1.05, '+s', {}, [0.5, 0.2], 0.2); onWall([near, away], 'clock', 0.5, 0.3, 2.0, { col: H.clockCol ??= pick(['#5a321e', '#3e5048', '#7a4a2a', '#8a6a48', '#6a2e26']) }, 0.5, 0.3); onWall([out, near], 'basket', 0.45, 0.4, 0.4, { yarn: true }, 0.2, 0.2); } else stand([0.5, 0.15]); }
   else if (K === 'child') { const a = kidbed(0.25); if (area > 14) kidbed(0.85, { bear: true }); onWall([inn, near, away], 'toyshelf', 1.2, 0.34, 1.35, {}, 0.7, 0.5); onWall([out, near, away], 'kiddesk', 1.0, 0.55, 0.68, {}, 0.5, 0.7); wardrobe();
     const c = [(R.s0 + R.s1) / 2, (R.d0 + R.d1) / 2], g = rug(c[0], c[1], Math.min(2.2, W - 1.6), Math.min(1.6, D - 2.2)); onFloor('toys', 0.9, 0.8, 0.25, '-d', { n: Math.floor(rnd() * 99) }, [0.5, 0.5], 0.05); if (rnd() < 0.5) onFloor('rockinghorse', 0.5, 1.1, 1.06, pick(['+s', '-s']), {}, [0.4, 0.2], 0.1); else onWall([near, away, inn], 'dollhouse', 0.8, 0.42, 1.25, { col: pick(['#d8b8a8', '#c8d0b8', '#e0d4b0']) }, 0.4, 0.4); }
@@ -339,7 +358,7 @@ function furnish(H, R, rnd, pick, knee) {
   else if (K === 'study') { onWall([away, inn], 'bookcase', Math.min(2.6, Math.max(1.0, D - 1.6)), 0.34, 2.2, {}, 0.5); onWall([inn, near], 'bookcase', 1.2, 0.34, 2.2, {}, 0.4); onWall([out, near, away], 'bureau', 1.4, 0.9, 0.76, { noRadio: true }, 0.5, 0.6);
     const c = onFloor('armchair', 0.82, 0.82, 0.9, away === 'L' ? '-s' : '+s', { col: pick(UPH) }, [0.5, 0.5], 0.2); if (c) { const l = { k: 'flamp', s: r3(c.s + 0.05), d: r3(c.d + 0.68), w: 0.4, dp: 0.4, h: 1.6, face: c.face }, Q = rectOf(l); if (free(Q)) { fit.push(l); hard.push(Q); } rug(c.s, c.d, 1.8, 1.5); } onFloor('globe', 0.5, 0.5, 1.0, '-d', {}, [0.15, 0.15], 0.1); }
   else if (K === 'music') { onWall([away, inn, near], 'upright', 1.45, 0.62, 1.25, {}, 0.5, 0.95); onFloor('cello', 0.5, 0.5, 1.25, '-d', {}, [0.75, 0.25], 0.15); onFloor('musicstand', 0.45, 0.4, 1.25, '+d', {}, [0.55, 0.3], 0.25); onWall([near, inn], 'bookcase', 1.2, 0.34, 1.5, {}, 0.6); stand([0.3, 0.3]); onWall([inn, near], 'chester', 1.6, 0.88, 0.78, { n: 2, col: pick(UPH) }, 0.4, 0.5); rug((R.s0 + R.s1) / 2, (R.d0 + R.d1) / 2, Math.min(2.4, W - 1.2), Math.min(1.7, D - 1.6)); }
-  else if (K === 'bath' && R.slim) { const T4 = [inn, near, away, out]; onWall([near, inn, away, out], 'washstand', 0.6, 0.42, 0.85, { col: pick(PAINT), mirror: true }, 0.5, 0.5); onWall([away, out, inn, near], 'tub', 1.3, 0.68, 0.6, { feet: true }, 0.2, 0.4); onWall(T4, 'wc', 0.42, 0.66, 2.05, {}, 0.8, 0.4); onWall(T4, 'towelrail', 0.6, 0.28, 0.95, { c: [pick(DUVET), pick(RUGS)] }, 0.6, 0.3); }
+  else if (K === 'bath' && R.slim) { const T4 = [inn, near, away, out]; onWall([near, inn, away, out], 'washstand', 0.6, 0.42, 0.85, { col: pick(PAINT), mirror: true }, 0.5, 0.5); onWall([away, out, inn, near], 'tub', 1.3, 0.68, 0.6, { feet: true }, 0.2, 0.4); onWall(T4, 'wc', 0.42, 0.66, 2.05, {}, 0.8, 0.4); onWall(T4, 'towelrail', 0.6, 0.28, 0.95, { c: [pick(DUVET), pick(RUGS)] }, 0.6, 0.3); also(ALSO.bath, 1); }
   else if (K === 'store') { onWall([away, inn, near], 'applerack', 1.3, 0.5, 0.9, {}, 0.3, 0.45); onWall([near, inn, away, out], 'applerack', 1.1, 0.45, 0.9, {}, 0.6, 0.45); onWall([inn, near, away, out], 'boxes', 0.9, 0.5, 0.8, {}, 0.7, 0.3); onWall([out, near, away], 'basket', 0.55, 0.42, 0.45, {}, 0.5, 0.25); onWall([near, away], 'sledge', 1.1, 0.42, 0.4, {}, 0.9, 0.2); }
   else if (K === 'bath') { const o = pick([[away, inn, out, near], [inn, away, near, out], [out, away, inn, near], [near, inn, away, out]]), at = rnd(), T = () => ({ feet: rnd() < 0.65 }), mid = area > 15 && rnd() < 0.4 ? onFloor('tub', 1.65, 0.75, 0.6, pick(['-d', '+s', '-s']), { feet: true }, [0.4 + rnd() * 0.2, 0.5], 0.5) : null;
     mid ?? onWall(o, 'tub', 1.65, 0.75, 0.6, T(), at, 0.55) ?? onWall([inn, out, away, near], 'tub', 1.5, 0.7, 0.6, { feet: true }, 0.5, 0.4); onWall(pick([[near, inn, away, out], [inn, near, out, away], [out, near, inn, away]]), 'washstand', pick([0.8, 0.8, 1.05]), 0.5, 0.85, { col: pick(PAINT), mirror: true }, rnd(), 0.6); if (rnd() < 0.86) onWall([inn, near, away], 'wc', 0.42, 0.68, 2.05, {}, cor(), 0.5);

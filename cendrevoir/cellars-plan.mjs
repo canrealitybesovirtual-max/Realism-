@@ -42,7 +42,7 @@ export function pickCellars(P, uppers) {
     const H = uppers.get(key), I = H ? H.I : P.INTERIORS.find(q => q.id === key), p = plots.find(q => q.id === (H ? key : I?.plot)); if (!I || !p) continue;
     const n = H ? H.n : dd.find(q => q.id === I.door).n; if (Math.min(Math.abs(n[0]), Math.abs(n[1])) > 1e-6) continue;      // square with the map only: the ground is cut in rectangles
     const along = Math.abs(n[0] * p.ux + n[1] * p.uz) < 0.5, hw = along ? p.hw : p.hd, depth = 2 * (along ? p.hd : p.hw), sM = hw - (H ? 0.3 : I.wall);
-    const o = [p.cx + n[0] * depth / 2, p.cz + n[1] * depth / 2], r = [-n[1], n[0]], K = { id: 'cellar-' + I.id, key, plot: p.id, name: I.name.replace(/ \(.*/, ''), title: USES[S.use], ...S, n, r, o, hw, depth, sM, shop: !H, H: H ?? null, seed: hash(key), yG: 0.3 };
+    const o = [p.cx + n[0] * depth / 2, p.cz + n[1] * depth / 2], r = [-n[1], n[0]], K = { id: 'cellar-' + I.id, key, plot: p.id, name: H?.several && key !== 'quai-n2.4' ? 'Under the house' : I.name.replace(/ \(.*/, ''), title: USES[S.use], ...S, n, r, o, hw, depth, sM, shop: !H, H: H ?? null, seed: hash(key), yG: 0.3 };
     if (H) { const T = H.stair, q = T.st[0], st = T.type === 'straight';
       K.sx = st ? -H.side : H.side; K.L0 = r3(st ? T.d0 + 0.06 : T.dm + 0.05); K.L1 = H.h1; K.kind = T.type;
       const from = st ? -q.eB : q.eB, room = sM - 0.92 - from; K.t = r3(Math.min(0.26, Math.max(0.2, room / (STEPS - 1)))); K.x0 = r3(Math.min(from, sM - 0.92 - (STEPS - 1) * K.t)); K.xA = st ? K.x0 : q.eA; K.board = r3(H.L[0].y + H.L[0].h - 0.24);
@@ -58,7 +58,7 @@ export function pickCellars(P, uppers) {
     if (S.roof === 'groin') { K.nx = Math.max(1, Math.round(W / 2.9)); K.nd = Math.max(1, Math.round((K.dV - K.dF) / 2.9)); }
     K.spring = S.roof === 'barrel' ? 1.5 : 1.32;
     // the hole through the ground floor (the stair), and the block of ground taken out for it all
-    K.well = { s0: Math.min(K.sx * K.x0, K.sx * K.xe), s1: Math.max(K.sx * K.x0, K.sx * K.xe), d0: K.L0, d1: K.L1 }; I.well = { ...K.well, shop: K.shop };
+    K.well = { s0: Math.min(K.sx * K.x0, K.sx * K.xe), s1: Math.max(K.sx * K.x0, K.sx * K.xe), d0: K.L0, d1: K.L1 }; (H?.J ?? I).well = { ...K.well, shop: K.shop };
     const a = Math.max(-hw, K.v0 - 0.3), b = Math.min(hw, K.xe + 0.3), c = [wOf(K, a, 0.2), wOf(K, b, Math.min(depth - 0.05, K.L1 + 0.28))];
     K.box = { x0: a, x1: b, d0: 0.2, d1: Math.min(depth - 0.05, K.L1 + 0.28) }; K.dig = [Math.min(c[0][0], c[1][0]), Math.min(c[0][1], c[1][1]), Math.max(c[0][0], c[1][0]), Math.max(c[0][1], c[1][1])];
     if (H) H.cellar = K; out.set(p.id, K);

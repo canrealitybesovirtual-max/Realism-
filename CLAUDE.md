@@ -5305,3 +5305,13 @@ Lab (6 guns): grip R/L fires, off-angle grips settle, barrel grab can't fire, re
 - Food you put down outdoors (bread, fruit, greens) is eaten up (`w.crumb`, shared with the pigeons).
 - `free` in index.html uses short rays: `world.intersectionWithShape` costs 6 ms a call in this town, never use it per frame.
 - Tests: `RATS.S.force = 1` starts a trip now; faunatest.mjs checks the way round a wall and over a kerb. About 0.04 ms a frame.
+
+
+## Cendrevoir: entrance halls, a door for every flat (flatdoors.mjs, flatkinds.mjs; headset and real phone check needed)
+- The street door of a house opens into an entrance hall (coat stand, letter boxes, umbrellas, mat), and only the hall leads to the stairs. The ground-floor flat is smaller and has its own front door off the hall. In a house of several households every floor is a flat with its own door across the landing (`FL.flat` in uppers.mjs; upfloor.mjs builds the partition), with its own kitchen, bed and bath or shower cabin. You never go through one flat to reach another.
+- interior.mjs builds a room as cells: `I.cell` { s0, s1 } is the part of the front it takes, a hall is an interior with `isHall` / `several` / `parts` / `doors`. apartments.mjs `hallOf` makes halls for the generated flats; plan.mjs calls it for the two hand-made ones ('hall-home', 'hall-stube'). A new hand-made ground-floor home needs a `hallOf` line there.
+- flatdoors.mjs: `flatDoors(P, T)` = the pure list (175 doors), `makeFlatDoors` (window.__cdv.FLATD) = leaves with brass plates (yours says CHEZ VOUS), 3 instanced draws for the nearest 20. E / USE / the trigger or walking into one opens it into the flat; it falls shut 1.6 s after you leave; solid only while shut.
+- Furniture must not stand before a flat's own door: kachelofen `front` (bench on the front only), stove `log` (side of the log basket, 0 none). walk.mjs walks from the street through hall and door into every ground-floor home (routes "home: <id>").
+- Your flat is Quai Nord 11, as the enamel plate beside the door always said (it was called 12).
+- Saves carry `flats: 2`. Older ones (`refitted` in index.html): whoever was inside one of these houses begins before its street door, what was put down there is back in the bag, the bread board back on the worktop.
+- Stairs, landings and attics of shared houses have neutral names ("The landing, first floor"). Upstairs budget 88k triangles a house. The hotel and the turret house keep the old whole-front layout.

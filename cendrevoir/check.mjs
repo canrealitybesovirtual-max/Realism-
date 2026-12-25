@@ -306,7 +306,7 @@ for (const I of P.INTERIORS ?? []) {
     const [es, ed] = SIDE[it.face] ? [it.dp / 2, it.w / 2] : [it.w / 2, it.dp / 2];
     const R = [it.s - es, it.s + es, it.d - ed, it.d + ed];
     if (it.k === 'board' || it.k === 'frame') { if (it.y + it.h > 4.5) fail('board too high', I.id); continue; }
-    if (it.k === 'rug' || it.k === 'deskkit' || it.k === 'grille' || it.k === 'plate') continue;      // (what stands on a counter, a plate on the wall)
+    if (it.k === 'rug' || it.k === 'mat' || it.k === 'deskkit' || it.k === 'grille' || it.k === 'plate') continue;      // (what stands on a counter, a plate on the wall)
     if (it.k === 'hang') { if (it.y < 2.0) fail('hanging rail too low', I.id); continue; }
     if (it.k === 'cross') { if (it.d > -0.2 || it.y < 2.6) fail('sign not out over the street, or too low', I.id); continue; }
     const inHall = TU && R[3] <= 0 && [[R[0], R[2]], [R[1], R[2]], [R[0], R[3]], [R[1], R[3]]].every(([a, b]) => Math.hypot(a - ds, b) <= TU.Ri - 0.02);
