@@ -1688,7 +1688,7 @@
   if (!(window.CQC_DF && window.CQC_DF.on)) run();
 })();
 </script>
-<div id="title"><div id="verTag" style="position:absolute;right:max(12px, env(safe-area-inset-right, 0px));top:12px;z-index:5;font:600 12px/1 system-ui,sans-serif;letter-spacing:.06em;color:rgba(255,255,255,.55);pointer-events:none">UPDATE 4.19</div>
+<div id="title"><div id="verTag" style="position:absolute;right:max(12px, env(safe-area-inset-right, 0px));top:12px;z-index:5;font:600 12px/1 system-ui,sans-serif;letter-spacing:.06em;color:rgba(255,255,255,.55);pointer-events:none">UPDATE 4.20</div>
   <div class="plate"><b>00</b>Safe room</div>
   <section class="reel" aria-label="Body cam stills">
     <header class="reel-head"><span class="rec" aria-hidden="true">Rec</span><span id="reelTitle">Body cam</span><span id="reelUnit" class="reel-unit">OP-1 BWC</span></header>
@@ -2227,7 +2227,7 @@
 </div>
 
 <div id="modWatch" role="dialog" aria-modal="true" aria-labelledby="mwTitle">
-  <header class="mw-head"><h3 id="mwTitle">Menu</h3><div class="mw-sub" id="mwSub"></div><span style="opacity:.5;font-size:12px;margin-right:10px;white-space:nowrap">Update 4.19</span><button type="button" class="mw-close" id="mwClose">Resume</button></header>
+  <header class="mw-head"><h3 id="mwTitle">Menu</h3><div class="mw-sub" id="mwSub"></div><span style="opacity:.5;font-size:12px;margin-right:10px;white-space:nowrap">Update 4.20</span><button type="button" class="mw-close" id="mwClose">Resume</button></header>
   <div class="mw-body"><nav class="mw-nav" id="mwNav" role="tablist" aria-orientation="vertical" aria-label="Menu sections"></nav><div class="mw-grid" id="mwGrid"></div></div>
   <footer class="mw-foot" id="mwFoot">&uarr; &darr; move &middot; Enter select &middot; &larr; sections &middot; Esc back</footer>
 </div>
@@ -27941,7 +27941,7 @@ function itemGrab(hand, p) {
     if (hand.ctrl && g.def.cls === 'pistol' && mpbTry(hand, _wv2, g)) return;   // pistol baseplate grab (MPB): before the support grip
     // Step 30: closing on the exposed magazine pulls it out into this hand.
     const md = magStripDist(g, _wv2);
-    const vd = VGWIN && g.wr.vfg ? Math.max(0, local.distanceTo(g.wr.vfg) - 0.03) : Infinity;   // 2.86: a vertical grip fitted: the hand on / just under it takes the grip
+    const vd = VGWIN && (g.wr.vfg || g._ubSup) ? Math.max(0, (g.wr.vfg ? local.distanceTo(g.wr.vfg) : sd) - 0.03) : Infinity;   // 2.86: a vertical grip fitted: the hand on / just under it takes the grip (4.20: an M203's barrel too)
     if (md < MAG_STRIP.reach && (md < Math.min(sd, vd + 0.01) - MAG_STRIP.bias || (TOUCH.on && md < TOUCH.mag && md < vd)) && md <= rd) { stripMag(g, hand); return; }   // TOUCH: a hand on the magazine (a drum too) takes the magazine
     const needs = g.def.action !== 'pump' && (!g.chambered || g.slideLocked);
     if (rd < rackReachOf(g) && (rd < sd || (needs && rd < sd + 0.03))) {
@@ -30079,7 +30079,7 @@ function vrGunPose(g, dt, P, Q) {
     g.support.source.updateWorldMatrix(true, false);
     _sp.setFromMatrixPosition(g.support.source.matrixWorld).sub(P);
     if (_sp.length() > 0.12) {
-      _wv.copy(g.wr.support); if (d.action === 'pump') _wv.z += g.pump;
+      _wv.copy(d.vfg && g.wr.vfg ? g.wr.vfg : g.wr.support); if (d.action === 'pump') _wv.z += g.pump;
       _wv.normalize().applyQuaternion(Q);
       _sq.setFromUnitVectors(_wv, _sp.normalize());
       Q.premultiply(_sq);
@@ -67341,10 +67341,24 @@ function supportZone(vh, g) {
   if (_szA.distanceTo(_szB) > GRIP_SETTLE.supDist || _szQa.angleTo(_szQb) > GRIP_SETTLE.supAng) return null;
   return { M: F.premultiply(_szM2.makeTranslation(0, 0, dz)), dz };
 }
+// VFG STEER (?vfgsteer=off): a hand on a vertical grip (foregrip light and GP-25 too) turns the gun about the firing hand,
+// as a hand on the handguard does. Before, a settled foregrip hand had no hold point (F.support), so the gun followed the
+// firing hand alone on every rifle. A short lever (a grip on a pistol's rail) steers partly: tracking noise grows with 1 / length.
+const VFGS = { on: !/[?&]vfgsteer=off\b/.test(QS), ease: 0.2, lever: [0.06, 0.2] };
 function supportSettle(vh, g) {
   if (!FREEGRIP.on || !GRIP_SETTLE.on) return false;
   const F = g.free || (g.free = {});
-  if (isPistolSupport(g, 'support') || g.def.vfg) { delete F.support; F.supportSettled = true; g.supZ = 0; return true; }   // cupped pistol grip / vertical grip: fitted
+  delete F.vfgAt;
+  if (g.def.vfg) {                                                  // vertical grip: fitted, and this hand steers the gun (VFG STEER)
+    const h = VFGS.on && fgRig(vh);
+    if (h) {
+      freeFrame(vh, h, _fgP, _fgQ);
+      const root = g.prop.root; root.updateMatrixWorld(true);
+      F.vfgAt = root.worldToLocal(_fgP.clone()); F.vfgT = 0;        // where it closed, eased onto the grip's own hold: no jump
+    }
+    delete F.support; F.supportSettled = true; g.supZ = 0; return true;
+  }
+  if (isPistolSupport(g, 'support')) { delete F.support; F.supportSettled = true; g.supZ = 0; return true; }   // cupped pistol grip: fitted, the firing hand aims
   const z = supportZone(vh, g);
   if (!z) return false;
   F.support = z.M; F.supportSettled = true; g.supZ = z.dz;
@@ -67355,7 +67369,7 @@ function freeForget(hand, it) {
   if (it.kind === 'gun') {
     if (!it.free) return;
     if (it.primary === hand) it.free = null;                        // the gun leaves the hand that held it
-    else if (it.support === hand) { delete it.free.support; delete it.free.supportSettled; it.supZ = 0; }
+    else if (it.support === hand) { delete it.free.support; delete it.free.supportSettled; delete it.free.vfgAt; it.supZ = 0; }
     else if (it.rack === hand) delete it.free.rack;
   } else it.free = null;
 }
@@ -67367,14 +67381,22 @@ function freeGunPose(g, dt, P, Q) {
   freeFrame(g.primary, h, _fgP, _fgQ);
   _fgM.compose(_fgP, _fgQ, _fgS).multiply(fgInv(F.primary)).decompose(P, Q, _fgV);
   const hs = g.support && fgRig(g.support);
-  if (hs && F.support) {
-    _fgA.setFromMatrixPosition(F.support);                           // where the support hand took hold (gun space)
-    if (g.def.action === 'pump') _fgA.z += g.pump;
+  const vs = hs && !F.support && F.vfgAt && g.def.vfg && g.wr.vfg;
+  if (hs && (F.support || vs)) {
+    if (vs) {                                                        // VFG STEER: the hold on the grip (from where the hand closed, eased)
+      F.vfgT = Math.min(1, F.vfgT + dt / VFGS.ease);
+      _fgA.setFromMatrixPosition(vfgFrame(g, hs, _fgM)); _fgA.lerpVectors(F.vfgAt, _fgA, smoothstep(0, 1, F.vfgT));
+    } else {
+      _fgA.setFromMatrixPosition(F.support);                         // where the support hand took hold (gun space)
+      if (g.def.action === 'pump') _fgA.z += g.pump;
+    }
     _fgA.applyQuaternion(Q).add(P).sub(_fgP);                        // from the firing hand, world
     freeFrame(g.support, hs, _fgB, _fgQ2);
     _fgB.sub(_fgP);
-    if (_fgA.length() > 0.05 && _fgB.length() > 0.05) {
+    const la = _fgA.length();
+    if (la > 0.05 && _fgB.length() > 0.05) {
       _fgQ2.setFromUnitVectors(_fgA.normalize(), _fgB.normalize());
+      if (vs && la < VFGS.lever[1]) _fgQ2.slerp(_fgQ.identity(), 1 - clamp((la - VFGS.lever[0]) / (VFGS.lever[1] - VFGS.lever[0]), 0, 1));
       P.sub(_fgP).applyQuaternion(_fgQ2).add(_fgP); Q.premultiply(_fgQ2);
     }
   } else if (g.def.oneHand && g.hasBase) {
@@ -76997,6 +77019,7 @@ if (window.__cqcDev) Object.assign(window.__cqcDev, { SPECAO, TRAY, wbLayout, CL
 if (window.__cqcDev) Object.assign(window.__cqcDev, { gfitRefuse, wbStuckGun, wbRestock, wbTableFill, attRefresh, wbUnfreeze, wbFreeze, wbGrabbed, wbHome, WORKSHOP, WB_TABLE, partKind });   // attachment fit tests
 if (window.__cqcDev) Object.assign(window.__cqcDev, { WGAR, wgarLoad, wgarBuild, wgarRefresh, wearApply, VMAG, vmagSeat, vmagTake, vmagDesk, vmagDeskR, vmagLoad, vmagDist, vmagVrGrab, vmagAim, updateHeldItem, seatMag, createMag, ejectMag, stripMag, deskClickInteract });   // vise magazine tests
 if (/[?&]dev\b/.test(QS) && window.__cqcDev) Object.assign(window.__cqcDev, { ebWithBuild, ebPickBuild, EBUILD, RAIL });
+if (/[?&]dev\b/.test(QS) && window.__cqcDev) window.__cqcDev.vgT = { fittedPrimary, vfgFrame, updateGun, ubInit, VFGS };   // two-hand steering test
 
 // sweep test hook (?dev only): attachment sweep from headless tests (/tmp att.js): own every row, clamp a locker gun, click parts.
 if (/[?&]dev\b/.test(QS)) window.__cqcAtt = {

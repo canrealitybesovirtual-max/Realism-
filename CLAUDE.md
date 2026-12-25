@@ -4286,3 +4286,9 @@ Lab (6 guns): grip R/L fires, off-angle grips settle, barrel grab can't fire, re
 
 ## CQC 4.19: black flash when a man bleeds (NaN in the blood streak shader)
 - The step 90 blood streaks (G90 mesh) take pow(1 - x, 6) with x from an interpolated edge coordinate: with MSAA the edge samples run past 1, the power of a negative is NaN, and in Cinematic the bloom spread that one pixel over the whole frame (a black frame; measured in the trailer renders: 1-6 NaN pixels in about half the frames of a corridor fight, 0 in 74 after). x is clamped to 1. The reticle glass / scope Fresnel terms (pow(1 - abs(dot))) are held at 0 the same way.
+
+## CQC 4.20: the front hand steers the gun on a vertical grip (VFGS, ?vfgsteer=off; headset check needed)
+- Cause: supportSettle treated a vertical grip like a pistol's cupped hold: it dropped F.support, and freeGunPose only turns the gun toward the front hand when F.support exists. So with a vertical grip (also the foregrip light and the GP-25) on any rifle the gun followed the firing hand alone. Handguard, angled grip, hand stop and M203 holds were right.
+- Now F.vfgAt (where the hand closed) eases over 0.2 s to the grip's fitted hold (vfgFrame) and steers as a handguard hold does (no jump at the grab). Levers under 20 cm (a grip on a pistol's rail) steer partly. Pistols with no grip: the cupped hand still does not aim.
+- M203 on the AKM: a hand closing on the launcher took the magazine; it now wins like a vertical grip (vd with g._ubSup).
+- Measured with simulated controllers (front hand moved 10 cm): vertical grip 0 deg before, 14-19 deg now on AKM / M4A1-S / AWM / M16A1, bare handguard 13-18 deg before and after. ?dev: __cqcDev.vgT. Bot 2 rooms PASS.
