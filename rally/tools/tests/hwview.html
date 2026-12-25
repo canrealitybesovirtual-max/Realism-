@@ -1,0 +1,26 @@
+<!doctype html><meta charset="utf-8"><title>Interstate viewer</title><body style="margin:0;background:#9ab">
+<script type="importmap">{"imports":{"three":"../../vendor/three/build/three.module.js","three/addons/":"../../vendor/three/addons/"}}</script>
+<script type="module">
+// The interstate alone on plain ground: seconds instead of minutes in a software renderer. __view(px, h, ahead, lx, lh, lahead, fov, s)
+import * as THREE from 'three';
+history.replaceState(0, '', '../../index.html' + location.search);   // assets are named from the game's folder
+import('../../src/gen/world.js');
+const [{ makeWorld }, { buildRoad }, { genChunk }, { Highway }] = await Promise.all(['gen/world', 'gen/road', 'gen/chunk', 'stage/highway'].map(m => import(`/src/${m}.js`)));
+const p = new URLSearchParams(location.search), w = makeWorld({ seed: +(p.get('seed') || 1977), biome: 'interstate', stageKm: 4 }), r = buildRoad(w);
+const R = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true }); R.setSize(innerWidth, innerHeight); R.toneMapping = THREE.ACESFilmicToneMapping; R.toneMappingExposure = 1.1; document.body.append(R.domElement);
+const sc = new THREE.Scene(); sc.background = new THREE.Color(0.45, 0.6, 0.8); sc.fog = new THREE.Fog(0x9fb4c6, 200, 1800); sc.add(new THREE.HemisphereLight(0xbfd4ff, 0x4a4a30, 1.6)); const sun = new THREE.DirectionalLight(0xfff0dc, 4); sun.position.set(0.5, 0.8, 0.35); sc.add(sun);
+const cam = new THREE.PerspectiveCamera(60, innerWidth / innerHeight, 0.1, 4000), hw = new Highway(sc, w, r, { name: 'pc' }); await hw.ready;
+// every face looks where its normals do
+const bad = {}; hw.group.traverse(o => { if (!o.isMesh) return; const g = o.geometry, P = g.attributes.position.array, N = g.attributes.normal?.array, I = g.index.array, S = g.attributes.aS; const k = S ? 'paint' : g.attributes.aL ? 'pave' : g.attributes.uv ? 'sign' : 'solid'; bad[k] ||= [0, 0, 0]; const A = new THREE.Vector3(), B = new THREE.Vector3(), C = new THREE.Vector3();
+  for (const x of P) if (x !== x) bad[k][2]++;
+  for (let i = 0; i < I.length; i += 3) { const v = q => { const j = I[i + q] * 3, t = new THREE.Vector3(P[j], P[j + 1], P[j + 2]); if (S) { const a = S.array; t.x += a[j] * a[j + 2]; t.z += a[j + 1] * a[j + 2]; } return t; }; A.copy(v(0)); B.copy(v(1)).sub(A); C.copy(v(2)).sub(A); B.cross(C); if (B.length() < 1e-7) continue; const j = I[i] * 3, n = S ? new THREE.Vector3(0, 1, 0) : new THREE.Vector3(N[j], N[j + 1], N[j + 2]); bad[k][1]++; if (B.normalize().dot(n) < 0.2) bad[k][0]++; } });
+window.__bad = bad;
+const gm = new THREE.MeshStandardMaterial({ color: 0x5c6a34, roughness: 1 }), done = new Set();
+window.__view = (px, h, a, lx, lh, la, fov, s) => {
+  const at = (d, y, q) => { const n = Math.max(0, Math.min(r.N - 2, Math.round((s + q) / 2))), H = r.heading[n]; return new THREE.Vector3(r.x[n] - Math.sin(H) * d, r.y[n] + y, r.z[n] + Math.cos(H) * d); };
+  const e = at(px, h, a), l = at(lx, lh, la); cam.position.copy(e); cam.fov = fov; cam.updateProjectionMatrix(); cam.lookAt(l); cam.updateMatrixWorld();
+  const mid = e.clone().lerp(l, 0.5), cx = Math.floor(mid.x / 128), cz = Math.floor(mid.z / 128); for (let i = -3; i <= 3; i++) for (let j = -3; j <= 3; j++) { const k = (cx + i) + ',' + (cz + j); if (done.has(k)) continue; done.add(k); const t = genChunk(w, r, cx + i, cz + j, 1).terrain, g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(t.pos, 3)); g.setAttribute('normal', new THREE.BufferAttribute(t.nor, 3)); g.setIndex(new THREE.BufferAttribute(t.idx, 1)); const m = new THREE.Mesh(g, gm); m.position.set((cx + i) * 128, 0, (cz + j) * 128); sc.add(m); }
+  hw.cull(cam); R.render(sc, cam); return { calls: R.info.render.calls, tris: R.info.render.triangles };
+};
+window.__ready = 1;
+</script></body>

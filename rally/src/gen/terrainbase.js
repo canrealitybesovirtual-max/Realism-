@@ -12,6 +12,6 @@ export function baseHeight(w, x, z) {
   const gul = -Math.max(0, ridged(s + 41, x / 260, z / 260, 3) - 0.62) * R * 0.25;
   const det = fbm(s + 53, x / 70, z / 70, 3) * 1.6 + noise2(s + 59, x / 9, z / 9) * 0.25;
   // trend: the whole land tilts along the stage direction (uphill > 0)
-  const tilt = w.mods.trend * 0.06 * (x * gx + z * gz);
+  const tilt = w.mods.trend * (w.biome === 'interstate' ? 0.02 : 0.06) * (x * gx + z * gz);
   return cont + hills + rid + gul + det * Math.min(1, 0.3 + w.mods.relief) + tilt;
 }

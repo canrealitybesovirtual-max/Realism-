@@ -50,6 +50,7 @@ const yawTo = (x, z, tx, tz) => Math.atan2(tx - x, tz - z);
 const skip = (r, n) => { for (let i = 0; i < n; i++) r.next(); };   // drop n draws: what a removed feature drew, so the rest stays put
 
 export function planStage(world, road) {
+  if (road.net) return { items: [], sets: [], notes: [], start: 24, finish: finishS(road) };   // an interstate has its own furniture (src/stage/highway.js)
   const seed = world.seed, L = road.L, items = [], sets = [];
   const R = (a, b = 0) => rngAt(seed, DRESS, a, b);
   const gy = (x, z) => height(world, road, x, z);

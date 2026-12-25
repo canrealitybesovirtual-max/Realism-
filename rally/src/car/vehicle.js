@@ -16,6 +16,7 @@
 import * as THREE from 'three';
 import { height } from '../gen/terrain.js';
 import { nearest, at, DS } from '../gen/road.js';
+import { deckAt, netNearest } from '../gen/highway.js';
 import { BIOMES, WEATHER } from '../gen/world.js';
 import { Assists } from './assists.js';
 import { conditions, stateAt, racingLine, surfaceGrip, puddleAt, gripFactors, describe, SNOW_MU } from './grip.js';
@@ -158,6 +159,12 @@ class GroundCache {
   }
 }
 
+// An interstate's bridges are a second floor over the ground (src/gen/highway.js): the car stands on a deck when it is at its level.
+class LayeredGround extends GroundCache {
+  constructor(fn, step, road, at) { super(fn, step); this.road = road; this.at = at; }
+  height(x, z) { const y = deckAt(this.road, x, z); return y === y && this.at.y > y - 2 ? y : super.height(x, z); }
+}
+
 // Breakable roadside props: obstacles with t >= 2 (chunk lists or veh.props). m = mass (kg),
 // brk = impulse (N s) that snaps / launches it, soft = it squashes (hay bale) instead of a hard stop.
 export const PROP = {
@@ -167,14 +174,18 @@ export const PROP = {
   tape:  { t: 5, m: 1, brk: 5, r: 0.05, h: 1.0 },        // tape post
 };
 
+// a road of the network that is not the stage: no racing line on it
+const road2 = (r, q) => r.net && q.i >= r.N;
+
 export class Vehicle {
   // opts.ground: { height(x, z), surf?(x, z) -> TYRE key } replaces the stage terrain (tests).
   constructor(world, road, chunks, drive = 'awd', opts = {}) {
     this.world = world; this.road = road; this.chunks = chunks; this.drive = drive;
     const G = opts.ground;
-    this.gc = new GroundCache(G ? (x, z) => G.height(x, z) : (x, z) => height(world, road, x, z), opts.groundStep || 0.5);
+    this.p = v3();
+    this.gc = road?.net && !G ? new LayeredGround((x, z) => height(world, road, x, z), 0.5, road, this.p) : new GroundCache(G ? (x, z) => G.height(x, z) : (x, z) => height(world, road, x, z), opts.groundStep || 0.5);
     this.gsurf = G?.surf || null;
-    this.p = v3(); this.q = new THREE.Quaternion(); this.v = v3(); this.w = v3();
+    this.q = new THREE.Quaternion(); this.v = v3(); this.w = v3();
     this.C = carParams(); this.U = { ...TUNE };
     this.tyreMod = null;   // tyre compound: { [surface]: { grip, wear, heat } } (src/car/setup.js), null = the baseline tyre
     this.wheels = [0, 1, 2, 3].map(i => ({ i, front: i < 2, left: i % 2 === 0, fz0: 0, Lst: 0, mount: v3(),
@@ -199,7 +210,7 @@ export class Vehicle {
     this.line = road ? racingLine(road) : null; this.tAmb = clamp(0.35 + (this.cond.temp - 15) * 0.006, 0.2, 0.45); this._g = { k: 1, layer: 0 };   // tyres cool toward the air
     this.TY = {}; for (const k of Object.keys(TYRE)) this.TY[k] = { ...TYRE[k] };   // this car's tyre curves (wet gravel / mud: looser)
     this.updateConditions();
-    if (road) this.resetTo(20, 0); else this.place(0, 0, 0);
+    if (road) this.resetTo(20); else this.place(0, 0, 0);
   }
   // Conditions at the current stage time: water film, snow cover; wet loose surfaces get a softer slip
   // curve (lower stiffness B: the peak comes later and the tyre slides more progressively).
@@ -249,7 +260,7 @@ export class Vehicle {
     this._pts = null;   // hull points follow the body box
   }
   // Place on the road at stage distance s (m), lateral d (+ = road's left).
-  resetTo(s, d = 0) {
+  resetTo(s, d = this.road?.net ? 0.95 : 0) {   // (interstate: the middle of the right lane)
     const r = this.road; if (!r) { this.place(s, d, 0); return; }
     const n = clamp(Math.floor(s / DS), 0, r.N - 2), h = r.heading[n];
     this.roadHint = n;
@@ -289,9 +300,9 @@ export class Vehicle {
         const r = this.road, hw = at(r.width, q.i, q.t) * 0.5;
         wh.onRoad = Math.abs(q.d) <= hw + 0.9; wh.surf = wh.onRoad ? SURFNAME[r.surf[q.i]] || 'gravel' : this.offSurface();
         // swept line: the two wheel tracks of the cars before (about +-0.8 m) and between them
-        const dl = q.d - this.line[q.i], x = dl < 0 ? -dl : dl; line = x < 1.1 ? 0 : x > 2.2 ? 1 : (x - 1.1) / 1.1;
+        const dl = road2(r, q) ? 0 : q.d - this.line[q.i], x = dl < 0 ? -dl : dl; line = x < 1.1 ? 0 : x > 2.2 ? 1 : (x - 1.1) / 1.1;
         if (this.cond.puddles && wh.onRoad) {
-          const a = Math.max(1, q.i - 3), b = Math.min(r.N - 2, q.i + 3), dip = (r.y[a] + r.y[b]) * 0.5 - r.y[q.i];
+          const a = Math.max(1, q.i - 3), b = Math.min((r.T || r.N) - 2, q.i + 3), dip = (r.y[a] + r.y[b]) * 0.5 - r.y[q.i];
           puddle = puddleAt(this.cond, this.cst, q.i, dl > 0 ? 1 : 0, Math.min(1, x / Math.max(1, hw)), dip);
         }
       }
@@ -301,7 +312,7 @@ export class Vehicle {
   }
   // nearest() with the hinted window searched inline (no closure: called 5x a step); same result.
   roadNear(x, z, out, reach) {
-    const r = this.road, h = this.roadHint;
+    const r = this.road, h = this.roadHint; if (r.net) return netNearest(r, x, z, out, reach, this.p.y);
     if (h >= 0) {
       let best = 1e18, bi = -1, bt = 0; const n0 = Math.max(0, h - 12), n1 = Math.min(r.N - 2, h + 12), X = r.x, Z = r.z;
       for (let n = n0; n <= n1; n++) {
@@ -660,7 +671,7 @@ export class Vehicle {
     if (this.chunks && (this.stepN & 3) === 1) {
       this.chunks.obstacles(this.p.x, this.p.z, this.obst); let n = 0; this.low.length = 0;
       for (let i = 0; i < this.obst.length; i++) { const o = this.obst[i]; if (o.low) this.low.push(o); else this.obst[n++] = o; }
-      this.obst.length = n;
+      this.obst.length = n; this.walls?.(this.p, fwd, this.C.box, this.obst);   // guard rails and parapets (src/stage/highway.js)
     }
     this.ncP = this.nc || 1; this.nc = 0; this.hPen = 0; T.hn.set(0, 0, 0); T.hr.set(0, 0, 0);
     this.collideList(this.obst, dt, F, Tq, fwd, left);

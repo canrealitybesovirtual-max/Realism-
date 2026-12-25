@@ -9,7 +9,7 @@ e.g. `1977:forest:clear:12:biome:0:1:0.3:0.5:0.5:1:1:rally-gen-6`
 | Part | Values | What it does |
 |---|---|---|
 | seed | any text or number | Picks the route, land shape, tree / rock placement. Same seed = same layout. |
-| biome | forest, snow, mountain, desert, mud, tarmac | Ground textures, tree density, default road surface, sky / IBL. |
+| biome | forest, snow, mountain, desert, mud, tarmac, interstate | Ground textures, tree density, default road surface, sky / IBL. |
 | weather | clear, overcast, rain, fog, snow | Wet roads (grip, puddles), rain / snow particles, fog. Changes no geometry. |
 | km | 2 to 30 | Stage length. |
 | road | biome, gravel, asphalt, mud, snow, sand, mixed | Road surface override. `mixed` switches gravel / asphalt / mud along the stage. |

@@ -21,7 +21,7 @@ const sstep = (a, b, x) => { const t = clamp((x - a) / (b - a), 0, 1); return t 
 const U32 = 1 / 4294967296;
 // ambient temperature range (C) by weather, shifted by the biome
 const TEMP = { clear: [12, 24], overcast: [7, 15], rain: [5, 13], fog: [1, 8], snow: [-9, -1] };
-const BIOME_DT = { forest: 0, mountain: -4, snow: -8, desert: 12, mud: 0, tarmac: 2 };
+const BIOME_DT = { forest: 0, mountain: -4, snow: -8, desert: 12, mud: 0, tarmac: 2, interstate: 2 };
 export const SNOW_MU = 0.37;   // a loose layer of fresh snow over a hard base, standard tyre (real 0.3-0.4)
 
 // Stage conditions from the world: constants for the whole stage.

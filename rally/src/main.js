@@ -18,6 +18,7 @@ import { Weather } from './fx/weather.js';
 import { CarAudio } from './fx/audio.js';
 import { Mirrors } from './render/mirrors.js';
 import { Pacenotes } from './pacenotes.js';
+import { Highway } from './stage/highway.js';
 import { Stage } from './stage/dressing.js';
 import { Net } from './net/net.js';
 import { VRSeat, requestVR } from './xr/vr.js';
@@ -116,8 +117,9 @@ async function start(vr, override, xrReq) {
   for (const t of Object.values(lib)) if (Array.isArray(t) && t[0] && t[1]) t[0].forEach((p, j) => { const lo = t[1][j]; if (p?.geo && lo?.geo && lo.geo !== p.geo) LOOK.casterLod.set(p.geo, { geo: lo.geo, mat: lo.mat }); });
   const chunks = new Chunks(scene, world, mats, lib, q, workers); chunks.onAdd = prepObject; if (chunks.veg) LOOK.near?.addPool(chunks.veg);   // shadows from the unculled vegetation lists
   const stage = new Stage(scene, world, road, q, { onAdd: prepObject, chunks });   // src/stage/: start / finish, boards, posts, bales, tape (loads in parallel)
+  const highway = road.net ? new Highway(scene, world, road, q, { onAdd: prepObject }) : null;   // src/stage/highway.js: pavement, paint, bridges, rails, signs of an interstate
   await chunks.ready; LS.mark('terrain workers', 0.5, 'The car');
-  const veh = new Vehicle(world, road, chunks, sel.drive); if (params.has('at')) veh.resetTo(+params.get('at'));
+  const veh = new Vehicle(world, road, chunks, sel.drive); if (params.has('at')) veh.resetTo(+params.get('at')); if (highway) { veh.walls = highway.walls.bind(highway); { const on = veh.onBreak; veh.onBreak = ev => { on?.(ev); highway.broken(ev); stage.audio?.propHit?.('sign', ev.J, ev.o); }; } await highway.ready; }
   applySetup(veh); startDamage(veh); applyAssists(veh, settings);   // the garage's tuning and upgrades (src/car/setup.js), driver aids
   // The ground around the start is generated and built while the car, the dressing and the shaders load: it is there when they
   // are, and its shaders compile with the rest instead of in the first frames
@@ -141,7 +143,7 @@ async function start(vr, override, xrReq) {
   const frustum = new THREE.Frustum(), viewProj = new THREE.Matrix4();
   scene.matrixAutoUpdate = false;   // it never moves; while three thinks it may, the matrices of all that stands still under it are multiplied anew with it
   scene.onBeforeRender = (r, s, cam) => { if (!(cam.layers.mask & 1)) return;   // (a mirror's own car: a layer of its own)
-    frustum.setFromProjectionMatrix(viewProj.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse)); stage.cull(frustum); chunks.cull(frustum); car.crew?.cull(frustum); };
+    frustum.setFromProjectionMatrix(viewProj.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse)); stage.cull(frustum); highway?.cull(cam); chunks.cull(frustum); car.crew?.cull(frustum); };
   let camMode = vr ? 0 : Math.max(0, ['cockpit', 'chase', 'bonnet'].indexOf(params.get('cam') || settings.camera)); const CAMS = ['cockpit', 'chase', 'bonnet'];
   // preload the start area before the clock starts
   const walkOn = (!apK && !params.has('auto') && !params.has('mpauto')) || params.has('prestage');   // walk round the car before the start (tests go straight to the countdown)
@@ -187,7 +189,7 @@ async function start(vr, override, xrReq) {
   const resetToRoad = () => { if (st.phase !== 'run' && st.phase !== 'done') return;   // on the start line there is nothing to recover from
     veh.resetTo(course.resetS(veh.s), 0); if (st.phase === 'run') { st.t += 5; st.pen = (st.pen || 0) + 5; st.resets = (st.resets || 0) + 1; note('Reset +5 s'); } else note('Reset'); };   // after the finish: no penalty
   // a new run: the car as the garage has it, the road, props and trees as they were
-  const freshRun = () => { veh.impacts.length = 0; for (const k of Object.keys(veh.damage)) veh.damage[k] = 0; startDamage(veh); veh.fresh(); car.repair(); stage.reset(); chunks.unfell(); };
+  const freshRun = () => { veh.impacts.length = 0; for (const k of Object.keys(veh.damage)) veh.damage[k] = 0; startDamage(veh); veh.fresh(); car.repair(); stage.reset(); highway?.reset(); chunks.unfell(); };
   const restartStage = () => { if (entry.active) entry.stop(); veh.resetTo(20, 0); freshRun(); globalThis.speechSynthesis?.cancel(); Object.assign(st, { t: 0, pen: 0, resets: 0, jump: false, countS: null, split: [], splitDelta: null, res: null, shown: false, stopped: false, phase: st.phase === 'loading' ? 'loading' : 'count', cd: params.has('nocount') ? 0.01 : 3.5, lastC: null }); closeResults(); vres?.hide(); pace.reset(veh.s); $('pace').textContent = ''; view.reset(); note('Restart'); };
   const pause = new PauseMenu({ pause: () => { if (!net) { audio.ctx?.suspend?.(); globalThis.speechSynthesis?.pause(); } }, resume: () => { audio.ctx?.resume?.(); globalThis.speechSynthesis?.resume(); }, restart: restartStage, reset: resetToRoad, quit: () => quitToMenu(renderer, net), canRestart: () => net ? 'Multiplayer: the host starts each run.' : true,
     map: () => ({ m: smap, s: veh.s }), garage: o => openGarage({ ...o, veh, world }), canGarage: () => !net && st.phase !== 'run' && st.phase !== 'count' });

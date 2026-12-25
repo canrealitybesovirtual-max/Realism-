@@ -384,6 +384,7 @@ class RoadBits {
     this.e.set(a, b, c); this.qt.setFromEuler(this.e); this.s.set(sx, sy, sz); M.setMatrixAt(k, this.m.compose(this.v, this.qt, this.s)); M.setColorAt(k, this.c.setRGB(col[0] * l[0], col[1] * l[1], col[2] * l[2]));
   }
   fill(n) {
+    if (this.road.net) return;   // swept by traffic
     const r = this.road, B = BITS[r.surf[n]] || BITS[0], hw = r.width[n] * 0.5, M = this.mesh, D = this.dirt, LUM = [0, 0, 0], R = sampleRnd(n + this.salt); let k = (n % WIN) * this.per; const end = k + this.per;
     for (let j = 0; j < B.n; j++) {
       const a = R(), b = R(), c = R(), e = R(), g = R(), t = R(), w = R() - 0.5;

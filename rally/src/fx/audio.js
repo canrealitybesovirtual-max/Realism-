@@ -34,7 +34,7 @@ const SURF_OF = { gravel: 'gravel', grass: 'gravel', sand: 'sand', mud: 'mud', s
 const BANKS = ['antilag/pops_814880', 'antilag/crackle_814880', 'surface/stones_179365', 'surface/gravel_179341'];
 const SHOTS = ['impact/car_crash', 'impact/metal_hit', 'impact/collision', 'impact/fast_collision', 'impact/clank_collision', 'impact/tree_trunk_hits', 'impact/rock_smash', 'impact/hood_impact',
   'gearbox/gear_select', 'antilag/antilag_bangs', 'antilag/backfire_reverb', 'surface/gravel_launch_336787', 'surface/puddle_splash', 'surface/puddle_car', 'start/beep_count', 'start/beep_go'];
-const AMB = { forest: 'ambience/forest_day', tarmac: 'ambience/forest_spring_afternoon', mud: 'ambience/forest_spring_afternoon', snow: 'ambience/wind_in_trees', mountain: 'ambience/mountain_wind_birds', desert: 'ambience/wind_strong_2' };
+const AMB = { forest: 'ambience/forest_day', tarmac: 'ambience/forest_spring_afternoon', interstate: 'ambience/forest_spring_afternoon', mud: 'ambience/forest_spring_afternoon', snow: 'ambience/wind_in_trees', mountain: 'ambience/mountain_wind_birds', desert: 'ambience/wind_strong_2' };
 const WHEEL_R = 0.31, PINION = 11, MESH = 23;   // tyre radius (m); diff pinion and gearbox mesh teeth (whine pitch)
 const C_SOUND = 343, REF_D = 12;                 // speed of sound (doppler); full level up to REF_D m (the chase camera's distance + its lag)
 let rs = 1; const rnd = () => (rs = (rs * 16807) % 2147483647) / 2147483647;   // sound variation only

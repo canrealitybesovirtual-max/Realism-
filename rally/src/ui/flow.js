@@ -42,6 +42,7 @@ const BIOME_UI = {
   forest: { name: 'Forest', icon: 'tree', bg: 'linear-gradient(160deg,#3f7a46,#132a18 70%)', sub: 'Gravel' }, snow: { name: 'Snow forest', icon: 'flake', bg: 'linear-gradient(160deg,#cfe0ee,#5d7890 75%)', sub: 'Snow, ice' },
   mountain: { name: 'Mountain', icon: 'peak', bg: 'linear-gradient(160deg,#8698ab,#2a3542 75%)', sub: 'Gravel, steep' }, desert: { name: 'Desert', icon: 'sun', bg: 'linear-gradient(160deg,#e9ab5f,#8a4b22 75%)', sub: 'Sand' },
   mud: { name: 'Countryside', icon: 'drop', bg: 'linear-gradient(160deg,#8a6a40,#2f2217 75%)', sub: 'Mud' }, tarmac: { name: 'Tarmac', icon: 'road', bg: 'linear-gradient(160deg,#5c6b7a,#14181c 70%)', sub: 'Asphalt' },
+  interstate: { name: 'Interstate', icon: 'road', bg: 'linear-gradient(160deg,#1c6b45,#12181c 72%)', sub: 'Highway' },
 };
 const WEATHER_UI = { clear: ['Clear', 'sun'], overcast: ['Overcast', 'cloud'], rain: ['Rain', 'rain'], fog: ['Fog', 'fog'], snow: ['Snow', 'flake'] };
 // Time of day: sun elevation (deg); the azimuth stays the seed's. 'seed': the seed decides (default).
@@ -85,7 +86,7 @@ export const carLook = () => ({ ...DEFAULT_LOOK, ...(loadSaved().look || {}) });
 export function dailyStage(d = new Date()) {
   const ymd = d.toISOString().slice(0, 10), seed = 'D' + ymd.replaceAll('-', '');
   let x = 0; for (const c of seed) x = (x * 31 + c.charCodeAt(0)) >>> 0;
-  const biomes = Object.keys(BIOMES), biome = biomes[hash(x, 1) % biomes.length];
+  const biomes = Object.keys(BIOMES).filter(b => b !== 'interstate'), biome = biomes[hash(x, 1) % biomes.length];
   const W = { forest: ['clear', 'overcast', 'rain', 'fog'], snow: ['snow', 'clear', 'overcast'], mountain: ['clear', 'overcast', 'fog'], desert: ['clear', 'clear', 'overcast'], mud: ['overcast', 'rain'], tarmac: ['rain', 'overcast', 'clear'] }[biome];
   return { seed, biome, weather: W[hash(x, 2) % W.length], km: 8 + hash(x, 3) % 9, ymd };
 }

@@ -31,7 +31,7 @@ export class LoadingScreen {
     document.body.appendChild(this.root);
   }
   stage(world, code, km) {
-    const B = { forest: 'Forest gravel', snow: 'Snow forest', mountain: 'Mountain roads', desert: 'Desert', mud: 'Muddy countryside', tarmac: 'Tarmac roads' };
+    const B = { forest: 'Forest gravel', snow: 'Snow forest', mountain: 'Mountain roads', desert: 'Desert', mud: 'Muddy countryside', tarmac: 'Tarmac roads', interstate: 'Interstate' };
     this.title.textContent = (B[world.biome] || world.biome) + ' · ' + km.toFixed(1) + ' km';
     this.meta.textContent = `Seed ${world.seedText} · ${world.weather}`; this.code.textContent = code;
   }

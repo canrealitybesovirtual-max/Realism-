@@ -32,6 +32,7 @@ const AIR = {   // turbidity (haze), ground albedo (bounce light), canopy share 
   desert:   { turb: 3.2, alb: [0.38, 0.29, 0.20], canopy: 0.0, clouds: [0.14, 0.8] },
   mud:      { turb: 3.0, alb: [0.12, 0.13, 0.08], canopy: 0.35, clouds: [0.42, 0.3] },
   tarmac:   { turb: 2.8, alb: [0.11, 0.12, 0.08], canopy: 0.6, clouds: [0.36, 0.4] },
+  interstate: { turb: 3.2, alb: [0.11, 0.12, 0.07], canopy: 0.6, clouds: [0.34, 0.45] },
 };
 // cloud cover and how much of the clear-day light remains
 const COVER = { clear: 0.18, overcast: 0.72, rain: 1, fog: 0.92, snow: 0.95 };

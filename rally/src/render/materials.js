@@ -107,6 +107,7 @@ function inject(sh, { vert = '', vMain = '', frag = '', fPars = '' }) {
 const GSET = {
   forest: ['forrest_ground_03', 'forest_leaves_02', 'turf', 'stony_dirt_path', 'mud_forest', 'brown_mud_rocks_01', 'mossy_rock', 'snow_02'],
   tarmac: ['forrest_ground_03', 'forest_leaves_02', 'turf', 'stony_dirt_path', 'mud_forest', 'brown_mud_rocks_01', 'mossy_rock', 'snow_02'],
+  interstate: ['forrest_ground_03', 'forest_leaves_02', 'turf', 'stony_dirt_path', 'mud_forest', 'brown_mud_rocks_01', 'mossy_rock', 'snow_02'],
   snow: ['forrest_ground_03', 'forest_leaves_02', 'snow_03', 'stony_dirt_path', 'mud_forest', 'snow_03', 'rock_face', 'snow_02'],
   mountain: ['sparse_grass', 'forest_leaves_02', 'turf', 'forest_ground_04', 'mud_forest', 'brown_mud_rocks_01', 'rock_face', 'snow_02'],
   mud: ['brown_mud_02', 'leafy_grass', 'turf', 'stony_dirt_path', 'mud_forest', 'brown_mud_rocks_01', 'mossy_rock', 'snow_02'],
@@ -120,7 +121,7 @@ const GROUGH = [0.93, 0.86, 0.9, 0.9, 0.74, 0.84, 0.78, 0.55];
 // and gaps shadow most of the forward sheen (dry); bare soil, stones and rock keep more of it
 const GSPEC = [0.3, 0.35, 0.3, 0.5, 0.5, 0.6, 0.8, 0.9];
 // how much of each slot is living grass (takes the sward tone)
-const GGRASS = { forest: [0, 0, 1, 0, 0, 0, 0, 0], tarmac: [0, 0, 1, 0, 0, 0, 0, 0], mountain: [0.8, 0, 1, 0.15, 0, 0, 0, 0], mud: [0.15, 0.85, 1, 0, 0, 0, 0, 0], snow: [0, 0, 0, 0, 0, 0, 0, 0], desert: [0, 0, 0, 0, 0, 0, 0, 0] };
+const GGRASS = { forest: [0, 0, 1, 0, 0, 0, 0, 0], tarmac: [0, 0, 1, 0, 0, 0, 0, 0], interstate: [0, 0, 1, 0, 0, 0, 0, 0], mountain: [0.8, 0, 1, 0.15, 0, 0, 0, 0], mud: [0.15, 0.85, 1, 0, 0, 0, 0, 0], snow: [0, 0, 0, 0, 0, 0, 0, 0], desert: [0, 0, 0, 0, 0, 0, 0, 0] };
 // tone of the bare rock (linear albedo) where the scan's own colour is another country's: the scan gives the fractures only
 const GROCK = { mountain: [0.235, 0.215, 0.185], snow: [0.225, 0.215, 0.2] };
 // stones that stand out of a cut bank (linear albedo, dark and pale)

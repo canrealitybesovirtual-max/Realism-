@@ -4,11 +4,13 @@
 import { baseHeight } from './terrainbase.js';
 import { legs, at } from './road.js';
 import { noise2 } from './noise.js';
+import { netHeight, netRoadAt, netDeckY } from './highway.js';
 
 const sm = t => t <= 0 ? 0 : t >= 1 ? 1 : t * t * (3 - 2 * t);
 const qa = {}, qb = {};
 // Road deck height at lateral offset d for query q.
 export function deckY(road, q, d) {
+  if (road.net) return netDeckY(road, q.i, q.t, d);
   const y = at(road.y, q.i, q.t), b = at(road.bank, q.i, q.t), hw = at(road.width, q.i, q.t) * 0.5;
   const ad = Math.min(Math.abs(d), hw);
   return y + b * Math.max(-hw, Math.min(hw, d)) - 0.022 * ad - 0.012 * ad * ad / hw;   // crown
@@ -40,6 +42,7 @@ function near(road, x, z) { if (x !== lx || z !== lz || road !== lr) { ln = legs
 // Road data of the leg nearest to a place, into `info`; returns the number of legs. All that most plants ask about a place, at a
 // fraction of the price of its height.
 export function roadAt(road, x, z, info) {
+  if (road.net) return netRoadAt(road, x, z, info);
   const n = near(road, x, z); if (!n) { info.onRoad = false; info.dist = 1e9; info.d = 1e9; return 0; }
   const q = n > 1 && Math.abs(qb.d) < Math.abs(qa.d) ? qb : qa;
   info.i = q.i; info.t = q.t; info.s = q.s; info.d = q.d; info.dist = q.dist;
@@ -47,6 +50,7 @@ export function roadAt(road, x, z, info) {
 }
 // Full height query. `info` (optional) receives road data for the nearest leg.
 export function height(w, road, x, z, info) {
+  if (road.net) return netHeight(w, road, x, z, info);
   const n = info ? roadAt(road, x, z, info) : near(road, x, z); if (!n) return baseHeight(w, x, z);
   nat = NaN; carve(w, road, qa, x, z, ca); if (n < 2 || ca[1] >= 1) return ca[0];
   carve(w, road, qb, x, z, cb); if (cb[1] >= 1) return cb[0];

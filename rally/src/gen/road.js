@@ -5,12 +5,14 @@ import { rngAt, STREAM } from './rng.js';
 import { fbm, noise2 } from './noise.js';
 import { BIOMES, surfaceOf } from './world.js';
 import { baseHeight } from './terrainbase.js';
+import { buildHighway, netNearest } from './highway.js';
 
 export const DS = 2;                 // metres between samples
 export const SURF = { gravel: 0, asphalt: 1, mud: 2, snow: 3, ice: 4, sand: 5 };
 const CELL = 32;
 
 export function buildRoad(w) {
+  if (w.biome === 'interstate') return buildHighway(w);   // a network of roads in the same arrays
   const B = BIOMES[w.biome], rng = rngAt(w.seed, STREAM.ROAD, 0, 0, 1), M = w.mods;
   const sharpK = 1.6 - 1.2 * M.sharpness;   // radius multiplier: 1.6 (open) .. 0.4 (tight)
   const L = w.stageKm * 1000, N = Math.ceil(L / DS) + 1;
@@ -183,6 +185,7 @@ function find(road, runs, x, z, out, most = Infinity) {
 // `hint` (a segment index) makes repeated physics queries a short local search.
 const hinted = [0, 0];
 export function nearest(road, x, z, out, reach = 40, hint = -1) {
+  if (road.net) return netNearest(road, x, z, out, reach);
   if (hint >= 0) { hinted[0] = Math.max(0, hint - 12); hinted[1] = Math.min(road.N - 2, hint + 12); if (find(road, hinted, x, z, out) <= 64) return out; }
   const r = Math.ceil(reach / CELL), runs = r === R ? around(road, x, z)?.runs : runsAround(road, Math.floor(x / CELL), Math.floor(z / CELL), r);
   find(road, runs || [], x, z, out); return out;
