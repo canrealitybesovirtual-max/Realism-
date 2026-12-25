@@ -693,6 +693,7 @@ export class Vehicle {
     for (let i = 0; i < list.length; i++) {
       const o = list[i];
       if (o.broken) continue;
+      if (o.move) { o.x += o.vx * dt; o.z += o.vz * dt; }   // another car (src/stage/traffic.js)
       if (o.y + o.h < this.p.y - C.cogH + 0.25 || o.y > this.p.y + 1.2) continue;     // passes under the body (or stands above the roof, up a bank)
       const dx = o.x - this.p.x, dz = o.z - this.p.z;
       if (dx * dx + dz * dz > (o.r + reach) * (o.r + reach)) continue;
@@ -709,6 +710,7 @@ export class Vehicle {
       n.set(-(ex / el) * left.x - (ez / el) * fwd.x, 0, -(ex / el) * left.z - (ez / el) * fwd.z).normalize();   // pushes car away
       wp.set(this.p.x + cx * left.x + cz * fwd.x, this.p.y, this.p.z + cx * left.z + cz * fwd.z);
       r.subVectors(wp, this.p); vp.crossVectors(this.w, r).add(this.v);
+      if (o.move) { vp.x -= o.vx; vp.z -= o.vz; }
       const vn = vp.dot(n); let fNs = 0;
       if (o.t >= 2 && o.brk && this.breakProp(o, vn, n, r, F, Tq, dt, cx, cz)) continue;
       if (o.E > 0) { fNs = this.pushStem(o, vn, pen, n, cx, cz, dt); if (fNs < 0) continue; }
@@ -717,12 +719,13 @@ export class Vehicle {
       let fN;
       if (o.E > 0) fN = fNs;
       else if (!o.soft && vn < -0.5) {   // closing on a hard obstacle: stopped by one impulse (hardStop)
-        this.hPen += pen0; T.hn.addScaledVector(n, pen0); T.hr.addScaledVector(r, pen0);
+        this.hitCar = o.move ? o : null; this.hPen += pen0; T.hn.addScaledVector(n, pen0); T.hr.addScaledVector(r, pen0);
         fN = kS * pen;
       } else fN = Math.max(0, kS * pen - cS * vn);
       ft.copy(vp).addScaledVector(n, -vn); const vt = ft.length(); if (vt > 1e-3) ft.multiplyScalar(-Math.min(0.4 * fN, vt * 6000) / vt); else ft.set(0, 0, 0);
       f.copy(n).multiplyScalar(fN).add(ft); F.add(f); Tq.add(T.tmp.crossVectors(r, f));
-      if (vn < -2 && !o.soft && !(o.E > 0)) this.hit(cx, 0.2, cz, -vn, o.t === 0 ? 'tree' : 'rock');
+      if (o.move) this.onCar?.(o, -f.x * dt, -f.z * dt, wp.x, wp.z);
+      if (vn < -2 && !o.soft && !(o.E > 0)) this.hit(cx, 0.2, cz, o.move ? -vn * o.m / (o.m + C.mass) * 1.3 : -vn, o.move ? 'car' : o.t === 0 ? 'tree' : 'rock');
     }
   }
   // One inelastic impulse (effective mass at the contact) stops the approach within the step: a spring alone lets a fast
@@ -730,14 +733,16 @@ export class Vehicle {
   // at every contact at once (two trunks, the circles of one log) the car was thrown back at several times its speed.
   hardStop(dt, F, Tq) {
     const C = this.C, n = T.hn.normalize(); T.hr.multiplyScalar(1 / this.hPen);
-    const vn = T.ft.crossVectors(this.w, T.hr).add(this.v).dot(n); if (vn >= 0) return;
+    const o = this.hitCar, vo = T.vo ||= n.clone(); vo.set(o ? o.vx : 0, 0, o ? o.vz : 0);
+    const vn = T.ft.crossVectors(this.w, T.hr).add(this.v).sub(vo).dot(n); if (vn >= 0) return;
     _q.copy(this.q).invert();
     const rb = T.tmp.copy(T.hr).applyQuaternion(_q), nb = T.Iw.copy(n).applyQuaternion(_q);
     const ax = rb.y * nb.z - rb.z * nb.y, ay = rb.z * nb.x - rb.x * nb.z, az = rb.x * nb.y - rb.y * nb.x;
-    const J = -vn * (1 + 0.15 * Math.min(1, 4 / -vn)) / (1 / C.mass + ax * ax / C.I.x + ay * ay / C.I.y + az * az / C.I.z);
-    const f = T.f.copy(n).multiplyScalar(J / dt), t = T.ft.crossVectors(this.w, T.hr).add(this.v).addScaledVector(n, -vn), vt = t.length();   // and the scrape along it
+    const J = -vn * (1 + 0.15 * Math.min(1, 4 / -vn)) / (1 / C.mass + (o ? 1 / o.m : 0) + ax * ax / C.I.x + ay * ay / C.I.y + az * az / C.I.z);
+    const f = T.f.copy(n).multiplyScalar(J / dt), t = T.ft.crossVectors(this.w, T.hr).add(this.v).sub(vo).addScaledVector(n, -vn), vt = t.length();   // and the scrape along it
     if (vt > 1e-3) f.addScaledVector(t, -Math.min(0.4 * J / dt, vt * 6000) / vt);
     F.add(f); Tq.add(T.tmp.crossVectors(T.hr, f));
+    if (o) this.onCar?.(o, -f.x * dt, -f.z * dt, this.p.x + T.hr.x, this.p.z + T.hr.z);
   }
   // A stem too thin to stop the car (src/world/solids.js: E, F, fell): it pushes back with up to F newtons while it bends,
   // and lies flat once the car has put E joules into it. Returns the force, -1 when it has gone down.

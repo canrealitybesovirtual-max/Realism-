@@ -19,6 +19,9 @@ import { CarAudio } from './fx/audio.js';
 import { Mirrors } from './render/mirrors.js';
 import { Pacenotes } from './pacenotes.js';
 import { Highway } from './stage/highway.js';
+import { Traffic } from './stage/traffic.js';
+import { RoadSound } from './fx/roadsound.js';
+import { onRumble, RUMBLE } from './gen/highwayPlan.js';
 import { Stage } from './stage/dressing.js';
 import { Net } from './net/net.js';
 import { VRSeat, requestVR } from './xr/vr.js';
@@ -120,6 +123,9 @@ async function start(vr, override, xrReq) {
   const highway = road.net ? new Highway(scene, world, road, q, { onAdd: prepObject }) : null;   // src/stage/highway.js: pavement, paint, bridges, rails, signs of an interstate
   await chunks.ready; LS.mark('terrain workers', 0.5, 'The car');
   const veh = new Vehicle(world, road, chunks, sel.drive); if (params.has('at')) veh.resetTo(+params.get('at')); if (highway) { veh.walls = highway.walls.bind(highway); { const on = veh.onBreak; veh.onBreak = ev => { on?.(ev); highway.broken(ev); stage.audio?.propHit?.('sign', ev.J, ev.o); }; } await highway.ready; }
+  // other drivers on an interstate (alone only: every player would see different ones)
+  const traffic = highway && !net && params.get('traffic') !== '0' ? new Traffic(scene, world, road, q, { walls: veh.walls }) : null;
+  if (traffic) { await traffic.ready; const near = veh.walls; veh.walls = (p, f, b, o) => { near(p, f, b, o); traffic.sim.touch(o); }; veh.onCar = (o, ...j) => traffic.sim.push(o, ...j); traffic.start(veh.p); }
   applySetup(veh); startDamage(veh); applyAssists(veh, settings);   // the garage's tuning and upgrades (src/car/setup.js), driver aids
   // The ground around the start is generated and built while the car, the dressing and the shaders load: it is there when they
   // are, and its shaders compile with the rest instead of in the first frames
@@ -156,7 +162,7 @@ async function start(vr, override, xrReq) {
   const st = { t: 0, phase: 'loading', count: 3, finish: finishS(road), stop: stopS(road), best: pb?.time || 0, bestSplits: pb?.splits || [], split: [] };
   G = { renderer, scene, camera, world, road, chunks, veh, car, q, st, net, input, rig, vrs };
   $('menu').style.display = 'none';
-  const audio = new CarAudio(world); audio.start(); stage.audio = audio;
+  const audio = new CarAudio(world); audio.start(); stage.audio = audio; const roadSound = highway ? new RoadSound(audio) : null;
   { const shot = audio.shot?.bind(audio); if (shot) audio.shot = (n, o) => { if (/^antilag\//.test(n)) car.backfire?.(1); return shot(n, o); }; }   // a flame at the tailpipe with every recorded bang / pop (src/car/carModel.js)
   pace.useAudio(audio.ctx, audio.voice);   // recorded engine / surfaces, recorded co-driver words
   const applyAudio = () => { if (audio.out) audio.out.gain.value = 0.5 * settings.volume; pace.on = settings.voice; pace.setVolume(settings.volume * settings.volVoice); pace.leadK = settings.paceTiming;
@@ -189,7 +195,7 @@ async function start(vr, override, xrReq) {
   const resetToRoad = () => { if (st.phase !== 'run' && st.phase !== 'done') return;   // on the start line there is nothing to recover from
     veh.resetTo(course.resetS(veh.s), 0); if (st.phase === 'run') { st.t += 5; st.pen = (st.pen || 0) + 5; st.resets = (st.resets || 0) + 1; note('Reset +5 s'); } else note('Reset'); };   // after the finish: no penalty
   // a new run: the car as the garage has it, the road, props and trees as they were
-  const freshRun = () => { veh.impacts.length = 0; for (const k of Object.keys(veh.damage)) veh.damage[k] = 0; startDamage(veh); veh.fresh(); car.repair(); stage.reset(); highway?.reset(); chunks.unfell(); };
+  const freshRun = () => { veh.impacts.length = 0; for (const k of Object.keys(veh.damage)) veh.damage[k] = 0; startDamage(veh); veh.fresh(); car.repair(); stage.reset(); highway?.reset(); traffic?.start(veh.p); chunks.unfell(); };
   const restartStage = () => { if (entry.active) entry.stop(); veh.resetTo(20, 0); freshRun(); globalThis.speechSynthesis?.cancel(); Object.assign(st, { t: 0, pen: 0, resets: 0, jump: false, countS: null, split: [], splitDelta: null, res: null, shown: false, stopped: false, phase: st.phase === 'loading' ? 'loading' : 'count', cd: params.has('nocount') ? 0.01 : 3.5, lastC: null }); closeResults(); vres?.hide(); pace.reset(veh.s); $('pace').textContent = ''; view.reset(); note('Restart'); };
   const pause = new PauseMenu({ pause: () => { if (!net) { audio.ctx?.suspend?.(); globalThis.speechSynthesis?.pause(); } }, resume: () => { audio.ctx?.resume?.(); globalThis.speechSynthesis?.resume(); }, restart: restartStage, reset: resetToRoad, quit: () => quitToMenu(renderer, net), canRestart: () => net ? 'Multiplayer: the host starts each run.' : true,
     map: () => ({ m: smap, s: veh.s }), garage: o => openGarage({ ...o, veh, world }), canGarage: () => !net && st.phase !== 'run' && st.phase !== 'count' });
@@ -320,6 +326,7 @@ async function start(vr, override, xrReq) {
     const sPrev = veh.s;
     if (net?.riding) { net.applyDriver(veh); if (st.phase === 'run' && (frames & 31) === 0) { veh.stageT = st.t; veh.updateConditions(); } }   // the road soaks / whitens for the co-driver too
      else if (!frozen) { veh.hold = st.phase !== 'run' && st.phase !== 'done'; veh.update(wall); timing(sPrev, veh.s, wall); }   // sim time = wall time (stalls > 0.1 s dropped)   // co-driver / spectator ride in another car
+    if (traffic && !frozen && st.phase !== 'loading') { traffic.update(wall, veh, camera.getWorldPosition(camW)); for (const [x, y, z, v] of traffic.crashes.splice(0)) { const d = Math.hypot(x - camW.x, z - camW.z); if (d < 200) roadSound.crash(v, d); } }
     if (st.phase === 'run') pace.update(veh.s, veh.speed);
     // damage feedback
     while (veh.impacts.length) { const h = veh.impacts.shift(); car.dent(h.local, h.k); fx.impact(veh, h); audio.impact(h.k, h.what); vrs.impact(h.k); }
@@ -349,6 +356,11 @@ async function start(vr, override, xrReq) {
     stage.update(dt, camera.getWorldPosition(camW), veh, st);
     if (car.crew) car.crew.update(dt, veh, xr && !outside ? vrs.crewHands() : null);   // VR: the driver's arms on the player's hands / levers, body leans with the head
     audio.listen(camera); audio.update(veh, dt, inCar);
+    if (roadSound) {   // rumble strips (heard, and felt in the hands), cars going by
+      let on = 0; if (!frozen && veh.speed > 2) for (const wh of veh.wheels) if (wh.contact) { sp.copy(wh.mount).applyQuaternion(veh.q).add(veh.p); if (onRumble(road, sp.x, sp.z)) on++; }
+      const hz = on ? veh.speed / RUMBLE : 0; if (hz && vrs.on !== false) for (const h of ['left', 'right']) vrs.pulse?.(h, 0.25 + 0.1 * on, 30);
+      roadSound.update(traffic && !frozen ? traffic.sim.cars : null, audio._lp || camW, audio._lr || camW, inCar ? veh.v : { x: 0, z: 0 }, hz, on, inCar);
+    }
     net?.tick(dt, veh, st, scene, rig, !!xr);
     if ((frames & 3) === 0) car.drawGauges({ rpm: veh.rpm, gear: veh.gear === 0 ? 'R' : veh.gear === 1 ? 'N' : veh.gear - 1, kmh: Math.abs(veh.speed) * 3.6 });
     // HUD, mini-map (desktop; ~10 Hz redraw inside)

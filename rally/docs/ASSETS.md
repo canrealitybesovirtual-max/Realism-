@@ -612,3 +612,12 @@ server on :8811 and Playwright; bake page tools/bake/lolipopbake.html). Runtime:
 Sizes: GLBs 7.6 MB in all, textures 11 MB hi / 4.4 MB lo (WebP; impostors are most of it). Notes: the firs are 8-9 m at most
 (heights as modelled) and stocky (a 0.2 m trunk radius on a 9 m fir); for 15-25 m stands scale the instances, the trunk scales
 with them. Birch5 leans far (crown reaches 8.2 m from the trunk).
+
+## Interstate traffic (assets/traffic, assets/tex/*/traffic.webp)
+
+Packed by `tools/pack_traffic.mjs` and `tools/pack_traffic_tex.py`. All adapted: triangles reduced, wheels rebuilt, plates and badges changed, paint made tintable.
+
+- SUV, pickup, minivan, sedan: "Generic passenger car pack" by Comrade1280 (https://sketchfab.com/comrade1280), CC BY 4.0.
+- Hatchback: "Suzuki Swift" by Casacade Models (https://sketchfab.com/3d-models/suzuki-swift-218c3c0c6afd4d0eb343bd50d8868fd0), CC BY 4.0.
+- Box truck: "LCT 3000 '07" by Daniel Zhabotinsky (https://sketchfab.com/DanielZhabotinsky), CC BY 4.0.
+- Sign lettering: Overpass (https://github.com/RedHatOfficial/Overpass), SIL Open Font License 1.1.

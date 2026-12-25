@@ -96,8 +96,24 @@ export function planPiers(w, r) {
 
 // ---- signs: { type, x, y, z, yaw (its face looks back at the driver), w, h, lift, t: texts }
 const TOWNS = ['Cedar Gap', 'Millbrook', 'Harlan Ford', 'Stonewall', 'Ridgeway', 'Fairmont', 'Ashby', 'New Salem', 'Laurel Springs', 'Weston', 'Buckhorn', 'Mt Olive', 'Clearfork', 'Holloway', 'Pine Bluff', 'Draper'];
+// is a wheel at (x, z) on the rumble strip of a shoulder (the shader of src/stage/highway.js mills it at the same place)
+export function onRumble(r, x, z) {
+  const n = netHits(r, x, z), H = r.net.hits; for (let j = 0; j < n; j++) { const h = H[j], i = h.i; if (h.deck || h.e > 0 || r.net.roads[h.id].kind === 'cross' || r.width[i] < 11 || r.deck[i]) continue; const a = h.d - r.pr[i] - 0.28, b = r.pl[i] - 0.2 - h.d; if (a > -0.1 && a < 0.5 || b > -0.1 && b < 0.5) return true; } return false;
+}
+export const RUMBLE = 0.305;   // m from groove to groove
+// street lights along the exit and entry lanes: { x, z, y, yaw (toward the road), h }
+export function planLights(w, r) {
+  const L = []; r.net.roads.forEach(R => { if (R.kind !== 'cd') return; for (const [a, b] of [[R.a + 24, R.a + 170], [R.b - 220, R.b - 16]]) for (let i = a; i < b; i += 29) { if (r.deck[i]) continue; const [x, z] = spot(r, i, r.width[i] / 2 + 2.4), n = netHits(r, x, z), H = r.net.hits; let ok = 1; for (let j = 0; j < n; j++) if (H[j].e < 1.2) ok = 0; if (ok) L.push({ x, z, y: netHeight(w, r, x, z), yaw: r.heading[i] - Math.PI / 2, h: 12 }); } }); return L;
+}
+// raised reflectors between the dashes of the lane lines and on the guard rails: { x, y, z, yaw (travel), c (0 white, 1 yellow) }
+export function planReflectors(r, rails) {
+  const L = []; r.net.roads.forEach(R => { const main = R.kind === 'main'; if (!main && R.kind !== 'cd') return;
+    for (let s = 7.6; s < (R.b - R.a) * DS - 4; s += 24.4) { const i = R.a + Math.floor(s / DS); if (r.pr[i] - r.pl[i] < 1.9 * LANE) continue; const [x, z] = spot(r, i, r.pl[i] + LANE), y = paveY(r, x, z, r.deck[i]); if (y === y) L.push({ x, y: y + 0.012, z, yaw: r.heading[i], c: 0 }); } });
+  for (const q of rails) if (q.kind === 'w') { const R = r.net.roads[q.road], p = q.pts; for (let k = 10; k < p.length - 5; k += 60) { const h = Math.atan2(p[k + 7] - p[k + 2], p[k + 5] - p[k]), i = Math.round((R.a + R.b) / 2); let b = i, m = 1e9; for (let j = R.a; j <= R.b; j += 3) { const e = (r.x[j] - p[k]) ** 2 + (r.z[j] - p[k + 2]) ** 2; if (e < m) { m = e; b = j; } } const u = r.heading[b], left = (p[k + 2] - r.z[b]) * Math.cos(u) - (p[k] - r.x[b]) * Math.sin(u) < 0; L.push({ x: p[k] + p[k + 3] * 0.12, y: p[k + 1] + 0.62, z: p[k + 2] + p[k + 4] * 0.12, yaw: Math.cos(h - u) < 0 ? h + Math.PI : h, c: left ? 1 : 0 }); } }
+  return L;
+}
 export function planSigns(w, r) {
-  const L = [], g = rngAt(w.seed, STREAM, 1, 0), hwy = 61 + 2 * Math.floor(g.next() * 14), base = 20 + Math.floor(g.next() * 200), pool = TOWNS.slice(); const town = () => pool.length ? pool.splice(Math.floor(g.next() * pool.length), 1)[0] : 'Weston';
+  const L = [], g = rngAt(w.seed, STREAM, 1, 0), hwy = 61 + 2 * Math.floor(g.next() * 14), base = 20 + Math.floor(g.next() * 200), pool = TOWNS.slice(); const town = () => pool.length ? pool.splice(Math.floor(g.next() * pool.length), 1)[0] : 'Weston', farN = town(), farS = town();
   const put = (type, i, d, W, H, lift, t, turn = 0) => { const [x, z] = spot(r, i, d), n = netHits(r, x, z), hs = r.net.hits; for (let j = 0; j < n; j++) if (!hs[j].deck && hs[j].e < W / 2 * 0.98 + 0.3 && type !== 'gore') return; if (type === 'gore') for (let j = 0; j < n; j++) if (!hs[j].deck && hs[j].e < 0.7) return;
     L.push({ type, x, z, y: netHeight(w, r, x, z), yaw: r.heading[i] + turn, w: W, h: H, lift, t }); };
   const [A, B] = [0, 1].map(k => r.net.roads[k]);
@@ -107,6 +123,9 @@ export function planSigns(w, r) {
     for (const side of [1, -1]) {
       const cd = r.net.roads.findIndex(q => q.kind === 'cd' && q.ic === c.exit && q.side === side), C = r.net.roads[cd], u0 = Math.abs(r.ms[C.a] - c.s), away = k => mainAt(side, c.s - side * (u0 + k));
       const far = [[1609, '1 MILE'], [805, '1/2 MILE'], [420, '1/4 MILE']]; for (const [k, txt] of far) { const i = away(k); if (i > 0) put('guide', i, r.width[i] / 2 + 6.2, 5.4, 3.3, 2.1, { exit: `EXIT ${ex} A-B`, route, lines: [t1, t2], foot: txt }); }
+      // over the road, where the exit lane opens: through traffic, and the exit
+      const i0 = away(26); if (i0 > 0 && !r.deck[i0]) { const hw = r.width[i0] / 2, over = (d, W, H, type, t) => { const [x, z] = spot(r, i0, d); L.push({ type, x, z, y: r.y[i0], yaw: r.heading[i0], w: W, h: H, lift: 5.7, t, over: 1 }); };
+        over(-1.9, 4.3, 2.7, 'thru', { n: hwy, dir: side > 0 ? 'NORTH' : 'SOUTH', town: side > 0 ? farN : farS }); over(3.4, 4.9, 3.0, 'guide', { exit: `EXIT ${ex} A-B`, route, lines: [t1, t2], arrow: 1 }); L.push({ type: 'gantry', x: r.x[i0], z: r.z[i0], y: r.y[i0], yaw: r.heading[i0], a: -hw - 1.7, b: hw + 1.7, w: 0, h: 0 }); }
       const i1 = away(-150); if (i1 > 0) put('guide', C.a + 75, r.width[C.a + 75] / 2 + 5.6, 5.4, 3.3, 2.1, { exit: `EXIT ${ex} A-B`, route, lines: [t1, t2], arrow: 1 });
       // gores: where the pavements have parted enough for a sign between them
       const gore = (Rk, prev, txt) => { const P = r.net.roads[prev]; for (let i = Rk.a + 4; i < Rk.b; i++) { const [x, z] = spot(r, i, r.pl[i] - 1.6); let e = 1e9; const n = netHits(r, x, z), H = r.net.hits; for (let j = 0; j < n; j++) if (!H[j].deck) e = Math.min(e, H[j].e); const q = spot(r, i, -r.width[i] / 2 - 1.5), m = netHits(r, q[0], q[1]); let f = 1e9; for (let j = 0; j < m; j++) if (!H[j].deck) f = Math.min(f, H[j].e); if (f > 1.3 && P) { put('gore', i, -r.width[i] / 2 - 1.5, 1.5, 1.5, 1.5, { txt }); return; } } };

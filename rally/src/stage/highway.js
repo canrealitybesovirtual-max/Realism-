@@ -6,7 +6,9 @@ import { U, noiseTex, ROAD_BIAS } from '../render/materials.js';
 import { netHits, netDeckY, DECK_D } from '../gen/highway.js';
 import { height } from '../gen/terrain.js';
 import { Walls } from './walls.js';
-import { planPaint, planRails, planPiers, planSigns, spot } from '../gen/highwayPlan.js';
+import { LOOK } from '../render/look.js';
+import { LAMPS, LAMP_GLSL, LUX } from '../render/lamps.js';
+import { planPaint, planRails, planPiers, planSigns, planLights, planReflectors, spot } from '../gen/highwayPlan.js';
 
 const TILE = 384, DS = 2, V3 = THREE.Vector3;
 const lerp = (a, i, t) => a[i] + (a[i + 1] - a[i]) * t;
@@ -26,8 +28,10 @@ class Tiles {
 // ---- pavement ------------------------------------------------------------------------------------------------------------
 // Rows across every road; what a road of lower id covers is cut off along that road's edge, so no two pavements lie on each
 // other. aL: (d, s, left edge line, right edge line); aK: (deck, two-way, half width); aT: travel direction.
-const PAVE = { position: 3, normal: 3, aL: 4, aK: 3, aT: 2 };
-function pavement(r) {
+const PAVE = { position: 3, normal: 3, aL: 4, aK: 3, aT: 2, aG: 1 };
+// lux on the ground from street lights near by (cobra heads, 14 klm: about 25 lx underneath)
+const lit = (lamps, x, y, z) => { let e = 0; for (const l of lamps) { const dx = l.hx - x, dz = l.hz - z, q = dx * dx + dz * dz; if (q > 2500) continue; const h = Math.max(2, l.y + l.h - y), c = h / Math.sqrt(q + h * h); e += 3600 * c * c * c / (h * h) * Math.min(1, c * 1.6); } return e; };
+function pavement(r, lamps) {
   const T = new Tiles(PAVE), H = r.net.hits;
   r.net.roads.forEach((R, id) => {
     const ramp = R.kind === 'loop' || R.kind === 'outer', cross = R.kind === 'cross', st = ramp || cross ? 1 : 2, cols = cross ? [-1, -0.5, 0, 0.5, 1] : [-1, -1 / 3, 1 / 3, 1];
@@ -38,13 +42,13 @@ function pavement(r) {
       return cols.map(f => { const d = f * hw, [x, z] = spot(r, i, d); let y = netDeckY(r, Math.min(i, R.b - 1), i === R.b ? 1 : 0, d), cov = -9;
         if (!r.deck[i]) { const n = netHits(r, x, z); for (let j = 0; j < n; j++) { const h = H[j]; if (h.id >= id || h.deck) continue; cov = Math.max(cov, -h.e); } }
         const g = r.bank[i] - Math.sign(d) * r.crown[i], a = Math.max(R.a, i - 1), b = Math.min(R.b, i + 1), gl = (r.y[b] - r.y[a]) / ((b - a) * DS), nl = Math.hypot(g, 1, gl);
-        return { p: [x, y, z], n: [(-c * gl + s * g) / nl, 1 / nl, (-s * gl - c * g) / nl], L: [d, (i - R.a) * DS, sl[0], sl[1]], K: [r.deck[i] ? 1 : 0, cross ? 1 : 0, hw], T: [c, s], cov }; });
+        return { p: [x, y, z], n: [(-c * gl + s * g) / nl, 1 / nl, (-s * gl - c * g) / nl], L: [d, (i - R.a) * DS, sl[0], sl[1]], K: [r.deck[i] ? 1 : 0, cross ? 1 : 0, hw], T: [c, s], G: lamps.length ? lit(lamps, x, y, z) : 0, cov }; });
     };
     let A = row(R.a);
     for (let i = R.a; i < R.b; i += st) {
       const B = row(Math.min(R.b, i + st)), t = T.at(A[1].p[0], A[1].p[2]), b = t.b, memo = new Map();
-      const put = v => { let k = memo.get(v); if (k === undefined) memo.set(v, k = b.v({ position: [v.p[0] - t.ox, v.p[1], v.p[2] - t.oz], normal: v.n, aL: v.L, aK: v.K, aT: v.T })); return k; };
-      const cut = (u, v) => { const f = (0.02 - u.cov) / (v.cov - u.cov), m = (p, q) => p.map((x, j) => x + (q[j] - x) * f); return { p: m(u.p, v.p), n: m(u.n, v.n), L: m(u.L, v.L), K: m(u.K, v.K), T: m(u.T, v.T), cov: 0.02 }; };
+      const put = v => { let k = memo.get(v); if (k === undefined) memo.set(v, k = b.v({ position: [v.p[0] - t.ox, v.p[1], v.p[2] - t.oz], normal: v.n, aL: v.L, aK: v.K, aT: v.T, aG: v.G })); return k; };
+      const cut = (u, v) => { const f = (0.02 - u.cov) / (v.cov - u.cov), m = (p, q) => p.map((x, j) => x + (q[j] - x) * f); return { p: m(u.p, v.p), n: m(u.n, v.n), L: m(u.L, v.L), K: m(u.K, v.K), T: m(u.T, v.T), G: u.G + (v.G - u.G) * f, cov: 0.02 }; };
       const tri = (...q) => { const o = []; for (let j = 0; j < 3; j++) { const u = q[j], v = q[(j + 1) % 3], a = u.cov <= 0.02, c = v.cov <= 0.02; if (a) o.push(u); if (a !== c) o.push(cut(u, v)); } for (let j = 2; j < o.length; j++) b.i.push(put(o[0]), put(o[j - 1]), put(o[j])); };
       for (let c = 0; c < cols.length - 1; c++) { tri(A[c], A[c + 1], B[c]); tri(A[c + 1], B[c + 1], B[c]); }
       A = B;
@@ -57,9 +61,9 @@ function paveMaterial() {
   const a = set('worn_asphalt'), m = new THREE.MeshStandardMaterial({ roughness: 1, metalness: 0, polygonOffset: true, polygonOffsetFactor: 0, polygonOffsetUnits: ROAD_BIAS });
   m.onBeforeCompile = s => {
     Object.assign(s.uniforms, { uWet: U.uWet, uSnow: U.uSnow, tA: { value: a.diff }, tAN: { value: a.nor }, tNz: { value: noiseTex() } });
-    s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute vec4 aL; attribute vec3 aK; attribute vec2 aT; varying vec4 vL; varying vec3 vK; varying vec2 vT; varying vec3 vP;')
-      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvL = aL; vK = aK; vT = aT; vP = (modelMatrix * vec4(position, 1.)).xyz;');
-    s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nuniform float uWet, uSnow; uniform sampler2D tA, tAN; varying vec4 vL; varying vec3 vK; varying vec2 vT; varying vec3 vP;\nvec3 hN; float hR;\n' + SH_NOISE)
+    s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute float aG; varying float vG; attribute vec4 aL; attribute vec3 aK; attribute vec2 aT; varying vec4 vL; varying vec3 vK; varying vec2 vT; varying vec3 vP;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvG = aG; vL = aL; vK = aK; vT = aT; vP = (modelMatrix * vec4(position, 1.)).xyz;');
+    s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nuniform float uWet, uSnow; uniform sampler2D tA, tAN; varying float vG; varying vec4 vL; varying vec3 vK; varying vec2 vT; varying vec3 vP;\nvec3 hN; float hR;\n' + SH_NOISE)
       .replace('#include <color_fragment>', /* glsl */`#include <color_fragment>
       {
         float d = vL.x, s = vL.y, dist = length(vP - cameraPosition), px = max(fwidth(d), 1e-4), ps = max(fwidth(s), 1e-4), deck = step(.5, vK.x);
@@ -98,6 +102,9 @@ function paveMaterial() {
         float rr = d - vL.w - .28, rl = vL.z - .2 - d, rb = max(smoothstep(0., px + .02, rr) * smoothstep(0., px + .02, .4 - rr), smoothstep(0., px + .02, rl) * smoothstep(0., px + .02, .4 - rl)) * mainl;
         float rf = fract(s / .305), gro = smoothstep(.0, .12, rf) * smoothstep(.6, .48, rf), far = smoothstep(.08, .2, ps);
         col *= 1. - rb * mix(gro * .3, .17, far); float gz = rb * (1. - far) * (smoothstep(.0, .12, rf) * smoothstep(.24, .12, rf) - smoothstep(.36, .48, rf) * smoothstep(.6, .48, rf)) * .7;
+        // skid marks: somebody braked hard here, two stripes a car's track apart, drifting a little sideways
+        float sc = floor(s / 61.), h1 = hs1(sc + floor(vL.w) * 3.1 + .5), h2 = hs1(sc + 7.3), sm = fract(s / 61.) * 61., sk = step(.74, h1) * mainl * smoothstep(3., 9., sm) * (1. - smoothstep(14. + h2 * 26., 16. + h2 * 26., sm));
+        float sx = abs(d - vL.z - 1.85 - 3.7 * step(.4, h2) - (h1 - .87) * sm * .22) - .74; col *= 1. - sk * .5 * smoothstep(.12 + px, .06, abs(sx)) * mix(.55, 1., nS.r);
         // the outer edge: sand and grass clippings washed onto it
         float ed = vK.z - abs(d), dirt = (1. - smoothstep(.05, .5 + .9 * nS.g, ed)) * (1. - deck) * smoothstep(.25, .7, nF.a * .5 + nS.b * .5);
         col = mix(col, vec3(.15, .125, .09) * mix(.7, 1.1, nF.g), dirt * .75);
@@ -109,18 +116,19 @@ function paveMaterial() {
         vec3 T = normalize(vec3(vT.x, 0., vT.y)), R = vec3(-T.z, 0., T.x); vec3 N = normalize(inverseTransformDirection(vNormal, viewMatrix));
         hN = normalize(N + (R * n.x + T * n.y) * relief * .9 + T * gz); hR = rough; diffuseColor.rgb = col;
       }`)
+      .replace('#include <emissivemap_fragment>', `totalEmissiveRadiance += diffuseColor.rgb * vec3(1., .86, .66) * vG * ${(LUX / Math.PI).toExponential(4)};`)
       .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = hR;')
       .replace('#include <normal_fragment_maps>', 'normal = normalize((viewMatrix * vec4(hN, 0.)).xyz);');
   };
-  m.customProgramCacheKey = () => 'hwy-pave2'; return m;
+  m.customProgramCacheKey = () => 'hwy-pave3'; return m;
 }
 
 // ---- paint ---------------------------------------------------------------------------------------------------------------
 // Thin quads. Far away a line is drawn as wide as a pixel and that much fainter: no crawling, no shimmer.
-function paint(list) {
-  const T = new Tiles({ position: 3, aS: 3, aC: 3 });
+function paint(list, lamps) {
+  const T = new Tiles({ position: 3, aS: 3, aC: 3, aG: 1 });
   for (const q of list) { const t = T.at(q.x, q.z), b = t.b, dx = q.X - q.x, dz = q.Z - q.z, l = Math.hypot(dx, dz) || 1, sx = -dz / l, sz = dx / l, w = q.w / 2, k = b.n;
-    for (const [x, y, z, sg] of [[q.x, q.y, q.z, -1], [q.x, q.y, q.z, 1], [q.X, q.Y, q.Z, -1], [q.X, q.Y, q.Z, 1]]) b.v({ position: [x - t.ox, y + 0.004, z - t.oz], aS: [sx * sg, sz * sg, w], aC: [q.c, sg, q.dash] });
+    for (const [x, y, z, sg] of [[q.x, q.y, q.z, -1], [q.x, q.y, q.z, 1], [q.X, q.Y, q.Z, -1], [q.X, q.Y, q.Z, 1]]) b.v({ position: [x - t.ox, y + 0.004, z - t.oz], aS: [sx * sg, sz * sg, w], aC: [q.c, sg, q.dash], aG: lamps.length ? lit(lamps, x, y, z) : 0 });
     b.i.push(k, k + 1, k + 2, k + 1, k + 3, k + 2); }
   return T;
 }
@@ -128,11 +136,12 @@ function paintMaterial() {
   const m = new THREE.MeshStandardMaterial({ roughness: 0.62, metalness: 0, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: 0, polygonOffsetUnits: ROAD_BIAS - 220 });
   m.onBeforeCompile = s => {
     Object.assign(s.uniforms, { uWet: U.uWet, uSnow: U.uSnow, tNz: { value: noiseTex() } });
-    s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute vec3 aS, aC; varying vec4 vC; varying vec3 vP;')
+    s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute float aG; varying float vG; attribute vec3 aS, aC; varying vec4 vC; varying vec3 vP;')
       .replace('#include <beginnormal_vertex>', 'vec3 objectNormal = vec3(0., 1., 0.);')
-      .replace('#include <begin_vertex>', `vec3 transformed = position; { vec3 wp = (modelMatrix * vec4(position, 1.)).xyz; float D = distance(wp, cameraPosition), px = D * .0011 * 1.55 / projectionMatrix[1][1] * 1.4, h = max(aS.z, px * .55);
+      .replace('#include <begin_vertex>', `vec3 transformed = position; vG = aG; { vec3 wp = (modelMatrix * vec4(position, 1.)).xyz; float D = distance(wp, cameraPosition), px = D * .0011 * 1.55 / projectionMatrix[1][1] * 1.4, h = max(aS.z, px * .55);
         transformed.xz += aS.xy * h; vP = wp + vec3(aS.x, 0., aS.y) * h; vC = vec4(aC.x, aC.y * h, aS.z, aS.z / h * mix(1., 1. - smoothstep(350., 800., D), aC.z)); }`);
-    s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nuniform float uWet, uSnow; varying vec4 vC; varying vec3 vP;\n' + SH_NOISE)
+    s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nuniform float uWet, uSnow; varying float vG; varying vec4 vC; varying vec3 vP;\n' + SH_NOISE)
+      .replace('#include <emissivemap_fragment>', `totalEmissiveRadiance += diffuseColor.rgb * vec3(1., .86, .66) * vG * ${(LUX / Math.PI).toExponential(4)};`)
       .replace('#include <color_fragment>', /* glsl */`#include <color_fragment>
       { vec4 a = texture2D(tNz, vP.xz * .71), b = texture2D(tNz, vP.xz * .043); float D = distance(vP, cameraPosition), near = 1. - smoothstep(12., 60., D);
         float wear = smoothstep(.10, .34, a.r * .55 + a.g * .25 + b.r * .42 - .06), fd = mix(.82, mix(.5, 1., wear), near) * mix(.74, 1., b.g);
@@ -228,26 +237,73 @@ const DRAW = {
   gore(c, w, h, t) { plate(c, 0, 0, w, h, GREEN, h * 0.07, h * 0.025); text(c, 'EXIT', w / 2, h * 0.36, h * 0.28, w * 0.84); text(c, t.txt, w * 0.5, h * 0.66, h * 0.28, w * 0.84); arrow(c, w * 0.5, h * 0.83, h * 0.12, Math.PI / 4); },
   speed(c, w, h, t) { plate(c, 0, 0, w, h, t.exit ? '#f3b600' : '#f1f2ef', h * 0.05, h * 0.018, '#141414'); if (t.exit) { text(c, 'EXIT', w / 2, h * 0.27, h * 0.2, w * 0.8, '#141414'); text(c, '' + t.v, w / 2, h * 0.68, h * 0.42, w * 0.8, '#141414'); text(c, 'MPH', w / 2, h * 0.88, h * 0.14, w * 0.8, '#141414'); } else { text(c, 'SPEED', w / 2, h * 0.23, h * 0.17, w * 0.8, '#141414'); text(c, 'LIMIT', w / 2, h * 0.41, h * 0.17, w * 0.8, '#141414'); text(c, '' + t.v, w / 2, h * 0.86, h * 0.47, w * 0.84, '#141414'); } },
   mile(c, w, h, t) { plate(c, 0, 0, w, h, GREEN, h * 0.04, h * 0.02); text(c, 'MILE', w / 2, h * 0.2, h * 0.14, w * 0.8); const [a, b] = t.v.split('.'); text(c, a, w / 2, h * 0.55, h * 0.3, w * 0.84); text(c, '.' + b, w / 2, h * 0.88, h * 0.26, w * 0.8); },
+  thru(c, w, h, t) { plate(c, 0, 0, w, h, GREEN, h * 0.06, h * 0.015); inter(c, w * 0.27, h * 0.29, h * 0.17, t.n); text(c, t.dir, w * 0.62, h * 0.37, h * 0.2, w * 0.5); text(c, t.town, w / 2, h * 0.68, h * 0.22, w * 0.86); for (const x of [0.27, 0.73]) arrow(c, w * x, h * 0.85, h * 0.09, Math.PI); },
   shield(c, w, h, t) { c.clearRect(0, 0, w, h); plate(c, 0, 0, w, h * 0.3, '#143a83', h * 0.03, h * 0.012); text(c, t.dir, w / 2, h * 0.23, h * 0.2, w * 0.84); inter(c, w / 2, h * 0.66, h * 0.32, t.n); },
 };
-async function signs(w, r) {
+// a straight bar from A to B
+function bar(t, A, B, r, col, n = 6, r2 = r) {
+  const b = t.b, d = new V3(...B).sub(new V3(...A)).normalize(), u = new V3(0, 1, 0); if (Math.abs(d.y) > 0.9) u.set(1, 0, 0); u.cross(d).normalize(); const v = d.clone().cross(u), k = b.n;
+  for (let i = 0; i <= n; i++) { const a = i / n * 2 * Math.PI, N = u.clone().multiplyScalar(Math.cos(a)).addScaledVector(v, Math.sin(a)); for (const [P, q] of [[A, r], [B, r2]]) b.v({ position: [P[0] + N.x * q - t.ox, P[1] + N.y * q, P[2] + N.z * q - t.oz], normal: N.toArray(), color: col }); }
+  for (let i = 0; i < n; i++) { const o = k + i * 2; b.i.push(o, o + 2, o + 1, o + 1, o + 2, o + 3); }
+}
+// the frame of overhead signs: two posts, a lattice between them; returns its posts for collisions
+function gantry(t, s) {
+  const c = Math.cos(s.yaw), n = Math.sin(s.yaw), at = (d, y, f) => [s.x - n * d + c * f, s.y + y, s.z + c * d + n * f], col = ZINC.map(x => x * 0.75), F = 0.45, Y = [6.2, 7.6], posts = [];
+  for (const d of [s.a, s.b]) { bar(t, at(d, -0.8, F + 0.35), at(d, 7.9, F + 0.35), 0.2, col, 10); posts.push({ x: at(d, 0, F + 0.35)[0], z: at(d, 0, F + 0.35)[2], y: s.y, r: 0.22, h: 7.5, t: 2 }); }
+  for (const y of Y) for (const f of [F, F + 0.7]) bar(t, at(s.a - 0.2, y, f), at(s.b + 0.2, y, f), 0.055, col, 6);
+  const N = Math.round((s.b - s.a) / 1.5); for (let i = 0; i < N; i++) { const a = s.a + (s.b - s.a) * i / N, b = s.a + (s.b - s.a) * (i + 1) / N; for (const f of [F, F + 0.7]) bar(t, at(a, Y[i % 2], f), at(b, Y[(i + 1) % 2], f), 0.03, col, 4); bar(t, at(a, Y[0], F), at(a, Y[0], F + 0.7), 0.025, col, 4); bar(t, at(a, Y[1], F), at(a, Y[1], F + 0.7), 0.025, col, 4); }
+  return posts;
+}
+// a street light: tapered pole, arm over the shoulder, flat head
+const lampHead = l => { l.hx = l.x + Math.cos(l.yaw) * 2.9; l.hz = l.z + Math.sin(l.yaw) * 2.9; return l; };
+function street(t, l) {
+  const c = Math.cos(l.yaw), n = Math.sin(l.yaw), col = ZINC.map(x => x * 0.8), at = (d, y) => [l.x + c * d, l.y + y, l.z + n * d];
+  bar(t, at(0, -0.3), at(0, l.h - 0.6), 0.11, col, 8, 0.06); bar(t, at(0, l.h - 0.65), at(1.2, l.h - 0.12), 0.04, col, 5); bar(t, at(1.2, l.h - 0.12), at(2.6, l.h), 0.04, col, 5); box(t, at(2.9, 0)[0], l.y + l.h - 0.07, at(2.9, 0)[2], c, n, 0.34, 0.15, 0.1, col.map(x => x * 0.6));
+}
+// glowing at night: the heads of the street lights and what throws the head lamps' light back (retroreflectors: nearly all of it
+// returns to the lamp, 300 mcd a lux for a road marker). Points drawn no smaller than a pixel and that much fainter
+function glints(refl, lamps) {
+  const T = new Tiles({ position: 3, aQ: 2, aF: 3, aM: 1 });
+  const add = (x, y, z, fx, fz, w, m) => { const t = T.at(x, z), b = t.b, k = b.n; for (const [u, v] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) b.v({ position: [x - t.ox, y, z - t.oz], aQ: [u, v], aF: [fx, fz, w], aM: m }); b.i.push(k, k + 1, k + 2, k + 1, k + 3, k + 2); };
+  for (const q of refl) add(q.x, q.y, q.z, -Math.cos(q.yaw), -Math.sin(q.yaw), 0.045, q.c); for (const l of lamps) add(l.hx, l.y + l.h - 0.1, l.hz, 0, 0, 0.16, 2);
+  const m = new THREE.ShaderMaterial({ transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide, uniforms: { hlU: { value: LAMPS.vec } },
+    vertexShader: `#define HL_SETS ${Math.max(1, LAMPS.sets)}
+      attribute vec2 aQ; attribute vec3 aF; attribute float aM; uniform vec4 hlU[${Math.max(6, LAMPS.vec.length)}]; varying vec2 vQ; varying vec3 vC;
+${LAMP_GLSL}
+      void main() { vec4 w = modelMatrix * vec4(position, 1.), v = viewMatrix * w; float D = length(v.xyz), h = max(aF.z, D * .0016 / projectionMatrix[1][1] * 1.5); vec3 c = vec3(0.);
+        if (aM > 1.5) c = vec3(1., .82, .6) * ${(9000 * LUX).toExponential(4)} * smoothstep(0., .25, (w.y - cameraPosition.y) / D + .12);
+        else { vec3 d = w.xyz - (hlU[0].xyz + hlU[1].xyz) * .5; float z = dot(d, hlU[2].xyz), f = dot(normalize(vec3(cameraPosition.x - w.x, 0., cameraPosition.z - w.z)), vec3(aF.x, 0., aF.y)); if (z > 1. && f > .2) c = mix(vec3(1.), vec3(1., .62, .06), aM) * min(hlFront(0, d, z) / dot(d, d), ${(60 * LUX).toExponential(4)}) * 90. * f; }
+        vC = c * (aF.z * aF.z) / (h * h); vQ = aQ; v.xy += aQ * h * 1.5; gl_Position = projectionMatrix * v; }`,
+    fragmentShader: 'varying vec2 vQ; varying vec3 vC; void main() { float r = dot(vQ, vQ); gl_FragColor = vec4(vC * exp(-r * 2.5) * step(r, 1.), 1.); \n#include <tonemapping_fragment>\n#include <colorspace_fragment>\n }' });
+  return T.meshes(m, (g, m) => new THREE.Mesh(g, m));
+}
+async function signs(w, r, lamps) {
   try { const f = new FontFace('Overpass', 'url(assets/fonts/overpass-700.woff2)', { weight: '700' }); await f.load(); document.fonts.add(f); } catch (e) { console.warn('sign font', e); }
-  const list = planSigns(w, r), W = 2048, cells = new Map(); let x = 4, y = 4, row = 0, H = 0;
+  const all = planSigns(w, r), list = all.filter(s => s.type !== 'gantry'), W = 2048, cells = new Map(); let x = 4, y = 4, row = 0, H = 0;
   for (const s of [...list].sort((a, b) => b.h - a.h)) { const k = s.type + JSON.stringify(s.t); if (!cells.has(k)) { const d = s.type === 'mile' ? 1.5 : 1, pw = Math.round(s.w * PXM * d), ph = Math.round(s.h * PXM * d); if (x + pw + 6 > W) { x = 4; y += row + 6; row = 0; } cells.set(k, { x, y, w: pw, h: ph, s }); x += pw + 6; row = Math.max(row, ph); H = y + row + 4; } s.cell = cells.get(k); }
   const cv = document.createElement('canvas'); cv.width = W; cv.height = Math.min(4096, 2 ** Math.ceil(Math.log2(H))); const c = cv.getContext('2d'); for (const q of cells.values()) { c.save(); c.translate(q.x, q.y); c.beginPath(); c.rect(-2, -2, q.w + 4, q.h + 4); c.clip(); DRAW[q.s.type](c, q.w, q.h, q.s.t); c.restore(); }
   const map = new THREE.CanvasTexture(cv); map.colorSpace = THREE.SRGBColorSpace; map.anisotropy = 8;
   const F = new Tiles({ position: 3, normal: 3, uv: 2 }), P = new Tiles(SOLID), posts = [];
+  for (const s of all) if (s.type === 'gantry') posts.push(...gantry(P.at(s.x, s.z), s));
+  for (const l of lamps) { const t = P.at(l.x, l.z), k = t.b.n; street(t, l); l.parts = [[t, k, t.b.n]]; posts.push({ x: l.x, z: l.z, y: l.y, r: 0.12, h: 8, t: 2, m: 160, brk: 9000, sign: l }); }
   for (const s of list) {
     const t = F.at(s.x, s.z), b = t.b, fx = Math.cos(s.yaw), fz = Math.sin(s.yaw), rx = -fz, rz = fx, k = b.n, q = s.cell, y0 = s.y + s.lift, a = s.w / 2;
     for (const [u, v] of [[-1, 0], [1, 0], [-1, 1], [1, 1]]) b.v({ position: [s.x + rx * u * a - t.ox, y0 + v * s.h, s.z + rz * u * a - t.oz], normal: [-fx, 0, -fz], uv: [(q.x + (u + 1) / 2 * q.w) / W, 1 - (q.y + (1 - v) * q.h) / cv.height] });
     b.i.push(k, k + 1, k + 2, k + 1, k + 3, k + 2);
-    const p = P.at(s.x, s.z), k0 = p.b.n; s.parts = [[t, k, k + 4]]; const n = s.w > 2.5 ? [-0.6, 0.6] : [0], th = s.w > 2.5 ? 0.09 : 0.03, top = s.type === 'guide' ? s.h * 0.8 : s.h * 0.92;
+    const p = P.at(s.x, s.z), k0 = p.b.n; s.parts = [[t, k, k + 4]]; const n = s.over ? [] : s.w > 2.5 ? [-0.6, 0.6] : [0], th = s.w > 2.5 ? 0.09 : 0.03, top = s.type === 'guide' ? s.h * 0.8 : s.h * 0.92;
     for (const u of n) { const px = s.x + rx * u * a + fx * (th + 0.02), pz = s.z + rz * u * a + fz * (th + 0.02), g = height(w, r, px, pz); box(p, px, g - 0.2, pz, rx, rz, th, th, y0 + top - g + 0.2, ZINC.map(x => x * 0.6), 0.6); posts.push({ x: px, z: pz, y: g, r: th, h: y0 - g + 1, t: 2, m: s.w > 2.5 ? 90 : 14, brk: s.w > 2.5 ? 900 : 160, sign: s }); }
     if (s.type !== 'guide') box(p, s.x + fx * 0.012, y0, s.z + fz * 0.012, rx, rz, a * 0.985, 0.004, s.h * (s.type === 'shield' ? 0.3 : 0.99), ZINC.map(x => x * 0.8)); else box(p, s.x + fx * 0.012, y0, s.z + fz * 0.012, rx, rz, a * 0.99, 0.006, s.h * 0.8, ZINC.map(x => x * 0.8));
     s.parts.push([p, k0, p.b.n]);
   }
-  const m = new THREE.MeshStandardMaterial({ map, alphaTest: 0.5, roughness: 0.5, metalness: 0, emissive: 0xffffff, emissiveMap: map, emissiveIntensity: 0.03 });
-  return { F, P, m, posts, list };
+  const m = new THREE.MeshStandardMaterial({ map, alphaTest: 0.5, roughness: 0.5, metalness: 0, emissive: 0xffffff, emissiveMap: map, emissiveIntensity: LOOK.night ? 0 : 0.03 });
+  // sheeting: throws the head lamps' light back to the car (held to what the eye still reads: right under main beam a real one glares)
+  m.onBeforeCompile = s => { s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vSw;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvSw = (modelMatrix * vec4(position, 1.)).xyz;');
+    s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vSw;').replace('#include <lights_fragment_begin>', `#include <lights_fragment_begin>
+    #ifdef HL_ON
+    { vec3 dS = vSw - (hlU[0].xyz + hlU[1].xyz) * .5; float zS = dot(dS, hlU[2].xyz); if (zS > 1. && hlU[0].w > 0.) totalEmissiveRadiance += diffuseColor.rgb * hlU[5].rgb * min(hlFront(0, dS, zS) / dot(dS, dS), ${LUX.toExponential(4)}) * 16.; }
+    #endif`); };
+  m.customProgramCacheKey = () => 'hwy-sign';
+  return { F, P, m, posts, list: [...list, ...lamps] };
 }
 
 // --------------------------------------------------------------------------------------------------------------------------
@@ -258,12 +314,12 @@ export class Highway {
     const add = (list, cast, recv = true) => { for (const m of list) { m.castShadow = cast; m.receiveShadow = recv; m.updateMatrix(); m.matrixAutoUpdate = false; this.group.add(m); if (m.isInstancedMesh) onAdd?.(m); } return list; };
     const plain = (g, m) => new THREE.Mesh(g, m), once = (g, m) => { const o = new THREE.InstancedMesh(g, m, 1); o.setMatrixAt(0, new THREE.Matrix4()); return o; };   // (only instanced meshes cast shadows here: look.js CasterSets)
     this.ready = (async () => {
-      add(pavement(road).meshes(paveMaterial(), plain), false);
-      for (const m of add(paint(planPaint(road)).meshes(paintMaterial(), plain), false)) m.renderOrder = 1;
+      const lamps = planLights(world, road).map(lampHead); add(pavement(road, LOOK.night ? lamps : []).meshes(paveMaterial(), plain), false);
+      for (const m of add(paint(planPaint(road), LOOK.night ? lamps : []).meshes(paintMaterial(), plain), false)) m.renderOrder = 1;
       const rails = planRails(world, road), con = solidMaterial(false), zinc = solidMaterial(true);
       add(bridges(world, road, rails).meshes(con, once), true);
       const [a, b] = guardRails(rails); this.near = add(a.meshes(zinc, once), true); this.far = add(b.meshes(zinc, plain), false);
-      const S = await signs(world, road); add(S.F.meshes(S.m, plain), false); add(S.P.meshes(zinc, once), true);
+      const S = await signs(world, road, lamps); if (LOOK.night && LAMPS.installed) for (const m of add(glints(planReflectors(road, rails), lamps), false, false)) m.renderOrder = 3; add(S.F.meshes(S.m, plain), false); add(S.P.meshes(zinc, once), true);
       this.signs = S;
       this.body = new Walls(rails, planPiers(world, road), S.posts);
     })();
