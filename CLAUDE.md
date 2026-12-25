@@ -4280,3 +4280,6 @@ Lab (6 guns): grip R/L fires, off-angle grips settle, barrel grab can't fire, re
 - Not done: lazy Object3D Euler in the vendored three (tiny gain, core file); split shader wait at load (not measurable here).
 - Open: one full-quality bot run needed the bot's fallback on a man (224 trigger pulls, storage room); not seen again in 8 more completed runs, nothing in the hit code changed. The old build has the bot's 'door did not open' stop too (a leaf held at 0.36-0.69 rad), cause not looked into.
 - Checked: enemy skin matrices old / new chain identical (786k numbers); old / new pixel tests, 6-room and 4-room bots, itch test build bot, terminal canvas equal on 8 pages, range steel lane, Xbox profile start, two pages linked (drop, take, give back), Complex loads. tools/profile.js waits for the start-up screen and reports titleS. Side by side in one browser the page opened second always measures slower: compare builds alone.
+
+## CQC 4.18: frame error fixed when a gun or magazine lands in Complex Escape
+- dropLand read the CQC room's floor (rc.origin) with no room out in the complex: every landing gun / magazine there threw, and the rest of that frame was skipped. No room = the "on the floor" sound. Checked in the complex with four men dropping guns: no errors.
