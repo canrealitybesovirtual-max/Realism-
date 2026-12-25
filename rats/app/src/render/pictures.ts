@@ -23,9 +23,9 @@ export function show(t: Texture, image: ImageBitmap): void {
   t.needsUpdate = true;
 }
 
-/** A picture as a texture, of which only the file is kept. */
-export async function picture(url: string, how: ImageBitmapOptions = {}): Promise<Texture> {
-  const file = await fetched(url),
+/** A picture as a texture, of which only the file is kept. `from`: that file, or where it is. */
+export async function picture(from: string | Blob, how: ImageBitmapOptions = {}): Promise<Texture> {
+  const file = typeof from === 'string' ? await fetched(from) : from,
     t = new Texture(),
     decode = async (): Promise<void> => show(t, await decoded(file, how));
   t.flipY = false;
@@ -33,6 +33,14 @@ export async function picture(url: string, how: ImageBitmapOptions = {}): Promis
   ways.set(t, decode);
   t.addEventListener('dispose', () => ways.delete(t));
   return t;
+}
+
+/** Two that are of use only together: when one does not come the other goes too. */
+export function both(...two: [Promise<Texture>, Promise<Texture>]): Promise<readonly [Texture, Texture]> {
+  const all = Promise.all(two),
+    drop = (t: Texture): void => t.dispose();
+  all.catch(() => two.forEach(p => void p.then(drop, () => undefined)));
+  return all;
 }
 
 /** Textures made of numbers (packed ones, reliefs): once on the graphics chip the numbers go, and `make` gives the same textures anew. */

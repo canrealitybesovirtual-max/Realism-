@@ -225,6 +225,8 @@ const RODS: readonly (readonly [string, string, number])[] = [
   ),
 ];
 
+/** The coarsest level wears no hair. Behind the loading screen its shells are asked for all the same. */
+const BALD: Span = { start: 0, count: 0 };
 const BOUNDS = new THREE.Sphere(new THREE.Vector3(0, 0.05, -0.06), 0.3);
 const noRay = (): void => {
   /* picking goes through RatView.raycast */
@@ -335,7 +337,7 @@ export class RatBody {
       const { fur } = this.shown,
         main = camera === this.eye,
         n = main ? this.shellCount : Math.min(8, this.shellCount);
-      run(fur[Math.min(main ? this.furMesh : 9, fur.length - 1)]!, n);
+      run(fur[Math.min(main ? this.furMesh : 9, fur.length - 1)] ?? BALD, n);
       this.mats.uniforms.uHair.value.z = n;
     };
     this.parts = [this.skin, this.shells, this.eyes, this.mouth, this.whiskers];

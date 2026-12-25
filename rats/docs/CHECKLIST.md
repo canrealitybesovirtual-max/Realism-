@@ -16,6 +16,7 @@ Status: `[ ]` open, `[~]` built, not yet checked in the running game, `[x]` chec
 - [x] 2.3 Day and night, lamps on and off
 - [x] 2.4 Swaying curtains, dust in sunbeams
 - [~] 2.5 60 fps desktop / 30 fps phone, automatic quality, merged meshes, KTX2, distant rats updated less (built and measured without a graphics card; frame rate on real machines still to be seen)
+  Optimisation pass, same picture (software graphics, only the ratios count; old and new measured in turns): drawing 15-35 % quicker by view and level, 12 rats 12 % less work and 27 % less garbage a frame, shaders at the start 40 % fewer (medium) and none made while playing, JS memory 150 -> 93 MB, textures -15 %, 8-16 % less to download before the door opens. Compare with `tools/perf.mjs` and `tools/same.py`: at medium and high ten views each stay the same but for a faint difference.
 
 ## 3 Player
 - [x] 3.1 Desktop and phone controls

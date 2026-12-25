@@ -26,7 +26,7 @@ import { createMinds } from '../mind/minds';
 import { handFiles } from '../player/hand/model';
 import { createPlayer, type FullPlayer } from '../player/player';
 import { createStage } from '../render/stage';
-import { dropTranscoder } from '../render/transcoder';
+import { holdTranscoder } from '../render/transcoder';
 import { Around } from '../rig/anim/around';
 import { loadRatFactory, ratFiles } from '../rig/model';
 import { advance, timeAway, type Away } from '../sim/care';
@@ -49,7 +49,9 @@ const AWHILE = 60_000;
 /** A rat this hungry or thirsty has had enough of the bed and the floor. */
 const ENOUGH = 0.95;
 /** A graphics context that has not come back by then will not. */
-const GIVE_UP = 10_000;
+const GIVE_UP = 10_000,
+  /** ... and one that has come back has the room in it again by then. */
+  REBUILD = 90_000;
 
 export interface GameOptions {
   canvas: HTMLCanvasElement;
@@ -81,6 +83,8 @@ export class Game {
   private idle = -1;
   /** No graphics context, or its pictures are still on their way back. */
   private dark = false;
+  /** How often the graphics were taken away and given back. */
+  private turns = 0;
   private trouble = 0;
   private resized = false;
   private ratio = 0;
@@ -124,6 +128,7 @@ export class Game {
     );
     const news = o.returning ? timeAway(state, Date.now(), makeRng(hash32(`away ${state.seed} ${state.time.bio}`)), bus) : null;
     let things: WorldExtras | null = null;
+    const unpacked = holdTranscoder();
     const stage = await createStage(o.canvas, {
       quality: state.settings.quality,
       hour: (state.time.bio / 3600) % 24,
@@ -201,7 +206,7 @@ export class Game {
     await g.warm();
     // Sound comes last: it is not needed before the first tap, and here it no longer competes with what is.
     g.audio = createAudio(bus);
-    dropTranscoder();
+    unpacked();
     o.onProgress(1);
     return g;
   }
@@ -253,28 +258,39 @@ export class Game {
 
   /** Phones take the graphics away from pages in the background, and drivers restart: the room is then built up again where it was. */
   private keepContext(): void {
-    const canvas = this.stage.renderer.domElement;
+    const { renderer } = this.stage,
+      canvas = renderer.domElement;
     let timer: ReturnType<typeof setTimeout> | undefined,
-      times = 0;
-    canvas.addEventListener('webglcontextlost', () => {
-      this.dark = true;
-      times++;
+      limit = GIVE_UP;
+    /** Nobody looks at a black picture for longer than this. A page out of sight may stay as it is: its time begins when it is seen again. */
+    const within = (ms: number): void => {
+      limit = ms;
       clearTimeout(timer);
-      timer = setTimeout(() => this.o.onDark(), GIVE_UP);
-    });
+      if (!document.hidden) timer = setTimeout(() => this.o.onDark(), ms);
+    };
+    document.addEventListener('visibilitychange', () => this.dark && within(limit));
+    const lost = (): void => {
+      this.dark = true;
+      this.turns++;
+      within(GIVE_UP);
+    };
+    canvas.addEventListener('webglcontextlost', lost);
     canvas.addEventListener('webglcontextrestored', () => {
-      clearTimeout(timer); // it is back; what the room is made of may take longer over a slow line
-      const now = times;
+      this.dark = true; // it may have been lost before anybody listened
+      const now = ++this.turns;
+      within(REBUILD); // what the room is made of may take a while over a slow line
       this.stage.revive().then(
         () => {
-          if (now !== times) return; // lost once more meanwhile
+          if (now !== this.turns) return; // lost once more meanwhile
+          clearTimeout(timer);
           this.dark = false;
           this.quiet = 0;
           this.stage.setLaptopImage(this.ui.idleScreen);
         },
-        () => this.o.onDark(),
+        () => now === this.turns && this.o.onDark(),
       );
     });
+    if (renderer.getContext().isContextLost()) lost();
   }
 
   private syncRats(): void {
@@ -295,8 +311,23 @@ export class Game {
       }
   }
 
-  /** Draws the first frames behind the loading screen, so that shaders, shadow maps and portraits are ready before anyone looks. */
+  /** The first frames; from the beginning once more when the graphics were taken away under them. */
   private async warm(): Promise<void> {
+    const pause = (): Promise<unknown> => new Promise(f => setTimeout(f, 50));
+    for (;;) {
+      while (this.dark) await pause();
+      const turns = this.turns;
+      try {
+        await this.rehearse();
+        if (turns === this.turns) return;
+      } catch (e) {
+        await pause(); // the page hears of a loss a moment after it has happened
+        if (turns === this.turns) throw e;
+      }
+    }
+  }
+  /** Draws behind the loading screen, so that shaders, shadow maps and portraits are ready before anyone looks. */
+  private async rehearse(): Promise<void> {
     const first = this.minds.runtimes.values().next().value,
       // Its shaders are made beside those of the room.
       portrait = first && this.factory.portrait(first.rat, first.morph, 320).catch(() => undefined);

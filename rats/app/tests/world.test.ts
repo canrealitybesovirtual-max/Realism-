@@ -260,6 +260,24 @@ describe('picture', () => {
     expect(Math.abs(tris() - high)).toBeLessThan(high * 0.02);
     k.w.dispose();
   });
+  it('hangs a rope from the new roof when the cage is built up', async () => {
+    const k = await make(),
+      rope = item(k.s, 'rope', 'cage', -2.3, 0.82, 0.3);
+    /** Is the cord there at this height? */
+    const cord = (y: number): boolean => {
+      const ray = new Raycaster(new Vector3(rope.x + 0.05, y, rope.z), new Vector3(-1, 0, 0), 0, 0.1);
+      return ray.intersectObject(k.w.root).length > 0;
+    };
+    k.w.sync(k.s);
+    const roof = cageTop(k.s.housing);
+    expect(cord(roof - 0.1)).toBe(true);
+    k.s.housing.cage = 'tall';
+    k.w.sync(k.s);
+    k.w.update(1 / 30, k.s);
+    expect(cageTop(k.s.housing)).toBeGreaterThan(roof + 0.3);
+    for (const y of [roof - 0.1, roof + 0.1, cageTop(k.s.housing) - 0.1]) expect(cord(y)).toBe(true);
+    k.w.dispose();
+  });
   it('lays out the maze, draws past runs and clears them', async () => {
     const k = await make(),
       before = k.w.root.children.length;

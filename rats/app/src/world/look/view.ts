@@ -45,7 +45,9 @@ interface Live {
 }
 const LOOSE_SHARE: Record<QualityLevel, number> = { low: 0.16, medium: 0.5, high: 1, ultra: 1 };
 const WEAR_STEP = 0.05,
-  MAX_TREATS = 64;
+  MAX_TREATS = 64,
+  /** Milliseconds until a bedding that could not be fetched is asked for once more. */
+  AGAIN = 10_000;
 
 /** Moving parts that every item of a kind shares. */
 type Form = 'rotor' | 'glass' | 'paddle' | 'lid' | 'ball' | 'food';
@@ -80,6 +82,8 @@ export class View {
   private readonly door: Group;
   private bed: Mesh | null = null;
   private bedKind: Housing['bedding'] | '' = '';
+  /** Counts how often another bedding was wanted. */
+  private wanted = 0;
   /** What the bedding was last heaped round. */
   private heaped = '';
   private strewn: Strewn | null = null;
@@ -183,11 +187,11 @@ export class View {
     const box = p.kind === 'nestBox' ? p : this.home(p);
     return !box || this.model.lidOf(box.item.id) > 0;
   }
-  /** What a still item's shape depends on. */
+  /** What a still item's shape depends on. (A rope is as long as the cage is high.) */
   private look(p: Placed): string {
     const i = p.item;
     const home = i.kind === 'nesting' ? (this.home(p)?.item.id ?? '') : '';
-    return `${p.x.toFixed(4)},${p.y.toFixed(4)},${p.z.toFixed(4)},${p.yaw.toFixed(3)},${p.rise.toFixed(3)},${i.variant},${this.stage(p)}${home}`;
+    return `${p.x.toFixed(4)},${p.y.toFixed(4)},${p.z.toFixed(4)},${p.yaw.toFixed(3)},${p.rise.toFixed(3)},${p.kind === 'rope' ? p.top.toFixed(3) : ''},${i.variant},${this.stage(p)}${home}`;
   }
 
   private merge(area: Area, h: Housing): void {
@@ -262,15 +266,23 @@ export class View {
       const here = kind === 'none' || m.laid() === kind;
       if (here) this.strew(h);
       // What lay there stays until the new one can be shown. Asked for even if it is here: another may still be on its way.
-      if (kind !== 'none')
-        void m.setBedding(kind).then(() => {
-          if (!here && this.bedKind === kind) this.strew(h);
-        });
+      const turn = ++this.wanted;
+      if (kind !== 'none') void this.fetch(kind, turn, !here);
     }
     this.spread(h);
     const t = m.u.uShade.value;
     contactShade(this.model.placed, h, t.image.data as unknown as Uint8Array);
     t.needsUpdate = true;
+  }
+  /** Without the net it goes on trying until the bedding is here or another is wanted. */
+  private async fetch(kind: Litter, turn: number, strew: boolean): Promise<void> {
+    while (turn === this.wanted)
+      try {
+        if ((await this.materials.setBedding(kind)) && strew && turn === this.wanted) this.strew(this.model.housing);
+        return;
+      } catch {
+        await new Promise(f => setTimeout(f, AGAIN));
+      }
   }
   /** Puts the bedding in that is wanted now, in place of the last. */
   private strew(h: Housing): void {

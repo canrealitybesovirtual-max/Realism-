@@ -293,13 +293,13 @@ export class Post {
   private focus = 1;
   private strength = 0;
   private frame = 0;
-  /** The canvas does not smooth edges by itself. */
-  private readonly bare: boolean;
   /** Share of the glow round bright things. In a white room by day a full one would lay a veil over every dark. */
   glow = 1;
 
-  constructor(private r: THREE.WebGLRenderer) {
-    this.bare = !r.getContextAttributes().antialias;
+  constructor(
+    private r: THREE.WebGLRenderer,
+    /** The canvas does not smooth edges by itself. */ private readonly bare: boolean,
+  ) {
     const rt = (o: THREE.RenderTargetOptions = {}) => new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, depthBuffer: false, ...o });
     this.ao = [rt({ format: THREE.RGFormat }), rt({ format: THREE.RGFormat })];
     this.pre = rt();

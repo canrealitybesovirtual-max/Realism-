@@ -76,11 +76,12 @@ const keepSaving = (): void => {
 
 /** The graphics are gone for good in this page: keep the home safe and begin the page again. */
 async function comeBack(): Promise<void> {
-  if (!saving) {
+  if (!game) {
+    clearInterval(watch);
     start.fail(why('WebGL'));
     return;
   }
-  await saving.now();
+  await saving?.now(); // (before the open door nothing has happened yet)
   location.reload();
 }
 

@@ -43,6 +43,8 @@ export function createStart(root: HTMLElement): StartScreen {
       place(1);
       const touch = matchMedia('(pointer: coarse)').matches;
       line.textContent = '';
+      box.querySelector('.sc-go')?.remove(); // it came after all
+      box.classList.remove('failed');
       box.classList.add('ready');
       box.removeAttribute('role');
       const go = document.createElement('button');
@@ -70,8 +72,9 @@ export function createStart(root: HTMLElement): StartScreen {
       });
     },
     fail(why) {
-      box.classList.add('failed');
       line.textContent = why;
+      if (box.classList.contains('failed')) return;
+      box.classList.add('failed');
       const again = document.createElement('button');
       again.className = 'sc-go';
       again.type = 'button';

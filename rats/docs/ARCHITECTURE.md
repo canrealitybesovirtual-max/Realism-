@@ -43,6 +43,9 @@ Source is `rats/app` (Vite + TypeScript + three 0.186). The build goes to `rats/
 
 Shaders are made side by side while files still come in: `shaders` in `render/stage.ts` asks for all that a level can need and `Stage.ready` waits for them before the first picture. Three writes into a shader whether a mesh has a reflection, a map, instances, coloured corners. So what appears only later needs a stand-in from the start: a reflection (`nothingYet` in `render/probes.ts`), a map (the laptop's screen), a thing (`World.samples`, `game/warm.ts`, the ghost in `player/placing.ts`). Without one its shader is made while somebody plays.
 
+## Lost graphics
+Phones take the WebGL context away from pages in the background, and drivers restart. Nothing on the chip survives, and the pictures' pixels were let go after they were sent. `Game.keepContext` holds still, `Stage.revive` has everything unpacked again (`ways` in `render/pictures.ts`: a texture made anywhere else has to be registered there with `picture` or `remade`) and photographs light and reflections anew. While the game loads, `Game.warm` begins its first pictures again. It can happen twice in a row and in the middle of any `await`: whoever loads for the chip counts turns (`turns`, `era`, `turn`) and throws away what belongs to an earlier one. The unpacking workers are shared (`holdTranscoder`): stopped too early, they never answer.
+
 ## Rat skeleton (fixed names)
 All joints have IDENTITY rest rotation in model space (only translations), so `bone.quaternion` is directly a rotation about model axes (+Z nose, +Y up, +X left). Adult scale is built in (model scale 1 = 300 g adult, nose to tail base about 0.21 m).
 `root > pelvis > spine1 > spine2 > spine3 > spine4 > neck > head`; `head > jaw, nose, ear_l, ear_r, eye_l, eye_r, whisk_l, whisk_r`;

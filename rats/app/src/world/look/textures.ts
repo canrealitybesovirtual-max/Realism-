@@ -1,6 +1,6 @@
 import { DataTexture, LinearFilter, LinearMipmapLinearFilter, RepeatWrapping, SRGBColorSpace, type Texture } from 'three';
 import type { Housing } from '../../core/types';
-import { decoded, fetched, picture, remade } from '../../render/pictures';
+import { both, decoded, fetched, picture, remade } from '../../render/pictures';
 
 export type Litter = Exclude<Housing['bedding'], 'none'>;
 const NAMES = ['wood_c', 'wood_n', 'fleece_c', 'fleece_n', 'card_c', 'card_n', 'soil_c', 'soil_n'] as const;
@@ -36,8 +36,8 @@ export const textureFiles = (base: string, kind: Litter): string[] =>
 export async function loadTextures(base: string): Promise<Textures> {
   const out = {} as Textures;
   const litter = new Map<Litter, Promise<readonly [Texture, Texture]>>();
-  const get = async (name: string, size: number): Promise<Texture> => {
-    const t = await picture(`${base}${name}.webp`, { imageOrientation: 'flipY' });
+  const get = async (name: string, size: number, from: string | Blob = `${base}${name}.webp`): Promise<Texture> => {
+    const t = await picture(from, { imageOrientation: 'flipY' });
     tiled(t);
     if (name.endsWith('_c')) t.colorSpace = SRGBColorSpace;
     t.repeat.setScalar(1 / size);
@@ -53,17 +53,36 @@ export async function loadTextures(base: string): Promise<Textures> {
       remade([(out[n] = await make())], async () => [await make()]);
     }),
   ]);
+  /** Files of the beddings that have lain here, about a megabyte each: the net may be gone when one is wanted again. */
+  const files = new Map<string, Blob>();
+  const kept = async (name: string, size: number): Promise<Texture> => {
+    const file = files.get(name) ?? (await fetched(`${base}${name}.webp`)),
+      t = await get(name, size, file);
+    files.set(name, file);
+    return t;
+  };
   out.litter = kind => {
     let p = litter.get(kind);
     if (!p) {
-      p = Promise.all([get(`${kind}_c`, LITTER_TILE[kind]), get(`${kind}_nh`, LITTER_TILE[kind])]);
+      p = both(kept(`${kind}_c`, LITTER_TILE[kind]), kept(`${kind}_nh`, LITTER_TILE[kind]));
       litter.set(kind, p);
+      p.catch(() => litter.get(kind) === p && litter.delete(kind)); // whoever asks next asks the net again
     }
     return p;
   };
   let lumps: Promise<readonly [Texture, Texture]> | null = null;
-  out.lumps = () => (lumps ??= Promise.all([get('fluff_c', 1), get('fluff_n', 1)]));
-  const drop = (p: Promise<readonly Texture[]> | null): void => void p?.then(all => all.forEach(t => t.dispose()));
+  out.lumps = () => {
+    if (!lumps) {
+      const p = (lumps = both(kept('fluff_c', 1), kept('fluff_n', 1)));
+      p.catch(() => lumps === p && (lumps = null));
+    }
+    return lumps;
+  };
+  const drop = (p: Promise<readonly Texture[]> | null): void =>
+    void p?.then(
+      all => all.forEach(t => t.dispose()),
+      () => undefined,
+    );
   out.only = kind => {
     for (const [k, p] of litter) if (k !== kind && litter.delete(k)) drop(p);
     if (kind === 'paper') return;

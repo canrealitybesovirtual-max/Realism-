@@ -19,7 +19,7 @@ import { nothingYet, ReflectionProbes } from './probes';
 import { WallMirror } from './mirror';
 import { hiddenLast, nearFirst } from './order';
 import { getBack, picture, remade } from './pictures';
-import { dropTranscoder, transcoder } from './transcoder';
+import { holdTranscoder, transcoder } from './transcoder';
 import { Post } from './post';
 import { Tv } from './tv';
 import { AutoQuality, cardName, DETAIL_LAYER, firstLevel, guessLevel, LEVELS } from './quality';
@@ -116,7 +116,8 @@ export async function createStage(canvas: HTMLCanvasElement, opts: StageOptions 
   // A canvas without alpha: fur and fluff write their cover into it, and the page would shine through their edges. Only low draws the room into it
   // and needs it to smooth edges and to have depth; to every other level it is given one finished picture.
   const low = level === 'low',
-    context = canvas.getContext('webgl2', { alpha: false, antialias: low, depth: low, powerPreference: 'high-performance' }) ?? undefined;
+    context = canvas.getContext('webgl2', { alpha: false, antialias: low, depth: low, powerPreference: 'high-performance' }) ?? undefined,
+    smooth = context?.getContextAttributes()?.antialias ?? low;
   const renderer = new THREE.WebGLRenderer({ canvas, context });
   installChunks(/direct3d/.test(cardName(renderer.getContext())));
   renderer.toneMapping = THREE.CustomToneMapping;
@@ -124,6 +125,7 @@ export async function createStage(canvas: HTMLCanvasElement, opts: StageOptions 
   renderer.shadowMap.type = THREE.PCFShadowMap;
   renderer.setClearColor(0x000000, 1);
   renderer.setOpaqueSort(nearFirst);
+  renderer.capabilities.getMaxAnisotropy(); // three remembers the first answer, and a lost context would say 0: every texture blurred for good
   // Light is summed in floating point pictures. Every WebGL 2 device of the last ten years can draw into them.
   if (!renderer.extensions.has('EXT_color_buffer_float') && !renderer.extensions.has('EXT_color_buffer_half_float'))
     throw new Error('WebGL: no floating point pictures');
@@ -222,7 +224,7 @@ export async function createStage(canvas: HTMLCanvasElement, opts: StageOptions 
   scene.environment = nothingYet(spec.cube);
   probes.wear();
   const mirror = new WallMirror(room.get('mirror'), -1.956, () => probes.raw(1), ROOM_EYE, uni.uBoxMin.value, uni.uBoxMax.value);
-  const post = new Post(renderer);
+  const post = new Post(renderer, !smooth);
   const tv = new Tv(room.get('tvglass'), scene);
   // The probes see dimmer lamps, or smeared over a coarse reflection they would whiten every polished board; and no laptop screen,
   // which box projection would throw on the wall behind it: a violet pool on desk and floor that no screen makes.
@@ -448,7 +450,8 @@ export async function createStage(canvas: HTMLCanvasElement, opts: StageOptions 
    * pictures before it differ. Resolves once the graphics chip has them all; `told` how many it has.
    */
   async function shaders(q: QualityLevel, slice = SLICE, told?: (share: number) => void): Promise<void> {
-    const to = LEVELS[q].post ? [post.target] : [post.target, null],
+    const all = renderer.info.programs as unknown as { isReady(): boolean }[],
+      to = LEVELS[q].post ? [post.target] : [post.target, null],
       kinds = new Map<string, THREE.Mesh>(),
       lamps: THREE.Object3D[] = [],
       gather = (o: THREE.Object3D): void => {
@@ -501,8 +504,8 @@ export async function createStage(canvas: HTMLCanvasElement, opts: StageOptions 
       dress(level);
       await pause();
     }
-    const all = renderer.info.programs as unknown as { isReady(): boolean }[];
-    for (let had = -1; ; await pause()) {
+    // With a lost context they are all gone, and the list with them: whoever brings the picture back has them made again.
+    for (let had = -1; renderer.info.programs === (all as unknown); await pause()) {
       const done = all.filter(p => p.isReady()).length;
       if (done !== had) told?.((had = done) / all.length);
       if (done === all.length) return;
@@ -690,8 +693,12 @@ export async function createStage(canvas: HTMLCanvasElement, opts: StageOptions 
     async revive() {
       lights.forget();
       rested = false;
-      await Promise.all([getBack(), lights.load(spec.lightmap, sunLayers(bounce))]);
-      dropTranscoder();
+      const letGo = holdTranscoder();
+      try {
+        await Promise.all([getBack(), lights.load(spec.lightmap, sunLayers(bounce))]);
+      } finally {
+        letGo();
+      }
       beam.light.shadow.needsUpdate = key.light.shadow.needsUpdate = true;
       mirror.letGo();
       first = true; // light, shadow maps and reflections are made anew, as at the start

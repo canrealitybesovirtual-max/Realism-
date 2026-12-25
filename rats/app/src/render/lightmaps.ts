@@ -9,6 +9,8 @@ import { decoded, fetched, show } from './pictures';
  */
 export const LAYERS = ['day', 'pendant', 'ceiling', 'vanity', ...BOUNCE_HOURS.map(h => `sun_${Math.round(h * 10)}`)] as const;
 const MAIN = 4;
+/** Milliseconds until an hour of sun that could not be had is asked for once more. The room goes without its bounce so long. */
+const AGAIN = 30_000;
 /** Frames after which light that has not changed is taken to stand still. It hardly ever does while time runs fast. */
 const LONG = 600;
 /**
@@ -114,6 +116,10 @@ export class LightMaps {
   /** The files of the sun's hours. Unpacked they take fifteen times the room, and no more than two of the six light it at a time. */
   private files: Record<string, readonly [Blob, Blob]> = {};
   private unpacking: Record<string, Promise<void>> = {};
+  /** When an hour that failed may be fetched again. */
+  private later: Record<string, number> = {};
+  /** Counts the graphics contexts: what was made for one that is lost holds nothing in the next. */
+  private era = 0;
   private quad: THREE.Mesh<THREE.PlaneGeometry, THREE.ShaderMaterial>;
   private readonly sum: THREE.ShaderMaterial;
   private readonly smooth: THREE.ShaderMaterial;
@@ -212,15 +218,30 @@ export class LightMaps {
   /** One hour of sun bounce. It joins the light as soon as it is there. */
   private sun(i: number): Promise<void> {
     const l = LAYERS[i];
-    if (this.tex[l]) return Promise.resolve();
-    return (this.unpacking[l] ??= this.file(l)
-      .then(two => Promise.all([picture(two[0]), picture(two[1])]))
-      .then(async pair => {
-        await this.send(pair);
-        this.tex[l] = pair;
-        if (this.want[i * 3]) this.have[i * 3] = -1;
-      })
-      .finally(() => delete this.unpacking[l]));
+    if (this.tex[l] || (!this.files[l] && performance.now() < (this.later[l] ?? 0))) return Promise.resolve();
+    return (this.unpacking[l] ??= this.open(i));
+  }
+  private async open(i: number): Promise<void> {
+    const l = LAYERS[i],
+      era = this.era;
+    try {
+      const [a, b] = await this.file(l),
+        pair = await Promise.all([picture(a), picture(b)]);
+      await this.send(pair);
+      if (era !== this.era) {
+        for (const t of pair) t.dispose();
+        return;
+      }
+      this.tex[l] = pair;
+      if (this.want[i * 3]) this.have[i * 3] = -1;
+    } catch (e) {
+      // Perhaps the file is no picture at all. Without it nobody waits for this hour, and the next to ask fetches it anew.
+      delete this.files[l];
+      this.later[l] = performance.now() + AGAIN;
+      throw e;
+    } finally {
+      if (era === this.era) delete this.unpacking[l];
+    }
   }
   private async file(l: string): Promise<readonly [Blob, Blob]> {
     return (this.files[l] ??= await Promise.all([fetched(`${this.base}lm1k/${l}_0.webp`), fetched(`${this.base}lm1k/${l}_1.webp`)]));
@@ -239,7 +260,10 @@ export class LightMaps {
   }
   /** The graphics context was lost, and with it every picture whose source was let go. */
   forget(): void {
+    this.era++;
     this.tex = {};
+    this.unpacking = {};
+    this.later = {};
   }
   private pair(dir: string, layer: string): Promise<Pair> {
     return Promise.all([0, 1].map(async a => picture(await fetched(`${this.base}${dir}/${layer}_${a}.webp`)))) as Promise<Pair>;

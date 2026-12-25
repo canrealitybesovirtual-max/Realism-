@@ -91,7 +91,8 @@ export interface Materials {
   wire: MeshStandardMaterial;
   /** Live inputs: contact shade map, dug field, soiling, viewport size. */
   u: Live;
-  setBedding(kind: Litter): Promise<void>;
+  /** Resolves to false when another was wanted before this one was here. */
+  setBedding(kind: Litter): Promise<boolean>;
   /** The kind whose pictures are in place. */
   laid(): Litter | null;
   /** Close-up relief on or off (weak devices do without). */
@@ -302,7 +303,7 @@ export function makeMaterials(t: Textures, bedding: Bedding): Materials {
 
   const wire = wireMaterial(u);
 
-  let litter: Litter | null = null;
+  let asked = 0;
   let laid: Litter | null = null;
   return {
     wood,
@@ -326,14 +327,15 @@ export function makeMaterials(t: Textures, bedding: Bedding): Materials {
       }
     },
     async setBedding(kind) {
-      litter = kind;
+      const turn = ++asked;
       const [[c, n], lumps] = await Promise.all([t.litter(kind), kind === 'paper' ? t.lumps() : null]);
-      if (litter !== kind) return;
+      if (turn !== asked) return false;
       bed.map = c;
       bed.normalMap = n;
       if (lumps) [form.value, shape.value] = lumps;
       laid = kind;
       t.only(kind);
+      return true;
     },
     laid: () => laid,
   };

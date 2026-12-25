@@ -39,6 +39,9 @@ export function showAll(stage: Stage, samples: Object3D, draw: () => void): void
       });
     }
   });
-  draw();
-  for (const f of undo) f();
+  try {
+    draw();
+  } finally {
+    for (const f of undo) f();
+  }
 }
