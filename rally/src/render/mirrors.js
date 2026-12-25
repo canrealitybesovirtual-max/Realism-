@@ -174,7 +174,7 @@ export class Mirrors {
     const parts = mirrorParts(car.model, spec), side = m => Math.sign(m.c.x) * (Math.abs(m.c.x) > 0.4);
     for (const [i, p] of parts.entries()) {
       const s = spec.find(x => x.name === p.name), door = side(p), w = Math.ceil(p.w * TILE / 8) * 8, h = Math.ceil(p.h * TILE / 8) * 8;
-      const lo = door ? new THREE.Vector3(door > 0 ? FLANK.x : -9, 0, FLANK.z) : CABIN[0], hi = door ? new THREE.Vector3(door > 0 ? 9 : -FLANK.x, 9, 9) : CABIN[1];
+      const lo = door ? new THREE.Vector3(door > 0 ? s.flank ?? FLANK.x : -9, 0, FLANK.z) : CABIN[0], hi = door ? new THREE.Vector3(door > 0 ? 9 : -(s.flank ?? FLANK.x), 9, 9) : CABIN[1];
       this.list.push({ ...p, door, k: +s.convex || 0, aim: s.aim || [0, 0], lo, hi, N: new THREE.Vector3(), size: [w, h], tile: new THREE.Matrix4(),
         seen: false, fresh: false, ref: new THREE.Vector3(), fwd: new THREE.Vector3(), where: new THREE.Vector3(), exp: 0, lamps: false, at: 0 });
     }

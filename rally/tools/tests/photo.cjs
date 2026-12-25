@@ -35,6 +35,7 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
   const t0 = Date.now();
   for (let last = '';;) { await sleep(1500); const ph = await page.evaluate(() => { try { return __rally().st.phase + ' chunks ' + __rally().chunks.live.size; } catch { return document.getElementById('load')?.textContent || document.title; } }).catch(e => 'busy');
     if (ph !== last && process.env.V) console.log(Math.round((Date.now() - t0) / 1000), 's', ph); last = ph; if (/^run/.test(ph)) break; if (errs.some(e => /before initialization|is not defined|is not a function/.test(e)) || Date.now() - t0 > 1200000) { console.log('TIMEOUT', errs.join('\n')); process.exit(1); } }
+  for (const k of (process.env.KEYS || '').split(',').filter(Boolean)) await page.keyboard.press(k);   // KEYS=KeyG,KeyL: pressed once the car stands there
   await page.evaluate(() => { __rally().renderer.domElement.id = 'photo'; });   // the picture only: no HUD, no mini-map
   await page.addStyleTag({ content: 'body * { visibility: hidden !important } #photo { visibility: visible !important }' });
   await page.evaluate(() => {

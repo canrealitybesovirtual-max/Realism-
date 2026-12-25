@@ -62,6 +62,16 @@ const CARS = {
     fixMaterials() {},
     budget: { tyre: [3600, 520, 0.02, 0.05], disc: [92, 40], hub: [700, 120, 0.04, 0.08], paint: [18000, 4500], body: [0.75, 0.2], glass: [1, 0.5], interior: [0.45, 0.06], sw: [3200, 500], driver: [3000, 600, 0.012, 0.04], disp_lcd: [1, 1] },
   },
+  // the interstate's road cars (tools/road_cars.mjs writes the sources: named parts, in the car frame)
+  saloon97: {
+    src: 'saloon97.glb', M: T(0, 0, 0), lhd: true, licence: 'CC-BY-4.0 (as stated by the uploader)',
+    credit: '"art of rally Latest Version 2027" by FarHandle5255, Sketchfab, CC BY 4.0', part: n => n, fixMaterials() {},
+    budget: { tyre: [6000, 700, .001, .03], rim: [5200, 700, .001, .03], disc: [400, 60], hub: [80, 24], paint: [14000, 5000, .001, .02], body: [46000, 7000, .002, .03], glass: [1, .4], interior: [34000, 3500, .003, .04], sw: [6000, 900, .001, .02], needle_rpm: [1, .3], needle_spd: [1, .3] },
+  },
+  patrol04: {
+    src: 'patrol04.glb', M: T(0, 0, 0), lhd: true, sw: { hub: [.356, .960, .436], normal: [0, -.179, .984], tilt: .18, yaw: 0 }, licence: 'not recorded', credit: '"Chevrolet Impala Highway Patrol", Sketchfab (author and licence not recorded in the interstate game)', part: n => n, fixMaterials() {},
+    budget: { tyre: [6000, 700, .001, .03], rim: [6500, 800, .001, .03], disc: [400, 60], hub: [80, 24], paint: [1, 6000, .001, .02], body: [1, 7000, .001, .03], glass: [1, .4], interior: [1, 3000, .001, .04], sw: [1, 600, .001, .02], needle_rpm: [1, .3], needle_spd: [1, .3] },
+  },
 };
 const WHEEL_PARTS = new Set(['tyre', 'rim', 'disc', 'hub']);
 const quad = p => (p[0] > 0 ? 0 : 1) + (p[2] > 0 ? 0 : 2);   // car frame: +x left, +z front
@@ -141,6 +151,7 @@ async function build(id, lod) {
     const mn = [1e9, 1e9, 1e9], mx = [-1e9, -1e9, -1e9]; for (let i = 0; i < pts.length; i += 3) for (let k = 0; k < 3; k++) { mn[k] = Math.min(mn[k], pts[i + k]); mx[k] = Math.max(mx[k], pts[i + k]); }
     const hub = [0, 1, 2].map(k => (mn[k] + mx[k]) / 2);
     meas.sw = { hub: hub.map(x => +x.toFixed(4)), normal: nn.map(x => +x.toFixed(4)), tilt: +Math.atan2(-nn[1], nn[2]).toFixed(4), yaw: +Math.atan2(nn[0], nn[2]).toFixed(4) };
+    if (cfg.sw) Object.assign(meas.sw, cfg.sw);   // (its column is one piece with the wheel: the rim's own plane)
   }
   let mn = [1e9, 1e9, 1e9], mx = [-1e9, -1e9, -1e9];
   for (const [k, ps] of parts) if (/^(paint|body|glass)/.test(k)) for (const p of ps) { const a = p.getAttribute('POSITION').getArray(); for (let i = 0; i < a.length; i += 3) for (let j = 0; j < 3; j++) { mn[j] = Math.min(mn[j], a[i + j]); mx[j] = Math.max(mx[j], a[i + j]); } }

@@ -9,7 +9,7 @@ import { makeSky, sunFor } from './render/sky.js';
 import { installFog, setupLook, prepObject, addShadowOnly, lookUpdate, render, LOOK, makeContactShadow } from './render/look.js';
 import { buildVegLib } from './render/veg.js';
 import { Chunks, startWorkers } from './world/chunks.js';
-import { Vehicle, CAR } from './car/vehicle.js';
+import { Vehicle, CAR, useCar } from './car/vehicle.js';
 import { buildCar, CARS } from './car/carModel.js';
 import { Headlights } from './car/lights.js';
 import { Input } from './input.js';
@@ -80,6 +80,7 @@ if (params.has('mods')) document.getElementById('modsBox').open = true;
 
 async function start(vr, override, xrReq) {
   const sel = override || { seed: $('seed').value, biome: $('biome').value, weather: $('weather').value, stageKm: +$('km').value, drive: $('drive').value, car: $('car')?.value, quality: $('quality').value, mp: $('mp').value, code: $('room').value, mods: modsSel(), tod: $('tod')?.value };
+  const spec = useCar(sel.car); if (spec.drive) sel.drive = spec.drive;   // the chosen car's physics (src/car/specs.js); a road car keeps its own driven wheels
   leaveFlow();   // the menu's car turntable frees its renderer before the stage loads
   $('load').textContent = 'Generating stage…';
   const net = sel.mp !== 'solo' ? new Net({ car: { id: sel.car, ...carLook() }, dress: (car, card) => { applyLook(car, card, false); return warm(car.root); } }) : null;   // the others see this player's car in its own colours

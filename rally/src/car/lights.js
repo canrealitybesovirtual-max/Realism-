@@ -37,6 +37,7 @@ export class Headlights {
     if (vr && this.outside()) return true;   // the left stick walks while outside the car
     if (e === 'KeyL' || e === 'VRLamp') { this.set(!this.on, false); return true; }
     if (e === 'KeyH' || e === 'VRLampHigh') { this.set(true, !this.high); return true; }
+    if (e === 'KeyG' && this.L?.bar) { const st = this.L.state; st.bar = !st.bar ? 1 : st.bar === 1 ? 2 : 0; this.note?.(['Light bar off', 'Light bar on', 'Light bar and siren'][st.bar]); return true; }
     return false;
   }
   // tests / profiler

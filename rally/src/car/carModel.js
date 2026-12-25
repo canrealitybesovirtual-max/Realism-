@@ -16,7 +16,7 @@
 // wheels and the underside go), in the chase view the cabin is the LOD1 interior and steering wheel.
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
-import { CAR } from './vehicle.js';
+import { carSpec } from './vehicle.js';
 import { loadDriver } from '../people/driver.js';
 import { buildControls, buildDoor } from './controls.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
@@ -48,6 +48,24 @@ export const CARS = {
       { name: 'right', c: [-0.838, 0.9452, 0.5932], n: [0.2154, 0.005, -0.9765], rim: DOOR_RIM, aim: [-4.5, -1.5], convex: 0.8 },
       { name: 'centre', c: [0, 1.232, 0.42], n: [0.213, -0.05, -0.976], w: 0.26, h: 0.06, aim: [0, -1.6], convex: 0, foot: [0, 1.303, 0.4513], screen: [0, -0.894, -0.447] },
     ] },
+  // the road cars: mirrors with `glass`, the outline (mm along the glass, the car's left and up) in a housing the model has;
+  // gauges: a needle's spindle, the dial's normal and what it shows: [value, degrees clockwise from its rest]
+  saloon97: { name: "Saloon '97", eye: [-.004, .285, -.63], road: true, paint: '#8f979e', noseLamp: .3,
+    gauges: [
+      { node: 'needle_rpm', of: 'rpm', c: [.4412, .9466, .788], n: [0, .316, -.949], at: [[0, 0], [1000, 20], [2000, 46], [3000, 75], [4000, 109], [5000, 145], [6000, 177], [7000, 209], [8000, 243]] },
+      { node: 'needle_spd', of: 'mph', c: [.2985, .9489, .7842], n: [0, .316, -.949], at: [[0, 0], [20, 18], [40, 43], [60, 68], [80, 98], [100, 131], [120, 174], [140, 214], [160, 253]] }],
+    mirrors: [
+      { name: 'left', c: [.892, 1.031, .563], out: -.021, n: [-.458, -.033, -.888], flank: .79, aim: [6, -2], convex: .5, glass: [[-100, 33], [-95, -28], [-89, -43], [-78, -54], [-62, -61], [67, -57], [83, -53], [93, -45], [100, -32], [96, 33], [88, 46], [74, 55], [61, 58], [-56, 61], [-77, 56], [-91, 47]] },
+      { name: 'right', c: [-.883, 1.031, .563], out: -.021, n: [.458, -.033, -.888], flank: .79, aim: [-4.5, -2], convex: .8, glass: [[-100, -32], [-93, -45], [-83, -53], [-67, -57], [62, -61], [78, -54], [89, -43], [95, -28], [100, 33], [91, 47], [77, 56], [56, 61], [-61, 58], [-74, 55], [-88, 46], [-96, 33]] },
+      { name: 'centre', c: [.038, 1.288, .361], out: .014, n: [.265, 0, -.964], aim: [0, -1.6], convex: 0, glass: [[-122, -13], [-121, -19], [-117, -23], [-108, -24], [-91, -25], [91, -25], [108, -24], [117, -23], [121, -19], [122, -13], [120, 3], [115, 16], [110, 21], [102, 24], [93, 25], [-93, 25], [-102, 24], [-110, 21], [-115, 16], [-120, 3]] }] },
+  patrol04: { name: "Highway Patrol '04", eye: [0, .235, -.61], road: true,
+    gauges: [
+      { node: 'needle_spd', of: 'mph', c: [.3832, 1.04, .6685], n: [0, .146, -.989], tick: [[0, -143, -87], [20, -133, 45], [40, -100, 128], [60, -8, 180], [80, 72, 143], [100, 135, 50], [120, 137, -80]] },
+      { node: 'needle_rpm', of: 'rpm', c: [.2882, 1.0273, .6659], n: [0, .146, -.989], tick: [[0, -93, -28], [1000, -90, 32], [2000, -70, 100], [3000, -25, 135], [4000, 22, 135], [5000, 65, 98], [6000, 90, 45], [7000, 97, -25]] }],
+    mirrors: [
+      { name: 'left', c: [.969, 1.049, .567], out: .003, n: [-.362, -.001, -.932], flank: .83, aim: [6, -2], convex: .5, glass: [[-114, 6], [-112, -15], [-104, -41], [-87, -62], [-80, -68], [-70, -74], [-56, -77], [-37, -77], [26, -69], [70, -61], [89, -54], [100, -47], [106, -39], [111, -25], [114, 10], [110, 31], [103, 45], [91, 56], [69, 66], [24, 74], [-7, 77], [-49, 76], [-70, 72], [-85, 65], [-95, 58], [-106, 43], [-110, 34], [-113, 22]] },
+      { name: 'right', c: [-.968, 1.049, .567], out: .003, n: [.362, -.001, -.932], flank: .83, aim: [-4.5, -2], convex: .8, glass: [[-114, 10], [-111, -25], [-106, -39], [-100, -47], [-89, -54], [-70, -61], [-26, -69], [37, -77], [56, -77], [70, -74], [80, -68], [87, -62], [104, -41], [112, -15], [114, 6], [113, 22], [110, 34], [106, 43], [95, 58], [85, 65], [70, 72], [49, 76], [7, 77], [-24, 74], [-69, 66], [-91, 56], [-103, 45], [-110, 31]] },
+      { name: 'centre', c: [-.008, 1.281, .392], out: .002, n: [0, -.309, -.951], aim: [0, -1.6], convex: 0, glass: [[-134, -28], [-130, -33], [-120, -34], [121, -34], [131, -33], [134, -28], [134, 27], [131, 32], [121, 34], [-120, 34], [-130, 32], [-134, 27]] }] },
   rallycar: { name: 'Rally Car (NC, dev only)', eye: [0, 0.29, -0.62] },
 };
 export const DEFAULT_CAR = 'fabia';
@@ -493,6 +511,7 @@ function toFloat(o, m) {
 
 export async function buildCar(seedText = '1977', opts = {}) {
   const id = CARS[opts.id] ? opts.id : DEFAULT_CAR;
+  const roadCar = !!CARS[id].road, G = carSpec(id).car;   // G: this car's own geometry (another player's need not be the chosen car's)
   const lod = opts.lod ?? (String(seedText).startsWith('ghost') ? 1 : 0);   // other players' cars (src/net/net.js) get LOD1
   const [gltf, info] = await load(id, lod);
   // the player's car: LOD1 for the shadow proxy (and the chase-view cabin on Quest), the cockpit masks on Quest
@@ -503,7 +522,7 @@ export async function buildCar(seedText = '1977', opts = {}) {
   const root = new THREE.Group(); root.name = 'car-' + id;
   // model frame (ground, axle midpoint) -> cog frame
   const wf = (info.wheels[0].c[2] + info.wheels[1].c[2]) / 2;
-  const model = new THREE.Group(); model.position.set(0, -CAR.cogH, CAR.front - wf); root.add(model);
+  const model = new THREE.Group(); model.position.set(0, -G.cogH, G.front - wf); root.add(model);
   const U = { uGrime: { value: grimeTexture() }, uDirt: { value: 0 }, uDirtW: { value: DIRT.gravel.w }, uDirtCol: { value: new THREE.Color().fromArray(DIRT.gravel.c) }, uCarInv: { value: new THREE.Matrix4() }, uRainC: MU.uRain, uWetC: MU.uWet, uTimeC: MU.uTime, uCarV: { value: 0 }, uInner: { value: 0 },
     // carEnv: road frame at the car (direction x / z, the car's offset across, half width; w = 0: no road), road albedo, car pose
     uRoadF: { value: new THREE.Vector4(1, 0, 0, 0) }, uRoadA: { value: new THREE.Color(0.36, 0.3, 0.23) }, uCarM: { value: new THREE.Matrix4() }, uCarPos: { value: new THREE.Vector3() },
@@ -566,7 +585,7 @@ export async function buildCar(seedText = '1977', opts = {}) {
     const ps = [0, 1, 2, 3].map(i => part(n + i)); if (!ps.every(p => p?.isMesh)) continue;
     const WM = new THREE.Matrix4().makeTranslation(-c0[0], -c0[1], -c0[2]).multiply(ps[0].matrixWorld);   // geometry -> wheel centre
     tweak(n === 'disc' ? null : n, WM)(ps[0]);
-    const built = n === 'tyre' && lod === 0 && !ps[0].material.map, W0 = info.wheels[0];   // an untextured tyre (fabia.glb) is a ruin of a scan: built instead
+    const built = n === 'tyre' && lod === 0 && !roadCar && !ps[0].material.map, W0 = info.wheels[0];   // an untextured tyre (fabia.glb) is a ruin of a scan: built instead
     if (built) WM.identity();
     const geo = built ? tyreGeometry(W0.r, W0.width) : n === 'disc' && lod === 0 ? ps[0].geometry.clone() : ps[0].geometry;
     const im = instKinds[n] = wheelIM(geo, ps[0].material, built ? new THREE.Matrix4().makeTranslation(...c0) : ps[0].matrixWorld.clone());
@@ -582,7 +601,7 @@ export async function buildCar(seedText = '1977', opts = {}) {
     const hub = part('hub' + i); if (hub) { hub.traverse(tweak('trim')); hubOff.add(hub); }
     w.add(spinner, hubOff); w.userData.spinner = spinner;
     w.traverse(o => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } });
-    w.position.set((i % 2 === 0 ? 1 : -1) * CAR.track / 2, CAR.wheelR - CAR.cogH, i < 2 ? CAR.front : -CAR.rear);
+    w.position.set((i % 2 === 0 ? 1 : -1) * G.track / 2, G.wheelR - G.cogH, i < 2 ? G.front : -G.rear);
     root.add(w); wheels.push(w);
   }
   // ---- steering wheel: sw (cog frame, at the hub, local z along the column toward the dash) turns about z
@@ -590,7 +609,7 @@ export async function buildCar(seedText = '1977', opts = {}) {
   sw.position.set(S.hub[0], S.hub[1], S.hub[2]).add(model.position); sw.rotation.x = S.tilt;
   const swa = new THREE.Group(); swa.rotation.x = -S.tilt; const swb = new THREE.Group(); swb.position.set(-S.hub[0], -S.hub[1], -S.hub[2]); swa.add(swb); sw.add(swa);
   const swNode = part('sw'); if (swNode) { swNode.traverse(tweak(null)); swb.add(swNode); }
-  if (swNode && lod === 0) {
+  if (swNode && lod === 0 && !roadCar) {
     sw.updateMatrixWorld(true); const inv = sw.matrixWorld.clone().invert();
     swNode.traverse(o => { if (!o.isMesh) return; if (id === 'fabia') peel(o.geometry, WHEEL_STICKER); wheelLook(o.material, U, inv.clone().multiply(o.matrixWorld)); });
   }
@@ -604,6 +623,14 @@ export async function buildCar(seedText = '1977', opts = {}) {
   const kit = lod === 0 && id === 'fabia' && interior ? cabinKit(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.7, metalness: 0, name: 'cabin-kit' })) : null, screens = kit ? instruments() : null;
   if (kit) { cabinLook(kit.material, U); model.add(kit); cockpit.add(screens.mesh); }
   else for (const [n, w, h] of [['disp_shift', 256, 64], ['disp_gear', 64, 128], ['disp_lcd', 512, 256]]) { const p = part(n); if (!p) continue; disp[n] = canvasTex(w, h); displayMesh(p, disp[n]); cockpit.add(p); }
+  // the road cars' dials: needles on their spindles (`tick`: where each mark lies from the spindle, px of the 1024 x 512 dial picture)
+  const dials = lod ? [] : (CARS[id].gauges || []).flatMap(({ node, of, c, n, at, tick }) => {
+    const p = part(node); if (!p) return [];
+    if (tick) { let a0 = 0, was = 0; at = tick.map(([v, x, y], i) => { let a = Math.atan2(x * .3167, y * .224) * -180 / Math.PI; if (!i) a0 = a; a -= a0; while (a < was - 1e-3) a += 360; was = a; return [v, a]; }); }
+    const o = new THREE.Group(), off = new THREE.Group(); o.position.set(...c); off.position.set(-c[0], -c[1], -c[2]); p.traverse(tweak(null)); off.add(p); o.add(off); model.add(o); return [{ o, of, at, n: new THREE.Vector3(...n) }];
+  });
+  const lit = [];   // their dials and needles are backlit once it is dark
+  if (roadCar && !lod) for (const o of [interior, ...dials.map(d => d.o)]) o?.traverse(q => { for (const m of [q.material].flat()) if (m && /INT_Decals|p_Speed|^needle$/.test(m.name) && !lit.includes(m)) { m.emissive = m.map ? new THREE.Color(1, .95, .85) : m.color.clone(); m.emissiveMap = m.map; m.emissiveIntensity = 0; lit.push(m); } });
   const trip = { m: 0, t: 0 };   // driven since the start, time in motion (the trip meter)
   let lastDraw = '';
   const drawGauges = (s) => {
@@ -628,8 +655,8 @@ export async function buildCar(seedText = '1977', opts = {}) {
     lo.scene.traverse(o => { if (o.isMesh && (under(o, 'paint') || under(o, 'body') || o.name === 'interior')) hull.push(bakeGeo(o, ['position'])); });
     // a floor pan (the LOD1 hull has none): no light through the windows onto the road inside the car's own shadow; short and
     // narrow enough that its square corners stay inside the bumpers' slanted ones (they threw a dark spot on the front lip)
-    const pan = new THREE.BoxGeometry(1.36, 0.05, 3.1).translate(0, 0.21, 0.02); pan.deleteAttribute('normal'); pan.deleteAttribute('uv'); hull.push(pan);
-    for (const s of [-1, 1]) { const m = new THREE.BoxGeometry(0.13, 0.075, 0.02).translate(s * 0.834, 0.945, 0.6); m.deleteAttribute('normal'); m.deleteAttribute('uv'); hull.push(m); }   // the mirrors' glasses
+    const pan = new THREE.BoxGeometry(1.36, 0.05, roadCar ? 3.8 : 3.1).translate(0, 0.21, 0.02); pan.deleteAttribute('normal'); pan.deleteAttribute('uv'); hull.push(pan);
+    if (!roadCar) for (const s of [-1, 1]) { const m = new THREE.BoxGeometry(0.13, 0.075, 0.02).translate(s * 0.834, 0.945, 0.6); m.deleteAttribute('normal'); m.deleteAttribute('uv'); hull.push(m); }   // the mirrors' glasses
     const g = hull.length > 3 ? mergeGeometries(hull) : null;
     if (g) {
       g.computeBoundingSphere();
@@ -667,12 +694,12 @@ export async function buildCar(seedText = '1977', opts = {}) {
       model.add(mi); swb.add(ms); lowCab = { interior: mi, sw: ms };
     }
   }
-  if (lod && CARS[id].mirrors) garageGlass(model, CARS[id].mirrors.filter(m => m.rim));   // the door mirrors; the player's own: src/render/mirrors.js, in the garage src/ui/turntable.js
+  if (lod && CARS[id].mirrors) garageGlass(model, CARS[id].mirrors.filter(m => m.rim || m.glass));   // the door mirrors; the player's own: src/render/mirrors.js, in the garage src/ui/turntable.js
   // ---- exhaust flame on overrun / anti-lag (src/fx/audio.js bangs and pops call car.backfire through main.js)
-  const flame = lod === 0 ? exhaustFlame(CARS[id].exhaust || [-0.34, 0.27, -1.9], model) : null;
+  const flame = lod === 0 && !roadCar ? exhaustFlame(CARS[id].exhaust || [-0.34, 0.27, -1.9], model) : null;
   let view = '';
   // ---- crew: driver (hands on the real rim, head toward the road) and co-driver (reading the book)
-  const crew = opts.crew !== false && lod === 0 ? await makeCrew(root, sw, eye, !!driver, { ...opts, controls, model }) : null;
+  const crew = opts.crew !== false && lod === 0 ? await makeCrew(root, sw, eye, !!driver, { ...opts, controls, model, alone: roadCar, hub: S.hub }) : null;
   // drawn before every other solid thing (sky.js: the sky after them all): the cabin covers half the view from the seat, and
   // what lies behind a pixel that is already there is never shaded. One order for all its parts: they keep their own among them
   root.traverse(o => { if (o.isMesh && !o.renderOrder && !o.material.transparent) o.renderOrder = -0.7; });
@@ -684,7 +711,7 @@ export async function buildCar(seedText = '1977', opts = {}) {
   const lamps = carLamps({ id, model, groups: [paint, body, glass] }), own = player && !String(seedText).startsWith('ghost');
   return {
     lamps,
-    id, info, root, model, wheels, sw, eye, cockpit, crew, controls, door, exterior: [paint, body, glass].filter(Boolean), drawGauges, mirrors: lod === 0 ? CARS[id].mirrors : null, look: U,   // look: the shared uniforms (dirt, weather, pose), for the mirrors
+    ownPaint: CARS[id].paint, id, info, root, model, wheels, sw, eye, cockpit, crew, controls, door, exterior: [paint, body, glass].filter(Boolean), drawGauges, mirrors: lod === 0 ? CARS[id].mirrors : null, look: U,   // look: the shared uniforms (dirt, weather, pose), for the mirrors
     shadowOnly,   // shadow-map-only meshes (src/render/look.js addShadowOnly)
     dent(local, k) {
       if (!deformables.length) return;
@@ -694,7 +721,7 @@ export async function buildCar(seedText = '1977', opts = {}) {
         const p = d.geo.attributes.position, a = p.array;
         for (let i = 0; i < a.length; i += 3) {
           const dx = a[i] - lx, dy = a[i + 1] - ly, dz = a[i + 2] - lz, dd = Math.sqrt(dx * dx + dy * dy + dz * dz);
-          if (dd > 0.55 || (Math.abs(a[i]) > 0.76 && a[i + 1] > 0.89 && a[i + 2] > 0.56 && a[i + 2] < 0.74)) continue;   // the mirror housings keep their shape: their glasses are parts of their own
+          if (dd > 0.55 || (Math.abs(a[i]) > (roadCar ? .8 : 0.76) && a[i + 1] > (roadCar ? .94 : 0.89) && a[i + 2] > (roadCar ? .45 : 0.56) && a[i + 2] < 0.74)) continue;   // the mirror housings keep their shape: their glasses are parts of their own
           const f = (1 - dd / 0.55) ** 1.5 * Math.min(1.5, k) * 0.07;
           a[i] += _d.x * f; a[i + 1] += _d.y * f * 0.5; a[i + 2] += _d.z * f;
         }
@@ -735,11 +762,14 @@ export async function buildCar(seedText = '1977', opts = {}) {
         veh.wheels.forEach((wh, i) => { const T = heat.array[i], P = (wh.tb || 0) * Math.abs(wh.omega || 0);
           heat.array[i] = Math.max(0, T + (P / 2800 - T * (0.012 + vs * 0.0016)) * hdt); });
         heat.needsUpdate = true; }
-      sw.rotation.z = -veh.steer / CAR.maxSteer * 2.4;
+      sw.rotation.z = -veh.steer / G.maxSteer * 2.4;
+      for (const d of dials) { const v = d.of === 'rpm' ? veh.rpm || 0 : Math.abs(veh.speed || 0) * 2.23694; let i = 1; while (i < d.at.length - 1 && v > d.at[i][0]) i++;
+        const [a, b] = [d.at[i - 1], d.at[i]], k = Math.min(1.08, Math.max(0, (v - a[0]) / (b[0] - a[0]))); d.o.quaternion.setFromAxisAngle(d.n, -(a[1] + (b[1] - a[1]) * k) * Math.PI / 180); }
       // dirt from distance driven on loose surfaces (wheels in contact), colour drifts to the surface's
       const now = performance.now(), dt = lastT ? Math.min(0.1, (now - lastT) / 1000) : 0; lastT = now;
       const sp = Math.abs(veh.speed || 0); U.uCarV.value = sp;
       if (!dirtSet && !veh.wheels.some(wh => wh.contact === false)) { const D = DIRT[veh.wheels[0]?.surf]; if (D) { dirtSet = true; col.setRGB(D.c[0], D.c[1], D.c[2]); U.uDirtW.value = D.w; dirt = dirt0 = D.d0; U.uDirt.value = dirt; } }   // the start's dirt is this stage's own
+      for (const m of lit) m.emissiveIntensity = (LOOK.night ? .7 : LAMPS.autoOn ? .3 : 0) / Math.max(LOOK.exposure || 1, .05);
       if (screens && cockpit.visible) { screens.setExposure(LOOK.exposure || 1);
         GLOW.uGlowInv.value = U.uCarInv.value; GLOW.uGlowI.value = (LOOK.night ? 1 : LAMPS.autoOn ? .3 : 0) / Math.max(LOOK.exposure || 1, .05); }   // as bright on screen whatever the exposure; lost in daylight
       if (dt && sp > 0.5) {
@@ -812,7 +842,7 @@ const LEVER_FIST = 0.035;   // m: the middle of the fist below a lever's top
 const HAND_BLEND = 0.2;   // s: a hand moving between targets (rim <-> free VR hand <-> lever), both ways
 async function makeCrew(root, sw, eye, hasModelDriver, opts) {
   const { controls, model } = opts;
-  const [d, c] = await Promise.all([hasModelDriver ? null : loadDriver({ role: 'driver', proportions: { arm: SEAT.armScale, leg: SEAT.legScale }, gloves: true }), loadDriver({ role: 'codriver', lod: opts.crewLod || 0, proportions: { leg: SEAT.legScale }, gloves: true })]).catch(e => { console.warn('crew', e); return [null, null]; });
+  const [d, c] = await Promise.all([hasModelDriver ? null : loadDriver({ role: 'driver', proportions: { arm: SEAT.armScale, leg: SEAT.legScale }, gloves: true }), opts.alone ? null : loadDriver({ role: 'codriver', lod: opts.crewLod || 0, proportions: { leg: SEAT.legScale }, gloves: true })]).catch(e => { console.warn('crew', e); return [null, null]; });
   if (!d && !c) return null;
   // rim radius (outermost point of the wheel, less the grip tube), wheel frame at rest
   sw.updateMatrixWorld(true); let R = 0; { const inv = new THREE.Matrix4().copy(sw.matrixWorld).invert(), m = new THREE.Matrix4(), p = new THREE.Vector3(); sw.traverse(o => { const pos = o.geometry?.attributes?.position; if (!pos) return; m.multiplyMatrices(inv, o.matrixWorld); for (let i = 0; i < pos.count; i += 3) { p.fromBufferAttribute(pos, i).applyMatrix4(m); if (Math.abs(p.z) < 0.08) R = Math.max(R, Math.hypot(p.x, p.y)); } }); }
@@ -943,6 +973,12 @@ async function makeCrew(root, sw, eye, hasModelDriver, opts) {
             L0[k2].lerpVectors(ped.rest[i], ped.clutch[i], st.cl).lerp(ped.brakeL[i], st.lb).addScaledVector(lift, Math.sin(Math.PI * Math.max(st.cl, st.lb)));
           }
           d.setFeet(L0, R0);
+        }
+        else if (opts.alone && model) {   // a road car: heel on the floor, the right foot between its two pedals, the left on its rest
+          const th = veh.in?.throttle || 0, br = veh.in?.brake || 0, k = 1 - Math.exp(-dt * 9); st.rb += ((br > 0.05 ? 1 : 0) - st.rb) * k;
+          for (const [S, x, press] of [['Left', .15, 0], ['Right', -.15 + .09 * st.rb, Math.max(th, br)]]) { const F = foot[S];
+            model.localToWorld(F.ankle.set(opts.hub[0] + x, .335, opts.hub[2] + .28)); model.localToWorld(F.toe.set(opts.hub[0] + x, .40 - .035 * press, opts.hub[2] + .39 + .02 * press)); }
+          d.setFeet(foot.Left, foot.Right);
         }
         // eyes on the road: 20-35 m ahead, into the turn
         const f = veh.forward || look.set(0, 0, 1).applyQuaternion(veh.q);

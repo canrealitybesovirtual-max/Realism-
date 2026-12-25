@@ -621,3 +621,10 @@ Packed by `tools/pack_traffic.mjs` and `tools/pack_traffic_tex.py`. All adapted:
 - Hatchback: "Suzuki Swift" by Casacade Models (https://sketchfab.com/3d-models/suzuki-swift-218c3c0c6afd4d0eb343bd50d8868fd0), CC BY 4.0.
 - Box truck: "LCT 3000 '07" by Daniel Zhabotinsky (https://sketchfab.com/DanielZhabotinsky), CC BY 4.0.
 - Sign lettering: Overpass (https://github.com/RedHatOfficial/Overpass), SIL Open Font License 1.1.
+
+## Road cars (assets/cars/saloon97, patrol04; assets/audio/road)
+
+Packed by `tools/road_cars.mjs` and `tools/build_cars.mjs` from the models of the owner's own Yokohama and Interstate games. Makers' badges on separate parts removed (one painted into the patrol car's boot texture remains); needles, mirrors and wheels rebuilt.
+
+- Saloon '97, Highway Patrol '04: **no author or licence is recorded with either source file**, and the saloon's material names suggest it came from another game. Settle this before the game is sold or widely published.
+- V8 loops (`lux-*`): "Mercedes G500 V8" by robinkaf, freesound 711876. Bark (`rasp`): marcelweiss, freesound 505321. Siren: "police car siren synthesized dry" by newlocknew, freesound 692525. Licences not verified.

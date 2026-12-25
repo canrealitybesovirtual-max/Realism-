@@ -8,7 +8,7 @@
 import * as THREE from 'three';
 import { buildCar, CARS } from '../car/carModel.js';
 import { garageGlass } from '../car/mirrorbody.js';
-import { CAR } from '../car/vehicle.js';
+import { CAR, ROADCAR, useCar } from '../car/vehicle.js';
 import { makeSky } from '../render/sky.js';
 import { LOOK, makeContactShadow } from '../render/look.js';
 import { BIOMES } from '../gen/world.js';
@@ -49,7 +49,7 @@ export function applyLook(car, look = {}, own = true) {   // own: the car this p
   const L = { ...DEFAULT_LOOK, ...look }, M = car._lookMats || (car._lookMats = carMats(car)), F = FINISHES[L.finish] || FINISHES.gloss;
   for (const m of M.paint) {
     m.userData.map0 ??= m.map;
-    m.color.set(L.paint); m.map = L.livery === false ? null : m.userData.map0;
+    m.color.set(car.ownPaint && L.paint === DEFAULT_LOOK.paint ? car.ownPaint : L.paint);   // a road car leaves the works in its own colour m.map = L.livery === false ? null : m.userData.map0;
     m.roughness = F.roughness; m.metalness = F.metalness; m.clearcoat = F.clearcoat; m.clearcoatRoughness = F.clearcoatRoughness; m.needsUpdate = true;
   }
   if (own && M.paint.length) { const c = M.paint[0].color, k = L.livery === false ? [0.8, 0.8, 0.8] : [0.36, 0.45, 0.33]; U.uCarC.value.set(c.r * k[0], c.g * k[1], c.b * k[2]); }   // what the wet road mirrors of it (materials.js roadIBL)
@@ -109,7 +109,7 @@ export class Turntable {
   async setCar(id) {
     if (this.carId === id && this.car) return this.car;
     this.carId = id; const tok = this.tok = (this.tok || 0) + 1;
-    const car = await buildCar('1977', { id: CARS[id] ? id : undefined, crew: false, shadowProxy: false });
+    useCar(id); const car = await buildCar('1977', { id: CARS[id] ? id : undefined, crew: false, shadowProxy: false });
     if (!this.alive || tok !== this.tok) return null;
     if (this.car) { this.spin.remove(this.car.root); }
     garageGlass(car.model, car.mirrors);   // (the stage's mirrors, src/render/mirrors.js, need its rear view)
@@ -134,7 +134,7 @@ export class Turntable {
     if (!V) return; Object.assign(this.t, V); this.t.yaw -= this.spin.rotation.y; this.idle = 0; this.held = view !== 'hero';
   }
   _pose() {
-    const car = this.car, S = this.setup, rh = (+S.rideH || 0) / 1000;
+    const car = this.car, S = ROADCAR ? { rideH: 0, camberF: -.4, camberR: -.8 } : this.setup, rh = (+S.rideH || 0) / 1000;
     this.fake.p.set(0, CAR.cogH + rh, 0);   // sync() places the root at the stand-in's position
     for (const w of this.fake.wheels) w.L = rh;
     car.sync(this.fake);
@@ -147,6 +147,7 @@ export class Turntable {
       for (const im of M.ims) { im.getMatrixAt(i, m); im.setMatrixAt(i, m.premultiply(T)); im.instanceMatrix.needsUpdate = true; }
       w.rotation.z = a;
     });
+    if (ROADCAR) { this.contact.position.set(0, -CAR.cogH + 0.012, 0); return; }
     const tl = TYRE_LOOK[S.tyre] || TYRE_LOOK.gravelSoft;
     if (M.tyre && M.tyre !== M.rim && this.carId === 'fabia') { M.tyre.color.setHex(tl.c); M.tyre.roughness = tl.r; M.tyre.metalness = tl.m || 0; }
     this.contact.position.set(0, -CAR.cogH - rh + 0.012, 0);

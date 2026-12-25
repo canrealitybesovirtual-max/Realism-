@@ -71,6 +71,12 @@ function doorMirror(m) {
   return { name: m.name, ...F, w, h, geo: face(F, O), body: mergeGeometries([tray, bead, lid]) };
 }
 
+// a road car's: its housing is in the model, only the glass is made (out: from the outline's middle along the normal, m)
+function ownGlass(m) {
+  const R = frame(V(...m.c), V(...m.n)), { F, O, w, h } = centred({ ...R, c: at(R, 0, 0, m.out / MM) }, m.glass);
+  return { name: m.name, ...F, w, h, geo: face(F, O), body: skin({ ...F, c: at(F, 0, 0, -.6) }, [[O, 0, C.groove]], true) };
+}
+
 function rearView(m) {
   const F = frame(V(...m.c), V(...m.n)), G = panorama(m.w / MM, m.h / MM, 17, .1), s = C.shell, ring = (d, h, x = 1, y = x, c = s) => [scale(grow(G, d), x, y), h, c];
   const shell = skin(F, [
@@ -112,7 +118,7 @@ function foldPlates(model, doors) {
 export function mirrorParts(model, spec) {
   if (!spec?.length) return [];
   foldPlates(model, spec.filter(m => m.rim));
-  return spec.map(m => m.rim ? doorMirror(m) : rearView(m));
+  return spec.map(m => m.rim ? doorMirror(m) : m.glass ? ownGlass(m) : rearView(m));
 }
 
 // A glass that shows only the scene's environment: its normals bulge (3.5 / m) and look 5 degrees up (the eye is above them),

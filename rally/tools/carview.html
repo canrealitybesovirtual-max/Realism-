@@ -27,17 +27,18 @@ const hide = P.get('hide') ? new RegExp(P.get('hide'), 'i') : null, only = P.get
 const nm = o => [o.name, o.parent?.name, o.material?.name].join('|');
 let car = null, root;
 if (P.has('game')) {
-  const { buildCar } = await import('../src/car/carModel.js'); const { CAR } = await import('../src/car/vehicle.js');
-  car = await buildCar(P.get('seed') || '1977', { id: P.get('game'), lod: +(P.get('lod') || 0) });
+  const { buildCar } = await import('../src/car/carModel.js'); const { CAR, useCar } = await import('../src/car/vehicle.js'); useCar(P.get('game'));
+  car = await buildCar(P.get('seed') || '1977', { id: P.get('game'), lod: +(P.get('lod') || 0), crew: !P.has('nocrew') });
   root = car.root; scene.add(root);
   // a vehicle stand-in: at rest on the ground
   const steer = +(P.get('steer') || 0) * CAR.maxSteer, L = +(P.get('L') || 0);
   const wb = CAR.front + CAR.rear, wheels = [0, 1, 2, 3].map(i => { const fz0 = CAR.mass * 9.81 * (i < 2 ? CAR.rear : CAR.front) / wb / 2, Lst = CAR.Lmax - fz0 / CAR.k[i];
     return { mount: new THREE.Vector3((i % 2 === 0 ? 1 : -1) * CAR.track / 2, CAR.wheelR - CAR.cogH + Lst, i < 2 ? CAR.front : -CAR.rear), L: Lst + L, angle: i < 2 ? steer : 0, spin: +(P.get('spin') || 0) }; });
-  const veh = { p: new THREE.Vector3(0, CAR.cogH + L, 0), q: new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), +(P.get('yaw') || 0)), wheels, steer, dist: { gravel: +(P.get('dirt') || 0) * 20000 }, speed: 0, rpm: 3500, gear: 3 };
+  const veh = { p: new THREE.Vector3(0, CAR.cogH + L, 0), q: new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), +(P.get('yaw') || 0)), wheels, steer, dist: { gravel: +(P.get('dirt') || 0) * 20000 }, speed: +(P.get("v") || 0) / 2.237, rpm: 3000, gear: 3, in: { throttle: .3, brake: 0 } };
   car.sync(veh, 0.016); if (car.setDirt) car.setDirt(+(P.get('dirt') || 0));
   if (P.has('dent')) { const d = P.get('dent').split(',').map(Number); car.dent(new THREE.Vector3(d[0], d[1], d[2]), d[3]); }
   car.cockpit.visible = P.has('cockpit'); if (car.setView) car.setView(P.has('cockpit') ? 'cockpit' : 'chase');
+  car.lamps.state.on = P.has('lamps'); car.lamps.state.bar = 1;
   car.drawGauges?.({ rpm: 5200, gear: 3, kmh: 87 });
   window.car = car; window.CAR = CAR; window.veh = veh;
 } else {
@@ -58,5 +59,6 @@ if (P.get('cam') === 'eye' && car) { root.updateMatrixWorld(true); const e = car
 else { const c = (P.get('cam') || '4.5,1.6,5.5,0,0.6,0').split(',').map(Number); cam.position.set(c[0], c[1], c[2]); cam.lookAt(c[3], c[4], c[5]); }
 window.frame = () => { renderer.render(scene, cam); const i = renderer.info.render; return { calls: i.calls, tris: i.triangles }; };
 await new Promise(r => setTimeout(r, +(P.get('wait') || 2500)));
+if (car?.crew) { for (let i = 0; i < 60; i++) car.crew.update(1 / 30, window.veh); }
 window.info = window.frame(); window.ready = true;
 </script></body></html>

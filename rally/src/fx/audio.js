@@ -21,6 +21,7 @@
 //    air absorption, pan and doppler from the camera; wind with speed; a limiter on the master
 //  - ambience per biome and weather, the start clock (recorded beeps, 385928)
 import { BIOMES, WEATHER } from '../gen/world.js';
+import { ROADCAR, CAR } from '../car/vehicle.js';
 
 const BASE = new URL('../../assets/audio/', import.meta.url).href;
 const ENGINE = [['rally_ext_1330', 1330], ['rally_ext_2500', 2500], ['rally_ext_4000', 4000], ['rally_ext_5600', 5600], ['rally_ext_6150', 6150]];
@@ -35,6 +36,9 @@ const BANKS = ['antilag/pops_814880', 'antilag/crackle_814880', 'surface/stones_
 const SHOTS = ['impact/car_crash', 'impact/metal_hit', 'impact/collision', 'impact/fast_collision', 'impact/clank_collision', 'impact/tree_trunk_hits', 'impact/rock_smash', 'impact/hood_impact',
   'gearbox/gear_select', 'antilag/antilag_bangs', 'antilag/backfire_reverb', 'surface/gravel_launch_336787', 'surface/puddle_splash', 'surface/puddle_car', 'start/beep_count', 'start/beep_go'];
 const AMB = { forest: 'ambience/forest_day', tarmac: 'ambience/forest_spring_afternoon', interstate: 'ambience/forest_spring_afternoon', mud: 'ambience/forest_spring_afternoon', snow: 'ambience/wind_in_trees', mountain: 'ambience/mountain_wind_birds', desert: 'ambience/wind_strong_2' };
+// The road cars' engine: loops of a Mercedes V8 at four steady speeds [take, rpm, seconds], and a bark for hard pulls. The takes
+// end near 2200 rpm, so the revs are compressed on the way to them: the top one is never sped up by more than ~1.5 x
+const V8 = { pad: .2, takes: [['lux-idle', 969, .8708], ['lux-low', 1445, 1.3518], ['lux-mid', 1822, 1.3582], ['lux-high', 2215, 2.1963]], rasp: .5117, siren: 4.5676 };
 const WHEEL_R = 0.31, PINION = 11, MESH = 23;   // tyre radius (m); diff pinion and gearbox mesh teeth (whine pitch)
 const C_SOUND = 343, REF_D = 12;                 // speed of sound (doppler); full level up to REF_D m (the chase camera's distance + its lag)
 let rs = 1; const rnd = () => (rs = (rs * 16807) % 2147483647) / 2147483647;   // sound variation only
@@ -160,6 +164,26 @@ export class CarAudio {
     });
     return gr;
   }
+  // a loop between the pads at the file's ends (no click at the seam)
+  seam(buf, len, dest) { const A = this.ctx, s = A.createBufferSource(), g = A.createGain(); s.buffer = buf; s.loop = true; s.loopStart = V8.pad; s.loopEnd = Math.min(buf.duration, V8.pad + len); g.gain.value = 0; s.connect(g).connect(dest); s.start(0, V8.pad + rnd() * len); return { s, g }; }
+  async roadEngine() {
+    const A = this.ctx, bufs = await Promise.all([...V8.takes.map(t => t[0]), 'rasp', 'siren-wail'].map(n => this.get('road/' + n)));
+    if (!bufs.slice(0, 5).every(Boolean)) return null;
+    const lp = A.createBiquadFilter(), shelf = A.createBiquadFilter(), out = A.createGain(), sub = A.createBiquadFilter();
+    lp.type = 'lowpass'; lp.Q.value = .5; shelf.type = 'lowshelf'; shelf.frequency.value = 150; shelf.gain.value = 8; sub.type = 'lowpass'; sub.frequency.value = 190; out.gain.value = 0;
+    lp.connect(shelf).connect(out).connect(this.engBus); sub.connect(out);
+    return { lp, out, takes: V8.takes.map(([, rpm, len], i) => ({ rpm, ...this.seam(bufs[i], len, lp) })), rasp: this.seam(bufs[4], V8.rasp, lp), sub: this.seam(bufs[0], V8.takes[0][2], sub), siren: bufs[5] ? this.seam(bufs[5], V8.siren, this.fxBus) : null };
+  }
+  roadUpdate(s, rpm, load, dop, inCabin, veh) {
+    const V = this.v8, L = V.takes, hi = clamp((rpm - 700) / 5500, 0, 1), a = 850 * (Math.max(rpm, 300) / 850) ** .68 * ROADCAR.sound.firing, x = Math.log(a);
+    let k = 0; while (k < L.length - 2 && x > Math.log(L[k + 1].rpm)) k++;
+    const f = clamp((x - Math.log(L[k].rpm)) / Math.log(L[k + 1].rpm / L[k].rpm), 0, 1) * Math.PI / 2;
+    for (let i = 0; i < L.length; i++) { s(L[i].g.gain, i === k ? Math.cos(f) : i === k + 1 ? Math.sin(f) : 0, .035); s(L[i].s.playbackRate, clamp(a / L[i].rpm, .45, 2.4) * dop, .02); }
+    s(V.out.gain, (inCabin ? .5 : .8) * (.55 + .45 * load) * (.75 + .35 * hi), .06); s(V.lp.frequency, 1000 + 4200 * (.25 + .75 * load) * (.45 + .55 * hi) + 2500 * hi, .05);
+    const hard = clamp((load - .6) / .4, 0, 1) * hi; s(V.rasp.g.gain, .28 * hard * hard, .05); s(V.rasp.s.playbackRate, (.75 + .55 * hi) * dop, .05);
+    s(V.sub.g.gain, .3 * (.55 + .45 * load), .05); s(V.sub.s.playbackRate, clamp(a / 969, .45, 2.4) * .5 * dop, .02);
+    if (V.siren) { s(V.siren.g.gain, this.siren ? (inCabin ? .22 : .6) : 0, .08); s(V.siren.s.playbackRate, dop, .02); }
+  }
   async load() {
     const A = this.ctx;
     // engine first (it is the sound that matters most)
@@ -176,8 +200,9 @@ export class CarAudio {
     const rHp = A.createBiquadFilter(); rHp.type = 'lowpass'; rHp.frequency.value = 3000; this.rasp = A.createGain(); this.rasp.gain.value = 0;
     this.eCut.connect(rLp).connect(rSh).connect(rHp).connect(this.rasp).connect(this.eOut);
     // grain player (no loops: see engine-grains.js); the old on-load loops only where AudioWorklet is missing
-    this.gr = await this.grains().catch(e => { console.warn('audio: engine grains unavailable, loops instead', e); return null; });
-    if (!this.gr) {
+    if (ROADCAR) this.v8 = await this.roadEngine();
+    this.gr = this.v8 ? null : await this.grains().catch(e => { console.warn('audio: engine grains unavailable, loops instead', e); return null; });
+    if (!this.gr && !this.v8) {
       const eng = await Promise.all(ENGINE.map(([n]) => this.get('engine/' + n)));
       if (eng.every(Boolean)) this.eng = eng.map((b, i) => ({ on: this.loop(b, this.eLoad), rpm: ENGINE[i][1] }));
     }
@@ -185,7 +210,7 @@ export class CarAudio {
       const cab = await Promise.all(CABIN.map(([n]) => this.get('engine/' + n)));
       if (cab.every(Boolean)) { this.cOut = A.createGain(); this.cOut.gain.value = 0; this.cOut.connect(this.engBus); this.cab = cab.map((b, i) => ({ ...this.loop(b, this.cOut), rpm: CABIN[i][1] })); }
     }
-    this.rec = !!(this.gr || this.eng);
+    this.rec = !!(this.gr || this.eng || this.v8);
     // surfaces: a roll loop per surface (each with its own tone filter), then the slip layers
     const sb = await Promise.all(Object.values(SURF).map(n => this.get(n)));
     this.sBus = A.createGain(); this.sBus.connect(this.fxBus);
@@ -254,7 +279,7 @@ export class CarAudio {
     if (!this.ctx) return; const A = this.ctx, t = A.currentTime, s = (p, v, k = 0.04) => p.setTargetAtTime(v, t, k);
     if (inCabin !== this.inWas) this.distWas = null; this.inWas = inCabin;
     this.place(veh, dt, inCabin);
-    const dop = this.dop, rpm = Math.max(800, veh.rpm), thr = veh.in.throttle * (veh.shiftT > 0 ? 0 : 1), f = rpm / 60 * 2, sp = Math.abs(veh.speed);
+    const dop = this.dop, rpm = Math.max(CAR.conv > 1 ? 600 : 800, veh.rpm), thr = veh.in.throttle * (veh.shiftT > 0 ? 0 : 1), f = rpm / 60 * 2, sp = Math.abs(veh.speed);
     // ---- mix: buses, inside (cabin resonance, body boom, muffling) vs outside (distance, air, pan)
     const mix = this.mix || {}; s(this.engBus.gain, mix.engine ?? 1, 0.1); s(this.fxBus.gain, mix.effects ?? 1, 0.1); s(this.bodyBus.gain, mix.effects ?? 1, 0.1);
     s(this.boom.gain, inCabin ? 6 : 0, 0.2); s(this.cabRes.gain, inCabin ? 6 : 0, 0.2);   // inside: boomy
@@ -266,7 +291,8 @@ export class CarAudio {
     const lift = thr < 0.1 && rpm > 1700;                        // overrun: throttle shut above idle
     this.ld += ((lift ? 0 : Math.max(thr, rpm < 1700 ? 0.35 : 0.15)) - this.ld) * Math.min(1, dt / (thr > this.ld ? 0.05 : 0.09));
     const load = this.ld;
-    if (this.rec && this.gr) {
+    if (this.v8) { s(this.synthK.gain, 0, 0.3); this.roadUpdate(s, veh.rpm, load, dop, inCabin, veh); }
+    else if (this.rec && this.gr) {
       s(this.synthK.gain, 0, 0.3);
       // sound rpm: the recordings' idle is a rally car's ~1700 rpm, the sim idles at 950: the low range is
       // compressed (950 -> 1600, 2600 and up unchanged) so the idle plays near its own pitch
@@ -311,7 +337,7 @@ export class CarAudio {
     // of anti-lag is always there (every R5 / Rally2 car runs it: bangs and crackle on each lift); the upgrade
     // (C.als) makes it bigger and also keeps the boost up
     const C = veh.C || {}, als = C.als || 0, alsS = Math.max(0.6, als);
-    const bT = Math.max(thr, lift ? als : 0) * clamp((rpm - 2300) / 2500, 0, 1);
+    const bT = ROADCAR ? 0 : Math.max(thr, lift ? als : 0) * clamp((rpm - 2300) / 2500, 0, 1);
     this.boost += (bT - this.boost) * Math.min(1, dt / (bT > this.boost ? 0.35 + (C.turboLag || 0) : 0.25));
     s(this.tb.frequency, 1900 + this.boost * 4300 + rpm * 0.15); s(this.tbG.gain, this.tw ? 0 : this.boost * this.boost * (this.rec ? 0.011 : 0.018) * (inCabin ? 1.3 : 1));
     // recorded compressor whistle (10.5 kHz at full boost in the take, played at ~3.8-8.9 kHz): pitch follows the
@@ -323,14 +349,14 @@ export class CarAudio {
     const pedal = veh.in.throttle;                               // the driver's foot (a shift cut is not a lift)
     // a lift from load: the dump valve vents the boost (flutter + the recorded spool-down whistle) and the
     // anti-lag fires a burst of bangs; then crackle and pops for as long as the overrun lasts
-    if (this.prevThr > 0.6 && pedal < 0.15 && !this.wasLift) {
+    if (!ROADCAR && this.prevThr > 0.6 && pedal < 0.15 && !this.wasLift) {
       if (this.boost > 0.3) { this.blowOff(this.boost, inCabin); this.shot('turbo/spooldown_496171', { gain: this.boost * (inCabin ? 0.9 : 0.7), rate: 0.85 + 0.2 * this.boost, dest: this.turboBus }); }
       if (rpm > 3000) this.bangs(inCabin, 0.7 + alsS * 0.3);
       this.wasLift = true; this.liftT = 0;
     } else if (pedal > 0.3) this.wasLift = false;
     // overrun: unburnt fuel lighting in the hot exhaust: dense crackle bursts and pops, thickest just after the lift
     this.liftT = (this.liftT ?? 9) + dt;
-    if (lift && rpm > 2800 && this.rec) {
+    if (lift && rpm > 2800 && this.rec && !ROADCAR) {
       this.crackT -= dt * (2.5 + 3.5 * alsS) * (rpm - 2300) / 3000 * (this.liftT < 1.2 ? 1.6 : 1);
       if (this.crackT < 0) {
         this.crackT = 0.08 + rnd() * 0.4;
@@ -344,14 +370,15 @@ export class CarAudio {
     s(this.wh1.frequency, 40 + wheelHz * fd * PINION, 0.03); s(this.wh2.frequency, 40 + wheelHz * fd * gr * MESH * 0.5, 0.03);
     s(this.whF.frequency, 500 + wheelHz * fd * PINION * 1.2, 0.05);
     const torq = Math.max(load, lift ? 0.6 : 0) * (veh.clutch ?? 1);
-    const whK = Math.min(1, sp / 25) * (0.25 + 0.75 * torq);
+    const whK = ROADCAR ? 0 : Math.min(1, sp / 25) * (0.25 + 0.75 * torq);
     s(this.whG.gain, this.gw ? 0 : whK * (inCabin ? 0.028 : 0.009), 0.06);
     // recorded straight-cut whine (a reverse-gear take, mesh tone ~362 Hz): pitched to the final-drive mesh
-    if (this.gw) { s(this.gw.s.playbackRate, clamp((40 + wheelHz * fd * PINION) / 362, 0.2, 4) * dop, 0.03); s(this.gw.g.gain, whK * (inCabin ? 0.08 : 0.025), 0.06); }
+    if (this.gw && !ROADCAR) { s(this.gw.s.playbackRate, clamp((40 + wheelHz * fd * PINION) / 362, 0.2, 4) * dop, 0.03); s(this.gw.g.gain, whK * (inCabin ? 0.08 : 0.025), 0.06); }
     // ---- gear rattle at idle (fallback: the grain player ticks it on the idle's firing pulses)
     s(this.rLfo.frequency, rpm / 30, 0.05);
     s(this.rG.gain, !this.gr && rpm < 1650 && thr < 0.15 && !veh.stalled ? (inCabin ? 0.05 : 0.018) * (1 - Math.min(1, sp / 8) * 0.5) : 0, 0.08);
     // ---- shift: dog-ring clunk (recorded select + a low thump), felt through the floor inside
+    if (ROADCAR) this.gearWas = veh.gear;   // an automatic: nothing to hear but the revs
     if (veh.gear !== this.gearWas) {
       if (veh.gear !== 1 && this.rec) this.shot('gearbox/gear_select', { gain: inCabin ? 0.45 : 0.1, rate: (veh.gear > this.gearWas ? 1 : 0.85) * (0.9 + rnd() * 0.2), lp: inCabin ? 0 : 2500, dest: this.bodyBus });
       this.burst(0.07, 110, inCabin ? 0.25 : 0.06, 'lowpass', this.bodyBus);

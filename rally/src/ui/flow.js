@@ -25,6 +25,7 @@ import { openSettings } from './settings.js';
 import { openCredits } from './credits.js';
 import { openGarage, garageOpen } from './garage.js';
 import { CARS } from '../car/carModel.js';
+import { useCar, carSpec, ROADCAR } from '../car/vehicle.js';
 import { TUNABLES, COMPOUNDS, UPGRADES, getGarage, setSetup, rangeOf, nextTier, buy, applySetup, parTime, autoCompound, forecast, gripTable } from '../car/setup.js';
 import { FINISHES, DEFAULT_LOOK } from './turntable.js';
 
@@ -59,7 +60,7 @@ const SURF_UI = [['gravel', 'Gravel', '#c9a46a'], ['asphalt', 'Tarmac', '#6f7c89
 const COMP_COL = { auto: '#7c8996', gravelSoft: '#ffd84a', gravelHard: '#e9edf1', tarmacSoft: '#ff5a4f', tarmacHard: '#58a6ff', wet: '#3ecf6e', mud: '#a0703a', snowStuds: '#b48cff' };
 const PAINTS = ['#ffffff', '#16171b', '#c8102e', '#0b4ea2', '#ffc21a', '#1e7a3c', '#f26b1d', '#8a929c', '#5b2a86', '#00a6b8'];
 const RIMS = ['', '#f2f2f2', '#c9a227', '#1a1a1a', '#9aa3ad', '#ff5a36', '#0b4ea2'];
-const CAR_UI = { fabia: { badge: 'R5', sub: 'Rally2 / R5 · 1.6 turbo · 4WD sequential' }, rallycar: { badge: 'NC', nc: true, sub: 'CC-BY-NC model: development only' } };
+const CAR_UI = { saloon97: { badge: 'V8', sub: '4.0 V8 · rear-wheel drive · 4-speed automatic' }, patrol04: { badge: 'Police', sub: '3.8 V6 · front-wheel drive · 4-speed automatic · light bar and siren (G)' }, fabia: { badge: 'R5', sub: 'Rally2 / R5 · 1.6 turbo · 4WD sequential' }, rallycar: { badge: 'NC', nc: true, sub: 'CC-BY-NC model: development only' } };
 const DRIVE_NOTE = { awd: 'Four-wheel drive: traction everywhere, the R5 way.', rwd: 'Rear-wheel drive: rotates on the throttle, a handful on loose roads.', fwd: 'Front-wheel drive: pulls itself through corners, pushes wide on power.' };
 const TUNE_UI = [
   ['rideH', 'side', 'Lower sits flatter on smooth roads but bottoms out on crests; higher keeps travel for jumps and ruts.'],
@@ -288,7 +289,7 @@ async function enterCar() {
   await showCar();
 }
 async function showCar() {
-  const id = $('car').value, tt = S.tt; if (!tt) return;
+  const id = $('car').value, tt = S.tt; useCar(id); if (!tt) return;
   $('flCarName').textContent = (CARS[id]?.name || id).replace(/\s*\(.*\)/, ''); $('flCarSub').textContent = CAR_UI[id]?.sub || '';
   if (tt.carId !== id || !tt.car) { $('flTTLoad').classList.remove('off'); await tt.setCar(id).catch(e => console.warn('turntable car', e)); }
   if (S.tt === tt) { $('flTTLoad').classList.add('off'); tt.setSetup(ttSetup()); if (S.tab === 'Paint') renderTab(); }
@@ -323,10 +324,11 @@ function tabCar(body) {
     cards.appendChild(btn('fl-carcard' + ($('car').value === id ? ' on' : ''), `<b>${c.name.replace(/\s*\(.*\)/, '')}</b><em class="${U.nc ? 'nc' : ''}">${U.badge || ''}</em><span>${U.sub || ''}</span>`, () => { setCtl('car', id, 'change'); renderTab(); showCar(); }));
   }
   body.append(cards, H2('Performance'));
-  const p = perf(), bars = h('div', 'fl-bars');
+  useCar($('car').value); const p = perf(), bars = h('div', 'fl-bars');
   const bar = (l, v, f, out) => `<div class="fl-bar"><span>${l}</span><u><i style="transform:scaleX(${Math.max(0.03, Math.min(1, f)).toFixed(3)})"></i></u><output>${out ?? v}</output></div>`;
-  bars.innerHTML = bar('Power', p.kw, p.kw / 320, p.kw + ' kW') + bar('Torque', p.nm, p.nm / 520, p.nm + ' N m') + bar('Weight', p.mass, p.mass / 1500, Math.round(p.mass) + ' kg') + bar('Power / wt', 0, (p.kw / p.mass * 1000) / 260, Math.round(p.kw / p.mass * 1000) + ' kW/t');
+  bars.innerHTML = bar('Power', p.kw, p.kw / 320, p.kw + ' kW') + bar('Torque', p.nm, p.nm / 520, p.nm + ' N m') + bar('Weight', p.mass, p.mass / 2000, Math.round(p.mass) + ' kg') + bar('Power / wt', 0, (p.kw / p.mass * 1000) / 260, Math.round(p.kw / p.mass * 1000) + ' kW/t');
   body.append(bars, H2('Drivetrain'));
+  if (ROADCAR) { body.append(h('p', 'fl-note', DRIVE_NOTE[carSpec($('car').value).drive]), h('p', 'fl-note', 'A road car, as its maker built it, on all-season tyres: Setup and Upgrades are for the rally car.')); return; }
   const note = h('p', 'fl-note', DRIVE_NOTE[$('drive').value]);
   body.append(seg([['awd', 'AWD'], ['rwd', 'RWD'], ['fwd', 'FWD']], $('drive').value, v => { setCtl('drive', v, 'change'); note.textContent = DRIVE_NOTE[v]; }), note);
   body.append(h('p', 'fl-note', 'Power, torque and weight follow your upgrades (Upgrades tab).'));
@@ -412,7 +414,7 @@ function summary() {
   const stat = (v, l) => `<div class="fl-stat"><b>${v}</b><span>${l}</span></div>`;
   const img = $('flCarSnap'); if (S.snap) { img.src = S.snap; img.hidden = false; } else img.hidden = true;
   $('flSummary').innerHTML = (p ? stat(`${BIOMES[p.w.biome].name} · ${(p.road.L / 1000).toFixed(1)} km`, 'Stage') + stat(`${WEATHER_UI[p.w.weather]?.[0]} · ${TOD[$('tod').value]?.[0]}`, 'Conditions') + stat(fmtT(p.par), 'Par time') : '') +
-    stat(`${(CARS[id]?.name || id).replace(/\s*\(.*\)/, '')} · ${$('drive').value.toUpperCase()}`, 'Car') + stat(`<i style="display:inline-block;width:11px;height:11px;border-radius:50%;background:${S.look.paint};vertical-align:-1px;border:1px solid #fff4"></i> ${FINISHES[S.look.finish]?.label || ''}${S.look.livery === false ? ' solid' : ' livery'}`, 'Paint') +
+    stat(`${(CARS[id]?.name || id).replace(/\s*\(.*\)/, '')} · ${(carSpec(id).drive || $('drive').value).toUpperCase()}`, 'Car') + stat(`<i style="display:inline-block;width:11px;height:11px;border-radius:50%;background:${S.look.paint};vertical-align:-1px;border:1px solid #fff4"></i> ${FINISHES[S.look.finish]?.label || ''}${S.look.livery === false ? ' solid' : ' livery'}`, 'Paint') +
     stat(tyre || '', 'Tyres') + stat(money(g.money), 'Wallet') + stat(p ? `seed ${p.w.seedText}` : '', 'Seed');
 }
 

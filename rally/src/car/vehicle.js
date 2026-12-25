@@ -19,6 +19,7 @@ import { nearest, at, DS } from '../gen/road.js';
 import { deckAt, netNearest } from '../gen/highway.js';
 import { BIOMES, WEATHER } from '../gen/world.js';
 import { Assists } from './assists.js';
+import { ROAD } from './specs.js';
 import { conditions, stateAt, racingLine, surfaceGrip, puddleAt, gripFactors, describe, SNOW_MU } from './grip.js';
 
 // Surface tyre parameters: mu = peak lateral grip, mx = longitudinal / lateral grip (loose
@@ -59,9 +60,9 @@ export const CAR = {
   // ratios with the long 2.2 final drive (owner: 5th reaches the cut at the drag-limited top speed): 1st runs out near
   // 95 km/h, the steps close up toward 5th (1.48 1.41 1.39 1.35), so a full-throttle shift
   // near the cut lands at 4950-5450 rpm, just past the torque plateau; reverse reaches about 95 km/h
-  gears: [-4.3, 0, 4.3, 2.9, 2.05, 1.48, 1.1], final: 2.2, Ie: 0.17, clutchT: 650,
+  gears: [-4.3, 0, 4.3, 2.9, 2.05, 1.48, 1.1], final: 2.2, Ie: 0.17, clutchT: 650, conv: 1,   // conv: a torque converter's gain at stall (1: a plain clutch)
   CdA: 0.18, ClA: 0.35,   // CdA (m^2): owner choice, far below a real R5 (about 0.78): about 235 mph stock at the rev cut in top gear, 300+ fully upgraded
-  box: new THREE.Vector3(0.91, 0.72, 2.0), boxY: 0.42,   // body half extents (model: 1.82 x 3.99 m)
+  box: new THREE.Vector3(0.91, 0.72, 2.0), boxY: 0.42, boxZ: 0,   // body half extents (model: 1.82 x 3.99 m)
   // Setup and upgrade terms (src/car/setup.js). The defaults are the stock car, identical to the tuned
   // baseline: rideH raises the body on its wheels (m); toe per axle (rad, + = toe-in); gripY / gripX
   // per axle scale lateral / longitudinal tyre grip (camber, pressure); tyreWear / tyreHeat per axle;
@@ -90,7 +91,7 @@ export const TUNE = {
   dKnee: 0.3, dHiB: 0.7, dHiR: 0.45,
   trailP: 0.035, trailM: 0.018,                                         // self-aligning torque: pneumatic trail at zero slip, caster trail (m)
   vLow: 3, vSlide: 2, zLow: 0.8, kMax: 1.1, aMax: 1.1, loadCap: 3.5,              // low-speed tyre damping below vLow (m/s), slip caps
-  idle: 950, revCut: 7600, upRpm: 6500, downRpm: 4400, eta: 0.9, clutchCv: 25,
+  idle: 950, revCut: 7600, upRpm: 6500, downRpm: 4400, partRpm: 5200, eta: 0.9, clutchCv: 25,
   biteLo: 1400, biteHi: 3000, biteW: 2100, startRpm: 4800,             // auto clutch: starts to bite at biteLo (feathered) .. biteHi (flat out), full biteW later; two-step limiter while held on the handbrake
   centreK: 300, centreCap: 1500, lsdPre: 120, lsdBias: 0.45, lsdK: 90,   // centre coupling; plated LSD (front)
   // brake discs: heat capacity front / rear (J/K, about 10 and 7 kg of steel), cooling (1/s, + per m/s of air), fade
@@ -100,6 +101,21 @@ export const TUNE = {
   pudDrag: 1.4, pudV2: 730,
   lsdPreR: 120, lsdBiasR: 0.45,                                          // plated LSD (rear)
 };
+// The chosen car (CARS in carModel.js): its figures written over the tables above, in place, before anything reads them.
+// carSpec(id): any car's { car, tune, drive, road } without choosing it (another player's car, the menu).
+const STOCK = { car: carParams(), tune: { ...TUNE }, torque: TORQUE.slice() }, specs = new Map();
+export function carSpec(id) {
+  if (!specs.has(id)) { const R = ROAD[id], car = carParams(STOCK.car);
+    if (R) for (const [k, v] of Object.entries(R.car)) car[k] = car[k]?.isVector3 ? new THREE.Vector3(...v) : v;
+    specs.set(id, { car, tune: { ...STOCK.tune, ...R?.tune }, torque: R?.torque || STOCK.torque, drive: R?.drive || null, road: R ? { id, sound: R.sound } : null }); }
+  return specs.get(id);
+}
+export let ROADCAR = null;   // the chosen car's { id, sound } if it is a road car
+export function useCar(id) {
+  const S = carSpec(id); Object.assign(CAR, carParams(S.car)); Object.assign(TUNE, S.tune); TORQUE.splice(0, TORQUE.length, ...S.torque); ROADCAR = S.road; return S;
+}
+// peaks of the engine: { nm, kw }
+export const enginePeak = () => { let nm = 0, kw = 0; for (let r = 1000; r <= TUNE.revCut; r += 50) { const t = torqueAt(r); nm = Math.max(nm, t); kw = Math.max(kw, t * r / 9549); } return { nm, kw }; };
 const g = 11.5, DT = 1 / 240; // owner: heavier than real 9.81 for a planted feel
 export const GRAV = g, STEP = DT;   // tests (tools/tests/jump.mjs) measure against the sim's own gravity and step
 const v3 = () => new THREE.Vector3();
@@ -510,7 +526,8 @@ export class Vehicle {
       else if (this.locked) Tin = Te * gr * U.eta;
       else { let wDk = 0; for (let wi = 0; wi < 4; wi++) if (W[wi].front ? dF : dR) wDk += W[wi].omega; wDk /= nD;
         const Tc = clamp((this.omegaE - wDk * gr) * U.clutchCv, -cap, cap);
-        Tin = Tc * gr * U.eta; this.omegaE += (Te - Tc) / C.Ie * h;
+        // a converter multiplies the torque while its turbine lags the pump, down to 1 as it couples
+        Tin = Tc * gr * U.eta * (C.conv > 1 && Tc > 0 ? 1 + (C.conv - 1) * clamp(1 - Math.abs(wDk * gr) / Math.max(this.omegaE, 1) / .86, 0, 1) : 1); this.omegaE += (Te - Tc) / C.Ie * h;
         this.omegaE = clamp(this.omegaE, eMin, (U.revCut + 400) / RPM); }
       let TF = 0, TR = 0;
       if (awd) {
@@ -599,8 +616,8 @@ export class Vehicle {
     // ---- gearbox (auto)
     if (this.auto && !shifting && this.gear >= 2) {
       // up at a point that follows the pedal, as a driver does: flat out each gear revs to just under the
-      // cut, part throttle shifts early (5200 rpm at 30 % pedal)
-      const up = this.rpm > 5200 + (U.revCut - 250 - 5200) * clamp((thr - 0.3) / 0.6, 0, 1);
+      // cut, part throttle shifts early (partRpm, 5200, at 30 % pedal)
+      const up = this.rpm > U.partRpm + (U.revCut - 250 - U.partRpm) * clamp((thr - 0.3) / 0.6, 0, 1);
       // and only when the road speed (not a spinning wheel) keeps the next gear above the downshift point,
       // else wheelspin shifts up and the regained grip shifts straight back down (hunting)
       const roadNext = this.gear < C.gears.length - 1 ? Math.abs(sp) / R * C.gears[this.gear + 1] * C.final * RPM : 0;
@@ -649,7 +666,7 @@ export class Vehicle {
     // 12 hull points: 8 box corners at sill / roof level + 4 bumper / door midpoints
     const pts = this._pts || (this._pts = [
       [1, -0.3, 1], [-1, -0.3, 1], [1, -0.3, -1], [-1, -0.3, -1], [0.9, 1.1, 0.45], [-0.9, 1.1, 0.45], [0.9, 1.1, -0.6], [-0.9, 1.1, -0.6],
-      [0, -0.2, 1.06], [0, -0.2, -1.04], [1.02, 0.3, 0], [-1.02, 0.3, 0]].map(a => new THREE.Vector3(a[0] * B.x, a[1] * B.y + (C.boxY - C.cogH), a[2] * B.z)));
+      [0, -0.2, 1.06], [0, -0.2, -1.04], [1.02, 0.3, 0], [-1.02, 0.3, 0]].map(a => new THREE.Vector3(a[0] * B.x, a[1] * B.y + (C.boxY - C.cogH), a[2] * B.z + C.boxZ)));
     const wp = T.wp, r = T.r, vp = T.vp, n = T.n, ft = T.ft, f = T.f;
     for (let i = 0; i < pts.length; i++) {
       const lp = pts[i];
@@ -697,7 +714,7 @@ export class Vehicle {
       if (o.y + o.h < this.p.y - C.cogH + 0.25 || o.y > this.p.y + 1.2) continue;     // passes under the body (or stands above the roof, up a bank)
       const dx = o.x - this.p.x, dz = o.z - this.p.z;
       if (dx * dx + dz * dz > (o.r + reach) * (o.r + reach)) continue;
-      const lx = dx * left.x + dz * left.z, lz = dx * fwd.x + dz * fwd.z;     // local (x left, z fwd)
+      const lx = dx * left.x + dz * left.z, lz = dx * fwd.x + dz * fwd.z - C.boxZ;     // local (x left, z fwd), from the body's middle
       let cx = clamp(lx, -B.x, B.x), cz = clamp(lz, -B.z, B.z);
       let ex = lx - cx, ez = lz - cz, dist = Math.sqrt(ex * ex + ez * ez);
       if (dist >= o.r) continue;

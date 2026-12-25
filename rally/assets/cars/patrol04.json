@@ -1,0 +1,129 @@
+{
+ "id": "patrol04",
+ "credit": "\"Chevrolet Impala Highway Patrol\", Sketchfab (author and licence not recorded in the interstate game)",
+ "licence": "not recorded",
+ "lhd": true,
+ "wheels": [
+  {
+   "c": [
+    0.79,
+    0.338,
+    1.4413
+   ],
+   "r": 0.337,
+   "width": 0.2295
+  },
+  {
+   "c": [
+    -0.79,
+    0.338,
+    1.4413
+   ],
+   "r": 0.337,
+   "width": 0.2295
+  },
+  {
+   "c": [
+    0.79,
+    0.338,
+    -1.4153
+   ],
+   "r": 0.337,
+   "width": 0.2295
+  },
+  {
+   "c": [
+    -0.79,
+    0.338,
+    -1.4153
+   ],
+   "r": 0.337,
+   "width": 0.2295
+  }
+ ],
+ "wheelbase": 2.8566,
+ "track": 1.58,
+ "wheelR": 0.337,
+ "sw": {
+  "hub": [
+   0.356,
+   0.96,
+   0.436
+  ],
+  "normal": [
+   0,
+   -0.179,
+   0.984
+  ],
+  "tilt": 0.18,
+  "yaw": 0
+ },
+ "body": {
+  "min": [
+   -1.093,
+   0.161,
+   -2.54
+  ],
+  "max": [
+   1.093,
+   1.699,
+   2.538
+  ]
+ },
+ "tris": 82507,
+ "parts": {
+  "paint": 19558,
+  "rim0": 4800,
+  "rim1": 4734,
+  "rim2": 4754,
+  "rim3": 4714,
+  "body": 18248,
+  "sw": 1409,
+  "interior": 8413,
+  "glass": 1757,
+  "needle_spd": 92,
+  "needle_rpm": 92,
+  "tyre0": 3024,
+  "disc0": 400,
+  "hub0": 60,
+  "tyre1": 3024,
+  "disc1": 400,
+  "hub1": 60,
+  "tyre2": 3024,
+  "disc2": 400,
+  "hub2": 60,
+  "tyre3": 3024,
+  "disc3": 400,
+  "hub3": 60
+ },
+ "kb": 1411,
+ "lod1": {
+  "tris": 24334,
+  "kb": 604,
+  "parts": {
+   "paint": 5997,
+   "rim0": 948,
+   "rim1": 965,
+   "rim2": 947,
+   "rim3": 954,
+   "body": 6962,
+   "sw": 599,
+   "interior": 3009,
+   "glass": 703,
+   "needle_spd": 44,
+   "needle_rpm": 42,
+   "tyre0": 700,
+   "disc0": 59,
+   "hub0": 32,
+   "tyre1": 700,
+   "disc1": 62,
+   "hub1": 30,
+   "tyre2": 700,
+   "disc2": 60,
+   "hub2": 30,
+   "tyre3": 700,
+   "disc3": 59,
+   "hub3": 32
+  }
+ }
+}

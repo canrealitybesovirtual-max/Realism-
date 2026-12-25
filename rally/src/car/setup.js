@@ -33,7 +33,8 @@
 //   repairCost(damage, owned?)  service cost of a damage record { front, rear, left, right, engine }
 //   repair()            pays for the carried damage: { ok, cost, money }
 //   startDamage(veh)    copies the carried (unrepaired) damage into veh.damage at a stage start
-import { CAR, TUNE, carParams, GRAV } from './vehicle.js';
+import { CAR, TUNE, carParams, GRAV, ROADCAR, enginePeak } from './vehicle.js';
+import { ROAD_TYRE } from './specs.js';
 import { speedProfile } from './autopilot.js';
 import { DS } from '../gen/road.js';
 import { finishS } from '../stage/finish.js';
@@ -283,6 +284,11 @@ function camberFx(c, tarmac) {
 }
 
 export function applySetup(veh, setup = getGarage().setup, owned = getGarage().owned, { place = true } = {}) {
+  if (ROADCAR) {   // a road car comes as its maker built it: the workshop's parts and settings are the rally car's
+    veh.C = carParams(); veh.U = { ...TUNE }; veh.tyreMod = Object.fromEntries(Object.entries(ROAD_TYRE).map(([k, v]) => [k, { ...v }])); veh.lightRange = 1; veh.repairK = 1; veh.configure();
+    if (place && veh.road) veh.resetTo(Math.max(veh.s, 20), veh.d);
+    const e = enginePeak(); return { mass: CAR.mass, nm: Math.round(e.nm), kw: Math.round(e.kw), compound: 'road', grip: Object.fromEntries(SURFS.map(k => [k, ROAD_TYRE[k].grip])) };
+  }
   const s = validSetup(setup, owned), f = upgradeFx(owned), C = carParams(), U = { ...TUNE };
   // mass: inertia follows the mass, 70 % of it (crew and the heavy core stay)
   C.CdA = CAR.CdA * f.drag;

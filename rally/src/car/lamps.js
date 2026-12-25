@@ -27,6 +27,8 @@ export const LAMP = { low: 25000, high: 150000, tail: 4, brake: 80, colour: [1.0
 // lamp centres, model frame (x left, y up, z forward; ground at y 0): the left lamp, mirrored for the right
 const SPEC = {
   fabia: { head: [0.6, 0.635, 1.93], tail: [0.66, 0.8, -1.72], mat: 'mat_7' },
+  saloon97: { head: [.6, .7, 2.3], tail: [.68, .79, -2.40], mats: { lamp_head: 'head', lamp_tail: 'tail' } },
+  patrol04: { head: [.68, .68, 2.16], tail: [.6, .94, -2.36], mats: { lamp_head: 'head', lamp_tail: 'tail', lamp_tail0: 'tail', bar_red: 'red', bar_blue: 'blue' }, bar: true },
   rallycar: { head: [0.6, 0.6, 1.92], tail: [0.66, 0.74, -1.96], mats: { headlights: 'head', taillight: 'tail', fog_lights: 'head' } },
 };
 // the upgrade's lamps (model frame): light bar on the roof's front edge, pod on the bonnet nose
@@ -115,13 +117,13 @@ export function plateLamp(m) {
   m.customProgramCacheKey = () => (key ? key() : '') + 'plate1';
 }
 const PLATE = { value: 0 };
-function lampMaterial(mat, uK, kind) {   // rallycar: the GLB's own lamp material, its emissive map scaled
+function lampMaterial(mat, uK, kind, uBar) {   // rallycar: the GLB's own lamp material, its emissive map scaled
   const prev = mat.onBeforeCompile, key = mat.customProgramCacheKey?.bind(mat);
-  mat.emissive?.setRGB(1, 1, 1);
+  if (mat.emissiveMap) mat.emissive.setRGB(1, 1, 1);   // (without a map: the lens's own colour)
   mat.onBeforeCompile = (sh, r) => {
-    prev?.call(mat, sh, r); sh.uniforms.uLampK = uK;
-    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nuniform vec4 uLampK;')
-      .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>\n totalEmissiveRadiance *= ${kind === 'tail' ? 'uLampK.y' : 'uLampK.x'};`);
+    prev?.call(mat, sh, r); sh.uniforms.uLampK = uK; sh.uniforms.uBar = uBar;
+    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nuniform vec4 uLampK; uniform vec2 uBar;')
+      .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>\n totalEmissiveRadiance *= ${{ tail: 'uLampK.y', head: 'uLampK.x', red: 'uBar.x', blue: 'uBar.y' }[kind]};`);
   };
   mat.customProgramCacheKey = () => (key ? key() : '') + 'lampmat' + kind;
 }
@@ -250,11 +252,12 @@ const _m = new THREE.Matrix4(), _v = new THREE.Vector3(), _c = new THREE.Vector3
 export function carLamps({ id, model, groups }) {
   const S = SPEC[id] || SPEC.fabia;
   const uK = { value: new THREE.Vector4() };   // lens emission: head, tail (+ brake), -, aux
+  const uBar = { value: new THREE.Vector2() };   // the light bar: its red and its blue half
   const seen = new Set();
   for (const g of groups) g?.traverse(o => {
     if (!o.isMesh || seen.has(o.material)) return; const m = o.material; seen.add(m);
     if (S.mat && m.name === S.mat) lampGlass(m, uK);
-    else if (S.mats?.[m.name]) lampMaterial(m, uK, S.mats[m.name]);
+    else if (S.mats?.[m.name]) lampMaterial(m, uK, S.mats[m.name], uBar);
   });
   const hl = S.head, tl = S.tail;
   const glare = glareMesh([[hl[0], hl[1], hl[2], 0], [-hl[0], hl[1], hl[2], 0], [tl[0], tl[1], tl[2], 1], [-tl[0], tl[1], tl[2], 1]]);
@@ -264,7 +267,7 @@ export function carLamps({ id, model, groups }) {
   const st = { on: false, high: false, brake: 0, kit: 0, beam: false, beamK: 1 };
   let kitObj = null, kitGlare = null, beam = null, lastT = 0;
   const api = {
-    state: st, glare, set,
+    state: st, glare, set, bar: !!S.bar,
     // the lights upgrade: 0 none, 1 bar, 2 pod (from veh.lightRange: the garage can fit one before the start)
     setKit(k) {
       if (k === st.kit) return; st.kit = k;
@@ -287,6 +290,8 @@ export function carLamps({ id, model, groups }) {
       const exp = LOOK.exposure || 1, white = 60 / exp;
       uK.value.set(on ? Math.min(hi ? LAMP.lens.high : LAMP.lens.low, white) : 0, Math.min((on ? LAMP.lens.tail : 0) + br * LAMP.lens.brake, 25 / exp), 0, aux > 0 ? Math.min(LAMP.lens.aux, white) : 0);
       if (player) PLATE.value = on ? 2.5 * LUX * lampVisibility() : 0;
+      // the bar: three quick flashes red, three blue, ~1.4 rounds a second
+      if (S.bar) { const p = (now / 700) % 1, f = p * 2 % 1, lit = st.bar && f < .72 && f * 25 % 6 < 3.4 ? white * .8 : 0; uBar.value.set(p < .5 ? lit : 0, p < .5 ? 0 : lit); }
       const tail = (on ? LAMP.tail : 0) + br * LAMP.brake, fog = (model.parent?.parent?.fog?.density ?? 0);
       for (const gm of [glare, kitGlare]) if (gm) { const u = gm.material.uniforms; u.uLvl.value.set(on ? LAMP.low : 0, hi ? LAMP.high : 0, aux * (KIT[st.kit]?.bar ? 2 : 0.5), tail); u.uExp.value = exp; u.uFog.value = fog; gm.visible = on || br > 0; }
       // world set: lamp centres, axes, levels (cd x LUX is applied in src/render/lamps.js)
