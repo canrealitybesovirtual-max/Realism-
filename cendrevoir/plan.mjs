@@ -314,6 +314,8 @@ export function churchParts(c = CHURCH) {
 }
 
 // small solid features
+// cast-iron drains out in the open of the squares and courts (clutter.mjs moves each to the nearest free spot), so the rain has somewhere to go
+export const SQUARE_DRAINS = [[-9, -58], [9, -58], [14, -69], [-8, -87], [12, -92], [24, -99], [41, -48], [48, -64], [64, -48.5], [70, -64], [85, -48.5], [93, -66], [96, -88], [-91.5, -55], [-36, -47], [-33, 46], [33, 46], [-24, 80], [24, 80]];
 export const FEATURES = [
   { id: 'puits', name: 'The old well', kind: 'well', x: -97, z: -58, r: 0.95, h: 0.95 },
   { id: 'fontaine', name: 'Wall fountain', kind: 'fountain', x: -43.4, z: -45, w: 2.2, d: 1.2, h: 0.7 },

@@ -3,11 +3,11 @@
 //   edges and in the worn hollows of the squares and wharves, never at a door or over a drain, nor under a vault or a
 //   bridge. The fifth of the paving that lies lowest is ranked, so the level (climate.mjs pud) drowns it hollow by
 //   hollow and gives it back the same way. The ground's own shader draws the water (tex.mjs, rainglsl.mjs).
-// - Gutters: streams run along the street gutters into the drain grates from half way to the next one, wider toward the
-//   grate, carrying the odd leaf.
+// - Gutters and every thread that leads to them: waterways.mjs.
 // - Downpipes gush over the pavement from their shoes; in a downpour the choked gutters above spill over in ropes, and
 //   the market's canopies empty themselves off their back edge.
 // - Your feet: every step in standing water throws up a spray of drops and sends rings across it.
+import { makeWaterways } from './waterways.mjs';
 const hs = (a, b) => { const h = Math.sin(a * 127.1 + b * 311.7) * 43758.5453; return h - Math.floor(h); };
 const vn = (x, z) => { const i = Math.floor(x), j = Math.floor(z), f = x - i, g = z - j, u = f * f * (3 - 2 * f), v = g * g * (3 - 2 * g); return (hs(i, j) * (1 - u) + hs(i + 1, j) * u) * (1 - v) + (hs(i, j + 1) * (1 - u) + hs(i + 1, j + 1) * u) * v; };
 
@@ -39,6 +39,11 @@ export function lowSpots(P, S, plots, drains = [], doors = []) {
   for (let k = 0; k < W * H; k++) { let r = 0; if (f[k] >= cut) { let lo = 0, hi = v.length; while (lo < hi) { const m = (lo + hi) >> 1; if (v[m] < f[k]) lo = m + 1; else hi = m; } r = Math.max(1, Math.round((lo / v.length - 0.8) / 0.2 * 255)); n++; }
     data[k * 4] = r; data[k * 4 + 1] = open[k]; data[k * 4 + 2] = low[k]; data[k * 4 + 3] = 255; }
   void top;
+  // A: how much sun a spot gets between ten and four in October (the houses' shade): what the rain left dries there first
+  { const sky = new Float32Array(W * H); for (const p of plots) if (!(p.under > 0)) { const h = (p.eaves ?? 8) + 1.5; cells(p, 0, k => { if (h > sky[k]) sky[k] = h; }); }
+    for (let k = 0; k < W * H; k++) { data[k * 4 + 3] = open[k] ? 255 : 0; if (f[k] < -5 || f[k] === -1 || !open[k]) continue; const i = k % W, j = (k - i) / W; let n = 0;
+      for (const [a, b, t] of [[0.75, 0.66, 0.47], [0, 1, 0.78], [-0.8, 0.6, 0.4]]) { let lit = 1; for (let d = 2; d < 72; d += 2.4) { const q = Math.floor(j + b * d) * W + Math.floor(i + a * d); if (q >= sky.length) break; if (sky[q] > d * C * t) { lit = 0; break; } } n += lit; }
+      data[k * 4 + 3] = Math.round(n * 85); } }
   const at = (x, z, ch = 0) => { const u = (x - X0) / C - 0.5, w = (z - Z0) / C - 0.5, i = Math.floor(u), j = Math.floor(w), a = u - i, b = w - j; if (i < 0 || j < 0 || i + 1 >= W || j + 1 >= H) return 0;
     const q = (ii, jj) => data[(jj * W + ii) * 4 + ch] / 255; return (q(i, j) * (1 - a) + q(i + 1, j) * a) * (1 - b) + (q(i, j + 1) * (1 - a) + q(i + 1, j + 1) * a) * b; };
   return { data, W, H, X0, Z0, C, at, paved: v.length, low: n };
@@ -70,42 +75,8 @@ export function makeRunoff(THREE, o) {
           gl_FragColor *= 1.0 - smoothstep(fogNear, fogFar, vFogDepth);
         #endif`;
   // ------------------------------------------------ the gutter streams
-  const runs = gutterRuns(P, T.surf, plots, grates);
-  const streams = (() => {
-    const pos = [], fl = [], idx = [];
-    for (const r of runs) { const n = Math.max(2, Math.ceil(r.L / 0.8)), base = pos.length / 3, nx = -r.dz, nz = r.dx;
-      for (let i = 0; i <= n; i++) { const s = r.L * i / n, wob = Math.sin(s * 1.3 + r.x) * 0.035, x = r.x + r.dx * s + nx * wob, z = r.z + r.dz * s + nz * wob, y = P.terrainY(x, z) + 0.011;
-        for (const a of [-1, 1]) { pos.push(x + nx * a * 0.3, y, z + nz * a * 0.3); fl.push(s, a, r.L, hs(r.x, r.z + r.dx) * 60); } }
-      for (let i = 0; i < n; i++) { const a = base + i * 2; idx.push(a, a + 1, a + 2, a + 1, a + 3, a + 2); } }
-    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('aF', new THREE.Float32BufferAttribute(fl, 4)); g.setIndex(idx);
-    const m = new THREE.ShaderMaterial({ uniforms: { ...fog(), uT: U.uT, uFlow: U.uFlow, uSky: U.uSky, uAir: U.uAir }, transparent: true, premultipliedAlpha: true, depthWrite: false, fog: true, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -5, polygonOffsetUnits: -5,
-      vertexShader: `attribute vec4 aF; varying vec4 vF; varying vec3 vW;
-        #include <fog_pars_vertex>
-        void main() { vF = aF; vW = position; vec4 mvPosition = modelViewMatrix * vec4(position, 1.0); gl_Position = projectionMatrix * mvPosition;
-          #include <fog_vertex>
-        }`,
-      fragmentShader: `uniform float uT, uFlow; uniform vec3 uSky, uAir; varying vec4 vF; varying vec3 vW;
-        #include <fog_pars_fragment>
-        ${NOI}
-        void main() {
-          float s = vF.x, L = vF.z, sd = vF.w, run = (0.55 + 0.6 * uFlow) * uT, near = 1.0 - s / L;              // s: metres to the drain; the water runs toward it
-          float w = (0.26 + 0.74 * near) * (0.3 + 0.75 * uFlow) * smoothstep(0.0, 0.25, uFlow * 1.6 - (1.0 - near) * 0.75) ;     // it starts at the drains and reaches further up as the street fills
-          float D = distance(cameraPosition, vW), nr = 1.0 - smoothstep(3.5, 11.0, D);
-          w *= 0.35 + 0.95 * smoothstep(0.2, 0.8, vn(vec2(s * 0.9 + sd, 3.0)) * 0.65 + vn(vec2(s * 2.7 + sd, 9.0)) * 0.35);                         // it pools in the dips between the setts and squeezes through the next joint
-          float e = abs(vF.y) + (vn(vec2(s * 7.0 + run * 2.0, vF.y * 2.0 + sd)) - 0.5) * 0.16, wat = smoothstep(w, w - 0.12, e);
-          if (wat < 0.02) discard;
-          vec2 q = vec2(s + run, vF.y * 0.3);
-          float n1 = vn(q * vec2(5.0, 16.0) + sd), n2 = vn(q * vec2(11.0, 34.0) + vec2(sd, run * 1.4)), rip = n1 * 0.6 + n2 * 0.4;
-          vec3 V = normalize(cameraPosition - vW), N = normalize(vec3((n1 - 0.5) * 0.7, 1.0, (n2 - 0.5) * 0.7)); float c = max(dot(V, N), 0.0), fr = 0.03 + 0.97 * pow(1.0 - c, 4.0);
-          vec3 col = mix(uSky * 0.16, uSky * 0.9, smoothstep(0.25, 0.75, reflect(-V, N).y)) * min(fr, 0.6) + uSky * smoothstep(0.66, 0.8, rip) * (0.03 + 0.09 * nr);                  // dark water under the houses across the way, bright threads where it runs
-          float foam = smoothstep(0.55, 0.8, n2 + 0.35 * smoothstep(0.7, 0.0, s)) * uFlow * (0.05 + 0.25 * nr); col = mix(col, uAir * 0.6, foam); float a = 0.5 + 0.2 * fr + foam * 0.3;
-          vec2 lc = vec2((s + run * 0.8) / 1.7, sd), li = floor(lc); float lh = hh(li + 0.7);                                                        // a leaf comes down now and then
-          if (lh < 0.3) { vec2 ld = vec2((fract(lc.x) - 0.5) * 1.7, vF.y * 0.3 - (hh(li + 4.0) - 0.5) * 0.16 * w); float la = lh * 40.0 + uT * 0.7; ld = mat2(cos(la), -sin(la), sin(la), cos(la)) * ld;
-            if (abs(ld.x) < 0.042 && abs(ld.y) < 0.022 * (1.0 - abs(ld.x) * 14.0)) { col = mix(vec3(0.3, 0.17, 0.05), vec3(0.42, 0.3, 0.08), fract(lh * 91.0)) * dot(uSky, vec3(0.6)); a = 1.0; } }
-          gl_FragColor = vec4(col * wat, a * wat);
-          ${FOGF}
-        }` });
-    const me = new THREE.Mesh(g, m); me.renderOrder = 3; me.visible = false; scene.add(me); return me; })();
+  const runs = gutterRuns(P, T.surf, plots, grates.filter(g => !g.sq));
+  const WAYS = makeWaterways(THREE, { scene, P, T, grates, pipes: CLUT.pipeAll ?? [], runs, LS, WU, water: o.water, setts: o.setts, iron: o.iron, fall: o.fall, lite });   // every thread from the downpipes to the drains (waterways.mjs)
 
   // ------------------------------------------------ water falling: gutters spilling over, the canopies' back edges
   const pours = [];                                                       // { x, y, z, n: [nx, nz], H, w, v0, th }
@@ -194,6 +165,7 @@ export function makeRunoff(THREE, o) {
     const L = WU.uPudL.value; let v = 0;
     if (L > 0.02 && LS.at(x, z, y < -1 ? 2 : 1) > 0.5) v = Math.max(0, Math.min(1, (LS.at(x, z) - (1 - 0.62 * L)) * 8));
     for (const p of PUD?.pools ?? []) { const dx = x - p.x, dz = z - p.z; if (Math.abs(dx) + Math.abs(dz) > 3 || Math.abs(y - p.y) > 0.6) continue; const c = Math.cos(p.yaw), s = Math.sin(p.yaw), a = (dx * c - dz * s) / p.W, b = (dx * s + dz * c) / p.L; if (Math.hypot(a, b) < PUD.shore) v = Math.max(v, 0.8); }
+    if (y > -1 && Math.abs(y - P.terrainY(x, z)) < 0.2) v = Math.max(v, 0.6 * WAYS.at(x, z));
     if (U.uFlow.value > 0.15 && y > -1) for (const r of runs) { const dx = x - r.x, dz = z - r.z, al = dx * r.dx + dz * r.dz; if (al > -0.2 && al < r.L && Math.abs(dx * r.dz - dz * r.dx) < 0.2) { v = Math.max(v, 0.55 * U.uFlow.value); break; } }
     return v; }
   function step(x, y, z, vx, vz, k) { const i = S.k = (S.k + 1) % NE, t = U.uT.value; EV[i].set(x, y + 0.015, z, t); EK[i].set(vx, vz, k); WU.uStep.value[i].set(x, z, t, k); S.last = { x, z, t, k }; S.n++; }
@@ -204,7 +176,7 @@ export function makeRunoff(THREE, o) {
     const ux = dx / d, uz = dz / d, fx = pos.x + ux * 0.18 - uz * 0.1 * S.foot, fz = pos.z + uz * 0.18 + ux * 0.1 * S.foot, w = depthAt(fx, fz, pos.y); if (w > 0.03) step(fx, pos.y, fz, ux * sp, uz * sp, (0.3 + 0.7 * w) * Math.min(1.5, 0.45 + 0.21 * sp)); }
   function update(dt, s) {                 // s: { I, runoff, pud, sky, air, pos, grounded, wet, halfH }
     U.uFlow.value = s.runoff; U.uPour.value = Math.max(0, (s.I - 0.34) / 0.66) * 1.2; U.uSky.value.copy(s.sky); U.uAir.value.copy(s.air); WU.uPudL.value = s.pud;
-    streams.visible = s.runoff > 0.03; spill.visible = U.uPour.value > 0.03; if (gush) gush.visible = s.runoff > 0.04;
+    WAYS.update(dt, { flow: s.runoff, wet: s.wet ?? 0, frozen: s.frozen, sky: s.sky, pos: s.pos }); spill.visible = U.uPour.value > 0.03; if (gush) gush.visible = s.runoff > 0.04;
     if (s.pos) feet(dt, s.pos, s.grounded); spray.visible = U.uT.value - (S.last?.t ?? -9) < 1; spray.material.uniforms.uHalfH.value = s.halfH ?? 450; }
-  return { market: up => { spill.geometry.instanceCount = up ? pours.length : nRoof; }, LS, runs, pours, gushes, streams, spill, gush, spray, depthAt, update, S, U, step };
+  return { market: up => { spill.geometry.instanceCount = up ? pours.length : nRoof; }, LS, runs, pours, gushes, ways: WAYS, spill, gush, spray, depthAt, update, S, U, step };
 }

@@ -5287,3 +5287,12 @@ Lab (6 guns): grip R/L fires, off-angle grips settle, barrel grab can't fire, re
 - preload.mjs writes the list of all module files into index.html (`<script id="files">`), so the browser asks for all of them at once. standalone.mjs (ship) runs it; test.mjs fails when a new module is missing: `node preload.mjs`.
 - `renderer.debug.checkShaderErrors` is on only with `?nostart` (tests): asking after each shader made the page wait. Look for shader errors with `?nostart`.
 - raybvh.mjs: rays through instanced crowds only try copies whose ball they come near (loading only). Crows' ground is looked up by 2 m squares. The church's motes only move while the nave is drawn. A shut shop door over 6 m away is skipped (`D.rest`).
+
+## Cendrevoir: the way of the water after rain (waterways.mjs; headset check needed)
+- waterways.mjs `network()` (pure, tested): every half metre of open paving finds its cheapest way down to a drain grate (Dijkstra from the grates: gutters and hollows cheap, a street's crown, pavements and climbs dear, houses, trees and features closed). Its area is summed down the tree, and each downpipe adds 32 m2 of roof. Threads over 24 m2 are drawn: about 300 paths, 2.4 km, 14k triangles, one draw.
+- They run from the pipe's shoe over the pavement, down the kerb's face, into the gutter and the grate. At low water only the joints between the setts fill (the shader reads M.setts' own texture), higher up the stones go under. The phase is summed (`uPh`), so a change of flow never makes it jump.
+- After the rain: `uFlow` = W.runoff, `uSeep` = W.wet. Small threads stop first, the gutters last; each leaves a dark trail. Threads end in puddles (uPud). No seep while the ground is frozen.
+- 18 new drains in the squares and courts (plan.mjs `SQUARE_DRAINS`; clutter.mjs moves each to the nearest free spot, `sq: true`): 4200 m2 used to run into one lane grate, now 1000 at most. gutterRuns leaves `sq` grates out; it still serves the leaves and the feet.
+- Outfalls: 19 iron pipes in the wharf walls under the quay drains pour into the canal in the rain and drip on afterwards, with rings on the live water near you.
+- Paving dries stone by stone (tex.mjs `gWet`, key weather10w): sunny and open first (uPud's alpha = sun between ten and four, worked out from the houses' shade in lowSpots), then the shade, last joints, gutters and the rims of puddles (`gRim`). Wet stone is darker and catches the sun (`gSun`).
+- `RUN.ways` { N, outs, at(x, z), U }; `RUN.depthAt` knows the threads, so your steps splash in them.

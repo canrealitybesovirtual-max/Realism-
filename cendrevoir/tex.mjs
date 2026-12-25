@@ -737,7 +737,7 @@ function weathering(THREE, M, P) {
     float wh(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
     float wn(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(wh(i), wh(i + vec2(1.0, 0.0)), f.x), mix(wh(i + vec2(0.0, 1.0)), wh(i + vec2(1.0, 1.0)), f.x), f.y); }
     ${RAIN_DECL}${RINGS}
-    float gOpen = 1.0, gPud = 0.0;             // this spot: open to the sky (rain reaches it), under standing water
+    float gOpen = 1.0, gPud = 0.0, gWet = 0.0, gSun = 0.0, gRim = 0.0; uniform vec3 uSunD, uSunC;             // this spot: open to the sky (rain reaches it), under standing water
     #ifdef SETTS
     // the two squares' paving plan: fields of setts between bands of pale granite 9 m apart, and broad flagged walks along
     // the ways people really take (quay to the Belvedere stair, to the church door, down the market, on from the side streets)
@@ -762,7 +762,7 @@ function weathering(THREE, M, P) {
     }
     #endif
     vec3 weather(vec3 c) {
-      vec3 p = floor(vWW * 16.0) / 16.0, n = normalize(vWN);
+      vec3 p = floor(vWW * 16.0) / 16.0, n = normalize(vWN); gWet = uWet;
     #if WK != 1
       if (uWet > 0.005 || uPudL > 0.005) {
         vec4 pt = texture2D(uPud, (vWW.xz + n.xz * 0.45 - uTerB.xy) * uTerB.zw);
@@ -773,6 +773,11 @@ function weathering(THREE, M, P) {
         gOpen = smoothstep(0.3, 0.62, gOpen + (wn(p.xz * 1.7 + p.y) - 0.5) * 0.3);   // rain blows a ragged half metre in under an arch
       #if WK == 2
         if (n.y > 0.9 && pt.r > 0.004) { float th = 1.0 - 0.62 * uPudL; gPud = smoothstep(th - 0.01, th + 0.05, pt.r + (wn(vWW.xz * 5.0) - 0.5) * 0.1 - 0.02) * gOpen; }
+        if (n.y > 0.9 && uPudL > 0.03 && pt.r > 0.004) { float th = 1.0 - 0.62 * uPudL; gRim = smoothstep(th - 0.16, th - 0.02, pt.r + (wn(vWW.xz * 5.0) - 0.5) * 0.1); }   // soaked stone round standing water
+        if (uWet < 0.995 && n.y > 0.9) {                                                       // it does not dry all at once: the sunny, open and trodden stones first, then the shade; the joints, the gutters and the rims of the puddles last
+          float lum = dot(c, vec3(0.3, 0.5, 0.2)), st = smoothstep(0.05, 0.3, lum), tl = 0.27 + 0.36 * pt.a + 0.3 * (wn(vWW.xz * 0.55 + 11.0) - 0.5) + 0.16 * (wn(vWW.xz * 4.7) - 0.5) + 0.1 * (st - 0.5);
+          tl -= 0.26 * texture2D(uWay, (vWW.xz - uTerB.xy) * uTerB.zw).g * step(-1.0, vWW.y) + 0.45 * smoothstep(0.0, 0.5, pt.r) * smoothstep(1.0 - 0.62 * uPudL - 0.3, 1.0 - 0.62 * uPudL, pt.r) * step(0.03, uPudL);
+          tl = clamp(tl, 0.13, 0.8); gWet = smoothstep(tl - 0.13, tl + 0.13, uWet) * (0.55 + 0.45 * uWet); }
       #endif
       }
     #endif
@@ -830,7 +835,8 @@ function weathering(THREE, M, P) {
         vec2 pc = floor(p.xz / 1.6); float ph = wh(pc + 17.3);                                              // patched repairs: newer setts
         if (wy.r > 0.05 && ph > 0.95) c *= wh(pc + 3.1) > 0.5 ? vec3(1.12, 1.1, 1.06) : vec3(0.86, 0.85, 0.83); }
       c = mix(c, c * vec3(0.8, 0.86, 0.72), smoothstep(0.62, 0.9, wn(p.xz * 2.3)) * 0.4);
-      k *= 1.0 - uWet * gOpen * (0.3 + 0.12 * wn(p.xz * 0.7 + 2.0));                                               // wet stone darkens
+      k *= 1.0 - 0.26 * gRim * gOpen * (1.0 - gPud);
+      k *= 1.0 - gWet * gOpen * (0.44 + 0.1 * wn(p.xz * 0.7 + 2.0));                                               // wet stone darkens
     #endif
     #if WK == 0
       k *= 1.0 - uWet * gOpen * wall * (0.12 + 0.16 * st + 0.1 * sp);                                              // rain-soaked walls, streaks darkest
@@ -886,14 +892,17 @@ function weathering(THREE, M, P) {
       if (uWet < 0.01) return col;
     #if WK == 2
       vec3 V = cameraPosition - vWW; float D = length(V); V /= D; float vy = max(V.y, 0.0), fr = 0.02 + 0.98 * pow(1.0 - vy, 5.0);
-      col = mix(col, uWetSky * 0.8, clamp(uWet * gOpen * fr * 0.24, 0.0, 0.3));
+      col = mix(col, uWetSky * 0.8, clamp(gWet * gOpen * fr * 0.24, 0.0, 0.3));
+      if (gWet > 0.05 && gSun > 0.002 && uSunD.y > 0.02) {                                               // the sun on wet stone: every sett tips its film a little its own way, toward the light they all catch it
+        vec2 g = floor(vWW.xz * 9.0); vec3 Nw = normalize(vec3((wh(g + 2.0) - 0.5) * 0.22 + (wn(vWW.xz * 14.0) - 0.5) * 0.14, 1.0, (wh(g + 9.0) - 0.5) * 0.22 + (wn(vWW.zx * 14.0) - 0.5) * 0.14));
+        float sp = pow(max(dot(reflect(-V, Nw), normalize(uSunD)), 0.0), 48.0); col += uSunC * min(gSun, 1.0) * sp * gWet * gOpen * (0.12 + 0.9 * fr) * 0.8; }
       if (gPud > 0.01) {
         vec2 sl = vec2(wn(vWW.xz * 9.0 + uRT * 0.4) - 0.5, wn(vWW.zx * 9.0 - uRT * 0.33) - 0.5) * (0.03 + 0.09 * uGustB.w);          // the wind shivers it
         if (D < 24.0) { sl += stepRings(vWW.xz, uRT); if (uRainI > 0.02) sl += rainRings(vWW.xz, uRT, uRainI) * 0.6 * (1.0 - smoothstep(12.0, 24.0, D)); }
         sl *= 1.0 - uIcy;                                                                                 // frozen: nothing stirs it
         vec3 N = normalize(vec3(-sl.x * 0.45, 1.0, -sl.y * 0.45)), R = reflect(-V, N); float f2 = 0.02 + 0.98 * pow(1.0 - max(dot(N, V), 0.0), 5.0);
         vec3 env = D < 45.0 ? townMirror(vWW, R, uMir * 0.95, uLmpK) : mix(uMir * 0.3, uMir, smoothstep(0.1, 0.42, R.y));
-        vec3 wat = mix(col * 0.55, env, clamp(f2 * 1.5, 0.0, 0.72)) + uWetSky * clamp((sl.x * 0.8 - sl.y * 0.6) * 0.16, 0.0, 0.3);   // the rings' crests catch the light
+        vec3 wat = mix(col * mix(0.42, 0.72, min(uLmpK, 1.0)), env, clamp(f2 * 1.5, 0.0, 0.72)) + uWetSky * clamp((sl.x * 0.8 - sl.y * 0.6) * 0.16, 0.0, 0.3);   // the rings' crests catch the light
         if (uIcy > 0.01) { vec2 q = floor(vWW.xz * 32.0) / 32.0; float ck = abs(wn(q * 2.1 + 3.0) - 0.5), fr0 = smoothstep(0.45, 0.8, wn(q * 5.0) * 0.6 + wn(q * 13.0) * 0.4);   // black ice: white where the air got under it, a few cracks
           wat = mix(wat, col * 0.4 + env * 0.3 + uWetSky * (0.05 + 0.3 * fr0 + 0.25 * (1.0 - smoothstep(0.006, 0.02, ck))), uIcy * 0.85); }
         col = mix(col, wat, gPud); }
@@ -914,13 +923,13 @@ function weathering(THREE, M, P) {
   for (const [k, wk] of Object.entries(kinds)) {
     const m = M[k]; if (!m) continue;
     m.onBeforeCompile = (sh) => {
-      Object.assign(sh.uniforms, U); sh.defines = { ...(sh.defines || {}), WK: wk, GLZ: k === 'glaze' ? '0.25' : '1.0', ...(k === 'plaster' ? { PLASTER: 1 } : {}), ...(k === 'setts' ? { SETTS: 1 } : {}) };
+      Object.assign(sh.uniforms, U); sh.uniforms.uSunD = M.water.userData.u.uSun; sh.uniforms.uSunC = M.water.userData.u.uSunCol; sh.defines = { ...(sh.defines || {}), WK: wk, GLZ: k === 'glaze' ? '0.25' : '1.0', ...(k === 'plaster' ? { PLASTER: 1 } : {}), ...(k === 'setts' ? { SETTS: 1 } : {}) };
       sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vWW, vWN;')
         .replace('#include <project_vertex>', '#include <project_vertex>\nvWW = (modelMatrix * vec4(transformed, 1.0)).xyz; vWN = mat3(modelMatrix) * objectNormal;');
       sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\n' + GL)
         .replace(k === 'plaster' ? '#include <color_fragment>' : '#include <map_fragment>', k === 'plaster' ? '#include <color_fragment>\ndiffuseColor.rgb = weather(diffuseColor.rgb);' : '#include <map_fragment>\ndiffuseColor.rgb = weather(diffuseColor.rgb);')
-        .replace('#include <fog_fragment>', 'gl_FragColor.rgb = mix(wetSheen(gl_FragColor.rgb), gl_FragColor.rgb, snK);\ngl_FragColor.rgb = nightLight(gl_FragColor.rgb, diffuseColor.rgb);\n#include <fog_fragment>');
+        .replace('#include <fog_fragment>', 'gSun = dot(reflectedLight.directDiffuse, vec3(1.0)) / (dot(diffuseColor.rgb, vec3(1.0)) + 0.02);\ngl_FragColor.rgb = mix(wetSheen(gl_FragColor.rgb), gl_FragColor.rgb, snK);\ngl_FragColor.rgb = nightLight(gl_FragColor.rgb, diffuseColor.rgb);\n#include <fog_fragment>');
     };
-    m.customProgramCacheKey = () => 'weather9fw' + wk + ({ plaster: 'p', setts: 's', glaze: 'g' }[k] ?? '');
+    m.customProgramCacheKey = () => 'weather10w' + wk + ({ plaster: 'p', setts: 's', glaze: 'g' }[k] ?? '');
   }
 }

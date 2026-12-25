@@ -111,6 +111,11 @@ export function makeClutter(THREE, scene, P, T, M, mergeGeometries, WU = null) {
           if (!PL.some(p => P.inObb(p, x, z, 0.3 + (p.pave || 0)))) { ok = true; x -= -uz * 0.2 * sd; z -= ux * 0.2 * sd; break; } }
         if (!ok || Math.abs(z) < P.CANAL.wharf + 0.5 || P.TREES.some(t => Math.hypot(t.p[0] - x, t.p[1] - z) < 1.15) || (T.houseDoors ?? []).some(dd => Math.hypot(dd.o[0] + dd.r[0] * (dd.s0 + dd.s1) / 2 - x, dd.o[1] + dd.r[1] * (dd.s0 + dd.s1) / 2 - z) < 2.2)) continue;
         grates.push({ x, z, y: P.terrainY(x, z), yaw: Math.atan2(ux, uz) }); } } }
+  { const S = T.surf, free = (x, z) => { const i = Math.floor((x - S.x0) / S.C), j = Math.floor((z - S.z0) / S.C), v = S.g[j * S.NX + i]; if (v !== 1 && v !== 2) return false; const y = P.terrainY(x, z);
+      for (const c of T.colliders ?? []) { if (!c.c) continue; const dx = x - c.c[0], dz = z - c.c[2]; if (Math.abs(dx) > 14 || Math.abs(dz) > 14) continue; const w = c.h?.[0] ?? c.r ?? 0.5, d = c.h?.[2] ?? c.r ?? 0.5, hy = c.h?.[1] ?? c.hh ?? 1; if (w > 13 || d > 13 || c.c[1] + hy < y + 0.05 || c.c[1] - hy > y + 2) continue;
+        const cs = Math.cos(c.yaw ?? 0), sn = Math.sin(c.yaw ?? 0), a = dx * cs - dz * sn, b = dx * sn + dz * cs; if (Math.abs(a) < w + 0.65 && Math.abs(b) < d + 0.65) return false; }
+      return !PL.some(p => P.inObb(p, x, z, 1 + (p.pave || 0))) && !P.TREES.some(t => Math.hypot(t.p[0] - x, t.p[1] - z) < 1.5) && !(P.LAMPS ?? []).some(l => Math.hypot(l.p[0] - x, l.p[1] - z) < 0.8) && Math.abs(x) > 2 && !(P.MARKET ?? []).some(m => Math.hypot(m.x - x, m.z - z) < 1.9) && !(P.BENCHES ?? []).some(b => Math.hypot((b.p?.[0] ?? b.x) - x, (b.p?.[1] ?? b.z) - z) < 1.6); };
+    for (const [x0, z0] of P.SQUARE_DRAINS) for (let n = 0; n < 60; n++) { const r = 0.42 * Math.sqrt(n), a = n * 2.4, x = x0 + r * Math.cos(a), z = z0 + r * Math.sin(a); if (free(x, z)) { grates.push({ x, z, y: P.terrainY(x, z), yaw: 0, sq: true }); break; } } }
   inst(new THREE.PlaneGeometry(0.32, 0.6).rotateX(-Math.PI / 2), wets(Object.assign(new THREE.MeshLambertMaterial({ map: gt, polygonOffset: true, polygonOffsetFactor: 0, polygonOffsetUnits: -3 }), { defines: { SN_GND: '0.35' } }), 0.35, true), grates,
     (t, pp, qq, ss) => { pp.set(t.x, t.y + 0.005, t.z); qq.setFromAxisAngle(new THREE.Vector3(0, 1, 0), t.yaw); ss.set(1, 1, 1); }, null, false);
 

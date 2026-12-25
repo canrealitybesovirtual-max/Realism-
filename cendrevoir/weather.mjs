@@ -191,7 +191,7 @@ export function makeWeather(THREE, o) {
     HU.uVC.value.copy(scene.fog.color); VU.uCol.value.copy(scene.fog.color);                      // a flash lights the air before the hills and the veil as it does the town's
     if (W.flash > 0.004) { const f = W.flash * (0.1 + 0.08 * (1 - nightK)); air.r += 0.74 * f; air.g += 0.82 * f; air.b += f; }      // each drop catches the flash
     FALL.update(dt, I, vx, vz, air, far);
-    run?.update(dt, { I, runoff: W.runoff, pud: W.pud, sky: WU.uMir.value, air, pos: o.walker?.(), grounded: o.grounded?.() ?? true, halfH: o.halfH?.() });
+    run?.update(dt, { I, runoff: W.runoff, pud: W.pud, sky: WU.uMir.value, air, pos: o.walker?.(), grounded: o.grounded?.() ?? true, halfH: o.halfH?.(), wet: W.wet, frozen: W.cold.fz > 0.5 && W.runoff < 0.05 });
     W.dark = isNight(); cover?.update(dt, { dark: W.dark, I, wind: W.wind, wet: W.wet, over: rk, air, sun: Math.min(1, sun.intensity / 1.1) * (o.day && o.day.D.el > 2 ? 1 : 0), vx, vz, gm });
     snow?.update(dt, { W, nightK, sky: scene.fog.color, sun, hemi, vx, vz, air, far, min, day: o.day, fall: FALL });
     // sound
