@@ -16,7 +16,7 @@
 import * as THREE from 'three';
 import { height } from '../gen/terrain.js';
 import { nearest, at, DS } from '../gen/road.js';
-import { deckAt, netNearest } from '../gen/highway.js';
+import { deckAt, netNearest, riverAt } from '../gen/highway.js';
 import { BIOMES, WEATHER } from '../gen/world.js';
 import { Assists } from './assists.js';
 import { ROAD } from './specs.js';
@@ -635,6 +635,7 @@ export class Vehicle {
     const v2 = this.v.lengthSq(), vl = Math.sqrt(v2);
     if (vl > 0.1) F.addScaledVector(this.v, -0.5 * 1.2 * C.CdA * this.dragK * vl);
     F.addScaledVector(up, -0.5 * 1.2 * C.ClA * v2);
+    if (this.road?.net?.wet.size) { const R = riverAt(this.road, this.p.x, this.p.z), k = R && R.e < 1 ? clamp((R.y - this.p.y + C.cogH) / 1.1, 0, 1) : 0; if (k) { F.addScaledVector(this.v, -C.mass * 1.6 * k * (1 + 0.12 * Math.sqrt(v2))); F.y += C.mass * g * 0.45 * k; } }   // in a river: it drags, and carries some of the weight
     // ---- body vs ground (roof, sills, bumpers) and obstacles
     this.collideBody(dt, F, Tq, up, fwd, left);
     // ---- integrate

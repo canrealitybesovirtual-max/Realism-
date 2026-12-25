@@ -51,7 +51,7 @@ export class Traffic {
     this.scene = scene; this.quest = /quest/i.test(q.name); this.group = new THREE.Group(); this.group.name = 'traffic'; scene.add(this.group); this.far = this.quest ? [20, 95] : [38, 170]; this.crashes = [];
     this.ready = (async () => {
       const at = f => new URL('../../assets/traffic/' + f, import.meta.url), [dims, bin] = await Promise.all([fetch(at('cars.json')).then(r => r.json()), fetch(at('cars.bin')).then(r => new Response(r.body.pipeThrough(new DecompressionStream('gzip'))).arrayBuffer())]);
-      const map = tex('traffic', { srgb: true, repeat: false }), N = this.n = this.quest ? 26 : 44; this.mat = material(map); this.sets = {};
+      const map = tex('traffic', { srgb: true, repeat: false }), N = this.n = this.quest ? 40 : 60; this.mat = material(map); this.sets = {};
       for (const id of TYPE) { const D = dims[id]; this.sets[id] = D.lod.map((L, k) => {
         const g = new THREE.BufferGeometry(), P = new Float32Array(new Int16Array(bin, L.p, L.n * 3)), W = new Uint8Array(bin, L.w, L.n), X = new Float32Array(L.n * 3), uv = Float32Array.from(new Uint16Array(bin, L.u, L.n * 2), v => v / 65535); for (let i = 0; i < P.length; i++) P[i] /= 5000;
         for (let i = 0; i < L.n; i++) { uv[i * 2 + 1] = 1 - uv[i * 2 + 1]; if (W[i]) X.set([D.ax[W[i] - 1], D.r, 1], i * 3); }
@@ -63,7 +63,7 @@ export class Traffic {
       this.sim.crash = (x, y, z, v) => this.crashes.push([x, y, z, v]);
     })();
   }
-  start(p) { this.sim.cars.length = 0; this.sim.fill(p.x, p.z); this.draw(p); }
+  start(p) { this.sim.cars.length = 0; this.sim.parked = 0; for (const o of this.sim.stalls) o.car = null; this.sim.fill(p.x, p.z); this.draw(p); }
   update(dt, veh, eye) { if (!this.sim) return; this.sim.update(dt, veh.p.x, veh.p.y, veh.p.z, veh.v.x, veh.v.z); this.sim.circles(veh.p); this.draw(eye); }
   draw(eye) {
     const S = this.sets, M = this._m ||= new THREE.Matrix4(), X = this._x ||= new THREE.Vector3(), Y = this._y ||= new THREE.Vector3(), Z = this._z ||= new THREE.Vector3(), on = this.sim.t % 0.75 < 0.4 ? 1 : 0; let n = 0, nb = 0;

@@ -3,13 +3,14 @@
 // is in its way (the player too: Intelligent Driver Model, Treiber 2000), passes slower ones, takes exits, loops and entries.
 // Where two roads run together a car has a place on both (c[1]), so those on either see it. Hit, it is a loose body.
 import { rngAt } from '../gen/rng.js';
+import { planStalls } from '../gen/highwayPlan.js';
 import { netHits, netDeckY, deckAt, LANE } from '../gen/highway.js';
 
 const DS = 2, TAPER = 45, EXLANE = 90, ENLANE = 165, ENTAPER = 50, G = 9.81;   // samples
 const cl = (x, a, b) => x < a ? a : x > b ? b : x, lerp = (a, i, t) => a[i] + (a[i + 1] - a[i]) * t;
 // type: share, mass kg, top speed against the rest, pull m/s2 (US interstate mix: pickups and SUVs lead)
 export const TYPES = { suv: [0.27, 1950, 1, 1.7], pickup: [0.22, 2250, 1, 1.6], sedan: [0.24, 1550, 1.03, 1.8], minivan: [0.1, 1980, 0.98, 1.5], swift: [0.07, 1000, 1, 1.6], truck: [0.1, 4200, 0.91, 0.8] };
-const LIMIT = { main: 31, cd: 23, cross: 21, loop: 12, outer: 20 };   // m/s they drive: 70 mph road, 25-45 mph ramps
+const LIMIT = { main: 31, cd: 23, cross: 21, loop: 12, outer: 20, turn: 9 }, limit = q => q.rest ? 12 : q.dia ? 19 : LIMIT[q.kind];   // m/s they drive: 70 mph road, 25-45 mph ramps
 
 export class TrafficSim {
   constructor(world, road, dims, { count = 30, reach = 650, ground, walls } = {}) {
@@ -19,7 +20,8 @@ export class TrafficSim {
     const at = (id, i) => { const o = this.project(id, road.x[i], road.z[i], {}); o.D = R[id].kind === 'cross' && Math.cos(road.heading[i] - road.heading[Math.round(o.f)]) < 0 ? -1 : 1; return o; };
     this.off = R.map(() => []);   // ways off each road: { f, D, to, end (where it joins), D1 }
     for (const { q, id } of ramps) { const a = at(q.from, q.a), b = at(q.to, q.b); this.off[q.from].push({ ramp: id, f: a.f, D: a.D }); R[id].join = b; }
-    R.forEach((q, id) => { if (q.kind !== 'cd') return; const m = this.mains.find(k => R[k].side === q.side); q.main = m; this.off[m].push({ cd: id, f: at(m, q.a).f, D: 1 }); q.on = at(m, q.b).f; });
+    R.forEach((q, id) => { if (q.kind !== 'cd') return; const m = this.mains.find(k => R[k].side === q.side); q.main = m; this.off[m].push({ cd: id, f: at(m, q.a).f, D: 1 }); q.on = at(m, q.b).f; if (q.stop >= 0) q.at = this.project(q.cross, road.x[q.mid], road.z[q.mid], {}).f; });
+    const g = rngAt(world.seed, 53, 1, 0); this.stalls = planStalls(road).filter(o => o.h !== undefined && g.next() < 0.38).map(o => ({ ...o, u: g.next(), col: g.next(), nose: g.range(-0.35, 0.35), car: null })); this.parked = 0;
   }
   project(id, x, z, o, hint = -1) {
     const r = this.road, q = r.net.roads[id], a = hint < 0 ? q.a : Math.max(q.a, Math.floor(hint) - 6), b = hint < 0 ? q.b : Math.min(q.b, Math.floor(hint) + 7); let m = 1e18, n = a;
@@ -40,17 +42,17 @@ export class TrafficSim {
   add(id, f, l, D, v) {
     const g = this.rng, u = g.next(); let s = 0, type = 'suv'; for (const k in TYPES) { s += TYPES[k][0]; if (u < s) { type = k; break; } } const T = TYPES[type], M = this.dims[type];
     const c = { type, len: M.len, wid: M.wid, mass: T[1], k: T[2] * g.range(0.93, 1.08), pull: T[3], gap: g.range(1.0, 1.9), c: [{ id, f, d: 0, D, va: 0 }, { id: -1, f: 0, d: 0, D: 1, va: 0 }], n: 1, l, v: 0, vd: 0, a: 0, spin: g.next() * 6, col: g.next(), blink: 0, brake: 0, think: g.next() * 2, want: null, seen: -1, stuck: 0, nb: [], x: 0, y: 0, z: 0, h: 0, sf: 0, sr: 0, loose: null, tone: g.next() };
-    c.c[0].d = c.tg = this.lane(id, Math.floor(f), l, D); c.v = v ?? Math.min(LIMIT[this.road.net.roads[id].kind] * c.k, this.bend(c)); this.place(c, 1e-6); this.cars.push(c); return c;
+    c.c[0].d = c.tg = this.lane(id, Math.floor(f), l, D); c.v = v ?? Math.min(limit(this.road.net.roads[id]) * c.k, this.bend(c)); this.place(c, 1e-6); this.cars.push(c); return c;
   }
   // speed the road ahead allows
   bend(c) { const r = this.road, p = c.c[0], q = r.net.roads[p.id]; let m = 60, n = Math.floor(p.f); for (let j = 0; j <= 55; j += 5) { const i = n + j * p.D; if (i < q.a || i > q.b) break; const k = Math.abs(r.curv[i]); if (k > 1e-3) m = Math.min(m, Math.sqrt(2.3 / k + 2 * 1.6 * j * DS)); }
-    const e = q.from >= 0 ? (q.b - p.f) * DS : 1e9; if (e < 90) { const w = LIMIT[r.net.roads[q.to].kind]; m = Math.min(m, Math.sqrt(w * w + 3.2 * e)); } return m; }
+    const e = q.from >= 0 ? (q.b - p.f) * DS : 1e9; if (e < 90) { const w = limit(r.net.roads[q.to]); m = Math.min(m, Math.sqrt(w * w + 3.2 * e)); } return m; }
   place(c, dt) {
     const r = this.road, p = c.c[0], i = Math.min(Math.floor(p.f), r.net.roads[p.id].b - 1), t = p.f - i, h = lerp(r.heading, i, t), S = Math.sin(h), C = Math.cos(h); c.x = lerp(r.x, i, t) - S * p.d; c.z = lerp(r.z, i, t) + C * p.d; c.y = netDeckY(r, i, t, p.d);
     const yaw = Math.atan2(c.vd, Math.max(6, c.v)); c.h = h + (p.D < 0 ? Math.PI : 0) + yaw; c.sf = (r.y[i + 1] - r.y[i]) / DS * p.D; c.sr = (lerp(r.bank, i, t) - Math.sign(p.d) * lerp(r.crown, i, t)) * p.D; p.va = c.v * p.D; c.spin = (c.spin + c.v * dt / 0.32) % (2 * Math.PI);
   }
   // onto another road where it stands
-  swap(c, id, D) { const o = this.project(id, c.x, c.z, {}), p = c.c[0], h0 = c.h; p.id = id; p.f = o.f; p.d = o.d; p.D = D; const h = this.road.heading[Math.round(o.f)] + (D < 0 ? Math.PI : 0); c.vd = cl(Math.sin(h0 - h) * c.v, -1.6, 1.6); c.n = 1; c.want = null; c.seen = -1; }
+  swap(c, id, D) { const o = this.project(id, c.x, c.z, {}), p = c.c[0], h0 = c.h; p.id = id; p.f = o.f; p.d = o.d; p.D = D; const h = this.road.heading[Math.round(o.f)] + (D < 0 ? Math.PI : 0); c.vd = cl(Math.sin(h0 - h) * c.v, -1.6, 1.6); c.n = 1; c.want = null; c.seen = -1; c.go = false; c.wait = 0; }
   // the player, or a loose car: its places on every road under it
   spots(o, x, y, z, vx, vz) {
     const r = this.road, n = netHits(r, x, z), H = r.net.hits, dy = deckAt(r, x, z), up = dy === dy && y > dy - 2; o.n = 0;
@@ -61,23 +63,28 @@ export class TrafficSim {
     for (const c of L) { c.nb.length = 0; if (c.loose) this.spots(c, c.x, c.y, c.z, c.loose.vx, c.loose.vz); }
     for (let i = 0; i < L.length; i++) { const a = L[i]; if (P.n && (a.x - px) ** 2 + (a.z - pz) ** 2 < 32400) a.nb.push(P); for (let j = i + 1; j < L.length; j++) { const b = L[j]; if ((a.x - b.x) ** 2 + (a.z - b.z) ** 2 < 32400) { a.nb.push(b); b.nb.push(a); } } }
     let w = 0;
-    for (const c of L) { if (c.loose ? this.slide(c, dt) : this.drive(c, dt)) { const d = (c.x - px) ** 2 + (c.z - pz) ** 2; if (d < this.reach * this.reach * 1.15) L[w++] = c; } }
+    for (const o of this.stalls) if (!o.car && (o.x - px) ** 2 + (o.z - pz) ** 2 < this.reach * this.reach) this.park(o);
+    for (const c of L) { if (c.loose ? this.slide(c, dt) : c.park || this.drive(c, dt)) { const d = (c.x - px) ** 2 + (c.z - pz) ** 2; if (d < this.reach * this.reach * 1.15) L[w++] = c; else if (c.park) { c.park.car = null; this.parked--; } } else if (c.park) { c.park.car = null; this.parked--; } }
     L.length = w; this.bump();
-    for (let k = 0; k < 3 && L.length < this.count; k++) this.spawn(px, pz, this.reach * 0.82, this.reach);
+    for (let k = 0; k < 3 && L.length - this.parked < this.count; k++) this.spawn(px, pz, this.reach * 0.82, this.reach);
   }
+  // a car left at a rest area
+  park(o) { let s = 0, type = 'suv'; for (const k in TYPES) { s += TYPES[k][0]; if (o.u < s) { type = k; break; } } if (type === 'truck') type = 'pickup'; const M = this.dims[type]; const r = this.road;
+    const c = o.car = { type, len: M.len, wid: M.wid, mass: TYPES[type][1], k: 1, pull: 1.5, gap: 1.5, c: [{ id: -1, f: 0, d: 0, D: 1, va: 0 }, { id: -1, f: 0, d: 0, D: 1, va: 0 }], n: 0, l: 0, v: 0, vd: 0, a: 0, spin: o.col * 6, col: o.col, blink: 0, brake: 0, nb: [], x: o.x + Math.cos(o.h) * o.nose, y: o.y, z: o.z + Math.sin(o.h) * o.nose, h: o.h, sf: 0, sr: 0, loose: null, tone: 0, park: o };
+    const y = (u, v) => { const q = this.ground ? this.ground(c.x + Math.cos(c.h) * u - Math.sin(c.h) * v, c.z + Math.sin(c.h) * u + Math.cos(c.h) * v, c.y) : c.y; return q; }; c.sf = (y(1.3, 0) - y(-1.3, 0)) / 2.6; c.sr = (y(0, 0.8) - y(0, -0.8)) / 1.6; this.cars.push(c); this.parked++; }
   spawn(px, pz, near, far) {
-    const g = this.rng, r = this.road, R = r.net.roads, cross = this.crosses.length && g.next() < 0.22, id = cross ? this.crosses[Math.floor(g.next() * this.crosses.length)] : this.mains[g.next() < 0.55 ? 0 : 1], q = R[id]; if (q === undefined) return;
+    const g = this.rng, r = this.road, R = r.net.roads, near2 = this.crosses.filter(k => { const m = (R[k].a + R[k].b) >> 1; return Math.hypot(r.x[m] - px, r.z[m] - pz) < far + 500; }), cross = near2.length && g.next() < 0.22, id = cross ? near2[Math.floor(g.next() * near2.length)] : this.mains[g.next() < 0.55 ? 0 : 1], q = R[id]; if (q === undefined) return;
     let f; if (cross) f = g.range(q.a + 4, q.b - 5); else { const o = this.project(id, px, pz, {}); f = o.f + (g.next() < 0.5 ? -1 : 1) * g.range(near, far) / DS; } if (f < q.a + 2 || f > q.b - 60 && !cross) return;
     const i = Math.floor(f), d = Math.hypot(r.x[i] - px, r.z[i] - pz); if (d < near || d > far) return; const D = cross ? g.sign() : 1, l = g.next() < 0.62 ? 1 : 0, o = this.lane(id, i, l, D);
-    const v = LIMIT[q.kind]; for (const c of this.cars) for (let k = 0; k < c.n; k++) if (c.c[k].id === id && (Math.abs(c.c[k].d - o) < 2.6 || Math.abs((c.tg ?? 99) - o) < 2.6 || k > 0) && Math.abs(c.c[k].f - f) * DS < 14 + v * 1.3) return;
+    const v = limit(q); for (const c of this.cars) for (let k = 0; k < c.n; k++) if (c.c[k].id === id && (Math.abs(c.c[k].d - o) < 2.6 || Math.abs((c.tg ?? 99) - o) < 2.6 || k > 0) && Math.abs(c.c[k].f - f) * DS < 14 + v * 1.3) return;
     this.add(id, f, l, D);
   }
-  fill(px, pz, clear = 70) { for (let k = 0; k < 900 && this.cars.length < this.count; k++) this.spawn(px, pz, clear, this.reach); }
+  fill(px, pz, clear = 70) { for (let k = 0; k < 900 && this.cars.length - this.parked < this.count; k++) this.spawn(px, pz, clear, this.reach); }
   drive(c, dt) {
     const r = this.road, R = r.net.roads, p = c.c[0], q = R[p.id], kind = q.kind, n = Math.floor(p.f), D = p.D, NL = this.lanes(p.id, n); let stop = 1e9;
     // ---- where to: the next way off is chosen once, well before it
-    if (!c.want && kind !== 'loop' && kind !== 'outer') { let b = null, m = 1e9; for (const e of this.off[p.id]) if (e.D === D) { const u = (e.f - p.f) * D; if (u > (e.cd ? -10 : 8) && u < (kind === 'main' ? 190 : 160) && u < m) { m = u; b = e; } }
-      if (b && c.seen !== b) { c.seen = b; if (this.rng.next() < (kind === 'main' ? 0.32 : kind === 'cd' ? 0.6 : 0.55)) c.want = b; } }
+    if (!c.want && kind !== 'loop' && kind !== 'outer' && kind !== 'turn') { let b = null, m = 1e9; for (const e of this.off[p.id]) if (e.D === D) { const u = (e.f - p.f) * D; if (u > (e.cd ? -10 : 8) && u < (kind === 'main' ? 190 : 160) && u < m) { m = u; b = e; } }
+      if (b && c.seen !== b) { c.seen = b; if (this.rng.next() < (R[b.cd]?.rest ? 0.14 : kind === 'main' ? 0.32 : kind === 'cd' ? 0.6 : 0.55)) c.want = b; } }
     const W = c.want, u = W ? (W.f - p.f) * D : 0;
     // ---- lane
     if (c.l >= NL) c.l = NL - 1; let go = c.l, must = 0, blink = 0;
@@ -87,21 +94,24 @@ export class TrafficSim {
     else if (kind === 'cross' && c.l === 2) { go = 1; must = 1; blink = -1; let e = 0; while (e < 60 && this.lanes(p.id, cl(n + e * D, q.a, q.b)) > 2) e += 4; if (e < 60) stop = Math.min(stop, e * DS + 6); }
     // the end of a ramp gives way to whoever is in the lane it joins
     else if (q.from >= 0 && c.n > 1 && c.c[1].id === q.to) { const e = (q.b - p.f) * DS, m = c.c[1]; if (e < 70 && e > 10 && !this.room(c, q.to, m.f, c.jd, m.D, 1)) stop = Math.min(stop, e - 7); }
+    // the stop line before a crossroad: stand, look, and go when nobody will be there for as long as it takes to cross
+    if (q.stop >= 0 && !c.go && !(W && W.ramp !== undefined)) { const e = (q.stop - p.f) * DS - c.len / 2 + 1.5; if (e > -2 && e < 130) { stop = Math.min(stop, Math.max(0.1, e)); if (e < 4.5 && c.v < 0.5) { c.wait += dt; if (c.wait > 1 + c.tone && this.clearOver(c, q)) { c.go = true; this.over = (this.over || 0) + 1; } } } }
     // ---- what is ahead, in its lane or on the way into it
     let gap = 1e9, vl = 0, still = 0; const tg = this.lane(p.id, n, c.l, D), at = this.lane(p.id, n + 20 * D, Math.min(c.l, this.lanes(p.id, cl(n + 20 * D, q.a, q.b)) - 1), D) - tg;
     for (let k = 0; k < c.n; k++) { const m = c.c[k]; for (const o of c.nb) for (let j = 0; j < o.n; j++) { const e = o.c[j]; if (e.id !== m.id) continue; const s = (e.f - m.f) * DS * m.D; if (s <= 0 || s > 170) continue; const wd = (c.wid + o.wid) / 2 + 0.25, a = k ? 0 : tg - m.d, lo = Math.min(0, a, a + at) - wd, hi = Math.max(0, a, a + at) + wd, y = e.d - m.d, y2 = j === 0 && o.tg !== undefined && o.sig ? o.tg - m.d : j === 1 && !o.loose && o.jd !== undefined ? o.jd - m.d : y; if ((y < lo || y > hi) && (y2 < a - wd || y2 > a + wd)) continue; const g = s - (c.len + o.len) / 2; if (g < gap) { gap = g; vl = e.va * m.D; still = (o.player || o.loose) && Math.abs(vl) < 1 ? 1 : 0; } } }
     if (stop < gap) { gap = Math.max(0.1, stop); vl = 0; }
     // ---- another lane: to the exit, past a slow one, or back to the right
     c.think -= dt; if (c.think < 0 && NL > 1 && Math.abs(p.d - c.tg) < 0.4) {
-      c.think = must ? 0.3 : 0.9 + c.tone; const top = LIMIT[kind] * c.k, slow = gap < 25 + c.v * 1.8 && vl < Math.min(top, this.bend(c)) - 1.2, top2 = kind === 'cross' ? 2 : NL;
+      c.think = must ? 0.3 : 0.9 + c.tone; const top = limit(q) * c.k, slow = gap < 25 + c.v * 1.8 && vl < Math.min(top, this.bend(c)) - 1.2, top2 = kind === 'cross' ? 2 : NL;
       if (!must) { if (slow && c.l > 0) go = c.l - 1; else if (slow && vl < 5 && gap < 30 && c.l + 1 < top2) go = c.l + 1; else if (c.l === 0 && !slow && (kind !== 'cd') && this.rng.next() < 0.25) go = 1; }
       if (go !== c.l) { const l = c.l + Math.sign(go - c.l), d = this.lane(p.id, n, l, D), wayOut = !must && l > c.l && this.ahead(c, p.id, p.f, d, D) < 40 + c.v * 2.2; blink ||= l > c.l ? 1 : -1; if (!wayOut && this.room(c, p.id, p.f, d, D, must)) { c.l = l; c.sig = blink * 2.5; } } }
     if (c.sig) { blink ||= Math.sign(c.sig); c.sig = Math.abs(c.sig) < dt * 1.01 ? 0 : c.sig - Math.sign(c.sig) * dt; } c.blink = blink;
-    const v0 = Math.max(1, Math.min(LIMIT[kind === 'cd' && !W && q.b - p.f < ENLANE + ENTAPER + 40 ? 'main' : kind] * c.k, this.bend(c))), v = c.v, dv = v - vl, s = (still ? 9 : 2.5) + Math.max(0, v * c.gap + v * dv / (2 * Math.sqrt(c.pull * 2.2)));
+    const v0 = Math.max(1, Math.min((kind === 'cd' && !W && q.b - p.f < ENLANE + ENTAPER + 40 ? LIMIT.main : limit(q)) * c.k, this.bend(c))), v = c.v, dv = v - vl, s = (still ? 9 : 2.5) + Math.max(0, v * c.gap + v * dv / (2 * Math.sqrt(c.pull * 2.2)));
     let a = c.pull * (v > v0 ? -Math.min(1.6, (v - v0) * 0.6) / c.pull : 1 - (v / v0) ** 4) - (gap < 900 ? c.pull * (s / Math.max(0.5, gap)) ** 2 : 0); if (still && gap > 1 && v < 2.2 && Math.abs(tg - p.d) > 0.3) a = Math.max(a, 0.8 * (2.2 - v));   // round something that stands there: creep out of the lane
     return this.move(c, cl(a, -8.5, c.pull), dt);
   }
-  ahead(c, id, f, d, D) { let g = 1e9; for (const o of c.nb) for (let j = 0; j < o.n; j++) { const e = o.c[j], s = (e.f - f) * DS * D; if (e.id === id && s > 0 && Math.abs(e.d - d) < 2 && e.va * D < LIMIT[this.road.net.roads[id].kind] * c.k - 1) g = Math.min(g, s); } return g; }
+  clearOver(c, q) { const T = Math.sqrt(2 * (36 + c.len) / c.pull) + 1; for (const o of c.nb) for (let j = 0; j < o.n; j++) { const e = o.c[j]; if (e.id !== q.cross) { if (e.id === this.road.net.roads.indexOf(q) && e.f > q.stop + 1 && e.f < q.mid + 14 && Math.abs(e.va) < 3) return false; continue; } const s = (e.f - q.at) * DS; if (Math.abs(s) < 14 || s * e.va < 0 && Math.abs(s) < Math.abs(e.va) * T + 10) return false; } return true; }
+  ahead(c, id, f, d, D) { let g = 1e9; for (const o of c.nb) for (let j = 0; j < o.n; j++) { const e = o.c[j], s = (e.f - f) * DS * D; if (e.id === id && s > 0 && Math.abs(e.d - d) < 2 && e.va * D < limit(this.road.net.roads[id]) * c.k - 1) g = Math.min(g, s); } return g; }
   move(c, a, dt) {
     const r = this.road, R = r.net.roads, p = c.c[0], q = R[p.id]; c.a += cl(a - c.a, -30 * dt, 12 * dt); c.v = Math.max(0, c.v + c.a * dt); if (c.v < 0.05 && a <= 0) c.v = 0; c.brake = c.a < -0.7 || c.v < 0.3 ? 1 : 0; c.stuck = c.v < 1 ? c.stuck + dt : 0;
     const n = Math.min(Math.floor(p.f), q.b - 1); p.f += p.D * c.v * dt / (r.len[n] || DS); c.tg = this.lane(p.id, Math.floor(cl(p.f, q.a, q.b)), c.l, p.D);

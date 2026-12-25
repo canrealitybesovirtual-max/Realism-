@@ -291,7 +291,7 @@ export function carLamps({ id, model, groups }) {
       uK.value.set(on ? Math.min(hi ? LAMP.lens.high : LAMP.lens.low, white) : 0, Math.min((on ? LAMP.lens.tail : 0) + br * LAMP.lens.brake, 25 / exp), 0, aux > 0 ? Math.min(LAMP.lens.aux, white) : 0);
       if (player) PLATE.value = on ? 2.5 * LUX * lampVisibility() : 0;
       // the bar: three quick flashes red, three blue, ~1.4 rounds a second
-      if (S.bar) { const p = (now / 700) % 1, f = p * 2 % 1, lit = st.bar && f < .72 && f * 25 % 6 < 3.4 ? white * .8 : 0; uBar.value.set(p < .5 ? lit : 0, p < .5 ? 0 : lit); }
+      if (S.bar) { const p = (now / 700) % 1, f = p * 2 % 1, lit = st.bar && f < .72 && f * 25 % 6 < 3.4 ? white * .13 : 0; uBar.value.set(p < .5 ? lit : 0, p < .5 ? 0 : lit); }
       const tail = (on ? LAMP.tail : 0) + br * LAMP.brake, fog = (model.parent?.parent?.fog?.density ?? 0);
       for (const gm of [glare, kitGlare]) if (gm) { const u = gm.material.uniforms; u.uLvl.value.set(on ? LAMP.low : 0, hi ? LAMP.high : 0, aux * (KIT[st.kit]?.bar ? 2 : 0.5), tail); u.uExp.value = exp; u.uFog.value = fog; gm.visible = on || br > 0; }
       // world set: lamp centres, axes, levels (cd x LUX is applied in src/render/lamps.js)

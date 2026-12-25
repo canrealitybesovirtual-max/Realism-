@@ -35,3 +35,7 @@ Paste this to continue the work. It is also the spec the tests hold the code to.
 >
 > **Order.** 1 cloverleaf + 2 km each way. 2 traffic on the lane graph. 3 the two cars. 4 diamond, river bridge, rest area,
 > partial cloverleaf, turnarounds, 30 km.
+>
+> **Built.** All of the above. A stage takes its junctions in turn (cloverleaf, partial cloverleaf, diamond), a river where the
+> land is low, rest areas and turnarounds where there is room. Traffic stops at the diamonds' stop lines and is off in multiplayer.
+> Pictures: `tools/tests/photo.cjs` (`f: 'net'` and `'river'`), `tools/tests/hwview.cjs` for seconds instead of minutes.

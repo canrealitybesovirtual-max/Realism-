@@ -6,7 +6,7 @@ import * as THREE from 'three';
 history.replaceState(0, '', '../../index.html' + location.search);   // assets are named from the game's folder
 const night = location.search.includes('night'), { LOOK } = await import('/src/render/look.js'), { LAMPS, installLamps, LUX } = await import('/src/render/lamps.js'); if (night) { LOOK.night = true; installLamps({}); }   // &night: street lights, main beam from the camera
 const [{ makeWorld }, { buildRoad }, { genChunk }, { Highway }] = await Promise.all(['gen/world', 'gen/road', 'gen/chunk', 'stage/highway'].map(m => import(`/src/${m}.js`)));
-const p = new URLSearchParams(location.search), w = makeWorld({ seed: +(p.get('seed') || 1977), biome: 'interstate', stageKm: 4 }), r = buildRoad(w);
+const p = new URLSearchParams(location.search), w = makeWorld({ seed: +(p.get('seed') || 1977), biome: 'interstate', stageKm: +(p.get('km') || 4) }), r = buildRoad(w);
 const R = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true }); R.setSize(innerWidth, innerHeight); R.toneMapping = THREE.ACESFilmicToneMapping; R.toneMappingExposure = 1.1; document.body.append(R.domElement);
 const sc = new THREE.Scene(); sc.background = new THREE.Color(0.45, 0.6, 0.8); sc.fog = new THREE.Fog(0x9fb4c6, 200, 1800); sc.add(new THREE.HemisphereLight(0xbfd4ff, 0x4a4a30, 1.6)); const sun = new THREE.DirectionalLight(0xfff0dc, 4); sun.position.set(0.5, 0.8, 0.35); sc.add(sun);
 if (night) { sc.background.setScalar(2e-5); sc.fog = null; sc.children.forEach(l => { if (l.isLight) l.intensity *= 3e-6; }); R.toneMappingExposure = LOOK.exposure = 700; }

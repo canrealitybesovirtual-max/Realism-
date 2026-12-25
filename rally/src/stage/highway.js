@@ -3,12 +3,12 @@
 import * as THREE from 'three';
 import { set } from '../render/assets.js';
 import { U, noiseTex, ROAD_BIAS } from '../render/materials.js';
-import { netHits, netDeckY, DECK_D } from '../gen/highway.js';
+import { netHits, netDeckY, deckAt, DECK_D } from '../gen/highway.js';
 import { height } from '../gen/terrain.js';
 import { Walls } from './walls.js';
 import { LOOK } from '../render/look.js';
 import { LAMPS, LAMP_GLSL, LUX } from '../render/lamps.js';
-import { planPaint, planRails, planPiers, planSigns, planLights, planReflectors, spot } from '../gen/highwayPlan.js';
+import { planPaint, planRails, planPiers, planSigns, planLights, planReflectors, planStalls, spot } from '../gen/highwayPlan.js';
 
 const TILE = 384, DS = 2, V3 = THREE.Vector3;
 const lerp = (a, i, t) => a[i] + (a[i + 1] - a[i]) * t;
@@ -34,7 +34,7 @@ const lit = (lamps, x, y, z) => { let e = 0; for (const l of lamps) { const dx =
 function pavement(r, lamps) {
   const T = new Tiles(PAVE), H = r.net.hits;
   r.net.roads.forEach((R, id) => {
-    const ramp = R.kind === 'loop' || R.kind === 'outer', cross = R.kind === 'cross', st = ramp || cross ? 1 : 2, cols = cross ? [-1, -0.5, 0, 0.5, 1] : [-1, -1 / 3, 1 / 3, 1];
+    const ramp = R.kind === 'loop' || R.kind === 'outer' || R.kind === 'turn' || R.kind === 'xover', cross = R.kind === 'cross', st = ramp || cross ? 1 : 2, cols = cross ? [-1, -0.5, 0, 0.5, 1] : [-1, -1 / 3, 1 / 3, 1];
     // the lanes as worn: a lane of another road on the shoulder counts as this road's own
     const row = i => {
       const hw = r.width[i] / 2, c = Math.cos(r.heading[i]), s = Math.sin(r.heading[i]), sl = [r.pl[i], r.pr[i]];
@@ -177,14 +177,14 @@ function bridges(w, r, rails) {
   const T = new Tiles(SOLID);
   for (const d of r.net.decks) {
     const t = T.at(d.x, d.z), P = []; for (let i = d.i0; i <= d.i1; i++) P.push({ x: r.x[i], y: r.y[i], z: r.z[i], nx: -Math.sin(r.heading[i]), nz: Math.cos(r.heading[i]) });
-    const hw = d.hw, Q = P.filter((p, i) => i % 3 === 0 || i === P.length - 1), low = (v) => -Math.abs(v) * 0.018;
-    sweep(t, Q, [[-hw, -0.02], [-hw - 0.02, low(hw) - 0.28], [-hw + 0.5, low(hw) - 0.3, 0.6], [0, -0.3, 0.45], [hw - 0.5, low(hw) - 0.3, 0.6], [hw + 0.02, low(hw) - 0.28], [hw, -0.02]].map(p => [p[0], p[1] - (Math.abs(p[0]) > hw - 0.1 ? hw * 0.018 : 0) * (p[1] === -0.02 ? 1 : 0), p[2]]), CON, false);
+    const hw = d.hw, bk = r.bank[(d.i0 + d.i1) >> 1], Q = P.filter((p, i) => i % 3 === 0 || i === P.length - 1), low = v => bk ? v * bk : -Math.abs(v) * 0.018;
+    sweep(t, Q, [[-hw, low(-hw) - 0.02], [-hw - 0.02, low(-hw) - 0.28], [-hw + 0.5, low(-hw) - 0.3, 0.6], [0, -0.3, 0.45], [hw - 0.5, low(hw) - 0.3, 0.6], [hw + 0.02, low(hw) - 0.28], [hw, low(hw) - 0.02]], CON, false);
     const N = Math.round(hw * 2 / 2.7); for (let g = 0; g <= N; g++) { const a = -hw + 1 + g / N * (hw * 2 - 2), y = low(a) - 0.29, e = DECK_D - 0.33 + low(a) * 0;   // weathered steel plate girders
       sweep(t, Q, [[a - 0.2, y - e], [a - 0.2, y - e + 0.04], [a - 0.02, y - e + 0.04], [a - 0.02, y], [a + 0.02, y], [a + 0.02, y - e + 0.04], [a + 0.2, y - e + 0.04], [a + 0.2, y - e]], STEEL); }
     for (const [E, s] of [[P[0], -1], [P[P.length - 1], 1]]) {   // abutments
       const q = { ...E }, g = Math.min(...[-hw, 0, hw].map(a => height(w, r, E.x + E.nx * a - d.dx * s * 3, E.z + E.nz * a - d.dz * s * 3))), h = E.y - g + 1; box(t, q.x + d.dx * s * 0.4, g - 1, q.z + d.dz * s * 0.4, d.dz, -d.dx, hw - 0.35, 0.9, h - 0.42 - hw * 0.018, CON, 0.6); }
   }
-  const rows = new Map(); for (const p of planPiers(w, r)) { const t = T.at(p.x, p.z); column(t, p.x, p.y, p.z, p.r, p.h - 0.9, CON); const k = Math.round(p.v * 10) + ',' + Math.round((p.x - p.dx * p.v) / 40); let o = rows.get(k); if (!o) rows.set(k, o = []); o.push(p); }
+  const rows = new Map(); for (const p of planPiers(w, r)) { const t = T.at(p.x, p.z); column(t, p.x, p.y, p.z, p.r, p.h - 0.9, CON); const k = p.road + ',' + Math.round(p.v * 10) + ',' + Math.round((p.x - p.dx * p.v) / 40); let o = rows.get(k); if (!o) rows.set(k, o = []); o.push(p); }
   for (const o of rows.values()) { const a = o[0], b = o[o.length - 1], x = (a.x + b.x) / 2, z = (a.z + b.z) / 2, y = Math.min(...o.map(p => p.y + p.h)), l = Math.hypot(b.x - a.x, b.z - a.z) / 2 + 1.6; box(T.at(x, z), x, y - 1, z, a.dz, -a.dx, l, 0.6, 1.0 + 0.02, CON, 0.8); }
   // parapets: New Jersey shape, open joints every 6 m are left to the shader
   for (const R of rails) if (R.kind === 'c') { const P = []; for (let i = 0; i < R.pts.length; i += 5) P.push({ x: R.pts[i], y: R.pts[i + 1], z: R.pts[i + 2], nx: R.pts[i + 3], nz: R.pts[i + 4] });
@@ -238,6 +238,12 @@ const DRAW = {
   speed(c, w, h, t) { plate(c, 0, 0, w, h, t.exit ? '#f3b600' : '#f1f2ef', h * 0.05, h * 0.018, '#141414'); if (t.exit) { text(c, 'EXIT', w / 2, h * 0.27, h * 0.2, w * 0.8, '#141414'); text(c, '' + t.v, w / 2, h * 0.68, h * 0.42, w * 0.8, '#141414'); text(c, 'MPH', w / 2, h * 0.88, h * 0.14, w * 0.8, '#141414'); } else { text(c, 'SPEED', w / 2, h * 0.23, h * 0.17, w * 0.8, '#141414'); text(c, 'LIMIT', w / 2, h * 0.41, h * 0.17, w * 0.8, '#141414'); text(c, '' + t.v, w / 2, h * 0.86, h * 0.47, w * 0.84, '#141414'); } },
   mile(c, w, h, t) { plate(c, 0, 0, w, h, GREEN, h * 0.04, h * 0.02); text(c, 'MILE', w / 2, h * 0.2, h * 0.14, w * 0.8); const [a, b] = t.v.split('.'); text(c, a, w / 2, h * 0.55, h * 0.3, w * 0.84); text(c, '.' + b, w / 2, h * 0.88, h * 0.26, w * 0.8); },
   thru(c, w, h, t) { plate(c, 0, 0, w, h, GREEN, h * 0.06, h * 0.015); inter(c, w * 0.27, h * 0.29, h * 0.17, t.n); text(c, t.dir, w * 0.62, h * 0.37, h * 0.2, w * 0.5); text(c, t.town, w / 2, h * 0.68, h * 0.22, w * 0.86); for (const x of [0.27, 0.73]) arrow(c, w * x, h * 0.85, h * 0.09, Math.PI); },
+  stop(c, w, h) { c.clearRect(0, 0, w, h); const o = k => { c.beginPath(); for (let i = 0; i < 8; i++) { const a = Math.PI / 8 + i * Math.PI / 4; c.lineTo(w / 2 + Math.cos(a) * w * k, h / 2 + Math.sin(a) * h * k); } c.closePath(); c.fill(); }; c.fillStyle = '#f2f4f1'; o(0.54); c.fillStyle = '#a5121b'; o(0.505); text(c, 'STOP', w / 2, h * 0.62, h * 0.36, w * 0.84); },
+  wrong(c, w, h) { plate(c, 0, 0, w, h, '#f1f2ef', h * 0.04, 1, '#f1f2ef'); c.fillStyle = '#a5121b'; c.beginPath(); c.arc(w / 2, h / 2, h * 0.46, 0, 7); c.fill(); c.fillStyle = '#f2f4f1'; c.fillRect(w * 0.16, h * 0.44, w * 0.68, h * 0.12); text(c, 'DO NOT', w / 2, h * 0.36, h * 0.15, w * 0.6); text(c, 'ENTER', w / 2, h * 0.74, h * 0.15, w * 0.6); },
+  noturn(c, w, h) { plate(c, 0, 0, w, h, '#f1f2ef', h * 0.05, h * 0.018, '#141414'); ['AUTHORIZED', 'VEHICLES', 'ONLY'].forEach((s, i) => text(c, s, w / 2, h * (0.3 + i * 0.24), h * 0.17, w * 0.84, '#141414')); },
+  ends(c, w, h, t) { plate(c, 0, 0, w, h, GREEN, h * 0.06, h * 0.02); arrow(c, w * 0.12, h * 0.31, h * 0.12, -Math.PI / 2); text(c, t.l, w * 0.22, h * 0.4, h * 0.25, w * 0.72, '#f2f4f1', 'left'); arrow(c, w * 0.88, h * 0.7, h * 0.12, Math.PI / 2); text(c, t.r, w * 0.78, h * 0.79, h * 0.25, w * 0.72, '#f2f4f1', 'right'); },
+  rest(c, w, h, t) { plate(c, 0, 0, w, h, '#14458f', h * 0.06, h * 0.018); text(c, 'REST AREA', w / 2, h * 0.42, h * 0.27, w * 0.88); if (t.foot) text(c, t.foot, w / 2, h * 0.8, h * 0.25, w * 0.86); if (t.arrow) arrow(c, w / 2, h * 0.72, h * 0.16, Math.PI / 4); },
+  river(c, w, h, t) { plate(c, 0, 0, w, h, GREEN, h * 0.1, h * 0.04); text(c, t.name, w / 2, h * 0.66, h * 0.46, w * 0.88); },
   shield(c, w, h, t) { c.clearRect(0, 0, w, h); plate(c, 0, 0, w, h * 0.3, '#143a83', h * 0.03, h * 0.012); text(c, t.dir, w / 2, h * 0.23, h * 0.2, w * 0.84); inter(c, w / 2, h * 0.66, h * 0.32, t.n); },
 };
 // a straight bar from A to B
@@ -307,6 +313,39 @@ async function signs(w, r, lamps) {
 }
 
 // --------------------------------------------------------------------------------------------------------------------------
+// ---- rivers: a ribbon of water, a little into its banks. aF: (m across from the middle, half width, m downstream)
+function water(r) {
+  const T = new Tiles({ position: 3, normal: 3, aF: 3 }); for (const q of r.net.rivers) { let s = 0; const n = q.x.length, row = i => { const a = Math.max(0, i - 1), b = Math.min(n - 1, i + 1), h = Math.atan2(q.z[b] - q.z[a], q.x[b] - q.x[a]), w = q.hw[i] + 2.2; return [-1, 0, 1].map(f => ({ p: [q.x[i] - Math.sin(h) * f * w, q.y[i], q.z[i] + Math.cos(h) * f * w], f: [f * w, q.hw[i], s] })); };
+    let A = row(0); for (let i = 1; i < n; i++) { s += Math.hypot(q.x[i] - q.x[i - 1], q.z[i] - q.z[i - 1]); const B = row(i), t = T.at(A[1].p[0], A[1].p[2]), b = t.b, k = b.n; for (const v of [...A, ...B]) b.v({ position: [v.p[0] - t.ox, v.p[1], v.p[2] - t.oz], normal: [0, 1, 0], aF: v.f }); for (const c of [0, 1]) b.i.push(k + c, k + c + 1, k + c + 3, k + c + 1, k + c + 4, k + c + 3); A = B; } }
+  return T;
+}
+function waterMaterial() {
+  const m = new THREE.MeshStandardMaterial({ color: 0x1d2a20, roughness: 0.07, metalness: 0, transparent: true, side: THREE.DoubleSide });
+  m.onBeforeCompile = s => { Object.assign(s.uniforms, { uTime: U.uTime, uRain: U.uRain, tNz: { value: noiseTex() } });
+    s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute vec3 aF; varying vec3 vF; varying vec3 vP;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvF = aF; vP = (modelMatrix * vec4(position, 1.)).xyz;');
+    s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nuniform float uTime, uRain; uniform sampler2D tNz; varying vec3 vF; varying vec3 vP; float gRip;')
+      .replace('#include <color_fragment>', `#include <color_fragment>
+      { float e = vF.y - abs(vF.x), D = distance(vP, cameraPosition); vec4 n = texture2D(tNz, vec2(vF.x * .05, vF.z * .012 - uTime * .012)); gRip = 1. - smoothstep(60., 260., D);
+        diffuseColor.rgb = mix(vec3(.105, .085, .05), diffuseColor.rgb, smoothstep(.0, 5., e)) * mix(.8, 1.2, n.r); diffuseColor.a = mix(.45, .97, smoothstep(-.4, 3.5, e)); }`)
+      .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
+      { vec2 q = vec2(vF.x, vF.z); float t = uTime; vec2 a = texture2D(tNz, q * vec2(.19, .11) - vec2(0., t * .1)).rg, b = texture2D(tNz, q * vec2(.61, .37) + vec2(t * .02, -t * .26)).gb, c = texture2D(tNz, vP.xz * .9 + t * .7).rb;
+        vec2 g = ((a - .5) * .06 + (b - .5) * .06 * gRip + (c - .5) * .25 * uRain * gRip); vec3 wn = normalize(vec3(g.x, 1., g.y)); normal = normalize((viewMatrix * vec4(wn, 0.)).xyz); }`)
+      .replace('#include <dithering_fragment>', '#include <dithering_fragment>\ngl_FragColor.rgb = min(gl_FragColor.rgb, vec3(6e4));'); };
+  m.customProgramCacheKey = () => 'hwy-water'; return m;
+}
+// ---- rest areas: a brick house under a hipped roof, two picnic shelters, a flagpole. walls: what a car runs into
+const BRICK = [0.21, 0.085, 0.055], ROOF = [0.075, 0.07, 0.068], TRIM = [0.62, 0.6, 0.55], GLASS = [0.03, 0.04, 0.05], WOOD = [0.2, 0.13, 0.075];
+function houses(w, r, T, walls, posts) {
+  for (const P of r.net.pads) { const C = Math.cos(P.h), S = Math.sin(P.h), at = (u, v) => [P.x + C * u - S * v, P.z + S * u + C * v], t = T.at(P.x, P.z), b = t.b, B = (u, v, y, a, c, h, col, f = 1) => { const [x, z] = at(u, v); box(t, x, P.y + y, z, C, S, a, c, h, col, f); };
+    const hip = (u, v, a, c, y, h, col) => { const e = [[-a, -c], [a, -c], [a, c], [-a, c]].map(([p, q]) => at(u + p, v + q)), g = [-(a - c * 0.9), a - c * 0.9].map(p => at(u + p, v)), y0 = P.y + y, y1 = y0 + h, f = (...q) => { const [A, D, E] = q, n = new V3(D[0] - A[0], D[2] - A[2], D[1] - A[1]).cross(new V3(E[0] - A[0], E[2] - A[2], E[1] - A[1])).normalize(), up = n.y < 0 ? -1 : 1, k = b.n; for (const o of q) b.v({ position: [o[0] - t.ox, o[2], o[1] - t.oz], normal: [n.x * up, n.y * up, n.z * up], color: col }); for (let j = 2; j < q.length; j++) up > 0 ? b.i.push(k, k + j - 1, k + j) : b.i.push(k, k + j, k + j - 1); };
+      const E = e.map(p => [p[0], p[1], y0]), G = g.map(p => [p[0], p[1], y1]); f(E[0], E[1], G[1], G[0]); f(E[2], E[3], G[0], G[1]); f(E[1], E[2], G[1]); f(E[3], E[0], G[0]); };
+    B(0, 0, -1, 8.4, 4.6, 1.15, CON); B(0, 0, 0.15, 7.6, 3.8, 2.75, BRICK, 0.8); B(0, 0, 2.9, 8.5, 4.7, 0.22, TRIM); hip(0, 0, 8.6, 4.8, 3.12, 2.1, ROOF);
+    for (const u of [-4.6, 4.6]) { B(u, -3.8, 0.15, 0.55, 0.05, 2.15, TRIM); B(u, -3.83, 0.15, 0.46, 0.05, 2.05, [0.07, 0.1, 0.13]); } for (const u of [-1.5, 0, 1.5]) { B(u, -3.8, 0.75, 0.66, 0.05, 1.5, TRIM); B(u, -3.83, 0.8, 0.58, 0.05, 1.4, GLASS); }
+    B(0, -9.4, -0.6, 10, 1.1, 0.68, CON); B(0, -6.4, -0.6, 1.4, 2.4, 0.7, CON);   // walks
+    for (const u of [-15.5, 15.5]) { B(u, 1, -0.6, 2.6, 2.6, 0.68, CON); for (const [p, q] of [[-2.1, -2.1], [2.1, -2.1], [2.1, 2.1], [-2.1, 2.1]]) { B(u + p, 1 + q, 0, 0.09, 0.09, 2.5, WOOD); const [x, z] = at(u + p, 1 + q); posts.push({ x, z, y: P.y, r: 0.12, h: 2.5, t: 1 }); } hip(u, 1, 2.8, 2.6, 2.5, 1.2, ROOF); B(u, 1, 0.68, 0.95, 0.4, 0.06, WOOD); for (const q of [-0.75, 0.75]) B(u, 1 + q, 0.4, 0.95, 0.14, 0.05, WOOD); B(u, 1, 0.05, 0.08, 0.6, 0.64, WOOD); }
+    const [fx, fz] = at(9.6, -7.2); bar(t, [fx, P.y - 0.2, fz], [fx, P.y + 9, fz], 0.05, ZINC); posts.push({ x: fx, z: fz, y: P.y, r: 0.06, h: 9, t: 1 });
+    const c = [[-7.6, -3.8], [7.6, -3.8], [7.6, 3.8], [-7.6, 3.8]], N = [[0, -1], [1, 0], [0, 1], [-1, 0]]; c.forEach((p, i) => { const q = c[(i + 1) % 4], [x, z] = at(...p), [X, Z] = at(...q), [nu, nv] = N[i], n = [C * nu - S * nv, S * nu + C * nv]; walls.push({ kind: 'c', h: 3, pts: [x, P.y, z, ...n, X, P.y, Z, ...n] }); }); }
+}
 export class Highway {
   constructor(scene, world, road, q, { onAdd } = {}) {
     this.road = road; this.world = world; this.group = new THREE.Group(); this.group.name = 'highway'; scene.add(this.group); this.near = []; this.far = [];
@@ -317,11 +356,12 @@ export class Highway {
       const lamps = planLights(world, road).map(lampHead); add(pavement(road, LOOK.night ? lamps : []).meshes(paveMaterial(), plain), false);
       for (const m of add(paint(planPaint(road), LOOK.night ? lamps : []).meshes(paintMaterial(), plain), false)) m.renderOrder = 1;
       const rails = planRails(world, road), con = solidMaterial(false), zinc = solidMaterial(true);
-      add(bridges(world, road, rails).meshes(con, once), true);
+      const solid = bridges(world, road, rails), walls = [], posts = []; houses(world, road, solid, walls, posts); add(solid.meshes(con, once), true);
+      for (const m of add(water(road).meshes(waterMaterial(), plain), false)) m.renderOrder = 1;
       const [a, b] = guardRails(rails); this.near = add(a.meshes(zinc, once), true); this.far = add(b.meshes(zinc, plain), false);
       const S = await signs(world, road, lamps); if (LOOK.night && LAMPS.installed) for (const m of add(glints(planReflectors(road, rails), lamps), false, false)) m.renderOrder = 3; add(S.F.meshes(S.m, plain), false); add(S.P.meshes(zinc, once), true);
       this.signs = S;
-      this.body = new Walls(rails, planPiers(world, road), S.posts);
+      this.body = new Walls([...rails, ...walls], [...planPiers(world, road), ...posts], S.posts);
     })();
   }
   walls(p, fwd, box, out) { this.body?.near(p, fwd, box, out); }

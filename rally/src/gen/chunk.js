@@ -1,5 +1,6 @@
 // One spatial chunk: terrain grid (+ skirts), road ribbon, vegetation instances.
 // Pure (no three.js), runs in the generation worker. All output is typed arrays.
+import { netBare } from './highway.js';
 import { height, roadAt, deckY } from './terrain.js';
 import { nearest, at, DS } from './road.js';
 import { fbm, noise2 } from './noise.js';
@@ -273,7 +274,7 @@ export function treeField(w, road, ox, oz) {
       * (1 + 0.55 * young - 0.2 * old);
     if (desert) dens = 0.012;
     if (p > dens) continue;
-    const rd = roadAt(road, x, z, info) ? Math.abs(info.d) - info.hw : 1e9;
+    let rd = roadAt(road, x, z, info) ? Math.abs(info.d) - info.hw : 1e9; if (road.net) rd = Math.min(rd, netBare(road, x, z));
     if (rd < 3.2 + clear(road) + r.next() * 3.5) continue;
     const d = 1.5, gx = (height(w, road, x + d, z) - height(w, road, x - d, z)) / (2 * d), gz = (height(w, road, x, z + d) - height(w, road, x, z - d)) / (2 * d);
     const sl = Math.max(Math.abs(gx), Math.abs(gz)); if (sl > 0.95) continue;
@@ -355,7 +356,7 @@ function veg(w, road, ox, oz, lod, TF, HG) {
     const y = height(w, road, x, z, info) + dy, uy = Math.sqrt(Math.max(0.2, 1 - ux * ux - uz * uz)); upEuler(ry, ux, uy, uz, E);
     lists[k].add(x - ox, y, z - oz, E[0], sc, E[1], E[2], tint, fmv);
   };
-  const roadD = (x, z) => roadAt(road, x, z, info) ? Math.abs(info.d) - info.hw : 1e9;
+  const roadD = (x, z) => { const d = roadAt(road, x, z, info) ? Math.abs(info.d) - info.hw : 1e9; return road.net ? Math.min(d, netBare(road, x, z)) : d; };
   const steep = (x, z, d = 1.5) => { const h0 = height(w, road, x + d, z), h1 = height(w, road, x - d, z), h2 = height(w, road, x, z + d), h3 = height(w, road, x, z - d); return Math.max(Math.abs(h0 - h1), Math.abs(h2 - h3)) / (2 * d); };
   const dens0 = TF.dens0, dry = B.dryness, snowy = B.snow > 0, desert = dry > 0.8;
   const pineShare = (x, z) => Math.min(1, Math.max(0, 0.45 + fbm(w.seed + 141, x / 300, z / 300, 3) * 0.9 + (w.biome === 'mountain' || w.biome === 'mud' ? 0.35 : 0) - (snowy ? 0.5 : 0)));

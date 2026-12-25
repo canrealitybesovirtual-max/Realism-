@@ -356,7 +356,7 @@ async function start(vr, override, xrReq) {
     fx.update(dt, veh, camera);
     stage.update(dt, camera.getWorldPosition(camW), veh, st);
     if (car.crew) car.crew.update(dt, veh, xr && !outside ? vrs.crewHands() : null);   // VR: the driver's arms on the player's hands / levers, body leans with the head
-    audio.listen(camera); audio.update(veh, dt, inCar);
+    audio.listen(camera); audio.siren = car.lamps?.state?.bar === 2; audio.update(veh, dt, inCar);
     if (roadSound) {   // rumble strips (heard, and felt in the hands), cars going by
       let on = 0; if (!frozen && veh.speed > 2) for (const wh of veh.wheels) if (wh.contact) { sp.copy(wh.mount).applyQuaternion(veh.q).add(veh.p); if (onRumble(road, sp.x, sp.z)) on++; }
       const hz = on ? veh.speed / RUMBLE : 0; if (hz && vrs.on !== false) for (const h of ['left', 'right']) vrs.pulse?.(h, 0.25 + 0.1 * on, 30);

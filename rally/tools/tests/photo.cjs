@@ -2,7 +2,7 @@
 // so a look can be judged against real photos from the distances a person sees it from.
 //   node tools/tests/photo.cjs <name> "<query>" [shots]      shots: comma list of the presets below, or a JSON array
 // env: OUT (dir, default ./photo), PORT (8811), W, H (1280 x 720), QUALITY (pc | quest), AT (stage metres, 400), FRAMES (undrawn settle frames per shot, 40)
-// Shot: { n: name, f: 'car' | 'road', p: [x, y, z], l: [x, y, z], fov, cam: 'cockpit' | 'chase' | 'free', s }
+// Shot: { n: name, f: 'car' | 'road' | 'net' (p: [road of the network ('dia', 'rest': the first of these), samples from its stop line or middle, m to the right, h]) | 'river' (p: [point of the river, h over the water, m to its side]), p: [x, y, z], l: [x, y, z], fov, cam: 'cockpit' | 'chase' | 'free', s }
 //   car frame: x left, y up from the ground, z forward (m from the car's centre); road frame: [side (+ = left), height above
 //   the ground there, metres ahead of the car]. cam cockpit / chase: the game's own camera (p, l unused); cockpit takes
 //   yaw (deg, + = left), pitch (deg, + = up), fov and eye: [left, up, forward] (m the head has moved from its place).
@@ -31,7 +31,7 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
   const page = await (await b.newContext({ viewport: { width: +(process.env.W || 1280), height: +(process.env.H || 720) } })).newPage(), errs = [];
   page.on('pageerror', e => { if (!errs.includes(e.message)) console.log('page error:', e.message); errs.push(e.message); });   // at once: a stage that cannot start would only time out
   page.on('console', m => { if (m.type() === 'error' && !/favicon|AudioContext|Autoplay|speech|peerjs/i.test(m.text())) errs.push(m.text().slice(0, 300)); });
-  await page.goto(`http://localhost:${process.env.PORT || 8811}/index.html?auto&nocount&nosw&km=4&seed=1977&quality=${process.env.QUALITY || 'pc'}&at=${process.env.AT || 400}&cam=chase&${query}`);
+  await page.goto(`http://localhost:${process.env.PORT || 8811}/index.html?auto&nocount&nosw&km=${process.env.KM || 4}&seed=1977&quality=${process.env.QUALITY || 'pc'}&at=${process.env.AT || 400}&cam=chase&${query}`);
   const t0 = Date.now();
   for (let last = '';;) { await sleep(1500); const ph = await page.evaluate(() => { try { return __rally().st.phase + ' chunks ' + __rally().chunks.live.size; } catch { return document.getElementById('load')?.textContent || document.title; } }).catch(e => 'busy');
     if (ph !== last && process.env.V) console.log(Math.round((Date.now() - t0) / 1000), 's', ph); last = ph; if (/^run/.test(ph)) break; if (errs.some(e => /before initialization|is not defined|is not a function/.test(e)) || Date.now() - t0 > 1200000) { console.log('TIMEOUT', errs.join('\n')); process.exit(1); } }
@@ -43,6 +43,8 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
     G.input.read = (...a) => Object.assign(read(...a), { throttle: 0, brake: 0, steer: 0, handbrake: 1 });   // parked
     const ground = (x, z) => G.world.height ? G.world.height(x, z) : G.chunks.height(x, z);
     const roadPt = ([side, h, ahead]) => { const r = G.road, DS = 2, n = Math.max(0, Math.min(r.N - 2, Math.round((G.veh.s + ahead) / DS))), a = r.heading[n], x = r.x[n] + Math.sin(a) * side, z = r.z[n] - Math.cos(a) * side; return new V(x, G.veh.gc.height(x, z) + h, z); };
+    const netPt = ([k, di, d, h]) => { const r = G.road, R = typeof k === 'string' ? r.net.roads.find(q => q[k]) : r.net.roads[k], i = (R.stop > 0 ? R.stop : R.mid || (R.a + R.b) >> 1) + di, a = r.heading[i]; return new V(r.x[i] - Math.sin(a) * d, r.y[i] + h, r.z[i] + Math.cos(a) * d); };
+    const riverPt = ([i, h, d]) => { const q = G.road.net.rivers[0], a = Math.atan2(q.z[i + 1] - q.z[i - 1], q.x[i + 1] - q.x[i - 1]); return new V(q.x[i] - Math.sin(a) * d, q.y[i] + h, q.z[i] + Math.cos(a) * d); };
     const carPt = ([x, y, z]) => { const f = G.veh.forward, l = new V(f.z, 0, -f.x), p = G.veh.p.clone().addScaledVector(l, x).addScaledVector(f, z); p.y = G.veh.p.y - 0.5 + y; return p; };
     window.__n = 0; window.__shot = null; window.__draw = false;
     const draw = G.renderer.render.bind(G.renderer); G.renderer.render = (...a) => { if (window.__draw) draw(...a); if (window.__draw && a[1] === G.camera) window.__info = { ...G.renderer.info.render }; };   // software rendering is slow: only the last frames of a shot are drawn
@@ -51,7 +53,7 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
         if (S?.eye) { const [x, y, z] = S.eye; G.camera.translateX(-x); G.camera.translateY(y); G.camera.translateZ(-z); }
         if (S?.yaw || S?.pitch) { G.camera.rotateY((S.yaw || 0) * Math.PI / 180); G.camera.rotateX((S.pitch || 0) * Math.PI / 180); }
         if (S?.fov) { G.camera.fov = S.fov; G.camera.updateProjectionMatrix(); } return; }
-      const P = S.f === 'car' ? carPt : roadPt, c = G.camera; c.position.copy(P(S.p)); c.up.set(0, 1, 0); c.lookAt(P(S.l)); c.fov = S.fov || 50; c.updateProjectionMatrix(); };
+      const P = S.f === 'car' ? carPt : S.f === 'river' ? riverPt : S.f === 'net' ? netPt : roadPt, c = G.camera; c.position.copy(P(S.p)); c.up.set(0, 1, 0); c.lookAt(P(S.l)); c.fov = S.fov || 50; c.updateProjectionMatrix(); };
   });
   const frames = async n => { const a = await page.evaluate(() => window.__n); for (;;) { await sleep(250); if (await page.evaluate(() => window.__n) >= a + n) return; } };
   let mode = 1; await frames(20);
