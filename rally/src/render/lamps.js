@@ -65,6 +65,7 @@ float hlAux(float tx, float ty, float kind) {   // as flat as the main beam: mor
   return (kind < 1.5 ? .5 * exp(-tx * tx * 12.) + .5 * exp(-tx * tx * 2.5)   // LED bar: the whole width of the road and its verges
                      : .5 * exp(-tx * tx * 300.) + .5 * exp(-tx * tx * 25.)) / (v * v);   // pod: pencil + driving
 }
+float hlRearLobe(float c) { float c2 = c * c, c4 = c2 * c2, c16 = c4 * c4 * c4 * c4; return .1 * c + .9 * c16 * c4; }   // tail / brake lens: c = cos of the angle off its axis (hlRear)
 // candela x LUX of set b toward d (lamp -> point, world), z = distance ahead of the lamp; front lamps only
 float hlFront(int b, vec3 d, float z) {
   vec3 F = hlU[b + 2].xyz, Up = hlU[b + 3].xyz; float iz = 1. / z;
@@ -74,9 +75,10 @@ float hlFront(int b, vec3 d, float z) {
   if (hlU[b + 2].w > 0.) I += hlU[b + 2].w * hlAux(tx, ty, hlU[b + 3].w);
   return I * smoothstep(.25, .8, z);   // nothing of the own car (bumper, pod) in front of the lens gets lit
 }
-// tail / brake: a diffuse lens's red lobe behind the tail lamp (zr: distance behind it), from the lens on: the car's own
-// tail panel faces away from it, so nothing has to be kept dark and no gap opens behind the bumper
-float hlRear(int b, vec3 dr, float zr) { return hlU[b + 4].w * zr / max(length(dr), 1e-3) * smoothstep(0., .12, zr); }
+// tail / brake: the lens's red lobe behind the tail lamp (zr: distance behind it), from the lens on: the car's own tail
+// panel faces away from it, so nothing has to be kept dark and no gap opens behind the bumper. The optics send it straight
+// back (ECE R7: half at ~15 deg, about a tenth from 30 deg on), so the road behind glows, not the trees beside the car
+float hlRear(int b, vec3 dr, float zr) { return hlU[b + 4].w * hlRearLobe(zr / max(length(dr), 1e-3)) * smoothstep(0., .12, zr); }
 const vec3 HL_RED = vec3(1., .03, .015);
 // incident light (irradiance at normal incidence, rgb) from every lamp of every set at world point p: for things
 // without a surface (rain drops, snow flakes, the beam in the air)
@@ -105,7 +107,7 @@ vec3 hlBounce(vec3 p, vec3 N) {
     vec3 F = hlU[b + 2].xyz, Up = hlU[b + 3].xyz, m = (hlU[b].xyz + hlU[b + 1].xyz) * .5 - p, q = m + F * 8. - Up * .6; float r2 = dot(q, q);
     E += hlU[b + 5].rgb * (lm * (.3 + .7 * max(dot(N, q) * inversesqrt(r2), 0.)) / (3.1416 * (r2 + 30.)));
     q = m + hlU[b + 4].xyz - F * 1.2 - Up * .75; r2 = dot(q, q);
-    E += HL_RED * (rear * .2 * (.1 + .9 * max(dot(N, q) * inversesqrt(r2), 0.)) / (r2 + 1.5));
+    E += HL_RED * (rear * .04 * (.1 + .9 * max(dot(N, q) * inversesqrt(r2), 0.)) / (r2 + 1.5));
   }
   #ifdef HL_INDOORS
   E *= 1. - .75 * HL_INDOORS;   // the cabin (1) gets what comes in through the windows (src/people/hands.js GLOW_GLSL defines it: cabin, wheel, gloves; the car's panes: carModel.js)

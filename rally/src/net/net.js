@@ -28,10 +28,11 @@ import { PoseBuffer } from './interp.js';
 import { checkFinish, RESET_PEN } from './verify.js';
 import { Board } from './board.js';
 
-export const NET_PROTO = 3;
+export const NET_PROTO = 4;
 export const START_S = 20;           // stage metres of the start line (Vehicle constructor default)
 const PREFIX = 'rallyvr-';
 const POSE_MS = 50, PING_MS = 1000, ROSTER_MS = 2000, TIMEOUT_MS = 8000, LOAD_TIMEOUT_MS = 30000, MAX_PEERS = 8;
+const HOST_TIMEOUT_MS = 15000;   // longer: everyone hangs on the host, whose page may stand still a while (headset put down, a slow machine); one that leaves says so
 const LEAD_MS = 5000;                // start announced this far ahead (covers latency + countdown)
 const LATE_MS = 3000;                // a driver this late for the start spectates instead
 const ARM_MS = 15000;                // the host waits this long for drivers still loading
@@ -77,11 +78,18 @@ export function sameStage(a, b) {
   for (let i = 0; i < a.pts.length; i++) for (let k = 0; k < 3; k++) if (Math.abs(a.pts[i][k] - b.pts[i][k]) > 1) return false;
   return true;
 }
+// What a player's car looks like ({ id, paint, finish, rim, livery }), as another page may send it: only known kinds of values pass
+export function carCard(c) {
+  if (!c || typeof c !== 'object') return null;
+  const o = { livery: c.livery !== false }, take = (k, re) => { if (typeof c[k] === 'string' && re.test(c[k]) && !(c[k] in {})) o[k] = c[k]; };
+  take('id', /^[a-z0-9]{1,16}$/i); take('finish', /^[a-z]{1,16}$/); take('paint', /^#[0-9a-f]{6}$/i); take('rim', /^#[0-9a-f]{6}$/i);
+  return o;
+}
 export const fmtTime = t => `${Math.floor(t / 60)}:${(t % 60).toFixed(2).padStart(5, '0')}`;
 const readName = () => (q0.get('name') || (typeof document !== 'undefined' && document.getElementById('pname')?.value) || (typeof localStorage !== 'undefined' && localStorage.getItem('rally.name')) || '').trim().slice(0, 16);
 
 export class Net {
-  // opts (tests): { name, gen, proto, skewMs, lagMs, jitterMs, profileSalt }
+  // opts: { car: this player's car card, dress(car, card): paints a built car and gets it ready to be drawn (main.js) }; tests: { name, gen, proto, skewMs, lagMs, jitterMs, profileSalt }
   constructor(opts = {}) {
     this.opts = opts; this.gen = opts.gen || GEN_VERSION; this.proto = opts.proto || NET_PROTO;
     this.conns = new Map();          // peer id -> record (host: every client; client: the host)
@@ -148,7 +156,7 @@ export class Net {
   dial(status = () => {}, first = false) {
     status(`Joining room ${this.code}…`);
     return new Promise((res, rej) => {
-      const c = this.peer.connect(PREFIX + this.code, { reliable: true, metadata: { proto: this.proto, gen: this.gen, role: this.role, name: this.name } });
+      const c = this.peer.connect(PREFIX + this.code, { reliable: true, metadata: { proto: this.proto, gen: this.gen, role: this.role, name: this.name, car: carCard(this.opts.car) } });
       let done = false;
       const fail = e => { if (done) return; done = true; clearTimeout(to); this.peer.off('error', onErr); try { c.close(); } catch { /* closed */ } rej(e); };
       const onErr = e => { if (e?.type === 'peer-unavailable') fail(new Error(`No room with code ${this.code} (check the code, or the host has left)`)); else if (/network|server|socket/.test(e?.type || '')) fail(brokerErr(e)); };
@@ -200,14 +208,15 @@ export class Net {
   }
   keepAlive() {
     if (!this.peer || this.peer.destroyed) return;
-    const L = this.local();
+    const L = this.local(), stood = L - (this.keepL ?? L) - PING_MS / 2; this.keepL = L;
+    if (stood > 500) for (const r of this.conns.values()) r.lastRx = Math.min(L, r.lastRx + stood);   // this page stood still (building a car, a hidden tab): that silence is not theirs
     if (this.isHost) {
       for (const [id, r] of this.conns) if (L - r.lastRx > (r.loaded ? TIMEOUT_MS : LOAD_TIMEOUT_MS)) this.lost(id, 'timed out');
       return;
     }
     if (this.hostLost) return;
     if (L - (this.pingAt || 0) >= PING_MS) { this.pingAt = L; this.sendHost({ t: 'ping', a: L, rtt: this.clock.rtt, ph: this.spec ? 'spec' : this.st?.phase || 'loading', seat: this.seated }, true); }
-    const h = this.conns.get(this.hostId); if (h && L - h.lastRx > TIMEOUT_MS) { this.conns.delete(this.hostId); this.hostGone('the host stopped answering'); }
+    const h = this.conns.get(this.hostId); if (h && L - h.lastRx > HOST_TIMEOUT_MS) { this.conns.delete(this.hostId); this.hostGone('the host stopped answering'); }
   }
   hostGone(why) {
     if (this.hostLost) return; this.hostLost = true;
@@ -249,7 +258,7 @@ export class Net {
       if (reason) { this.tx++; c.send({ t: 'refuse', reason }); setTimeout(() => c.close(), 600); this.say(`${md.name || 'A player'} could not join: ${reason}`, 5000); return; }
       const old = this.conns.get(c.peer);
       const rec = old || { id: c.peer, track: [], loaded: false, ping: 0, ph: 'loading' };
-      Object.assign(rec, { rel: c, fast: old?.fast || null, name: String(md.name || 'Driver').slice(0, 16), role: md.role === 'codriver' ? 'codriver' : 'driver', lastRx: this.local() });
+      Object.assign(rec, { rel: c, fast: old?.fast || null, name: String(md.name || 'Driver').slice(0, 16), role: md.role === 'codriver' ? 'codriver' : 'driver', car: carCard(md.car), lastRx: this.local() });
       this.conns.set(c.peer, rec);
       this.tx++; c.send({ t: 'welcome', proto: this.proto, gen: this.gen, code: worldCode(this.world), prof: this.profile, you: c.peer, host: this.id, hostName: this.name, race: this.race, results: this.results, roster: this.rosterList() });
       if (!old) this.say(`${rec.name} joined${rec.role === 'codriver' ? ' as co-driver' : ''}`);
@@ -330,8 +339,8 @@ export class Net {
   }
   // ---- host: roster, start, finish checks ---------------------------------------------------
   rosterList() {
-    const me = { id: this.id, name: this.name, role: 'driver', host: true, loaded: this.loaded, ping: 0, ph: this.st?.phase || 'loading', seated: this.seated };
-    return [me, ...[...this.conns.values()].map(r => ({ id: r.id, name: r.name, role: r.role, loaded: r.loaded, ping: Math.round(r.ping || 0), ph: r.ph, rides: r.rides, seated: r.seated !== false }))];
+    const me = { id: this.id, name: this.name, role: 'driver', host: true, loaded: this.loaded, ping: 0, ph: this.st?.phase || 'loading', seated: this.seated, car: carCard(this.opts.car) };
+    return [me, ...[...this.conns.values()].map(r => ({ id: r.id, name: r.name, role: r.role, loaded: r.loaded, ping: Math.round(r.ping || 0), ph: r.ph, rides: r.rides, seated: r.seated !== false, car: r.car }))];
   }
   pushRoster(force) { if (!this.isHost) return; const list = this.rosterList(), key = JSON.stringify(list); if (!force && key === this.rosterKey) return; this.rosterKey = key; this.roster = list; this.broadcast({ t: 'roster', list }); }
   drivers() { return this.rosterList().filter(r => r.role === 'driver'); }
@@ -557,16 +566,18 @@ export class Net {
   ghost(id) { let g = this.ghosts.get(id); if (!g) { this.ghosts.set(id, g = { buf: new PoseBuffer(POSE_MS), car: null, proxy: null, ok: false, at: -1 }); } g.seen = this.local(); return g; }
   sampleGhost(g, now, dt) { if (!g.proxy && this.veh) g.proxy = makeProxy(this.veh); if (!g.proxy) return; g.at = now; g.tr = g.buf.playTime(now, dt); g.ok = g.buf.sample(g.tr, g.proxy); }
   buildGhost(g, id, veh, scene) {
-    if (g.building) return; g.building = true;
-    const done = car => {
-      g.car = car; g.proxy = g.proxy || makeProxy(veh);
+    const who = this.roster.find(r => r.id === id); if (g.building || !who) return; g.building = true;   // the roster says which car they drive, in which colours
+    const card = carCard(who.car) || {};
+    const done = async car => {
       if (car.cockpit) car.cockpit.visible = false;
+      await this.opts.dress?.(car, card); if (this.ghosts.get(id) !== g) return;   // they left meanwhile
+      g.car = car; g.proxy = g.proxy || makeProxy(veh);
       car.root.name = 'ghost-' + id; scene.add(car.root);
       const c = document.createElement('canvas'); c.width = 256; c.height = 64;
       g.tag = new THREE.Sprite(new THREE.SpriteMaterial({ map: new THREE.CanvasTexture(c), depthWrite: false, transparent: true }));
       g.tag.scale.set(1.8, 0.45, 1); g.tag.position.set(0, 2.1, 0); g.tagCanvas = c; car.root.add(g.tag); setTag(g, this.nameOf(id));
     };
-    try { const car = buildCar('ghost-' + this.nameOf(id)); if (car && typeof car.then === 'function') car.then(done, e => console.warn('ghost car', e)); else done(car); }
+    try { const car = buildCar('ghost-' + who.name, { id: card.id }); Promise.resolve(car).then(done).catch(e => console.warn('ghost car', e)); }
     catch (e) { console.warn('ghost car', e); }
   }
   dropGhost(id) {

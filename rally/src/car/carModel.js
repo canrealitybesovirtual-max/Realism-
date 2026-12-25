@@ -365,9 +365,9 @@ function exhaustFlame(at, model) {
   for (let i = 0; i < 8; i++) for (const k of [0, i, i + 1]) { const a = k / 8 * 6.283; P.push(k ? Math.cos(a) * 0.09 : 0, k ? Math.sin(a) * 0.09 : 0, -0.02); UV.push(k ? 0.5 + Math.cos(a) * 0.5 : 0.5, k ? 0.5 + Math.sin(a) * 0.5 : 0.5); }
   g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(UV, 2));
   const n = P.length / 3, disc = new Float32Array(n); disc.fill(1, 12); g.setAttribute('aDisc', new THREE.BufferAttribute(disc, 1));
-  const mat = new THREE.ShaderMaterial({ transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide, uniforms: { uK: { value: 0 }, uT: { value: 0 }, uL: { value: 1 } },
+  const mat = new THREE.ShaderMaterial({ transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide, uniforms: { uK: { value: 0 }, uT: { value: 0 }, uL: { value: 1 }, uE: { value: 3 } },
     vertexShader: 'attribute float aDisc; uniform float uL; varying vec2 vU; varying float vD; void main(){ vU = uv; vD = aDisc; vec3 p = position; p.z *= uL; gl_Position = projectionMatrix * modelViewMatrix * vec4(p, 1.); }',
-    fragmentShader: `uniform float uK, uT; varying vec2 vU; varying float vD;
+    fragmentShader: `uniform float uK, uT, uE; varying vec2 vU; varying float vD;
       float h(vec2 p){ return fract(sin(dot(p, vec2(41.3, 289.1))) * 43758.5); }
       float n(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3. - 2. * f); return mix(mix(h(i), h(i + vec2(1, 0)), f.x), mix(h(i + vec2(0, 1)), h(i + 1.), f.x), f.y); }
       void main(){
@@ -377,13 +377,15 @@ function exhaustFlame(at, model) {
         else { float x = abs(vU.x - .5) * 2., v = vU.y, w = .85 - .7 * v + (n(vec2(v * 6. - uT * 30., uT * 7.)) - .5) * .4;
           a = (1. - smoothstep(w * .5, w, x)) * (1. - smoothstep(.35, 1., v)) * (.6 + .6 * n(vec2(x * 4., v * 9. - uT * 40.)));
           c = mix(mix(vec3(.55, .65, 1.), vec3(1., .85, .5), smoothstep(.0, .15, v)), vec3(1., .35, .05), smoothstep(.2, .8, v)); }
-        gl_FragColor = vec4(c * a * uK * 3., 1.);
+        gl_FragColor = vec4(c * a * uK * uE, 1.);
+        #include <tonemapping_fragment>
+        #include <colorspace_fragment>
       }` });
   const m = new THREE.Mesh(g, mat); m.position.set(at[0], at[1], at[2]); m.visible = false; m.frustumCulled = false; m.renderOrder = 4; model.add(m);
   let k = 0, t = 0;
   return {
     fire(s) { k = Math.max(k, 0.7 + 0.3 * Math.min(1, s)); t = Math.random() * 10; mat.uniforms.uL.value = 0.6 + Math.random() * 0.9; m.rotation.z = Math.random() * 6.28; },
-    update(dt) { if (k <= 0) { m.visible = false; return; } t += dt; k -= dt / 0.11; mat.uniforms.uK.value = Math.max(0, k); mat.uniforms.uT.value = t; m.visible = k > 0; },
+    update(dt) { if (k <= 0) { m.visible = false; return; } t += dt; k -= dt / 0.11; mat.uniforms.uK.value = Math.max(0, k); mat.uniforms.uE.value = Math.min(3, 3 / (LOOK.exposure || 1)); mat.uniforms.uT.value = t; m.visible = k > 0; },
   };
 }
 // ---- cabin: what a stripped rally cockpit is made of, told apart by the atlas colour: black flocked dash and matt

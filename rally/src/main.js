@@ -78,7 +78,7 @@ async function start(vr, override, xrReq) {
   const sel = override || { seed: $('seed').value, biome: $('biome').value, weather: $('weather').value, stageKm: +$('km').value, drive: $('drive').value, car: $('car')?.value, quality: $('quality').value, mp: $('mp').value, code: $('room').value, mods: modsSel(), tod: $('tod')?.value };
   leaveFlow();   // the menu's car turntable frees its renderer before the stage loads
   $('load').textContent = 'Generating stage…';
-  const net = sel.mp !== 'solo' ? new Net() : null;
+  const net = sel.mp !== 'solo' ? new Net({ car: { id: sel.car, ...carLook() }, dress: (car, card) => { applyLook(car, card, false); return warm(car.root); } }) : null;   // the others see this player's car in its own colours
   let world = makeWorld(sel);
   if (net) { try { world = await net.open(sel.mp, sel.code, world, msg => $('load').textContent = msg); } catch (e) { $('load').textContent = e.message || String(e); net.close(); return; } }   // joiners take the host's world; a refusal (version / stage mismatch, no room) is shown in the menu
   const q = pickProfile(sel.quality, settings); ASSET.q = q.texQ; ASSET.maxAniso = q.aniso;   // + the player's graphics overrides; Quest: the 512 px texture set
@@ -160,8 +160,20 @@ async function start(vr, override, xrReq) {
   const applyAudio = () => { if (audio.out) audio.out.gain.value = 0.5 * settings.volume; pace.on = settings.voice; pace.setVolume(settings.volume * settings.volVoice); pace.leadK = settings.paceTiming;
     if (audio.dry) audio.dry.gain.value = settings.volAmbient; audio.mix = { engine: settings.volEngine, effects: settings.volEffects }; }; applyAudio();   // engine / effects mix: read by src/fx/audio.js
   await stage.ready.catch(e => console.warn('stage dressing', e)); LS.mark('stage dressing', 0.8, 'Compiling shaders');
-  if (!vr && LOOK.composer) renderer.setRenderTarget(LOOK.composer.renderTarget1);   // the shaders for where the picture is drawn: before the composer's passes there is no tone mapping (all of them were made twice)
-  const shaders = renderer.compileAsync(scene, camera).catch(e => console.warn('shader precompile', e)); if (!vr) renderer.setRenderTarget(null);
+  // shaders for where the picture is drawn: before the composer's passes there is no tone mapping (all of them were made twice)
+  const forPicture = f => { if (!vr && LOOK.composer) renderer.setRenderTarget(LOOK.composer.renderTarget1); const r = f(); if (!vr) renderer.setRenderTarget(null); return r; };
+  const compile = (what, into = null) => forPicture(() => renderer.compileAsync(what, camera, into)).catch(e => console.warn('shader precompile', e));
+  // another player's car that arrives while the game runs: its textures and shaders in small steps between the frames, or
+  // the picture (and this page's answers to the other players) would stand still for all of them at once
+  const warm = async root => {
+    const tex = new Set(), mats = new Map(), now = () => performance.now(); let spent = 0, room = 4;   // ms of work before the next frame gets its turn
+    root.traverse(o => { if (o.isMesh) for (const m of [o.material].flat()) { mats.set(m, o); for (const t of Object.values(m)) if (t?.isTexture && t.image) tex.add(t); } });
+    const steps = async (list, f) => { for (const x of list) { const t = now(); f(x); if ((spent += now() - t) < room) continue; const a = now(); await new Promise(r => setTimeout(r, 30)); room = Math.max(4, (now() - a - 30) / 2); spent = 0; } };
+    await steps(tex, t => renderer.initTexture(t));
+    await steps(mats.values(), o => forPicture(() => renderer.compile(o, camera, scene)));
+    await compile(root, scene);   // linked by now where the driver does that on its own; where it does not, the next line makes it
+    await steps(mats.keys(), m => renderer.properties.get(m).currentProgram?.getUniforms()); };
+  const shaders = compile(scene);
   await Promise.all([shaders, groundReady, assetsIn()]); LS.mark('shaders', 0.9, 'Streaming the terrain near the start');
   Object.assign(G, { audio, stage, pace, mirrors, mats, fx, weather, sky, board, view, getCam: () => camMode });   // tests (tools/tests/matrix.cjs)
   onSettings(k => { applyAudio(); if (k === 'camera' && !renderer.xr.isPresenting) camMode = Math.max(0, CAMS.indexOf(settings.camera));

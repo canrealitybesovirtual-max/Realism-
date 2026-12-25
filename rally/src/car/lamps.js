@@ -136,7 +136,7 @@ void main() {
   vec3 camM = (inverse(modelMatrix) * vec4(cameraPosition, 1.)).xyz, d = camM - aP;   // eye in the model frame
   float dist = length(d), I = 0.;
   if (aK < .5) { if (d.z > .05) { float tx = -d.x / d.z, ty = d.y / d.z; I = uLvl.x * hlLow(tx, ty, uKick) + uLvl.y * hlHigh(tx, ty); } }
-  else if (aK < 1.5) { if (d.z < -.05) { float c = -d.z / dist; I = uLvl.w * c * sqrt(c); } }
+  else if (aK < 1.5) { if (d.z < -.05) { I = uLvl.w * hlRearLobe(-d.z / dist); } }
   else if (d.z > .05) { float tx = -d.x / d.z, ty = d.y / d.z; I = uLvl.z * hlAux(tx, ty, uAux.x); }
   float E = I * ${LUX.toExponential(6)} / max(dist * dist, .04) * exp(-uFog * dist);
   float th = sqrt(.003 * E * uExp / .002);   // radius (rad) where the veil drops under what the exposure shows

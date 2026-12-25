@@ -45,14 +45,14 @@ function carMats(car) {
 }
 // Paint colour (multiplies the livery, or replaces it: livery false), finish, rim colour. Remembers the
 // originals so it can be applied again with other values.
-export function applyLook(car, look = {}) {
+export function applyLook(car, look = {}, own = true) {   // own: the car this player drives (another player's is not what the road under this one mirrors)
   const L = { ...DEFAULT_LOOK, ...look }, M = car._lookMats || (car._lookMats = carMats(car)), F = FINISHES[L.finish] || FINISHES.gloss;
   for (const m of M.paint) {
     m.userData.map0 ??= m.map;
     m.color.set(L.paint); m.map = L.livery === false ? null : m.userData.map0;
     m.roughness = F.roughness; m.metalness = F.metalness; m.clearcoat = F.clearcoat; m.clearcoatRoughness = F.clearcoatRoughness; m.needsUpdate = true;
   }
-  if (M.paint.length) { const c = M.paint[0].color, k = L.livery === false ? [0.8, 0.8, 0.8] : [0.36, 0.45, 0.33]; U.uCarC.value.set(c.r * k[0], c.g * k[1], c.b * k[2]); }   // what the wet road mirrors of it (materials.js roadIBL)
+  if (own && M.paint.length) { const c = M.paint[0].color, k = L.livery === false ? [0.8, 0.8, 0.8] : [0.36, 0.45, 0.33]; U.uCarC.value.set(c.r * k[0], c.g * k[1], c.b * k[2]); }   // what the wet road mirrors of it (materials.js roadIBL)
   if (M.rim) { M.rim.userData.c0 ??= M.rim.color.getHex(); if (L.rim) M.rim.color.set(L.rim); else M.rim.color.setHex(M.rim.userData.c0); }
   return !!M.rim;
 }

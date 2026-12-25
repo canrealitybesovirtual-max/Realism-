@@ -256,7 +256,7 @@ Grouped into packages; each is implemented, tested headless / in Node, then tick
   src/car/mirrorbody.js (door glasses on the housings' own rims, a rear-view mirror on an arm; also in the garage and on
   other players' cars). Per car CARS[id].mirrors in src/car/carModel.js: the place, the way
   the glass is set (aim) and its curvature (convex; the passenger's is wider). Crew: not in the glasses. The night picture is
-  dark because the road behind the car is (the main camera looking back shows the same); the brake lamps redden it.
+  dark because the road behind the car is (the main camera looking back shows the same); the brake lamps redden it (since their lobe is as narrow as a real lens's, only just).
   tools/tests/mirror.cjs measures the glass against a true reflection (aim: under 0.3 degrees), the cost, and that no shader
   program compiles on the way. Left open: Quest frame time (owner check; if the glasses are too dear, cut the 64 steps of the
   search in mirrors.js to 32).
@@ -815,3 +815,6 @@ not looking". In the shot the far ridge was flat grey, its top a white speckled 
   is drawn and hidden stands behind the cabin or the wood; finding it needs occlusion queries, not frusta.
 - Check in the headset: frame time with ?prof in the forest, turning the head fast (nothing may appear late at the edge of the view), roadside signs in
   the mirrors, the time from Drive to the start.
+
+- Multiplayer: every player's car shows in its own model, paint, finish, rims and livery (`carCard` in `src/net/net.js`, sent on joining, protocol 4). Other players' cars still throw no dust and make no sound.
+- Exhaust flame follows the exposure: orange at night too, not a white ball.

@@ -18,7 +18,7 @@ import { Pacenotes } from '../../../src/pacenotes.js';
 import { Net } from '../../../src/net/net.js';
 const q = new URLSearchParams(location.search);
 const role = q.get('role') || 'host', drive = q.get('drive') || 'rail', vmax = +(q.get('vmax') || 32), loadMs = +(q.get('load') || 300);
-const net = new Net({ name: q.get('name') || role, skewMs: +(q.get('skew') || 0), lagMs: +(q.get('lag') || 0), jitterMs: +(q.get('jitter') || 0), gen: q.get('gen') || undefined, proto: q.has('proto') ? +q.get('proto') : undefined, profileSalt: q.has('salt') });
+const net = new Net({ car: q.has('car') ? { id: q.get('car'), paint: q.get('paint') } : undefined, name: q.get('name') || role, skewMs: +(q.get('skew') || 0), lagMs: +(q.get('lag') || 0), jitterMs: +(q.get('jitter') || 0), gen: q.get('gen') || undefined, proto: q.has('proto') ? +q.get('proto') : undefined, profileSalt: q.has('salt') });
 const H = window.H = { log: [], events: [], truth: [], ghosts: [], keys: [], state: 'opening', net };
 const real = () => performance.timeOrigin + performance.now();
 const ev = (k, x = {}) => H.events.push({ k, real: real(), shared: net.peer ? net.now() : 0, ...x });
