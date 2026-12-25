@@ -288,7 +288,7 @@ async function enterCar() {
 }
 async function showCar() {
   const id = $('car').value, tt = S.tt; if (!tt) return;
-  $('flCarName').textContent = CARS[id]?.name || id; $('flCarSub').textContent = CAR_UI[id]?.sub || '';
+  $('flCarName').textContent = (CARS[id]?.name || id).replace(/\s*\(.*\)/, ''); $('flCarSub').textContent = CAR_UI[id]?.sub || '';
   if (tt.carId !== id || !tt.car) { $('flTTLoad').classList.remove('off'); await tt.setCar(id).catch(e => console.warn('turntable car', e)); }
   if (S.tt === tt) { $('flTTLoad').classList.add('off'); tt.setSetup(ttSetup()); if (S.tab === 'Paint') renderTab(); }
 }

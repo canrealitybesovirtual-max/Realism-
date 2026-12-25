@@ -55,7 +55,7 @@ export function drawStageMap(cv, m, { profile = true, carS = -1 } = {}) {
   flag(x, P(m.start), C.start, 'START'); flag(x, P(m.finish), C.finish, 'FINISH');
   // scale bar
   const bar = Math.pow(10, Math.floor(Math.log10(120 / k))), bl = bar * k * (120 / k / bar >= 5 ? 5 : 120 / k / bar >= 2 ? 2 : 1), bm = bl / k;
-  x.fillStyle = C.ink; x.fillRect(pad, mapH - 10, bl, 3); x.font = '600 10px system-ui,sans-serif'; x.textAlign = 'left'; x.fillText(bm >= 1000 ? (bm / 1000) + ' km' : Math.round(bm) + ' m', pad + bl + 6, mapH - 8);
+  x.fillStyle = C.ink; x.fillRect(pad, mapH - 10, bl, 3); x.font = '600 10px system-ui,sans-serif'; x.textAlign = 'left'; x.fillText(bm >= 1000 ? +(bm / 1000).toFixed(1) + ' km' : Math.round(bm) + ' m', pad + bl + 6, mapH - 8);
   if (profile) drawProfile(x, m, 0, H - PH, W, PH, carS);
 }
 function flag(x, [px, py], col, label) {
