@@ -266,7 +266,25 @@ const SQUIRREL = {
   gait: { s: [0.08, 0.1], rs: [0.2, 0.08], run: 0.5, rate: 7, min: 0.03, half: 0.04, duty: 0.55, off: [0, 0.1, 0.5, 0.6], ro: [0, 0.08, 0.5, 0.58], reach: 0.05, lift: 0.015 },
   glsl: `float hr = 0.74 + 0.5 * bn(q * vec3(330.0, 330.0, 110.0)); c = c0.rgb; if (R == 1) c = mix(c, c1.rgb, smoothstep(0.037, 0.03, q.y - max(0.0, q.z - 0.02) * 0.35)); else if (R == 2) c = mix(c, c1.rgb, smoothstep(0.083, 0.079, q.y)); else if (R == 3) c *= 0.9; else c *= 0.82 + 0.3 * bn(q * vec3(90.0, 90.0, 60.0)); c *= hr;`,
 };
-const Q = { cat: CAT, spaniel: SPANIEL, beauceron: BEAUCERON, squirrel: SQUIRREL }, Bd = { pigeon: PIGEON, drake: DRAKE, hen: HEN, swan: SWAN, cygnet: CYGNET, heron: HERON, stork: STORK, crow: CROW, woodpecker: WOODPECKER };
+// the brown rat (Rattus norvegicus): 23 cm of head and body, 19 of bare scaly tail, low on its feet, the back humped behind, small round bare ears
+const RAT = {
+  H: 0.07, L: 0.23, root: [0.045, -0.06], midY: 0.052, sp: [-0.015, 0.035], sw: 0.02, foot: [0.1, 0.034], clingY: 0.012,
+  body: [[-0.108, 0.046, 0.009, 0.011], [-0.096, 0.049, 0.026, 0.029], [-0.066, 0.052, 0.0365, 0.0385], [-0.025, 0.0525, 0.0365, 0.0395], [0.015, 0.05, 0.0325, 0.035], [0.047, 0.049, 0.0275, 0.0305], [0.068, 0.05, 0.018, 0.021]],
+  neck: [[0.05, 0.052, 0.0265, 0.0295], [0.053, 0.07, 0.024, 0.0265], [0.055, 0.085, 0.0215, 0.0235], [0.056, 0.095, 0.0205, 0.0215]],
+  head: [[0.088, 0.057, 0.009, 0.01], [0.095, 0.0585, 0.0195, 0.0195], [0.108, 0.0585, 0.0212, 0.0198], [0.122, 0.0555, 0.0185, 0.0175], [0.136, 0.0515, 0.0138, 0.0135], [0.149, 0.048, 0.0092, 0.0098], [0.157, 0.0462, 0.0056, 0.0062], [0.1605, 0.0458, 0.0024, 0.0028]],
+  nose: [0.1605, 0.0475, 0.0032, 0.0025], noseC: '#8a5f58', eye: [0.0163, 0.0655, 0.125, 0.0034], slit: 0.75,
+  earF: (F, s, b) => { F.loft([[0.0125, 0.071, 0.1, 0.0055, 0.0022], [0.0165, 0.079, 0.099, 0.0085, 0.0018], [0.0195, 0.087, 0.0975, 0.0078, 0.0014], [0.021, 0.0925, 0.0965, 0.0035, 0.0008]].map(([x, y, z, w, h]) => ({ p: [s * x, y, z], w, h })), 7, { up: [0, 0.1, 1], b: [b], m: null, c: hex('#8d716a') });
+    for (const k of [-1, 0, 1]) F.sheet([[s * 0.008, 0.0465, 0.151], [s * 0.034, 0.0465 + 0.007 * k, 0.146 + 0.004 * k]], [0.0005, 0.0002], [0, 0, 1], [0, 1, 0], { b: [4], m: null, c: hex('#6e675e') }); }, earP: [0.0135, 0.072, 0.1],
+  tail: { j: [[0.045, -0.104], [0.035, -0.15], [0.023, -0.198], [0.014, -0.246], [0.01, -0.295]], r: [0.0066, 0.0058, 0.0048, 0.0036, 0.002] },
+  fore: { in: 0.004, up: 0.006, P: [[0.0185, 0.043, 0.05], [0.0215, 0.027, 0.041], [0.0185, 0.0075, 0.047], [0.0185, 0, 0.061]], r: [[0.0095, 0.0145], [0.0072, 0.0098], [0.0056, 0.0068], [0.004, 0.0046], [0.0036, 0.004], [0.0052, 0.0032, 0.0085]] },
+  hind: { in: 0.004, up: 0.005, P: [[0.0225, 0.045, -0.06], [0.029, 0.028, -0.036], [0.0255, 0.0145, -0.072], [0.025, 0, -0.036]], r: [[0.0165, 0.0265], [0.0145, 0.021], [0.0088, 0.0115], [0.005, 0.0064], [0.0042, 0.005], [0.0058, 0.0036, 0.0155]] },
+  gait: { s: [0.075, 0.12], rs: [0.13, 0.095], run: 1.1, rate: 9, min: 0.03, half: 0.05, duty: 0.6, off: [0, 0.5, 0.5, 0], ro: [0, 0.1, 0.5, 0.6], reach: 0.05, lift: 0.011 },
+  // c0 agouti brown over the back, darker along the spine, c1 the grey belly; bare skin on feet and tail, the tail ringed with scales and darker above
+  glsl: `float hr = 0.68 + 0.62 * bn(q * vec3(360.0, 360.0, 120.0)); vec3 sk = vec3(0.32, 0.215, 0.19); c = c0.rgb;
+    if (R == 1) { c *= mix(1.0, 0.68, smoothstep(0.07, 0.092, q.y)); c = mix(c, c1.rgb, smoothstep(0.036, 0.026, q.y)); c *= hr; } else if (R == 2) { c = mix(c * 0.92, c1.rgb, smoothstep(0.047, 0.041, q.y)); c *= hr; }
+    else if (R == 3) c = mix(sk, c * 0.85 * hr, smoothstep(0.009, 0.016, q.y)); else if (R == 4) c = sk * (0.62 + 0.2 * step(0.5, fract(q.z * 300.0))) ; else c *= hr;`,
+};
+const Q = { rat: RAT, cat: CAT, spaniel: SPANIEL, beauceron: BEAUCERON, squirrel: SQUIRREL }, Bd = { pigeon: PIGEON, drake: DRAKE, hen: HEN, swan: SWAN, cygnet: CYGNET, heron: HERON, stork: STORK, crow: CROW, woodpecker: WOODPECKER };
 export const SHAPES = Object.fromEntries([...Object.keys(Bd).map(k => [k, T => bird(T, Bd[k])]), ...Object.keys(Q).map(k => [k, T => quad(T, Q[k])])]);
 
 // ================================================================ how the four-legged ones stand, sit and lie: rows for fauna.mjs quad() (in heights H for the hips' drop and shift, metres for the paws, radians for the rest)
@@ -284,4 +302,8 @@ export const POSES = {
   squirrel: { stand: row(SQUIRREL, { pl: 1, tu: [0.35, 0.2, -0.1, -0.2] }), run: row(SQUIRREL, { pl: 1, tu: [0.15, 0.05, -0.05, 0] }),
     sit: row(SQUIRREL, { dy: -0.2, pitch: -0.95, mid: 0.12, chest: 0.3, nk: 0.3, hd: 0.55, fore: [0.008, 0.075, 0.02, 0], hind: [0.03, 0, -0.012, 1], tu: [1.75, 0.55, 0.2, -1.1] }),
     cling: row(SQUIRREL, { nk: -0.35, hd: -0.2, fore: [0.034, 0, 0.07, 0.6], hind: [0.042, 0, -0.03, 0.4], tu: [0.02, 0, 0.1, 0.1] }) },
+  rat: { stand: row(RAT, { pl: 1, tu: [0.05, 0, 0, 0] }), run: row(RAT, { pl: 1, dy: 0.03, tu: [0.28, 0.04, -0.06, -0.06] }), low: row(RAT, { pl: 1, dy: -0.1, nk: 0.12, hd: 0.05 }),
+    sniff: row(RAT, { pl: 1, nk: -0.3, hd: -0.12 }), up: row(RAT, { dy: 0.02, pitch: -0.95, mid: -0.1, chest: 0.1, nk: 0.25, hd: 0.3, fore: [0.013, 0.062, 0.0, 0], hind: [0.03, 0, -0.03, 1], tu: [0.95, 0.03, 0, 0], ts: [0.1, 0.15, 0.2, 0.1] }),
+    eat: row(RAT, { dy: -0.06, pitch: -0.72, mid: 0.3, chest: 0.4, nk: 0.12, hd: 0.3, fore: [0.007, 0.05, 0.062, 0], hind: [0.031, 0, -0.03, 1], tu: [0.6, 0.02, 0, 0], ts: [0.25, 0.4, 0.45, 0.3] }),
+    climb: row(RAT, { nk: -0.25, hd: -0.1, fore: [0.026, 0, 0.07, 0.6], hind: [0.032, 0, -0.03, 0.4] }) },
 };

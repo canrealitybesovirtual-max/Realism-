@@ -5296,3 +5296,12 @@ Lab (6 guns): grip R/L fires, off-angle grips settle, barrel grab can't fire, re
 - Outfalls: 19 iron pipes in the wharf walls under the quay drains pour into the canal in the rain and drip on afterwards, with rings on the live water near you.
 - Paving dries stone by stone (tex.mjs `gWet`, key weather10w): sunny and open first (uPud's alpha = sun between ten and four, worked out from the houses' shade in lowSpots), then the shade, last joints, gutters and the rims of puddles (`gRim`). Wet stone is darker and catches the sun (`gSun`).
 - `RUN.ways` { N, outs, at(x, z), U }; `RUN.depthAt` knows the threads, so your steps splash in them.
+
+## Cendrevoir: rats, now and then (rats.mjs; headset check needed)
+- Brown rats (fauna.mjs species `rat`, RAT in fauna-shapes.mjs: 23 cm + 19 cm of bare tail; poses run, sniff, up, eat, low, climb), at most 4, one draw. They exist only within reach of you and always come out of a real hole and go down one: kerb drains, barred cellar vents (kind 0), log stacks in the courts, the outfalls in the wharf walls (`ratHomes`, 192 holes).
+- A trip (`plan`): a nose at the hole, then along the foot of the walls to a litter bin, wheelie bin, recycling point, the market's ground (Friday and Saturday) or food lying on the ground, where it sits up and eats, then down the same or another hole. Often a second or third follows. The way is `ratWay` (A* on 0.3 m squares, walls cheap, open street dear, no step over 0.2 m), a generator run a bit each frame.
+- When: about every minute or two after dark (fewer before ten, half in the rain), by day once in 20 minutes or so. The first minute and a half of a cloudburst (rain > 0.7) drives them from the drains to the vents.
+- They freeze, then bolt for the end of their run away from you: 4.2 m, 7.5 m if you run, 1.9 m once you have stood still for 3 s. Cats that are awake and anything thrown do the same. No sound.
+- Food you put down outdoors (bread, fruit, greens) is eaten up (`w.crumb`, shared with the pigeons).
+- `free` in index.html uses short rays: `world.intersectionWithShape` costs 6 ms a call in this town, never use it per frame.
+- Tests: `RATS.S.force = 1` starts a trip now; faunatest.mjs checks the way round a wall and over a kerb. About 0.04 ms a frame.

@@ -3,8 +3,9 @@ import { fauna } from './fauna.mjs';
 import { SHAPES, POSES } from './fauna-shapes.mjs';
 import { makeLife } from './life.mjs';
 import { makeSwans } from './swans.mjs';
+import { ratWay } from './rats.mjs';
 export function testFauna(THREE, P, T, fail) {
-  const scene = new THREE.Scene(), K = fauna(THREE, scene), V = { pigeon: 0.32, crow: 0.35, woodpecker: 0.12, heron: 0.3, stork: 0.3, cat: 0.5, spaniel: 0.8, beauceron: 0.9, squirrel: 1.4 }, bad = a => { for (const v of a) if (!Number.isFinite(v)) return true; return false; }; let tris = 0, worst = 0, who = '';
+  const scene = new THREE.Scene(), K = fauna(THREE, scene), V = { pigeon: 0.32, crow: 0.35, woodpecker: 0.12, heron: 0.3, stork: 0.3, cat: 0.5, spaniel: 0.8, beauceron: 0.9, squirrel: 1.4, rat: 0.7 }, bad = a => { for (const v of a) if (!Number.isFinite(v)) return true; return false; }; let tris = 0, worst = 0, who = '';
   for (const name of Object.keys(SHAPES)) {
     const S = K.all[name] ?? K.add(name, 1, {}), D = S.D, g = D.geo, t = (g.index ? g.index.count : g.attributes.position.count) / 3; tris = Math.max(tris, t); if (t > 2600) fail(`${name}: ${t} triangles`); if (bad(g.attributes.position.array)) fail(name + ': NaN in its shape');
     const bird = !POSES[name], swim = !V[name], q = { x: 0, y: 0, z: 0, yaw: 0.4, sc: 1, legs: swim ? 3 : 0, nk: [0, 0, 0, 0, 0], open: 0, pose: bird ? null : POSES[name].stand ?? POSES[name].run, gnd: () => 0 };
@@ -16,6 +17,7 @@ export function testFauna(THREE, P, T, fail) {
   }
   console.log(`animals: ${Object.keys(SHAPES).length} kinds, at most ${tris} triangles; a planted foot strays at most ${(worst * 100).toFixed(1)} % of a leg (${who})`);
   if (worst > 0.12) fail('feet slide: ' + who);
+  { const free = (x, z) => (Math.abs(x) < 0.5 && z < 4) || z < -0.2 ? null : x > 3 ? 0.12 : 0, G = ratWay([-4, 0.3, 0], [4, 0.3, 0.12], free); let q; do q = G.next(); while (!q.done); const p = q.value; if (!p || p.some(([x, z]) => Math.abs(x) < 0.45 && z < 3.95) || Math.max(...p.map(a => a[1])) < 4) fail('a rat goes through a wall'); const R = ratWay([-4, 0.3, 0], [4, 0.3, 0], (x, z) => Math.abs(x) < 0.5 ? null : 0); do q = R.next(); while (!q.done); if (q.value) fail('a rat finds a way where there is none'); console.log('rats: round the wall in ' + p.length + ' steps, over the kerb'); }
   const doc = globalThis.document; if (!doc) globalThis.document = { createElement: () => ({ getContext: () => ({ createImageData: (w, h) => ({ data: new Uint8ClampedArray(w * h * 4) }), putImageData() {} }) }) };   // (the ducks' ripples paint a small canvas)
   const s2 = new THREE.Scene(), L = makeLife(THREE, s2, P, T, () => 0, {}, []), far = { x: 500, y: 0, z: 500 }, st = () => L.birds.reduce((o, b) => (o[b.st] = (o[b.st] ?? 0) + 1, o), {}), go = (s, r) => { for (let i = 0; i < s * 60; i++) L.update(1 / 60, far, false, r); };
   { const far = { x: 45, y: -3.2, z: 5.3 }, boat = { x: -20, z: -0.15, yaw: 0, len: 9.3, beam: 3.2 }, W = makeSwans(THREE, s2, P, [boat]), f = { x: 44, z: 1, eat: 0, gone: false }; for (const d of W.list) d.bread = f; let near = 9, jump = 0;       // swans: bread to the last crumb, then the cruiser through the family
