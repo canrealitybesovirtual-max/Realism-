@@ -38,7 +38,7 @@ export class Dust {
   // n: pool size; quest: shorter life, fewer puffs
   constructor(scene, n, quest) {
     this.N = n; this.quest = quest;
-    this.p = new Float32Array(n * 3); this.v = new Float32Array(n * 3); this.age = new Float32Array(n); this.life = new Float32Array(n);
+    this.p = new Float32Array(n * 3); this.v = new Float32Array(n * 3); this.age = new Float32Array(n); this.life = new Float32Array(n); this.cov = new Float32Array(n);
     this.s0 = new Float32Array(n); this.grow = new Float32Array(n); this.a0 = new Float32Array(n); this.c = new Float32Array(n * 3); this.rot = new Float32Array(n); this.var = new Float32Array(n);
     this.gy = new Float32Array(n); this.gs = new Float32Array(n * 2);   // the ground under each puff: height, slope along x and z
     this.cur = 0; this.alive = 0; this.order = new Uint16Array(n); this.depth = new Float32Array(n);
@@ -106,10 +106,14 @@ export class Dust {
     this.gy[i] = gy; this.gs[i * 2] = n ? -n.x / n.y : 0; this.gs[i * 2 + 1] = n ? -n.z / n.y : 0;
     this.c[i * 3] = r; this.c[i * 3 + 1] = g; this.c[i * 3 + 2] = b; this.rot[i] = this.rnd() * 6.283; this.var[i] = Math.floor(this.rnd() * 4);
   }
-  update(dt, camera) {
+  // car: where the player's car is, when the camera follows it from outside (else null). The dust it throws stands between
+  // the two: whatever lies in the way of the look at the car is drawn as a thin veil, or the plume hides the car and the road
+  // ahead within half a second of driving. Beside the car and behind the camera's line it hangs as thick as ever.
+  update(dt, camera, car = null) {
     const N = this.N, P = this.p, V = this.v, wx = U.uWind.value.x * 1.4, wz = U.uWind.value.y * 1.4;
     camera.getWorldPosition(this.cam); camera.getWorldDirection(this.fwd);
     const cx = this.cam.x, cy = this.cam.y, cz = this.cam.z, fx = this.fwd.x, fy = this.fwd.y, fz = this.fwd.z;
+    const lx = car ? car.x - cx : 0, ly = car ? car.y + 0.4 - cy : 0, lz = car ? car.z - cz : 0, ll = lx * lx + ly * ly + lz * lz;   // the look at the car
     let n = 0; const ord = this.order, dep = this.depth;
     for (let i = 0; i < N; i++) {
       if (this.life[i] <= 0) continue;
@@ -126,17 +130,25 @@ export class Dust {
     // back to front (insertion sort: the order barely changes between frames, a few hundred items)
     for (let j = 1; j < n; j++) { const v = ord[j], dv = dep[v]; let k = j - 1; while (k >= 0 && dep[ord[k]] < dv) { ord[k + 1] = ord[k]; k--; } ord[k + 1] = v; }
     const ps = this.iPS.array, ca = this.iCA.array, rv = this.iRV.array;
+    const cov = this.cov; let thick = 0;   // per puff: how much it stands before the car; all of them together
     for (let j = 0; j < n; j++) {
       const i = ord[j], t = this.age[i] / this.life[i], gr = this.grow[i];
       const s = this.s0[i] * (1 + gr * (1 - Math.exp(-this.age[i] / 0.8))) + 0.22 * this.age[i];
       // opacity: quick fade in, thins as it spreads (the same dust over a bigger area), fades out at the end
       const al = this.a0[i] * Math.min(1, this.age[i] / 0.25) * (1 - smooth(0.45, 1, t)) * Math.pow(this.s0[i] / s, 0.6);
+      if (car) {
+        const qx = P[i * 3] - cx, qy = P[i * 3 + 1] - cy, qz = P[i * 3 + 2] - cz, w = Math.max(0, Math.min(1, (qx * lx + qy * ly + qz * lz) / ll));
+        const off = Math.hypot(qx - lx * w, qy - ly * w, qz - lz * w) / (s * 0.7 + 1);   // 1: it just touches the car's outline
+        const cv = cov[j] = 1 - Math.max(smooth(0.55, 1.15, off), smooth(0.95, 1, w)); thick += al * cv;
+      }
       ps[j * 4] = P[i * 3]; ps[j * 4 + 1] = P[i * 3 + 1]; ps[j * 4 + 2] = P[i * 3 + 2]; ps[j * 4 + 3] = s;
       ca[j * 4] = this.c[i * 3]; ca[j * 4 + 1] = this.c[i * 3 + 1]; ca[j * 4 + 2] = this.c[i * 3 + 2]; ca[j * 4 + 3] = al;
       rv[j * 3] = this.rot[i] + this.age[i] * 0.08; rv[j * 3 + 1] = this.var[i]; rv[j * 3 + 2] = this.gy[i];
     }
+    if (thick > VEIL) for (let j = 0, k = 1 - VEIL / thick; j < n; j++) ca[j * 4 + 3] *= 1 - cov[j] * k;
     this.alive = n; this.geo.instanceCount = n; this.mesh.visible = n > 0;
     if (n) for (const [A, w] of [[this.iPS, 4], [this.iCA, 4], [this.iRV, 3]]) { A.clearUpdateRanges(); A.addUpdateRange(0, n * w); A.needsUpdate = true; }
   }
 }
+const VEIL = 0.6;   // the most dust before the car, as the sum of its puffs' opacities: the same veil at any speed and quality
 const smooth = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };

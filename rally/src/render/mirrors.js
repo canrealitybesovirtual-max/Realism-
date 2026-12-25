@@ -145,7 +145,7 @@ void main() {
     L = mix(ADDED(mix(uRoadA * uGroundE, textureCubeUV(tEnv, W, mix(.4, .15, plain)).rgb, max(plain, smoothstep(-.35, .15, W.y)))), L, in_); }
   L = (car.rgb + L * (1. - car.a)) * REFLECT * (1. - .6 * rim);
   // the road's dust on the door mirrors, washed off by the rain
-  if (door * uDirt > .01) { vec4 g = grimeAt(vec3(vO.xy, 0.), vec3(0., 0., 1.)); float a = uDirt * (1. - .85 * uRainC) * door;
+  if (door * uDirt > .01) { vec4 g = grimeAt(vec3(vO.xy, 0.), vec3(0., 0., 1.)); float a = min(uDirt, .4) * (1. - .85 * uRainC) * door;   // .4: wiped before the start, still usable at the end of a long stage
     float dust = clamp(.45 * a * (.35 + .9 * g.b) + .5 * cover(g.r, a * .16, .12), 0., .6); L = mix(L, ADDED(uDirtCol * uGroundE * .55), dust); }
   L *= mix(.45, 1., smoothstep(.0, 1., vO.z));   // the ground edge
   gl_FragColor = vec4(DONE(L), MARK);

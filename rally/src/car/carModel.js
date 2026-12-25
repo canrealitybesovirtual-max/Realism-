@@ -253,7 +253,7 @@ function glassDirt(mat, U) {
     Object.assign(sh.uniforms, U);
     sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nuniform mat4 uCarInv; varying vec3 vDirtP, vDirtN;')
       .replace('#include <worldpos_vertex>', '#include <worldpos_vertex>\nvDirtP = (uCarInv * modelMatrix * vec4(transformed, 1.0)).xyz; vDirtN = mat3(uCarInv) * inverseTransformDirection(transformedNormal, viewMatrix);');
-    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\n' + DIRT_PARS + '\n#define SUN_SEES true   // the dirt glows against the sun (src/render/look.js)\n#define HL_INDOORS uInner   // the dust on the tail pane as the rear-view mirror sees it: from the cabin (src/render/lamps.js)\n#ifdef TONE_MAPPING\n#define FRAME_A .2   // blended after tone mapping (Quest): covers far more than the same alpha in linear light\n#else\n#define FRAME_A .5\n#endif\nfloat gDirt, gInner, gDrop, gDropC, gFrame, gVent, lampG;\n' + RUNS)
+    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\n' + DIRT_PARS + '\n#define GLASS_D .3\n#define SUN_SEES true   // the dirt glows against the sun (src/render/look.js)\n#define HL_INDOORS uInner   // the dust on the tail pane as the rear-view mirror sees it: from the cabin (src/render/lamps.js)\n#ifdef TONE_MAPPING\n#define FRAME_A .2   // blended after tone mapping (Quest): covers far more than the same alpha in linear light\n#else\n#define FRAME_A .5\n#endif\nfloat gDirt, gInner, gDrop, gDropC, gFrame, gVent, lampG;\n' + RUNS)
       .replace('#include <map_fragment>', `#include <map_fragment>
         { vec3 p = vDirtP, gn = normalize(cross(dFdx(p), dFdy(p)));   // geometric normal, model frame (sign free)
           float ax = abs(p.x), lamp = step(.38, ax) * step(p.y, .92) * step(1.5, abs(p.z)) + step(1.3, p.y) * step(p.z, -1.34);   // covers of the lamps
@@ -272,7 +272,9 @@ function glassDirt(mat, U) {
           float edge = screen * smoothstep(.72, .79, r) * (1. - smoothstep(.79, .85, r)) * smoothstep(.0, .06, w.y - .04);   // the rim of muck the blade pushes out
           // how dirty: the unwiped screen, the tail pane, the side panes low down and toward the back; lamp covers little. The
           // swept arc keeps a haze that only shows from outside, against the dark cabin
-          float a = (uDirt + .06 * rear) * mix(mix(.2 + .45 * (1. - smoothstep(.9, 1.2, p.y)) + .3 * back, 1.15, rear), mix(1. + .9 * edge, .27 - .22 * gInner, swept), screen) * (1. - .6 * lamp);
+          // the crew washes the glass before the start and the washers keep it so: through it (gInner) the film never gets thicker than
+          // GLASS_D, however far the stage; from outside the panes gather dirt like the rest of the car
+          float a = (mix(uDirt, min(uDirt, GLASS_D), gInner) + .06 * rear) * mix(mix(.2 + .45 * (1. - smoothstep(.9, 1.2, p.y)) + .3 * back, 1.15, rear), mix(1. + .9 * edge, .27 - .22 * gInner, swept), screen) * (1. - .6 * lamp);
           float film = a * (.3 + .5 * g.z), spots = cover(g.x, a * .5 - .01, mix(.12, .5, smoothstep(.6, 2.5, grimePx)));
           gDirt = clamp(film + spots * (.35 + .3 * g.z) * (1. - film), 0., .85);
           // rain: drops land on the glass (more the longer since the blade passed; stretched up by the airflow at speed),
@@ -385,7 +387,7 @@ function exhaustFlame(at, model) {
   let k = 0, t = 0;
   return {
     fire(s) { k = Math.max(k, 0.7 + 0.3 * Math.min(1, s)); t = Math.random() * 10; mat.uniforms.uL.value = 0.6 + Math.random() * 0.9; m.rotation.z = Math.random() * 6.28; },
-    update(dt) { if (k <= 0) { m.visible = false; return; } t += dt; k -= dt / 0.11; mat.uniforms.uK.value = Math.max(0, k); mat.uniforms.uE.value = Math.min(3, 3 / (LOOK.exposure || 1)); mat.uniforms.uT.value = t; m.visible = k > 0; },
+    update(dt) { if (k <= 0) { m.visible = false; return; } t += dt; k -= dt / 0.11; mat.uniforms.uK.value = Math.max(0, k); mat.uniforms.uE.value = Math.min(0.8, 3 / (LOOK.exposure || 1)); mat.uniforms.uT.value = t; m.visible = k > 0; },
   };
 }
 // ---- cabin: what a stripped rally cockpit is made of, told apart by the atlas colour: black flocked dash and matt

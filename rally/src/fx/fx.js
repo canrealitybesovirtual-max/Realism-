@@ -11,6 +11,7 @@ import { LOOK } from '../render/look.js';
 import { Dust } from './dust.js';
 import { conditions } from '../car/grip.js';
 import { GRAV } from '../car/vehicle.js';
+const _eye = new THREE.Vector3();
 // tyre groove depth (m) and rim height factor per surface (soft ground pushes material out beside the tyre)
 const TRACK = { gravel: [0.024, 0.5], sand: [0.035, 1], mud: [0.045, 1], snow: [0.032, 0.9], ice: [0.004, 0], asphalt: [0, 0], grass: [0.02, 0.6] };
 // how strongly a rolling tyre marks each loose surface (sliding adds to it)
@@ -191,7 +192,7 @@ export class Fx {
       if (k !== 1) col[i * 4 + 3] = Math.min(col[i * 4 + 3], t * (k === 2 ? 0.3 : 0.5));
     }
     this.aPos.needsUpdate = true; this.aCol.needsUpdate = true; this.aSz.needsUpdate = true;
-    this.dust.update(dt, cam);
+    this.dust.update(dt, cam, cam.getWorldPosition(_eye).distanceToSquared(veh.p) > 9 ? veh.p : null);   // > 3 m away: a chase view
     // fade old tracks slowly
   }
   // the end of a track fades out over its last segment (no cut edge where the tyre lifts or grips again)
