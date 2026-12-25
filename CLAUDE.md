@@ -4283,3 +4283,6 @@ Lab (6 guns): grip R/L fires, off-angle grips settle, barrel grab can't fire, re
 
 ## CQC 4.18: frame error fixed when a gun or magazine lands in Complex Escape
 - dropLand read the CQC room's floor (rc.origin) with no room out in the complex: every landing gun / magazine there threw, and the rest of that frame was skipped. No room = the "on the floor" sound. Checked in the complex with four men dropping guns: no errors.
+
+## CQC 4.19: black flash when a man bleeds (NaN in the blood streak shader)
+- The step 90 blood streaks (G90 mesh) take pow(1 - x, 6) with x from an interpolated edge coordinate: with MSAA the edge samples run past 1, the power of a negative is NaN, and in Cinematic the bloom spread that one pixel over the whole frame (a black frame; measured in the trailer renders: 1-6 NaN pixels in about half the frames of a corridor fight, 0 in 74 after). x is clamped to 1. The reticle glass / scope Fresnel terms (pow(1 - abs(dot))) are held at 0 the same way.
