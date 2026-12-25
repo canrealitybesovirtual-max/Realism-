@@ -93,7 +93,9 @@ export function genChunk(w, road, cx, cz, lod) {
 //  4 wet ditch mud            5 loose stones (shoulder, bank toes)  6 rock (cuts, steep)  7 snow (shader)
 // aux = [distance from the road edge (m), baked occlusion, ditch depth 0..1 (standing water)]
 export const VERGE_R = 5.6;
-const RDS = [-0.6, 0, 0.3, 0.6, 0.9, 1.15, 1.45, 1.8, 2.2, 2.6, 3.0, 3.5, 4.1, 4.8, VERGE_R];
+// the innermost column runs on under the deck: seen low from the side, the gaps between the last stones of the road's edge
+// (raised by its berm) look in under it by more than a metre, and past the ribbon there is only sky
+const RDS = [-1.9, -0.6, 0, 0.3, 0.6, 0.9, 1.15, 1.45, 1.8, 2.2, 2.6, 3.0, 3.5, 4.1, 4.8, VERGE_R];
 const RDS1 = [-0.6, 0.45, 0.9, 1.45, 2.2, 3.0, 4.1, VERGE_R];   // LOD 1: coarser cross-section, every 2nd sample
 function ditchDepth(road, info, h) {
   if (!(info.dist < 1e8)) return 0;

@@ -81,15 +81,17 @@ export class Dust {
           { float c = dot(-geometryViewDir, directLight.direction), g = .55;
             float hg = (1. - g * g) / pow(1. + g * g - 2. * g * c, 1.5);   // x 4 pi: 1 = isotropic
             float wrap = clamp(dot(normal, directLight.direction) * .5 + .5, 0., 1.);
-            float thin = 1. - diffuseColor.a * .6;   // thin edges let the forward glow through
-            reflectedLight.directDiffuse = diffuseColor.rgb * directLight.color * (wrap * .55 + hg * .3 * thin) * RECIPROCAL_PI; }
+            // the glow comes through the thin rims only: inside, the plume stands in its own light (without this a plume against a
+            // low sun burned out to one flat blob, brighter than the sky round the sun)
+            float glow = min(hg * .3, 1.1) * exp(-3. * pf.a);
+            reflectedLight.directDiffuse = diffuseColor.rgb * directLight.color * (wrap * .55 + glow) * RECIPROCAL_PI; }
           #endif
           #ifdef HL_ON
           reflectedLight.directDiffuse += diffuseColor.rgb * hlE * .6 * RECIPROCAL_PI;   // the car lamps (src/render/lamps.js): dust in the beams, red behind
           #endif
           reflectedLight.indirectDiffuse *= 1.25; reflectedLight.directSpecular = vec3(0.); reflectedLight.indirectSpecular = vec3(0.);`);
     };
-    m.customProgramCacheKey = () => 'dust2';
+    m.customProgramCacheKey = () => 'dust3';
     this.mesh = new THREE.Mesh(g, m); this.mesh.frustumCulled = false; this.mesh.receiveShadow = true; this.mesh.castShadow = false; this.mesh.renderOrder = 3;
     scene.add(this.mesh);
     this.geo = g; this.cam = new THREE.Vector3(); this.fwd = new THREE.Vector3(); this.seed = 7;
