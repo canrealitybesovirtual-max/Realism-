@@ -1,6 +1,6 @@
 import { DataTexture, LinearFilter, LinearMipmapLinearFilter, RepeatWrapping, SRGBColorSpace, type Texture } from 'three';
 import type { Housing } from '../../core/types';
-import { bitmap, picture } from '../../render/pictures';
+import { decoded, fetched, picture, remade } from '../../render/pictures';
 
 export type Litter = Exclude<Housing['bedding'], 'none'>;
 const NAMES = ['wood_c', 'wood_n', 'fleece_c', 'fleece_n', 'card_c', 'card_n', 'soil_c', 'soil_n'] as const;
@@ -12,6 +12,8 @@ export type Textures = Record<(typeof NAMES)[number] | (typeof RELIEFS)[number],
   litter(kind: Litter): Promise<readonly [Texture, Texture]>;
   /** Sixteen single lumps of paper bedding, mapped from the crown: colour with the distance from the middle in alpha; normal. */
   lumps(): Promise<readonly [Texture, Texture]>;
+  /** Lets go of the pictures of every other bedding: ten to twenty megabytes each. */
+  only(kind: Litter): void;
 };
 /** Metres one texture tile covers. */
 export const TILE = { wood: 0.6, fleece: 0.2, card: 0.24, soil: 0.2, bedding: 0.4 };
@@ -46,9 +48,9 @@ export async function loadTextures(base: string): Promise<Textures> {
       out[n] = await get(n, TILE[n.split('_')[0] as keyof typeof TILE]);
     }),
     ...RELIEFS.map(async n => {
-      const image = await bitmap(`${base}${n}.webp`);
-      out[n] = relief(image);
-      image.close();
+      const file = await fetched(`${base}${n}.webp`),
+        make = async () => relief(await decoded(file));
+      remade([(out[n] = await make())], async () => [await make()]);
     }),
   ]);
   out.litter = kind => {
@@ -61,6 +63,13 @@ export async function loadTextures(base: string): Promise<Textures> {
   };
   let lumps: Promise<readonly [Texture, Texture]> | null = null;
   out.lumps = () => (lumps ??= Promise.all([get('fluff_c', 1), get('fluff_n', 1)]));
+  const drop = (p: Promise<readonly Texture[]> | null): void => void p?.then(all => all.forEach(t => t.dispose()));
+  out.only = kind => {
+    for (const [k, p] of litter) if (k !== kind && litter.delete(k)) drop(p);
+    if (kind === 'paper') return;
+    drop(lumps);
+    lumps = null;
+  };
   return out;
 }
 
@@ -71,6 +80,7 @@ function relief(image: ImageBitmap): DataTexture {
   canvas.width = canvas.height = n;
   const g = canvas.getContext('2d', { willReadFrequently: true })!;
   g.drawImage(image, 0, 0);
+  image.close();
   const src = g.getImageData(0, 0, n, n).data;
   const out = new Uint8Array(n * n * 4);
   const h = (x: number, y: number): number => src[(((y + n) % n) * n + ((x + n) % n)) * 4]!;
@@ -105,5 +115,6 @@ export function blankTextures(): Textures {
   for (const n of NAMES) out[n] = n.endsWith('_c') ? flat(150, 140, 125) : flat(128, 128, 255);
   for (const n of RELIEFS) out[n] = flat(128, 128, 128);
   out.litter = out.lumps = () => Promise.resolve(pair);
+  out.only = () => undefined;
   return out;
 }

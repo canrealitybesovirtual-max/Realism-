@@ -812,6 +812,8 @@ export interface Stage {
   /** Shift quality from measured frame times when settings.quality is 'auto'. */
   frame(ms: number, state: GameState): void;
   on(what: 'quality', f: (q: QualityLevel) => void): void;
+  /** Makes every shader that can be needed at this level before the first picture; `told` how far that is. */
+  ready(told?: (share: number) => void): Promise<void>;
   /** After the browser gave a lost graphics context back: fetches and draws anew what only lived there. */
   revive(): Promise<void>;
 }

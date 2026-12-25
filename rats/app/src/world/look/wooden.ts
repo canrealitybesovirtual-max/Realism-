@@ -2,13 +2,36 @@ import { BufferGeometry, Color, Matrix4, Vector3 } from 'three';
 import { D } from '../kinds';
 import { LID } from '../lid';
 import { at, Bucket, lin } from './bucket';
-import { board, moved, noise3, outline, rbox, rod, shaped, sheet, steps, turned } from './forms';
-import { BRASS, type Buckets, FLEECE, I4, OAK, PI, PLY, PLY_WARM, STEEL, pick, ply } from './parts';
+import { board, moved, noise3, once, outline, rbox, rod, shaped, sheet, steps, turned } from './forms';
+import { BRASS, type Buckets, FLEECE, I4, OAK, PI, PLY, PLY_WARM, STEEL, glue, pick, ply, saw } from './parts';
 
+/** The panels of the nest box and what holds them together. They are needed again whenever its roof is lifted or shut: that changes the light in it. */
+const nestParts = once(() => {
+  const { x: X, z: Z, h, t, holeW, holeH, holeX } = D.nest;
+  const H = h - t;
+  const turnY = new Matrix4().makeRotationY(PI / 2);
+  const side = (s: number): BufferGeometry => moved(board(Z - 2 * t + 0.0006, H, t, 0.001, undefined, 0.0006), s * (X / 2 - t / 2), H / 2, 0, turnY);
+  const door = { x: holeX, w: holeW, h: holeH, y: 0.012 };
+  const panels = [
+    { shape: moved(board(X, H, t, 0.002, door), 0, H / 2, Z / 2 - t / 2), thin: 'z', grain: 'x', color: PLY },
+    { shape: moved(board(X, H, t, 0.002), 0, H / 2, -Z / 2 + t / 2), thin: 'z', grain: 'x', color: PLY },
+    { shape: side(-1), thin: 'x', grain: 'z', color: PLY },
+    { shape: side(1), thin: 'x', grain: 'z', color: PLY },
+    { shape: moved(rbox(X - 2 * t + 0.001, t, Z - 2 * t + 0.001, 0.0008, 1), 0, t / 2, 0), thin: 'y', grain: 'x', color: PLY_WARM },
+  ] as const;
+  // Beech dowels where the panels are pinned, two brass hinges along the back.
+  const pins = [-1, 1].flatMap(s =>
+    [0.022, 0.065, 0.108].map(y => moved(rod(0.0032, 0.0012, 28), s * (X / 2 - t / 2), y, Z / 2 + 0.0002, new Matrix4().makeRotationX(PI / 2))),
+  );
+  const hinges = [-0.075, 0.075].flatMap(s => [
+    moved(rod(0.0026, 0.028, 20), s, LID.y, LID.z - 0.0008, new Matrix4().makeRotationZ(PI / 2)),
+    moved(rbox(0.026, 0.02, 0.0012, 0.0005, 1), s, LID.y - 0.0115, LID.z - 0.0004),
+  ]);
+  return { panels: panels.map(({ shape, ...look }) => ({ ...look, cut: saw(shape, look) })), pins, hinges };
+});
 /** Birch ply box with a doorway. Its roof is a part of its own (`nestLid`); `open` tells how the light gets in. */
 export function nest(B: Buckets, M: Matrix4, open: boolean): void {
-  const { x: X, z: Z, h, t, holeW, holeH, holeX } = D.nest;
-  const w = B.wood;
+  const { x: X, z: Z, h, t, holeX } = D.nest;
   const ix = X / 2 - t;
   const iz = Z / 2 - t;
   const H = h - t;
@@ -21,25 +44,10 @@ export function nest(B: Buckets, M: Matrix4, open: boolean): void {
     const corner = Math.min(1, 0.55 + Math.min(ix - Math.abs(p.x), iz - Math.abs(p.z)) / 0.05);
     return Math.min(0.95, (n.y > 0.5 ? 0.78 * corner : 0.5 + (0.45 * p.y) / H) + 0.2 * door);
   };
-  const panel = (g: BufferGeometry, thin: 'x' | 'y' | 'z', grain: 'x' | 'y' | 'z', color = PLY): void =>
-    ply(w, g, M, { thin, grain, color, ao: dark });
-  const turnY = new Matrix4().makeRotationY(PI / 2);
-  panel(moved(board(X, H, t, 0.002, { x: holeX, w: holeW, h: holeH, y: 0.012 }), 0, H / 2, Z / 2 - t / 2), 'z', 'x');
-  panel(moved(board(X, H, t, 0.002), 0, H / 2, -Z / 2 + t / 2), 'z', 'x');
-  for (const s of [-1, 1]) panel(moved(board(Z - 2 * t + 0.0006, H, t, 0.001, undefined, 0.0006), s * (X / 2 - t / 2), H / 2, 0, turnY), 'x', 'z');
-  panel(moved(rbox(X - 2 * t + 0.001, t, Z - 2 * t + 0.001, 0.0008, 1), 0, t / 2, 0), 'y', 'x', PLY_WARM);
-  // Beech dowels where the panels are pinned, two brass hinges along the back.
-  for (const s of [-1, 1])
-    for (const y of [0.022, 0.065, 0.108])
-      w.add(moved(rod(0.0032, 0.0012, 28), s * (X / 2 - t / 2), y, Z / 2 + 0.0002, new Matrix4().makeRotationX(PI / 2)), M, {
-        color: OAK,
-        rough: 0.5,
-        grain: 'z',
-      });
-  for (const s of [-0.075, 0.075]) {
-    B.solid.add(moved(rod(0.0026, 0.028, 20), s, LID.y, LID.z - 0.0008, new Matrix4().makeRotationZ(PI / 2)), M, BRASS);
-    B.solid.add(moved(rbox(0.026, 0.02, 0.0012, 0.0005, 1), s, LID.y - 0.0115, LID.z - 0.0004), M, BRASS);
-  }
+  const { panels, pins, hinges } = nestParts();
+  for (const { cut, ...look } of panels) glue(B.wood, cut, M, { ...look, ao: dark });
+  for (const g of pins) B.wood.add(g, M, { color: OAK, rough: 0.5, grain: 'z' });
+  for (const g of hinges) B.solid.add(g, M, BRASS);
 }
 /** The roof, in the frame of its hinge: X along the hinge, +Z toward its front edge, shut when level. */
 export function nestLid(): BufferGeometry {
@@ -115,15 +123,18 @@ export function chew(B: Buckets, M: Matrix4, wear: number, seed: number): void {
     },
     ao: p => (p.y < 0.01 ? 0.55 : 0.95),
   });
-  for (const s of [-1, 1])
+  for (const s of [-1, 1]) {
+    let full = 0;
     B.wood.add(
       sheet(
         6,
         nw,
         (u, w, o) => {
           const a = -s * w * 2 * PI,
-            x = (s * L) / 2,
-            q = u * (radius(x, a, eat(x, a)) - 0.0014);
+            x = (s * L) / 2;
+          // Row by row from the middle out: the rim is the same for all of one row.
+          if (!u) full = radius(x, a, eat(x, a)) - 0.0014;
+          const q = u * full;
           o.set(x, r * 0.95 + Math.sin(a) * q + bend(x), Math.cos(a) * q * 1.04);
         },
         true,
@@ -139,6 +150,7 @@ export function chew(B: Buckets, M: Matrix4, wear: number, seed: number): void {
         },
       },
     );
+  }
 }
 
 export function digBox(B: Buckets, M: Matrix4): void {

@@ -8,9 +8,9 @@ const PIECES = 190;
 
 /**
  * A bowlful: extruded pellets with a few sunflower hearts, maize, peas and oat flakes. Pieces were dropped one by one onto the heap below,
- * so showing the first N of them gives a natural heap for any amount left.
+ * so showing the first N of them gives a natural heap for any amount left. Yields now and then, for it is the longest piece of modelling there is.
  */
-export function foodHeap(): { geometry: BufferGeometry; /** index count after each piece */ ends: number[] } {
+export function* foodHeap(): Generator<void, { geometry: BufferGeometry; /** index count after each piece */ ends: number[] }> {
   const rng = makeRng(77),
     { inner, h, depth } = D.bowl,
     y0 = h - depth + 0.0008,
@@ -27,30 +27,24 @@ export function foodHeap(): { geometry: BufferGeometry; /** index count after ea
     return y0 + (e > 0 ? 0.0135 - Math.sqrt(Math.max(0, 0.0135 ** 2 - e * e)) : 0);
   };
   for (let j = 0; j < C; j++) for (let i = 0; i < C; i++) top[j * C + i] = well((i + 0.5) * cell - inner, (j + 0.5) * cell - inner);
-  // Extruded, then broken off: blunt uneven ends, a dull crumbly skin.
-  const pellet = (len: number, r: number, k: number): BufferGeometry => {
+  // Extruded, then broken off: blunt uneven ends, a dull crumbly skin. Only their length and their skin differ, so one is turned for all of
+  // them, with the number of each ring for its height.
+  const thick = 0.0041;
+  const rings = [0, thick * 0.8, thick, thick, thick * 0.8, 0].map((r, i) => [r, i] as const);
+  const blank = shaped(turned(rings, 12), () => undefined, true);
+  const pellet = (len: number, k: number): BufferGeometry => {
     const e = len / 2;
-    const profile = [
-      [0, -e],
-      [r * 0.8, -e],
-      [r, -e + 0.0011],
-      [r, e - 0.0011],
-      [r * 0.8, e],
-      [0, e],
-    ] as const;
-    return shaped(
-      turned(profile, 12),
-      p => {
-        const out = Math.hypot(p.x, p.z);
-        if (out < 1e-4) return;
-        const end = Math.abs(p.y) > len * 0.42 ? 1 : 0;
-        const q = 1 + 0.06 * noise3(p.y * 420 + k, (p.x / out) * 2, (p.z / out) * 2) - 0.1 * end * Math.max(0, noise3(p.x * 500, k, p.z * 500));
-        p.x *= q;
-        p.z *= q;
-        p.y += end * 0.0011 * noise3(p.x * 380, p.z * 380, k + (p.y > 0 ? 9 : 0));
-      },
-      true,
-    );
+    const heights = [-e, -e, -e + 0.0011, e - 0.0011, e, e];
+    return shaped(blank.clone(), p => {
+      p.y = Math.fround(heights[p.y]!);
+      const out = Math.hypot(p.x, p.z);
+      if (out < 1e-4) return;
+      const end = Math.abs(p.y) > len * 0.42 ? 1 : 0;
+      const q = 1 + 0.06 * noise3(p.y * 420 + k, (p.x / out) * 2, (p.z / out) * 2) - 0.1 * end * Math.max(0, noise3(p.x * 500, k, p.z * 500));
+      p.x *= q;
+      p.z *= q;
+      p.y += end * 0.0011 * noise3(p.x * 380, p.z * 380, k + (p.y > 0 ? 9 : 0));
+    });
   };
   const m = new Matrix4(),
     q = new Quaternion(),
@@ -63,7 +57,7 @@ export function foodHeap(): { geometry: BufferGeometry; /** index count after ea
     const u = rng(),
       kind = u < 0.5 ? 0 : u < 0.68 ? 1 : u < 0.8 ? 2 : u < 0.89 ? 3 : 4;
     const len = [rng.range(0.011, 0.016), 0.0095, 0.0085, 0.0062, 0.0095][kind]!,
-      rad = [0.0041, 0.0021, 0.0036, 0.0031, 0.0009][kind]!;
+      rad = [thick, 0.0021, 0.0036, 0.0031, 0.0009][kind]!;
     // Roll toward the lowest spot of a few tries.
     let bx = 0,
       bz = 0,
@@ -88,7 +82,7 @@ export function foodHeap(): { geometry: BufferGeometry; /** index count after ea
     m.compose(pos, q, one);
     const g =
       kind === 0
-        ? pellet(len, rad, i)
+        ? pellet(len, i)
         : kind === 1
           ? shaped(ball.clone(), p => {
               const t = (p.y + 1) / 2;
@@ -113,6 +107,7 @@ export function foodHeap(): { geometry: BufferGeometry; /** index count after ea
     });
     raise(bx, bz, axis, len, by + rad * 1.7);
     ends.push(b.triangles * 3);
+    if (i % 20 === 19) yield;
   }
   return { geometry: b.build(), ends };
 

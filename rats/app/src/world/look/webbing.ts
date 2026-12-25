@@ -36,25 +36,24 @@ export class Webbing {
     const colour = pick(FLEECE, hash32(id)).clone().multiplyScalar(0.8);
     const thread = colour.clone().lerp(lin(0xefe9da), 0.55);
     const cloth = { color: colour, rough: 0.9, fine: 2, grain: 'y' as const, extra: 0.25 };
+    // The end is folded over and sewn down with a crossed box of stitches.
+    const strap = [band(), moved(rbox(0.0142, 0.0165, 0.0064, 0.0022, 3), 0, -0.0005, 0)];
+    const sewn: BufferGeometry[] = [];
+    for (const face of [-1, 1]) {
+      const run = DROP - 0.057;
+      for (const s of [-1, 1]) sewn.push(stitches((k, o) => o.set(s * 0.0042, 0.012 + k * run, face * 0.00125), run, 0.0105, 0.00036));
+      const box = (k: number, o: Vector3): Vector3 => {
+        const q = k * 4;
+        const f = (q % 1) * 2 - 1;
+        const [x, y] = q < 1 ? [f, -1] : q < 2 ? [1, f] : q < 3 ? [-f, 1] : [-1, -f];
+        return o.set(x * 0.0046, -0.0005 + y * 0.0055, face * 0.0033);
+      };
+      sewn.push(stitches(box, 0.041, 0.0045, 0.00032));
+    }
     for (const [sx, sz] of CORNERS) {
       const T = at((sx * HX) / 2, 0, (sz * HZ) / 2, sx * sz * 0.78);
-      b.add(band(), T, cloth);
-      // The end is folded over and sewn down with a crossed box of stitches.
-      b.add(moved(rbox(0.0142, 0.0165, 0.0064, 0.0022, 3), 0, -0.0005, 0), T, cloth);
-      for (const face of [-1, 1]) {
-        const run = DROP - 0.057;
-        for (const s of [-1, 1]) {
-          const line = (k: number, o: Vector3): Vector3 => o.set(s * 0.0042, 0.012 + k * run, face * 0.00125);
-          b.add(stitches(line, run, 0.0105, 0.00036), T, { color: thread, rough: 0.7 });
-        }
-        const box = (k: number, o: Vector3): Vector3 => {
-          const q = k * 4;
-          const f = (q % 1) * 2 - 1;
-          const [x, y] = q < 1 ? [f, -1] : q < 2 ? [1, f] : q < 3 ? [-f, 1] : [-1, -f];
-          return o.set(x * 0.0046, -0.0005 + y * 0.0055, face * 0.0033);
-        };
-        b.add(stitches(box, 0.041, 0.0045, 0.00032), T, { color: thread, rough: 0.7 });
-      }
+      for (const g of strap) b.add(g, T, cloth);
+      for (const g of sewn) b.add(g, T, { color: thread, rough: 0.7 });
       this.ends.push(b.count);
     }
     this.geometry = b.build();

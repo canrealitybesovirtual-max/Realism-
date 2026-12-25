@@ -333,6 +333,7 @@ export function makeMaterials(t: Textures, bedding: Bedding): Materials {
       bed.normalMap = n;
       if (lumps) [form.value, shape.value] = lumps;
       laid = kind;
+      t.only(kind);
     },
     laid: () => laid,
   };

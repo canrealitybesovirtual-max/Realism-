@@ -64,7 +64,7 @@ export class FloorLamp {
     // Reflection photographs see a dimmer lamp: smeared over a coarse picture it would whiten every polished board.
     cloth.onBeforeRender = (_r, _s, cam) => this.shine((cam as THREE.PerspectiveCamera).fov < 0 ? 0.35 : 1);
 
-    this.touch = new THREE.Mesh(touchGeometry(), new THREE.MeshBasicMaterial({ side: THREE.DoubleSide }));
+    this.touch = new THREE.Mesh(touchGeometry(), new THREE.MeshBasicMaterial({ side: THREE.DoubleSide, visible: false }));
     this.touch.visible = false;
     this.touch.name = 'floor lamp';
     g.add(this.touch);

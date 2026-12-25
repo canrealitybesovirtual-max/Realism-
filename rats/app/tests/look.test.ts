@@ -1,5 +1,6 @@
-import { Matrix4, MeshStandardMaterial, PerspectiveCamera, Scene, Vector3, type InstancedMesh, type WebGLRenderer } from 'three';
+import { BoxGeometry, Matrix4, MeshStandardMaterial, PerspectiveCamera, Scene, Vector3, type InstancedMesh, type WebGLRenderer } from 'three';
 import { describe, expect, it } from 'vitest';
+import { at, Bucket } from '../src/world/look/bucket';
 import { bar, EYE, wires, type Bar } from '../src/world/look/wire';
 import type { Live } from '../src/world/look/glsl';
 import { CAGE } from '../src/world/kinds';
@@ -32,6 +33,20 @@ describe('bedding as it was heaped in', () => {
       }
     expect(Math.sqrt(square / n)).toBeGreaterThan(0.004);
     expect(steep).toBeLessThan(1.5);
+  });
+});
+
+describe('pieces of a furnished cage', () => {
+  const piece = (k: number): Bucket => new Bucket().add(new BoxGeometry(0.1 * k, 0.2, 0.3), at(k, 0, 0.1), { rough: k / 10 });
+  const corners = (b: readonly Bucket[]): number[] => {
+    const { index, attributes } = Bucket.join(b);
+    return Array.from(index!.array).flatMap(i => [attributes.position!.getX(i), attributes.uv!.getY(i), attributes.aSurf!.getX(i)]);
+  };
+  it('are the same in every joining, whoever else came and went', () => {
+    const [a, b, c] = [piece(1), piece(2), piece(3)];
+    corners([a, b, c]);
+    corners([c, a]);
+    expect(corners([b, c, a])).toEqual(corners([piece(2), piece(3), piece(1)]));
   });
 });
 

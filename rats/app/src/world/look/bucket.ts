@@ -1,4 +1,4 @@
-import { BufferAttribute, BufferGeometry, Color, Matrix4, Vector3, type InterleavedBufferAttribute } from 'three';
+import { Box3, BufferAttribute, BufferGeometry, Color, Matrix4, Sphere, Vector3, type InterleavedBufferAttribute } from 'three';
 
 /** How a piece of merged geometry looks: linear colour, roughness, metalness, ambient occlusion and one extra number (ply edge, speckle...). */
 export interface Look {
@@ -19,63 +19,90 @@ const p = new Vector3(),
   m3 = new Matrix4(),
   WHITE = new Color(1, 1, 1);
 
+/** Numbers of each attribute a point has. */
+const SIZE = { position: 3, normal: 3, uv: 2, color: 3, aSurf: 4 } as const;
+type Name = keyof typeof SIZE;
+const NAMES = Object.keys(SIZE) as Name[];
+/**
+ * One added shape, already in the arrays that go to the chip; its corners count from `base`. Once it stands in a geometry these are its place in
+ * that one, so nothing is held twice.
+ */
+type Part = Record<Name, Float32Array> & { count: number; index: Uint32Array | Uint16Array; base: number };
+
 /** Collects parts that share a material into one geometry, so a furnished cage stays a handful of draw calls. */
 export class Bucket {
-  private pos: number[] = [];
-  private nor: number[] = [];
-  private uv: number[] = [];
-  private col: number[] = [];
-  private surf: number[] = [];
-  private idx: number[] = [];
+  private readonly parts: Part[] = [];
+  /** Points and corners of triangles so far. */
+  count = 0;
+  private corners = 0;
   get empty(): boolean {
-    return this.idx.length === 0;
+    return this.corners === 0;
   }
   get triangles(): number {
-    return this.idx.length / 3;
-  }
-  get count(): number {
-    return this.pos.length / 3;
+    return this.corners / 3;
   }
 
   add(g: BufferGeometry, at: Matrix4, look: Look = {}): this {
     const P = g.attributes.position!;
     const N = g.attributes.normal!;
     const U = g.attributes.uv;
+    const I = g.index;
     const keep = look.uv === 'keep' && !!U;
-    m3.copy(at).invert().transpose();
-    const emit = (i: number, side: number): number => {
-      lp.fromBufferAttribute(P, i);
-      ln.fromBufferAttribute(N, i);
-      p.copy(lp).applyMatrix4(at);
-      n.copy(ln).transformDirection(m3);
-      this.pos.push(p.x, p.y, p.z);
-      this.nor.push(n.x, n.y, n.z);
-      if (keep) this.uv.push(U!.getX(i), U!.getY(i));
-      else boxUv(lp, side, look.grain ?? 'x', look.fine ?? 1, this.uv);
-      const c = typeof look.color === 'function' ? look.color(lp, ln, i) : (look.color ?? WHITE);
-      this.col.push(c.r, c.g, c.b);
-      const ao = typeof look.ao === 'function' ? look.ao(lp, ln) : (look.ao ?? 1);
-      this.surf.push(look.rough ?? 0.6, look.metal ?? 0, ao, look.extra ?? 0);
-      return this.pos.length / 3 - 1;
-    };
+    const flip = at.determinant() < 0;
+    const corners = I ? I.count : P.count;
+    const index = new Uint32Array(corners);
     // A point is written once for every side of the box its triangles are projected from, so the texture is never smeared round an edge.
     const written = new Int32Array(P.count * 6).fill(-1);
+    const order = new Uint32Array(Math.min(corners, written.length));
+    let count = 0;
     const corner = (i: number, side: number): number => {
       const k = i * 6 + side;
-      if (written[k]! < 0) written[k] = emit(i, side);
+      if (written[k]! < 0) {
+        order[count] = k;
+        written[k] = count++;
+      }
       return written[k]!;
     };
-    const I = g.index;
-    const flip = at.determinant() < 0;
-    const count = I ? I.count : P.count;
-    for (let i = 0; i < count; i += 3) {
+    for (let i = 0; i < corners; i += 3) {
       const a = I ? I.getX(i) : i;
       const b = I ? I.getX(i + 1) : i + 1;
       const c = I ? I.getX(i + 2) : i + 2;
       const side = keep ? 0 : facing(N, a, b, c);
-      const [x, y, z] = [corner(a, side), corner(b, side), corner(c, side)];
-      this.idx.push(x, flip ? z : y, flip ? y : z);
+      index[i] = corner(a, side);
+      const y = corner(b, side);
+      const z = corner(c, side);
+      index[i + 1] = flip ? z : y;
+      index[i + 2] = flip ? y : z;
     }
+    const part = { count, index, base: 0 } as Part;
+    for (const k of NAMES) part[k] = new Float32Array(count * SIZE[k]);
+    m3.copy(at).invert().transpose();
+    const { color = WHITE, ao = 1, rough = 0.6, metal = 0, extra = 0, grain = 'x', fine = 1 } = look;
+    for (let v = 0; v < count; v++) {
+      const side = order[v]! % 6;
+      const i = (order[v]! - side) / 6;
+      lp.fromBufferAttribute(P, i);
+      ln.fromBufferAttribute(N, i);
+      p.copy(lp)
+        .applyMatrix4(at)
+        .toArray(part.position, v * 3);
+      n.copy(ln)
+        .transformDirection(m3)
+        .toArray(part.normal, v * 3);
+      if (keep) {
+        part.uv[v * 2] = U!.getX(i);
+        part.uv[v * 2 + 1] = U!.getY(i);
+      } else boxUv(lp, side, grain, fine, part.uv, v * 2);
+      (typeof color === 'function' ? color(lp, ln, i) : color).toArray(part.color, v * 3);
+      const s = v * 4;
+      part.aSurf[s] = rough;
+      part.aSurf[s + 1] = metal;
+      part.aSurf[s + 2] = typeof ao === 'function' ? ao(lp, ln) : ao;
+      part.aSurf[s + 3] = extra;
+    }
+    this.parts.push(part);
+    this.count += count;
+    this.corners += corners;
     return this;
   }
   build(): BufferGeometry {
@@ -83,49 +110,59 @@ export class Bucket {
   }
   /** One geometry out of several collections, in order. */
   static join(all: readonly Bucket[]): BufferGeometry {
-    const g = new BufferGeometry(),
-      n = all.reduce((s, b) => s + b.pos.length / 3, 0),
-      index = new (n > 65535 ? Uint32Array : Uint16Array)(all.reduce((s, b) => s + b.idx.length, 0));
-    const f = (of: (b: Bucket) => number[], k: number): BufferAttribute => {
-      const a = new Float32Array(n * k);
+    const parts = all.flatMap(b => b.parts);
+    const count = all.reduce((s, b) => s + b.count, 0);
+    const g = new BufferGeometry();
+    for (const k of NAMES) {
+      const a = new Float32Array(count * SIZE[k]);
       let at = 0;
-      for (const b of all) {
-        const s = of(b);
-        a.set(s, at);
-        at += s.length;
+      for (const q of parts) {
+        a.set(q[k], at);
+        q[k] = a.subarray(at, (at += q[k].length));
       }
-      return new BufferAttribute(a, k);
-    };
-    g.setAttribute(
-      'position',
-      f(b => b.pos, 3),
-    );
-    g.setAttribute(
-      'normal',
-      f(b => b.nor, 3),
-    );
-    g.setAttribute(
-      'uv',
-      f(b => b.uv, 2),
-    );
-    g.setAttribute(
-      'color',
-      f(b => b.col, 3),
-    );
-    g.setAttribute(
-      'aSurf',
-      f(b => b.surf, 4),
-    );
-    let at = 0,
-      base = 0;
-    for (const b of all) {
-      for (let i = 0; i < b.idx.length; i++) index[at++] = base + b.idx[i]!;
-      base += b.pos.length / 3;
+      g.setAttribute(k, new BufferAttribute(a, SIZE[k]));
+    }
+    const index = new (count > 65535 ? Uint32Array : Uint16Array)(all.reduce((s, b) => s + b.corners, 0));
+    let at = 0;
+    let base = 0;
+    for (const q of parts) {
+      const { index: own } = q;
+      for (let i = 0; i < own.length; i++) index[at + i] = own[i]! - q.base + base;
+      q.index = index.subarray(at, (at += own.length));
+      q.base = base;
+      base += q.count;
     }
     g.setIndex(new BufferAttribute(index, 1));
-    g.computeBoundingSphere();
-    return g;
+    return bounded(g);
   }
+}
+/** Gives a shape the ball three would work out for it, read straight from the array of its points. */
+export function bounded(g: BufferGeometry): BufferGeometry {
+  const a = g.attributes.position!.array;
+  const box = new Box3();
+  const { min, max } = box;
+  for (let i = 0; i < a.length; i += 3) {
+    const x = a[i]!;
+    const y = a[i + 1]!;
+    const z = a[i + 2]!;
+    if (x < min.x) min.x = x;
+    if (y < min.y) min.y = y;
+    if (z < min.z) min.z = z;
+    if (x > max.x) max.x = x;
+    if (y > max.y) max.y = y;
+    if (z > max.z) max.z = z;
+  }
+  const c = box.getCenter(new Vector3());
+  let most = 0;
+  for (let i = 0; i < a.length; i += 3) {
+    const x = c.x - a[i]!;
+    const y = c.y - a[i + 1]!;
+    const z = c.z - a[i + 2]!;
+    const d = x * x + y * y + z * z;
+    if (d > most) most = d;
+  }
+  g.boundingSphere = new Sphere(c, Math.sqrt(most));
+  return g;
 }
 
 /** Side of a box a triangle looks to: 0..2 for +x, +y, +z, and 3..5 for the opposite ones. */
@@ -141,14 +178,15 @@ function facing(N: BufferAttribute | InterleavedBufferAttribute, a: number, b: n
 const AXES = ['x', 'y', 'z'] as const;
 const REST = { x: ['z', 'y'], y: ['x', 'z'], z: ['x', 'y'] } as const;
 /** Texture coordinates in metres from the side a point is projected from; the grain axis runs along U. */
-function boxUv(q: Vector3, side: number, grain: 'x' | 'y' | 'z', k: number, out: number[]): void {
+function boxUv(q: Vector3, side: number, grain: 'x' | 'y' | 'z', k: number, out: Float32Array, i: number): void {
   const f = AXES[side % 3]!;
   const rest = REST[f];
   const along = f === grain ? rest[0] : grain;
   const across = rest[0] === along ? rest[1] : rest[0];
   // Every face starts somewhere else in the texture, so opposite sides are not copies of each other.
   const o = f === 'y' ? 0 : f === 'x' ? 0.37 : 0.71;
-  out.push(q[along] * k + o, q[across] * k + o * 0.6 + (side > 2 ? 0.23 : 0));
+  out[i] = q[along] * k + o;
+  out[i + 1] = q[across] * k + o * 0.6 + (side > 2 ? 0.23 : 0);
 }
 
 export const lin = (hex: number): Color => new Color(hex);

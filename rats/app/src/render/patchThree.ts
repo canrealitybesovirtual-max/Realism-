@@ -29,6 +29,22 @@ const MENDS: readonly (readonly [string, string])[] = [
 			if ( this.info.autoReset`,
     `			if ( this.info.autoReset`,
   ],
+  // A shader is kept under the lamps it was made among, also one that no lamp lights (shadow maps, the garden, what is drawn over a picture):
+  // before the first picture, in the room and in the portrait studio each of them would be made anew, word for word the same.
+  [
+    `		function getProgram( material, scene, object ) {
+`,
+    `		const _dark = new WebGLLights().state;
+
+		function getProgram( material, scene, object ) {
+`,
+  ],
+  [
+    `			const parameters = programCache.getParameters( material, lights.state, shadowsArray, scene, object, currentRenderState.state.lightProbeGridArray );`,
+    `			const parameters = materialNeedsLights( material )
+				? programCache.getParameters( material, lights.state, shadowsArray, scene, object, currentRenderState.state.lightProbeGridArray )
+				: programCache.getParameters( material, _dark, _dark.sun, scene, object, _dark.sun );`,
+  ],
 ];
 
 export function patchThree(code: string): string {

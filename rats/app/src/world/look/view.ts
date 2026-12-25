@@ -30,7 +30,7 @@ import { Webbing } from './webbing';
 import { runLines } from './runs';
 import { makeMaterials, type Materials } from './materials';
 import { blankTextures, loadTextures, textureFiles, type Litter } from './textures';
-import { ballForm, bottleGlass, build, Buckets, hammockCloth, mazeBoard, nestLid, paddle, soil, treatForm, wheelRotor } from './things';
+import { ballForm, bottleGlass, build, Buckets, hammockCloth, mazeFloor, mazeFrame, nestLid, paddle, soil, treatForm, wheelRotor } from './things';
 
 const BASE = `${import.meta.env.BASE_URL}assets/cage/`;
 /** The files `View.load` will ask for. */
@@ -47,31 +47,41 @@ const LOOSE_SHARE: Record<QualityLevel, number> = { low: 0.16, medium: 0.5, high
 const WEAR_STEP = 0.05,
   MAX_TREATS = 64;
 
-type Forms = {
-  rotor: BufferGeometry;
-  glass: BufferGeometry;
-  paddle: BufferGeometry;
-  lid: BufferGeometry;
-  ball: BufferGeometry;
-  food: ReturnType<typeof foodHeap>;
-};
-const makeForms = (): Forms => ({ rotor: wheelRotor(), glass: bottleGlass(), paddle: paddle(), lid: nestLid(), ball: ballForm(), food: foodHeap() });
-/** Moving parts that every item of a kind shares, not to be thrown away with one of them. */
-const sharedForms = (f: Forms): Set<BufferGeometry> => new Set([f.rotor, f.glass, f.paddle, f.lid, f.ball]);
+/** Moving parts that every item of a kind shares. */
+type Form = 'rotor' | 'glass' | 'paddle' | 'lid' | 'ball' | 'food';
+/** All that is modelled with curves of one fineness. */
+class Models {
+  forms: Record<Form, BufferGeometry> | null = null;
+  /** Where each piece in a bowl of food ends. */
+  ends: number[] = [];
+  /** The still parts of each item, ready to be joined. */
+  readonly pieces = new Map<string, { look: string; made: Buckets }>();
+  readonly live = new Map<string, Live>();
+}
+/** Weak devices get coarser curves throughout. */
+const fineness = (q: QualityLevel): number => (q === 'low' ? 0.5 : 1);
+const isStill = (p: Placed): boolean => p.kind !== 'treat' && p.kind !== 'ball';
+/** What the shape of the cage's own parts depends on. */
+const shell = (h: Housing): string => h.cage + (h.bedding === 'none' ? 'bare' : '');
 
 /** Builds and moves everything the world shows. Still parts are merged per material and place; only what moves is its own mesh. */
 export class View {
   readonly root = new Group();
   doorAngle = 0;
-  private readonly still: Record<Area, Mesh[]> = { cage: [], room: [], maze: [] };
+  /** The still parts in each place, one mesh per material, and what each was joined from. */
+  private readonly still: Record<Area, Map<Material, { from: Bucket[]; mesh: Mesh }>> = { cage: new Map(), room: new Map(), maze: new Map() };
   private readonly keys: Record<Area, string> = { cage: '', room: '', maze: '' };
-  private readonly live = new Map<string, Live>();
+  private models = new Models();
+  /** The same for a level to come, once they are made. */
+  private next: Models | null = null;
   private seen = -1;
   private house = '';
   private bars: Group | null = null;
   private readonly door: Group;
   private bed: Mesh | null = null;
   private bedKind: Housing['bedding'] | '' = '';
+  /** What the bedding was last heaped round. */
+  private heaped = '';
   private strewn: Strewn | null = null;
   private bedVersion = 0;
   private readonly fluff: Fluff;
@@ -79,8 +89,6 @@ export class View {
   private readonly saggingDepth = new MeshDepthMaterial();
   private runs: Mesh | null = null;
   private quality: QualityLevel = 'high';
-  private forms = makeForms();
-  private shared = sharedForms(this.forms);
   private readonly m4 = new Matrix4();
   private readonly q = new Quaternion();
   private readonly v = new Vector3();
@@ -111,11 +119,17 @@ export class View {
     this.root.add(this.treats);
   }
 
+  private sampled: Group | null = null;
   samples(): Object3D {
-    const g = new Group(),
-      m = this.materials;
-    g.add(this.mesh(soil(0), m.soil), this.mesh(this.forms.glass, m.glass), this.mesh(this.forms.ball, m.fabric), this.mesh(this.forms.ball, m.card));
-    return g;
+    const m = this.materials,
+      { ball, glass } = this.forms();
+    return (this.sampled ??= new Group().add(
+      this.mesh(soil(0), m.soil),
+      this.mesh(glass, m.glass),
+      this.mesh(ball, m.fabric),
+      this.mesh(ball, m.card),
+      runLines([{ path: [0, 0, 0, 0.1] }]),
+    ));
   }
 
   // ─────────────────────────────── following the state
@@ -136,7 +150,8 @@ export class View {
     for (const area of ['cage', 'room', 'maze'] as const) this.merge(area, h);
     this.moving();
     this.scatter();
-    for (const id of this.pieces.keys()) if (id !== 'cage' && !this.model.get(id)) this.pieces.delete(id);
+    const { pieces } = this.models;
+    for (const id of pieces.keys()) if (id !== 'cage' && id !== 'maze' && !this.model.get(id)) pieces.delete(id);
   }
   private area(p: Placed): Area {
     return p.item.zone === 'cage' ? 'cage' : p.item.zone === 'maze' ? 'maze' : 'room';
@@ -176,46 +191,55 @@ export class View {
   }
 
   private merge(area: Area, h: Housing): void {
-    const here = this.model.placed.filter(p => this.area(p) === area && p.kind !== 'treat' && p.kind !== 'ball');
-    let key = area === 'cage' ? this.house : area === 'maze' ? String(this.model.mazeOut) : '';
+    const here = this.model.placed.filter(p => this.area(p) === area && isStill(p));
+    let key = area === 'cage' ? shell(h) : area === 'maze' ? String(this.model.mazeOut) : '';
     for (const p of here) {
       this.stages.set(p.item.id, this.stage(p));
       key += `;${p.item.id}:${this.look(p)}`;
     }
-    if (area === 'cage') key += h.bedding === 'none' ? 'bare' : '';
     if (key === this.keys[area]) return;
     this.keys[area] = key;
-    for (const m of this.still[area]) this.drop(m);
-    this.still[area] = [];
     const all: Buckets[] = [],
-      m = this.materials;
-    // Only what is new or moved is modelled again; the rest is joined as it was.
-    if (area === 'cage') all.push(this.piece('cage', this.house + (h.bedding === 'none'), B => cageBody(this.cage, h, B)));
+      still = this.still[area];
+    // Only what is new or moved is modelled again; the rest is joined as it was, or stays joined.
+    if (area === 'cage') all.push(this.body(h));
     if (area === 'maze' && this.model.mazeOut) {
-      const B = new Buckets();
-      mazeBoard(B, here);
-      all.push(B);
+      const floor = new Buckets();
+      mazeFloor(floor, here);
+      all.push(floor, this.frame());
     }
-    for (const p of here)
-      all.push(this.piece(p.item.id, this.look(p), B => build(p, B, this.lit(p), false, p.kind === 'nesting' ? this.home(p) : null)));
+    for (const p of here) all.push(this.standing(p));
     for (const mat of ['wood', 'solid', 'fabric', 'card'] as const) {
-      const b = all.map(B => B[mat]).filter(q => !q.empty);
-      if (b.length) {
-        const q = this.mesh(Bucket.join(b), m[mat]);
-        // The tray is part of this and all but its rim lies under the bedding: drawn after that, it costs little (render/order.ts).
-        if (area === 'cage' && mat === 'solid' && h.bedding !== 'none') q.renderOrder = 1;
-        this.still[area].push(q);
-        this.root.add(q);
-      }
+      const m = this.materials[mat],
+        from = all.map(B => B[mat]).filter(b => !b.empty),
+        was = still.get(m);
+      if (was?.from.length === from.length && from.every((b, i) => b === was.from[i])) continue;
+      if (was) this.drop(was.mesh);
+      still.delete(m);
+      if (!from.length) continue;
+      const mesh = this.mesh(Bucket.join(from), m);
+      // The tray is part of this and all but its rim lies under the bedding: drawn after that, it costs little (render/order.ts).
+      if (area === 'cage' && mat === 'solid' && h.bedding !== 'none') mesh.renderOrder = 1;
+      still.set(m, { from, mesh });
+      this.root.add(mesh);
     }
   }
-  private readonly pieces = new Map<string, { look: string; made: Buckets }>();
+  private body(h: Housing): Buckets {
+    return this.piece('cage', shell(h), B => cageBody(this.cage, h, B));
+  }
+  private frame(): Buckets {
+    return this.piece('maze', '', mazeFrame);
+  }
+  private standing(p: Placed): Buckets {
+    return this.piece(p.item.id, this.look(p), B => build(p, B, this.lit(p), false, p.kind === 'nesting' ? this.home(p) : null));
+  }
   private piece(id: string, look: string, make: (B: Buckets) => void): Buckets {
-    const old = this.pieces.get(id);
+    const { pieces } = this.models;
+    const old = pieces.get(id);
     if (old?.look === look) return old.made;
     const made = new Buckets();
     make(made);
-    this.pieces.set(id, { look, made });
+    pieces.set(id, { look, made });
     return made;
   }
   private mesh(g: BufferGeometry, m: Material): Mesh {
@@ -227,14 +251,20 @@ export class View {
 
   private bedding(h: Housing): void {
     const kind = h.bedding;
+    // Only what stands in it matters here: the door and a treat, which come and go most, leave all of this as it is.
+    const standing = this.model.placed.filter(p => p.item.zone === 'cage' && p.boxes.length);
+    const heaped = [this.house, kind, ...standing.map(p => [p.item.id, p.item.variant, p.x, p.y, p.z, p.yaw, p.rise].join())].join(';');
+    if (heaped === this.heaped) return;
+    this.heaped = heaped;
     const m = this.materials;
     if (kind !== this.bedKind) {
       this.bedKind = kind;
-      if (kind === 'none' || m.laid() === kind) this.strew(h);
-      else
-        // What lay there stays until the new one can be shown.
+      const here = kind === 'none' || m.laid() === kind;
+      if (here) this.strew(h);
+      // What lay there stays until the new one can be shown. Asked for even if it is here: another may still be on its way.
+      if (kind !== 'none')
         void m.setBedding(kind).then(() => {
-          if (this.bedKind === kind) this.strew(h);
+          if (!here && this.bedKind === kind) this.strew(h);
         });
     }
     this.spread(h);
@@ -276,66 +306,113 @@ export class View {
   }
   setQuality(q: QualityLevel): void {
     if (q === this.quality) return;
-    const weak = q === 'low',
-      was = this.quality === 'low';
+    const other = fineness(q) !== fineness(this.quality);
+    if (other && !this.next) for (const work = this.prepare(q); !work.next().done; );
     this.quality = q;
     this.fluff.setQuality(q);
     this.thin();
-    if (weak === was) return;
-    if (this.bars) this.bars.children[1]!.visible = !weak;
-    // Weak devices get coarser curves throughout, so everything is built once more.
-    this.materials.setFine(!weak);
-    setDetail(weak ? 0.5 : 1);
-    for (const l of this.live.values()) this.retire(l);
-    this.live.clear();
-    for (const g of [...this.shared, this.forms.food.geometry]) g.dispose();
-    this.forms = makeForms();
-    this.shared = sharedForms(this.forms);
-    this.pieces.clear();
+    if (!other) return;
+    if (this.bars) this.bars.children[1]!.visible = q !== 'low';
+    this.materials.setFine(q !== 'low');
+    setDetail(fineness(q));
+    const { live, forms } = this.models;
+    for (const l of live.values()) this.retire(l);
+    for (const g of Object.values(forms ?? {})) g.dispose();
+    this.models = this.next!;
+    this.next = null;
     this.keys.cage = this.keys.room = this.keys.maze = '';
     this.merge('cage', this.model.housing);
     this.merge('room', this.model.housing);
     this.merge('maze', this.model.housing);
     this.moving();
   }
+  /** Models everything for a level with coarser or finer curves, a thing at a time, while the present one goes on being drawn. */
+  *prepare(q: QualityLevel): Generator<void> {
+    const now = fineness(this.quality);
+    if (fineness(q) === now) return;
+    const models = new Models();
+    const work = this.everything();
+    for (let done = false; !done; ) {
+      // In between, whatever is put down belongs to the level that is still shown.
+      const shown = this.models;
+      this.models = models;
+      setDetail(fineness(q));
+      done = !!work.next().done;
+      setDetail(now);
+      this.models = shown;
+      yield;
+    }
+    this.next = models;
+  }
+  private *everything(): Generator<void> {
+    yield* this.shapes();
+    this.body(this.model.housing);
+    yield;
+    if (this.model.mazeOut) this.frame();
+    for (const p of this.model.placed) {
+      yield;
+      if (isStill(p)) this.standing(p);
+      yield;
+      this.alive(p);
+    }
+  }
+  private *shapes(): Generator<void> {
+    const rotor = wheelRotor();
+    yield;
+    const lid = nestLid();
+    yield;
+    const ball = ballForm();
+    yield;
+    const { geometry: food, ends } = yield* foodHeap();
+    this.models.forms = { rotor, lid, ball, food, glass: bottleGlass(), paddle: paddle() };
+    this.models.ends = ends;
+  }
+  private forms(): Record<Form, BufferGeometry> {
+    if (!this.models.forms) for (const work = this.shapes(); !work.next().done; );
+    return this.models.forms!;
+  }
 
   /** One mesh per moving part, kept while its item stays. */
   private moving(): void {
-    const now = new Set<string>();
+    const now = new Set<Live>();
     for (const p of this.model.placed) {
-      const key = `${p.item.id}|${p.kind}|${p.item.variant}`;
-      let l = this.live.get(key);
-      if (!l) {
-        const made = this.make(p);
-        if (!made) continue;
-        this.live.set(key, (l = made));
-        for (const o of l.parts) this.root.add(o);
-      }
+      const l = this.alive(p);
+      if (!l) continue;
       l.p = p;
-      now.add(key);
+      now.add(l);
       for (const o of l.parts) {
+        if (!o.parent) this.root.add(o);
         o.position.set(p.x, p.y, p.z);
         o.rotation.set(0, p.yaw, 0);
         o.updateMatrix();
       }
       l.tick(0);
     }
-    for (const [k, l] of this.live)
-      if (!now.has(k)) {
+    const { live } = this.models;
+    for (const [k, l] of live)
+      if (!now.has(l)) {
         this.retire(l);
-        this.live.delete(k);
+        live.delete(k);
       }
   }
+  private alive(p: Placed): Live | null {
+    const { live } = this.models;
+    const key = `${p.item.id}|${p.kind}|${p.item.variant}`;
+    const made = live.get(key) ?? this.make(p);
+    if (made) live.set(key, made);
+    return made;
+  }
   private retire(l: Live): void {
+    const shared = Object.values(this.models.forms ?? {});
     for (const o of l.parts) {
       this.root.remove(o);
       const g = (o as Mesh).geometry;
-      if (!this.shared.has(g)) g.dispose();
+      if (!shared.includes(g)) g.dispose();
     }
   }
   private make(p: Placed): Live | null {
     const m = this.materials,
-      F = this.forms,
+      F = this.forms(),
       motion = () => this.model.motion.get(p.item.id),
       one = (o: Mesh, tick: (l: Live, dt: number) => void): Live => {
         const l: Live = { p, parts: [o], tick: dt => tick(l, dt) };
@@ -404,16 +481,17 @@ export class View {
       case 'foodBowl': {
         // Shares the heap; only how much of it is drawn differs.
         const g = new BufferGeometry();
-        for (const [n, a] of Object.entries(F.food.geometry.attributes)) g.setAttribute(n, a);
-        g.setIndex(F.food.geometry.index);
-        g.boundingSphere = F.food.geometry.boundingSphere;
+        for (const [n, a] of Object.entries(F.food.attributes)) g.setAttribute(n, a);
+        g.setIndex(F.food.index);
+        g.boundingSphere = F.food.boundingSphere;
+        const { ends } = this.models;
         const q = this.mesh(g, m.solid);
         let shown = -1;
         return one(q, l => {
           const n = piecesFor(l.p.item.amount / CAPACITY.foodBowl!);
           if (n !== shown) {
             shown = n;
-            g.setDrawRange(0, n ? F.food.ends[n - 1]! : 0);
+            g.setDrawRange(0, n ? ends[n - 1]! : 0);
             q.visible = n > 0;
           }
         });
@@ -477,7 +555,7 @@ export class View {
       this.doorAngle += this.swing * dt;
       this.door.rotation.y = DOOR_SHUT - this.doorAngle;
     } else this.swing = 0;
-    for (const l of this.live.values()) l.tick(dt, state);
+    for (const l of this.models.live.values()) l.tick(dt, state);
     const u = this.materials.u,
       b = this.model.bedding;
     const soiled = 1 - state.housing.beddingClean - u.uSoil.value;
@@ -498,7 +576,6 @@ export class View {
   showRuns(runs: readonly MazeRun[] | null): void {
     if (this.runs) {
       this.drop(this.runs);
-      (this.runs.material as Material).dispose();
       this.runs = null;
     }
     if (runs?.length) this.root.add((this.runs = runLines(runs)));

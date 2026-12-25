@@ -159,68 +159,51 @@ export class Graph {
   private main = new Uint8Array(0);
   /** Marks everything a grown rat can get to from a decent stretch of open ground; pockets cut off by furniture are left out. */
   survey(ground: Patch, enough: number): void {
-    const { links, owner, patches } = this,
-      seen = new Uint8Array(this.nodes),
-      stack: number[] = [],
-      part: number[] = [];
+    const { base, clr } = ground;
+    const seen = new Uint8Array(this.nodes);
+    const part = new Int32Array(this.nodes);
     this.main = new Uint8Array(this.nodes);
-    const visit = (n: number, need: number): void => {
-      const q = patches[owner[n]!]!;
-      if (!seen[n] && q.clr[n - q.base]! >= need) {
-        seen[n] = 1;
-        stack.push(n);
-      }
-    };
-    for (let c = 0; c < ground.clr.length; c++) {
-      if (seen[ground.base + c] || ground.clr[c]! < 0.03) continue;
-      visit(ground.base + c, 0.03);
-      part.length = 0;
+    for (let c = 0; c < clr.length; c++) {
+      if (seen[base + c] || clr[c]! < 0.03) continue;
+      seen[base + c] = 1;
+      part[0] = base + c;
+      const size = this.spread(seen, part, 1, 0.03, 0);
       let area = 0;
-      while (stack.length) {
-        const n = stack.pop()!,
-          q = patches[owner[n]!]!,
-          k = n - q.base,
-          i = k % q.nx,
-          need = q.need(0.03);
-        part.push(n);
-        if (q === ground) area++;
-        if (i > 0) visit(n - 1, need);
-        if (i < q.nx - 1) visit(n + 1, need);
-        if (k >= q.nx) visit(n - q.nx, need);
-        if (k < q.clr.length - q.nx) visit(n + q.nx, need);
-        for (let l = links[n] ?? null; l; l = l.next) visit(l.to, 0);
-      }
-      if (area >= enough) for (const n of part) this.main[n] = 1;
+      for (let i = 0; i < size; i++) if (part[i]! >= base && part[i]! < base + clr.length) area++;
+      if (area >= enough) for (let i = 0; i < size; i++) this.main[part[i]!] = 1;
     }
   }
   /** What not even a pup can get to is no place at all: nobody is ever set down or pushed into a pocket behind the wheel. */
   close(): void {
-    const { main, owner, patches, links } = this,
-      seen = main.slice(),
-      stack: number[] = [];
-    for (let n = 0; n < this.nodes; n++) if (seen[n]) stack.push(n);
-    const visit = (n: number): void => {
+    const seen = this.main.slice();
+    const part = new Int32Array(this.nodes);
+    let size = 0;
+    for (let n = 0; n < this.nodes; n++) if (seen[n]) part[size++] = n;
+    this.spread(seen, part, size, PUP);
+    for (const { stand, base, clr } of this.patches)
+      if (stand) for (let k = 0; k < clr.length; k++) if (!seen[base + k]) clr[k] = Math.min(clr[k]!, 0);
+  }
+  /**
+   * From the first `size` cells of `part` on to every cell not seen yet that a body of half-width `radius` gets to, beside them or over a link; a
+   * link asks for `landing` of room where it ends. Adds them to `part` and returns how many there are then.
+   */
+  private spread(seen: Uint8Array, part: Int32Array, size: number, radius: number, landing?: number): number {
+    const { links, owner, patches } = this;
+    for (let at = 0; at < size; at++) {
+      const n = part[at]!;
       const q = patches[owner[n]!]!;
-      if (!seen[n] && q.clr[n - q.base]! >= q.need(PUP)) {
-        seen[n] = 1;
-        stack.push(n);
-      }
-    };
-    while (stack.length) {
-      const n = stack.pop()!,
-        q = patches[owner[n]!]!,
-        k = n - q.base,
-        i = k % q.nx;
-      if (i > 0) visit(n - 1);
-      if (i < q.nx - 1) visit(n + 1);
-      if (k >= q.nx) visit(n - q.nx);
-      if (k < q.clr.length - q.nx) visit(n + q.nx);
-      for (let l = links[n] ?? null; l; l = l.next) visit(l.to);
+      const { clr, nx } = q;
+      const k = n - q.base;
+      const i = k % nx;
+      const need = q.need(radius);
+      if (i > 0 && !seen[n - 1] && clr[k - 1]! >= need) seen[(part[size++] = n - 1)] = 1;
+      if (i < nx - 1 && !seen[n + 1] && clr[k + 1]! >= need) seen[(part[size++] = n + 1)] = 1;
+      if (k >= nx && !seen[n - nx] && clr[k - nx]! >= need) seen[(part[size++] = n - nx)] = 1;
+      if (k < clr.length - nx && !seen[n + nx] && clr[k + nx]! >= need) seen[(part[size++] = n + nx)] = 1;
+      for (let l = links[n] ?? null; l; l = l.next)
+        if (!seen[l.to] && l.b.clr[l.to - l.b.base]! >= (landing ?? l.b.need(radius))) seen[(part[size++] = l.to)] = 1;
     }
-    for (let n = 0; n < this.nodes; n++) {
-      const q = patches[owner[n]!]!;
-      if (!seen[n] && q.stand) q.clr[n - q.base] = Math.min(q.clr[n - q.base]!, 0);
-    }
+    return size;
   }
   /** Is this spot part of the connected world? */
   open(q: Patch, u: number, v: number): boolean {

@@ -41,6 +41,8 @@ export interface WorldExtras {
   /** Where an item would come to rest if put down here, or null when it does not fit. `moving` leaves that item out of the check. */
   preview(kind: ItemKind, zone: Where, p: Vector3, yaw: number, state: GameState, variant?: number, moving?: string | null): Placed | null;
   setQuality(q: QualityLevel): void;
+  /** Work for a level to come, to be done a little at a time before `setQuality`. */
+  prepare(q: QualityLevel): Iterator<void>;
   /** Fresh, level bedding (after cleaning). */
   rake(): void;
   readonly materials: Materials;
@@ -156,6 +158,9 @@ class LiveWorld implements World, WorldExtras {
   }
   preview(kind: ItemKind, zone: Where, p: Vector3, yaw: number, state: GameState, variant = 0, moving: string | null = null): Placed | null {
     return this.m.preview(kind, zone, p.x, p.y, p.z, yaw, variant, state, moving);
+  }
+  prepare(q: QualityLevel): Iterator<void> {
+    return this.view.prepare(q);
   }
   setQuality(q: QualityLevel): void {
     this.view.setQuality(q);

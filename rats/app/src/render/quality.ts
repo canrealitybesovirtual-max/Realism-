@@ -127,9 +127,9 @@ export function guessLevel(gl: WebGLRenderingContext | WebGL2RenderingContext): 
   return 'high';
 }
 
-/** The same before there is a canvas to draw on: how that one is made depends on the level. */
+/** The same before there is a canvas to draw on: how that one is made depends on the level. Asked of the same card, where a computer has two. */
 export function firstLevel(): QualityLevel {
-  const gl = document.createElement('canvas').getContext('webgl2');
+  const gl = document.createElement('canvas').getContext('webgl2', { powerPreference: 'high-performance' });
   if (!gl) return 'low';
   const level = guessLevel(gl);
   gl.getExtension('WEBGL_lose_context')?.loseContext();

@@ -29,30 +29,12 @@ function post(B: Buckets, M: Matrix4, x: number, z: number): void {
   });
 }
 
-export function mazeBoard(B: Buckets, placed: readonly Placed[]): void {
+/** The board without what the player changes on it. */
+export function mazeFrame(B: Buckets): void {
   const { x, z, y, size, n, cell, wallH, wallT } = MAZE,
     M = at(x, y, z),
     e = size / 2,
     t = 0.016;
-  const walls = placed.filter(p => p.kind === 'mazeWall');
-  // The floor is a fine grid, so that it can be darker along the foot of every wall.
-  const shade = (p: Vector3): number => {
-    let open = 0.6 + 0.4 * Math.min(1, Math.max(0, Math.min(e - Math.abs(p.x), e - Math.abs(p.z))) / 0.04);
-    for (const w of walls) {
-      const dx = p.x + x - w.x;
-      const dz = p.z + z - w.z;
-      const along = Math.abs(dx * Math.cos(w.yaw) - dz * Math.sin(w.yaw));
-      const across = Math.abs(dx * Math.sin(w.yaw) + dz * Math.cos(w.yaw));
-      const d = Math.hypot(Math.max(0, along - cell / 2), across);
-      if (d < 0.045) open *= 1 - 0.42 * (1 - d / 0.045) ** 1.5;
-    }
-    return open;
-  };
-  B.wood.add(
-    sheet(steps(80), steps(80), (u, v, o) => o.set((0.5 - u) * size, 0, (v - 0.5) * size)),
-    M,
-    { color: PLY_WARM, rough: 0.46, ao: shade },
-  );
   ply(B.wood, moved(rbox(size + 0.03, t, size + 0.03, 0.004, 3), 0, -t / 2 - 0.0006, 0), M, {
     thin: 'y',
     grain: 'x',
@@ -73,12 +55,38 @@ export function mazeBoard(B: Buckets, placed: readonly Placed[]): void {
       B.solid.add(moved(rod(0.018, 0.021, 32), s * (e - 0.05), -t - 0.0105, q * (e - 0.05)), M, { color: lin(0x2a2826), rough: 0.9 });
   }
   // Holes for the wall posts where the grid lines cross: a dark bore with a worn, paler rim, all but flush with the floor.
+  const rim = turned(HOLE_RIM, 24);
+  const bore = moved(rod(0.0041, 0.0001, 24), 0, 0.00006, 0);
   for (let i = 1; i < n; i++)
     for (let j = 1; j < n; j++) {
       const hole = at(x - e + i * cell, y, z - e + j * cell);
-      B.wood.add(turned(HOLE_RIM, 24), hole, { color: PLY_WARM, rough: 0.6, ao: p => (Math.hypot(p.x, p.z) < 0.0041 ? 0.35 : 0.95) });
-      B.solid.add(moved(rod(0.0041, 0.0001, 24), 0, 0.00006, 0), hole, { color: lin(0x17100b), rough: 1, ao: 0.15 });
+      B.wood.add(rim, hole, { color: PLY_WARM, rough: 0.6, ao: p => (Math.hypot(p.x, p.z) < 0.0041 ? 0.35 : 0.95) });
+      B.solid.add(bore, hole, { color: lin(0x17100b), rough: 1, ao: 0.15 });
     }
+}
+/** Its floor, shaded by the walls that stand on it, with the mats of start and goal and the bowl. */
+export function mazeFloor(B: Buckets, placed: readonly Placed[]): void {
+  const { x, z, y, size, cell } = MAZE,
+    e = size / 2;
+  const walls = placed.filter(p => p.kind === 'mazeWall');
+  // The floor is a fine grid, so that it can be darker along the foot of every wall.
+  const shade = (p: Vector3): number => {
+    let open = 0.6 + 0.4 * Math.min(1, Math.max(0, Math.min(e - Math.abs(p.x), e - Math.abs(p.z))) / 0.04);
+    for (const w of walls) {
+      const dx = p.x + x - w.x;
+      const dz = p.z + z - w.z;
+      const along = Math.abs(dx * Math.cos(w.yaw) - dz * Math.sin(w.yaw));
+      const across = Math.abs(dx * Math.sin(w.yaw) + dz * Math.cos(w.yaw));
+      const d = Math.hypot(Math.max(0, along - cell / 2), across);
+      if (d < 0.045) open *= 1 - 0.42 * (1 - d / 0.045) ** 1.5;
+    }
+    return open;
+  };
+  B.wood.add(
+    sheet(steps(80), steps(80), (u, v, o) => o.set((0.5 - u) * size, 0, (v - 0.5) * size)),
+    at(x, y, z),
+    { color: PLY_WARM, rough: 0.46, ao: shade },
+  );
   const spot = (kind: 'mazeStart' | 'mazeGoal', def: { i: number; j: number }): [number, number] => {
     const p = placed.find(q => q.kind === kind);
     return p ? [p.x, p.z] : [MAZE_X0 + (def.i + 0.5) * cell, MAZE_Z0 + (def.j + 0.5) * cell];

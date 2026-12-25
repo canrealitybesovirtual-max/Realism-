@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import type { CoatLook, Morph, QualityLevel, RatFactory } from '../core/types';
+import { remade } from '../render/pictures';
 import { transcoder } from '../render/transcoder';
 import type { RigInfo } from './animator';
 import type { LevelCost } from './budget';
@@ -99,7 +100,9 @@ export async function loadRatAssets(
   const gltf = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
   // Compressed textures keep video memory at a quarter.
   const texture = async (name: string): Promise<THREE.Texture> => {
-    const t: THREE.Texture = await transcoder(renderer).loadAsync(`${base}${name}.ktx2`);
+    const load = () => transcoder(renderer).loadAsync(`${base}${name}.ktx2`),
+      t: THREE.Texture = await load();
+    remade([t], async () => [await load()]);
     t.flipY = false;
     t.colorSpace = THREE.NoColorSpace;
     t.wrapS = t.wrapT = THREE.ClampToEdgeWrapping;

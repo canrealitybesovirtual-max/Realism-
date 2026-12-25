@@ -45,7 +45,13 @@ type Fetch = (input: RequestInfo | URL, init?: RequestInit) => Promise<Response>
 let patiently: Fetch | null = null;
 /** What was asked for before anybody needs it, by address. */
 const early = new Map<string, () => Promise<Response>>();
-const address = (url: string): string => new URL(url, location.href).href;
+const address = (url: string): string => {
+  try {
+    return new URL(url, document.baseURI).href;
+  } catch {
+    return url; // a page that has no address of its own
+  }
+};
 /** So many files share the line: enough that it never stands still, few enough that they come about in the order they are wanted. */
 const LANES = 6;
 
@@ -59,7 +65,8 @@ export function ahead(urls: readonly string[]): void {
   if (!get) return;
   const queue = urls.map(url => {
     let file: Promise<Response> | null = null;
-    const start = (): Promise<Response> => (file ??= get(url));
+    // One that failed is asked for anew by whoever comes for it: the net may be back by then.
+    const start = (): Promise<Response> => (file ??= get(url).catch(e => ((file = null), Promise.reject(e))));
     early.set(address(url), start);
     return start;
   });

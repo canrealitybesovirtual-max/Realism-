@@ -48,7 +48,9 @@ export class Bedding {
   private split: boolean | null = null;
   private kind: Housing['bedding'] = 'none';
   private base = 0;
-  private seen = '';
+  /** What it was last heaped round. */
+  private things: readonly Thing[] | null = null;
+  private layer = '';
 
   /** Heaps it round the furniture as it stands now. */
   set(h: Housing, placed: readonly Placed[]): void {
@@ -59,15 +61,22 @@ export class Bedding {
     this.base = cageFloor(h) - CAGE.y;
     const inside = placed.filter(p => p.item.zone === 'cage' && p.y < cageFloor(h) + 0.02 && GROUNDED.has(p.kind));
     const spouts = placed.filter(p => p.kind === 'waterBottle' && p.y < cageFloor(h) + 0.02);
-    const now = `${h.bedding}${h.divider}${[...inside, ...spouts].map(p => [p.kind, p.item.variant, p.x, p.z, p.yaw].join()).join(';')}`;
-    if (now === this.seen) return;
-    this.seen = now;
+    const things = inside.map(p => ({ p, stand: stand(p), boxes: p.kind === 'gap' ? p.boxes : p.boxes.slice(0, 1) }));
+    const layer = [h.bedding, h.divider, ...spouts.map(stand)].join(';');
+    const moved = layer === this.layer && this.things ? changed(this.things, things) : null;
+    this.layer = layer;
+    this.things = things;
+    if (moved?.length === 0) return;
     if (this.split !== h.divider) {
       this.split = h.divider;
       for (let k = 0; k < this.pile.length; k++) this.pile[k] = heaped(alongX(k), alongZ(k), h.divider);
     }
-    const things = inside.map(p => ({ p, boxes: p.kind === 'gap' ? p.boxes : p.boxes.slice(0, 1) }));
-    for (let k = 0; k < this.rest.length; k++) this.rest[k] = round(alongX(k), alongZ(k), this.pile[k]!, this.crumbs[k]!, things, spouts);
+    for (let k = 0; k < this.rest.length; k++) {
+      const x = alongX(k),
+        z = alongZ(k);
+      // Further from what came, went or was moved it lies as before.
+      if (!moved || moved.some(t => away(t, x, z) <= APART)) this.rest[k] = round(x, z, this.pile[k]!, this.crumbs[k]!, things, spouts);
+    }
     this.add();
   }
   /** Fresh or raked bedding lies as it was heaped in. */
@@ -150,6 +159,30 @@ const SPOUT = 0.05;
 /** What stands in the bedding with a foot of its own. */
 const GROUNDED: ReadonlySet<string> = new Set(['foodBowl', 'wheel', 'tunnel', 'nestBox', 'chewBlock', 'digBox', 'lever', 'gap']);
 
+/** One of them: the bedding lies round `boxes`, and as before as long as `stand` is the same. */
+interface Thing {
+  p: Placed;
+  boxes: readonly Box[];
+  stand: string;
+}
+const stand = (p: Placed): string => [p.kind, p.item.variant, p.x, p.z, p.yaw].join();
+/** What is in one list and not in the other, or not in the same order. */
+function changed(old: readonly Thing[], now: readonly Thing[]): Thing[] {
+  const most = Math.min(old.length, now.length);
+  let head = 0,
+    tail = 0;
+  while (head < most && old[head]!.stand === now[head]!.stand) head++;
+  while (tail < most - head && old.at(-1 - tail)!.stand === now.at(-1 - tail)!.stand) tail++;
+  return [...old.slice(head, old.length - tail), ...now.slice(head, now.length - tail)];
+}
+/** Distance from its foot, negative inside. */
+function away({ p, boxes }: Thing, x: number, z: number): number {
+  if (p.kind === 'foodBowl') return Math.hypot(x - p.x, z - p.z) - D.bowl.r;
+  let d = Infinity;
+  for (const b of boxes) d = Math.min(d, distXZ(b, x, z));
+  return d;
+}
+
 /** Height over the level where nothing stands and nobody has walked yet. */
 function heaped(x: number, z: number, divider: boolean): number {
   const ex = Math.min(x - CAGE.x0, CAGE.x1 - x);
@@ -167,14 +200,7 @@ function heaped(x: number, z: number, divider: boolean): number {
   return Math.min(y, 0.003 + 0.5 * Math.hypot(CAGE.x1 - x, Math.max(0, d.z0 - z, z - d.z1)));
 }
 /** The same round what stands there; `foot` is how high the crumbs reach at this spot. */
-function round(
-  x: number,
-  z: number,
-  y: number,
-  foot: number,
-  things: readonly { p: Placed; boxes: readonly Box[] }[],
-  spouts: readonly Placed[],
-): number {
+function round(x: number, z: number, y: number, foot: number, things: readonly Thing[], spouts: readonly Placed[]): number {
   // Rats sit to drink: it is packed down there, and the spout stays free.
   for (const p of spouts) {
     const off = Math.hypot(x - p.x - Math.sin(p.yaw) * SPOUT, z - p.z - Math.cos(p.yaw) * SPOUT);
@@ -182,10 +208,9 @@ function round(
   }
   let near = 0;
   let by = 0;
-  for (const { p, boxes } of things) {
-    let d = Infinity;
-    if (p.kind === 'foodBowl') d = Math.hypot(x - p.x, z - p.z) - D.bowl.r;
-    else for (const q of boxes) d = Math.min(d, distXZ(q, x, z));
+  for (const t of things) {
+    const { p } = t;
+    const d = away(t, x, z);
     if (d > APART) continue;
     // A few crumbs high against its foot, so that no seam shows.
     let here = d > 0 ? foot * Math.exp(-((d / 0.014) ** 2)) - TRACK.deep * Math.exp(-(((d - TRACK.at) / TRACK.wide) ** 2)) : under(p, x, z, d, foot);
@@ -208,8 +233,7 @@ function under(p: Placed, x: number, z: number, d: number, foot: number): number
   const r = D.tunnel.r;
   return Math.min(BANK, r - Math.sqrt(Math.max(0, r * r - u * u)) - 0.0012);
 }
-/** Free of anything that stands there, by at least `room` metres? */
-export function openSpot(x: number, z: number, room: number, placed: readonly Placed[]): boolean {
-  for (const p of placed) if (p.item.zone === 'cage' && GROUNDED.has(p.kind)) for (const b of p.boxes) if (distXZ(b, x, z) < room) return false;
-  return true;
-}
+/** The boxes of everything that stands in the bedding. */
+export const footing = (placed: readonly Placed[]): Box[] => placed.filter(p => p.item.zone === 'cage' && GROUNDED.has(p.kind)).flatMap(p => p.boxes);
+/** Free of all of those by at least `room` metres? */
+export const openSpot = (x: number, z: number, room: number, feet: readonly Box[]): boolean => !feet.some(b => distXZ(b, x, z) < room);

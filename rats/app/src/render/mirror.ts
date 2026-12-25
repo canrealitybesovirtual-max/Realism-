@@ -1,5 +1,8 @@
 import * as THREE from 'three';
 
+/** After so many frames that do not show it the mirror's picture is let go: with its samples ten megabytes on a small screen, more on a large one. */
+const LONG = 600;
+
 /** The mirror wall over the dressing table: a true planar reflection when quality allows, else the room's cube photograph. */
 export class WallMirror {
   private rt: THREE.WebGLRenderTarget;
@@ -100,6 +103,8 @@ void main() {
   private readonly stood = new THREE.Vector3(1e3, 0, 0);
   private readonly faced = new THREE.Quaternion();
   private zoom = 0;
+  /** Frames since anybody looked into it. */
+  private unseen = 0;
 
   /** Is the last picture still good for this eye? */
   private holds(cam: THREE.PerspectiveCamera): boolean {
@@ -110,6 +115,12 @@ void main() {
     this.faced.copy(cam.quaternion);
     this.zoom = cam.fov;
     return false;
+  }
+
+  /** Lets go of the picture. It is made again when somebody looks into the mirror. */
+  letGo(): void {
+    this.rt.dispose();
+    this.zoom = 0;
   }
 
   /** Narrows the picture to the pixels the mirror can show, without moving any of them. */
@@ -154,7 +165,11 @@ void main() {
     if (this.scale <= 0 || cam.position.z <= this.z + 0.01) return;
     this.m.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse);
     this.frustum.setFromProjectionMatrix(this.m);
-    if (!this.frustum.intersectsBox(this.bounds)) return;
+    if (!this.frustum.intersectsBox(this.bounds)) {
+      if (++this.unseen === LONG) this.letGo();
+      return;
+    }
+    this.unseen = 0;
     const tw = Math.max(64, Math.round(w * this.scale)),
       th = Math.max(64, Math.round(h * this.scale));
     if (this.rt.width !== tw || this.rt.height !== th) {

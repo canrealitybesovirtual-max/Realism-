@@ -1,4 +1,4 @@
-import { Color, Euler, Matrix4, Vector3 } from 'three';
+import { Color, Euler, Matrix4, Vector3, type BufferGeometry } from 'three';
 import { makeRng } from '../../core/rng';
 import { D } from '../kinds';
 import type { Placed } from '../layout';
@@ -21,15 +21,30 @@ const MADE = 9;
  */
 export function nesting(B: Buckets, p: Placed, seed: number, light: number, home: Placed | null): void {
   const grams = p.item.amount;
-  const rng = makeRng(seed);
-  const made = Math.min(1, grams / MADE);
-  const n = Math.min(230, Math.round(8 + grams * (home ? 15 : 11)));
-  const R = D.nesting.r * Math.min(1.1, 0.55 + grams / 26);
   const H = D.nesting.h * (0.5 + grams / 20);
-  const [ex, ez] = home ? BOXED : OPEN;
   const M = home ? at(home.x, home.y + D.nest.t, home.z, home.yaw) : at(p.x, p.y, p.z, p.yaw);
   // A heap lies where it was dropped; the more there is, the more the middle of the box becomes the middle of the nest.
+  const made = Math.min(1, grams / MADE);
   const off = new Vector3(p.x, p.y, p.z).applyMatrix4(M.clone().invert()).multiplyScalar(1 - made);
+  const key = [seed, grams, off.x, off.z, !!home, steps(16, 7)].join();
+  if (key !== last.key) last = { key, strips: torn(seed, grams, made, H, off, !!home) };
+  for (const { g, white } of last.strips)
+    B.card.add(g, M, {
+      color: BLEACH.clone().multiplyScalar(white),
+      rough: 0.92,
+      uv: 'keep',
+      ao: k => light * (0.62 + 0.38 * Math.min(1, Math.max(0, k.y) / (H * 0.7))),
+    });
+}
+type Strip = { g: BufferGeometry; white: number };
+/** Those of the nest asked for last: when the lid over it goes up or down, only the light on them is another. */
+let last: { key: string; strips: Strip[] } = { key: '', strips: [] };
+function torn(seed: number, grams: number, made: number, H: number, off: Vector3, home: boolean): Strip[] {
+  const rng = makeRng(seed);
+  const n = Math.min(230, Math.round(8 + grams * (home ? 15 : 11)));
+  const R = D.nesting.r * Math.min(1.1, 0.55 + grams / 26);
+  const [ex, ez] = home ? BOXED : OPEN;
+  const strips: Strip[] = [];
   for (let i = 0; i < n; i++) {
     const a = rng() * 6.283;
     const rim = rng() < made * 0.56;
@@ -66,11 +81,7 @@ export function nesting(B: Buckets, p: Placed, seed: number, light: number, home
     // Tissue is plain: only a thumbnail of the card's texture is spread over a strip.
     const U = strip.attributes.uv!;
     for (let k = 0; k < U.count; k++) U.setXY(k, from + U.getX(k) * 0.016, U.getY(k) * 0.004);
-    B.card.add(strip, M, {
-      color: BLEACH.clone().multiplyScalar(rng.range(0.9, 1)),
-      rough: 0.92,
-      uv: 'keep',
-      ao: k => light * (0.62 + 0.38 * Math.min(1, Math.max(0, k.y) / (H * 0.7))),
-    });
+    strips.push({ g: strip, white: rng.range(0.9, 1) });
   }
+  return strips;
 }

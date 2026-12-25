@@ -16,7 +16,7 @@ import type {
   Where,
 } from '../core/types';
 import { buildAffordances } from './affordances';
-import { Bedding, openSpot } from './bedding';
+import { Bedding, footing, openSpot } from './bedding';
 import { FloorGround, GridGround, mazeGround, type Ground } from './ground';
 import { CAGE, CAPACITY, D, MAZE, ZONES, isLoose, isMaze } from './kinds';
 import { Layout, cageParts, type Grounds, type Placed } from './layout';
@@ -133,8 +133,9 @@ export class WorldModel {
     this.placed = this.layout.all(state.items, state.housing);
     this.bedding.set(state.housing, this.placed);
     // Loose things lie on top of the bedding as it is there, except in a box with a floor of its own.
+    const feet = footing(this.placed);
     for (const p of this.placed)
-      if (isLoose(p.kind) && p.item.zone === 'cage' && p.y < CAGE.y + 0.2 && openSpot(p.x, p.z, 0, this.placed))
+      if (isLoose(p.kind) && p.item.zone === 'cage' && p.y < CAGE.y + 0.2 && openSpot(p.x, p.z, 0, feet))
         p.y = p.item.y = CAGE.y + this.bedding.height(p.x, p.z);
     this.remember(state);
     this.byItem.clear();

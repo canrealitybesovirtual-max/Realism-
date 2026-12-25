@@ -157,6 +157,7 @@ export function buildRoom(gltf: THREE.Object3D, u: RoomUniforms, maps: [THREE.Te
       specularIntensity: 0.5,
       emissive: 0xffffff,
       emissiveIntensity: 0,
+      emissiveMap: new THREE.Texture(), // (whether there is one is part of the shader; the picture itself comes later)
       name: 'laptop screen',
     }),
     u,
@@ -201,10 +202,11 @@ export function buildRoom(gltf: THREE.Object3D, u: RoomUniforms, maps: [THREE.Te
   group.add(dark);
 
   // Boxes the player can point at; the merged meshes are not worth raycasting.
+  const unseen = new THREE.MeshBasicMaterial({ visible: false });
   const proxy = (name: string, pad = 0): THREE.Mesh => {
     const b = map.boxes.find(x => x.name === name)!;
     const s = [0, 1, 2].map(i => b.max[i] - b.min[i] + pad * 2);
-    const m = new THREE.Mesh(new THREE.BoxGeometry(s[0], s[1], s[2]));
+    const m = new THREE.Mesh(new THREE.BoxGeometry(s[0], s[1], s[2]), unseen);
     m.visible = false;
     m.name = name;
     m.position.set((b.min[0] + b.max[0]) / 2, (b.min[1] + b.max[1]) / 2, (b.min[2] + b.max[2]) / 2);

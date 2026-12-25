@@ -36,6 +36,15 @@ function mapSize(s: THREE.DirectionalLightShadow, n: number): boolean {
 /** Draws a mesh into the shadow maps of these lights only. In every other picture it would cost its pixels and show nothing. */
 export function shadowOnly(m: THREE.Mesh, ...lights: { readonly light: THREE.DirectionalLight }[]): void {
   m.intersectsFrustum = f => lights.some(l => l.light.shadow.getFrustum() === f);
+  m.userData.shade = true;
+}
+
+const shade = new THREE.MeshDepthMaterial(),
+  FAR_SIDE = { [THREE.FrontSide]: THREE.BackSide, [THREE.BackSide]: THREE.FrontSide, [THREE.DoubleSide]: THREE.DoubleSide } as const;
+/** A material like the one three draws the shadow of a mesh with (getDepthMaterial in its WebGLShadowMap), to make its shader ahead of time. */
+export function shadeOf(m: THREE.Mesh): THREE.Material {
+  const { side, shadowSide, map } = m.material as THREE.MeshStandardMaterial;
+  return Object.assign(m.customDepthMaterial ?? shade, { side: shadowSide ?? FAR_SIDE[side], map });
 }
 
 /**

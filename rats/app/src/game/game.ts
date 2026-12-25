@@ -127,8 +127,9 @@ export class Game {
     const stage = await createStage(o.canvas, {
       quality: state.settings.quality,
       hour: (state.time.bio / 3600) % 24,
-      samples: () => withHeld(things!.samples()),
+      samples: () => things && withHeld(things.samples()),
       dress: q => things!.materials.setFine(q !== 'low'),
+      ahead: q => things!.prepare(q),
       onProgress: p => o.onProgress(0.6 * p, 'Opening the curtains'),
       others: q => [...worldFiles(state.housing.bedding), ...ratFiles(q), ...handFiles()],
     });
@@ -253,16 +254,20 @@ export class Game {
   /** Phones take the graphics away from pages in the background, and drivers restart: the room is then built up again where it was. */
   private keepContext(): void {
     const canvas = this.stage.renderer.domElement;
-    let timer: ReturnType<typeof setTimeout> | undefined;
+    let timer: ReturnType<typeof setTimeout> | undefined,
+      times = 0;
     canvas.addEventListener('webglcontextlost', () => {
       this.dark = true;
+      times++;
       clearTimeout(timer);
       timer = setTimeout(() => this.o.onDark(), GIVE_UP);
     });
     canvas.addEventListener('webglcontextrestored', () => {
+      clearTimeout(timer); // it is back; what the room is made of may take longer over a slow line
+      const now = times;
       this.stage.revive().then(
         () => {
-          clearTimeout(timer);
+          if (now !== times) return; // lost once more meanwhile
           this.dark = false;
           this.quiet = 0;
           this.stage.setLaptopImage(this.ui.idleScreen);
@@ -292,11 +297,14 @@ export class Game {
 
   /** Draws the first frames behind the loading screen, so that shaders, shadow maps and portraits are ready before anyone looks. */
   private async warm(): Promise<void> {
+    const first = this.minds.runtimes.values().next().value,
+      // Its shaders are made beside those of the room.
+      portrait = first && this.factory.portrait(first.rat, first.morph, 320).catch(() => undefined);
+    await this.stage.ready(share => this.o.onProgress(0.92 + 0.06 * share));
     this.simulate(STEP);
     this.draw(0.2);
     showAll(this.stage, withHeld(this.world.samples()), () => this.draw(0.2));
-    const first = this.minds.runtimes.values().next().value;
-    if (first) await this.factory.portrait(first.rat, first.morph, 320).catch(() => undefined);
+    await portrait;
     for (let i = 0; i < 2; i++) {
       this.simulate(STEP);
       this.draw(0.2);

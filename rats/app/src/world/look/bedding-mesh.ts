@@ -5,7 +5,7 @@ import { BED_CELL, type Bedding } from '../bedding';
 import { CAGE, DIVIDER_Z, cageFloor } from '../kinds';
 import type { Placed } from '../layout';
 import { distXZ, type Box } from '../shapes';
-import { lin } from './bucket';
+import { bounded, lin } from './bucket';
 import { noise3, sheet } from './forms';
 import { SHADE } from './glsl';
 import { BED } from './litter';
@@ -34,20 +34,32 @@ const EDGE = 0.3,
   SPILT = 0.022;
 const DROPPINGS = 95;
 
-/** Vertex streams of the whole layer while it is put together. */
+/** Where a point lies on the field (x, z), what it is part of and one number more: `aBed` of the shader. */
+type Lies = readonly [number, number, number, number];
+/** The whole layer while it is put together: tens of thousands of points, so there is room for all of them from the start. */
 class Pile {
-  private readonly pos: number[] = [];
-  private readonly nor: number[] = [];
-  private readonly uv: number[] = [];
-  private readonly col: number[] = [];
-  private readonly bed: number[] = [];
-  private readonly idx: number[] = [];
+  private readonly pos: Float32Array;
+  private readonly nor: Float32Array;
+  private readonly uv: Float32Array;
+  private readonly col: Float32Array;
+  private readonly bed: Float32Array;
+  private readonly idx: Uint16Array | Uint32Array;
+  private points = 0;
+  indices = 0;
   private readonly p = new Vector3();
   private readonly n = new Vector3();
-  get indices(): number {
-    return this.idx.length;
-  }
 
+  /** `all`: every shape that will be added, as often as it will be. */
+  constructor(all: readonly BufferGeometry[]) {
+    const n = all.reduce((s, g) => s + g.attributes.position!.count, 0),
+      f = (k: number): Float32Array => new Float32Array(n * k);
+    this.pos = f(3);
+    this.nor = f(3);
+    this.uv = f(2);
+    this.col = f(3);
+    this.bed = f(4);
+    this.idx = new (n > 65535 ? Uint32Array : Uint16Array)(all.reduce((s, g) => s + g.index!.count, 0));
+  }
   /**
    * Adds a shape; `place` moves each point and normal, `c` colours it by height above the piece's foot at `y`. Below `edge` the picture
    * runs on in the direction `over`, as if the sheet were folded down there.
@@ -57,40 +69,43 @@ class Pile {
     place: (v: Vector3, n: Vector3) => void,
     c: Color,
     y: number,
-    bed: (v: Vector3) => [number, number, number, number],
+    bed: Lies | ((v: Vector3) => Lies),
     over: readonly [number, number] = [0, 0],
     edge = 0,
   ): void {
     const P = g.attributes.position!;
     const N = g.attributes.normal!;
     const I = g.index!;
-    const base = this.pos.length / 3;
+    const base = this.points;
     const { p, n } = this;
     for (let i = 0; i < P.count; i++) {
       p.fromBufferAttribute(P, i);
       n.fromBufferAttribute(N, i);
       place(p, n);
       const low = 0.8 + 0.2 * Math.min(1, Math.max(0, (p.y - y) / 0.004));
-      this.pos.push(p.x, p.y, p.z);
-      this.nor.push(n.x, n.y, n.z);
+      const k = this.points++;
+      p.toArray(this.pos, k * 3);
+      n.toArray(this.nor, k * 3);
       const down = Math.max(0, edge - p.y);
-      this.uv.push(p.x + over[0] * down, p.z + over[1] * down);
-      this.col.push(c.r * low, c.g * low, c.b * low);
-      this.bed.push(...bed(p));
+      this.uv[k * 2] = p.x + over[0] * down;
+      this.uv[k * 2 + 1] = p.z + over[1] * down;
+      this.col[k * 3] = c.r * low;
+      this.col[k * 3 + 1] = c.g * low;
+      this.col[k * 3 + 2] = c.b * low;
+      const lies = typeof bed === 'function' ? bed(p) : bed;
+      for (let j = 0; j < 4; j++) this.bed[k * 4 + j] = lies[j]!;
     }
-    for (let i = 0; i < I.count; i++) this.idx.push(base + I.getX(i));
+    for (let i = 0; i < I.count; i++) this.idx[this.indices++] = base + I.getX(i);
   }
   build(): BufferGeometry {
     const g = new BufferGeometry();
-    const f = (a: number[], k: number): BufferAttribute => new BufferAttribute(new Float32Array(a), k);
-    g.setAttribute('position', f(this.pos, 3));
-    g.setAttribute('normal', f(this.nor, 3));
-    g.setAttribute('uv', f(this.uv, 2));
-    g.setAttribute('color', f(this.col, 3));
-    g.setAttribute('aBed', f(this.bed, 4));
-    g.setIndex(this.idx);
-    g.computeBoundingSphere();
-    return g;
+    g.setAttribute('position', new BufferAttribute(this.pos, 3));
+    g.setAttribute('normal', new BufferAttribute(this.nor, 3));
+    g.setAttribute('uv', new BufferAttribute(this.uv, 2));
+    g.setAttribute('color', new BufferAttribute(this.col, 3));
+    g.setAttribute('aBed', new BufferAttribute(this.bed, 4));
+    g.setIndex(new BufferAttribute(this.idx, 1));
+    return bounded(g);
   }
 }
 
@@ -110,19 +125,37 @@ export const SHOWS = [0.12, 0.92] as const;
 export function beddingMesh(kind: Kind, h: Housing, field: Bedding): Strewn {
   const C = CAGE;
   const rng = makeRng(kind.length * 31 + 5);
-  const pile = new Pile();
   const y = cageFloor(h);
-
-  surface(pile, field, y);
-  const bare = pile.indices;
-
-  // Droppings: first the ones that show early, mostly along the walls and in the corners.
+  const sheets = surface(field, y);
   const pill = sheet(
     4,
     6,
     (u, v, o) => o.set(-Math.cos(u * Math.PI), Math.sin(u * Math.PI) * Math.sin(v * 2 * Math.PI), Math.sin(u * Math.PI) * Math.cos(v * 2 * Math.PI)),
     true,
   );
+  const L = kind === 'paper' ? null : LOOSE[kind];
+  const loose = L ? Array.from({ length: SHAPES }, (_, i) => L.shape(i)) : [];
+  const pile = new Pile([
+    ...sheets.map(s => s.shape),
+    ...Array.from({ length: DROPPINGS }, () => pill),
+    ...Array.from({ length: L?.many ?? 0 }, (_, i) => loose[i % SHAPES]!),
+  ]);
+
+  const white = lin(0xffffff);
+  for (const { shape, over } of sheets)
+    // The picture runs on over the edge, and only the upper row moves with the field.
+    pile.add(
+      shape,
+      () => undefined,
+      white,
+      -1,
+      p => [p.x, p.z, BED.surface, p.y < y - 1e-4 ? 1 : 0],
+      over,
+      y,
+    );
+  const bare = pile.indices;
+
+  // Droppings: first the ones that show early, mostly along the walls and in the corners.
   const dark = [lin(0x3a2c20), lin(0x4a3828), lin(0x2c211a)];
   const near = (a: number, b: number, reach: number): number => (rng() < 0.5 ? a + 0.02 + rng() ** 2 * reach : b - 0.02 - rng() ** 2 * reach);
   for (let i = 0; i < DROPPINGS; i++) {
@@ -144,16 +177,14 @@ export function beddingMesh(kind: Kind, h: Housing, field: Bedding): Strewn {
       },
       dark[i % 3]!,
       y,
-      () => [x, z, BED.dropping, SHOWS[0] + (SHOWS[1] - SHOWS[0]) * (i / DROPPINGS)],
+      [x, z, BED.dropping, SHOWS[0] + (SHOWS[1] - SHOWS[0]) * (i / DROPPINGS)],
     );
   }
   const fixed = pile.indices;
 
-  if (kind === 'paper') return { geometry: pile.build(), bare, fixed };
+  if (!L) return { geometry: pile.build(), bare, fixed };
 
   // Loose pieces, in random order so that showing fewer thins them out evenly.
-  const L = LOOSE[kind];
-  const forms = Array.from({ length: SHAPES }, (_, i) => L.shape(i));
   const out = new Vector3();
   for (let i = 0; i < L.many; i++) {
     const spot = rng();
@@ -180,7 +211,7 @@ export function beddingMesh(kind: Kind, h: Housing, field: Bedding): Strewn {
     const st = Math.sin(tilt);
     const lift = size * L.lift;
     pile.add(
-      forms[i % SHAPES]!,
+      loose[i % SHAPES]!,
       (v, n) => {
         v.multiplyScalar(size);
         out.set(v.x * ct - v.y * st, v.x * st + v.y * ct, v.z);
@@ -190,7 +221,7 @@ export function beddingMesh(kind: Kind, h: Housing, field: Bedding): Strewn {
       },
       L.tint[i % L.tint.length]!,
       foot,
-      () => [x, z, spilt ? BED.spilt : BED.loose, 0],
+      [x, z, spilt ? BED.spilt : BED.loose, 0],
     );
   }
   return { geometry: pile.build(), bare, fixed };
@@ -198,45 +229,34 @@ export function beddingMesh(kind: Kind, h: Housing, field: Bedding): Strewn {
 
 /** How far inside the wire the lip of the tray stands. */
 const INWARD = 0.007;
-/** One vertex on every point of the field, and a skirt round it where the pile leans against the bars, down to the lip of the tray. */
-function surface(pile: Pile, field: Bedding, y: number): void {
+/**
+ * One vertex on every point of the field, and a skirt round it where the pile leans against the bars, down to the lip of the tray. `over`: which way
+ * the picture runs on down there.
+ */
+function surface(field: Bedding, y: number): { shape: BufferGeometry; over: readonly [number, number] }[] {
   const { nx, nz } = field;
   const X = (i: number): number => CAGE.x0 + i * BED_CELL.x;
   const Z = (j: number): number => CAGE.z0 + j * BED_CELL.z;
-  const white = lin(0xffffff);
   const top = sheet(nx - 1, nz - 1, (u, v, o) => o.set(X((1 - u) * (nx - 1)), y, Z(v * (nz - 1))));
-  pile.add(
-    top,
-    () => undefined,
-    white,
-    -1,
-    p => [p.x, p.z, BED.surface, 0],
-  );
   // Each side by itself, from one corner to the next.
-  for (const [at, sign] of [
-    [0, -1],
-    [0, 1],
-    [1, -1],
-    [1, 1],
-  ] as const) {
+  const skirts = (
+    [
+      [0, -1],
+      [0, 1],
+      [1, -1],
+      [1, 1],
+    ] as const
+  ).map(([at, sign]) => {
     const cells = (at ? nz : nx) - 1;
-    const skirt = sheet(cells, 2, (u, v, o) => {
+    const shape = sheet(cells, 2, (u, v, o) => {
       const t = Math.round((at ? sign : -sign) * (u - 0.5) * cells + cells / 2);
       const inward = v > 0.9 ? INWARD : 0;
       const across = (sign < 0 ? (at ? CAGE.x0 : CAGE.z0) : at ? CAGE.x1 : CAGE.z1) - sign * inward;
       o.set(at ? across : X(t), v ? CAGE.y + CAGE.lip : y, at ? Z(t) : across);
     });
-    // The picture runs on over the edge, and only the upper row moves with the field.
-    pile.add(
-      skirt,
-      () => undefined,
-      white,
-      -1,
-      p => [p.x, p.z, BED.surface, p.y < y - 1e-4 ? 1 : 0],
-      at ? [sign, 0] : [0, sign],
-      y,
-    );
-  }
+    return { shape, over: at ? ([sign, 0] as const) : ([0, sign] as const) };
+  });
+  return [{ shape: top, over: [0, 0] }, ...skirts];
 }
 /** Split woody splinter of hemp stem, one unit long. */
 function hurd(i: number): BufferGeometry {
@@ -275,20 +295,31 @@ export function contactShade(placed: readonly Placed[], h: Housing, out: Uint8Ar
     boxes: Box[] = [...placed.filter(p => p.item.zone === 'cage' && p.kind !== 'ramp').flatMap(p => p.boxes)].filter(
       b => b.y - b.hy < y + 0.22 && b.hx > 0.008,
     );
-  for (let j = 0; j < nz; j++)
-    for (let i = 0; i < nx; i++) {
-      const x = C.x0 + ((i + 0.5) / nx) * (C.x1 - C.x0),
-        z = C.z0 + ((j + 0.5) / nz) * (C.z1 - C.z0);
-      let open = 1;
-      for (const b of boxes) {
-        const gap = Math.max(0, b.y - b.hy - y),
-          d = distXZ(b, x, z),
-          reach = 0.035 + Math.min(0.05, b.hy * 0.5) + gap * 0.6;
-        if (d > reach) continue;
-        const solid = gap < 0.02 ? 0.78 : 0.62 * Math.exp(-gap / 0.13);
-        open *= 1 - solid * (d <= 0 ? 1 : (1 - d / reach) ** 2);
+  const X = (i: number): number => C.x0 + ((i + 0.5) / nx) * (C.x1 - C.x0),
+    Z = (j: number): number => C.z0 + ((j + 0.5) / nz) * (C.z1 - C.z0),
+    /** The first and the last of `n` cells from `a` to `b` that can be less than `r` from `at`. */
+    cells = (at: number, r: number, a: number, b: number, n: number): [number, number] => [
+      Math.max(0, Math.floor(((at - r - a) / (b - a)) * n) - 1),
+      Math.min(n - 1, Math.ceil(((at + r - a) / (b - a)) * n)),
+    ];
+  open.fill(1);
+  for (const b of boxes) {
+    const gap = Math.max(0, b.y - b.hy - y),
+      reach = 0.035 + Math.min(0.05, b.hy * 0.5) + gap * 0.6,
+      solid = gap < 0.02 ? 0.78 : 0.62 * Math.exp(-gap / 0.13),
+      far = Math.hypot(b.hx, b.hz) + reach,
+      [i0, i1] = cells(b.x, far, C.x0, C.x1, nx),
+      [j0, j1] = cells(b.z, far, C.z0, C.z1, nz);
+    for (let j = j0; j <= j1; j++)
+      for (let i = i0; i <= i1; i++) {
+        const d = distXZ(b, X(i), Z(j));
+        if (d <= reach) open[j * nx + i]! *= 1 - solid * (d <= 0 ? 1 : (1 - d / reach) ** 2);
       }
-      if (h.divider) open *= 1 - 0.12 * Math.exp(-(((z - DIVIDER_Z) / 0.01) ** 2));
-      out[j * nx + i] = Math.round(255 * Math.max(0.3, open));
-    }
+  }
+  for (let j = 0; j < nz; j++) {
+    const wire = h.divider ? 1 - 0.12 * Math.exp(-(((Z(j) - DIVIDER_Z) / 0.01) ** 2)) : 1;
+    for (let k = j * nx; k < (j + 1) * nx; k++) out[k] = Math.round(255 * Math.max(0.3, open[k]! * wire));
+  }
 }
+/** Share of the light that reaches each cell of the shade texture. */
+const open = new Float64Array(SHADE.nx * SHADE.nz);

@@ -51,6 +51,8 @@ export class Placing {
   constructor(private readonly c: Ctx) {
     this.skin = new MeshStandardMaterial({ transparent: true, opacity: 0.5, roughness: 0.8, side: DoubleSide, depthWrite: false });
     this.ghost.visible = false;
+    // Until something is moved a ball stands in for it, so that the shaders are there by then.
+    this.shapes([ballForm()]);
     this.ghost.name = 'ghost';
     c.stage.scene.add(this.ghost);
   }
@@ -145,7 +147,11 @@ export class Placing {
     else if (s.kind === 'lever') forms.push(paddle().translate(0, D.lever.paddleY, D.lever.z / 2));
     else if (s.kind === 'ball') forms.push(ballForm().translate(0, D.ball.r, 0));
     else if (s.kind === 'treat') forms.push(treatForm());
+    this.shapes(forms);
+  }
+  private shapes(forms: readonly BufferGeometry[]): void {
     for (const g of forms) {
+      g.morphAttributes = {}; // (no hammock sags here, and one that could would want shaders of its own)
       const m = new Mesh(g, this.skin);
       m.renderOrder = 7;
       m.layers.set(DETAIL_LAYER);

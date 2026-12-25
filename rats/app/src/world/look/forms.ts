@@ -25,13 +25,26 @@ let fine = 1;
 export const setDetail = (k: number): void => {
   fine = k;
 };
+/** What `make` returns is made once for each level of detail and handed out again after that. Nobody may change it. */
+export function once<T>(make: () => T): () => T {
+  const made = new Map<number, T>();
+  return () => {
+    if (!made.has(fine)) made.set(fine, make());
+    return made.get(fine)!;
+  };
+}
 const cut = (n: number, least: number): number => Math.max(least, Math.round(n * fine));
 
 /** Steps for a curve that will be seen close: `n` at full detail. */
 export const steps = (n: number, least = 12): number => cut(n, least);
 
-export const rbox = (w: number, h: number, d: number, r = 0.0016, seg = 2): BufferGeometry =>
-  new RoundedBoxGeometry(w, h, d, cut(seg, 1), Math.min(r, w / 2.01, h / 2.01, d / 2.01));
+/** The rounded box asked for last: laths, pins and posts come many alike in a row. */
+let box: { key: string; shape: BufferGeometry } | null = null;
+export function rbox(w: number, h: number, d: number, r = 0.0016, seg = 2): BufferGeometry {
+  const key = [w, h, d, r, cut(seg, 1)].join();
+  if (box?.key !== key) box = { key, shape: new RoundedBoxGeometry(w, h, d, cut(seg, 1), Math.min(r, w / 2.01, h / 2.01, d / 2.01)) };
+  return new BufferGeometry().copy(box.shape);
+}
 export const moved = (g: BufferGeometry, x: number, y: number, z: number, m?: Matrix4): BufferGeometry => {
   if (m) g.applyMatrix4(m);
   return g.translate(x, y, z);

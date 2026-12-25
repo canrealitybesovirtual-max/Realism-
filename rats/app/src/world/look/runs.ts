@@ -8,9 +8,10 @@ const W = 0.006;
 /** The first run is a thin wash of slate blue, the latest a full stroke of burnt orange. */
 const FIRST = lin(0x4b6f8f);
 const LAST = lin(0xc4500e);
+const chalk = new MeshLambertMaterial({ vertexColors: true, transparent: true, depthWrite: false });
 
 /** The ways taken through the maze as chalk lines on its floor. They are lit like the board, so they keep their colours by day and by lamp. */
-export function runLines(runs: readonly MazeRun[]): Mesh {
+export function runLines(runs: readonly Pick<MazeRun, 'path'>[]): Mesh {
   const P: number[] = [];
   const C: number[] = [];
   const I: number[] = [];
@@ -55,7 +56,7 @@ export function runLines(runs: readonly MazeRun[]): Mesh {
   g.setAttribute('normal', new BufferAttribute(up, 3));
   g.setAttribute('color', new BufferAttribute(new Float32Array(C), 4));
   g.setIndex(I);
-  const m = new Mesh(g, new MeshLambertMaterial({ vertexColors: true, transparent: true, depthWrite: false }));
+  const m = new Mesh(g, chalk);
   m.renderOrder = 3;
   m.receiveShadow = true;
   return m;

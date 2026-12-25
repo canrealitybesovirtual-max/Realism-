@@ -50,20 +50,19 @@ function subset(g: BufferGeometry, index: readonly number[]): BufferGeometry {
   return out.setIndex(idx);
 }
 
+interface PlyLook {
+  thin: 'x' | 'y' | 'z';
+  grain?: 'x' | 'y' | 'z';
+  color?: Color;
+  ao?: (p: Vector3, n: Vector3) => number;
+  rough?: number;
+  /** a block of solid wood: no plies on its sides */ block?: boolean;
+}
 /** Ply panel: the two faces show veneer, the cut edges show the plies. `thin` is the axis across the thickness. */
-export function ply(
-  b: Bucket,
-  g: BufferGeometry,
-  m: Matrix4,
-  o: {
-    thin: 'x' | 'y' | 'z';
-    grain?: 'x' | 'y' | 'z';
-    color?: Color;
-    ao?: (p: Vector3, n: Vector3) => number;
-    rough?: number;
-    /** a block of solid wood: no plies on its sides */ block?: boolean;
-  },
-): void {
+export const ply = (b: Bucket, g: BufferGeometry, m: Matrix4, o: PlyLook): void => glue(b, saw(g, o), m, o);
+
+/** Splits a panel's triangles by which way they face, so each gets the right texture direction. */
+export function saw(g: BufferGeometry, o: Pick<PlyLook, 'thin' | 'block'>): { faces: BufferGeometry; edges: BufferGeometry | null } {
   const N = g.attributes.normal!,
     I = g.index,
     count = I ? I.count : N.count,
@@ -72,7 +71,6 @@ export function ply(
     n = new Vector3(),
     p = new Vector3(),
     k = (i: number): number => (I ? I.getX(i) : i);
-  // Split triangles by which way they face, so each gets the right texture direction.
   for (let i = 0; i < count; i += 3) {
     const x = k(i),
       y = k(i + 1),
@@ -80,18 +78,14 @@ export function ply(
     n.fromBufferAttribute(N, x).add(p.fromBufferAttribute(N, y)).add(p.fromBufferAttribute(N, z)).normalize();
     (Math.abs(n[o.thin]) < 0.6 ? sides : flat).push(x, y, z);
   }
-  const base = { color: o.color ?? PLY, rough: o.rough ?? 0.5, ...(o.ao && { ao: o.ao }) };
-  b.add(subset(g, flat), m, { ...base, grain: o.grain ?? 'x' });
-  if (!sides.length) return;
-  if (o.block) {
-    b.add(subset(g, sides), m, { ...base, rough: 0.58, grain: o.grain ?? 'x' });
-    return;
-  }
+  const faces = subset(g, flat);
+  if (!sides.length) return { faces, edges: null };
+  const edges = subset(g, sides);
+  if (o.block) return { faces, edges };
   // Edge texture runs along the edge with the thickness across it.
-  const e = subset(g, sides),
-    E = e.attributes.position!,
-    M = e.attributes.normal!,
-    U = e.attributes.uv!;
+  const E = edges.attributes.position!,
+    M = edges.attributes.normal!,
+    U = edges.attributes.uv!;
   for (let i = 0; i < E.count; i++) {
     p.fromBufferAttribute(E, i);
     n.fromBufferAttribute(M, i);
@@ -101,5 +95,11 @@ export function ply(
       along = o.thin === 'y' ? (ax > az ? p.z : p.x) : o.thin === 'x' ? (ay > az ? p.z : p.y) : ay > ax ? p.x : p.y;
     U.setXY(i, along + 0.17, p[o.thin] + 0.5);
   }
-  b.add(e, m, { ...base, rough: 0.62, extra: 1, uv: 'keep' });
+  return { faces, edges };
+}
+/** Adds a panel that was split into its faces and its edges. */
+export function glue(b: Bucket, { faces, edges }: ReturnType<typeof saw>, m: Matrix4, o: PlyLook): void {
+  const base = { color: o.color ?? PLY, rough: o.rough ?? 0.5, ...(o.ao && { ao: o.ao }) };
+  b.add(faces, m, { ...base, grain: o.grain ?? 'x' });
+  if (edges) b.add(edges, m, o.block ? { ...base, rough: 0.58, grain: o.grain ?? 'x' } : { ...base, rough: 0.62, extra: 1, uv: 'keep' });
 }

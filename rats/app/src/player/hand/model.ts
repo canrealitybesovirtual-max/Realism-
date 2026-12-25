@@ -35,7 +35,7 @@ export async function loadHand(small: boolean, base = BASE): Promise<HandAssets>
     t.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace;
     return t;
   };
-  const [gltf, colour, bumps, rough, stitch, knit] = await Promise.all([
+  const [{ scene }, colour, bumps, rough, stitch, knit] = await Promise.all([
     new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).loadAsync(`${base}hand.glb`),
     tex('skin_c.webp', true, 2048),
     tex('skin_n.webp', false, 2048),
@@ -67,12 +67,12 @@ export async function loadHand(small: boolean, base = BASE): Promise<HandAssets>
     sheenColor: SWEATER.clone().lerp(new THREE.Color(1, 1, 1), 0.35),
   });
   return {
-    arm: side => new Arm(clone(gltf.scene), side, skin, wool),
+    arm: side => new Arm(clone(scene), side, skin, wool),
     dispose() {
       for (const t of [colour, bumps, rough, stitch, knit]) t.dispose();
       skin.dispose();
       wool.dispose();
-      gltf.scene.traverse(o => (o as THREE.Mesh).geometry?.dispose());
+      scene.traverse(o => (o as THREE.Mesh).geometry?.dispose());
     },
   };
 }

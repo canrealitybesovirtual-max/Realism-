@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { BOUNCE_HOURS } from './daylight';
+import { decoded, fetched, show } from './pictures';
 
 /**
  * Baked light. Each layer (sky, three lamp groups, sun bounce at six hours) is stored apart; whenever a weight changes the
@@ -8,6 +9,8 @@ import { BOUNCE_HOURS } from './daylight';
  */
 export const LAYERS = ['day', 'pendant', 'ceiling', 'vanity', ...BOUNCE_HOURS.map(h => `sun_${Math.round(h * 10)}`)] as const;
 const MAIN = 4;
+/** Frames after which light that has not changed is taken to stand still. It hardly ever does while time runs fast. */
+const LONG = 600;
 /**
  * By day the boards, the rug and the cage table throw their brown on everything near them, and the eye takes most of that for granted: it sees
  * a white sheet, not a tan one. Share of the colour of bounced light that is kept, for the sky's layer and for the sun's. The walls' light map
@@ -62,6 +65,16 @@ void main() {
   gl_FragColor = vec4( s / w, 1.0 );
 }`;
 
+type Pair = [THREE.Texture, THREE.Texture];
+async function picture(file: Blob): Promise<THREE.Texture> {
+  const t = new THREE.Texture();
+  t.flipY = false;
+  t.generateMipmaps = false;
+  t.minFilter = t.magFilter = THREE.LinearFilter;
+  show(t, await decoded(file));
+  return t;
+}
+
 const folder = (size: 1024 | 2048): string => (size === 2048 ? 'lm2k' : 'lm1k');
 /** The files `LightMaps.load` will ask for. */
 export const lightFiles = (base: string, size: 1024 | 2048, sun: readonly number[]): string[] =>
@@ -97,9 +110,10 @@ export class LightMaps {
   /** Bumps whenever the light changed: the reflection probes watch it. */
   version = 0;
   private targets: [THREE.WebGLRenderTarget, THREE.WebGLRenderTarget];
-  private tex: Record<string, [THREE.Texture, THREE.Texture]> = {};
-  private suns: Record<string, Promise<void>> = {};
-  private readonly loader = new THREE.ImageBitmapLoader();
+  private tex: Record<string, Pair> = {};
+  /** The files of the sun's hours. Unpacked they take fifteen times the room, and no more than two of the six light it at a time. */
+  private files: Record<string, readonly [Blob, Blob]> = {};
+  private unpacking: Record<string, Promise<void>> = {};
   private quad: THREE.Mesh<THREE.PlaneGeometry, THREE.ShaderMaterial>;
   private readonly sum: THREE.ShaderMaterial;
   private readonly smooth: THREE.ShaderMaterial;
@@ -108,6 +122,7 @@ export class LightMaps {
   private want = new Float32Array(LAYERS.length * 3);
   private have = new Float32Array(LAYERS.length * 3).fill(-1);
   private pending = 0;
+  private still = 0;
   private turn = 0;
   private fresh = true;
   private scale: Record<string, [number, number]> = {};
@@ -121,7 +136,6 @@ export class LightMaps {
     private base: string,
   ) {
     this.black.needsUpdate = true;
-    this.loader.setOptions({ premultiplyAlpha: 'none', colorSpaceConversion: 'none', imageOrientation: 'none' });
     this.grid = new ProbeGrid(meta.probes);
     const size = (this.sh = new Float32Array(meta.probes.n[0] * meta.probes.n[1] * meta.probes.n[2] * 27)).length;
     for (let l = 0; l < LAYERS.length; l++) {
@@ -180,6 +194,7 @@ export class LightMaps {
     const turn = ++this.turn,
       dir = folder(size);
     const [next] = await Promise.all([Promise.all(LAYERS.slice(0, MAIN).map(l => this.pair(dir, l))), ...sun.map(i => this.sun(i))]);
+    await this.send(next.flat());
     // Quality changed again while these were on their way: the later call decides.
     if (turn !== this.turn) {
       for (const pair of next) for (const t of pair) t.dispose();
@@ -194,47 +209,40 @@ export class LightMaps {
     this.smooth.uniforms.uTexel.value = 1 / size;
     this.fresh = true;
   }
-  /** One hour of sun bounce, asked for once. It joins the light as soon as it is there. */
+  /** One hour of sun bounce. It joins the light as soon as it is there. */
   private sun(i: number): Promise<void> {
     const l = LAYERS[i];
-    return (this.suns[l] ??= this.pair('lm1k', l).then(
-      pair => {
+    if (this.tex[l]) return Promise.resolve();
+    return (this.unpacking[l] ??= this.file(l)
+      .then(two => Promise.all([picture(two[0]), picture(two[1])]))
+      .then(async pair => {
+        await this.send(pair);
         this.tex[l] = pair;
         if (this.want[i * 3]) this.have[i * 3] = -1;
-      },
-      (e: unknown) => {
-        delete this.suns[l];
-        throw e;
-      },
-    ));
+      })
+      .finally(() => delete this.unpacking[l]));
+  }
+  private async file(l: string): Promise<readonly [Blob, Blob]> {
+    return (this.files[l] ??= await Promise.all([fetched(`${this.base}lm1k/${l}_0.webp`), fetched(`${this.base}lm1k/${l}_1.webp`)]));
   }
   /** Fetches the hours that are not there yet, one after the other, while the game runs. */
   async rest(): Promise<void> {
-    for (let i = MAIN; i < LAYERS.length; i++) await this.sun(i).catch(() => undefined);
+    for (const l of LAYERS.slice(MAIN)) await this.file(l).catch(() => undefined);
+  }
+  /** Hands pictures to the graphics chip one at a time while the game runs: at four megabytes and more each, together they would hold up a frame. */
+  private async send(pictures: readonly THREE.Texture[]): Promise<void> {
+    if (this.fresh) return; // nothing is drawn yet that could be held up
+    for (const t of pictures) {
+      this.renderer.initTexture(t);
+      await new Promise(f => setTimeout(f, 16));
+    }
   }
   /** The graphics context was lost, and with it every picture whose source was let go. */
   forget(): void {
     this.tex = {};
-    this.suns = {};
   }
-  private pair(dir: string, layer: string): Promise<[THREE.Texture, THREE.Texture]> {
-    return Promise.all([this.picture(`${dir}/${layer}_0`), this.picture(`${dir}/${layer}_1`)]);
-  }
-  private async picture(name: string): Promise<THREE.Texture> {
-    const img = (await this.loader.loadAsync(`${this.base}${name}.webp`)) as ImageBitmap;
-    const t = new THREE.Texture(img as unknown as HTMLImageElement);
-    t.flipY = false;
-    t.generateMipmaps = false;
-    t.premultiplyAlpha = false;
-    t.minFilter = t.magFilter = THREE.LinearFilter;
-    t.colorSpace = THREE.NoColorSpace;
-    // Decoded pictures are large and only needed once.
-    t.onUpdate = () => {
-      img.close();
-      t.onUpdate = null;
-    };
-    t.needsUpdate = true;
-    return t;
+  private pair(dir: string, layer: string): Promise<Pair> {
+    return Promise.all([0, 1].map(async a => picture(await fetched(`${this.base}${dir}/${layer}_${a}.webp`)))) as Promise<Pair>;
   }
 
   /** Light added evenly to everything that moves, as a share of the mean on the room's surfaces. */
@@ -265,21 +273,50 @@ export class LightMaps {
       let worst = 0;
       for (let i = 0; i < this.want.length; i++)
         worst = Math.max(worst, (Math.abs(this.want[i] - this.have[i]) * this.meta.mean[LAYERS[(i / 3) | 0]]) / lum);
-      if (worst < 0.003) return;
-      this.have.set(this.want);
-      this.pending = 2;
-      this.sumProbes();
+      if (worst < 0.003) {
+        if (++this.still === LONG) this.rested();
+        return;
+      }
+      this.still = 0;
+      if (this.unpack()) return;
+      this.begin();
     }
-    this.compose(this.pending === 2 ? 0 : 1);
-    if (--this.pending === 0) this.version++;
+    this.next();
   }
   /** Everything at once (loading, tests). */
   flush(): void {
     this.fresh = false;
-    this.have.fill(-1);
-    this.pending = 0;
-    this.update();
-    this.update();
+    this.begin();
+    this.next();
+    this.next();
+  }
+  private begin(): void {
+    this.have.set(this.want);
+    this.pending = 2;
+    this.sumProbes();
+  }
+  private next(): void {
+    this.compose(this.pending === 2 ? 0 : 1);
+    if (--this.pending === 0) this.version++;
+  }
+  /** Lets go of what only light on the move needs: the draft, which is made again when next drawn into, and the hours that have gone by. */
+  private rested(): void {
+    this.draft.dispose();
+    for (let i = MAIN; i < LAYERS.length; i++)
+      if (!this.want[i * 3] && this.have[i * 3] <= 0) {
+        for (const t of this.tex[LAYERS[i]] ?? []) t.dispose();
+        delete this.tex[LAYERS[i]];
+      }
+  }
+  /** Is an hour that is wanted now still being unpacked? The light of a moment ago stays until it is done, a tenth of a second. */
+  private unpack(): boolean {
+    let busy = false;
+    for (let i = MAIN; i < LAYERS.length; i++)
+      if (this.want[i * 3] && this.files[LAYERS[i]] && !this.tex[LAYERS[i]]) {
+        void this.sun(i).catch(() => undefined);
+        busy = true;
+      }
+    return busy;
   }
 
   private compose(a: 0 | 1): void {

@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import type { Morph, Rat } from '../core/types';
+import { allThere } from '../render/pictures';
 import { spaceHairs } from './fur';
 import { RatBody, type RatAssets } from './model';
 
@@ -21,7 +22,7 @@ void main() {
 
 /**
  * A small photo studio beside the game world: soft key, fill, rim, warm backdrop. Pictures are taken one at a time and read back
- * without blocking; the main renderer's state is put back exactly.
+ * without blocking; the main renderer's state is put back exactly. After the last one the plates go: thirty megabytes on the graphics chip.
  */
 export class Studio {
   private readonly scene = new THREE.Scene();
@@ -31,7 +32,11 @@ export class Studio {
   private out: THREE.WebGLRenderTarget | null = null;
   private readonly film: THREE.Mesh<THREE.PlaneGeometry, THREE.ShaderMaterial>;
   private readonly flat = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
+  private key!: THREE.DirectionalLight;
   private queue: Promise<unknown> = Promise.resolve();
+  private waiting = 0;
+  /** What three knows of the graphics context the surroundings were pictured in. A new context has forgotten them. */
+  private known: unknown = null;
   private readonly cache = new Map<string, Promise<string>>();
 
   constructor(
@@ -57,17 +62,21 @@ export class Studio {
     const key = `${JSON.stringify(rat.coat)}|${m.stage}|${size}|${shape.join()}`;
     const have = this.cache.get(key);
     if (have) return have;
-    const p = this.queue.then(() => this.take(rat, m, size));
-    this.queue = p.catch(() => undefined);
+    this.waiting++;
+    const p = this.queue.then(() => this.surely(rat, m, size));
+    this.queue = p
+      .catch(() => undefined)
+      .then(() => {
+        if (--this.waiting === 0) for (const t of [this.shot, this.out, this.key?.shadow.map]) t?.dispose(); // made again when next drawn into
+      });
     this.cache.set(key, p);
     p.catch(() => this.cache.delete(key));
     if (this.cache.size > MAX_CACHED) this.cache.delete(this.cache.keys().next().value!);
     return p;
   }
 
-  private build(): RatBody {
-    const s = this.scene,
-      body = new RatBody(this.assets);
+  /** What the coat and the eyes mirror: a large soft lamp, a window behind, the floor. */
+  private surround(): void {
     const env = new THREE.Scene(),
       panel = (w: number, h: number, x: number, y: number, z: number, c: number, k: number) => {
         const o = new THREE.Mesh(
@@ -83,7 +92,7 @@ export class Studio {
     panel(3, 5, -6, 2, 2, 0xe8eeff, 1.4);
     panel(8, 8, 0, -5, 0, 0xa8947e, 0.8);
     const pm = new THREE.PMREMGenerator(this.renderer);
-    s.environment = pm.fromScene(env, 0.02).texture;
+    this.scene.environment = pm.fromScene(env, 0.02).texture;
     pm.dispose();
     env.traverse(o => {
       const q = o as THREE.Mesh;
@@ -92,6 +101,11 @@ export class Studio {
         (q.material as THREE.Material).dispose();
       }
     });
+  }
+
+  private build(): RatBody {
+    const s = this.scene,
+      body = new RatBody(this.assets);
     const lamp = (c: number, k: number, x: number, y: number, z: number): THREE.DirectionalLight => {
       const l = new THREE.DirectionalLight(c, k);
       l.position.set(x, y, z);
@@ -101,7 +115,7 @@ export class Studio {
     };
     // The key light comes last: the eyes take their highlight from the last lamp (material.ts).
     lamp(0xdfe8ff, 0.9, -0.8, 0.5, -0.6);
-    const key = lamp(0xfff1de, 2.3, 0.7, 0.85, 0.75);
+    const key = (this.key = lamp(0xfff1de, 2.3, 0.7, 0.85, 0.75));
     key.castShadow = true;
     key.shadow.mapSize.set(1024, 1024);
     Object.assign(key.shadow.camera, { left: -0.2, right: 0.2, top: 0.2, bottom: -0.2, near: 0.4, far: 2.2 });
@@ -125,6 +139,7 @@ export class Studio {
     g.computeVertexNormals();
     const paper = new THREE.Mesh(g, new THREE.MeshStandardMaterial({ color: 0xb09a84, roughness: 0.95, side: THREE.DoubleSide }));
     paper.receiveShadow = true;
+    body.mouth.removeFromParent(); // (stays shut)
     s.add(paper, body.root);
     return body;
   }
@@ -173,6 +188,31 @@ export class Studio {
         .multiplyScalar(m.tail);
   }
 
+  private lost(): boolean {
+    return this.known !== this.renderer.properties || this.renderer.getContext().isContextLost();
+  }
+  /** Waits until there are graphics to take pictures with, and everything in them. */
+  private async ready(): Promise<void> {
+    const r = this.renderer;
+    if (r.getContext().isContextLost()) await new Promise(f => r.domElement.addEventListener('webglcontextrestored', f, { once: true }));
+    await allThere();
+    if (!this.lost()) return;
+    this.known = r.properties;
+    this.surround();
+  }
+  /** A picture that the graphics were lost under is taken again when they are back. */
+  private async surely(rat: Rat, m: Morph, size: number): Promise<string> {
+    for (;;) {
+      await this.ready();
+      try {
+        const p = await this.take(rat, m, size);
+        if (!this.lost()) return p;
+      } catch (e) {
+        if (!this.lost()) throw e;
+      }
+    }
+  }
+
   private async take(rat: Rat, m: Morph, size: number): Promise<string> {
     const r = this.renderer,
       b = (this.body ??= this.build()),
@@ -211,7 +251,12 @@ export class Studio {
       this.out?.dispose();
       this.out = new THREE.WebGLRenderTarget(size, size, { depthBuffer: false });
     }
-    await r.compileAsync(this.scene, this.camera);
+    // (Where a picture goes is part of its shader.)
+    const before = r.getRenderTarget();
+    r.setRenderTarget(this.shot);
+    const made = Promise.all([r.compileAsync(this.scene, this.camera), r.compileAsync(this.film, this.flat)]);
+    r.setRenderTarget(before);
+    await made;
 
     const was = {
       rt: r.getRenderTarget(),

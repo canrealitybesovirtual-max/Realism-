@@ -28,7 +28,7 @@ float box( vec2 p, vec4 r ) {
 // Sunlight on the garden, between the two pictures the hour lies between.
 float sunlit( vec2 uv ) {
   vec2 q = clamp( uv, 0.002, 0.998 ) * 0.5;
-  float a = textureLod( tSunlit, q + uHours.xy, 0.0 ).g, b = textureLod( tSunlit, q + uHours.zw, 0.0 ).g;
+  float a = textureLod( tSunlit, q + uHours.xy, 0.0 ).r, b = textureLod( tSunlit, q + uHours.zw, 0.0 ).r;
   return mix( a * a, b * b, uBlend );
 }
 void main() {
@@ -92,6 +92,7 @@ export class GardenView {
   /** photo: the garden under cloud; sunlit: the sun on it at SUN_HOURS. */
   constructor(photo: THREE.Texture, sunlit: THREE.Texture) {
     photo.anisotropy = 2;
+    sunlit.format = THREE.RedFormat; // it is grey
     sunlit.generateMipmaps = false;
     sunlit.minFilter = THREE.LinearFilter;
     this.mat = new THREE.ShaderMaterial({

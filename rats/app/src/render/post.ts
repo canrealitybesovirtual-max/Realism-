@@ -445,13 +445,13 @@ export class Post {
     return this.scene;
   }
   /** Makes the shaders of the chain ready, and of what is drawn over the finished picture. */
-  warm(over: THREE.Scene, post: boolean): void {
-    const { edges, copy, ...rest } = this.mats,
+  warm(over: THREE.Scene, post: boolean, occluded: boolean): void {
+    const { edges, copy, ao, blur, ...rest } = this.mats,
       make = (m: THREE.Object3D, to: THREE.WebGLRenderTarget | null): void => {
         this.r.setRenderTarget(to);
         this.r.compile(m, this.cam);
       };
-    for (const m of post ? [...Object.values(rest), edges] : [copy]) {
+    for (const m of post ? [...Object.values(rest), ...(occluded ? [ao, blur] : []), edges] : this.bare ? [copy] : []) {
       this.quad.material = m;
       make(this.quad, m === edges || m === copy ? null : this.graded);
     }

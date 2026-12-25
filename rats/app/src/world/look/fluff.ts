@@ -14,7 +14,7 @@ import {
 import { makeRng } from '../../core/rng';
 import type { Housing, QualityLevel } from '../../core/types';
 import { DETAIL_LAYER } from '../../render/quality';
-import { openSpot, type Bedding } from '../bedding';
+import { footing, openSpot, type Bedding } from '../bedding';
 import { CAGE, cageFloor } from '../kinds';
 import type { Placed } from '../layout';
 import type { Live } from './glsl';
@@ -185,8 +185,9 @@ export class Fluff {
   }
   /** Leaves out the pieces that would lie inside something. */
   furnish(placed: readonly Placed[]): void {
+    const feet = footing(placed);
     for (let i = 0; i < this.count; i++)
-      this.free[i] = openSpot(this.all[i * PER]!, this.all[i * PER + 2]!, this.all[i * PER + 4]! * 0.62, placed) ? 1 : 0;
+      this.free[i] = openSpot(this.all[i * PER]!, this.all[i * PER + 2]!, this.all[i * PER + 4]! * 0.62, feet) ? 1 : 0;
     this.stale = true;
   }
   /** Level of the bedding they lie on. */

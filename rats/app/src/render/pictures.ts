@@ -1,43 +1,62 @@
 import { Texture } from 'three';
 
-/** How to decode every picture again: gone with its texture. */
-const files = new Map<Texture, () => Promise<void>>();
-
-const decoded = (file: Blob, how: ImageBitmapOptions): Promise<ImageBitmap> =>
-  createImageBitmap(file, { premultiplyAlpha: 'none', colorSpaceConversion: 'none', ...how });
+/** How to get what textures hold once more, for a graphics context that was lost and came back: gone with the texture. */
+const ways = new Map<Texture, () => Promise<unknown>>();
+let back: Promise<unknown> = Promise.resolve();
 
 /** By `fetch`, like everything else, so that a broken connection is tried again (core/net.ts); an `<img>` would simply fail. */
-async function fetched(url: string): Promise<Blob> {
+export async function fetched(url: string): Promise<Blob> {
   const r = await fetch(url);
   if (!r.ok) throw new Error(`${url}: ${r.status}`);
   return r.blob();
 }
+export const decoded = (file: Blob, how: ImageBitmapOptions = {}): Promise<ImageBitmap> =>
+  createImageBitmap(file, { premultiplyAlpha: 'none', colorSpaceConversion: 'none', ...how });
 
-/** Only the pixels: whoever asks closes them. */
-export const bitmap = async (url: string): Promise<ImageBitmap> => decoded(await fetched(url), {});
+/** Decoded, a picture takes ten to sixty times the room of its file, and nobody reads it again once it is on the graphics chip. */
+export function show(t: Texture, image: ImageBitmap): void {
+  t.image = image;
+  t.onUpdate = () => {
+    image.close();
+    t.onUpdate = null;
+  };
+  t.needsUpdate = true;
+}
 
-/**
- * A picture as a texture. Decoded it takes ten to sixty times the room of its file, so once it is on the graphics chip only the file is
- * kept, for a graphics context that is lost and comes back.
- */
+/** A picture as a texture, of which only the file is kept. */
 export async function picture(url: string, how: ImageBitmapOptions = {}): Promise<Texture> {
   const file = await fetched(url),
     t = new Texture(),
-    decode = async (): Promise<void> => {
-      const image = await decoded(file, how);
-      t.image = image;
-      t.onUpdate = () => {
-        image.close();
-        t.onUpdate = null;
-      };
-      t.needsUpdate = true;
-    };
+    decode = async (): Promise<void> => show(t, await decoded(file, how));
   t.flipY = false;
   await decode();
-  files.set(t, decode);
-  t.addEventListener('dispose', () => files.delete(t));
+  ways.set(t, decode);
+  t.addEventListener('dispose', () => ways.delete(t));
   return t;
 }
 
+/** Textures made of numbers (packed ones, reliefs): once on the graphics chip the numbers go, and `make` gives the same textures anew. */
+export function remade(list: readonly Texture[], make: () => Promise<readonly Texture[]>): void {
+  const letGo = (t: Texture): void => {
+    t.onUpdate = () => {
+      t.mipmaps = [];
+      (t.image as { data?: unknown }).data = null;
+      t.onUpdate = null;
+    };
+  };
+  list.forEach(letGo);
+  ways.set(list[0], async () => {
+    (await make()).forEach(({ image, mipmaps }, i) => {
+      const t = list[i];
+      t.image = image;
+      t.mipmaps = mipmaps;
+      t.needsUpdate = true;
+      letGo(t);
+    });
+  });
+}
+
 /** The graphics context was lost, and with it what every texture held. */
-export const decodeAgain = async (): Promise<void> => void (await Promise.all([...files.values()].map(f => f())));
+export const getBack = (): Promise<unknown> => (back = Promise.all([...ways.values()].map(f => f())));
+/** Resolves when no texture waits for its contents. */
+export const allThere = (): Promise<unknown> => back;

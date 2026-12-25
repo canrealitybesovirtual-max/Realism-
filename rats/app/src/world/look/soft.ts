@@ -11,13 +11,16 @@ const { x: HX, z: HZ } = D.hammock;
 
 /** Fleece bed of the hammock: rest shape, with a second shape for a sleeping rat's weight. Own frame, y 0 at the corners. */
 export function hammockCloth(seed: number): BufferGeometry {
-  const rest = hammockShape(seed, 0);
-  const full = hammockShape(seed, 1);
+  const folds: number[] = [];
+  const rest = hammockShape(seed, 0, folds);
+  const full = hammockShape(seed, 1, folds);
   rest.morphAttributes.position = [full.attributes.position!];
   rest.morphAttributes.normal = [full.attributes.normal!];
   return rest;
 }
-function hammockShape(seed: number, load: number): BufferGeometry {
+/** `folds` keeps what the empty cloth found at each of its points: the full one asks for the same, in the same order. */
+function hammockShape(seed: number, load: number, folds: number[]): BufferGeometry {
+  let asked = 0;
   const colour = pick(FLEECE, seed);
   const b = new Bucket();
   /** Point of the cloth at s, t (0..1 each way), `drop` below its top face. */
@@ -25,7 +28,7 @@ function hammockShape(seed: number, load: number): BufferGeometry {
     // Edges pull in between the corners.
     const c = 4 * s * (1 - s);
     const d = 4 * t * (1 - t);
-    const y = clothHeight(s, t, load, hammockFolds(s, t, seed));
+    const y = clothHeight(s, t, load, (folds[asked++] ??= hammockFolds(s, t, seed)));
     return o.set((s - 0.5) * (HX - 0.018 * d), y - drop, (t - 0.5) * (HZ - 0.016 * c));
   };
   const nu = steps(36);
