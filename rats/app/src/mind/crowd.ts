@@ -1,6 +1,7 @@
 import { Vector3 } from 'three';
 import type { BehaviourId, Where } from '../core/types';
 import type { Agent } from './agent';
+import { CRAWLS, NESTLING } from './family';
 import type { Hub } from './hub';
 import { wander } from './places';
 import { CAGE } from '../world/kinds';
@@ -57,8 +58,10 @@ export class Trunk {
   reach = 0.1;
   /** How readily it gives way (0 = not at all). */
   give = 1;
-  /** How far it may still be shifted in this step (m): what it walked itself, and a little. */
+  /** How far it may still give in this step (m): what it walked and swept over in turning, and a little. */
   slack = 0;
+  /** How much of that its middle may go. A turn that ran into somebody is turned back; it does not throw the whole rat aside. */
+  stride = 0;
   /** How far others have shifted it in the last moment (m), and who did. */
   shifted = 0;
   by: Agent | null = null;
@@ -89,7 +92,12 @@ export class Trunk {
     this.give = readiness(a);
     this.ridden = false;
     this.shifted *= Math.exp(-dt / 0.35);
-    this.slack = Math.min(a.body.pos.distanceTo(a.body.prevPos) + NOSE * s * a.body.fwd.distanceTo(a.body.prevFwd), 0.02) * 1.2 + HURRY * dt;
+    // (A blind pup only wriggles, wherever it is pushed from.)
+    const blind = a.days < CRAWLS,
+      walked = a.body.pos.distanceTo(a.body.prevPos),
+      little = (blind ? WRIGGLE : HURRY * s) * dt;
+    this.slack = little + (blind ? 0 : Math.min(walked + NOSE * s * a.body.fwd.distanceTo(a.body.prevFwd), 0.02) * 1.2);
+    this.stride = little + (blind ? 0 : Math.min(walked, 0.02) * 1.2);
     for (let k = 0; k < BALLS; k++) this.r[k] = THICK[k]! * s * (k === 2 || k === 3 || k === 4 ? stout : 1);
     this.lay(a);
   }
@@ -109,6 +117,8 @@ const SLOP = 0.001,
   EASE = 0.06,
   URGE = 6,
   HURRY = 0.32,
+  /** The same for a blind pup. */
+  WRIGGLE = 0.03,
   ROUNDS = 4;
 /** Overlap allowed between sleepers settled into each other. */
 const SNUG = 0.01,
@@ -142,8 +152,10 @@ export function separate(hub: Hub, dt: number): void {
       const a = L[i]!,
         b = L[j]!,
         k = i * n + j;
-      if (a.zone === b.zone && solid(a) && solid(b) && !joined(a, b) && !passing(a, b) && close(a, b)) near.push(i, j);
-      else was[k] = 0;
+      if (a.zone !== b.zone || !solid(a) || !solid(b) || !close(a, b)) was[k] = 0;
+      // (When they let go of each other, one is over the other's back, or a pup is too big to lie under its mother: that is where the easing apart begins.)
+      else if (joined(a, b) || passing(a, b) || brood(a, b)) was[k] = depth(a.trunk, b.trunk);
+      else near.push(i, j);
     }
   for (let round = 0; round < ROUNDS && near.length; round++) {
     let calm = true;
@@ -161,6 +173,13 @@ export function separate(hub: Hub, dt: number): void {
   for (const a of L)
     if (a.body.mode === 'ground' && a.mover.phase !== 'path' && (a.mover.phase === 'turn' || Math.abs(a.body.turn) > 0.4)) swing(a, dt);
 }
+/** How deep two bodies lie in each other (m). */
+function depth(A: Trunk, B: Trunk): number {
+  let deep = 0;
+  for (let i = 0; i < BALLS; i++)
+    for (let j = 0; j < BALLS; j++) deep = Math.max(deep, A.r[i]! + B.r[j]! - Math.hypot(A.x[i]! - B.x[j]!, A.y[i]! - B.y[j]!, A.z[i]! - B.z[j]!));
+  return deep;
+}
 const close = (a: Agent, b: Agent): boolean => {
   const A = a.trunk,
     B = b.trunk,
@@ -170,6 +189,11 @@ const close = (a: Agent, b: Agent): boolean => {
 /** Busy with each other's bodies right now, or one on top of the other. */
 const joined = (a: Agent, b: Agent): boolean => !!a.duet && a.duet === b.duet && CONTACT.has(a.act.id) && CONTACT.has(b.act.id);
 
+/** A mother lies on her small pups and steps over them; they are under her, not beside her. */
+const brood = (a: Agent, b: Agent): boolean => (b.rat.motherId === a.id && b.days < NESTLING) || (a.rat.motherId === b.id && a.days < NESTLING);
+
+/** b hangs from the teeth of a: her head does not make way for it. */
+const carries = (a: Agent, b: Agent): boolean => !!b.rt.teeth && b.act.partner === a.id;
 /** Who is within reach of whom: the animator fits their bodies together. */
 function company(L: readonly Agent[]): void {
   for (const a of L) {
@@ -179,7 +203,16 @@ function company(L: readonly Agent[]): void {
     for (const b of L) {
       const B = b.body.pos,
         r = 0.13 * (a.size + b.size);
-      if (a !== b && a.zone === b.zone && Math.abs(A.x - B.x) <= r && Math.abs(A.z - B.z) <= r && Math.abs(A.y - B.y) <= r) list[n++] = b.rt;
+      if (
+        a !== b &&
+        a.zone === b.zone &&
+        Math.abs(A.x - B.x) <= r &&
+        Math.abs(A.z - B.z) <= r &&
+        Math.abs(A.y - B.y) <= r &&
+        !carries(a, b) &&
+        !carries(b, a)
+      )
+        list[n++] = b.rt;
     }
     // (Cut to length only at the end: a list that is emptied first is made anew in every step.)
     if (list.length > n) list.length = n;
@@ -350,8 +383,8 @@ function press(a: Agent, b: Agent, key: number, dt: number, last: boolean): bool
   if (B.give > 0) rest -= yieldTo(b, B, -x, -y, -z, rest, armB);
   // (The one with its back to the wall has given what it could; the first takes the remainder.)
   if (A.give > 0 && rest > 0.0002) rest -= yieldTo(a, A, x, y, z, rest, armA);
-  // Both cornered: they slide past each other, each the way more of it already lies.
-  if (last && rest > 0.001) {
+  // Both cornered: they slide past each other, each the way more of it already lies. (Blind pups lie in a heap, and wriggle out of it.)
+  if (last && rest > 0.001 && a.days > CRAWLS && b.days > CRAWLS) {
     const by = Math.min(rest, 0.15 * dt),
       tx = -z,
       tz = x;
@@ -376,7 +409,8 @@ function yieldTo(a: Agent, t: Trunk, x: number, y: number, z: number, by: number
   const side = x * left.x + y * left.y + z * left.z,
     k = SPIN * a.size * a.size,
     lever = onGround ? (arm * arm * side * side) / k : 0,
-    push = by / (1 + lever);
+    push = Math.min(by / (1 + lever), t.stride);
+  if (push <= 0) return 0;
   const bx = B.pos.x,
     by0 = B.pos.y,
     bz = B.pos.z;
@@ -399,6 +433,7 @@ function yieldTo(a: Agent, t: Trunk, x: number, y: number, z: number, by: number
   const went = len(B.pos.x - bx, B.pos.y - by0, B.pos.z - bz);
   t.shifted += went;
   t.slack -= went + push * lever;
+  t.stride -= went;
   return (B.pos.x - bx) * x + (B.pos.y - by0) * y + (B.pos.z - bz) * z + push * lever;
 }
 /** Shift a body along what it stands on, sliding along whatever is in the way. False when it cannot give at all. */
@@ -460,13 +495,23 @@ function swing(a: Agent, dt: number): void {
   }
   const l = len(x, z);
   if (l < 0.002) return;
-  const most = Math.min(l, 0.2 * dt) / l;
+  const most = Math.min(l, (a.days < CRAWLS ? WRIGGLE : 0.2) * dt) / l;
   shove(a, x * most, 0, z * most);
 }
 
 // ─────────────────────────────── room
 /** Half the room a rat that has nothing to do with it needs beside a place where others romp (m). */
 const ELBOW = 0.055;
+/** Somebody arrives (from the rescue, from your hands, after time away): nobody begins inside somebody else. It gets a free place close by. */
+export function findRoom(a: Agent, least: number): void {
+  const { hub, body, zone } = a;
+  if (a.days < NESTLING || !hub.nav(zone)) return;
+  for (const o of hub.list)
+    if (o !== a && o.zone === zone && o.days >= NESTLING && o.body.pos.distanceTo(body.pos) < least * (a.size + o.size)) {
+      if (openSpot(hub, zone, body.pos, 0.065 * a.size, left, 0.42, [a, a])) a.place(left);
+      return;
+    }
+}
 /** Would two rolling about here (`r` metres round `at`) bump into somebody else? */
 function bystander(hub: Hub, zone: Where, at: Vector3, r: number, a: Agent, b: Agent): boolean {
   for (const o of hub.list)
@@ -661,8 +706,10 @@ export function askRoom(a: Agent): void {
   for (const o of a.hub.list) {
     if (o === a || o.zone !== a.zone || o.duet || o.mover.busy || o.body.mode !== 'ground') continue;
     p.subVectors(o.body.pos, a.body.pos);
-    const l = p.length();
-    if (l > 0.22 || p.dot(a.body.fwd) < 0.4 * l) continue;
+    if (p.length() > 0.22) continue;
+    // (Below the edge it is about to leap from, too.)
+    p.addScaledVector(a.body.up, -p.dot(a.body.up));
+    if (p.dot(a.body.fwd) < 0.4 * p.length()) continue;
     if (o.packed) {
       if (o.fear >= 0.3) continue;
       // Between walls there is nowhere to shuffle to: for one shut in behind it, it gets up, lets it out, and comes back to bed. (For one that

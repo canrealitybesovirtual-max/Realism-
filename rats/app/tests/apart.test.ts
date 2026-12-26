@@ -78,6 +78,30 @@ function crowd(seed: number, hour: number, n: number): { h: House; c: Cast; rts:
 }
 
 describe('two rats never share a place', () => {
+  it('in a crowd whoever turns into another, or lets go of it, is eased aside and not thrown', () => {
+    let far = 0,
+      where = '';
+    for (const seed of [1, 2, 3, 4, 5, 6]) {
+      const { h, rts } = crowd(seed, 19, 6),
+        was = rts.map(rt => ({ p: rt.body.pos.clone(), on: false }));
+      h.run(60, t => {
+        rts.forEach((rt, i) => {
+          const B = rt.body,
+            w = was[i]!,
+            // What it did not walk itself.
+            by = Math.hypot(B.pos.x - w.p.x, B.pos.z - w.p.z) - B.speed * STEP;
+          if (B.mode === 'ground' && w.on && by > far) {
+            far = by;
+            where = `seed ${seed}, ${rt.act.id} at ${t.toFixed(2)} s`;
+          }
+          w.p.copy(B.pos);
+          w.on = B.mode === 'ground';
+        });
+      });
+    }
+    // (11 mm in the step in which they part; it was up to 27, a quarter of a rat.)
+    expect(far, where).toBeLessThan(0.015);
+  });
   it('awake: over many lives and minutes backs and heads stay out of each other', () => {
     const runs: [number, number][] = [
       [5, 20],

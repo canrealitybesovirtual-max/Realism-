@@ -1,5 +1,6 @@
 import { DAY, HOUR, type Bus, type GameState, type Rat, type RatId, type Rng, type Sex } from '../core/types';
 import { say } from './alerts';
+import { nestling } from './diary';
 import { cross } from './genetics';
 import { breedingStops, liveTogether } from './housing';
 import {
@@ -19,6 +20,7 @@ import {
   WEANED_DAY,
 } from './lifecycle';
 import { freshName } from './names';
+import { inNest, nestOf } from './nest';
 import { litterCoi } from './pedigree';
 import { bond, createRat, newId } from './rats';
 
@@ -105,21 +107,29 @@ const NUMBER = [
   'sixteen',
 ];
 
-/** The pups arrive, in the nest box when there is one. */
+/**
+ * The pups arrive in the nest: in two rows under her belly, each with its nose to the middle, so that nobody sees them come out of
+ * nothing. (A mother who is elsewhere, while nobody looks, is put there with them.)
+ */
 export function giveBirth(s: GameState, mother: Rat, rng: Rng, bus: Bus): RatId[] {
   const p = mother.pregnancy!,
     bio = s.time.bio,
     ids: RatId[] = [],
     names: string[] = [];
-  const nest = s.items.find(i => i.kind === 'nestBox' && i.zone === 'cage'),
-    [x, y, z] = nest ? [nest.x, nest.y, nest.z] : mother.pos;
+  const nest = nestOf(s, mother);
+  if (nest && !inNest(s, mother)) mother.pos = [nest.x, nest.y, nest.z];
+  const [x, y, z] = mother.pos,
+    fx = Math.sin(mother.yaw),
+    fz = Math.cos(mother.yaw),
+    rows = Math.ceil(p.litter / 2);
   for (let i = 0; i < p.litter; i++) {
     const id = newId(s, 'r'),
       sex: Sex = rng.chance(0.5) ? 'f' : 'm',
       name = freshName(s, sex, rng, names);
     names.push(name);
-    const a = (i / p.litter) * Math.PI * 2;
-    s.rats[id] = createRat(
+    const side = i % 2 ? 0.003 : -0.003,
+      along = 0.025 - (0.065 * ((i >> 1) + 0.5)) / rows;
+    const pup = (s.rats[id] = createRat(
       {
         id,
         name,
@@ -133,11 +143,12 @@ export function giveBirth(s: GameState, mother: Rat, rng: Rng, bus: Bus): RatId[
         // Pups of a mother at ease with people start out braver, and learn the rest from her.
         trust: 0.12 + 0.3 * mother.trust,
         health: clamp(0.98 - 0.4 * p.coi),
-        pos: [x + Math.cos(a) * 0.025, y, z + Math.sin(a) * 0.025],
+        pos: [x + fx * along + fz * side, y, z + fz * along - fx * side],
       },
       bio,
       rng,
-    );
+    ));
+    pup.yaw = mother.yaw + (side > 0 ? -Math.PI / 2 : Math.PI / 2);
     ids.push(id);
   }
   for (let i = 0; i < ids.length; i++) {
@@ -163,28 +174,34 @@ export type Cause = 'old age' | 'illness' | 'neglect';
 /** Nobody younger than this dies of age: then it was illness that took the years. */
 export const OLD = 20 * MONTH;
 
+/** Where it fell asleep, as far as that is worth saying. */
+function place(s: GameState, r: Rat): string {
+  if (r.where !== 'cage') return r.where === 'hand' || r.where === 'shoulder' ? ' in your hands' : ' close to you';
+  const bed = nestling(s, r.pos, r.where);
+  return bed ? ` in the ${bed === 'hammock' ? bed : 'nest'}` : '';
+}
 /** How it ended and how long it was: two years are a full life for a rat, one is not. */
-function goodbye(r: Rat, months: number, cause: Cause): string {
+function goodbye(s: GameState, r: Rat, months: number, cause: Cause): string {
   const [She, her] = r.sex === 'f' ? ['She', 'her'] : ['He', 'his'];
   const she = She!.toLowerCase();
   if (cause === 'neglect') return `${r.name} grew too weak and died in ${her} sleep. ${She} needed more than ${she} got.`;
   if (cause === 'old age') {
-    const slept = `${r.name} went to sleep in the nest and did not wake up, after ${span(months)}.`;
+    const slept = `${r.name} went to sleep${place(s, r)} and did not wake up, after ${span(months)}.`;
     if (months >= 32) return `${slept} Few rats see so many seasons.`;
     return `${slept} ${months >= 24 ? 'A full life for a rat.' : 'Not quite a long life, but a whole one.'}`;
   }
-  const gone = `${r.name} was tired, and slipped away quietly in the nest after ${span(months)}.`;
+  const gone = `${r.name} was tired, and slipped away quietly${place(s, r)} after ${span(months)}.`;
   if (months >= 24) return `${gone} ${She} had been ill, and was old enough to have earned the rest.`;
   if (months >= 12) return `${gone} ${She} never quite got over being ill, and it was too soon.`;
   return `${gone} It was far too soon.`;
 }
 
-function memorialWords(r: Rat, bio: number, cause: Cause): string {
+function memorialWords(s: GameState, r: Rat, cause: Cause): string {
   const [she, her] = r.sex === 'f' ? ['She', 'her'] : ['He', 'his'],
     p = r.personality,
-    m = (bio - r.born) / MONTH;
+    m = (s.time.bio - r.born) / MONTH;
   const lines: string[] = [];
-  lines.push(goodbye(r, m, cause));
+  lines.push(goodbye(s, r, m, cause));
   const top = (Object.keys(p) as (keyof typeof p)[]).sort((a, b) => Math.abs(p[b] - 0.5) - Math.abs(p[a] - 0.5))[0]!,
     hi = p[top] >= 0.5;
   lines.push(
@@ -246,7 +263,7 @@ export function die(s: GameState, r: Rat, cause: Cause, bus: Bus): void {
     rat: { id, name, sex, coat, born, motherId, fatherId, source },
     died: bio,
     cause,
-    words: memorialWords(r, bio, cause),
+    words: memorialWords(s, r, cause),
     photo: null,
   });
   depart(s, r, 'died');

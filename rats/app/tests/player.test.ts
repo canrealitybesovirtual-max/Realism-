@@ -8,11 +8,12 @@ import type { Minds, RatView, RoomMap } from '../src/core/types';
 import { BODY_R, insideOutline, planOf, room, slide, standable } from '../src/player/collide';
 import { Limb, POINT } from '../src/player/hand/limb';
 import type { Arm } from '../src/player/hand/model';
-import { CageSpace, DOOR, WALL } from '../src/player/reach';
+import { CageSpace, DOOR, WALL, wayOut } from '../src/player/reach';
 import { Lean, type Needs } from '../src/player/lean';
 import { facing, introView, mazeView, Rig, SEATS, wrap, type View } from '../src/player/rig';
 import { PARTS, Sight, partsOf } from '../src/player/sight';
 import { Watching, type Shot } from '../src/player/watching';
+import { RealArm } from './handkit';
 import { house } from './mindkit';
 import { Walker } from '../src/player/walk';
 import { CAGE, D, cageTop } from '../src/world/kinds';
@@ -170,12 +171,12 @@ describe('the camera', () => {
   const lean = new Lean(),
     names = Object.keys(views),
     inCage = (v: View): boolean => v.x > CAGE.x0 && v.x < CAGE.x1 && v.z > CAGE.z0 && v.z < CAGE.z1 && v.y > CAGE.y && v.y < cageTop(housing);
-  const fly = (rig: Rig, camera: PerspectiveCamera, mode: string, seconds: number, clock: { t: number }): void => {
+  const fly = (rig: Rig, camera: PerspectiveCamera, mode: string, seconds: number, clock: { t: number }, off = true): void => {
     for (let i = 0; i < seconds / S; i++) {
       clock.t += S;
       const was = { ...rig.now };
       views[mode]!(rig.want, clock.t);
-      if (!i) rig.begin(false);
+      if (!i && off) rig.begin(false);
       rig.update(S, camera, housing, mode === 'lean');
       const n = rig.now;
       // Nothing jumps: at most 5 m/s, 200 degrees a second, 150 degrees of zoom a second, and never through the wire.
@@ -211,6 +212,45 @@ describe('the camera', () => {
     const rng = makeRng(11),
       [rig, camera, clock] = start();
     for (let i = 0; i < 300; i++) fly(rig, camera, rng.pick(names), rng.range(0.05, 1.4), clock);
+  });
+  it('is turned round softly by that, never stopped dead', () => {
+    const rng = makeRng(12),
+      [rig, camera, clock] = start();
+    let turn = 0,
+      go = 0,
+      most = 0,
+      jolt = 0;
+    for (let i = 0; i < 400; i++) {
+      const mode = rng.pick(names);
+      for (let k = 0, n = rng.int(4, 70); k < n; k++) {
+        const { x, z, yaw } = rig.now;
+        fly(rig, camera, mode, S, clock, !k);
+        const t = wrap(rig.now.yaw - yaw),
+          v = Math.hypot(rig.now.x - x, rig.now.z - z);
+        most = Math.max(most, Math.abs(t - turn));
+        jolt = Math.max(jolt, Math.abs(v - go) / S);
+        turn = t;
+        go = v;
+      }
+    }
+    // Radians a frame from one frame to the next, and metres a second.
+    expect(most).toBeLessThan(0.012);
+    expect(jolt).toBeLessThan(1.2);
+  });
+  it('gives way beside the cage as softly at its back as at its front', () => {
+    for (let z = 0.76; z < 0.95; z += 0.02)
+      for (const y of [0.92, 1.3, 1.62]) {
+        const [rig, camera] = start();
+        views.walk!(rig.want, 0);
+        Object.assign(rig.want, { x: -1.9, y, z });
+        rig.update(S, camera, housing);
+        for (let x = -1.9; x > -3.2; x -= 0.02) {
+          const was = rig.now.x;
+          rig.want.x = x;
+          rig.update(S, camera, housing);
+          expect(Math.abs(rig.now.x - was), `${x.toFixed(2)}, ${y}, ${z.toFixed(2)}`).toBeLessThan(0.028);
+        }
+      }
   });
   it('follows a rat all over the cage without swinging, losing it or touching anything', () => {
     for (const aspect of [16 / 9, 4 / 3, 0.46])
@@ -489,6 +529,38 @@ describe('a hand in the cage', () => {
     expect(jump).toBeLessThan(0.05);
   }, 30000);
 
+  it('goes down when there is nothing for it to do, however near the wire the eyes are', () => {
+    const space = new CageSpace(),
+      camera = new PerspectiveCamera(),
+      arm = { root: { visible: false }, bend: () => {}, place: () => {} } as unknown as Arm;
+    space.sync(1, newGame(1));
+    for (const x of [0.03, 0.1, 0.25, 0.6])
+      for (const yaw of [0.6, Math.PI / 2, 2.5])
+        for (const pitch of [0, -0.5, -1.2])
+          for (const side of [1, -1] as const) {
+            camera.position.set(WALL + x, 1.2, CAGE.z);
+            camera.rotation.set(pitch, yaw, 0, 'YXZ');
+            camera.updateMatrixWorld();
+            const l = new Limb(arm, side);
+            l.to(new Vector3(WALL + 0.35, 1.05, CAGE.z), POINT.palm, new Vector3(-1, 0, 0), new Vector3(0, 1, 0));
+            for (let i = 0; i < 60; i++) l.update(1 / 60, camera, space);
+            l.rest();
+            for (let i = 0; i < 180; i++) l.update(1 / 60, camera, space);
+            expect([x, yaw, pitch, side, l.shown]).toEqual([x, yaw, pitch, side, false]);
+          }
+  });
+
+  it('that slides along the front in a hurry goes back over the front, not up over the top', () => {
+    const top = 1.2,
+      moved = new Vector3(-0.036, 0.005, 0.036),
+      p = new Vector3(WALL - 0.006, top + 0.01, CAGE.z1 - 0.2);
+    // 3 cm deep behind the front, 2 cm under the top: it came over the front.
+    const n = wayOut(p, 0.025, top, new Vector3(), moved);
+    expect(n.x).toBeCloseTo(0.031, 6);
+    expect(n.y).toBe(0);
+    // One that is simply there takes the shortest way.
+    expect(wayOut(p, 0.025, top, new Vector3()).y).toBeCloseTo(0.015, 6);
+  });
   it('goes into an open nest box over its walls, and out again', () => {
     const state = newGame(1),
       box = state.items.find(i => i.kind === 'nestBox')!,
@@ -649,4 +721,40 @@ describe('a hand in the cage', () => {
     expect(Math.max(...covers)).toBeLessThan(0.36);
     expect(mean(over)).toBeLessThan(0.25);
   }, 60000);
+});
+
+it('a hand that is done sinks out of the picture before it is gone, wherever one looks', async () => {
+  const real = await RealArm.load(1),
+    space = new CageSpace(),
+    cam = new PerspectiveCamera(62, 1.6),
+    v = new Vector3(),
+    left: number[] = [];
+  for (let pitch = 0; pitch < 1.4; pitch += 0.15) {
+    // In the middle of the room, away from the cage.
+    cam.position.set(-0.4, 1.6, 1.6);
+    cam.rotation.set(-pitch, 0, 0, 'YXZ');
+    cam.updateMatrixWorld();
+    const l = new Limb(real.arm, 1);
+    for (let i = 0; i < 90; i++) {
+      l.to(v.set(0, 0, -0.4).applyMatrix4(cam.matrixWorld), POINT.palm, new Vector3(0, 0, -1), new Vector3(0, 1, 0));
+      l.update(1 / 60, cam, space);
+    }
+    expect(l.shown).toBe(true);
+    let seen = 1;
+    for (let i = 0; i < 240 && l.shown; i++) {
+      l.rest();
+      real.arm.root.updateMatrixWorld(true);
+      real.skin.pose();
+      let n = 0;
+      for (let k = 0; k < real.skin.count; k++) {
+        v.fromArray(real.skin.at, k * 3).project(cam);
+        if (Math.abs(v.x) < 1 && Math.abs(v.y) < 1 && v.z < 1) n++;
+      }
+      seen = n / real.skin.count;
+      l.update(1 / 60, cam, space);
+    }
+    expect(l.shown).toBe(false);
+    left.push(seen);
+  }
+  expect(Math.max(...left), 'share of the hand in the picture when it goes').toBeLessThan(0.02);
 });

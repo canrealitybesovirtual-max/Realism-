@@ -11,6 +11,7 @@ import { NEAR_BED, type Needs, type Nest } from './lean';
 import { Regard } from './regard';
 import { SEATS, clamp, facing, fovFor, introView, mazeView, smooth, type Seat } from './rig';
 import { Sight } from './sight';
+import { EYE } from './walk';
 import { Watching } from './watching';
 
 const SENSE = 0.0021;
@@ -32,7 +33,18 @@ export class Eyes {
   private readonly lens: Lens;
   private readonly sight = new Sight();
   private readonly taken = { right: 0, bottom: 0 };
-  private readonly needs: Needs = { hands: false, whole: false, still: false, hold: false, arm: null, side: 0, held: null, by: 1, nest: null };
+  private readonly needs: Needs = {
+    hands: false,
+    whole: false,
+    still: false,
+    hold: false,
+    arm: null,
+    side: 0,
+    held: null,
+    by: 1,
+    nest: null,
+    work: null,
+  };
   private focus = 0;
   /** Whose eyes are sharp (or that it is the hand), how far the focus still is from them, and how fast it moves, metres a second. */
   private sharp: RatId | null = null;
@@ -124,7 +136,7 @@ export class Eyes {
         // One who sits or crouches down to watch looks at one thing, not at the whole room.
         if (c.mode === 'walk') this.peer = 0;
         this.angle.to(0.76 - 0.38 * this.peer, 0.3, dt);
-        w.fov = fovFor(fov * (c.mode === 'sit' ? this.angle.x : 1 - 0.3 * smooth(1.35, 0.95, walker.height)), a, 0.8, 92);
+        w.fov = fovFor(fov * (c.mode === 'sit' ? this.angle.x : 1 - 0.3 * smooth(EYE, 0.95, walker.height)), a, 0.8, 92);
         break;
       case 'lean': {
         const n = this.needs,
@@ -140,8 +152,10 @@ export class Eyes {
         // Between two treats the hand is gone for a moment, the picture is not.
         this.waits = offered ? WAITS : whole || c.busy || !hands ? 0 : Math.max(0, this.waits - dt);
         n.hold = this.waits > 0;
-        n.held = offered && main?.shown && !c.state.housing.doorOpen ? main.point(POINT.palm, this.arm.hand) : null;
+        // (Not while it is still on its way across the room, or one would look round for it.)
+        n.held = offered && main?.shown && main.at.x < CAGE.x1 + 0.35 && !c.state.housing.doorOpen ? main.point(POINT.palm, this.arm.hand) : null;
         n.by = main?.side ?? 1;
+        n.work = c.work;
         n.nest = nest && c.world.nestView(nest, this.nest.at, v) ? this.nest : null;
         if (n.nest) this.nest.yaw = Math.atan2(v.z, v.x);
         n.arm = main?.inCage && main.shown ? this.arm : null;
@@ -160,6 +174,7 @@ export class Eyes {
           this.arm.side = main.side;
           this.arm.there = main.inside;
         }
+        n.takes = this.holds && n.arm?.there ? this.arm.hand : null;
         // On an upright phone the buttons stand on the lower part of a picture that one looks at for long.
         this.taken.right = c.cover.right;
         this.taken.bottom = c.cover.bottom + (n.nest && c.input.touch && a < 1 ? 0.2 : 0);

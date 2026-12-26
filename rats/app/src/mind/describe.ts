@@ -2,6 +2,8 @@ import { WEANED_DAY } from '../sim/lifecycle';
 import type { Agent } from './agent';
 import { stepOf, STUFFED } from './trust';
 
+/** Until this day a pup hears as little as it sees. */
+const HEARS = 13;
 /** What a person who knows rats would read from this one right now. One plain sentence. */
 export function describe(a: Agent): string {
   const m = a.rt.mood,
@@ -13,7 +15,11 @@ export function describe(a: Agent): string {
     id = a.act.id,
     mate = a.act.partner ? a.hub.agents.get(a.act.partner)?.rat.name : undefined,
     withMate = mate ? ` with ${mate}` : '';
-  if (a.days < WEANED_DAY && id === 'huddle') return a.days < 13 ? 'Blind and deaf still, warm in the heap.' : 'At the teat, or waiting for it.';
+  if (a.days < WEANED_DAY && id === 'huddle') return a.days < HEARS ? 'Blind and deaf still, warm in the heap.' : 'At the teat, or waiting for it.';
+  if (a.days < HEARS && !a.asleep) {
+    if (id === 'walk' || id === 'squeeze') return `Paddling blind towards warmth and milk, nose first.`;
+    if (id === 'idle' || id === 'sniff') return `Blind and deaf still: the nose is all ${she} has to go by.`;
+  }
   if (id === 'startle') return `Something made ${them} jump.`;
   if (id === 'freeze') return `Frozen, ears forward: working out whether that is dangerous.`;
   if (m.fear > 0.55) return `Wide-eyed and tense: frightened. Give ${them} time and stay still.`;
@@ -27,6 +33,10 @@ export function describe(a: Agent): string {
           : a.zone === 'shoulder'
             ? 'Settled on your shoulder, taking in the view.'
             : 'Sitting loosely in your hands: at ease.';
+  if (a.goal === 'delivery' && a.rat.pregnancy) return `Her pups are on their way. She wants quiet now.`;
+  if (a.goal === 'lastSleep') return a.asleep ? `Fast asleep, and very tired.` : `Very tired, and on ${her} way to bed.`;
+  if (a.goal === 'court') return `Courting${mate ? ` ${mate}` : ''}: never more than a nose behind.`;
+  if (a.goal === 'courted') return `In season tonight: she darts off, stops, and waits for him.`;
   if (id === 'peek')
     return stepOf(a) === 'hide' ? `Watching you from cover. ${cap(she)} does not know you yet.` : 'Nose out, making sure it is safe.';
   if (a.asleep)
@@ -73,6 +83,7 @@ export function describe(a: Agent): string {
     case 'chase':
       return `Chasing ${mate ?? 'another rat'}.`;
     case 'allogroom':
+      if (mate && (a.goal === 'nurse' || a.goal === 'delivery')) return `Washing ${mate}, as she does all of them.`;
       return mate ? `Grooming ${mate}: a friend's service.` : 'Licking your hand.';
     case 'groomed':
       return `Being groomed${mate ? ` by ${mate}` : ''}, and holding still for it.`;
@@ -94,13 +105,19 @@ export function describe(a: Agent): string {
       return a.hub.clock - a.awakeSince < 30 ? 'Just up, still a little sleepy.' : 'A good long stretch.';
     case 'beg':
       return `Looking at you and waiting: is there something for ${them}?`;
+    case 'take':
+      return a.act.holding ? `Taking it from your fingers, ever so gently.` : `Reaching for what you are holding out.`;
     case 'climb':
       return 'Up on the bars, seeing what there is to see.';
+    case 'jump':
+      // (On its way somewhere, called or not, a leap is only a leap.)
+      if (a.goal !== 'cue' || a.learner.latest(a.hub.clock)?.a !== 'jump') return 'A leap: measured with a look, then off in one go.';
+      return asked(a, id);
     case 'spin':
     case 'stand':
-    case 'jump':
     case 'fetch':
     case 'pressLever':
+      if (a.goal === 'maze') return 'Found the treat.';
       return a.goal === 'cue' ? asked(a, id) : id === 'stand' && mate ? `Up on the hind legs, sizing up ${mate}.` : 'Trying something out.';
     case 'rearUp':
       return `Up on ${her} toes, sniffing the air.`;
@@ -111,7 +128,7 @@ export function describe(a: Agent): string {
   if (n.thirst > 0.75) return `Restless and searching: thirsty.`;
   if (n.hunger > 0.75) return `Restless and searching: hungry.`;
   if (a.wary > 0.35) return `One eye on you: not sure of you yet.`;
-  if (m.sleepiness > 0.55 || id === 'rest' || id === 'flop')
+  if (id === 'rest' || id === 'flop' || (id === 'idle' && m.sleepiness > 0.55))
     return mind(
       n.safety,
       m.joy > 0.4 ? 'Lying about, eyes half shut: comfortable.' : 'Taking it easy.',
@@ -127,7 +144,11 @@ export function describe(a: Agent): string {
         ? 'Coming over to see you.'
         : a.goal === 'follow' || a.goal === 'greet'
           ? 'Off to see a friend.'
-          : mind(n.safety, 'On the move, ears up and tail loose.', 'On the move, stopping to listen.', 'Slinking along, low and careful.');
+          : a.goal === 'suckle'
+            ? `Off to ${her} mother for milk.`
+            : a.goal === 'sleep' && m.sleepiness > 0.3
+              ? `On ${her} way to bed.`
+              : mind(n.safety, 'On the move, ears up and tail loose.', 'On the move, stopping to listen.', 'Slinking along, low and careful.');
   return mind(n.safety, 'Alert and calm, listening.', 'Listening: something has caught the ear.', 'Tense, and listening hard.');
 }
 /** The same words for ease and worry as in the panel's Safety line: under 0.3 at ease, up to 0.55 watchful, above that uneasy. */

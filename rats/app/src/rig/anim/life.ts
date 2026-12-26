@@ -1,7 +1,11 @@
 import { makeRng } from '../../core/rng';
-import type { Morph, RatRuntime, Rng } from '../../core/types';
-import { clamp, frac, noise, spring, ss, TAU } from './math';
+import { SNEEZE, type Morph, type RatRuntime, type Rng } from '../../core/types';
+import { clamp, frac, lerp, noise, spring, ss, TAU } from './math';
 import { C, type Pose } from './pose';
+
+/** A sneeze: the head goes up with the breath, is thrown down with it, and comes back; -0.3..1, `t` seconds after the breath was drawn. */
+export const sneeze = (t: number): number =>
+  t < SNEEZE ? -0.3 * ss(t, 0, SNEEZE) : t < SNEEZE + 0.07 ? lerp(-0.3, 1, ss(t, SNEEZE, SNEEZE + 0.07)) : 1 - ss(t, SNEEZE + 0.07, SNEEZE + 0.4);
 
 /** What never stops in a living rat: breath, sniffing and whisking in step, blinks, ear turns, glances, small shifts of weight. */
 export class Life {

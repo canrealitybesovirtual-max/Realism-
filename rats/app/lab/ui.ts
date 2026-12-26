@@ -94,7 +94,7 @@ const player = {
   setTool(t: Player['tool']) { this.tool = t; }, select(id: RatId | null) { this.selected = id; }, enter(m: Player['mode']) { this.mode = m; if (m === 'laptop') ui.openLaptop(); },
   cue(t: TrickId) { ui.toast(`Cue: ${t}`, 'training'); }, click() {}, update() {},
 };
-const minds = { sync() {}, step() {}, stimulus() {}, runtimes: new Map(), describe: (id: RatId) => say[id.charCodeAt(id.length - 1) % say.length]!, startMaze(id: RatId) { mazeRat = id; return true; }, stopMaze() { mazeRat = null; }, get mazeRat() { return mazeRat; } } as unknown as Minds;
+const minds = { sync() {}, step() {}, stimulus() {}, runtimes: new Map(), describe: (id: RatId) => say[id.charCodeAt(id.length - 1) % say.length]!, startMaze(id: RatId) { mazeRat = id; return true; }, stopMaze() { mazeRat = null; }, get mazeRat() { return mazeRat; }, soFar: { length: 1.4, errors: 1 } } as unknown as Minds;
 
 if (q.get('hint') === '0') state.settings.hints = false;
 if (q.has('mode')) player.mode = q.get('mode') as Player['mode'];

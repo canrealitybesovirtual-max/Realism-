@@ -130,6 +130,8 @@ export class Learner {
   private promised = 0;
   private promisedAt = -1e9;
   private clicked = false;
+  /** How far it had got with what it was doing at the last click (1: it was not in the middle of anything). */
+  heardAt = 1;
   quick = 1;
   constructor(readonly mem: LearnMemory) {
     for (let i = 0; i < 10; i++) this.traces.push({ on: false, ctx: 'free', a: 0, trick: null, x: 0, from: 0, end: 0, open: false, paid: false });
@@ -241,6 +243,7 @@ export class Learner {
   /** The clicker: pays what clicks have come to be worth. */
   click(now: number): void {
     this.settleClick();
+    this.heardAt = this.traces.find(e => e.on && e.open)?.x ?? 1;
     this.credit(this.mem.click, now);
     this.promised = this.mem.click;
     this.promisedAt = now;

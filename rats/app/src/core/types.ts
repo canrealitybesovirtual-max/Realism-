@@ -230,6 +230,10 @@ export interface PlacedItem {
   variant: number;
   /** Nest box only: its hinged roof stands open (missing = shut). Change it through `World.setLid`. */
   lid?: boolean;
+  /** Ramp only: how high its upper end stands (m). Worked out from what it is leaned on when it is put down. */
+  rise?: number;
+  /** In a hand at the moment, on its way elsewhere: it counts nowhere. Never saved; a game taken up again finds it where it stood. */
+  held?: true;
 }
 export interface Housing {
   /** 'standard' is rat_cage.glb; 'tall' adds a second storey (needs the bigger-housing purchase). */
@@ -390,6 +394,7 @@ export type BehaviourId =
   | 'allogroom'
   | 'groomed'
   | 'beg'
+  | 'take'
   | 'spin'
   | 'stand'
   | 'jump'
@@ -438,8 +443,12 @@ export interface Act {
   partner: RatId | null;
   /** Item kind held in the paws or mouth. */
   holding: 'treat' | 'pellet' | 'paper' | 'ball' | null;
+  /** Share of that piece not eaten yet (0..1, all of it when not given). Once its paws are empty: how much of it fell out of them. */
+  left?: number;
   /** Behaviour-specific side (-1 right, +1 left) or variant. */
   side: number;
+  /** How the ball between its teeth lies in the world: as it was picked up, and from then on kept by the animator, so that it can be laid down so. */
+  turn?: THREE.Quaternion;
 }
 
 export type SurfaceKind = 'plastic' | 'bedding' | 'wood' | 'wire' | 'fabric' | 'rug' | 'floor' | 'skin' | 'metal' | 'card';
@@ -481,9 +490,15 @@ export interface RatRuntime {
   near?: RatRuntime[];
   /** Clambering over a mate: how far that lifts the ground under its middle (m), and how it slopes along the body (rad, nose up +). */
   mount?: { lift: number; slope: number } | undefined;
-  /** Its trunk and head as last posed: balls in the world, x y z r each. Written by the animator for the others to keep out of. */
+  /** Carried in the teeth of `act.partner`: 0 it lies on the ground yet, 1 it hangs there. */
+  teeth?: number | undefined;
+  /** Seconds since it began to draw breath for its last sneeze. */
+  sneeze?: number;
+  /** Its trunk and head as last posed: balls in the world, x y z r each, and behind them six numbers of the animator's own. Written by it for the others to keep out of. */
   flesh?: Float64Array;
 }
+/** So long it draws breath before a sneeze is heard (s). */
+export const SNEEZE = 0.16;
 /** Asked by the animator every frame, for one rat at a time. Points are in the world; vectors handed in are written to. */
 export interface Surroundings {
   /** Turn to a rat: what is near it is looked up now. */
@@ -521,6 +536,8 @@ export interface PathStep {
   normal: THREE.Vector3;
   surface: SurfaceKind;
   how: 'walk' | 'climb' | 'jump' | 'squeeze' | 'drop';
+  /** Top of a rim that stands up between the last step and this one (world height, m): to be leaped over however low it is. */
+  over?: number;
 }
 export interface NavOptions {
   climb: boolean;
@@ -578,8 +595,20 @@ export interface World {
    */
   nestView(itemId: string, at: THREE.Vector3, from: THREE.Vector3): boolean;
   /** Put a loose thing down (treat, ball, nesting); returns its placed item. */
-  spawn(kind: ItemKind, zone: Where, p: THREE.Vector3, state: GameState, variant?: number): PlacedItem;
+  spawn(
+    kind: ItemKind,
+    zone: Where,
+    p: THREE.Vector3,
+    state: GameState,
+    variant?: number,
+    /** how much of a whole one */ share?: number,
+    /** where a treat falls from, when it was let go of above there */ from?: THREE.Vector3,
+  ): PlacedItem;
   remove(id: string, state: GameState): void;
+  /** Whether a treat lies in the bowl at the end of the maze. */
+  prize: boolean;
+  /** How a ball lies, or has rolled, in the world (to read and to set); null for anything else. */
+  turnOf(id: string): THREE.Quaternion | null;
   /** Wheel angle etc. for the rat inside: world position and tangent of the running surface. */
   wheelPose(itemId: string, outPos: THREE.Vector3, outFwd: THREE.Vector3, outUp: THREE.Vector3): void;
   setWheelSpeed(itemId: string, metresPerSecond: number): void;
@@ -597,7 +626,7 @@ export type Stimulus =
   /** A trained signal (voice / hand sign). `to`: the rat it is meant for, when you have one in mind; without it the one nearest your treat, or all of them. */
   | { kind: 'cue'; trick: TrickId; pos: THREE.Vector3; to?: RatId }
   | { kind: 'click'; pos: THREE.Vector3 } // clicker: marks the moment
-  | { kind: 'offer'; pos: THREE.Vector3; what: 'treat' | 'hand' | null } // hand held out (null = withdrawn); repeat each step while held
+  | { kind: 'offer'; pos: THREE.Vector3; what: 'treat' | 'hand' | null; open?: THREE.Vector3 | undefined } // hand held out (null = withdrawn); repeat each step while held. open: from which side (level) it can be got at
   | { kind: 'treat'; ratId: RatId; pos: THREE.Vector3 } // the rat got a treat from the player
   | { kind: 'stroke'; ratId: RatId; speed: number; where: 'back' | 'head' | 'belly' | 'tail' }
   | { kind: 'grab'; ratId: RatId; gentle: boolean }
@@ -635,7 +664,8 @@ export interface Attempt {
   asked: boolean;
   reach: number;
   /** null: none came. A treat after a click in time is in time as well: that is what the click is for (once it knows the click). */
-  click: 'inTime' | 'late' | null;
+  /** Early: it was still on its way there. */
+  click: 'early' | 'inTime' | 'late' | null;
   treat: 'inTime' | 'late' | null;
   /** Biological seconds. */
   bio: number;
@@ -649,10 +679,14 @@ export interface Minds {
   readonly runtimes: ReadonlyMap<RatId, RatRuntime>;
   /** One plain sentence on what the body language shows, for the profile panel ("Bruxing softly: content"). */
   describe(id: RatId): string;
-  /** Start / stop a maze run for a rat. */
+  /** Is this rat up for a run now, and is there a way through the maze as it stands? */
+  mayRun(id: RatId, state: GameState): boolean;
+  /** Start / stop a maze run for a rat. Both put rats from one place to another at once: nobody should be looking. */
   startMaze(id: RatId, state: GameState): boolean;
   stopMaze(state: GameState): void;
   readonly mazeRat: RatId | null;
+  /** How far it has come, along the middle of the lanes (m), and how often it went wrong. */
+  readonly soFar: { readonly length: number; readonly errors: number };
   /** null for a rat that is not here or too young to learn. The object is reused: read it at once. */
   lesson?(id: RatId): Lesson | null;
 }
@@ -716,21 +750,27 @@ export interface Events {
   alert: Omit<Alert, 'id' | 'read' | 'bio'>;
   born: { motherId: RatId; ids: RatId[] };
   died: { id: RatId; cause: string };
+  /** You have closed the page that remembers it. */
+  goodbye: { id: RatId };
   adopted: { id: RatId };
   rehomed: { id: RatId };
+  /** They have been to the village hall and are back. */
+  show: { ids: RatId[] };
   /** A signal was answered. `did`: what the rat made of it, in plain words ("Half a turn"). */
   skill: { id: RatId; trick: TrickId; success: boolean; did?: string };
   /** A rat puts its mouth to the treat you hold out, or its paws on your open hand. Answer with a `treat` stimulus, or a gentle `grab`; without an answer it gives up after a moment. */
   reach: { id: RatId; what: 'treat' | 'hand' };
   mazeDone: MazeRun & MazeNews;
-  /** The player opened or shut something the rats live in. `pos` = middle of it. */
+  /** The player opened, shut or took away something the rats live in. `pos` = middle of it. */
   disturb: {
-    what: 'lid';
+    what: 'lid' | 'thing';
     itemId: string;
     open: boolean;
     pos: [number, number, number];
-    /** Set when the lid cannot lift yet because this rat sits on it: you tapped the wood, and it should climb down to the free spot `to`. */
+    /** Set when it cannot move yet because this rat is on it or in it: you tapped the wood, and it should go to the free spot `to`. */
     asked?: { rat: RatId; to: [number, number, number] };
+    /** Who was using it, or on the way to it, when it went. */
+    robbed?: RatId[];
   };
   changed: { what: 'rats' | 'items' | 'housing' | 'economy' | 'settings' | 'time' };
 }
@@ -801,6 +841,8 @@ export interface Stage {
   };
   /** Pose the camera takes to read the laptop squarely, for an aspect ratio. */
   laptopPose(aspect: number, outPos: THREE.Vector3, outTarget: THREE.Vector3): number /* fov deg */;
+  /** Where the inner edge of one half of the curtains hangs just now (`side` 1: the right half, seen from the room), at the height `y`. */
+  curtainEdge(side: 1 | -1, y: number, out: THREE.Vector3): THREE.Vector3;
   setLaptopImage(c: HTMLCanvasElement): void;
   /** The receiver whose picture the television shows. */
   watch(t: Tuner): void;
@@ -828,11 +870,15 @@ export interface RatView {
   headPos(out: THREE.Vector3): THREE.Vector3;
   mouthPos(out: THREE.Vector3): THREE.Vector3;
   backPos(out: THREE.Vector3): THREE.Vector3;
+  /** On the fur along the side of its body that is up, its back as long as it stands: 0 between the ears .. 1 the root of the tail. */
+  ridge(along: number, out: THREE.Vector3): THREE.Vector3;
   raycast(ray: THREE.Raycaster): number | null;
   /** Which paws stand on something now: fore left, fore right, hind left, hind right. */
   readonly paws: readonly [boolean, boolean, boolean, boolean];
   /** Press the fur where a hand strokes it (world point, radius m), null = no hand. */
   touch(p: THREE.Vector3 | null, radius: number, dir: THREE.Vector3 | null): void;
+  /** What it takes hold of next is this very thing: in its mouth it begins where that lies now. */
+  given(o: THREE.Object3D): void;
   dispose(): void;
 }
 export interface RatFactory {
@@ -856,7 +902,10 @@ export interface Player {
   /** The cue given last, or picked with R. */ readonly trick: TrickId;
   setTool(t: ToolId): void;
   select(id: RatId | null): void;
-  enter(mode: PlayerMode): void;
+  /** True when it goes there; from the cage it may take until the hands are done, and past the maze it goes behind closed eyes. */
+  enter(mode: PlayerMode): boolean;
+  /** Go to the maze and let this rat run it (ask `Minds.mayRun` first). */
+  runMaze(id: RatId): void;
   /** Give a trained cue now. */
   cue(t: TrickId): void;
   click(): void;
@@ -900,7 +949,10 @@ export interface Commands {
   place(kind: ItemKind, zone: Where, x: number, y: number, z: number, yaw: number, variant?: number): string | null;
   move(itemId: string, x: number, y: number, z: number, yaw: number): string | null;
   store(itemId: string): string | null;
-  refill(itemId: string): string | null;
+  /** What speaks against moving it there, or against taking it out (`to` null), before a hand is laid on it. Null when nothing does. */
+  check(itemId: string, to: { x: number; y: number; z: number; yaw: number } | null): string | null;
+  /** `ask`: only whether it can be done. */
+  refill(itemId: string, ask?: boolean): string | null;
   cleanCage(): string | null;
   setBedding(kind: Housing['bedding']): string | null;
   upgradeCage(): string | null;

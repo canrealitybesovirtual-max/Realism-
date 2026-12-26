@@ -1,12 +1,12 @@
 import { Vector3 } from 'three';
-import type { Agent, Script } from './agent';
-import { swallow } from './daily';
+import { TREAT, type Agent, type GoOpts, type Script } from './agent';
+import { munch, swallow } from './daily';
 import { remember } from './memory';
 import { claim, quietSpot, refuge } from './places';
 import { SMELL } from './scent';
 import { SIGHT } from '../sim/care';
 import { DEED, deedsOf } from '../sim/diary';
-import { clamp, len } from './util';
+import { clamp, len, wrap } from './util';
 
 /** The ladder of trust, from watching out of the nest to riding on your shoulder. */
 export const STEPS = ['hide', 'sniff', 'take', 'beside', 'climb', 'ride'] as const;
@@ -163,14 +163,32 @@ export function* visitor(a: Agent, away: boolean, near: (out: Vector3) => boolea
 }
 
 // ─────────────────────────────── your hand
+/** So far to either side of where thumb and forefinger open to a face gets between them (rad). */
+const GAP = 0.6;
 /** Where to stand to reach the hand, on this level; false when it is out of reach from here. */
-function handSpot(a: Agent, hand: Vector3, off: number, out: Vector3): boolean {
+function handSpot(a: Agent, hand: Vector3, off: number, out: Vector3, right = true): boolean {
+  if (!a.hub.nav(a.zone)) return false;
+  const { pos, open } = a.hub.offer,
+    way = Math.atan2(a.body.pos.x - hand.x, a.body.pos.z - hand.z);
+  if (right && hand === pos && open.lengthSq()) {
+    // From where it can be had, as little round as that takes, or on to the other side of the gap when something stands there.
+    const gap = Math.atan2(open.x, open.z),
+      past = clamp(wrap(way - gap), -GAP, GAP);
+    for (const k of [1, 0, -1]) if (stands(a, hand, gap + k * past, off, out) && len(out.x - hand.x, out.z - hand.z) > 0.88 * off) return true;
+  }
+  return stands(a, hand, way, off, out);
+}
+/** By how much (rad) it is on the wrong side of a treat that is held out: that is not to be had through the knuckles or from under the wrist. */
+function wrong(a: Agent, hand: Vector3): number {
+  const { pos, open } = a.hub.offer;
+  if (hand !== pos || !open.lengthSq()) return 0;
+  return Math.max(0, Math.abs(wrap(Math.atan2(a.body.pos.x - hand.x, a.body.pos.z - hand.z) - Math.atan2(open.x, open.z))) - GAP);
+}
+/** The place on one side of it. */
+function stands(a: Agent, hand: Vector3, way: number, off: number, out: Vector3): boolean {
   const { hub } = a,
     h = hub.hit;
-  if (!hub.nav(a.zone)) return false;
-  out.subVectors(a.body.pos, hand).setY(0);
-  if (out.lengthSq() < 1e-5) out.set(1, 0, 0);
-  out.normalize().multiplyScalar(off).add(hand);
+  out.set(Math.sin(way) * off, 0, Math.cos(way) * off).add(hand);
   out.y = Math.min(hand.y, a.body.pos.y + 0.3);
   if (!hub.world.project(out, a.zone, h, 0.26)) return false;
   if (hand.y - h.pos.y > 0.2 * a.size + 0.06 || hand.y < h.pos.y - 0.08) return false;
@@ -280,7 +298,10 @@ export function* meetHand(a: Agent): Script {
       yield* a.pose('freeze', r.range(0.4, 1.1));
     }
   }
-  if (!(yield* a.go(at, { gait: dares(a, 'beside') ? 'trot' : 'creep', until: there })) || !o.active) return;
+  const how = { gait: dares(a, 'beside') ? 'trot' : 'creep', until: there } as const;
+  // (Where there is no way round to it, it comes as near as it can.)
+  if (!(yield* stepTo(a, at, o.pos, how)) && !(handSpot(a, o.pos, 0.112 * a.size, at, false) && (yield* stepTo(a, at, o.pos, how)))) return;
+  if (!o.active) return;
   yield* a.turn(o.pos, 5);
   // A rat that knows you takes the treat almost in passing.
   const keen = o.what === 'treat' && dares(a, 'beside');
@@ -292,10 +313,12 @@ export function* meetHand(a: Agent): Script {
   // One that has had its fill sniffs at it and lets it be.
   const wants = o.what === 'treat' && (a.full < STUFFED || r.chance(0.2)) && (dares(a, 'take') || r.chance(0.2 + 0.4 * a.rat.personality.food));
   if (wants) {
+    yield* squareUp(a, o.pos, 0.114);
+    if (!o.active) return;
     const asked = hub.clock;
-    a.set('beg', { look: o.pos, power: 0.7 });
+    a.set('take', { look: o.pos, power: 0.7 });
     hub.bus.emit('reach', { id: a.id, what: 'treat' });
-    yield () => !o.active || hub.clock - asked > TREAT_WAIT;
+    yield () => (a.look.copy(o.pos), !o.active || hub.clock - asked > TREAT_WAIT);
     if (a.goal === 'hand') {
       a.bored = clamp(a.bored + 0.15);
       if (step === 'sniff') yield* back(a);
@@ -308,13 +331,47 @@ export function* meetHand(a: Agent): Script {
   }
   if (dares(a, 'climb') && o.what === 'hand' && o.active && r.chance(0.75)) {
     const asked = hub.clock;
-    a.set('stand', { look: o.pos, power: 0.5 });
+    a.set('stand', { look: o.pos, power: 0.8 });
     hub.bus.emit('reach', { id: a.id, what: 'hand' });
     yield () => !o.active || hub.clock - asked > TREAT_WAIT;
   }
   if (o.active && dares(a, 'climb')) yield* a.pose('allogroom', r.range(2.5, 6), { look: o.pos, power: 0.5 });
   else if (o.active) yield* a.pose('sniff', r.range(1.5, 3), { look: o.pos });
   a.bored = clamp(a.bored + (o.what === 'treat' ? 0.4 : 0.22));
+}
+/**
+ * To a place before the hand (or whatever lies at `face`). Right beside it a rat shuffles there, sideways or back, its face to the hand all the
+ * while: on a way as short as that it would walk past, and turn its head through the fingers.
+ */
+function* stepTo(a: Agent, to: Vector3, face: Vector3, how: GoOpts): Script<boolean> {
+  const { body, mover } = a,
+    far = to.distanceTo(body.pos);
+  if (far > 0.08) return yield* a.go(to, how);
+  if (far > 0.01) {
+    toward.subVectors(face, to);
+    toward.addScaledVector(body.up, -toward.dot(body.up)).normalize();
+    mover.settle(to, toward, body.up, 0.3 + 10 * far);
+    yield () => !mover.shifting;
+  }
+  return true;
+}
+const toward = new Vector3();
+/**
+ * A step up or back and round to it, until `to` lies or hangs before its mouth, `off` body sizes ahead of its middle: what is under its chest or
+ * beside its cheek no rat takes hold of.
+ */
+export function* squareUp(a: Agent, to: Vector3, off: number): Script {
+  const { body, size } = a;
+  for (let k = 0; k < 2; k++) {
+    const dx = to.x - body.pos.x,
+      dz = to.z - body.pos.z,
+      ahead = (dx * body.fwd.x + dz * body.fwd.z) / size,
+      side = Math.abs(dx * body.fwd.z - dz * body.fwd.x) / size;
+    if (ahead > off - 0.019 && ahead < off + 0.036 && side < 0.025 && wrong(a, to) < 0.3) return;
+    if (!handSpot(a, to, off * size, t)) return;
+    yield* stepTo(a, t, to, { gait: 'creep' });
+    yield* a.turn(to, 5);
+  }
 }
 /** Quickly home again, to think about it. */
 function* back(a: Agent): Script {
@@ -338,33 +395,24 @@ export function* enjoyTreat(a: Agent): Script {
   const { hub } = a,
     r = hub.rng,
     spot = new Vector3();
-  a.mouthful = 1;
+  a.take('treat', TREAT);
   try {
     if (!dares(a, 'beside') && hub.nav(a.zone)) {
       const h = refuge(a);
       if (h && a.cover < 0.85) {
-        yield* a.go(claim(a, h), { gait: 'run', as: 'carry', holding: 'treat' });
-      } else if (quietSpot(a, spot)) yield* a.go(spot, { gait: 'run', as: 'carry', holding: 'treat' });
+        yield* a.go(claim(a, h), { gait: 'run', as: 'carry' });
+      } else if (quietSpot(a, spot)) yield* a.go(spot, { gait: 'run', as: 'carry' });
     } else {
       gain(a, 0.006);
       if (hub.nav(a.zone)) did(a, 'beside');
     }
-    const secs = r.range(3.5, 6);
-    a.set('eat', { holding: 'treat', power: 0.8, dur: secs });
-    let beat = 0;
-    yield dt => {
-      if ((beat -= dt) <= 0) {
-        beat = 0.34;
-        hub.sound('chew', a.body.pos, 0.45, 1.15);
-      }
-      return a.act.t >= secs;
-    };
+    yield* munch(a, r.range(3.5, 6));
     swallow(a, 0.15);
     if (a.asked) return;
     yield* a.pose('sniff', r.range(0.8, 1.6), { look: hub.offer.active ? hub.offer.pos : null });
     if (r.chance(0.35)) yield* a.pose('groomFace', r.range(1.5, 3.5), { power: 0.5 });
   } finally {
-    a.mouthful = 0;
+    a.letGo();
     a.leave();
   }
 }

@@ -86,3 +86,7 @@ Every channel is real film, shortened, with captions of the "Rat TV" page added.
 - Harvest Mouse Cam: "Rats des moissons (Micromys minutus)", Maison departementale de l'environnement, Sermamagny, France, 2012, https://archive.org/details/2012-09-12_17-04-00RatsDesMoissonsmicromysMinutus, CC BY 3.0 FR (https://creativecommons.org/licenses/by/3.0/fr/): cut shorter, noise taken down, music added.
 - Records, all made before 1926 and public domain in the United States, from archive.org: Kitten on the Keys (Zez Confrey, 1921), Nola (Vincent Lopez, 1922), Funeral March of a Marionette (New Queen's Hall Orchestra, 1919), Danse Macabre (Philadelphia Orchestra, Leopold Stokowski, 1925), William Tell (1914), Aloha Oe (Alma Gluck, 1917), The Blue Danube (1913), The Whistler and His Dog (1905), Liebesfreud (Fritz Kreisler, 1922), The Swan (1923), In a Clock Store (1906).
 - Lettering burnt into the films: Oswald, Barlow, Gelasio, SIL Open Font License 1.1.
+
+# Trailer (not part of the game; made with `app/tools/film.mjs` and `app/tools/cut.mjs`)
+- music: "Glad To Be Stuck Inside" by HoliznaCC0, from the album "Lo-fi And Chill", CC0 1.0. https://freemusicarchive.org/music/holiznacc0/lo-fi-and-chill/glad-to-be-stuck-insidemp3/ (page checked and saved on 2026-12-25; cut to two minutes on whole bars by `app/tools/trailer/music.py`)
+- Everything seen and heard besides is the running game.

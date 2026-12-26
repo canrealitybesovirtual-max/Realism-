@@ -1,4 +1,4 @@
-/** A run in the maze told while it lasts: what the rat is doing this moment, how far it has come, how often it went wrong. */
+/** A run in the maze told while it lasts: what the rat is doing this moment. */
 import type { BehaviourId, GameState, Rat } from '../core/types';
 import { MAZE, MAZE_GOAL, MAZE_START, MAZE_X0, MAZE_Z0 } from '../world/kinds';
 import { cap, they } from './text';
@@ -11,9 +11,8 @@ type Beat = 'start' | 'new' | 'fork' | 'known' | 'again' | 'home' | 'near';
 const WEIGHT: Record<Beat, number> = { start: 0, new: 1, fork: 1, known: 1, again: 2, home: 3, near: 4 };
 
 export class MazeTale {
-  /** Metres and wrong turns so far. */
-  walked = 0;
-  wrong = 0;
+  /** How often it came back to its own track. */
+  private wrong = 0;
   private readonly trod = new Uint8Array(N * N);
   private cell = -1;
   private astray = false;
@@ -21,19 +20,14 @@ export class MazeTale {
   private still = 0;
   private beat: Beat = 'start';
   private since = 0;
-  private x = 0;
-  private z = 0;
   private start = 0;
   private goal = 0;
 
-  /** `at`: where it stands. */
-  begin(at: { x: number; z: number }, s: GameState): void {
+  begin(s: GameState): void {
     this.trod.fill(0);
-    this.walked = this.wrong = this.still = this.since = 0;
+    this.wrong = this.still = this.since = 0;
     this.astray = this.left = false;
     this.beat = 'start';
-    this.x = at.x;
-    this.z = at.z;
     const find = (kind: 'mazeStart' | 'mazeGoal', usual: { i: number; j: number }): number => {
       const it = s.items.find(i => i.kind === kind && i.zone === 'maze');
       return it ? cellAt(it.x, it.z) : usual.j * N + usual.i;
@@ -45,18 +39,13 @@ export class MazeTale {
 
   /** Every frame. True when there is something new to say. */
   follow(dt: number, at: { x: number; z: number }, act: BehaviourId): boolean {
-    const d = Math.hypot(at.x - this.x, at.z - this.z),
-      c = cellAt(at.x, at.z),
+    const c = cellAt(at.x, at.z),
       was = this.beat;
-    this.x = at.x;
-    this.z = at.z;
-    this.walked += d;
     this.since += dt;
     this.still = act === 'sniff' || act === 'rearUp' ? this.still + dt : 0;
     if (c !== this.cell && inside(at.x - MAZE_X0) && inside(at.z - MAZE_Z0)) {
       this.cell = c;
       const known = !!this.trod[c];
-      // Counted as the record counts it: once each time it finds itself back on its own track.
       if (known && !this.astray) this.wrong++;
       this.astray = known;
       this.trod[c] = 1;

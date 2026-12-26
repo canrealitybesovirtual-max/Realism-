@@ -41,7 +41,7 @@ export class Voices {
   private readonly loops: Loop[] = [];
   private readonly lastAt = new Map<string, number>();
   private readonly lastTake = new Map<unknown, number>();
-  private readonly shot: Shot = { takes: [], db: 0, rate: 1, vary: 0, priority: 0, gap: 0, delay: 0 };
+  private readonly shot: Shot = { takes: [], db: 0, rate: 1, vary: 0, priority: 0, gap: 0 };
   private seed = 0x2f6e2b1;
   /** Listener position, kept by the owner. */
   lx = 0;
@@ -128,7 +128,7 @@ export class Voices {
       level = dbGain(db + (s.vary ? 3 : 0) * (this.rnd() - 0.5)) / (p ? REF : 1);
     const src = new AudioBufferSourceNode(this.g.ctx, { buffer: this.buffer, playbackRate: rate }),
       busy = v.until > now,
-      t = now + Math.max(busy ? STEAL : 0, s.delay);
+      t = now + (busy ? STEAL : 0);
     const a = v.gain.gain;
     a.cancelScheduledValues(now);
     if (busy) {

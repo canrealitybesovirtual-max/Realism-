@@ -137,10 +137,41 @@ describe('using things', () => {
     run(k, 0.1);
     expect(field.some((v, i) => v !== was[i])).toBe(true);
     expect(Math.abs(height() - flat)).toBeGreaterThan(0.002);
-    k.w.rake();
+    k.s.housing.beddingClean = 0.2;
     run(k, 0.1);
+    k.s.housing.beddingClean = 1;
+    // (It slumps back, it does not jump.)
+    const dug = height();
+    run(k, 0.05);
+    expect(Math.abs(height() - dug)).toBeLessThan(0.3 * Math.abs(dug - flat));
+    run(k, 2.5);
     expect([...field]).toEqual(was);
     expect(height()).toBeCloseTo(flat, 6);
+  });
+  it('where a thing is lifted off, the bedding slumps in and the dark under it goes; neither jumps', async () => {
+    const k = await make(),
+      { uDug, uShade } = k.w.materials.u,
+      field = (k.w as unknown as { m: { bedding: { field: Float32Array } } }).m.bedding.field,
+      dark = uShade.value.image.data as unknown as Uint8Array;
+    run(k, 0.5);
+    const lay = Float32Array.from(field),
+      fell = Float32Array.from(field),
+      shade = Uint8Array.from(dark),
+      most = { slump: 0, shade: 0 },
+      drawn = uDug.value.version;
+    k.w.take(byKind(k.s, 'tunnel').id, k.s);
+    for (let n = 0; n < 60; n++) {
+      run(k, 1 / 30);
+      field.forEach((y, i) => (most.slump = Math.max(most.slump, Math.abs(y - fell[i]!))));
+      dark.forEach((y, i) => (most.shade = Math.max(most.shade, Math.abs(y - shade[i]!))));
+      fell.set(field);
+      shade.set(dark);
+    }
+    expect(Math.max(...field.map((y, i) => Math.abs(y - lay[i]!)))).toBeGreaterThan(0.008);
+    expect(most.slump).toBeLessThan(0.0035);
+    expect(most.shade).toBeGreaterThan(2);
+    expect(most.shade).toBeLessThan(50);
+    expect(uDug.value.version).toBeGreaterThan(drawn);
   });
   it('chewing wears the block; treats and nesting are taken away', async () => {
     const k = await make(),

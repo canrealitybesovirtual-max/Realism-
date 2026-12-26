@@ -123,12 +123,14 @@ const triple =
   (v, p, log) =>
     Array.isArray(v) && v.length === 3 && v.every(x => typeof x === 'number' && Math.abs(x) < 50) ? [v[0], v[1], v[2]] : (log.push(p), [...def]);
 
-/** Things of the cage. An open lid is only noted while it is open. */
-const placed = (shape: { [K in keyof Omit<PlacedItem, 'lid'>]: Read<PlacedItem[K]> }): Read<PlacedItem> => {
-  const read = obj<Omit<PlacedItem, 'lid'>>(shape);
+/** Things of the cage. An open lid is only noted while it is open, and how high a ramp stands only for a ramp. */
+type Every = Omit<PlacedItem, 'lid' | 'rise'>;
+const placed = (shape: { [K in keyof Every]: Read<PlacedItem[K]> }): Read<PlacedItem> => {
+  const read = obj<Every>(shape);
   return (v, p, log) => {
     const it: PlacedItem = read(v, p, log);
     if (it.kind === 'nestBox' && isObj(v) && v.lid === true) it.lid = true;
+    if (it.kind === 'ramp' && isObj(v) && typeof v.rise === 'number' && v.rise >= 0.08 && v.rise <= 0.24) it.rise = v.rise;
     return it;
   };
 };

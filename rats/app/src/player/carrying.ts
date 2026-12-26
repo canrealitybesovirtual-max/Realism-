@@ -1,23 +1,26 @@
 /**
  * Picking up, carrying, the ride on the shoulder and setting down.
- * The rat's body belongs to its mind; this only says where the hands hold it, and lays the hands to it.
+ * The rat's body belongs to its mind; this says when the hands go where, and `Holding` how they have it.
  */
-import { Raycaster, Vector3 } from 'three';
-import type { NavHit, RatId, RatView, Where } from '../core/types';
+import { Vector3 } from 'three';
+import type { NavHit, RatId, Where } from '../core/types';
 import { CAGE } from '../world/kinds';
 import { fromEye, level, say, until, wait, type Ctx, type Task } from './ctx';
-import { POINT } from './hand/limb';
-import { DOOR, FREE, LADEN, WALL, doorY, doorZ } from './reach';
-import { clamp, smooth } from './rig';
+import { glide } from './ease';
+import { lowest } from './hand/lie';
+import { POINT, type Limb } from './hand/limb';
+import type { Side } from './hand/model';
+import { DOWN, Holding, UP } from './holding';
+import { DOOR, LADEN, LYING, WALL, WRISTY, doorY, doorZ, grip, handTurn, turnAside, wayOut } from './reach';
+import { clamp, smooth, wrap } from './rig';
 import { homeOf } from './touching';
 import { EYE } from './walk';
 
 /** Trust it takes to be fine with being lifted, and with sitting on a shoulder (the steps of the mind's own ladder). */
 export const EASY = 0.58,
   RIDES = 0.7;
-const UP = new Vector3(0, 1, 0),
-  DOWN = new Vector3(0, -1, 0);
-const UPWARD = new Raycaster(new Vector3(), UP, 0, 0.12);
+/** How far behind the door the hands set down, at least (m). */
+const BEHIND = 0.25;
 const p = new Vector3(),
   q = new Vector3(),
   f = new Vector3(),
@@ -28,30 +31,42 @@ const p = new Vector3(),
 const LOW: Partial<Record<Where, number>> = { floor: 0.72, bed: 1.02 };
 /** Room between the point under its belly and what covers the lower part of the picture. */
 const CHIN = 0.032;
-type Hold = 'none' | 'over' | 'palm' | 'both';
+/** Of an open hand: its back in the middle, which lies on the ground, and how far the fingertips are from the hollow of the palm. */
+const BACK = new Vector3(-0.022, 0.024, -0.083),
+  LONG = 0.092,
+  WRIST = 0.083;
+/** The middle of the body lies a little toward the fingers, clear of the heel of the hand. */
+const FORTH = 0.012;
+/** Ways to come at a rat with an open hand, flattest first (sine of the slope). */
+const STEEP = [0, 0.5, 0.75, 0.88];
+const TRY = grip(),
+  at = new Vector3();
+/** Behind the wire, or so near before it. (The desk stands beside the cage and reaches as far back.) */
+const caged = (at: Vector3, near = 0): boolean => at.x < WALL + near && at.z > CAGE.z0 - 0.06 && at.z < CAGE.z1 + 0.06;
 
 export class Carrying {
   holding: RatId | null = null;
   shoulder: RatId | null = null;
   /** The one the hands are going for just now. */
   after: RatId | null = null;
-  /** Where the hands hold it: the point under its belly. */
-  readonly pos = new Vector3();
-  private readonly vel = new Vector3();
-  private readonly goal = new Vector3();
-  private readonly last = new Vector3();
-  private hold: Hold = 'none';
+  /** Hands that take a rat or set one down keep the feet where they are. */
+  still = false;
+  readonly holds: Holding;
   private guided = false;
-  private pace = 0.5;
-  private yaw = 0;
+  /** What is held has come to its place before the chest. */
+  private there = false;
   private readonly perch = new Vector3();
   private readonly perchVel = new Vector3();
+  /** Which shoulder that is. */ private on: Side = 1;
   private peek = 0;
   private nextPeek = 9;
   private fetched = false;
+  /** Which way the one on the shoulder looks from the way you do. */ private facing = 0;
   private low = 0;
 
-  constructor(private readonly c: Ctx) {}
+  constructor(private readonly c: Ctx) {
+    this.holds = new Holding(c);
+  }
 
   private rt(id: RatId) {
     return this.c.minds().runtimes.get(id);
@@ -64,7 +79,7 @@ export class Carrying {
         at = k === 'holding' ? 'hand' : 'shoulder';
       if (id && (!rats[id] || (rats[id]!.where !== at && !this.c.busy))) {
         this[k] = null;
-        if (k === 'holding') this.hold = 'none';
+        if (k === 'holding') this.letGo();
       }
     }
     if (this.fetched || this.c.busy) return;
@@ -75,14 +90,15 @@ export class Carrying {
         if (this.holding || !this.rt(id)) this.sendHome(id);
         else {
           this.holding = id;
-          this.hold = 'both';
-          this.pos.copy(this.rt(id)!.body.pos);
+          this.holds.take(this.rt(id)!, 'both');
+          this.holds.open(false, true);
           this.c.minds().stimulus({ kind: 'release', ratId: id, zone: 'hand' });
         }
       } else if (r.where === 'shoulder' && r.id !== this.shoulder) {
         if (this.shoulder || !this.rt(id)) this.sendHome(id);
         else {
           this.shoulder = id;
+          this.on = this.c.main.side;
           this.perch.copy(this.rt(id)!.body.pos);
           this.c.minds().stimulus({ kind: 'release', ratId: id, zone: 'shoulder' });
         }
@@ -109,44 +125,52 @@ export class Carrying {
       low = lean ? middle - clamp(half * 0.5, 0.06, 0.2) : Math.max(-0.7, 0.92 * middle - clamp(half * 0.8, 0.13, 0.25)),
       // But always clear of the card and the buttons, however low the window is: chin and paws hang a little below the hands' hollow.
       under = Math.max(cover.bottom, cover.keys);
-    return fromEye(c, aside, under ? Math.max(low, middle + Math.min(0.02, (2 * under - 1) * half + CHIN)) : low, near, out);
+    fromEye(c, aside, under ? Math.max(low, middle + Math.min(0.02, (2 * under - 1) * half + CHIN)) : low, near, out);
+    // Right before the cage they keep off the wire, and pass over the leaf of its open door.
+    if (out.z > CAGE.z0 - 0.15 && out.z < CAGE.z1 + 0.15 && out.y < c.space.top + 0.06) {
+      out.x = Math.max(out.x, WALL + 0.19);
+      const { hingeX, hingeZ, swing } = CAGE.door,
+        leaf = DOOR.z1 - DOOR.z0,
+        by = Math.hypot(out.x - hingeX - 0.5 * leaf * Math.sin(swing), out.z - hingeZ + 0.5 * leaf * Math.cos(swing));
+      if (!lean && c.state.housing.doorOpen) out.y += Math.max(0, DOOR.y1 + 0.08 - out.y) * smooth(0.42, 0.3, by);
+    }
+    return out;
   }
-  private shoulderSpot(out: Vector3, peek: number): Vector3 {
+  private shoulderSpot(out: Vector3, peek: number, side = this.on): Vector3 {
     const { c } = this,
       half = Math.tan((c.stage.camera.fov * Math.PI) / 360) * c.stage.camera.aspect,
       fwd = 0.02 + 0.075 * peek,
-      side = Math.max(0.135, 0.17 - 0.045 * peek, Math.min(0.17, (fwd + 0.095) * half * 0.9));
-    return fromEye(c, side * c.main.side, -0.185 + 0.05 * peek, fwd, out);
+      far = Math.max(0.135, 0.17 - 0.045 * peek, Math.min(0.17, (fwd + 0.095) * half * 0.9));
+    return fromEye(c, far * side, -0.185 + 0.05 * peek, fwd, out);
   }
 
+  /** Before the hands move. */
   update(dt: number): void {
-    this.ease = 1 - Math.exp(-dt * 8);
     this.sync();
-    const { c } = this,
+    const { c, holds } = this,
       id = this.holding;
     if (id && this.rt(id)) {
-      if (!this.guided) {
-        this.front(this.goal);
-        this.pace = 2.2;
-        const { x, z } = level(c, -0.93 * c.main.side, 0, -0.32, w);
-        this.yaw = Math.atan2(x, z);
+      holds.see(this.rt(id)!);
+      if (this.guided) this.there = false;
+      else {
+        this.front(holds.goal);
+        // (Calmly to there from wherever that was, and then with every step and turn.)
+        this.there ||= holds.off < 0.05;
+        holds.pace = this.there ? 2.2 : 0.75 + c.walker.speed;
+        holds.eager = 13;
       }
-      this.glide(this.pos, this.vel, this.goal, this.guided ? 6 : 13, this.pace, dt);
-      const speed = this.last.distanceTo(this.pos) / Math.max(dt, 1e-3);
-      this.last.copy(this.pos);
-      c.watch.copy(this.pos);
+      // (On the way to the door it straightens.)
+      if (!holds.pinned) this.aside *= Math.exp(-dt * 2.5);
+      holds.aim(dt, this.lead);
       // Bending down with a rat in the hands: the eyes sink no faster than the hands do.
-      if (c.bend) c.bend = clamp(this.pos.y + 0.5, this.low, EYE);
-      c.minds().stimulus({
-        kind: 'held',
-        ratId: id,
-        pos: p.copy(this.pos).addScaledVector(this.vel, 1 / 18),
-        steady: clamp(1.1 - speed * 0.9, 0, 1),
-        yaw: this.yaw,
-      });
-      this.hands(id);
+      if (c.bend) c.bend = clamp(holds.pos.y + 0.5, this.low, EYE);
     }
-    const up = this.shoulder;
+    this.ride(dt);
+  }
+  /** The one on the shoulder goes wherever the shoulder goes, whatever the hands do. */
+  ride(dt: number): void {
+    const { c } = this,
+      up = this.shoulder;
     if (up && this.rt(up)) {
       // It sits still most of the time; now and then it leans forward past your cheek to see where you are going.
       this.nextPeek -= dt;
@@ -154,94 +178,74 @@ export class Carrying {
       const out = this.nextPeek < 5.5 && !c.state.settings.reducedMotion ? smooth(5.5, 4.6, this.nextPeek) * smooth(0, 0.9, this.nextPeek) : 0;
       this.peek += (out - this.peek) * (1 - Math.exp(-dt * 3));
       this.shoulderSpot(q, this.peek);
-      this.glide(this.perch, this.perchVel, q, 30, 9, dt);
-      level(c, -0.12 * c.main.side * this.peek, 0, 1, w);
+      glide(this.perch, this.perchVel, q, 30, 9, dt);
+      this.facing += wrap(0.12 * this.on * this.peek - this.facing) * (1 - Math.exp(-dt * 4));
       c.minds().stimulus({
         kind: 'held',
         ratId: up,
-        pos: p.copy(this.perch).addScaledVector(this.perchVel, 1 / 18),
+        pos: this.perch,
         steady: clamp(1.2 - c.walker.speed * 0.25, 0.3, 1),
-        yaw: Math.atan2(w.x, w.z),
+        yaw: c.rig.now.yaw + Math.PI + this.facing,
       });
     }
   }
-  private glide(at: Vector3, vel: Vector3, goal: Vector3, k: number, top: number, dt: number): void {
-    const x = v.subVectors(at, goal),
-      len = x.length(),
-      most = (2 * top) / k;
-    if (len > most) x.multiplyScalar(most / len);
-    w.copy(at).sub(x);
-    const e = Math.exp(-k * dt);
-    n.copy(vel).addScaledVector(x, k).multiplyScalar(dt);
-    vel.addScaledVector(n, -k).multiplyScalar(e);
-    at.copy(w).add(x.add(n).multiplyScalar(e));
+  /** After they have: the rat is where they have it, in this very frame. */
+  settle(dt: number): void {
+    const { holds, holding: id } = this;
+    if (!id || holds.kind === 'none') return;
+    holds.settle(dt);
+    this.c.minds().stimulus({ kind: 'held', ratId: id, pos: holds.pos, steady: clamp(1.1 - holds.speed(dt) * 0.9, 0, 1), yaw: holds.yaw });
   }
-
-  /** Lay the hands to where the rat really is. */
-  private hands(id: RatId): void {
+  /** Nothing in the hands any more. */
+  private letGo(): void {
+    this.holding = null;
+    this.guided = false;
+    this.holds.drop();
+    this.c.main.rest();
+    this.c.off.rest();
+  }
+  /** Brings a point of the working hand somewhere: through the door when that is in the cage, else straight from where one stands. */
+  private readonly lead = (at: Vector3, back: Vector3, slope: number): void =>
+    // (An open hand keeps level, whatever way its arm has to come.)
+    this.bring(at, back, back === DOWN && caged(at) ? slope + this.dips(at, this.c.main.goal.via) : slope, POINT.palm, LADEN);
+  /** How much the fingers point down of themselves in there, for the door is higher than what one reaches for. */
+  private dips(at: Vector3, via: Vector3): number {
+    return 0.45 * clamp((at.y - via.y) / Math.max(0.16, Math.hypot(at.x - WALL - 0.05, at.z - via.z)), -1.1, 0.5);
+  }
+  private bring(at: Vector3, back: Vector3, slope: number, local: Vector3, give: number): void {
     const { c } = this,
-      m = c.main,
-      o = c.off,
-      view = c.views().get(id),
-      rt = this.rt(id)!;
-    if (!view) return;
-    const s = rt.morph.scale,
-      F = rt.body.fwd;
-    q.copy(view.root.position);
-    m.haste = 22;
-    m.top = 2.6;
-    c.props.show(m.arm, null);
-    if (this.hold === 'over') {
-      // From above, thumb and fingers either side of the chest.
-      m.pose = 'scoop';
-      q.addScaledVector(F, 0.018 * s);
-      q.y += 0.054 * s;
-      this.bring(m, q, UP, 0.5);
-      o.rest();
+      l = c.main;
+    if (caged(at, l.inCage ? 0.2 : 0.06)) {
+      l.into(c.space, at, local, back, slope, null, give, this.aside);
       return;
     }
-    const right = level(c, 1, 0, 0, n),
-      chest = F.dot(right) * m.side > 0 ? m : o,
-      seat = chest === m ? o : m;
-    m.pose = o.pose = 'cradle';
-    if (this.hold === 'palm') {
-      q.y += 0.002;
-      this.bring(m, q, DOWN, -0.05);
-      o.rest();
-      return;
-    }
-    o.haste = 22;
-    o.top = 2.6;
-    for (let i = 0; i < 2; i++) {
-      const l = i ? seat : chest,
-        along = i ? -0.05 : 0.034;
-      p.copy(q).addScaledVector(F, along * s);
-      const under = this.belly(view, p);
-      this.rise[i]! += (under - this.rise[i]!) * this.ease;
-      p.y += 0.002 + this.rise[i]!;
-      level(c, -0.42 * l.side, 0.1, 1, f);
-      l.to(p, POINT.palm, f, DOWN);
-    }
+    // (Straight down at one's feet it still comes from the front.)
+    f.subVectors(at, c.stage.camera.position).setY(0);
+    level(c, 0, 0, 0.12, n);
+    turnAside(f.add(n).normalize(), this.aside).y -= slope;
+    l.to(at, local, f, back);
   }
-  private readonly rise = [0, 0];
-  private ease = 0;
-  /** How far the belly hangs above the feet's level here: a tense rat stands off the hands, a calm one melts into them. */
-  private belly(view: RatView, at: Vector3): number {
-    const r = UPWARD.ray;
-    r.origin.copy(at);
-    r.origin.y -= 0.06;
-    const d = view.raycast(UPWARD);
-    return d === null ? 0 : clamp(d - 0.06 - 0.002, 0, 0.032);
+  /** From both hands onto the one that is the main one now. */
+  private *onto(): Task {
+    const { c, holds } = this;
+    if (holds.kind !== 'both') return;
+    // (First it is taken into both to the end: half way there the one hand still has it from above.)
+    yield* until(() => holds.settled, 3);
+    holds.close();
+    yield* until(() => holds.both === 0, 1);
+    c.off.rest();
+    holds.grasp('palm');
   }
-  private bring(l: Ctx['main'], at: Vector3, back: Vector3, slope: number): void {
-    const { c } = this;
-    if (at.x < WALL + 0.06 || (l.inCage && at.x < WALL + 0.2)) l.into(c.space, at, POINT.palm, back, slope, null, this.holding ? LADEN : FREE);
-    else {
-      f.subVectors(at, c.stage.camera.position);
-      f.y *= 0.2;
-      f.normalize();
-      f.y -= slope * 0.5;
-      l.to(at, POINT.palm, f, back);
+  /** Something for one hand to do, this one, with the rat on the other meanwhile. What comes `after` that may take it from there. */
+  *oneHanded(free: Side, t: Task, after: Task | null = null): Task {
+    const { c, holds } = this;
+    c.hand(free > 0 ? -1 : 1);
+    yield* this.onto();
+    try {
+      yield* t;
+      if (after) yield* after;
+    } finally {
+      if (this.holding && holds.kind === 'palm') holds.open();
     }
   }
 
@@ -269,226 +273,432 @@ export class Carrying {
   }
   /** Pick a rat up: from the cage by way of the door, or from bed, desk or floor. */
   *lift(id: RatId, willing: boolean): Task {
-    const { c } = this,
-      on = this.rt(id)?.body.pos;
-    if (on && c.state.rats[id]?.where === 'cage') c.suit(p.copy(on).setY(on.y + 0.04));
-    const m = c.main,
+    const { c, holds } = this,
       r = c.state.rats[id],
       rt = this.rt(id);
     if (!r || !rt) return;
-    const inCage = r.where === 'cage';
+    const { pos } = rt.body,
+      inCage = r.where === 'cage',
+      zone = r.where;
+    if (inCage) {
+      c.suit(at.copy(pos).setY(pos.y + 0.04));
+      if (willing || r.trust >= 0.3) {
+        holds.take(rt, 'none');
+        c.suit(pos, l => this.slides(l));
+      }
+    }
+    const m = c.main;
     if (c.selected) c.selected = id;
-    c.bend = this.low = LOW[r.where] ?? 0;
+    c.bend = this.low = LOW[zone] ?? 0;
     c.watch.copy(rt.body.pos);
     this.after = id;
+    this.still = true;
     try {
       if (inCage && !c.state.housing.doorOpen) return void say(c, 'Open the cage door first.');
-      if (!willing) {
-        // Follow it, unhurried. One that keeps running is not picked up: chasing would undo weeks of patience.
-        let t = 0,
-          hurry = 0,
-          short = 0;
-        const under = r.trust >= 0.3;
-        m.pose = 'relaxed';
-        c.props.show(m.arm, null);
-        for (;;) {
-          if (!c.views().has(id) || r.where !== (inCage ? 'cage' : r.where)) return;
-          c.views().get(id)!.backPos(p);
-          c.watch.copy(p);
-          const near = Math.hypot(m.at.x - m.goal.at.x, m.at.z - m.goal.at.z) < 0.08 && m.shown;
-          m.haste = 8;
-          m.top = near ? 0.4 : r.trust >= EASY ? 0.85 : 0.6;
-          if (under) {
-            // Friends get an open hand that slides in beside them, low, and then goes under.
-            m.pose = near ? 'cradle' : 'offer';
-            v.subVectors(p.copy(rt.body.pos), inCage ? VIA.copy(m.goal.via) : c.stage.camera.position)
-              .setY(0)
-              .normalize();
-            p.addScaledVector(v, -0.055);
-            p.y += near ? 0.03 : 0.045;
-            this.bring(m, p, DOWN, 0);
-          } else {
-            m.pose = near ? 'scoop' : 'relaxed';
-            p.y += near ? 0.006 : 0.05;
-            this.bring(m, p, UP, 0.4);
-          }
-          if (
-            inCage &&
-            c.world.cover(rt.body.pos, 'cage') > 0.85 &&
-            c.space.placed.some(b => (b.kind === 'nestBox' || b.kind === 'tunnel') && Math.hypot(b.x - p.x, b.z - p.z) < 0.16)
-          )
-            return void say(c, `${r.name} is tucked away inside. Let ${r.sex === 'f' ? 'her' : 'him'} come out first.`);
-          c.minds().stimulus({ kind: 'offer', pos: m.at, what: 'hand' });
-          if (near && m.gap < 0.03) break;
-          const dt: number = yield;
-          t += dt;
-          // Beside the door the wire is in the way: say so at once, and wait there with an open hand in case it comes.
-          const told = short > 1.2;
-          if (inCage && m.goal.share < 1 && t > 0.8) short += dt;
-          if (!told && short > 1.2) this.beyond(id);
-          if (rt.body.speed > 0.35 && m.gap < 0.35) hurry += dt;
-          if (told && t > 6) return;
-          if (t > 6 || hurry > 1.6) return void say(c, `${r.name} would rather not be picked up now. Sit still for a while, or offer a treat.`);
-        }
-        c.minds().stimulus({ kind: 'offer', pos: m.at, what: null });
-        yield* wait(0.12);
-      }
+      const how = yield* this.reach(id, willing);
+      if (!how) return;
+      c.minds().stimulus({ kind: 'offer', pos: m.at, what: null });
       const gentle = willing || (r.trust >= 0.17 && rt.mood.fear < 0.5);
       c.minds().stimulus({ kind: 'grab', ratId: id, gentle });
       this.holding = id;
-      this.beyond(null);
-      this.pos.copy(rt.body.pos);
-      this.last.copy(this.pos);
-      this.vel.set(0, 0, 0);
       this.guided = true;
-      this.hold = willing || r.trust >= 0.3 ? 'palm' : 'over';
-      this.yaw = Math.atan2(rt.body.fwd.x, rt.body.fwd.z);
-      this.pace = 0.22;
+      this.beyond(null);
+      holds.take(rt, how);
+      if (how === 'over') {
+        holds.grasp('over');
+        holds.pinned = true;
+        // Down with its back, which it makes low, and round it.
+        for (let t = 0, dt = 0; t < 0.3; t += dt = yield) this.over(0, dt, true);
+      } else yield* this.under();
+      holds.grasp(how);
       if (inCage) yield* this.out();
       else {
-        this.goal.copy(this.pos);
-        this.goal.y += 0.14;
-        this.pace = 0.4;
-        yield* until(() => this.pos.distanceTo(this.goal) < 0.03, 1.2);
+        holds.goal.y += 0.12;
+        holds.pace = 0.35;
+        yield* until(() => holds.pos.distanceTo(holds.goal) < 0.03, 1.2);
       }
-      this.hold = 'both';
-      this.guided = false;
+      holds.open(how === 'over');
       if (!gentle && r.trust < 0.3) say(c, `${r.name} was frightened by that. A hand held out quietly works better.`);
     } finally {
       c.bend = 0;
+      this.still = false;
       this.after = null;
-      if (this.holding !== id) {
-        m.rest();
-      } else {
-        this.guided = false;
-        if (this.hold !== 'none') this.hold = 'both';
-      }
       c.minds().stimulus({ kind: 'offer', pos: m.at, what: null });
+      if (this.holding !== id) m.rest();
+      else if (holds.kind === 'palm' || holds.kind === 'over') this.leave(id, zone);
+      this.guided = false;
+    }
+  }
+  /** Broken off with only one hand at it: it is let go where it is. */
+  private leave(id: RatId, zone: Where): void {
+    this.c.minds().stimulus({ kind: 'release', ratId: id, zone });
+    this.letGo();
+  }
+  /**
+   * The hand comes to a rat, unhurried, and follows it: how it can have it then, or null when that comes to nothing. One that keeps running is not
+   * picked up: chasing would undo weeks of patience.
+   */
+  private *reach(id: RatId, willing: boolean): Generator<void, 'palm' | 'over' | null, number> {
+    const { c, holds } = this,
+      m = c.main,
+      r = c.state.rats[id]!,
+      rt = this.rt(id)!,
+      zone = r.where;
+    // Friends get an open hand that slides in under them. One that does not know you is taken from above, round the back, and so is one down in a box
+    // or where there is no way in beside it.
+    const strange = r.trust < 0.3 && !willing;
+    let t = 0,
+      hurry = 0,
+      short = 0,
+      asked = 0,
+      step = 0,
+      above = strange;
+    this.aside = 0;
+    for (;;) {
+      if (!c.views().has(id) || r.where !== zone) return null;
+      c.watch.copy(rt.body.pos).y += 0.05;
+      const near = Math.hypot(m.at.x - m.goal.at.x, m.at.z - m.goal.at.z) < 0.08 && m.shown;
+      m.haste = 8;
+      m.top = near ? 0.4 : r.trust >= EASY ? 0.85 : 0.6;
+      holds.take(rt, 'none');
+      if (!strange && zone === 'cage' && (!t || (t > asked && (!near || m.goal.share < 1)))) {
+        above = !!c.space.openNest(rt.body.pos) || !this.slides(m);
+        asked = t + 0.4;
+      }
+      if (above) this.over(near ? 0 : 0.05, step);
+      else this.beside(1);
+      if (
+        zone === 'cage' &&
+        c.world.cover(rt.body.pos, 'cage') > 0.85 &&
+        c.space.placed.some(b => (b.kind === 'nestBox' || b.kind === 'tunnel') && Math.hypot(b.x - rt.body.pos.x, b.z - rt.body.pos.z) < 0.16)
+      ) {
+        say(c, `${r.name} is tucked away inside. Let ${r.sex === 'f' ? 'her' : 'him'} come out first.`);
+        return null;
+      }
+      c.minds().stimulus({ kind: 'offer', pos: m.at, what: 'hand' });
+      const there = m.goal.share === 1 || (above && this.nearly());
+      if (near && m.gap < 0.02 && there && m.turn.angleTo(m.goal.turn) < 0.3) return above ? 'over' : 'palm';
+      const dt: number = yield;
+      t += step = dt;
+      // Beside the door the wire is in the way: say so at once, and wait there with an open hand in case it comes.
+      const told = short > 1.2;
+      if (zone === 'cage' && !there && t > 0.8) short += dt;
+      if (!told && short > 1.2) this.beyond(id);
+      if (rt.body.speed > 0.35 && m.gap < 0.35) hurry += dt;
+      if (t > 6 || hurry > 1.6) {
+        // (One thing is said, not two.)
+        if (told) return null;
+        say(c, `${r.name} would rather not be picked up now. Sit still for a while, or offer a treat.`);
+        return null;
+      }
+    }
+  }
+  /**
+   * Where a hand is that lies on the ground palm up with its fingers toward the rat (in `p`: the middle of its back), and how steeply they point down:
+   * `share` 1 just before it touches .. 0 all the way under its middle. `via`: where its arm comes through the door. `steep`: sine of how far they point
+   * down to begin with, when there is no room to lie flat.
+   */
+  private slot(share: number, via: Vector3, steep: number): number {
+    const { c, holds } = this,
+      pos = holds.spot,
+      inside = caged(pos);
+    // The way the arm comes.
+    if (inside) v.set(Math.min(pos.x - WALL - 0.05, -0.16), 0, pos.z - via.z);
+    else {
+      v.subVectors(pos, c.stage.camera.position).setY(0);
+      v.add(level(c, 0, 0, 0.12, n));
+    }
+    v.normalize();
+    const flank = holds.flank(v.x, v.z) + 0.008;
+    p.copy(pos).addScaledVector(v, FORTH - (flank + LONG * Math.sqrt(1 - steep * steep) + FORTH) * share);
+    if (!inside) return 0;
+    // Near the door the wrist stays above its sill, and only the fingertips come down to the ground.
+    const deep = WALL - p.x + v.x * WRIST,
+      sin = Math.max(steep * smooth(0.45, 1, share), Math.min(0.8, (0.09 / (LONG + WRIST + Math.min(0, deep))) * smooth(0.06, 0, deep)));
+    p.y += LONG * sin;
+    return sin / Math.sqrt(1 - sin * sin) + this.dips(p, via);
+  }
+  private beside(share: number): void {
+    const m = this.c.main;
+    this.aside = 0;
+    m.pose = 'under';
+    m.around = null;
+    this.bring(p, DOWN, this.slot(share, m.goal.via, this.steep), BACK, LYING);
+    m.goal.at.y += this.holds.spot.y + 0.003 - lowest(m.goal.at, m.goal.turn, m.side);
+  }
+  /** Whether a hand can lie there beside it and get under it from there, and how steeply it has to come. */
+  private slides(l: Limb): boolean {
+    this.steep = 0;
+    if (!caged(this.holds.pos)) return true;
+    TRY.via.copy(l.goal.via);
+    if (!this.fits(l, 0.2, 0)) return false;
+    return STEEP.some(s => this.fits(l, 1, (this.steep = s)));
+  }
+  private fits(l: Limb, share: number, steep: number): boolean {
+    let ok = false;
+    // (The way in and the place depend on each other: a second look settles it.)
+    for (let k = 0; k < 2; k++) {
+      TRY.age = 99;
+      const slope = this.slot(share, TRY.via, steep);
+      ok = this.c.space.reach(p, BACK, DOWN, slope, l.side, TRY, null, LYING);
+    }
+    // While its wrist is in the doorway a hand points straight in, whatever is wanted of it.
+    return ok && smooth(WALL - 0.03, WALL + 0.12, TRY.at.x) * Math.acos(Math.min(1, -q.set(0, 0, -1).applyQuaternion(TRY.turn).x)) < 0.2;
+  }
+  private steep = 0;
+  /** Above its back, thumb and fingers either side, so far (m) from touching it. */
+  private over(high: number, dt: number, close = false): void {
+    const { holds } = this,
+      m = this.c.main;
+    this.across(dt);
+    holds.clasp(m);
+    if (!close) m.around = null;
+    this.bring(holds.ribs(p), UP, 0.4, POINT.palm, LYING);
+    m.goal.at.y += high - holds.free(m, -1, !close);
+  }
+  /** Whether a hand that cannot get all the way comes down on it all the same, a finger's width from where it was to be. */
+  private nearly(): boolean {
+    const { goal, side } = this.c.main;
+    p.copy(POINT.palm).x *= side;
+    p.applyQuaternion(goal.turn).add(goal.at);
+    return Math.hypot(p.x - this.holds.ribs(q).x, p.z - q.z) < 0.022;
+  }
+  /** A hand from above comes across its back, as far as a wrist turns that way: along it the fingers would stand on it. */
+  private across(dt: number): void {
+    const { holds, c } = this,
+      { via } = c.main.goal,
+      { pos } = holds;
+    if (caged(pos)) v.set(Math.min(pos.x - WALL - 0.05, -0.16), 0, pos.z - via.z);
+    else v.subVectors(pos, c.stage.camera.position);
+    const off = holds.yaw - Math.atan2(v.x, v.z),
+      a = wrap(off + Math.PI / 2),
+      b = wrap(off - Math.PI / 2),
+      // (The way it is turned already counts for a little.)
+      to = Math.abs(a - this.aside) < Math.abs(b - this.aside) ? a : b;
+    this.aside += (clamp(to, -WRISTY, WRISTY) - this.aside) * (1 - Math.exp(-dt * 6));
+  }
+  /** How far the hand is turned aside from the way its arm comes. */
+  private aside = 0;
+  /** Slide in under it: it rises by what comes under it, and sits still meanwhile. */
+  private *under(): Task {
+    const { holds } = this,
+      m = this.c.main;
+    holds.pinned = true;
+    m.haste = 24;
+    m.top = 1;
+    const long = 0.6 + 0.25 * this.steep;
+    for (let t = 0; t < long + 0.12; ) {
+      t += yield;
+      this.beside(1 - smooth(0, long, t));
+      // As far as the arm gets, or there is room behind it.
+      if (m.goal.share < 1) break;
     }
   }
   /** From wherever it is in the cage, up a little, to the door and out. */
   private *out(): Task {
-    // (Out of an open nest box over its walls.)
-    const deep = this.c.space.openNest(this.pos),
-      y = deep ? DOOR.y1 - 0.09 : clamp(this.pos.y + 0.05, DOOR.y0 + 0.035, DOOR.y1 - 0.09);
-    this.goal.set(this.pos.x, deep ? y + 0.06 : Math.max(y, this.pos.y + 0.03), this.pos.z);
-    yield* until(() => this.pos.y > this.goal.y - 0.02, 1.2);
-    this.pace = 0.5;
-    this.goal.set(WALL - 0.09, y, doorZ);
+    const { holds } = this,
+      { pos, goal } = holds,
+      // (Out of an open nest box over its walls.)
+      deep = this.c.space.openNest(pos),
+      y = deep ? DOOR.y1 - 0.12 : clamp(pos.y + 0.05, ...this.gate);
+    holds.pace = 0.22;
+    holds.eager = 6;
+    goal.set(pos.x, deep ? y + 0.06 : Math.max(y, pos.y + 0.03), pos.z);
+    yield* until(() => pos.y > goal.y - 0.02, 1.2);
+    holds.pace = 0.5;
+    goal.set(WALL - 0.09, y, doorZ);
     // Lined up with the opening is enough: the next move carries on from there without a stop.
-    yield* until(() => this.pos.distanceTo(this.goal) < 0.1 && Math.abs(this.pos.z - doorZ) < 0.04, 2.6);
-    const { x, z } = level(this.c, 0, 0, -1, w);
-    this.yaw = Math.atan2(x, z);
-    this.goal.set(WALL + 0.2, y + 0.02, doorZ - 0.02);
-    yield* until(() => this.pos.x > WALL + 0.13, 1.6);
+    yield* until(() => pos.distanceTo(goal) < 0.1 && Math.abs(pos.z - doorZ) < 0.04, 2.6);
+    goal.set(WALL + 0.2, y + 0.02, doorZ - 0.02);
+    yield* until(() => pos.x > WALL + 0.13, 1.6);
+  }
+
+  /** Lowest and highest that a rat can be when one hand takes it through the door: that hand is under it or over it. */
+  private get gate(): readonly [number, number] {
+    return this.holds.kind === 'palm' ? [DOOR.y0 + 0.074, DOOR.y1 - 0.085] : [DOOR.y0 + 0.01, DOOR.y0 + 0.035];
   }
 
   // ─────────────────────────────── shoulder
   *toShoulder(): Task {
-    const { c } = this,
+    const { c, holds } = this,
       id = this.holding;
     if (!id || this.shoulder) return;
     const r = c.state.rats[id]!;
     if (r.trust < RIDES - 0.04) return void say(c, `${r.name} does not feel safe enough up there yet.`);
     this.guided = true;
-    this.pace = 0.5;
-    for (let t = 0; t < 1.5; ) {
-      this.shoulderSpot(this.goal, 0.4);
-      if (t < 0.5) fromEye(c, 0.1 * c.main.side, -0.16, 0.3, this.goal);
-      const a = level(c, 0, 0, 1, w);
-      this.yaw = Math.atan2(a.x, a.z);
-      if (t > 0.6 && this.pos.distanceTo(this.goal) < 0.05) break;
-      t += yield;
+    try {
+      for (let t = 0; t < 1.5; ) {
+        // (Walking on, the hands go along.)
+        holds.pace = 0.5 + c.walker.speed;
+        this.shoulderSpot(holds.goal, 0.4, c.main.side);
+        if (t < 0.5) fromEye(c, 0.1 * c.main.side, -0.16, 0.3, holds.goal);
+        if (t > 0.6 && holds.pos.distanceTo(holds.goal) < 0.05 + 0.1 * c.walker.speed) break;
+        t += yield;
+      }
+    } finally {
+      this.guided = false;
     }
     if (this.holding !== id) return;
-    this.perch.copy(this.pos);
-    this.perchVel.copy(this.vel);
+    this.mount();
+    // The hands sink away from under it no faster than it can shift its weight.
+    c.main.top = c.off.top = 0.6;
+  }
+  /** What the hands hold sits on the shoulder from now on. */
+  mount(): void {
+    const { holds, holding: id } = this;
+    if (!id) return;
+    this.perch.copy(holds.pos);
+    this.perchVel.copy(holds.vel);
+    this.facing = wrap(holds.yaw - this.c.rig.now.yaw - Math.PI);
     this.shoulder = id;
-    this.holding = null;
-    this.hold = 'none';
-    this.guided = false;
+    this.on = this.c.main.side;
     this.nextPeek = 6;
-    c.minds().stimulus({ kind: 'release', ratId: id, zone: 'shoulder' });
-    c.main.rest();
-    c.off.rest();
+    this.c.minds().stimulus({ kind: 'release', ratId: id, zone: 'shoulder' });
+    this.letGo();
   }
   *fromShoulder(): Task {
-    const { c } = this,
+    const { c, holds } = this,
       id = this.shoulder;
     if (!id || this.holding) return;
-    this.shoulderSpot(q, 0.3);
-    for (const l of [c.main, c.off]) {
-      l.pose = 'cup';
-      l.haste = 12;
-      l.top = 2;
-      level(c, -0.86 * l.side, 0.14, 0.5, f);
-      l.to(p.copy(q).addScaledVector(level(c, 1, 0, 0, w), 0.04 * l.side), POINT.palm, f, DOWN);
+    let there = false;
+    try {
+      for (let t = 0; t < 0.4; t += yield)
+        for (const l of [c.main, c.off]) {
+          this.shoulderSpot(q, 0.3);
+          l.pose = 'cup';
+          l.haste = 12;
+          l.top = 2 + c.walker.speed;
+          level(c, -0.86 * l.side, 0.14, 0.5, f);
+          l.to(p.copy(q).addScaledVector(level(c, 1, 0, 0, w), 0.04 * l.side), POINT.palm, f, DOWN);
+        }
+      there = true;
+    } finally {
+      // (Called away meanwhile, neither of them stays up there.)
+      if (!there) for (const l of [c.main, c.off]) l.rest();
     }
-    yield* wait(0.4);
-    if (this.shoulder !== id) return;
-    this.pos.copy(this.perch);
-    this.last.copy(this.pos);
-    this.vel.set(0, 0, 0);
+    const rt = this.rt(id);
+    if (this.shoulder !== id || !rt) return;
     this.shoulder = null;
     this.holding = id;
-    this.hold = 'both';
-    this.guided = false;
     c.minds().stimulus({ kind: 'release', ratId: id, zone: 'hand' });
+    holds.take(rt, 'both');
+    holds.open();
     yield* wait(0.3);
   }
 
   // ─────────────────────────────── down
   /** Set the rat down at a spot, softly, and draw the hands away. */
-  *down(zone: Where, at: Vector3): Task {
-    const { c } = this,
+  *down(zone: Where, where: Vector3): Task {
+    const { c, holds } = this,
+      { pos, goal } = holds,
       id = this.holding,
-      spot = at.clone();
+      spot = where.clone();
     if (!id) return;
-    this.guided = true;
+    this.guided = this.still = true;
     this.low = LOW[zone] ?? 0;
     c.bend = this.low && EYE;
+    holds.eager = 6;
+    if (c.world.project(spot, zone, HIT, 0.4)) spot.copy(HIT.pos);
+    else if (zone === 'cage') spot.y = 9;
+    if (zone === 'cage' && spot.y > DOOR.y1) spot.set(WALL - BEHIND, c.space.floor, doorZ);
+    this.clear(zone, spot, id);
+    c.watch.copy(spot);
     try {
       if (zone === 'cage') {
-        // Through the door on one palm, then down onto free bedding.
-        if (!c.world.project(spot, 'cage', HIT, 0.4)) spot.set(WALL - 0.16, c.space.floor, doorZ);
-        else spot.copy(HIT.pos);
-        if (spot.y > DOOR.y1) spot.set(WALL - 0.16, c.space.floor, doorZ);
-        this.pace = 0.5;
-        this.goal.set(WALL + 0.17, doorY - 0.03, doorZ - 0.02);
-        const x = level(c, 0, 0, 1, w);
-        this.yaw = Math.atan2(x.x, x.z);
-        yield* until(() => this.pos.distanceTo(this.goal) < 0.05, 2);
-        this.hold = 'palm';
-        this.pace = 0.38;
-        this.goal.set(WALL - 0.1, clamp(doorY - 0.05, spot.y + 0.02, DOOR.y1 - 0.09), doorZ);
-        yield* until(() => this.pos.distanceTo(this.goal) < 0.04, 2);
+        // Through the door on one hand, then down onto free bedding.
+        holds.pace = 0.5;
+        goal.set(WALL + 0.17, doorY - 0.02, doorZ - 0.02);
+        yield* until(() => pos.distanceTo(goal) < 0.05, 2);
+        yield* this.onto();
+        holds.pace = 0.38;
+        goal.set(WALL - 0.1, clamp(spot.y + 0.02, ...this.gate), doorZ);
+        yield* until(() => pos.distanceTo(goal) < 0.04, 2);
       }
-      this.goal.copy(spot);
-      this.goal.y += 0.03;
-      this.pace = 0.45;
-      yield* until(() => Math.hypot(this.pos.x - spot.x, this.pos.z - spot.z) < 0.03 && this.pos.y < spot.y + 0.05, 2.5);
-      this.pace = 0.12;
-      this.goal.y = spot.y + 0.012;
-      yield* until(() => this.pos.y < spot.y + 0.018, 0.6);
+      goal.copy(spot);
+      goal.y += 0.08;
+      holds.pace = Math.max(0.4, pos.distanceTo(goal) / 1.7);
+      // As far as the hands get, when something stands in their way.
+      const was = pos.clone();
+      for (let t = 0, still = 0; t < 5 && still < 0.3 && !(Math.hypot(pos.x - spot.x, pos.z - spot.z) < 0.02 && pos.y < spot.y + 0.1); ) {
+        const dt = yield;
+        t += dt;
+        still = was.distanceTo(pos) < 0.01 * dt ? still + dt : 0;
+        was.copy(pos);
+      }
+      if (Math.hypot(pos.x - spot.x, pos.z - spot.z) > 0.03 && c.world.project(p.copy(pos).setY(spot.y), zone, HIT, 0.2))
+        goal.copy(spot.copy(HIT.pos));
+      yield* this.lower(spot);
       if (this.holding !== id || c.state.rats[id]?.where !== 'hand') return;
       c.minds().stimulus({ kind: 'release', ratId: id, zone });
-      this.holding = null;
-      this.hold = 'none';
-      // The hands sink away from under it before they leave.
-      const m = c.main;
-      m.pose = 'offer';
-      m.haste = 5;
-      m.top = 0.25;
-      c.off.rest();
-      yield* wait(0.35);
+      this.letGo();
     } finally {
-      this.guided = false;
-      if (this.holding === id) this.hold = 'both';
-      else {
-        c.main.rest();
-        c.off.rest();
-      }
+      this.guided = this.still = false;
+      if (this.holding === id && (holds.pinned || (holds.kind === 'palm' && caged(pos)))) this.leave(id, zone);
       c.bend = 0;
+    }
+  }
+  /**
+   * The nearest place to `spot` where nobody else is and that the hands get to: before the table of the cage and not under it; in the cage round what
+   * stands there, and so far in that one can lie down behind the sill of the door.
+   */
+  private clear(zone: Where, spot: Vector3, id: RatId): void {
+    const { c } = this,
+      from = spot.clone();
+    let found = false;
+    for (let k = 0; k < 49; k++) {
+      const r = 0.06 * Math.ceil(k / 8);
+      p.set(from.x + r * Math.cos(k * 0.785), from.y, from.z + r * Math.sin(k * 0.785));
+      if (zone === 'cage') {
+        // (And room for its nose before the wire at the back and the sides.)
+        p.x = clamp(p.x, CAGE.x0 + 0.12, WALL - Math.max(0.18, Math.sqrt(Math.max(0, BEHIND ** 2 - (p.z - doorZ) ** 2))));
+        p.z = clamp(p.z, CAGE.z0 + 0.09, CAGE.z1 - 0.09);
+      } else p.add(wayOut(p, 0.19, c.space.top, v));
+      if (!c.world.project(p, zone, HIT, 0.15) || (k && Math.abs(HIT.pos.y - from.y) > 0.03)) continue;
+      let free = true;
+      for (const [other, { rat, body }] of c.minds().runtimes) free &&= other === id || rat.where !== zone || body.pos.distanceTo(HIT.pos) > 0.15;
+      if (!free) continue;
+      TRY.age = 99;
+      const fits = zone !== 'cage' || c.space.reach(p.copy(HIT.pos), POINT.palm, DOWN, 0.1, c.main.side, TRY, null, LYING);
+      if (fits || !found) spot.copy(HIT.pos);
+      if (fits) return;
+      found = true;
+    }
+  }
+  /** Down until the hands lie on the ground, and then out from under it. */
+  private *lower(spot: Vector3): Task {
+    const { c, holds } = this,
+      { pos, goal } = holds,
+      under = holds.kind === 'palm' ? [c.main] : [c.main, c.off],
+      // (The sill of the door may hold it up a little on its way.)
+      out = ({ at, goal: { at: to } }: Limb): boolean => Math.hypot(at.x - to.x, at.z - to.z) < 0.01,
+      flat = (l: Limb): boolean => lowest(l.at, l.turn, l.side) < spot.y + 0.006 && q.set(0, 0, -1).applyQuaternion(l.turn).y < 0.08;
+    holds.pace = 0.14;
+    goal.y = spot.y - 0.03;
+    holds.tilt = 0.02;
+    yield* until(() => under.every(flat), 3);
+    holds.spot.set(pos.x, spot.y, pos.z);
+    holds.pinned = true;
+    const start = under.map(l => l.goal.at.clone());
+    for (const l of under) {
+      l.around = null;
+      l.firm = false;
+      l.haste = 20;
+      l.top = 0.6;
+    }
+    // The fingers open first.
+    yield* wait(0.18);
+    for (let t = 0; t < 0.7 || (t < 1.1 && (pos.y > spot.y || !under.every(out))); ) {
+      t += yield;
+      under.forEach((l, i) => {
+        const g = l.goal;
+        q.set(0, 0, -1).applyQuaternion(g.turn).setY(0).normalize();
+        g.at.copy(start[i]!).addScaledVector(q, -(holds.flank(q.x, q.z) + LONG + 0.02) * smooth(0, 0.7, t));
+        // Fingertips last, and those along the ground; on the way the wrist comes before the opening of the door and rises to its sill.
+        const door = l.inCage ? smooth(WALL - 0.15, WALL - 0.03, g.at.x) : 0;
+        g.at.z += (clamp(g.at.z, DOOR.z0 + 0.035, DOOR.z1 - 0.035) - g.at.z) * door;
+        handTurn(q.setY(-Math.max(0.13 * smooth(0, 0.35, t), ((DOOR.y0 + 0.03 - spot.y) * door) / 0.16)), DOWN, g.turn);
+        g.at.y += spot.y + 0.002 - lowest(g.at, g.turn, l.side);
+      });
     }
   }
 
@@ -501,7 +711,8 @@ export class Carrying {
     }
     return k;
   }
-  private sendHome(id: RatId): void {
+  /** Into the cage at once, wherever it was. */
+  sendHome(id: RatId): void {
     const { c } = this,
       rt = this.rt(id);
     if (!rt) return;
@@ -516,12 +727,7 @@ export class Carrying {
     rt.body.prevPos.copy(HIT.pos);
     s.stimulus({ kind: 'held', ratId: id, pos: HIT.pos, steady: 1 });
     s.stimulus({ kind: 'release', ratId: id, zone: 'cage' });
-    if (this.holding === id) {
-      this.holding = null;
-      this.hold = 'none';
-      c.main.rest();
-      c.off.rest();
-    }
+    if (this.holding === id) this.letGo();
     if (this.shoulder === id) this.shoulder = null;
   }
   private homeAt = 0;
@@ -540,5 +746,4 @@ export class Carrying {
     return k;
   }
 }
-const VIA = new Vector3();
 const HIT: NavHit = { pos: new Vector3(), normal: new Vector3(), surface: 'bedding' };

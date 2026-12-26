@@ -178,7 +178,7 @@ describe('a visit to the maze', () => {
       ui: () => ({ toast: (t: string) => said.push(t) }),
       wake: () => {},
     };
-    return { maze: new Mazing(c as unknown as Ctx), said };
+    return { maze: new Mazing(c as unknown as Ctx, what => what()), said };
   };
   it('whoever has run is home when you leave, and nobody waits on the board for ever', () => {
     const h = house(11, s => kit(s)),

@@ -28,9 +28,27 @@ import { setDetail } from './forms';
 import { bubbles, WaterColumn } from './water';
 import { Webbing } from './webbing';
 import { runLines } from './runs';
+import { SHADE } from './glsl';
 import { makeMaterials, type Materials } from './materials';
 import { blankTextures, loadTextures, textureFiles, type Litter } from './textures';
-import { ballForm, bottleGlass, build, Buckets, hammockCloth, mazeFloor, mazeFrame, nestLid, paddle, soil, treatForm, wheelRotor } from './things';
+import {
+  ballForm,
+  bottleGlass,
+  BOWL_Y,
+  build,
+  Buckets,
+  goalOf,
+  hammockCloth,
+  mazeFloor,
+  mazeFrame,
+  nestLid,
+  paddle,
+  pelletForm,
+  soil,
+  treatForm,
+  wheelRotor,
+} from './things';
+import { bitten } from './small';
 
 const BASE = `${import.meta.env.BASE_URL}assets/cage/`;
 /** The files `View.load` will ask for. */
@@ -46,8 +64,10 @@ interface Live {
 const LOOSE_SHARE: Record<QualityLevel, number> = { low: 0.16, medium: 0.5, high: 1, ultra: 1 };
 const WEAR_STEP = 0.05,
   MAX_TREATS = 64,
+  MAX_PELLETS = 48,
   /** Milliseconds until a bedding that could not be fetched is asked for once more. */
   AGAIN = 10_000;
+const Y = new Vector3(0, 1, 0);
 
 /** Moving parts that every item of a kind shares. */
 type Form = 'rotor' | 'glass' | 'paddle' | 'lid' | 'ball' | 'food';
@@ -69,7 +89,10 @@ const shell = (h: Housing): string => h.cage + (h.bedding === 'none' ? 'bare' : 
 /** Builds and moves everything the world shows. Still parts are merged per material and place; only what moves is its own mesh. */
 export class View {
   readonly root = new Group();
+  /** How far the door leaf stands open just now, radians. */
   doorAngle = 0;
+  private swing = 0;
+  /** A hand has it. */ private led = false;
   /** The still parts in each place, one mesh per material, and what each was joined from. */
   private readonly still: Record<Area, Map<Material, { from: Bucket[]; mesh: Mesh }>> = { cage: new Map(), room: new Map(), maze: new Map() };
   private readonly keys: Record<Area, string> = { cage: '', room: '', maze: '' };
@@ -90,13 +113,15 @@ export class View {
   private bedVersion = 0;
   private readonly fluff: Fluff;
   private readonly treats: InstancedMesh;
+  /** Pellets on their way into a bowl. */
+  private readonly pellets: InstancedMesh;
   private readonly saggingDepth = new MeshDepthMaterial();
   private runs: Mesh | null = null;
   private quality: QualityLevel = 'high';
   private readonly m4 = new Matrix4();
   private readonly q = new Quaternion();
   private readonly v = new Vector3();
-  private readonly one = new Vector3(1, 1, 1);
+  private readonly size = new Vector3();
 
   static async load(model: WorldModel, loadModel: (url: string) => Promise<Object3D>, litter: Litter): Promise<View> {
     const [cage, tex] = await Promise.all([loadModel(`${BASE}cage.glb`), typeof document === 'undefined' ? blankTextures() : loadTextures(BASE)]);
@@ -115,12 +140,19 @@ export class View {
     this.root.add(this.door);
     this.fluff = new Fluff(m.fluff, m.u, model.bedding);
     this.root.add(this.fluff.root);
-    this.treats = new InstancedMesh(treatForm(), m.solid, MAX_TREATS);
-    this.treats.count = 0;
-    this.treats.castShadow = this.treats.receiveShadow = true;
-    this.treats.customDepthMaterial = new MeshDepthMaterial(); // see barDepth in wire.ts
-    this.treats.frustumCulled = false;
-    this.root.add(this.treats);
+    const many = (g: BufferGeometry, most: number): InstancedMesh => {
+      const q = new InstancedMesh(g, m.solid, most);
+      q.count = 0;
+      q.castShadow = q.receiveShadow = true;
+      q.customDepthMaterial = new MeshDepthMaterial(); // see barDepth in wire.ts
+      q.frustumCulled = false;
+      this.root.add(q);
+      return q;
+    };
+    this.treats = many(treatForm(), MAX_TREATS);
+    this.treats.name = 'treats';
+    this.pellets = many(pelletForm(), MAX_PELLETS);
+    this.pellets.name = 'pellets';
   }
 
   private sampled: Group | null = null;
@@ -141,6 +173,11 @@ export class View {
     const M = this.model,
       h = M.housing;
     if (this.seen === M.version && !this.worn()) return;
+    if (this.seen < 0) {
+      // A game goes on as it was left: with the door open, and the bedding as dirty as it was.
+      this.hang(h.doorOpen ? CAGE.door.swing : 0);
+      this.materials.u.uSoil.value = 1 - h.beddingClean;
+    }
     this.seen = M.version;
     const house = `${h.cage}|${h.divider}`;
     if (house !== this.house) {
@@ -153,6 +190,7 @@ export class View {
     this.bedding(h);
     for (const area of ['cage', 'room', 'maze'] as const) this.merge(area, h);
     this.moving();
+    this.lift();
     this.scatter();
     const { pieces } = this.models;
     for (const id of pieces.keys()) if (id !== 'cage' && id !== 'maze' && !this.model.get(id)) pieces.delete(id);
@@ -270,8 +308,32 @@ export class View {
       if (kind !== 'none') void this.fetch(kind, turn, !here);
     }
     this.spread(h);
-    const t = m.u.uShade.value;
-    contactShade(this.model.placed, h, t.image.data as unknown as Uint8Array);
+    contactShade(this.model.placed, h, this.shadeTo);
+    // The first time it is there at once.
+    if (!this.shaded) this.shade.set(this.shadeTo);
+    this.shaded = true;
+    this.darken(0);
+  }
+  /** Light under and round what stands there: as it is to be, and as it is drawn. It follows a thing that is put down or taken up. */
+  private readonly shadeTo = new Uint8Array(SHADE.nx * SHADE.nz);
+  private readonly shade = new Float32Array(SHADE.nx * SHADE.nz);
+  private shaded = false;
+  private shading = false;
+  private darken(dt: number): void {
+    const { shade, shadeTo } = this,
+      t = this.materials.u.uShade.value,
+      out = t.image.data as unknown as Uint8Array,
+      k = 1 - Math.exp(-7 * dt);
+    this.shading = false;
+    for (let i = 0; i < shade.length; i++) {
+      const d = shadeTo[i]! - shade[i]!;
+      if (Math.abs(d) < 0.5) shade[i] = shadeTo[i]!;
+      else {
+        shade[i]! += d * k;
+        this.shading = true;
+      }
+      out[i] = Math.round(shade[i]!);
+    }
     t.needsUpdate = true;
   }
   /** Without the net it goes on trying until the bedding is here or another is wanted. */
@@ -384,19 +446,44 @@ export class View {
     return this.models.forms!;
   }
 
+  /** What is in the hand: its still parts are meshes of their own as long as it is. (What moves in it is drawn as ever.) */
+  private carried: { of: Placed; group: Group } | null = null;
+  private lift(): void {
+    const { held } = this.model,
+      old = this.carried;
+    if (old?.of === held || (!old && !held)) return;
+    if (old) this.drop(old.group);
+    this.carried = null;
+    if (!held) return;
+    const B = new Buckets(),
+      group = new Group();
+    const own = { ...held, x: 0, y: 0, z: 0, yaw: 0, top: held.top - held.y };
+    build(own, B, false, false);
+    for (const p of this.model.heldPaper) build(p, B, false, false, own);
+    for (const mat of ['wood', 'solid', 'fabric', 'card'] as const)
+      if (!B[mat].empty) group.add(this.mesh(Bucket.join([B[mat]]), this.materials[mat]));
+    this.root.add(group);
+    this.carried = { of: held, group };
+    this.stand(held, group);
+  }
+  private stand(p: Placed, o: Object3D): void {
+    o.position.set(p.x, p.y, p.z);
+    o.rotation.set(0, p.yaw, 0);
+    o.updateMatrix();
+  }
+
   /** One mesh per moving part, kept while its item stays. */
   private moving(): void {
-    const now = new Set<Live>();
-    for (const p of this.model.placed) {
+    const now = new Set<Live>(),
+      { placed, held } = this.model;
+    for (const p of held ? [...placed, held] : placed) {
       const l = this.alive(p);
       if (!l) continue;
       l.p = p;
       now.add(l);
       for (const o of l.parts) {
         if (!o.parent) this.root.add(o);
-        o.position.set(p.x, p.y, p.z);
-        o.rotation.set(0, p.yaw, 0);
-        o.updateMatrix();
+        this.stand(p, o);
       }
       l.tick(0);
     }
@@ -500,7 +587,7 @@ export class View {
         const q = this.mesh(g, m.solid);
         let shown = -1;
         return one(q, l => {
-          const n = piecesFor(l.p.item.amount / CAPACITY.foodBowl!);
+          const n = piecesFor((l.p.item.amount - (motion()?.load ?? 0)) / CAPACITY.foodBowl!);
           if (n !== shown) {
             shown = n;
             g.setDrawRange(0, n ? ends[n - 1]! : 0);
@@ -516,12 +603,14 @@ export class View {
         glass.castShadow = false;
         w.mesh.renderOrder = 4;
         b.renderOrder = 4;
+        let level = p.item.amount / CAPACITY.waterBottle!;
         const l: Live = {
           p,
           parts: [glass, w.mesh, b],
-          tick: () => {
-            const s = l.p.item.amount / CAPACITY.waterBottle!;
-            w.set(s);
+          tick: dt => {
+            // It runs in for as long as that is heard.
+            level = Math.min(l.p.item.amount / CAPACITY.waterBottle!, level + dt * 0.7);
+            w.set(level);
             b.visible = w.rise(b, motion()?.bubble ?? 0);
           },
         };
@@ -529,14 +618,11 @@ export class View {
       }
       case 'ball': {
         const q = this.mesh(F.ball, m.wood),
-          t = new Matrix4(),
-          a = new Matrix4();
+          t = new Matrix4();
         return one(q, l => {
           const k = motion();
-          q.matrix
-            .makeTranslation(l.p.x, l.p.y + D.ball.r, l.p.z)
-            .multiply(t.makeRotationZ(k?.rz ?? 0))
-            .multiply(a.makeRotationX(k?.rx ?? 0));
+          q.matrix.makeTranslation(l.p.x, l.p.y + D.ball.r + (k?.up ?? 0), l.p.z);
+          if (k?.turn) q.matrix.multiply(t.makeRotationFromQuaternion(k.turn));
           q.matrixWorldNeedsUpdate = true;
         });
       }
@@ -544,37 +630,72 @@ export class View {
         return null;
     }
   }
-  private scatter(): void {
+  /** Whether a treat was on its way down in the last step. */
+  private fell = false;
+  /** The treats that lie about, and the one in the bowl of the maze. */
+  scatter(): void {
     let n = 0;
+    const lay = (at: Vector3, yaw: number, left: number): void => {
+      if (n === MAX_TREATS) return;
+      const s = bitten(left),
+        thick = 0.55 + 0.45 * s;
+      this.treats.setMatrixAt(n++, this.m4.compose(at, this.q.setFromAxisAngle(Y, yaw), this.size.set(s, thick, thick)));
+    };
+    if (this.model.prize) {
+      const { x, z } = goalOf(this.model.placed);
+      lay(this.v.set(x, BOWL_Y, z), 0.6, 1);
+    }
     for (const p of this.model.placed)
-      if (p.kind === 'treat' && n < MAX_TREATS) {
-        this.q.setFromAxisAngle(this.v.set(0, 1, 0), p.yaw);
-        this.treats.setMatrixAt(n++, this.m4.compose(this.v.set(p.x, p.y, p.z), this.q, this.one));
+      if (p.kind === 'treat') {
+        const fall = this.model.falls.get(p.item.id);
+        this.v.set(p.x, p.y, p.z);
+        if (fall) this.v.addScaledVector(fall.way, fall.left);
+        lay(this.v, p.yaw, p.item.amount / CAPACITY.treat!);
       }
     this.treats.count = n;
     this.treats.instanceMatrix.needsUpdate = true;
     this.treats.visible = n > 0;
   }
 
+  /** Pellets in the air, each turning over as it falls. */
+  private rain(): void {
+    const { falling } = this.model,
+      n = Math.min(falling.length, MAX_PELLETS);
+    if (!n && !this.pellets.visible) return;
+    for (let i = 0; i < n; i++) {
+      const c = falling[i]!;
+      this.q.setFromAxisAngle(this.v.set(Math.sin(c.turn * 0.2), 0.4, Math.cos(c.turn * 0.2)).normalize(), c.turn);
+      this.pellets.setMatrixAt(i, this.m4.compose(this.v.set(c.x, c.y, c.z), this.q, this.size.setScalar(1)));
+    }
+    this.pellets.count = n;
+    this.pellets.instanceMatrix.needsUpdate = true;
+    this.pellets.visible = n > 0;
+  }
+
+  /** So much of the soiled bedding is brushed out already, 0..1. */
+  swept = 0;
+
   // ─────────────────────────────── every step
   update(dt: number, state: GameState): void {
+    this.rain();
     if (this.seen !== this.model.version || this.worn()) this.sync();
-    // The door swings on its hinge with a soft start and stop.
-    const want = state.housing.doorOpen ? CAGE.door.swing : 0;
-    if (Math.abs(want - this.doorAngle) > 1e-4) {
-      const v = (want - this.doorAngle) * 7;
-      this.swing += (v - this.swing) * Math.min(1, dt * 9);
-      this.doorAngle += this.swing * dt;
-      this.door.rotation.y = DOOR_SHUT - this.doorAngle;
-    } else this.swing = 0;
+    // (Once more when it has come down.)
+    if (this.model.falls.size || this.fell) this.scatter();
+    this.fell = this.model.falls.size > 0;
+    if (this.carried) {
+      const { of, group } = this.carried;
+      this.stand(of, group);
+      for (const l of this.models.live.values()) if (l.p === of) for (const o of l.parts) this.stand(of, o);
+    }
     for (const l of this.models.live.values()) l.tick(dt, state);
     const u = this.materials.u,
       b = this.model.bedding;
-    const soiled = 1 - state.housing.beddingClean - u.uSoil.value;
+    const soiled = (1 - state.housing.beddingClean) * (1 - this.swept) - u.uSoil.value;
     if (Math.abs(soiled) > 1e-4) {
       u.uSoil.value += soiled * Math.min(1, dt * 1.5);
       this.thin();
     }
+    if (this.shading) this.darken(dt);
     if (b.version !== this.bedVersion) {
       this.bedVersion = b.version;
       const d = u.uDug.value.image.data as unknown as Uint16Array;
@@ -582,7 +703,32 @@ export class View {
       u.uDug.value.needsUpdate = true;
     }
   }
-  private swing = 0;
+  /** A hand moves the leaf to an angle within `dt` seconds; null: it lets go. */
+  leadDoor(angle: number | null, dt: number): void {
+    this.led = angle !== null;
+    if (angle === null) return;
+    if (dt > 0) this.swing = (angle - this.doorAngle) / dt;
+    this.hang(angle);
+  }
+  /** Let go, the leaf swings on: open to a soft stop, or shut until its frame stops it. True in the moment it falls into its frame. */
+  swingDoor(dt: number, open: boolean): boolean {
+    const { door } = CAGE,
+      was = this.doorAngle,
+      left = (open ? door.swing : 0) - was;
+    if (this.led || (Math.abs(left) < 1e-4 && Math.abs(this.swing) < 1e-3)) return false;
+    // (On a hinge of bent wire: it never comes to rest just before its frame.)
+    const v = open ? Math.min(3, 2.4 * left) : -Math.min(3, 0.9 + 3 * was);
+    this.swing += (v - this.swing) * Math.min(1, dt * 10);
+    const now = was + this.swing * dt;
+    this.hang(open ? now : Math.max(0, now));
+    if (open || now > 0) return false;
+    this.swing = 0;
+    return was > 0;
+  }
+  private hang(angle: number): void {
+    this.doorAngle = angle;
+    this.door.rotation.y = DOOR_SHUT - angle;
+  }
 
   // ─────────────────────────────── maze runs
   showRuns(runs: readonly MazeRun[] | null): void {

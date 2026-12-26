@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { DAY, HOUR, type Alert, type GameState, type HomeRequest, type Rat } from '../src/core/types';
 import { takeOver } from '../src/save/windows';
 import { advance, timeAway } from '../src/sim/care';
-import { deedsOf } from '../src/sim/diary';
+import { bedOf, deedsOf } from '../src/sim/diary';
 import { die } from '../src/sim/family';
 import { fallIll } from '../src/sim/health';
 import { fittings, sideOf } from '../src/sim/housing';
@@ -142,6 +142,7 @@ describe('going without', () => {
       const k = kit(3);
       const [r] = Object.values(k.s.rats);
       k.s.marks[`rescued:${r!.id}`] = 0;
+      k.s.marks[bedOf(r!.id)] = 0; // (too weak to get up)
       const start = r!.weight;
       let d = 0;
       while (k.s.rats[r!.id] && d < 60) {
@@ -228,7 +229,7 @@ describe('visits from the rescue', () => {
     k.s.economy.visits.kept = 0.2;
     k.s.economy.visits.nextBio = 0;
     k.s.economy.stock['beddingPaper'] = 0;
-    advance(k.s, HOUR, k.rng, k.bus, true);
+    advance(k.s, HOUR, k.rng, k.bus, false);
     expect(r!.illness!.treated).toBe(true);
     expect(k.s.housing.beddingClean).toBe(1);
     expect(k.s.economy.ledger.map(t => t.amount)).toEqual([-4, -14]);
@@ -320,6 +321,7 @@ describe('goodbyes', () => {
     const [r] = Object.values(k.s.rats);
     r!.born = k.s.time.bio - 13 * MONTH;
     r!.lifespan = 13 * MONTH;
+    k.s.marks[bedOf(r!.id)] = k.s.time.bio; // (asleep in its bed, where a life ends)
     advance(k.s, HOUR, k.rng, k.bus, true);
     expect(k.s.memorials[0]!.cause).toBe('illness');
   });
@@ -361,8 +363,29 @@ describe('coming back', () => {
     expect(said(k, /Ruth/)).toEqual([]);
     advance(k.s, DAY, k.rng, k.bus, true);
     expect(k.s.economy.shows.entered).toEqual([]);
-    expect(said(k, /Ruth from the rescue looked in/).length).toBe(1);
+    expect(said(k, /Ruth from the rescue rang/).length).toBe(1);
   });
+  it('are not told of as if she had been there while you sat before the cage and saw nobody', () => {
+    const k = kit(2),
+      keep = (days: number, live: boolean): void => {
+        for (let d = 0; d < days; d++) {
+          refill(k);
+          k.s.economy.stock['food'] = 3000;
+          advance(k.s, DAY, k.rng, k.bus, live);
+        }
+      };
+    keep(50, true);
+    expect(said(k, /Ruth from the rescue rang to hear/).length).toBeGreaterThan(1);
+    expect(said(k, /Ruth from the rescue (looked|came|sat|had)/)).toEqual([]);
+    // Where something is wrong she comes when nobody sits there.
+    k.s.economy.visits.kept = 0.6;
+    k.s.economy.visits.nextBio = k.s.time.bio;
+    keep(1, true);
+    expect(said(k, /Ruth from the rescue looked in/)).toEqual([]);
+    k.s.economy.visits.kept = 0.6;
+    keep(1, false);
+    expect(said(k, /Ruth from the rescue looked in/).length).toBe(1);
+  }, 60000);
 });
 
 describe('a second window', () => {

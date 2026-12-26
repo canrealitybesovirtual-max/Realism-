@@ -21,7 +21,8 @@ import type {
 import type { WorldExtras } from '../world/world';
 import type { Aim } from './aim';
 import type { Limb } from './hand/limb';
-import type { Props } from './hand/props';
+import type { Side } from './hand/model';
+import type { PropId, Props } from './hand/props';
 import type { Input } from './input';
 import type { CageSpace } from './reach';
 import type { Lean } from './lean';
@@ -60,14 +61,23 @@ export interface Ctx {
   /** What the eyes stay with while bending. */ readonly watch: Vector3;
   /** Share of the picture that the open rat card covers: from the right (below 0: from the left) and from below; `keys`: up to where the buttons stand below its middle. */
   readonly cover: { right: number; bottom: number; keys: number };
+  /** What hangs in a hand is moved along by this, each frame once the hands are where they will be seen. */
+  follow: (() => void) | null;
   enter(m: PlayerMode): void;
   /** Hands and rats need time to go on: ends a pause, and says so. */
   wake(): void;
   /** Start a task; false when the hands are busy. */
   start(t: Task): boolean;
   readonly busy: boolean;
-  /** Something in the cage is to be touched there: the other hand does it when only that one gets round what is in the way. */
-  suit(at: Vector3): void;
+  /** Something in the cage is to be touched there: the other hand does it when only that one gets round what is in the way (or only that one `can`). */
+  suit(at: Vector3, can?: (l: Limb) => boolean): void;
+  /**
+   * The hand that a piece of work wants, 1 the right one; 0: whichever is the better one now. It is the main one from here on. `has`: what it is to
+   * have in it. It fetches that, or puts away what it still holds, before the work goes on.
+   */
+  hand(side: Side | 0, has?: PropId): void;
+  /** Where in the cage hands are at work just now, or null: that belongs in the picture. */
+  work: Vector3 | null;
 }
 
 /** 0..1 how far one looks down through the roof of the cage: hands then come from before its door, never from where the eyes are. */

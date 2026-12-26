@@ -14,10 +14,12 @@ import { chew, digBox, gap, nest, nestLid, ramp, shelf } from './wooden';
 import { Webbing } from './webbing';
 
 export { bottleGlass } from './feeding';
-export { mazeFloor, mazeFrame } from './maze';
+export { BOWL_Y, goalOf, mazeFloor, mazeFrame } from './maze';
 export { Buckets } from './parts';
 export { ballForm, paddle, treatForm } from './small';
 export { hammockCloth } from './soft';
+export { pelletForm } from './food';
+export { bunch } from './tissue';
 export { wheelRotor } from './wheel';
 export { nestLid, soil } from './wooden';
 

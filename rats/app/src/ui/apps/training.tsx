@@ -225,12 +225,12 @@ function Maze() {
       app.toast('There is no way from start to goal. Fold a wall first.');
       return;
     }
-    if (!minds.startMaze(rat.id, s)) {
+    if (!minds.mayRun(rat.id, s)) {
       app.toast(`${rat.name} is not up for a run right now. Try again when ${rat.sex === 'f' ? 'she' : 'he'} is awake and settled.`);
       return;
     }
     app.closeLaptop();
-    app.player().enter('maze');
+    app.player().runMaze(rat.id);
   };
   const from = Math.max(0, runs.length - 40),
     pts = runs.slice(from).map((r, i) => ({ x: from + i + 1, y: r.seconds })),

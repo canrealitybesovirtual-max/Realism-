@@ -151,7 +151,9 @@ describe('a pregnancy lived through', () => {
     { s, rng, bus } = k;
   for (const id of Object.keys(s.rats)) delete s.rats[id];
   const doe = k.add('f', 150, { name: 'Doe' }),
-    buck = k.add('m', 170, { name: 'Buck' });
+    buck = k.add('m', 170, { name: 'Buck' }),
+    box = s.items.find(i => i.kind === 'nestBox')!;
+  doe.pos = [box.x, box.y, box.z]; // (nobody moves here, and births wait for her to be in the nest)
   it('starts by itself when a pair shares the cage, only while she is in season', () => {
     let days = 0;
     while (!doe.pregnancy && days < 40) {

@@ -236,13 +236,13 @@ const rearUp: ActDef = {
     }
   },
 };
-/** The trick: straight up and held, hands folded, small corrections all the time. */
+/** The trick: straight up and held, hands folded, small corrections all the time. With little heart (power) it only gets its hands off the ground. */
 const stand: ActDef = {
   ease: 0.36,
   pose(c, p) {
     const up = ss(c.t, 0.02, 0.55 + 0.4 * c.stiff),
       bal = noise(c.u * 1.1, 16),
-      hi = 0.95 - 0.35 * c.stiff;
+      hi = (0.95 - 0.35 * c.stiff) * clamp(c.power / 0.8);
     sit(p, up, hi);
     p[C.look] = 0.85;
     p[C.sniff] = 0.6;
@@ -337,6 +337,8 @@ const jump: ActDef = {
     const gone = ss(m[5]!, 0, 0.07),
       fly = gone * (1 - ss(m[6]!, 0, 0.12)),
       rise = m[4] ? c.soft(7, ss(c.vy, -0.6, 0.9), 30) : 1,
+      // Straight up beside something it stretches after its nose; a leap across keeps the back level.
+      steep = c.soft(10, c.air ? ss(c.vy, 0.5, 1.4) * (1 - ss(c.speed, 0.5, 1.1)) : 0, 26),
       first = 1 - ss(m[5]!, 0.02, 0.14);
     if (gone < 1) {
       const crouch = ss(c.t, 0.02, 0.26) * (1 - gone),
@@ -350,7 +352,7 @@ const jump: ActDef = {
       for (let i = 2; i < 4; i++) stance(p, i, 0, 0.007 * crouch);
     }
     if (fly > 0) {
-      p[C.rx]! += fly * lerp(0.12, -0.34, rise);
+      p[C.rx]! += fly * (lerp(0.12, -0.34, rise) - 0.55 * steep);
       p[C.lx]! += fly * lerp(0.26, -0.3, rise);
       p[C.ux]! += fly * lerp(0.05, -0.12, rise);
       p[C.nx]! += fly * lerp(-0.24, 0.12, rise);
@@ -534,9 +536,9 @@ const held: ActDef = {
       calm = 1 - tense,
       sq = noise(c.u * 1.6, 22) * tense,
       th = (c.m[6]! += TAU * 1.6 * c.dt * tense);
-    p[C.hy]! += lerp(-0.024, -0.004, tense);
-    p[C.lx]! += lerp(0.14, -0.12, tense) + 0.15 * sq;
-    p[C.ux]! += lerp(0.1, -0.12, tense);
+    p[C.hy]! += lerp(-0.016, -0.004, tense);
+    p[C.lx]! += lerp(0.04, -0.12, tense) + 0.15 * sq;
+    p[C.ux]! += lerp(0.04, -0.12, tense);
     p[C.ly]! += 0.3 * sq;
     p[C.uy]! -= 0.2 * sq;
     p[C.nx]! += lerp(0.04, -0.2, tense);
@@ -547,23 +549,23 @@ const held: ActDef = {
         p,
         i,
         1,
-        lerp(0.013, 0.031, tense),
-        lerp(0.018, 0.012, tense),
-        lerp(0.052, 0.074, tense) + 0.006 * sq * (i ? 1 : -1),
-        lerp(0.75, -0.2, tense),
+        lerp(0.018, 0.031, tense),
+        lerp(0.03, 0.012, tense),
+        lerp(0.056, 0.074, tense) + 0.006 * sq * (i ? 1 : -1),
+        lerp(0.2, -0.2, tense),
         0.1 * tense,
         0.2 * tense,
       );
-      curl(p, i, lerp(0.55, -0.35, tense));
+      curl(p, i, lerp(0.35, -0.35, tense));
     }
     for (let i = 2; i < 4; i++) {
       tuck(
         p,
         i,
         1,
-        lerp(0.022, 0.044, tense),
-        lerp(0.02, 0.012, tense),
-        lerp(-0.028, -0.052, tense) + 0.012 * noise(c.u * 2.2 + i * 4, 23) * tense,
+        lerp(0.029, 0.044, tense),
+        lerp(0.028, 0.012, tense),
+        lerp(-0.034, -0.052, tense) + 0.012 * noise(c.u * 2.2 + i * 4, 23) * tense,
         lerp(-0.1, 0.35, tense),
         0.2 * tense,
         0.2 * tense,

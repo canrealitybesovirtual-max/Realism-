@@ -161,7 +161,7 @@ const groomFlank: ActDef = {
   pose(c, p) {
     // Works along one side, from the shoulder back to the hip and thigh; changes side after a while.
     const n = Math.floor(c.t / c.vary(1, 4, 7)),
-      s = c.soft(4, (n & 1 ? -1 : 1) * c.side, 5),
+      s = c.soft(4, (n & 1 ? -1 : 1) * c.side, 3.2),
       far = 0.5 + 0.5 * noise(c.u * 0.22, 9),
       k = Math.abs(s);
     // Down on its haunches and rolled up round the spot, not standing over it.

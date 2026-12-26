@@ -5,6 +5,7 @@ import { Animator, type AnimatorOut } from './animator';
 import { share, SPEC, type FurSpec, type LevelCost, type Share } from './budget';
 import { spaceHairs } from './fur';
 import { RatBody, type RatAssets } from './model';
+import { ridge } from './ridge';
 
 /** The coat grows out in this share of a second: done before a camera that leans in has arrived. */
 const GROW = 3.5;
@@ -295,6 +296,10 @@ class View implements RatView, Share {
     if (dir && dir.lengthSq() > 1e-8) this.handDir.lerp(v.copy(dir).normalize(), 0.35).normalize();
   }
 
+  given(o: THREE.Object3D): void {
+    this.animator.given(o, this.root);
+  }
+
   private point(bone: string, x: number, y: number, z: number, out: THREE.Vector3): THREE.Vector3 {
     const j = this.body.joint(bone);
     return out.set(x - j.x, y - j.y, z - j.z).applyMatrix4(this.body.bones[bone]!.matrixWorld);
@@ -310,6 +315,10 @@ class View implements RatView, Share {
   }
   backPos(out: THREE.Vector3): THREE.Vector3 {
     return this.point('spine2', 0, 0.0862, -0.02, out);
+  }
+  private readonly carried = (bone: string, x: number, y: number, z: number, out: THREE.Vector3): THREE.Vector3 => this.point(bone, x, y, z, out);
+  ridge(along: number, out: THREE.Vector3): THREE.Vector3 {
+    return ridge(along, this.carried, out);
   }
 
   raycast(ray: THREE.Raycaster): number | null {

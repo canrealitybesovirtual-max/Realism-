@@ -52,6 +52,7 @@ describe('in the nest box', () => {
         a = h.add('f', 90, { trust: 0.3 }),
         b = h.add('f', 120, { trust: 0.3 });
       h.s.items = h.s.items.filter(i => i.kind !== 'hammock');
+      h.w.sync(h.s);
       friends(h.s, a, b);
       at(h.s, 12);
       a.needs.sleep = b.needs.sleep = 0.95;
@@ -124,6 +125,7 @@ it('a rat that lands on a perch has its feet on the wood at once', () => {
     const around = new Around(h.s, h.w),
       dolls = new Map<string, Doll>(),
       since = new Map<string, number>(),
+      flown = new Set<string>(),
       rods = perches(h.s.housing).map(p => ({ a: new Vector3(...p.a), b: new Vector3(...p.b) })),
       v = new Vector3(),
       w = new Vector3();
@@ -143,8 +145,11 @@ it('a rat that lands on a perch has its feet on the wood at once', () => {
         let d = dolls.get(id);
         if (!d) dolls.set(id, (d = new Doll(rt.morph, 7, rt)));
         d.tick();
+        // (Who comes walking, up the step from the hammock, has its hind paws still behind it.)
+        if (rt.body.mode === 'air') flown.add(id);
         if (rt.body.mode !== 'ground' || off(rt.body.pos) > 0.012) since.delete(id);
-        else if (!since.has(id)) since.set(id, t);
+        else if (flown.has(id)) since.set(id, t);
+        if (rt.body.mode === 'ground') flown.delete(id);
         if (Math.abs(t - (since.get(id) ?? -9) - 0.12) > 0.005) continue;
         seen++;
         for (const b of ['fingers_l', 'fingers_r', 'toes_l', 'toes_r']) if (off(d.world(b)) > 0.02) beside++;

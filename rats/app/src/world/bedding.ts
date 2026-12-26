@@ -38,6 +38,9 @@ export class Bedding {
   readonly nz = NZ;
   private readonly rest = new Float32Array(NX * NZ);
   private readonly dug = new Float32Array(NX * NZ);
+  /** How far it still is from where it will lie: what was put in or taken out a moment ago, the flakes slump to only now. */
+  private readonly late = new Float32Array(NX * NZ);
+  private slumps = false;
   /** Metres above or below the level `cageFloor`, row-major nz*nx. */
   readonly field = new Float32Array(NX * NZ);
   /** Bumped when `field` changes, for the renderer. */
@@ -54,7 +57,8 @@ export class Bedding {
 
   /** Heaps it round the furniture as it stands now. */
   set(h: Housing, placed: readonly Placed[]): void {
-    if (this.kind !== h.bedding) {
+    const other = this.kind !== h.bedding || !this.things;
+    if (other) {
       this.kind = h.bedding;
       this.dug.fill(0);
     }
@@ -77,26 +81,58 @@ export class Bedding {
       // Further from what came, went or was moved it lies as before.
       if (!moved || moved.some(t => away(t, x, z) <= APART)) this.rest[k] = round(x, z, this.pile[k]!, this.crumbs[k]!, things, spouts);
     }
-    this.add();
+    this.add(!other);
   }
-  /** Fresh or raked bedding lies as it was heaped in. */
+  /** Fresh bedding sinks to where it was heaped in. */
   smooth(): void {
     this.dug.fill(0);
-    this.add();
+    this.add(true);
   }
-  private add(): void {
-    for (let k = 0; k < this.field.length; k++) this.sum(k);
+  /** A brush goes over it at (x, z), and it lies more evenly there. */
+  even(x: number, z: number): void {
+    if (this.kind !== 'none') this.work(x, z, 0.12, (dx, dz, now) => -0.2 * now * Math.exp(-(dx * dx + dz * dz) / 0.0034));
+  }
+  /** `slowly`: from where it lies now it goes there in its own time. */
+  private add(slowly: boolean): void {
+    const { field, late } = this;
+    for (let k = 0; k < field.length; k++) {
+      const was = field[k]!;
+      late[k] = 0;
+      this.sum(k);
+      if (!slowly) continue;
+      late[k] = was - field[k]!;
+      field[k] = was;
+    }
+    this.slumps = slowly;
     this.version++;
   }
   private sum(k: number): void {
-    this.field[k] = Math.min(Math.max(this.rest[k]! + this.dug[k]!, LEAST - CAGE.bed), MOST);
+    this.field[k] = Math.min(Math.max(this.rest[k]! + this.dug[k]!, LEAST - CAGE.bed), MOST) + this.late[k]!;
+  }
+  /** Lets it go on to where it will lie. */
+  slump(dt: number): void {
+    if (!this.slumps) return;
+    const { late } = this,
+      e = Math.exp(-5 * dt);
+    this.slumps = false;
+    for (let k = 0; k < late.length; k++) {
+      if (!late[k]) continue;
+      late[k] = Math.abs(late[k]!) < 2e-5 ? 0 : late[k]! * e;
+      if (late[k]) this.slumps = true;
+      this.sum(k);
+    }
+    this.version++;
   }
 
   /** Height above the table top at a world position. */
   height(x: number, z: number): number {
     return this.kind === 'none' ? this.base : this.base + this.offset(x, z);
   }
-  offset(x: number, z: number): number {
+  /** The same once it has slumped. */
+  lies(x: number, z: number): number {
+    return this.kind === 'none' ? this.base : this.base + this.offset(x, z) - this.offset(x, z, this.late);
+  }
+  offset(x: number, z: number, d = this.field): number {
     const fx = (x - CAGE.x0) / BED_CELL.x;
     const fz = (z - CAGE.z0) / BED_CELL.z;
     const i = Math.min(Math.max(Math.floor(fx), 0), NX - 2);
@@ -104,7 +140,6 @@ export class Bedding {
     const a = Math.min(Math.max(fx - i, 0), 1);
     const b = Math.min(Math.max(fz - j, 0), 1);
     const k = j * NX + i;
-    const d = this.field;
     return (d[k]! * (1 - a) + d[k + 1]! * a) * (1 - b) + (d[k + NX]! * (1 - a) + d[k + NX + 1]! * a) * b;
   }
   /** Scrape at (x, z), throwing material back along -fwd. */

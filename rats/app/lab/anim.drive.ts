@@ -1,6 +1,8 @@
 /** Stands in for the mind: moves a body the way each behaviour is meant to be driven, so the animator can be judged and tested alone. */
 import * as THREE from 'three';
+import rigText from '../public/assets/rat/rig.json?raw';
 import type { BehaviourId, Morph, Rat, RatRuntime, RatView } from '../src/core/types';
+import { ridge } from '../src/rig/ridge';
 
 export const ADULT: Morph = {
   scale: 1,
@@ -98,12 +100,17 @@ export function step(rt: RatRuntime, speed: number, turn: number): void {
   rt.act.t += STEP;
 }
 
+const rig = JSON.parse(rigText) as { joints: { name: string; at: number[] }[] };
 /** The little of a RatView the animator looks at (points as in src/rig/view.ts). */
 export function view(root: THREE.Object3D, bones: Record<string, THREE.Bone>): RatView {
   // Offsets from the joints of rig.json: middle of the skull, incisors, skin of the back.
   const at = (b: string, x: number, y: number, z: number) => (o: THREE.Vector3) => {
     bones[b]!.updateWorldMatrix(true, false);
     return bones[b]!.localToWorld(o.set(x, y, z));
+  };
+  const rest = (b: string, x: number, y: number, z: number, o: THREE.Vector3) => {
+    const j = rig.joints.find(k => k.name === b)!.at;
+    return at(b, x - j[0]!, y - j[1]!, z - j[2]!)(o);
   };
   return {
     id: 'lab',
@@ -112,9 +119,11 @@ export function view(root: THREE.Object3D, bones: Record<string, THREE.Bone>): R
     headPos: at('head', 0, -0.0055, 0.0215),
     mouthPos: at('head', 0, -0.0262, 0.0501),
     backPos: at('spine2', 0, 0.0197, 0.0055),
+    ridge: (along: number, o: THREE.Vector3) => ridge(along, rest, o),
     paws: [true, true, true, true] as const,
     raycast: () => null,
     touch() {},
+    given() {},
     dispose() {},
   };
 }
@@ -136,12 +145,12 @@ export interface Scenario {
 const still = (id: BehaviourId, dur: number, o: Partial<RatRuntime['act']> = {}, prop?: Scenario['prop']): Scenario => ({
   dur,
   prop,
-  start: (s) => setAct(s.a, id, { ...o, look: o.look?.clone() ?? null }),
+  start: s => setAct(s.a, id, { ...o, look: o.look?.clone() ?? null }),
 });
 const go = (id: BehaviourId, speed: number, turn: number, dur: number, o: Partial<RatRuntime['act']> = {}): Scenario => ({
   dur,
-  start: (s) => setAct(s.a, id, { ...o }),
-  run: (s) => step(s.a, speed, turn),
+  start: s => setAct(s.a, id, { ...o }),
+  run: s => step(s.a, speed, turn),
 });
 const wall = (s: Scene2) => {
   const b = s.a.body;
@@ -176,16 +185,10 @@ const arc = (s: Scene2, t: number, t0: number, T: number, dist: number, rise: nu
     if (x > 1) b.pos.y = rise;
   }
 };
-const pair = (
-  a: BehaviourId,
-  b: BehaviourId,
-  place: (b: RatRuntime['body']) => void,
-  dur: number,
-  sides: [number, number] = [0, 0],
-): Scenario => ({
+const pair = (a: BehaviourId, b: BehaviourId, place: (b: RatRuntime['body']) => void, dur: number, sides: [number, number] = [0, 0]): Scenario => ({
   dur,
   partner: true,
-  start: (s) => {
+  start: s => {
     place(s.b!.body);
     s.b!.body.prevPos.copy(s.b!.body.pos);
     s.b!.body.prevFwd.copy(s.b!.body.fwd);
@@ -217,11 +220,11 @@ export const SCENARIOS: Record<string, Scenario> = {
   climb: {
     dur: 2.4,
     prop: 'wire',
-    start: (s) => {
+    start: s => {
       wall(s);
       setAct(s.a, 'climb');
     },
-    run: (s) => step(s.a, 0.08, 0),
+    run: s => step(s.a, 0.08, 0),
   },
   squeeze: go('squeeze', 0.08, 0, 2),
   dig: still('dig', 4),
@@ -242,8 +245,8 @@ export const SCENARIOS: Record<string, Scenario> = {
   chew: still('chew', 3, { look: W(0, 0.03, 0.12) }),
   beg: still('beg', 4, { look: W(0, 0.24, 0.12) }),
   stand: still('stand', 4, { look: W(0, 0.26, 0.05) }),
-  spin: { dur: 1.6, start: (s) => setAct(s.a, 'spin', { side: 1 }), run: (s, t) => step(s.a, t < 1.25 ? 0.05 : 0, t < 1.25 ? 5.03 : 0) },
-  jump: { dur: 1.3, prop: 'gap', start: (s) => setAct(s.a, 'jump'), run: (s, t) => arc(s, t, 0.4, 0.26, 0.3, 0.0) },
+  spin: { dur: 1.6, start: s => setAct(s.a, 'spin', { side: 1 }), run: (s, t) => step(s.a, t < 1.25 ? 0.05 : 0, t < 1.25 ? 5.03 : 0) },
+  jump: { dur: 1.3, prop: 'gap', start: s => setAct(s.a, 'jump'), run: (s, t) => arc(s, t, 0.4, 0.26, 0.3, 0.0) },
   pressLever: still('pressLever', 2.6, { look: W(0, 0.055, 0.125) }, 'lever'),
   fetch: go('fetch', 0.2, 0, 1.4, { holding: 'ball' }),
   peek: still('peek', 4),
@@ -251,18 +254,18 @@ export const SCENARIOS: Record<string, Scenario> = {
   wheel: {
     dur: 1,
     prop: 'wheel',
-    start: (s) => {
+    start: s => {
       setAct(s.a, 'wheel');
       s.a.body.mode = 'wheel';
     },
-    run: (s) => {
+    run: s => {
       step(s.a, 0, 0);
       s.a.body.speed = 0.7;
     },
   },
   ride: {
     dur: 4,
-    start: (s) => {
+    start: s => {
       setAct(s.a, 'ride');
       s.a.body.mode = 'ride';
     },
@@ -277,7 +280,7 @@ export const SCENARIOS: Record<string, Scenario> = {
   },
   held: {
     dur: 4,
-    start: (s) => {
+    start: s => {
       setAct(s.a, 'held', { power: 0.3 });
       s.a.body.mode = 'held';
     },
@@ -290,12 +293,12 @@ export const SCENARIOS: Record<string, Scenario> = {
   },
   heldTense: {
     dur: 4,
-    start: (s) => {
+    start: s => {
       setAct(s.a, 'held', { power: 0.9 });
       s.a.mood.fear = 0.9;
       s.a.body.mode = 'held';
     },
-    run: (s) => {
+    run: s => {
       const b = s.a.body;
       b.prevPos.copy(b.pos);
       s.a.act.t += STEP;
@@ -305,7 +308,7 @@ export const SCENARIOS: Record<string, Scenario> = {
   /** A minute of an evening cut short: how one thing runs into the next. */
   evening: {
     dur: 14,
-    start: (s) => setAct(s.a, 'sleepCurl', { side: 1 }),
+    start: s => setAct(s.a, 'sleepCurl', { side: 1 }),
     run: (s, t) => {
       const next: [number, BehaviourId, number][] = [
         [3, 'stretch', 0],
@@ -328,11 +331,11 @@ export const SCENARIOS: Record<string, Scenario> = {
       step(s.a, v, 0);
     },
   },
-  hop: { dur: 1.2, start: (s) => setAct(s.a, 'popcorn', { power: 0.9, side: 1, dur: 0.4 }), run: (s, t) => arc(s, t, 0, 0.202, 0.02, 0) },
+  hop: { dur: 1.2, start: s => setAct(s.a, 'popcorn', { power: 0.9, side: 1, dur: 0.4 }), run: (s, t) => arc(s, t, 0, 0.202, 0.02, 0) },
   pinFace: pair(
     'pin',
     'pinned',
-    (b) => {
+    b => {
       b.pos.set(0, 0, 0.062);
       b.fwd.set(0, 0, -1);
     },
@@ -341,7 +344,7 @@ export const SCENARIOS: Record<string, Scenario> = {
   pin: pair(
     'pin',
     'pinned',
-    (b) => {
+    b => {
       b.pos.set(0, 0, 0.055);
       b.fwd.set(1, 0, 0);
     },
@@ -350,7 +353,7 @@ export const SCENARIOS: Record<string, Scenario> = {
   wrestle: pair(
     'wrestle',
     'wrestle',
-    (b) => {
+    b => {
       b.pos.set(0, 0, 0.136);
       b.fwd.set(0, 0, -1);
     },
@@ -360,7 +363,7 @@ export const SCENARIOS: Record<string, Scenario> = {
   allogroom: pair(
     'allogroom',
     'groomed',
-    (b) => {
+    b => {
       b.pos.set(0.075, 0, 0.075);
       b.fwd.set(-0.55, 0, 0.83).normalize();
     },

@@ -163,6 +163,18 @@ function* getDown(a: Agent, to: Vector3): ReturnType<typeof fidget> {
   if (!(yield* a.go(to, { gait: 'walk' }))) yield* a.go(to, { gait: 'trot', near: 0.12 });
   yield* a.sniff(r.range(0.8, 1.6), you);
 }
+/** What it was eating, drinking or running at has just been taken away: it stops, and looks where that went. */
+export function robbed(a: Agent | undefined, from: Vector3): void {
+  if (!a || a.hold > 2) return;
+  a.drop();
+  a.begin('gone', 1, miss(a, from));
+}
+function* miss(a: Agent, from: Vector3): ReturnType<typeof fidget> {
+  const r = a.hub.rng;
+  a.asleep = false;
+  yield* a.pose('sniff', r.range(0.5, 1), { look: from, power: 0.7 });
+  yield* a.sniff(r.range(0.8, 1.8), a.hub.player.pos);
+}
 function* listen(a: Agent, at: Vector3, f: number): ReturnType<typeof fidget> {
   const r = a.hub.rng,
     p = at.clone();

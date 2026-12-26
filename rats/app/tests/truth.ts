@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import type { GameState, Where } from '../src/core/types';
-import { CAGE, cageTop, D, DECK, deckTop, DIVIDER_Z } from '../src/world/kinds';
+import { CAGE, cageTop, D, DECK, deckTop, DIVIDER_Z, MAZE } from '../src/world/kinds';
 import type { WorldModel } from '../src/world/model';
 import { type Doll, info, type Skin } from './bodykit';
 
@@ -116,6 +116,11 @@ export class Truth {
       if (h.divider) tell('divider', panel([b.x, b.y, b.z], [v.x, v.y, v.z], 2, DIVIDER_Z, 0.003, [c.x0, c.y], [c.x1, top]));
       if (h.cage === 'tall')
         tell('deck', panel([b.x, b.y, b.z], [v.x, v.y, v.z], 1, deckTop - DECK.thick / 2, DECK.thick / 2, [c.x0, DECK.z0], [c.x1, DECK.z1]));
+    } else if (zone === 'maze') {
+      const e = MAZE.size / 2 - 0.001,
+        out = Math.max(Math.abs(v.x - MAZE.x), Math.abs(v.z - MAZE.z)) - e;
+      if (v.y < MAZE.y + MAZE.wallH) tell('maze rim', out);
+      if (out <= 0) tell('maze floor', MAZE.y - v.y);
     } else if (zone === 'bed' && this.bed) tell('cloth', this.bed(v.x, v.z) - v.y);
     else tell('ground', (this.m.ground(zone)?.height(v.x, v.z) ?? NaN) - v.y);
     for (const q of this.m.placed) {
@@ -194,6 +199,9 @@ export class Truth {
           else tell('hammock under', V[1] - top + 0.005);
           break;
         }
+        case 'mazeWall':
+          tell('maze wall', panel(B, V, 2, 0, MAZE.wallT / 2, [-MAZE.cell / 2, 0], [MAZE.cell / 2, MAZE.wallH]));
+          break;
         case 'shelf': {
           const n = D.shelf;
           tell('shelf', panel(B, V, 1, -n.t / 2, n.t / 2, [-n.x / 2, 0], [n.x / 2, n.z]));

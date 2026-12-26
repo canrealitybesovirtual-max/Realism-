@@ -116,7 +116,11 @@ function firstDays(s: GameState, bus: Bus): void {
       s.time.speed <= LIVE_SPEED && bedtime(s, a, b),
     ].filter((x): x is string => !!x);
     const how = news.length > 1 ? `${news.slice(0, -1).join(', ')}, and ${news[news.length - 1]}` : (news[0] ?? '');
-    say(bus, 'info', `${a.name} and ${b.name} had the cage to themselves all night.${how && ` ${how[0]!.toUpperCase()}${how.slice(1)}.`}`);
+    say(
+      bus,
+      'info',
+      `${together(Object.values(s.rats).map(r => r.name))} had the cage to themselves all night.${how && ` ${how[0]!.toUpperCase()}${how.slice(1)}.`}`,
+    );
   }
 }
 /** Written down by a rat that goes to bed, struck out when it gets up. */

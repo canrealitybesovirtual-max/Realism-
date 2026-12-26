@@ -44,19 +44,26 @@ export function visits(s: GameState, f: Fittings, at: readonly Table[], clock: n
   if (clock === 9 && !mode.safe) v.kept += (keeping(s, f, at) - v.kept) * DAILY;
   // She comes toward evening, when somebody is up, and never to a locked door.
   if (mode.safe || s.time.bio < v.nextBio || clock < 16 || clock > 19) return;
+  // She goes by the last weeks, and by what she finds when the door opens.
+  const poor = v.kept < FAIR || s.housing.beddingClean < 0.05 || forgotten(s),
+    well = !poor && v.kept >= WELL;
+  // Whoever sits before the cage would see her come in: where all is well she rings then, and otherwise she comes when you have been out.
+  if (mode.live && !well) return;
   v.nextBio = (Math.floor(s.time.bio / DAY) * 24 + 17) * HOUR + VISIT_EVERY;
   const n = (s.marks['visits'] = (s.marks['visits'] ?? 0) + 1);
-  // She goes by the last weeks, and by what she finds when the door opens.
-  if (v.kept < FAIR || s.housing.beddingClean < 0.05 || forgotten(s)) letGo(s, bus);
+  if (poor) letGo(s, bus);
   else {
-    const well = v.kept >= WELL;
     const sum = well ? SUPPORT : SOME_SUPPORT;
     pay(s, bus, 'allowance', 'Support from the rescue', sum);
     if (well) s.economy.stock['treat'] = (s.economy.stock['treat'] ?? 0) + TREATS;
     addReputation(s, well ? 0.02 : 0);
     const rat = rng.pick(at.flatMap(t => t.rats));
-    const told = well ? praise(n, rat?.name ?? 'Everyone') : advice(s, f);
-    say(bus, 'money', `${told} She left $${sum} toward their keep${well ? ' and a bag of sunflower hearts' : ''}.`);
+    const told = mode.live
+      ? 'Ruth from the rescue rang to hear how everyone is. “I tell people about this cage,” she said.'
+      : well
+        ? praise(n, rat?.name ?? 'Everyone')
+        : advice(s, f);
+    say(bus, 'money', `${told} She ${mode.live ? 'has sent' : 'left'} $${sum} toward their keep${well ? ' and a bag of sunflower hearts' : ''}.`);
   }
 }
 

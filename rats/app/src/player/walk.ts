@@ -3,6 +3,7 @@ import { Vector3 } from 'three';
 import type { Bus, Minds, RoomMap, SurfaceKind } from '../core/types';
 import { BODY_R, planOf, slide, standable, type Plan } from './collide';
 import { Ease } from './ease';
+import { smooth } from './rig';
 
 export const EYE = 1.62,
   EYE_LOW = 0.92;
@@ -14,6 +15,8 @@ const WALK = 1.25,
   HALF_PI = Math.PI / 2;
 /** The soft rug between bed and TV, where steps are quiet. */
 const RUG = { x0: -1.55, x1: 1.08, z0: -1.1, z1: 0.53 };
+/** 1/s: how firmly the head is carried. When a wall stops the feet it still goes a few centimetres on and comes back. */
+const NECK = 9;
 /** Nobody is ever trodden on: feet stop this far from the middle of a rat. */
 const TOES = 0.3,
   CARE = 0.75;
@@ -42,6 +45,8 @@ export class Walker {
   private sway = 0;
   private breath = 0;
   private side = 1;
+  /** Where the head is beside the feet, and how fast it moves against them. */
+  private readonly nod = { x: 0, z: 0, vx: 0, vz: 0 };
 
   constructor(
     map: RoomMap,
@@ -64,6 +69,7 @@ export class Walker {
     this.pos.x = s.x;
     this.pos.z = s.z;
     this.vx = this.vz = this.speed = 0;
+    this.nod.x = this.nod.z = this.nod.vx = this.nod.vz = 0;
   }
 
   look(dx: number, dy: number): void {
@@ -76,15 +82,15 @@ export class Walker {
     const want = s.eye || (s.low ? EYE_LOW : EYE),
       was = this.height;
     this.rise.to(want, 0.85, dt);
-    // The head tips along, so that what one looks at stays where it is in the view, unless one has turned away from it.
+    // The head tips along, so that what one looks at stays where it is in the view, less and less as one turns away or walks past it.
     if (s.watch && was !== this.height) {
       const dx = s.watch.x - this.pos.x,
         dz = s.watch.z - this.pos.z,
         r = Math.hypot(dx, dz),
         d = Math.max(0.35, r),
-        y = s.watch.y - this.pos.y;
-      if (-dx * Math.sin(this.yaw) - dz * Math.cos(this.yaw) > r * 0.5 || r < 0.2)
-        this.look(0, Math.atan2(y - was, d) - Math.atan2(y - this.height, d));
+        y = s.watch.y - this.pos.y,
+        ahead = Math.max(smooth(0.35, 0.65, (-dx * Math.sin(this.yaw) - dz * Math.cos(this.yaw)) / Math.max(r, 1e-6)), smooth(0.3, 0.15, r));
+      this.look(0, (Math.atan2(y - was, d) - Math.atan2(y - this.height, d)) * ahead);
     }
     const len = Math.max(1, Math.hypot(s.x, s.z)),
       top = s.low ? LOW : s.laden ? SLOW : s.hurry ? HURRY : WALK,
@@ -125,7 +131,19 @@ export class Walker {
     // What a wall took away is gone: no pushing on against it, no lurch when it ends.
     if (dt > 0) {
       const ax = (this.pos.x - x) / dt,
-        az = (this.pos.z - z) / dt;
+        az = (this.pos.z - z) / dt,
+        n = this.nod,
+        e = Math.exp(-NECK * dt),
+        // (Only what was really under way is stopped: one who goes on pushing against a wall stands still.)
+        hit = Math.min(1, this.speed / (Math.hypot(this.vx, this.vz) || 1));
+      n.vx += (this.vx - ax) * hit;
+      n.vz += (this.vz - az) * hit;
+      const px = (n.vx + NECK * n.x) * dt,
+        pz = (n.vz + NECK * n.z) * dt;
+      n.vx = (n.vx - NECK * px) * e;
+      n.vz = (n.vz - NECK * pz) * e;
+      n.x = (n.x + px) * e;
+      n.z = (n.z + pz) * e;
       this.vx += (ax - this.vx) * 0.6;
       this.vz += (az - this.vz) * 0.6;
       this.speed = Math.hypot(ax, az);
@@ -157,7 +175,7 @@ export class Walker {
 
   /** Where the eyes are; `still` leaves out all motion that does not come from the player. */
   eye(out: Vector3, still: boolean): Vector3 {
-    out.set(this.pos.x, this.pos.y + this.height, this.pos.z);
+    out.set(this.pos.x + this.nod.x, this.pos.y + this.height, this.pos.z + this.nod.z);
     if (still) return out;
     const p = (this.travelled / STRIDE) * Math.PI,
       w = Math.min(1, this.sway),

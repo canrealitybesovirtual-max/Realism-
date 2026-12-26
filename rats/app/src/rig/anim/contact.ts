@@ -62,8 +62,12 @@ const BENDS: readonly Bend[] = [
   { ch: C.dx, joints: [HEAD], give: 260 },
 ];
 const ROOT = 110;
-/** How far something may push the whole body off its path (m). */
-const ROOM = 0.032;
+/**
+ * How far something may push the whole body off its path (m), and how fast (m/s): caught on the rim of a wall, whose other side is
+ * the nearer way out a moment later, a rat steps across it instead of being thrown from one side to the other.
+ */
+const ROOM = 0.032,
+  PACE = 0.6;
 
 const c = new THREE.Vector3(),
   n = new THREE.Vector3(),
@@ -107,6 +111,10 @@ export class Contact {
   private readonly mid = BALLS.map(() => new THREE.Vector3());
   private readonly world = BALLS.map(() => new THREE.Vector3());
   private readonly gain = new Float64Array(2 + 2 * BENDS.length);
+  /** Where that shift was in the last frame, and how far from there it may be now. */
+  private wasX = 0;
+  private wasZ = 0;
+  private most = 0;
   constructor(
     private readonly rig: Rig,
     private readonly P: readonly THREE.Vector3[],
@@ -119,11 +127,22 @@ export class Contact {
 
   /**
    * floor: how much of the ground counts (0 in the air, and in the wheel, whose rim is wall and ground in one).
-   * Without surroundings the ground is the plane it stands on. again: go on from the last call instead of starting over.
+   * Without surroundings the ground is the plane it stands on. dt: time since the last frame; 0 = go on from the last call in this one.
    */
-  solve(p: Pose, f: Frame, m: Morph, around: Surroundings | null, floor: number, rounds: number, again = false): void {
+  solve(p: Pose, f: Frame, m: Morph, around: Surroundings | null, floor: number, rounds: number, dt: number): void {
     inv.copy(f.q).invert();
-    if (!again) this.giveX = this.giveZ = 0;
+    if (dt > 0) {
+      this.wasX = this.giveX;
+      this.wasZ = this.giveZ;
+      this.most = PACE * dt;
+      this.giveX -= clamp(this.giveX, -this.most, this.most);
+      this.giveZ -= clamp(this.giveZ, -this.most, this.most);
+      if (this.giveX || this.giveZ) {
+        p[C.hx]! += this.giveX;
+        p[C.hz]! += this.giveZ;
+        this.spine(p);
+      }
+    }
     for (let round = 0; round < rounds; round++) {
       this.left = 0;
       let any = false;
@@ -203,8 +222,9 @@ export class Contact {
       all += e.give * (x * x + y * y);
     }
     const l = deep / Math.max(all, 1e-3);
-    const x = clamp(this.giveX + n.x * l, -ROOM, ROOM),
-      z = clamp(this.giveZ + 0.5 * n.z * l, -ROOM, ROOM);
+    const { wasX, wasZ, most } = this,
+      x = clamp(this.giveX + n.x * l, Math.max(-ROOM, wasX - most), Math.min(ROOM, wasX + most)),
+      z = clamp(this.giveZ + 0.5 * n.z * l, Math.max(-ROOM, wasZ - most), Math.min(ROOM, wasZ + most));
     p[C.hx]! += x - this.giveX;
     p[C.hy]! += Math.max(n.y * l, -0.02);
     p[C.hz]! += z - this.giveZ;

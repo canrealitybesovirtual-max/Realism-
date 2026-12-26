@@ -1,16 +1,18 @@
 import { Vector3 } from 'three';
-import { DAY } from '../core/types';
-import type { Agent, Hold, Script } from './agent';
+import { DAY, HOUR } from '../core/types';
+import { canSire, inSeason } from '../sim/family';
+import { called } from '../sim/nest';
+import { TREAT, type Agent, type Hold, type Script } from './agent';
 import * as daily from './daily';
 import * as family from './family';
 import { appeal } from './needs';
 import * as fun from './pastimes';
 import * as social from './social';
-import { appetite, paid } from './training';
+import { appetite, LIPS, mouth, paid } from './training';
 import { aware } from './memory';
 import { best, nearYou, NO, quietSpot } from './places';
 import { SMELL } from './scent';
-import { dares, handInReach, hide, lured, meetHand, mostTimid, smelt, visitYou } from './trust';
+import { dares, handInReach, hide, lured, meetHand, mostTimid, smelt, squareUp, visitYou } from './trust';
 import { clamp, ramp } from './util';
 
 /** One thing a rat may decide to do: how much it wants to right now (0 = not at all, about 1 = strongly), and the story of doing it. */
@@ -34,6 +36,12 @@ const hasItem = (a: Agent, item: 'tunnel' | 'ball'): boolean => {
 const wild = (a: Agent): number => (0.35 + 0.65 * a.hub.lively) * (1 - 0.65 * a.low);
 const nimble = (a: Agent): boolean => a.days >= 17 && a.rt.morph.coordination > 0.35 && a.rt.morph.belly < 0.75;
 const grown = (a: Agent): boolean => a.days >= family.NESTLING;
+
+/** What calls it to the nest now: it sets out this many seconds before, and in time to lie there however fast the days go by. */
+const drawn = (a: Agent, lead: number): ReturnType<typeof called> => {
+  const { bio, speed } = a.hub.state.time;
+  return called(a.rat, bio, Math.max(lead, 60 * speed));
+};
 
 /** The most promising other rat for something, by a score; remembered until the goal runs. */
 const chosen = new WeakMap<Agent, Record<string, Agent>>();
@@ -72,27 +80,40 @@ const treatNear = (a: Agent) =>
     const k = aware(a, o);
     return k < 0.15 ? NO : k - 0.5 * d;
   });
-function* fetchTreat(a: Agent): Script {
+export function* fetchTreat(a: Agent): Script {
   const { hub } = a,
     r = hub.rng,
     o = treatNear(a),
     at = new Vector3();
   if (!o) return;
   try {
-    if (!(yield* a.visit(o, { gait: dares(a, 'take') ? 'trot' : 'walk' }))) return;
+    // (Up to it, not over it.)
+    const near = o.pos.distanceTo(o.focus) < 0.03 ? LIPS * a.size : 0;
+    if (!(yield* a.visit(o, { gait: dares(a, 'take') ? 'trot' : 'walk', near }))) return;
+    yield* squareUp(a, o.focus, LIPS);
     yield* a.pose('sniff', r.range(0.25, 0.7), { look: o.focus, power: 1 });
-    const g = hub.world.use(o, a.id, 0.1, hub.state);
-    if (g <= 0) return;
-    paid(a, appetite(a));
-    a.mouthful = g;
+    yield* mouth(
+      a,
+      o.focus,
+      null,
+      () => {
+        const g = hub.world.use(o, a.id, 0.1, hub.state);
+        if (g <= 0) return null;
+        paid(a, appetite(a));
+        a.take('treat', g, TREAT);
+        return 'treat';
+      },
+      'treat',
+    );
+    if (!a.mouthful) return;
     if (!dares(a, 'take') || r.chance(0.4)) {
       a.leave();
-      if (quietSpot(a, at)) yield* a.go(at, { gait: 'trot', as: 'carry', holding: 'treat' });
+      if (quietSpot(a, at)) yield* a.go(at, { gait: 'trot', as: 'carry' });
     }
-    yield* daily.eatHeld(a, 'treat');
+    yield* daily.eatHeld(a);
     yield* a.sniff(r.range(0.8, 1.8));
   } finally {
-    a.mouthful = 0;
+    a.letGo();
     a.leave();
   }
 }
@@ -237,11 +258,12 @@ const GOALS: readonly Goal[] = [
     want: a => {
       if (a.days < 35) return 0;
       const due = a.rat.pregnancy ? a.rat.pregnancy.due - a.hub.state.time.bio : Infinity,
-        soon = due < 2.5 * DAY;
-      const w = (0.12 + 0.35 * a.needs.warmth + (soon ? 0.55 : 0) + (family.isNursing(a) ? 0.2 : 0)) * (soon ? 1 : appeal(a, 'nest'));
-      return w > 0.15 && fun.nestJob(a) ? w : 0;
+        soon = due < 4 * DAY;
+      const w =
+        (0.12 + 0.35 * a.needs.warmth + (soon ? 0.4 - 0.2 * ramp(due, DAY, 3 * DAY) : 0) + (family.isNursing(a) ? 0.2 : 0)) * appeal(a, 'nest');
+      return w > 0.15 && (soon || fun.nestJob(a)) ? w : 0;
     },
-    run: a => fun.buildNest(a, 3),
+    run: a => (a.rat.pregnancy ? fun.readyNest(a) : fun.buildNest(a, 3)),
   },
   {
     id: 'popcorn',
@@ -272,6 +294,17 @@ const GOALS: readonly Goal[] = [
           (1 - 0.55 * (a.lately['meet'] ?? 0))
         : 0,
     run: withOther('meet', social.meet),
+  },
+  {
+    id: 'court',
+    hold: 1,
+    want: a => {
+      const s = a.hub.state,
+        hour = (s.time.bio / HOUR) % 24;
+      if ((hour < 19 && hour > 8) || !canSire(a.rat, s.time.bio)) return 0;
+      return partner(a, 'court', b => (inSeason(s, b.rat) ? 1.4 : 0)) * (1 - 0.6 * (a.lately['court'] ?? 0));
+    },
+    run: withOther('court', social.court),
   },
   {
     id: 'playFight',
@@ -332,6 +365,17 @@ const GOALS: readonly Goal[] = [
         : 0,
     run: withOther('steal', social.steal),
   },
+  {
+    // Mites: on its rounds or at rest, every half minute or so it has to stop and scratch.
+    id: 'itch',
+    hold: 0,
+    want: a => {
+      const ill = a.rat.illness;
+      if (ill?.kind !== 'mites' || a.hold || a.act.holding || a.body.up.y < 0.9 || (a.mover.busy && a.mover.motion !== 'walk')) return 0;
+      return a.hub.rng.chance(ill.severity * 0.08) ? 2 : 0;
+    },
+    run: daily.scratch,
+  },
   // ── mothers and pups
   { id: 'nurse', hold: 1, rouses: true, want: a => (family.isNursing(a) ? 1.25 * family.callOfPups(a) : 0), run: family.nurse },
   {
@@ -345,15 +389,22 @@ const GOALS: readonly Goal[] = [
       let m = chosen.get(a);
       if (!m) chosen.set(a, (m = {}));
       m['retrieve'] = p;
-      return 1.6;
+      return 2.4; // before her own supper
     },
     run: withOther('retrieve', family.retrieve),
   },
   {
     id: 'confinement',
     hold: 1,
-    want: a => (a.rat.pregnancy && a.rat.pregnancy.due - a.hub.state.time.bio < 0.2 * DAY ? 0.85 : 0),
+    want: a => (a.zone === 'cage' && a.rat.pregnancy && a.rat.pregnancy.due - a.hub.state.time.bio < 0.2 * DAY ? 0.85 : 0),
     run: family.confinement,
+  },
+  { id: 'delivery', hold: 2, rouses: true, want: a => (a.zone === 'cage' && drawn(a, 0.75 * HOUR) === 'pups' ? 4 : 0), run: family.delivery },
+  {
+    id: 'lastSleep',
+    hold: 2,
+    want: a => (drawn(a, 3 * HOUR) === 'rest' ? 4 : 0),
+    run: a => daily.lastSleep(a, () => drawn(a, 3.5 * HOUR) !== 'rest'),
   },
   { id: 'nestling', hold: 0, want: a => (a.days < family.NESTLING ? 2 : a.days < 21 ? 0.25 : 0), run: family.nestling },
   {

@@ -10,7 +10,7 @@
 5. **Hammock that swings, wheel with weight, bellies that spread**: the eye goes there first.
 6. **A tall cage, hides with two exits, a cube hammock, deeper bedding**: real advice asks for them, and it is a big choice for you.
 7. **Scatter feeding and fresh food**: the best daily pleasure, for rat and keeper.
-8. **Signs you can see, and a weekly check by hand**: illness is only words now.
+8. **Signs you can see, and a weekly check by hand**: illness is mostly words now; only the scratching of mites and the sneezing of a cold are seen.
 9. **Free roam with things to do, floor to bed and back**: the room is there but empty for them.
 10. **Photo mode, album, diary**: the stories are told and then thrown away.
 
@@ -304,7 +304,7 @@ Today: 36 yes, 9 half, 100 no.
 - **Hierarchy** is a number and a sentence: nobody crawls over or under the boss. (M, low, should)
 - **Grief** is one line. Friends should search the bed, eat less and stay close for some days. (S, none, must)
 - **Your voice** is heard only with a cue. You cannot just talk softly to a shy rat. (S, none, should)
-- **Being in season** shows on the calendar only: no darting, no quivering ears. (S, none, should)
+- **Being in season**: she darts off and waits for him in the nights that lead to pups, but her ears do not quiver yet. (S, none, nice)
 - **Character** is fixed at birth. Gentle daily handling of pups, or a scared youth, should shape it. (M, none, should)
 - **A mother** nurses only her own. Friends really share one nest. (M, none, nice)
 - **Fright in the hand**: squirms and squeaks, but never leaps free or gives a warning nip. (M, none, should)
@@ -320,7 +320,7 @@ Today: 36 yes, 9 half, 100 no.
 | What | What you'd see or do | Work | Phone cost | Priority |
 |---|---|---|---|---|
 | **Health** | | | | |
-| Illness in the way they move | A limp, pumping sides, a hunched ball in a corner, a head that jerks with each sneeze | M | low | must |
+| Illness in the way they move | A limp, pumping sides, a hunched ball in a corner | M | low | must |
 | Weekly health check by hand | Ten places from nose to tail, then the scales, which now happen by themselves. You find things before any message does | L | low | must |
 | Listen to the chest | Hold the rat's side to your ear: quiet breath, or a faint crackle. A real keeper's habit | S | none | should |
 | Giving medicine | A drop in soft food from your finger, twice a day; stop early and it comes back | M | none | must |

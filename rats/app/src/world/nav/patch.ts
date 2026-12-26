@@ -19,6 +19,8 @@ export interface PatchSpec {
   stand: boolean;
   /** 0..1 enclosure of a rat on this patch. */
   cover?: number;
+  /** Top of the rim that stands round it (world height, m). */
+  rim?: number;
   /** Extra height along the normal at (u, v): bedding, cloth. Read live. */
   height?: (u: number, v: number) => number;
   /** Clearance at (u, v): metres of free half-width, <= 0 blocked. */
@@ -44,6 +46,8 @@ export class Patch {
   readonly thin: boolean;
   readonly stand: boolean;
   readonly cover: number;
+  /** NaN when nothing stands round it. */
+  readonly rim: number;
   readonly clr: Float32Array;
   readonly height: ((u: number, v: number) => number) | null;
   /** First node index in its graph, and how many cells are free (for weighting random picks). */
@@ -71,6 +75,7 @@ export class Patch {
     this.gait = s.gait;
     this.stand = s.stand;
     this.cover = s.cover ?? 0;
+    this.rim = s.rim ?? NaN;
     this.height = s.height ?? null;
     this.mid = s.origin
       .clone()

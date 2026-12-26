@@ -1,6 +1,7 @@
 import { Vector3 } from 'three';
 import {
   LIVE_SPEED,
+  SNEEZE,
   type GameState,
   type Lesson,
   type MazeNews,
@@ -10,9 +11,9 @@ import {
   type RatRuntime,
   type Stimulus,
 } from '../core/types';
-import { Agent, type Script } from './agent';
+import { Agent, TREAT, type Script } from './agent';
 import { stayInView, think } from './choice';
-import { lookAhead, separate } from './crowd';
+import { findRoom, lookAhead, separate } from './crowd';
 import { describe } from './describe';
 import { Hub, type Deps } from './hub';
 import type { CueTrick } from './learning';
@@ -20,7 +21,7 @@ import { centre, MazeMap, runMaze } from './maze';
 import { knowHome } from './memory';
 import { drift, settleMood } from './needs';
 import { bedOf } from '../sim/diary';
-import { askedOff, bringIn, emitScents, grabbed, hear, sense, settledIn, uncovered, unstick } from './senses';
+import { askedOff, bringIn, emitScents, grabbed, hear, robbed, sense, settledIn, uncovered, unstick } from './senses';
 import { growTogether } from './social';
 import { answer, appetite, isCue, lesson, paid, record, timed } from './training';
 import { did, enjoyTreat, gain, inHand, lose, onShoulder, setDown, stroked } from './trust';
@@ -38,10 +39,13 @@ const FIRST_EVENING = [17.4 * 3600, 17.6 * 3600] as const,
   BEDTIME = 19.5 * 3600;
 /** Hunger, tiredness and moods move slowly: each rat's are brought up to date every fourth step. */
 const SLOW = 4;
+/** From one stroke to the next a hand goes back through the air: so long it still feels stroked (s). */
+const BETWEEN = 1.2;
 
 class RatMinds implements Minds {
   readonly runtimes = new Map<RatId, RatRuntime>();
   mazeRat: RatId | null = null;
+  readonly soFar = { length: 0, errors: 0 };
   private readonly hub: Hub;
   private version = -1;
   private tick = 0;
@@ -70,7 +74,8 @@ class RatMinds implements Minds {
       const sitter = e.asked && this.hub.agents.get(e.asked.rat);
       if (e.asked) {
         if (sitter) askedOff(sitter, new Vector3(...e.asked.to));
-      } else if (e.open) for (const a of this.hub.list) uncovered(a, p.set(...e.pos));
+      } else if (e.robbed) for (const id of e.robbed) robbed(this.hub.agents.get(id), new Vector3(...e.pos));
+      else if (e.open) for (const a of this.hub.list) uncovered(a, p.set(...e.pos));
     });
   }
 
@@ -105,6 +110,7 @@ class RatMinds implements Minds {
       delete state.marks[bedOf(id)];
       if (hub.world.project(a.body.pos, a.zone, hub.hit)) a.place(hub.hit.pos, hub.hit.normal);
       unstick(a);
+      findRoom(a, state.time.bio - rat.acquired < 60 ? 0.05 : 0.022);
       knowHome(a);
       if (state.time.bio - rat.acquired > 3 * 3600 || rat.source === 'bred') settledIn(a);
       record(a);
@@ -141,6 +147,15 @@ class RatMinds implements Minds {
       for (let i = 0; i < this.waiting.length; i++) this.take(this.waiting[i]!);
       this.waiting.length = 0;
     }
+  }
+  /** Now and then every rat sneezes; one with a cold every few minutes, and more and more. It draws breath, and then one hears it. */
+  private sneeze(a: Agent, dt: number): void {
+    const { hub } = this,
+      { illness } = a.rat,
+      was = a.rt.sneeze ?? Infinity;
+    if (was < SNEEZE && was + dt >= SNEEZE) hub.sound('sneeze', a.body.pos, 0.8, 1 + 0.4 * clamp(1 - a.size));
+    const often = (illness?.kind === 'respiratory' ? 1 + 120 * illness.severity : 1) * (hub.state.housing.beddingClean < 0.25 ? 3 : 1);
+    a.rt.sneeze = hub.rng() < (dt / 2400) * often && a.days > 14 && was > 2 ? 0 : was + dt;
   }
   private live(dt: number, bioDt: number, state: GameState): void {
     const { hub } = this;
@@ -193,12 +208,7 @@ class RatMinds implements Minds {
         a.learner.forget(state.time.bio);
         record(a);
       }
-      if (
-        hub.rng() <
-          (dt / 2400) * (a.rat.illness?.kind === 'respiratory' ? 1 + 22 * a.rat.illness.severity : 1) * (state.housing.beddingClean < 0.25 ? 3 : 1) &&
-        a.days > 14
-      )
-        hub.sound('sneeze', B.pos, 0.8, 1 + 0.4 * clamp(1 - a.size));
+      this.sneeze(a, dt);
     }
     separate(hub, dt);
     if (live && this.tick % 60 === 0) for (const a of hub.list) growTogether(a, bioDt * 60);
@@ -231,10 +241,13 @@ class RatMinds implements Minds {
     const k = 1 - Math.exp(-dt * 18),
       speed = h.pos.distanceTo(B.pos);
     B.pos.lerp(h.pos, k);
-    B.up.lerp(UP, k).normalize();
+    B.up.lerp(UP, 1 - Math.exp(-dt * 7)).normalize();
     f.normalize();
-    if (f.dot(B.fwd) < -0.95) f.x += 0.4;
-    B.fwd.lerp(f, 1 - Math.exp(-dt * 7));
+    if (h.yaw !== null) B.fwd.copy(f);
+    else {
+      if (f.dot(B.fwd) < -0.95) f.x += 0.4;
+      B.fwd.lerp(f, 1 - Math.exp(-dt * 7));
+    }
     B.fwd.addScaledVector(B.up, -B.fwd.dot(B.up));
     if (B.fwd.lengthSq() < 1e-5) B.fwd.set(0, 0, 1);
     B.fwd.normalize();
@@ -306,6 +319,8 @@ class RatMinds implements Minds {
         o.seen = now;
         o.pos.copy(s.pos);
         o.last.copy(s.pos);
+        if (s.open) o.open.copy(s.open);
+        else o.open.set(0, 0, 0);
         break;
       }
       case 'cue':
@@ -333,7 +348,12 @@ class RatMinds implements Minds {
         gain(a, 0.022);
         did(a, 'took');
         a.bored = Math.max(0, a.bored - 0.12);
-        if (a.hold < 3) a.begin('treated', 2, this.treated(a));
+        if (a.hold < 3) {
+          a.begin('treated', 2, this.treated(a));
+          // (In its teeth from the first moment, also while it still thinks where to go with it.)
+          a.take('treat', TREAT);
+          a.set('carry', { power: 0.6 });
+        }
         break;
       }
       case 'stroke':
@@ -354,7 +374,11 @@ class RatMinds implements Minds {
       }
       case 'held': {
         const a = hub.agents.get(s.ratId);
-        if (a && (a.body.mode === 'held' || a.body.mode === 'ride')) this.hold(a, s.pos, s.steady, s.yaw ?? null);
+        if (a && (a.body.mode === 'held' || a.body.mode === 'ride')) {
+          this.hold(a, s.pos, s.steady, s.yaw ?? null);
+          // Hands that say how it lies have it exactly there, in every frame that is drawn, even while time stands still.
+          if (s.yaw !== undefined) this.lie(a.body, s.pos, s.yaw);
+        }
         break;
       }
       case 'release': {
@@ -410,6 +434,12 @@ class RatMinds implements Minds {
     a.goal = 'cue';
     yield* answer(a, q.trick, q.pos);
   }
+  /** Taken from the cage to the board, or home again, behind closed eyes. */
+  private taken(a: Agent): void {
+    // (What it was eating is eaten on the way, and does not fall out of its paws at the other end.)
+    a.mouthful = 0;
+    this.wakeFrom(a);
+  }
   private wakeFrom(a: Agent): void {
     a.drop();
     a.leave();
@@ -423,6 +453,12 @@ class RatMinds implements Minds {
     h.at = this.hub.clock;
     h.steady = steady;
     h.yaw = yaw;
+  }
+  private lie(B: Agent['body'], at: Vector3, yaw: number): void {
+    B.pos.copy(at);
+    B.prevPos.copy(at);
+    B.fwd.set(Math.sin(yaw), 0, Math.cos(yaw)).projectOnPlane(B.up).normalize();
+    B.prevFwd.copy(B.fwd);
   }
   private release(a: Agent, zone: GameState['rats'][string]['where']): void {
     const { hub } = this,
@@ -442,6 +478,7 @@ class RatMinds implements Minds {
       return;
     }
     a.rat.where = zone;
+    this.held.delete(a.id);
     B.mode = 'ground';
     if (hub.world.project(B.pos, zone, hub.hit)) {
       p.copy(hub.hit.pos);
@@ -461,7 +498,7 @@ class RatMinds implements Minds {
     if (!k) this.strokes.set(a.id, (k = { at: now, good: 0, bad: 0 }));
     const gap = now - k.at,
       dt = Math.min(gap, 0.1);
-    if (gap > 1) k.good = k.bad = 0;
+    if (gap > BETWEEN) k.good = k.bad = 0;
     k.at = now;
     // Slowly along the back or behind the ears; never the belly or the tail, never in a hurry.
     const slow = s.speed < 0.35,
@@ -480,7 +517,7 @@ class RatMinds implements Minds {
         a.begin(
           'stroked',
           2,
-          stroked(a, () => this.hub.clock - k.at > 0.7 || k.bad > 0.6),
+          stroked(a, () => this.hub.clock - k.at > BETWEEN || k.bad > 0.6),
         );
     } else {
       k.bad += dt;
@@ -505,13 +542,13 @@ class RatMinds implements Minds {
   }
 
   // ─────────────────────────────── maze
-  startMaze(id: RatId, state: GameState): boolean {
+  mayRun(id: RatId, state: GameState): boolean {
     const { hub } = this;
     hub.state = state;
     if (this.changed(state)) this.sync(state);
     const a = hub.agents.get(id),
       map = this.map.read(state);
-    if (
+    return !(
       !a ||
       this.mazeRat ||
       map.far[map.start]! < 0 ||
@@ -522,9 +559,13 @@ class RatMinds implements Minds {
       a.needs.sleep > 0.85 ||
       a.rat.health < 0.3 ||
       (a.rat.pregnancy && a.rt.morph.belly > 0.5)
-    )
-      return false;
-    this.wakeFrom(a);
+    );
+  }
+  startMaze(id: RatId, state: GameState): boolean {
+    if (!this.mayRun(id, state)) return false;
+    const { hub, map } = this,
+      a = hub.agents.get(id)!;
+    this.taken(a);
     if (a.zone !== 'maze') {
       this.homeAt.set(id, [...a.rat.pos]);
       a.rat.where = 'maze';
@@ -551,14 +592,16 @@ class RatMinds implements Minds {
         break;
       }
     a.body.fwd.set([1, 0, -1, 0][d]!, 0, [0, 1, 0, -1][d]!);
-    a.place(p, UP);
+    // (A little before the middle of the cell: behind it the tail wants room between rump and wall.)
+    a.place(p.addScaledVector(a.body.fwd, 0.035 * a.size), UP);
     a.body.surface = 'wood';
+    hub.world.prize = true;
     this.mazeRat = id;
     a.wary = 0;
     a.begin(
       'maze',
       3,
-      runMaze(a, map, (run, news) => this.finished(run, news, state)),
+      runMaze(a, map, this.soFar, (run, news) => this.finished(run, news, state)),
     );
     return true;
   }
@@ -574,7 +617,7 @@ class RatMinds implements Minds {
     this.hub.state = state;
     for (const a of this.hub.list)
       if (a.zone === 'maze') {
-        this.wakeFrom(a);
+        this.taken(a);
         a.rat.where = 'cage';
         const h = this.homeAt.get(a.id);
         if (h) a.body.pos.set(...h);
@@ -583,6 +626,7 @@ class RatMinds implements Minds {
         unstick(a);
         a.begin('setDown', 1, setDown(a));
       }
+    this.hub.world.prize = false;
     this.mazeRat = null;
   }
 

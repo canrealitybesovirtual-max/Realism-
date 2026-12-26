@@ -1,12 +1,15 @@
-import { Vector3 } from 'three';
-import type { Lesson, TrickId } from '../core/types';
+import { Quaternion, Vector3 } from 'three';
+import type { Act, Lesson, TrickId, Where } from '../core/types';
 import type { Agent, Script } from './agent';
 import { CUE_TRICKS, FULL, IN_TIME, isTrick, type ActionId, type CueTrick } from './learning';
+import { pressLever } from './pastimes';
 import { best, wander } from './places';
 import { dares, meetHand, smelt } from './trust';
-import { clamp } from './util';
+import { D } from '../world/kinds';
+import { clamp, len } from './util';
 
-const p = new Vector3();
+const p = new Vector3(),
+  q = new Vector3();
 /** Seconds it goes on trying things for a treat, and how long a click keeps it waiting for one. */
 const GIVE_UP = 6,
   TRUST_CLICK = 9;
@@ -35,6 +38,7 @@ export function record(a: Agent, only?: CueTrick): void {
 /** What each trick looks like when it is carried so far. */
 const LOOKS: Record<CueTrick, readonly (readonly [number, string])[]> = {
   come: [
+    [0.05, 'Looked at you and stayed where it was'],
     [0.3, 'A step or two toward you'],
     [0.6, 'Half way to you'],
     [FULL, 'Most of the way to you'],
@@ -88,7 +92,7 @@ export function told(trick: CueTrick, act: ActionId, got: number): string {
 /** A click or a treat arrives: did it come while the rat still knew what for? */
 export function timed(a: Agent, what: 'click' | 'treat'): void {
   const t = a.attempt;
-  if (!t || t[what]) return;
+  if (!t || (t[what] && t[what] !== 'early')) return;
   const gap = a.hub.clock - a.attemptAt;
   if (gap > 12) return;
   const bridged = what === 'treat' && t.click === 'inTime' && a.learner.mem.click > 0.25;
@@ -106,6 +110,7 @@ function timing(a: Agent): string | null {
   }
   if (!t.asked) return t.click || t.treat ? 'That paid for something else: save it for a step the right way' : null;
   if (t.click === 'late') return 'The click came too late';
+  if (t.click === 'early') return 'The click came too early';
   if (t.treat === 'late') return 'The treat came too late to mean that';
   if (t.treat) return t.click ? 'Click and treat in time' : 'The treat came in time';
   return t.click ? 'The click came in time, now the treat' : null;
@@ -129,8 +134,9 @@ const served = (a: Agent): boolean => {
   return o.active && o.what === 'treat' && a.hub.nav(a.zone) && dares(a, 'sniff') && smelt(a);
 };
 /** Looking up at you after doing its bit, until the treat comes, a click says it will, or it gives up. */
-function* lookUp(a: Agent, pos: Vector3, secs: number, since: number): Script {
-  yield* a.turn(pos, 5);
+function* lookUp(a: Agent, pos: Vector3, secs: number, since: number, act: ActionId): Script {
+  // (With the ball laid before its nose only the eyes go up.)
+  if (act !== 'fetch') yield* a.turn(pos, 5);
   a.set('idle', { look: pos, power: 0.6, dur: secs });
   yield () => a.act.t >= secs || served(a) || a.clickedAt > since;
   if (a.clickedAt <= since || served(a)) return;
@@ -191,14 +197,15 @@ export function* answer(a: Agent, trick: CueTrick, from: Vector3, meant = true):
   record(a, trick);
   const did = told(trick, act, got),
     bio = Math.round(hub.state.time.bio);
-  // (A click may have come while it was still at it.)
-  a.attempt = { trick, did, asked: act === trick, reach: got, click: a.clickAt > began ? 'inTime' : null, treat: null, bio };
+  // (A click may have come while it was still at it: a little before the end is just right, half way there it meant something else.)
+  const heard = a.clickAt > began ? (L.heardAt < 0.75 * got ? 'early' : 'inTime') : null;
+  a.attempt = { trick, did, asked: act === trick, reach: got, click: heard, treat: null, bio };
   a.attemptAt = hub.clock;
   hub.bus.emit('skill', { id: a.id, trick, success: good, did });
   if (!meant) L.excuse(k);
   // It has done its part and looks up to see whether that was it; what it does next is something else.
   const done = hub.clock;
-  yield* lookUp(a, pos, r.range(1, 1.5), began);
+  yield* lookUp(a, pos, r.range(1, 1.5), began, act);
   const rest: Partial<Record<ActionId, number>> = {
     come: -9,
     spin: -9,
@@ -212,7 +219,7 @@ export function* answer(a: Agent, trick: CueTrick, from: Vector3, meant = true):
     const b = L.choose(trick, rest, noise, r),
       h = L.begin(trick, b, hub.clock);
     try {
-      if (b === 'stand') yield* a.pose('stand', r.range(0.9, 1.6), { look: pos, power: 0.6 });
+      if (b === 'stand') yield* a.pose('stand', r.range(0.9, 1.6), { look: pos, power: FULL });
       else yield* dither(a, b, pos);
     } finally {
       L.finish(h, 0.5, hub.clock);
@@ -266,10 +273,14 @@ function* perform(a: Agent, t: CueTrick, x: number, pos: Vector3, k: number): Sc
         side = r.chance(0.5) ? 1 : -1;
       a.mover.spin(all * side, (3.2 + 2.6 * zest) * (0.4 + 0.6 * a.brisk));
       a.set('spin', { side, power: zest });
-      yield () => {
-        L.carry(k, x * (1 - Math.abs(a.mover.spinLeft) / all));
-        return !a.mover.busy;
-      };
+      try {
+        yield () => {
+          L.carry(k, x * (1 - Math.abs(a.mover.spinLeft) / all));
+          return !a.mover.busy;
+        };
+      } finally {
+        a.mover.stop();
+      }
       return x;
     }
     case 'stand': {
@@ -283,10 +294,10 @@ function* perform(a: Agent, t: CueTrick, x: number, pos: Vector3, k: number): Sc
     }
     case 'come': {
       const to = new Vector3();
-      if (!goal(a, pos, to)) return 0.2;
+      if (!goal(a, pos, to)) return 0;
       const d0 = Math.max(0.02, a.body.pos.distanceTo(to)),
         want = x >= FULL ? 0 : d0 * (1 - x);
-      const ok = yield* a.go(to, {
+      yield* a.go(to, {
         gait: L.sure(t) > 0.6 ? 'trot' : 'walk',
         near: want,
         look: pos,
@@ -295,8 +306,11 @@ function* perform(a: Agent, t: CueTrick, x: number, pos: Vector3, k: number): Sc
           return false;
         },
       });
-      if (ok && x >= FULL) yield* a.pose('sniff', r.range(0.4, 0.8), { look: pos, power: 1 });
-      return ok ? x : 0.3;
+      // It got as far as it got: there may be no way, or somebody in it.
+      const left = a.body.pos.distanceTo(to);
+      if (x < FULL || left > 0.06) return Math.min(x, clamp(1 - left / d0));
+      yield* a.pose('sniff', r.range(0.4, 0.8), { look: pos, power: 1 });
+      return x;
     }
     case 'lever': {
       const w = leverOf(a);
@@ -311,20 +325,7 @@ function* perform(a: Agent, t: CueTrick, x: number, pos: Vector3, k: number): Sc
         yield* a.pose('sniff', r.range(0.3, 0.8), { look: w.focus, power: 1 });
         L.carry(k, 0.5);
         if (x < 0.55) return x;
-        if (x < FULL) {
-          yield* a.pose('stand', 0.6, { look: w.focus, power: 0.4 });
-          return x;
-        }
-        let hit = false;
-        a.set('pressLever', { look: w.focus, power: 0.9, dur: 0.7 });
-        yield () => {
-          if (!hit && a.act.t > 0.28) {
-            hit = true;
-            hub.world.use(w, a.id, 0.1, hub.state);
-            L.carry(k, x);
-          }
-          return a.act.t >= 0.7;
-        };
+        yield* pressLever(a, w, x < FULL ? 0.4 : 0.9, () => L.carry(k, x));
         return x;
       } finally {
         a.leave();
@@ -353,65 +354,127 @@ function* perform(a: Agent, t: CueTrick, x: number, pos: Vector3, k: number): Sc
         yield* a.pose('peek', (1.5 - zest) * r.range(0.4, 1.4), { look: land, power: 0.7 });
         if (x < FULL) return x;
         a.leave();
-        return (yield* a.go(land, { gait: 'walk' })) ? x : 0.6;
+        // (Too far for it: it knows the way round by the floor, but that is not what was asked.)
+        return (yield* a.go(land, { gait: 'walk', way: () => a.mover.lowest > land.y - 0.04 })) ? x : 0.6;
       } finally {
         a.leave();
       }
     }
     case 'fetch': {
-      let w = ballOf(a);
-      if (!w || !w.itemId) return 0;
-      const at = w.focus.clone(),
-        id = w.itemId;
-      if (!(yield* a.go(at, { gait: 'trot', near: 0.1 * a.size }))) return 0.1;
-      yield* a.turn(at, 6);
+      const w = ballOf(a),
+        it = w && hub.item(w.itemId),
+        at = new Vector3();
+      if (!w || !it) return 0;
+      // (It may roll off again, nudged by itself or by somebody else, or be taken up by a hand.)
+      const there = (): boolean => hub.item(it.id) === it && !it.held && at.distanceTo(q.set(it.x, it.y + D.ball.r, it.z)) < 0.006;
+      let near = false;
+      for (let n = 0; n < 3 && !near; n++) {
+        if (hub.item(it.id) !== it || it.held) return 0.1;
+        at.set(it.x, it.y + D.ball.r, it.z);
+        if (!(yield* a.go(at, { gait: 'trot', near: lips(a) }))) return 0.1;
+        yield* a.turn(at, 6);
+        near = there();
+      }
       L.carry(k, 0.2);
       yield* a.pose('sniff', r.range(0.3, 0.8), { look: at, power: 1 });
       L.carry(k, 0.3);
-      if (x < 0.35) return x;
-      w = ballOf(a);
-      if (!w || w.itemId !== id) return 0.3;
+      if (x < 0.35 || !there()) return Math.min(x, 0.3);
       if (x < 0.55) {
         hub.world.use(w, a.id, 0.1, hub.state);
         yield* a.pause(0.4);
         return x;
       }
-      // Lift it by the teeth: from here on it travels with the rat.
-      const it = hub.item(id);
-      if (!it) return 0.3;
+      // Down to it with open jaws; once the teeth are on it, it travels with the rat.
       const variant = it.variant;
-      hub.world.remove(id, hub.state);
-      a.set('fetch', { holding: 'ball', power: zest });
-      let left = true;
+      let has = false;
       try {
-        yield* a.pose('fetch', 0.35, { holding: 'ball' });
-        L.carry(k, 0.6);
-        if (x < 0.7) return x;
-        const to = new Vector3();
-        if (!goal(a, pos, to)) return 0.65;
-        const d0 = Math.max(0.02, a.body.pos.distanceTo(to));
-        const ok = yield* a.go(to, {
-          gait: 'trot',
-          as: 'fetch',
-          holding: 'ball',
-          near: x >= FULL ? 0 : d0 * 0.4,
-          until: () => {
-            L.carry(k, 0.6 + (x - 0.6) * clamp(1 - a.body.pos.distanceTo(to) / d0));
-            return false;
-          },
+        yield* mouth(a, at, null, () => {
+          if (!there()) return null;
+          (a.act.turn ??= new Quaternion()).copy(hub.world.turnOf(it.id)!);
+          hub.world.remove(it.id, hub.state);
+          has = true;
+          return 'ball';
         });
-        yield* a.pose('fetch', 0.3, { holding: 'ball', look: pos });
-        left = false;
-        drop(a, variant);
-        return ok ? x : 0.65;
+        if (!has) return 0.3;
+        L.carry(k, 0.6);
+        const to = new Vector3();
+        let ok = x >= 0.7 && goal(a, pos, to);
+        if (ok) {
+          const d0 = Math.max(0.02, a.body.pos.distanceTo(to));
+          ok = yield* a.go(to, {
+            gait: 'trot',
+            as: 'fetch',
+            holding: 'ball',
+            // (Room for the ball between its nose and the wire.)
+            near: x >= FULL ? lips(a) : d0 * 0.4,
+            until: () => {
+              L.carry(k, 0.6 + (x - 0.6) * clamp(1 - a.body.pos.distanceTo(to) / d0));
+              return false;
+            },
+          });
+        }
+        if (yield* before(a, pos, at)) {
+          yield* mouth(a, at, 'ball', () => {
+            has = false;
+            ballDown(a, a.zone, q.copy(at).setY(at.y - D.ball.r), variant);
+            return null;
+          });
+        }
+        return ok ? x : Math.min(x, 0.65);
       } finally {
-        if (left) drop(a, variant);
+        // Startled, or with no room to lay it down: it lets go, and the ball falls from its mouth.
+        if (has)
+          ballDown(
+            a,
+            hub.nav(a.zone) ? a.zone : 'floor',
+            q
+              .copy(a.body.pos)
+              .addScaledVector(a.body.fwd, lips(a))
+              .addScaledVector(a.body.up, 0.03 * a.size),
+            variant,
+          );
       }
     }
   }
 }
-function drop(a: Agent, variant: number): void {
-  a.hub.world.spawn('ball', a.hub.nav(a.zone) ? a.zone : 'floor', p.copy(a.body.pos).addScaledVector(a.body.fwd, 0.1 * a.size), a.hub.state, variant);
+/** From the middle of a rat to the middle of a ball at its lips, so that its chest does not push it off (m). */
+const lips = (a: Agent): number => 0.026 + 0.09 * a.size;
+/** How far before its middle a grown rat has its mouth, bent down to something small (m). */
+export const LIPS = 0.092;
+/** Down with the mouth to `at`, where the teeth close on something or let go of it (`then` says what they hold after that), and up again. */
+export function* mouth(a: Agent, at: Vector3, holding: Act['holding'], then: () => Act['holding'], what: 'ball' | 'treat' = 'ball'): Script {
+  const secs = 0.9 / (0.6 + 0.4 * Math.min(1, a.brisk));
+  let done = false;
+  a.set('fetch', { look: at, holding, dur: secs, side: what === 'treat' ? -1 : 1 });
+  yield () => {
+    if (!done && a.act.t >= 0.46 * secs) {
+      done = true;
+      a.holds(then());
+    }
+    return a.act.t >= secs;
+  };
+}
+/** The ball out of its teeth, lying there as it was held. */
+function ballDown(a: Agent, zone: Where, at: Vector3, variant: number): void {
+  const { world, state } = a.hub;
+  world.turnOf(world.spawn('ball', zone, at, state, variant).id)?.copy(a.act.turn!);
+}
+/** Turn as far toward `to` as there is open ground for the ball in front of the nose; `out` is the middle of the ball lying there. */
+function* before(a: Agent, to: Vector3, out: Vector3): Script<boolean> {
+  const { body, hub } = a,
+    h = hub.hit,
+    want = Math.atan2(to.x - body.pos.x, to.z - body.pos.z);
+  for (const off of [0, 0.5, -0.5, 1, -1, 1.6, -1.6, 2.4, -2.4, Math.PI]) {
+    out.set(body.pos.x + Math.sin(want + off) * lips(a), body.pos.y, body.pos.z + Math.cos(want + off) * lips(a));
+    if (!hub.world.project(out, a.zone, h, 0.03) || len(h.pos.x - out.x, h.pos.z - out.z) > 0.004) continue;
+    out.y = h.pos.y + D.ball.r;
+    a.mover.face(p.set(out.x - body.pos.x, 0, out.z - body.pos.z), 4);
+    a.set('fetch', { holding: 'ball' });
+    yield () => !a.mover.busy || a.act.t > 2.5;
+    a.mover.stop();
+    return true;
+  }
+  return false;
 }
 /** The nearest a rat can come to the one who called. */
 function goal(a: Agent, pos: Vector3, out: Vector3): boolean {

@@ -6,5 +6,5 @@
     "jsx": "react-jsx", "jsxImportSource": "preact",
     "skipLibCheck": true, "isolatedModules": true, "allowImportingTsExtensions": true, "noEmit": true
   },
-  "include": ["src", "tests"]
+  "include": ["src", "tests", "tools/frames"]
 }

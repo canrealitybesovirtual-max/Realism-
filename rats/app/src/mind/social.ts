@@ -7,6 +7,7 @@ import { popcorn } from './pastimes';
 import { remember } from './memory';
 import { playful } from './needs';
 import { quietSpot, wander } from './places';
+import { LIPS, mouth } from './training';
 import { clamp, len } from './util';
 
 const p = new Vector3(),
@@ -61,6 +62,7 @@ export function growTogether(a: Agent, bio: number): void {
 /** Free to be drawn into something (and not only just turned to something else). */
 export const open = (b: Agent, most = 1): boolean =>
   !b.duet &&
+  b.mouthful <= 0 &&
   (b.idle || b.hub.clock - b.since > 1.5) &&
   !b.asleep &&
   b.goal !== 'sleep' &&
@@ -254,22 +256,54 @@ function* chase(a: Agent, b: Agent, d: { over: boolean }, secs: number, hard: bo
         partner: b.id,
         until: () => a.body.pos.distanceTo(b.body.pos) < 0.1 && b.body.speed < 0.05,
       });
-    let rt = run.next(),
-      ht: IteratorResult<(dt: number, bio: number) => boolean, boolean> | null = null;
-    const from = hub.clock;
-    // Two walks side by side; the chaser starts a beat later.
-    yield (dt, bio) => {
-      if (!rt.done && rt.value(dt, bio)) rt = run.next();
-      if (!ht && hub.clock - from > 0.22) ht = hunt.next();
-      if (ht && !ht.done && ht.value(dt, bio)) ht = hunt.next();
-      if (d.over || hub.clock > until + 1 || (rt.done && (ht?.done || hub.clock - from > 3))) {
-        run.return(false);
-        hunt.return(false);
-        return true;
-      }
-      return false;
-    };
+    yield* both(a, d, run, hunt, until + 1);
   }
+}
+/** Two walks side by side, the second a beat behind; until the clock says so at the latest. */
+function* both(a: Agent, d: { over: boolean }, run: Script<boolean>, hunt: Script<boolean>, until: number): Script {
+  const { hub } = a,
+    from = hub.clock;
+  let rt = run.next(),
+    ht: ReturnType<typeof hunt.next> | null = null;
+  yield (dt, bio) => {
+    if (!rt.done && rt.value(dt, bio)) rt = run.next();
+    if (!ht && hub.clock - from > 0.22) ht = hunt.next();
+    if (ht && !ht.done && ht.value(dt, bio)) ht = hunt.next();
+    if (d.over || hub.clock > until || (rt.done && (ht?.done || hub.clock - from > 3))) {
+      run.return(false);
+      hunt.return(false);
+      return true;
+    }
+    return false;
+  };
+}
+
+/** Somewhere to dart off to that is not past him. */
+function flight(a: Agent, b: Agent, out: Vector3): boolean {
+  const from = new Vector3().subVectors(b.body.pos, a.body.pos),
+    to = new Vector3();
+  for (let i = 0; i < 6; i++) if (wander(b, out, 0.35, 0.22) && to.subVectors(out, b.body.pos).dot(from) > 0) return true;
+  return false;
+}
+/**
+ * A doe in season and a buck: he follows with his nose at her flank, she darts off a little way, stops and lets him catch up, again and
+ * again; then they wash each other. More than that is not to be seen.
+ */
+export function* court(a: Agent, b: Agent): Script {
+  const r = a.hub.rng,
+    spot = new Vector3();
+  if (!(yield* approach(a, b, 0.2, { gait: 'trot' }))) return;
+  if (open(b))
+    yield* together(a, b, 'courted', function* (d) {
+      for (let n = r.int(3, 5); n > 0 && !d.over; n--) {
+        a.set('sniff', { partner: b.id, look: b.body.pos, power: 1 });
+        b.set(r.chance(0.5) ? 'idle' : 'sniff', { power: 0.4 });
+        yield* wait(a, d, r.range(1.4, 3));
+        if (!d.over && flight(a, b, spot)) yield* both(a, d, b.go(spot, { gait: 'run' }), approach(a, b, 0.2, { gait: 'run' }), a.hub.clock + 4);
+      }
+    });
+  warm(a, b, 0.03);
+  if (open(b)) yield* allogroom(a, b);
 }
 
 /** Free floor two grown rats need to roll about in, or to stand up to each other (m). */
@@ -423,7 +457,7 @@ export function* meet(a: Agent, b: Agent): Script {
       p.addVectors(a.body.pos, b.body.pos).multiplyScalar(0.5);
       const act = roomFor(hub, a.zone, p, SCUFFLE) ? 'stand' : 'freeze';
       a.set(act, { partner: b.id, look: b.body.pos, power: 0.8 });
-      b.set(act, { partner: a.id, look: a.body.pos, power: 0.7 });
+      b.set(act, { partner: a.id, look: a.body.pos, power: 0.8 });
       a.rt.mood.arousal = b.rt.mood.arousal = 1;
       if (r.chance(0.6)) hub.sound('squeak', b.body.pos, 0.8, pitch(b));
       yield* wait(a, d, r.range(0.8, 2));
@@ -460,6 +494,8 @@ export function* follow(a: Agent, b: Agent): Script {
   a.needs.curiosity = clamp(a.needs.curiosity - 0.06);
 }
 
+/** From how far round to its side a thief gets at what a rat holds before its chest (rad). */
+const BESIDE = 1.1;
 /** Why fetch a pellet when somebody is holding one? The owner swings its back round (Whishaw's robbing and dodging). */
 export function* steal(a: Agent, b: Agent): Script {
   const { hub } = a,
@@ -475,18 +511,50 @@ export function* steal(a: Agent, b: Agent): Script {
     yield* a.pose('sniff', r.range(0.6, 1.4), { look: b.body.pos, partner: b.id });
     return;
   }
-  const got = b.mouthful;
-  b.begin('robbed', 0, protest(b, a));
-  a.mouthful = got;
   const spot = new Vector3();
-  if (r.chance(0.6)) hub.sound('squeak', b.body.pos, 0.7, pitch(b));
   try {
-    if (quietSpot(a, spot)) yield* a.go(spot, { gait: 'run', as: 'carry', holding: 'pellet' });
+    if (!(yield* snatch(a, b))) return;
+    if (r.chance(0.6)) hub.sound('squeak', b.body.pos, 0.7, pitch(b));
+    if (quietSpot(a, spot)) yield* a.go(spot, { gait: 'run', as: 'carry' });
     yield* eatHeld(a);
   } finally {
-    a.mouthful = 0;
+    a.letGo();
   }
   outcome(a, b, 0.03);
+}
+/** Where one that eats has the piece in its paws. */
+const piece = (b: Agent, out: Vector3): Vector3 =>
+  out
+    .copy(b.body.pos)
+    .addScaledVector(b.body.fwd, 0.047 * b.size)
+    .addScaledVector(b.body.up, 0.018 * b.size);
+/** Round to where its teeth get at what b is eating, and out of b's paws with it. */
+function* snatch(a: Agent, b: Agent): Script<boolean> {
+  const at = piece(b, new Vector3()),
+    from = q.subVectors(a.body.pos, at).setY(0).normalize(),
+    face = Math.atan2(b.body.fwd.x, b.body.fwd.z),
+    off = Math.atan2(Math.sin(Math.atan2(from.x, from.z) - face), Math.cos(Math.atan2(from.x, from.z) - face)),
+    side = face + clamp(off, -BESIDE, BESIDE),
+    { hit, world } = a.hub,
+    far = LIPS * a.size;
+  p.set(at.x + Math.sin(side) * far, a.body.pos.y, at.z + Math.cos(side) * far);
+  if (!world.project(p, a.zone, hit, 0.04) || !(yield* a.go(hit.pos.clone(), { gait: 'trot', partner: b.id }))) return false;
+  yield* a.turn(at, 7);
+  yield* mouth(
+    a,
+    at,
+    null,
+    () => {
+      // (It may have been quick enough, or have eaten up.)
+      if (b.mouthful <= 0.05 || piece(b, p).distanceTo(at) > 0.02) return null;
+      a.take(b.food, b.mouthful, b.morsel);
+      b.mouthful = 0;
+      b.begin('robbed', 0, protest(b, a));
+      return a.food;
+    },
+    'treat',
+  );
+  return a.mouthful > 0;
 }
 function* protest(b: Agent, thief: Agent): Script {
   const r = b.hub.rng;

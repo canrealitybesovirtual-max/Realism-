@@ -1,11 +1,13 @@
-import { DAY, type Bus, type GameState, type Rat, type Where } from '../core/types';
+import { DAY, HOUR, type Bus, type GameState, type Rat, type Where } from '../core/types';
 import { again, firstTime, nag, say, together, turn } from './alerts';
 import { BEDDING_STOCK, BOTTLE_ML, BOWL_G } from './catalog';
+import { OLD } from './family';
 import type { Table } from './feeding';
 import { NOTICE, signOf, words } from './health';
 import { crowding, residents, type Fittings } from './housing';
 import { ageDays, idealWeight, lifeFraction, MONTH, ownWeight, SEPARATE_DAY, WEANED_DAY, WEEK } from './lifecycle';
 import { slow, type Mode } from './mode';
+import { called } from './nest';
 
 /** Speaks up before something runs out. Each warning waits twice as long as the last before it is said again, in other words. */
 export function watch(s: GameState, f: Fittings, at: readonly Table[], clock: number, bus: Bus, mode: Mode): void {
@@ -13,6 +15,7 @@ export function watch(s: GameState, f: Fittings, at: readonly Table[], clock: nu
   larder(s, at, bus, mode);
   if (clock === 18) for (const t of at) enough(s, t, bus);
   home(s, f, bus);
+  for (const id in s.rats) lastEvening(s, s.rats[id]!, bus, mode);
   if (clock % 6 !== 3) return; // each rat is looked over four times a day
   for (const id in s.rats) {
     const r = s.rats[id]!;
@@ -177,6 +180,21 @@ function left(s: GameState, r: Rat, bus: Bus): void {
   say(bus, 'care', `${r.name} is still ${OUT[r.where]}, and ${what} by now. Carry ${w.them} home to the bowl and the bottle.`, r.id);
 }
 
+/** Said a few hours before, and days that fly past stop flying: nobody has to miss the goodbye. */
+function lastEvening(s: GameState, r: Rat, bus: Bus, mode: Mode): void {
+  const now = s.time.bio;
+  if (!firstTime(s, `last:${r.id}`, called(r, now, 3 * HOUR) === 'rest')) return;
+  const w = words(r),
+    does = r.where === 'cage' ? 'has gone to bed and sleeps very deeply' : 'is very tired and wants to go home to bed';
+  say(
+    bus,
+    'care',
+    `${r.name} ${does}. ${w.They} is ${now - r.born > OLD ? 'very old' : 'worn out'} now. Sit with ${w.them} for a while, if you can.`,
+    r.id,
+  );
+  slow(s, bus, mode);
+}
+
 /** One rat: is it well and in company? */
 function lookOver(s: GameState, r: Rat, bus: Bus, mode: Mode): void {
   const now = s.time.bio,
@@ -236,7 +254,12 @@ function lookOver(s: GameState, r: Rat, bus: Bus, mode: Mode): void {
     );
   }
   if (r.pregnancy && firstTime(s, `due:${id}`, r.pregnancy.due - now < 2 * DAY))
-    say(bus, 'info', `${r.name} is carrying paper to the nest. The pups will come in a day or two.`, id);
+    say(
+      bus,
+      'info',
+      `${r.name} is ${s.housing.bedding === 'paper' ? 'carrying paper to the nest' : 'busy with her nest, tucking it in all round'}. The pups will come in a day or two.`,
+      id,
+    );
   else if (!r.pregnancy) firstTime(s, `due:${id}`, false);
 }
 

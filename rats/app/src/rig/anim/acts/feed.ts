@@ -97,6 +97,27 @@ const eat: ActDef = {
 
 /** The highest mark (m) a rat laps at with all four paws on the ground: its forelegs are straight then, neck and chin up. */
 const UPRIGHT = 0.105;
+/** How far under and behind the ball its mouth is before the first lap and after the last (m). */
+const OFF = 0.018;
+/** Gets its mouth up to about there. Returns 1 when it sits up on the haunches for that, 0 with its hands on the ground. */
+function upTo(c: Ctx, p: Pose, y: number, z: number): number {
+  // (Made up its mind when it began: a crumb of bedding more or less under its feet does not have it jump up.)
+  if (c.t === 0) c.m[8] = y > UPRIGHT ? 1 : 0;
+  if (!c.m[8]) {
+    riseTo(p, y - 0.043, z);
+    return 0;
+  }
+  const tall = clamp(0.4 + (y - 0.096) / 0.18),
+    near = clamp(z - 0.064 + 0.085 * (tall - 0.4), -0.02, 0.025);
+  sit(p, 1, tall);
+  p[C.hz]! += near;
+  // Its weight is over its feet.
+  for (let i = 2; i < 4; i++) stance(p, i, 0.002, near);
+  p[C.nx]! -= 0.2;
+  p[C.dx]! -= 0.3;
+  pawsUp(p, 1);
+  return 1;
+}
 /**
  * Tongue on the ball of the spout, 6-7 laps a second in bouts, jaw and head going along with every one. It stands under it with its hands on the ground, neck and chin up.
  * What hangs too high for that (for a young one) is drunk sitting up on the haunches, the hands loose before the chest: either way something carries its front.
@@ -105,21 +126,8 @@ const drink: ActDef = {
   ease: 0.38,
   pose(c, p) {
     const y = c.hasLook ? c.look.y : 0.05,
-      z = c.hasLook ? c.look.z : 0.09;
-    // (Made up its mind when it began: a crumb of bedding more or less under its feet does not have it jump up.)
-    if (c.t === 0) c.m[8] = y > UPRIGHT ? 1 : 0;
-    const up = c.m[8]!;
-    if (up) {
-      const tall = clamp(0.4 + (y - 0.096) / 0.18),
-        near = clamp(z - 0.064 + 0.085 * (tall - 0.4), -0.02, 0.025);
-      sit(p, 1, tall);
-      p[C.hz]! += near;
-      // Its weight is over its feet.
-      for (let i = 2; i < 4; i++) stance(p, i, 0.002, near);
-      p[C.nx]! -= 0.2;
-      p[C.dx]! -= 0.3;
-      pawsUp(p, 1);
-    } else riseTo(p, y - 0.043, z);
+      z = c.hasLook ? c.look.z : 0.09,
+      up = upTo(c, p, y, z);
     // A few seconds of laps, a moment to swallow, and again; every other time the head comes away and it looks and sniffs about.
     const stop = c.seq(0, c.vary(20, 1.8, 3.6), (was, n) => {
         c.after = was ? 0 : 1;
@@ -127,7 +135,9 @@ const drink: ActDef = {
       }),
       about = c.soft(12, stop && c.m[2]! > 0.75 ? 1 : 0, 9),
       pause = c.soft(4, stop, 16),
-      on = 1 - pause,
+      // It comes to the ball from below and behind, and goes off it the same way: never with its nose through the spout.
+      off = 1 - ss(c.t, 0.3, 0.6) * (Number.isFinite(c.dur) ? 1 - ss(c.t, c.dur - 0.32, c.dur - 0.04) : 1),
+      on = (1 - pause) * (1 - off),
       th = (c.m[6]! += TAU * (6.6 + 0.35 * noise(c.u * 0.8, 22)) * c.dt),
       // Out fast and curling round the ball, back slower.
       l = Math.sin(th + 0.35 * Math.sin(th)),
@@ -141,12 +151,17 @@ const drink: ActDef = {
     p[C.dx]! -= 0.36 * chin + 0.06 - 0.3 * about;
     p[C.nx]! -= 0.2 * chin - 0.12 * about;
     p[C.hy]! += 0.006 * chin;
-    p[C.hz]! += 0.006 * chin - 0.004 * about;
+    // (Drawn back a little and bowed, whenever its mouth is not at the ball.)
+    const free = Math.max(off, about);
+    p[C.hz]! += 0.006 * chin - 0.022 * free;
+    p[C.nx]! += 0.25 * free;
     p[C.ny]! += (c.rnd(100 + c.m[3]!) - 0.5) * 1.7 * about;
     if (c.hasLook) {
       // The ball lies on the tongue, not on the teeth: the mouth is held just behind it and dips into every lap.
-      c.look.y -= 0.0033 * (up || chin) - 0.0033 + 0.0012 * on * (1 - l) + 0.005 * pause + 0.006 * about;
-      c.look.z -= 0.0045 + 0.0016 * on * (1 - l) + 0.007 * pause + 0.008 * about;
+      c.look.y -= 0.0033 * (up || chin) - 0.0033 + 0.0012 * on * (1 - l) + 0.005 * pause;
+      c.look.z -= 0.0045 + 0.0016 * on * (1 - l) + 0.007 * pause;
+      c.look.y -= OFF * free;
+      c.look.z -= OFF * free;
     }
     if (!up) for (let i = 2; i < 4; i++) stance(p, i, 0.002, -0.008 * chin);
     p[C.jaw]! += on * (0.13 + 0.1 * l) + 0.09 * gulp;
@@ -158,6 +173,21 @@ const drink: ActDef = {
     p[C.earFlat] = 0.12 * on;
     p[C.rz]! += 0.03 * noise(c.u * 0.3, 23);
     p[C.hx]! += 0.002 * noise(c.u * 0.22, 24);
+  },
+};
+
+/** Something is held out to it between two fingers: it leans over, opens its mouth a little and sets its teeth to it, slowly. */
+const take: ActDef = {
+  ease: 0.26,
+  pose(c, p) {
+    if (c.hasLook) upTo(c, p, c.look.y, c.look.z);
+    const on = ss(c.t, 0.02, 0.3);
+    p[C.mouth] = on;
+    p[C.look] = 1 - on;
+    p[C.idle] = 0.15;
+    p[C.sniff] = 0.8 - 0.5 * on;
+    p[C.whisk] = 0.2;
+    p[C.jaw]! += (c.holding ? 0.12 : 0.24) * on;
   },
 };
 
@@ -281,18 +311,26 @@ const carry: ActDef = {
     p[C.tailUp]! += 0.08;
   },
 };
+/**
+ * A ball in its teeth, or a treat. With a place to look at it bends down and puts its open mouth there: the teeth close on what lies there, or let go of what
+ * they hold, a little before half time, and it comes up again.
+ */
 const fetch: ActDef = {
   ease: 0.22,
   pose(c, p) {
     carry.pose(c, p);
-    if (c.holding) {
-      p[C.jaw]! += 0.06;
-    } else {
-      p[C.nx]! += 0.4;
-      p[C.jaw] = 0;
-      p[C.sniff] = 0.7;
-      p[C.look] = 0.9;
+    const x = c.hasLook ? clamp(c.t / c.dur) : 0,
+      down = ss(x, 0.02, 0.34) * (1 - ss(x, 0.5, 0.95));
+    p[C.jaw] = (c.bitten.z < 0.01 ? 0.45 : 1) * (c.holding ? 0.26 : 0.32 * ss(x, 0.08, 0.34) * (1 - ss(x, 0.48, 0.72)));
+    p[C.mouth] = down;
+    // (Chin up: the ball hangs clear of the ground while it runs.)
+    if (c.holding === 'ball') {
+      p[C.nx]! -= 0.22 * (1 - down);
+      p[C.dx]! -= 0.08 * (1 - down);
     }
+    p[C.look]! *= 1 - down;
+    p[C.idle]! *= 1 - down;
+    if (!c.holding) p[C.sniff] = 0.6 * (1 - down);
   },
 };
 
@@ -354,16 +392,18 @@ const nest: ActDef = {
   },
 };
 
-/** Up on the lever with both hands, weight on it, off again; the head dips to where the reward comes. */
+/**
+ * Up on the lever with both hands, weight on it, off again; the head dips to where the reward comes. One press takes the whole of the act;
+ * with little heart (power under a half) the hands only rest on the paddle.
+ */
 const pressLever: ActDef = {
-  ease: 0.25,
+  ease: 0.2,
   pose(c, p) {
-    const T = c.vary(1, 1.05, 1.3) * (1 + 0.4 * c.stiff),
-      u = Math.min(c.t, 1e6) / T,
-      n = Math.floor(u),
-      x = n > 0 && c.dur < T * 1.6 ? 1 : u - n,
+    const once = Number.isFinite(c.dur),
+      u = Math.min(c.t, 1e6) / (once ? c.dur : c.vary(1, 1.05, 1.3) * (1 + 0.4 * c.stiff)),
+      x = once ? Math.min(u, 1) : u - Math.floor(u),
       up = ss(x, 0.05, 0.32) * (1 - ss(x, 0.72, 0.95)),
-      press = ss(x, 0.36, 0.48) * (1 - ss(x, 0.6, 0.72));
+      press = c.power < 0.5 ? 0 : ss(x, 0.4, 0.48) * (1 - ss(x, 0.62, 0.74));
     const L = c.look,
       y = c.hasLook ? L.y : 0.05,
       z = c.hasLook ? L.z : 0.11,
@@ -379,7 +419,7 @@ const pressLever: ActDef = {
     p[C.idle] = 0.3;
     for (let i = 0; i < 2; i++) {
       const d = ss(up, 0.12 + i * 0.1, 0.9);
-      reach(p, i, d, 0.0095 + (i ? -X : X), y + 0.0035 + 0.01 * (1 - ss(up, 0.7, 1)) - 0.0045 * press, z - 0.004, 0.05, 0, 0);
+      reach(p, i, d, 0.0095 + (i ? -X : X), y + 0.0035 + 0.01 * (1 - ss(up, 0.7, 1)) - 0.0075 * press, z - 0.004, 0.05 - 0.35 * press, 0, 0);
       curl(p, i, 0.15);
     }
   },
@@ -425,4 +465,4 @@ const nurse: ActDef = {
     p[C.lick]! += lick * ss(l, -0.2, 0.8);
   },
 };
-export const FEED = { eat, drink, chew, dig, carry, fetch, nest, pressLever, nurse };
+export const FEED = { eat, drink, take, chew, dig, carry, fetch, nest, pressLever, nurse };

@@ -20,6 +20,8 @@ export interface Offer {
   what: 'treat' | 'hand';
   readonly pos: Vector3;
   readonly last: Vector3;
+  /** The side from which what it holds can be got at, level; nothing when that is all the same. */
+  readonly open: Vector3;
   since: number;
   seen: number;
   speed: number;
@@ -39,13 +41,24 @@ export class Hub {
   /** Needs are lived out (up to 60 times speed); above that `sim/care` keeps the books and the rats only act. */
   live = true;
   lively = 0.5;
+  /** The days go by, slowly enough for the light to be seen changing. */
+  dayInAMinute = false;
   /** How much faster small habits go when days are short: 1 at real time, nearly 3 at an hour a minute. */
   tempo = 1;
   /** How much shorter one round of a pastime is then: 1 at real time, 0.6 at an hour a minute. */
   short = 1;
   readonly agents = new Map<RatId, Agent>();
   readonly list: Agent[] = [];
-  readonly offer: Offer = { what: 'hand', pos: new Vector3(), last: new Vector3(), since: -1e9, seen: -1e9, speed: 0, active: false };
+  readonly offer: Offer = {
+    what: 'hand',
+    pos: new Vector3(),
+    last: new Vector3(),
+    open: new Vector3(),
+    since: -1e9,
+    seen: -1e9,
+    speed: 0,
+    active: false,
+  };
   /** Your head: place, speed, and how much you have been moving lately (0..1, fades in a quarter of a minute). */
   readonly player = { pos: new Vector3(), last: new Vector3(), speed: 0, stir: 0, known: false };
   light = 0.5;
@@ -65,6 +78,7 @@ export class Hub {
     this.clock += dt;
     this.work.left = SEARCH;
     this.live = live;
+    this.dayInAMinute = this.state.time.speed === 1440;
     if (dt > 0) this.pace = live ? ease(this.pace, clamp(bioDt / dt, 1, 60), dt, 0.3) : ease(this.pace, 60, dt, 0.3);
     this.tempo = Math.pow(this.pace, 0.25);
     this.short = 1 / Math.sqrt(this.tempo);

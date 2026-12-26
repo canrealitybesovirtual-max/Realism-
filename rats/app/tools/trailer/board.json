@@ -1,0 +1,675 @@
+{
+  "title": "Small Hours",
+  "fps": 24,
+  "frames": 2880,
+  "music": "music/small-hours-trailer.wav",
+  "fadeIn": 36,
+  "fadeOut": 24,
+  "poster": {
+    "at": 644
+  },
+  "sound": {
+    "game": 2,
+    "music": 0,
+    "dip": -4,
+    "of": {
+      "clicker": 0.35,
+      "switch": 0.3,
+      "lap": 0.15,
+      "chew": 0.15,
+      "squeak": 0.3,
+      "brux": 0.3,
+      "door": 0.4,
+      "treat": 0.3,
+      "bottle": 0.3
+    },
+    "level": {
+      "wheel": 0.3,
+      "chew": 0.45,
+      "lap": 0.6,
+      "bottle": 0.7,
+      "clicker": 0.45,
+      "treat": 0.5,
+      "door": 0.7
+    }
+  },
+  "words": [
+    {
+      "from": 25,
+      "to": 93,
+      "line": "Evening. You are home."
+    },
+    {
+      "from": 390,
+      "to": 525,
+      "line": "Somebody else is just getting up."
+    },
+    {
+      "from": 1389,
+      "to": 1482,
+      "line": "Hold still. Let them come."
+    },
+    {
+      "from": 1923,
+      "to": 2016,
+      "line": "One day there are more of them."
+    },
+    {
+      "from": 2067,
+      "to": 2160,
+      "line": "They learn. So do you."
+    },
+    {
+      "from": 2321,
+      "to": 2423,
+      "line": "Nothing here is in a hurry."
+    },
+    {
+      "from": 2711,
+      "to": 2866,
+      "title": "Small Hours",
+      "line": "A quiet life with pet rats.",
+      "ease": 30
+    }
+  ],
+  "shots": [
+    {
+      "id": "garden",
+      "from": 0,
+      "to": 102,
+      "q": "ultra",
+      "hour": 19.2,
+      "cam": {
+        "keys": [
+          {
+            "t": 0,
+            "eye": [-0.75, 1.15, -0.85],
+            "at": [1.8, 1.02, 0.2],
+            "fov": 44
+          },
+          {
+            "t": 5,
+            "eye": [-0.5, 1.15, -0.72],
+            "at": [1.8, 1.02, 0.24],
+            "fov": 44
+          }
+        ]
+      },
+      "what": "Fades up from black. The tall window, white curtains, the garden in the last warm light.",
+      "how": "Everybody asleep in the cage behind us; only light and dust.",
+      "sound": "Last birds, the street far off. The pad swells out of nothing."
+    },
+    {
+      "id": "lastlight",
+      "from": 86,
+      "to": 203,
+      "q": "ultra",
+      "hour": 19.45,
+      "cam": {
+        "keys": [
+          {
+            "t": 0,
+            "eye": [-0.75, 1.27, 1],
+            "at": [-2.5, 0.98, 0],
+            "fov": 42
+          },
+          {
+            "t": 5,
+            "eye": [-0.95, 1.22, 0.82],
+            "at": [-2.5, 0.97, 0],
+            "fov": 42
+          }
+        ]
+      },
+      "what": "A bar of low sun stands on the wall beside the cage. In the cage three rats still sleep.",
+      "how": "Biscuit curled up, Domino against Hazel, Slate in the nest box; all told to sleep and left so.",
+      "sound": "The same quiet outside, a first cricket."
+    },
+    {
+      "id": "lamp",
+      "from": 203,
+      "to": 373,
+      "q": "ultra",
+      "hour": 20.35,
+      "cam": {
+        "keys": [
+          {
+            "t": 0,
+            "eye": [0.5, 1.15, 1.1],
+            "at": [-2.5, 0.98, -0.35],
+            "fov": 38
+          },
+          {
+            "t": 7.5,
+            "eye": [0.2, 1.13, 0.95],
+            "at": [-2.5, 0.98, -0.33],
+            "fov": 38
+          }
+        ]
+      },
+      "what": "The room from the foot of the bed, blue with dusk, the laptop the only light. On the first beat of the drums the floor lamp clicks on and everything turns warm.",
+      "how": "Cue at 2.833 s (frame 271 of the film, bar 5): the lamp command of the game, with its own switch and its own light.",
+      "sound": "Switch, exactly on the downbeat; crickets."
+    },
+    {
+      "id": "nose",
+      "from": 373,
+      "to": 457,
+      "q": "ultra",
+      "hour": 20.5,
+      "lamps": ["pendant", "vanity"],
+      "cam": {
+        "keys": [
+          {
+            "t": 0,
+            "eye": [-2.43, 0.887, -0.275],
+            "at": [-2.66, 0.875, -0.378],
+            "fov": 37
+          },
+          {
+            "t": 4,
+            "eye": [-2.4, 0.892, -0.262],
+            "at": [-2.6, 0.872, -0.392],
+            "fov": 37
+          }
+        ]
+      },
+      "what": "The round door of the nest box. A black nose, whiskers, then the whole face of Domino, who steps out.",
+      "how": "Domino peeks from inside; at 0.7 s she is told to walk out slowly and sniff.",
+      "sound": "Sniffing, paws on plywood and paper."
+    },
+    {
+      "id": "yawn",
+      "from": 457,
+      "to": 542,
+      "q": "ultra",
+      "hour": 20.6,
+      "lamps": ["pendant", "vanity"],
+      "cam": {
+        "keys": [
+          {
+            "t": 0,
+            "eye": [-2.262, 0.885, 0.215],
+            "at": [-2.38, 0.87, 0.03],
+            "fov": 40,
+            "focus": 0.165
+          },
+          {
+            "t": 4,
+            "eye": [-2.266, 0.885, 0.205],
+            "at": [-2.38, 0.877, 0.03],
+            "fov": 40,
+            "focus": 0.15
+          }
+        ]
+      },
+      "what": "Biscuit, fawn and white with big round ears, yawns with her whole head and stretches toward us. Lamp and mirror ring glow soft behind her.",
+      "how": "Seated in place; yawn (1.8 s) at 0.25 s, then a stretch (2.4 s).",
+      "sound": "Cloth-soft rustle of bedding."
+    },
+    {
+      "id": "eat",
+      "from": 542,
+      "to": 678,
+      "q": "ultra",
+      "hour": 20.8,
+      "lamps": ["pendant", "vanity"],
+      "cam": {
+        "keys": [
+          {
+            "t": 0,
+            "eye": [-2.345, 0.905, -0.19],
+            "at": [-2.43, 0.872, 0.07],
+            "fov": 38,
+            "focus": 0.235
+          },
+          {
+            "t": 5.7,
+            "eye": [-2.35, 0.9, -0.165],
+            "at": [-2.43, 0.872, 0.07],
+            "fov": 38,
+            "focus": 0.21
+          }
+        ]
+      },
+      "what": "Hazel sits up and turns a pellet in both hands, nibbling, looking about.",
+      "how": "Seated in place with a pellet; eats throughout.",
+      "sound": "Nibbling, close."
+    },
+    {
+      "id": "drink",
+      "from": 678,
+      "to": 779,
+      "q": "ultra",
+      "hour": 20.9,
+      "lamps": ["pendant", "vanity"],
+      "cam": {
+        "keys": [
+          {
+            "t": 0,
+            "eye": [-2.27, 0.95, 0.3],
+            "at": [-2.42, 0.91, 0.44],
+            "fov": 42
+          },
+          {
+            "t": 4.3,
+            "eye": [-2.262, 0.945, 0.32],
+            "at": [-2.42, 0.908, 0.44],
+            "fov": 42
+          }
+        ]
+      },
+      "what": "Biscuit at the bottle, licking the ball of the spout.",
+      "how": "Thirst set high and the game's own way of drinking begun; filming starts 0.8 s after the first lick.",
+      "sound": "Lapping, the ball ticking, a bubble rising."
+    },
+    {
+      "id": "wash",
+      "from": 779,
+      "to": 898,
+      "q": "ultra",
+      "hour": 21,
+      "lamps": ["pendant", "vanity"],
+      "cam": {
+        "keys": [
+          {
+            "t": 0,
+            "eye": [-2.44, 0.905, -0.03],
+            "at": [-2.67, 0.88, 0.14],
+            "fov": 38
+          },
+          {
+            "t": 5,
+            "eye": [-2.45, 0.902, 0],
+            "at": [-2.67, 0.88, 0.14],
+            "fov": 38
+          }
+        ]
+      },
+      "what": "Slate washes her face with both hands; behind her, out of focus, Domino runs in the wheel.",
+      "how": "Slate seated washing; Domino's own wish for the wheel, filmed once she has run 3 s.",
+      "sound": "Washing, the wheel turning."
+    },
+    {
+      "id": "wheel",
+      "from": 898,
+      "to": 1000,
+      "q": "ultra",
+      "hour": 21,
+      "lamps": ["pendant", "vanity"],
+      "cam": {
+        "keys": [
+          {
+            "t": 0,
+            "eye": [-2.38, 0.9, 0.33],
+            "at": [-2.72, 0.905, 0.35],
+            "fov": 42
+          },
+          {
+            "t": 4.3,
+            "eye": [-2.4, 0.9, 0.35],
+            "at": [-2.72, 0.905, 0.35],
+            "fov": 42
+          }
+        ]
+      },
+      "what": "The wheel from the side: Domino at an easy run, tail out behind.",
+      "how": "As before, filmed after 5 s of running.",
+      "sound": "The wheel, paws on wood."
+    },
+    {
+      "id": "friends",
+      "from": 1000,
+      "to": 1135,
+      "q": "ultra",
+      "hour": 21.2,
+      "lamps": ["pendant", "vanity"],
+      "cam": {
+        "keys": [
+          {
+            "t": 0,
+            "eye": [-2.33, 0.945, -0.2],
+            "at": [-2.385, 0.87, 0.08],
+            "fov": 40
+          },
+          {
+            "t": 5.7,
+            "eye": [-2.34, 0.935, -0.175],
+            "at": [-2.385, 0.87, 0.08],
+            "fov": 40
+          }
+        ]
+      },
+      "what": "Hazel grooms the neck of Biscuit, who holds still with half closed eyes.",
+      "how": "Both seated as the game seats them for it (at the shoulder, across the body).",
+      "sound": "Small licks, teeth grinding softly."
+    },
+    {
+      "id": "climb",
+      "from": 1135,
+      "to": 1254,
+      "q": "ultra",
+      "hour": 21.3,
+      "lamps": ["pendant", "vanity"],
+      "cam": {
+        "keys": [
+          {
+            "t": 0,
+            "eye": [-1.86, 1.11, 0.5],
+            "at": [-2.24, 1.072, 0.32],
+            "fov": 27
+          },
+          {
+            "t": 5,
+            "eye": [-1.88, 1.1, 0.46],
+            "at": [-2.24, 1.075, 0.32],
+            "fov": 27
+          }
+        ]
+      },
+      "what": "From outside: Slate has climbed the bars to see who is there.",
+      "how": "Sent to one of the game's climbing places; filmed when she hangs still.",
+      "sound": "Almost nothing: she holds quite still."
+    },
+    {
+      "id": "nap",
+      "from": 1254,
+      "to": 1355,
+      "q": "ultra",
+      "hour": 21.4,
+      "lamps": ["pendant", "vanity"],
+      "cam": {
+        "keys": [
+          {
+            "t": 0,
+            "eye": [-2.33, 1.135, 0.07],
+            "at": [-2.62, 0.97, 0.02],
+            "fov": 44
+          },
+          {
+            "t": 4.3,
+            "eye": [-2.355, 1.115, 0.055],
+            "at": [-2.62, 0.97, 0.02],
+            "fov": 44
+          }
+        ]
+      },
+      "what": "Two asleep in the hammock already, one over the other, breathing.",
+      "how": "Both laid in it asleep.",
+      "sound": "Almost nothing: breath and crickets."
+    },
+    {
+      "id": "door",
+      "from": 1355,
+      "to": 1491,
+      "q": "ultra",
+      "hour": 21.5,
+      "lamps": ["pendant", "vanity"],
+      "eyes": true,
+      "lead": 24,
+      "what": "Your own eyes, leaning in. The little door swings open, your hand comes in and lies down, palm up. Hazel looks, comes and steps into it.",
+      "how": "Door at -0.9 s, hand laid down at 1.5 s; when it has lain still for a second (3.7 s) Hazel goes to meet it, the game's own way of meeting a hand.",
+      "sound": "Door, bedding under the hand, sniffing."
+    },
+    {
+      "id": "treat",
+      "from": 1491,
+      "to": 1626,
+      "q": "ultra",
+      "hour": 21.5,
+      "lamps": ["pendant", "vanity"],
+      "cam": {
+        "keys": [
+          {
+            "t": 0,
+            "eye": [-2.155, 0.967, 0.295],
+            "at": [-2.385, 0.88, 0.085],
+            "fov": 42
+          },
+          {
+            "t": 5.7,
+            "eye": [-2.17, 0.957, 0.28],
+            "at": [-2.385, 0.878, 0.085],
+            "fov": 42
+          }
+        ]
+      },
+      "what": "From beside the hand, low over the bedding: it holds out a treat, Hazel comes round the bowl for it, stretches, takes it, sits back and eats it in both hands.",
+      "how": "The treat held out a hand's breadth from her nose as the shot begins; at 0.4 s she goes to meet it, the game's own way, and takes it.",
+      "sound": "A small crunch, then nibbling."
+    },
+    {
+      "id": "stroke",
+      "from": 1626,
+      "to": 1711,
+      "q": "ultra",
+      "hour": 21.6,
+      "lamps": ["pendant", "vanity"],
+      "eyes": true,
+      "what": "Your hand strokes her from ears to tail.",
+      "how": "Pointer held on her back since 2.6 s: the hand strokes in its own rhythm.",
+      "sound": "Hand over fur, teeth grinding."
+    },
+    {
+      "id": "scoop",
+      "from": 1711,
+      "to": 1813,
+      "q": "ultra",
+      "hour": 21.6,
+      "lamps": ["pendant", "vanity"],
+      "eyes": true,
+      "what": "You scoop her up, and she sits in both hands in the lamplight.",
+      "how": "\"Pick up Hazel\" pressed 1.2 s before the first picture.",
+      "sound": "Bedding, cloth of the sleeves."
+    },
+    {
+      "id": "shoulder",
+      "from": 1813,
+      "to": 1897,
+      "q": "ultra",
+      "hour": 21.7,
+      "lamps": ["pendant", "vanity"],
+      "eyes": true,
+      "what": "She rides on your shoulder, whiskers at the edge of sight.",
+      "how": "Stepped back and set on the shoulder before the first picture; the head turns slowly toward the window.",
+      "sound": "Sniffing right at the ear."
+    },
+    {
+      "id": "pups",
+      "from": 1885,
+      "to": 2033,
+      "q": "ultra",
+      "hour": 9,
+      "cam": {
+        "keys": [
+          {
+            "t": 0,
+            "eye": [-2.262, 1.01, -0.03],
+            "at": [-2.405, 0.855, 0],
+            "fov": 49
+          },
+          {
+            "t": 5.7,
+            "eye": [-2.264, 0.995, 0],
+            "at": [-2.405, 0.855, 0],
+            "fov": 48
+          }
+        ]
+      },
+      "what": "Morning light. Hazel stands over six pups who push in under her to drink.",
+      "how": "Six fourteen-day-old pups of hers, nursing and heaped as the game does it.",
+      "sound": "Pups peeping, birds outside."
+    },
+    {
+      "id": "trick",
+      "from": 2033,
+      "to": 2168,
+      "q": "ultra",
+      "hour": 19.6,
+      "lamps": ["pendant", "vanity"],
+      "cam": {
+        "keys": [
+          {
+            "t": 0,
+            "eye": [-0.335, 0.618, -0.47],
+            "at": [-0.86, 0.54, -0.443],
+            "fov": 39
+          },
+          {
+            "t": 5.7,
+            "eye": [-0.37, 0.611, -0.475],
+            "at": [-0.86, 0.54, -0.443],
+            "fov": 39
+          }
+        ]
+      },
+      "what": "On the bed, seen from beside: one hand leads in a circle, Domino turns after it, the other hand holds the clicker. Click. She stands up for her reward.",
+      "how": "She knows the trick by heart; cue at 0.3 s, click at 2.118 s (third beat of the shot).",
+      "sound": "Clicker, on the beat, with the music stepping back; paws on cloth."
+    },
+    {
+      "id": "maze",
+      "from": 2168,
+      "to": 2270,
+      "q": "ultra",
+      "hour": 20.8,
+      "lamps": ["pendant", "vanity"],
+      "cam": {
+        "on": {
+          "rat": "Slate",
+          "share": [0.8, 0, 0.8],
+          "look": [1, 0, 1],
+          "soft": 0.45
+        },
+        "keys": [
+          {
+            "t": 0,
+            "eye": [0.08, 0.9, -0.38],
+            "at": [0, 0.05, 0],
+            "fov": 38
+          },
+          {
+            "t": 4.3,
+            "eye": [0.1, 0.84, -0.36],
+            "at": [0, 0.05, 0],
+            "fov": 38
+          }
+        ]
+      },
+      "what": "Slate trots through the plywood maze on the floor, corner after corner, without stopping to think.",
+      "how": "A maze of the shop's walls; she has run 4 s when we join her. The camera goes with her on a smoothed way.",
+      "sound": "Quick claws on wood."
+    },
+    {
+      "id": "telly",
+      "from": 2270,
+      "to": 2440,
+      "q": "ultra",
+      "hour": 23.6,
+      "tv": 9,
+      "cam": {
+        "keys": [
+          {
+            "t": 0,
+            "eye": [-0.44, 0.62, -0.95],
+            "at": [-0.42, 0.72, 1],
+            "fov": 46,
+            "focus": 0.68
+          },
+          {
+            "t": 7,
+            "eye": [-0.42, 0.61, -0.85],
+            "at": [-0.42, 0.715, 1],
+            "fov": 46,
+            "focus": 0.6
+          }
+        ]
+      },
+      "what": "Late. Moonlight and the glow of the telly: two rats side by side on the bed, seen from behind, and before them on the screen an old film of rats in their nest.",
+      "how": "Channel 9, \"Nest Cam\" (public domain film of 1950, docs/LICENSES.md); its picture stands where the film camera needs it.",
+      "sound": "The room at night. No sound from the telly."
+    },
+    {
+      "id": "heap",
+      "from": 2424,
+      "to": 2575,
+      "q": "ultra",
+      "hour": 1.2,
+      "weather": 238,
+      "lamps": ["pendant"],
+      "cam": {
+        "keys": [
+          {
+            "t": 0,
+            "eye": [-2.27, 1, -0.23],
+            "at": [-2.4, 0.85, -0.03],
+            "fov": 46
+          },
+          {
+            "t": 6,
+            "eye": [-2.275, 0.975, -0.2],
+            "at": [-2.4, 0.85, -0.03],
+            "fov": 45
+          }
+        ]
+      },
+      "what": "All four asleep in one heap, nose to nose.",
+      "how": "Laid down round Hazel, asleep.",
+      "sound": "Rain has begun at the window."
+    },
+    {
+      "id": "night",
+      "from": 2555,
+      "to": 2677,
+      "q": "ultra",
+      "hour": 2.4,
+      "weather": 238,
+      "cam": {
+        "keys": [
+          {
+            "t": 0,
+            "eye": [-0.7, 1.15, -0.9],
+            "at": [1.8, 1.05, 0.15],
+            "fov": 44
+          },
+          {
+            "t": 5,
+            "eye": [-0.55, 1.15, -0.82],
+            "at": [1.8, 1.05, 0.17],
+            "fov": 44
+          }
+        ]
+      },
+      "what": "The same window as at the beginning, hours later: blue garden, dark house.",
+      "how": "Nobody moves.",
+      "sound": "Rain."
+    },
+    {
+      "id": "title",
+      "from": 2653,
+      "to": 2880,
+      "q": "ultra",
+      "hour": 2.5,
+      "weather": 238,
+      "cam": {
+        "keys": [
+          {
+            "t": 0,
+            "eye": [0.55, 1.15, 1.12],
+            "at": [-2.5, 1.06, -0.3],
+            "fov": 38
+          },
+          {
+            "t": 9.5,
+            "eye": [0.35, 1.14, 1.02],
+            "at": [-2.5, 1.05, -0.32],
+            "fov": 38
+          }
+        ]
+      },
+      "what": "The room as it was when the lamp went on, asleep now. The laptop says half past two. The title, and out to black.",
+      "how": "Everyone asleep in the cage.",
+      "sound": "Rain, one last soft chord, nothing."
+    }
+  ]
+}

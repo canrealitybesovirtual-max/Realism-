@@ -45,9 +45,9 @@ interface Trace { items?: GameState['items']; seconds: number; seed: number; bio
 interface Cued { t: number; every?: number; until?: number; id: SoundEvent['id']; pitch?: number; gain?: number; surface?: SurfaceKind; flat?: boolean; }
 interface Scene { seconds: number; hour: number | null; distance: number; events: Cued[]; phone?: boolean; curtains?: number; }
 
-const SR = 44100, TICK = 128 * 6;
+const TICK = 128 * 6;
 /** Plays a trace through the real mixer and returns base64 16-bit stereo. `dry` leaves the ambience out. */
-async function renderTrace(s: Trace): Promise<string> {
+async function renderTrace(s: Trace, SR = 44100): Promise<string> {
   const ctx = new OfflineAudioContext(2, Math.ceil(s.seconds * SR), SR), g = buildGraph(ctx, !!s.phone);
   g.volume.gain.value = volumeGain(0.8, false);
   const get = async (n: string) => ctx.decodeAudioData(await (await fetch(`/assets/sfx/${n}.mp3`)).arrayBuffer());

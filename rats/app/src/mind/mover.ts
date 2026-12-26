@@ -6,7 +6,9 @@ const UP = new Vector3(0, 1, 0),
   G = 9.81,
   MAX = 64,
   /** How far a move into place may end from where it was meant to (m). */
-  DRIFT = 0.03;
+  DRIFT = 0.03,
+  /** Seconds the legs push before they leave the ground. */
+  PUSH = 0.07;
 const a = new Vector3(),
   b = new Vector3(),
   n = new Vector3(),
@@ -37,6 +39,8 @@ export class Mover {
   private readonly nn: Vector3[] = [];
   private readonly how: PathStep['how'][] = [];
   private readonly surf: SurfaceKind[] = [];
+  /** Top of the rim to be leaped over on the way to each node, NaN when there is none. */
+  private readonly over = new Float64Array(MAX).fill(NaN);
   private readonly cum = new Float64Array(MAX);
   private count = 0;
   private i = 1;
@@ -146,6 +150,7 @@ export class Mover {
       this.nn[k]!.copy(s.normal);
       this.how[k] = s.how;
       this.surf[k] = s.surface;
+      this.over[k] = s.over ?? NaN;
     }
     this.begin();
   }
@@ -168,6 +173,7 @@ export class Mover {
     this.nn[k]!.copy(UP);
     this.how[k] = 'walk';
     this.surf[k] = surface;
+    this.over[k] = NaN;
     this.cum[k] = this.cum[k - 1]! + this.p[k]!.distanceTo(this.p[k - 1]!);
   }
   private begin(): void {
@@ -206,10 +212,12 @@ export class Mover {
       this.nn[k]!.copy(this.nn[k - 1]!);
       this.how[k] = this.how[k - 1]!;
       this.surf[k] = this.surf[k - 1]!;
+      this.over[k] = this.over[k - 1]!;
       this.cum[k] = this.cum[k - 1]!;
     }
     this.nn[0]!.copy(this.body.up);
     this.how[1] = 'walk';
+    this.over[1] = NaN;
   }
   /**
    * Is it already some way along? (It thinks again half way up a step, and the way begins at the last good standing place behind it.)
@@ -319,7 +327,7 @@ export class Mover {
         const e = this.heading(a.subVectors(this.p[this.i]!, B.pos), dt, this.brisk);
         this.t += dt;
         // Somebody sits where it would land: it waits, gathered to spring, and gives up after a while.
-        if (this.clear < 0.5 && this.t > this.aim) {
+        if (this.clear < 0.5 && this.t >= this.aim) {
           if (this.t > this.aim + 1.6) this.phase = 'stuck';
         } else if (this.t >= this.aim && (Math.abs(e) < 0.4 || this.t > this.aim + 1.5)) {
           // (It has to face where it leaps.)
@@ -434,13 +442,20 @@ export class Mover {
     return this.phase === 'turn' && !Number.isNaN(this.left) ? this.left : 0;
   }
 
+  /** The lowest place on the way it is about to go. */
+  get lowest(): number {
+    let y = Infinity;
+    for (let k = 0; k < this.count; k++) y = Math.min(y, this.p[k]!.y);
+    return y;
+  }
+
   /** Is the way to node k a leap (rather than a small step up or down that legs manage)? */
   private leap(k: number): boolean {
     if (k >= this.count || (this.how[k] !== 'jump' && this.how[k] !== 'drop')) return false;
     const p0 = this.p[k - 1]!,
       p1 = this.p[k]!,
       dy = Math.abs(p1.y - p0.y);
-    return dy > 0.055 * this.size + 0.008 || len(p1.x - p0.x, p1.z - p0.z) > 0.13;
+    return this.over[k]! > 0 || dy > 0.055 * this.size + 0.008 || len(p1.x - p0.x, p1.z - p0.z) > 0.13;
   }
   private walk(dt: number): void {
     const B = this.body,
@@ -564,8 +579,9 @@ export class Mover {
   private arc(): number {
     const B = this.body,
       dy = this.to.y - B.pos.y,
-      d = len(this.to.x - B.pos.x, this.to.z - B.pos.z);
-    return Math.max(dy + 0.022, 0.012) + 0.2 * d * (dy < -0.05 ? 0.35 : 1);
+      d = len(this.to.x - B.pos.x, this.to.z - B.pos.z),
+      rim = this.over[this.i]! - B.pos.y;
+    return Math.max(dy + 0.022, 0.012, rim > 0 ? rim : 0) + 0.2 * d * (dy < -0.05 ? 0.35 : 1);
   }
   private launch(height: number): void {
     const B = this.body,
@@ -578,19 +594,21 @@ export class Mover {
     this.t = 0;
     this.phase = 'air';
     B.mode = 'air';
-    B.vy = this.vy0;
+    B.vy = 0;
     B.turn = 0;
   }
   private fly(dt: number): void {
     const B = this.body;
     this.t += dt;
-    const k = Math.min(1, this.t / this.T),
-      t = Math.min(this.t, this.T),
+    // Along the arc it only gathers the speed it takes off with: nothing goes from standing to two metres a second at a stroke.
+    const push = Math.min(1, this.t / PUSH),
+      t = Math.min(push < 1 ? 0.5 * PUSH * push * push : this.t - 0.5 * PUSH, this.T),
+      k = t / this.T,
       flat = len(this.to.x - this.from.x, this.to.z - this.from.z);
     B.pos.lerpVectors(this.from, this.to, k);
     B.pos.y = this.from.y + this.vy0 * t - 0.5 * G * t * t;
-    B.vy = this.vy0 - G * t;
-    B.speed = flat / this.T;
+    B.vy = push * (this.vy0 - G * t);
+    B.speed = (push * flat) / this.T;
     B.up.lerpVectors(this.up0, this.up1, k);
     if (B.up.lengthSq() < 0.05) B.up.copy(this.up1);
     B.up.normalize();

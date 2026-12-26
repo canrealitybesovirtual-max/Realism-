@@ -558,6 +558,7 @@ export async function createStage(canvas: HTMLCanvasElement, opts: StageOptions 
     get quality() {
       return level;
     },
+    curtainEdge: (side, y, out) => curtains.edge(side, y, out),
     laptopPose(aspect, outPos, outTarget) {
       const g = room.display.geometry;
       if (!g.boundingBox) g.computeBoundingBox();

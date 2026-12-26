@@ -23,6 +23,8 @@ export interface Link {
   len: number;
   cost: number;
   via: Via[];
+  /** Top of a rim it leads over (m), NaN when there is none. */
+  over: number;
   climb: boolean;
   next: Link | null;
   to: number;
@@ -101,7 +103,7 @@ export class Graph {
     ub: number,
     vb: number,
     how: Move,
-    opt: { via?: Via[]; back?: Move; climb?: boolean; room?: number; slack?: number } = {},
+    opt: { via?: Via[]; over?: number; back?: Move; climb?: boolean; room?: number; slack?: number } = {},
   ): boolean {
     uvA.u = ua;
     uvA.v = va;
@@ -122,6 +124,7 @@ export class Graph {
     len += last.distanceTo(B);
     const extra: Record<Move, number> = { jump: 0.12 + len * 0.4, drop: 0.07, squeeze: 0.03, climb: 0.05 + len * 0.5, walk: 0 },
       back = opt.back ?? how,
+      over = opt.over ?? NaN,
       climb = opt.climb ?? false;
     const mk = (p: Patch, u: number, v: number, q: Patch, s: number, t: number, h: Move, list: Via[]): void => {
       const k = p.base + p.cellAt(u, v),
@@ -136,6 +139,7 @@ export class Graph {
           len,
           cost: len + extra[h],
           via: list,
+          over,
           climb,
           next: this.links[k]!,
           to: q.base + q.cellAt(s, t),
@@ -562,6 +566,7 @@ export class Graph {
     const i = this.out.length;
     let s = this.pool[i];
     if (!s) this.pool.push((s = { pos: new Vector3(), normal: new Vector3(), surface: 'floor', how: 'walk' }));
+    s.over = NaN;
     this.out.push(s);
     return s;
   }
@@ -586,15 +591,17 @@ export class Graph {
         const n = q.height ? Math.ceil(d / 0.05) : 1;
         for (let k = 1; k < n; k++) this.put(q, pu + ((u - pu) * k) / n, pv + ((v - pv) * k) / n, q.gait);
       }
-      this.put(q, u, v, i === 0 && arrived ? arrived.how : q.gait);
+      const s = this.put(q, u, v, i === 0 && arrived ? arrived.how : q.gait);
+      if (i === 0 && arrived) s.over = arrived.over;
     }
   }
-  private put(q: Patch, u: number, v: number, how: PathStep['how']): void {
+  private put(q: Patch, u: number, v: number, how: PathStep['how']): PathStep {
     const s = this.step();
     q.world(u, v, s.pos);
     q.normal(u, v, s.normal);
     s.surface = q.surface;
     s.how = how;
+    return s;
   }
 }
 

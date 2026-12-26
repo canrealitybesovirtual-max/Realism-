@@ -64,6 +64,11 @@ export function mazeFrame(B: Buckets): void {
       B.solid.add(bore, hole, { color: lin(0x17100b), rough: 1, ao: 0.15 });
     }
 }
+const spot = (placed: readonly Placed[], kind: 'mazeStart' | 'mazeGoal', def: { i: number; j: number }): { x: number; z: number } =>
+  placed.find(q => q.kind === kind) ?? { x: MAZE_X0 + (def.i + 0.5) * MAZE.cell, z: MAZE_Z0 + (def.j + 0.5) * MAZE.cell };
+/** Where the bowl stands, and how high its hollow lies. */
+export const goalOf = (placed: readonly Placed[]): { x: number; z: number } => spot(placed, 'mazeGoal', MAZE_GOAL);
+export const BOWL_Y = MAZE.y + 0.0066;
 /** Its floor, shaded by the walls that stand on it, with the mats of start and goal and the bowl. */
 export function mazeFloor(B: Buckets, placed: readonly Placed[]): void {
   const { x, z, y, size, cell } = MAZE,
@@ -87,12 +92,8 @@ export function mazeFloor(B: Buckets, placed: readonly Placed[]): void {
     at(x, y, z),
     { color: PLY_WARM, rough: 0.46, ao: shade },
   );
-  const spot = (kind: 'mazeStart' | 'mazeGoal', def: { i: number; j: number }): [number, number] => {
-    const p = placed.find(q => q.kind === kind);
-    return p ? [p.x, p.z] : [MAZE_X0 + (def.i + 0.5) * cell, MAZE_Z0 + (def.j + 0.5) * cell];
-  };
-  const [sx, sz] = spot('mazeStart', MAZE_START),
-    [gx, gz] = spot('mazeGoal', MAZE_GOAL),
+  const { x: sx, z: sz } = spot(placed, 'mazeStart', MAZE_START),
+    { x: gx, z: gz } = goalOf(placed),
     mat = (mx: number, mz: number, c: Color): void => {
       B.fabric.add(rbox(0.12, 0.0022, 0.12, 0.001, 2), at(mx, y + 0.0009, mz), { color: c, rough: 0.98 });
     };
@@ -112,7 +113,7 @@ export function mazeFloor(B: Buckets, placed: readonly Placed[]): void {
       ],
       72,
     ),
-    at(gx, y + 0.002, gz + 0.034),
+    at(gx, y + 0.002, gz),
     { color: pick(GLAZE, 2), rough: 0.2, extra: 1 },
   );
 }

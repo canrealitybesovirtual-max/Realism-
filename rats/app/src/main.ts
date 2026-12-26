@@ -4,6 +4,7 @@ import { newGame } from './core/state';
 import type { GameState } from './core/types';
 import { Game } from './game/game';
 import { patientFetch } from './core/net';
+import { asLeft } from './save/asLeft';
 import { autosave, type Autosave } from './save/autosave';
 import { keep } from './save/keep';
 import { createStore } from './save/store';
@@ -71,7 +72,7 @@ async function moveInto(next: GameState): Promise<void> {
   location.reload();
 }
 const keepSaving = (): void => {
-  saving = autosave(() => game?.state ?? null, store, bus);
+  saving = autosave(() => game && asLeft(game.state, game.minds.runtimes), store, bus);
 };
 
 /** The graphics are gone for good in this page: keep the home safe and begin the page again. */
@@ -115,7 +116,7 @@ async function boot(): Promise<void> {
       steps = Math.max(steps, p);
       progress(text);
     },
-    onExport: () => store.toText(state),
+    onExport: () => store.toText(game ? asLeft(state, game.minds.runtimes) : state),
     onImport: async text => {
       try {
         await moveInto(store.fromText(text));

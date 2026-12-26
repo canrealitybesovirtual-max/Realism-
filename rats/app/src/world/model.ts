@@ -1,7 +1,8 @@
-import { Vector3 } from 'three';
+import { Quaternion, Vector3 } from 'three';
 import type {
   Affordance,
   Bus,
+  Events,
   GameState,
   Housing,
   ItemKind,
@@ -15,12 +16,13 @@ import type {
   RoomMap,
   Where,
 } from '../core/types';
+import { aboard, along, wayDown, within, topOf } from './aboard';
 import { buildAffordances } from './affordances';
 import { Bedding, footing, openSpot } from './bedding';
 import { FloorGround, GridGround, mazeGround, type Ground } from './ground';
 import { CAGE, CAPACITY, D, MAZE, ZONES, isLoose, isMaze } from './kinds';
 import { Layout, cageParts, type Grounds, type Placed } from './layout';
-import { lidStuck, lidSwing, onLid, openTop, viewInto, wayDown } from './lid';
+import { lidStuck, lidSwing, onLid, openTop, viewInto } from './lid';
 import { buildZone } from './nav/build';
 import type { Graph } from './nav/graph';
 import { distXZ, type Box } from './shapes';
@@ -33,6 +35,20 @@ const isNav = (z: Where): z is NavZone => (NAV_ZONES as readonly string[]).inclu
 const GROWN = 0.3;
 const NONE: readonly Affordance[] = [];
 
+const rolled = new Quaternion(),
+  axis = new Vector3();
+
+/** A pellet that has left a hand and falls into a bowl. */
+export interface Crumb {
+  /** The bowl. */ id: string;
+  x: number;
+  y: number;
+  z: number;
+  /** m/s downward. */ fall: number;
+  turn: number;
+  grams: number;
+}
+
 export interface Motion {
   /** Wheel angle and rim speed (rad, m/s). */
   angle: number;
@@ -43,15 +59,17 @@ export interface Motion {
   /** Lever paddle 0 up .. 1 pressed, and time since a paw was on it. */
   press: number;
   idle: number;
-  /** Ball velocity and rolling axis angles. */
+  /** Ball velocity, and how it has turned by rolling (balls only). */
   vx: number;
   vz: number;
-  rx: number;
-  rz: number;
+  turn: Quaternion | null;
+  /** A ball let go of in the air: how far it still is above its place (m), and how fast it falls. */
+  up: number;
+  fall: number;
   /** Where it last came to rest. */
   lastX: number;
   lastZ: number;
-  /** Hammock load 0..1 (eased), and bubbles rising in a bottle. */
+  /** Hammock load 0..1 (eased), what of the food in a bowl (g) is not in it yet but on its way there, and bubbles rising in a bottle. */
   load: number;
   bubble: number;
   sip: number;
@@ -130,20 +148,25 @@ export class WorldModel {
     if (!this.changed(state)) return false;
     this.housing = { ...state.housing };
     this.fixed = cageParts(state.housing);
+    const was = this.placed;
+    if (this.held && !state.items.includes(this.held.item)) [this.held, this.heldPaper] = [null, []];
     this.placed = this.layout.all(state.items, state.housing);
     this.bedding.set(state.housing, this.placed);
     // Loose things lie on top of the bedding as it is there, except in a box with a floor of its own.
     const feet = footing(this.placed);
     for (const p of this.placed)
       if (isLoose(p.kind) && p.item.zone === 'cage' && p.y < CAGE.y + 0.2 && openSpot(p.x, p.z, 0, feet))
-        p.y = p.item.y = CAGE.y + this.bedding.height(p.x, p.z);
+        p.y = p.item.y = CAGE.y + this.bedding.lies(p.x, p.z);
     this.remember(state);
     this.byItem.clear();
     for (const p of this.placed) {
       this.byItem.set(p.item.id, p);
-      if (!this.motion.has(p.item.id)) this.motion.set(p.item.id, { ...still(), lid: p.item.lid ? 1 : 0 });
+      if (!this.motion.has(p.item.id))
+        this.motion.set(p.item.id, { ...still(), lid: p.item.lid ? 1 : 0, turn: p.kind === 'ball' ? new Quaternion() : null });
     }
-    for (const id of this.motion.keys()) if (!this.byItem.has(id)) this.motion.delete(id);
+    for (const id of this.motion.keys()) if (!this.byItem.has(id) && id !== this.held?.item.id) this.motion.delete(id);
+    // Whoever was at something that stands elsewhere now, or nowhere, has to be told.
+    const robbed = was.filter(p => !isLoose(p.kind) && this.gone(p)).flatMap(p => this.robbed(p));
     const h = state.housing,
       H = `${h.cage}|${h.bedding}|${h.divider}|${h.doorOpen}`;
     let moved = false;
@@ -162,8 +185,27 @@ export class WorldModel {
       this.reoffer(zone, buildAffordances(zone, here, h, this.graphs.get(zone)!, zone === 'floor' || zone === 'bed' ? this.hides[zone] : []));
       moved = moved || nav;
     }
+    if (this.cleared) {
+      const { id } = this.cleared;
+      this.cleared = null;
+      this.clear(id);
+    }
     this.version++;
+    for (const e of robbed) this.bus.emit('disturb', e);
     return true;
+  }
+  private gone(p: Placed): boolean {
+    const now = this.byItem.get(p.item.id);
+    return !now || Math.abs(now.x - p.x) + Math.abs(now.y - p.y) + Math.abs(now.z - p.z) + Math.abs(Math.sin((now.yaw - p.yaw) / 2)) > 0.01;
+  }
+  private robbed(p: Placed): Events['disturb'][] {
+    const users = new Set<RatId>();
+    for (const a of this.affordances(p.item.zone))
+      if (a.itemId === p.item.id) {
+        for (const id of a.users) users.add(id);
+        a.users.clear();
+      }
+    return users.size ? [{ what: 'thing', itemId: p.item.id, open: false, pos: [p.x, p.y, p.z], robbed: [...users] }] : [];
   }
   /** New list of things to do; rats busy with something that is still there keep their place. */
   private reoffer(zone: NavZone, next: Affordance[]): void {
@@ -210,6 +252,8 @@ export class WorldModel {
       p[k + 4] = a.variant;
     });
   }
+  /** A treat lies in the bowl at the end of the maze. */
+  prize = false;
   /** The board lies out while the player has it in use or any piece stands on it. */
   boardShown = false;
   get mazeOut(): boolean {
@@ -402,11 +446,17 @@ export class WorldModel {
   setDoor(open: boolean, state: GameState): void {
     if (state.housing.doorOpen === open) return;
     state.housing.doorOpen = open;
-    const d = CAGE.door;
-    this.t.set(CAGE.x1, (d.y0 + d.y1) / 2, (d.z0 + d.z1) / 2);
-    this.sound(open ? 'door' : 'doorShut', this.t, 1, 1);
+    if (open) this.doorHeard('door');
     this.sync(state);
     this.bus.emit('changed', { what: 'housing' });
+  }
+  /** The leaf has come to its frame: only now is it heard to shut. */
+  doorFell(): void {
+    this.doorHeard('doorShut');
+  }
+  private doorHeard(id: 'door' | 'doorShut'): void {
+    const d = CAGE.door;
+    this.sound(id, this.t.set(CAGE.x1, (d.y0 + d.y1) / 2, (d.z0 + d.z1) / 2), 1, 1);
   }
 
   setLid(id: string, open: boolean, state: GameState): string | null {
@@ -429,8 +479,7 @@ export class WorldModel {
     m.tapped = 0;
     if (open) p.item.lid = true;
     else delete p.item.lid;
-    this.t.set(p.x, p.y + D.nest.h, p.z);
-    this.sound(open ? 'lidOpen' : 'lidShut', this.t, 0.4, 1);
+    if (open) this.sound('lidOpen', this.t.set(p.x, p.y + D.nest.h, p.z), 0.4, 1);
     this.house = '';
     this.sync(state);
     this.bus.emit('disturb', { what: 'lid', itemId: id, open, pos: [p.x, p.y + 0.05, p.z] });
@@ -454,6 +503,13 @@ export class WorldModel {
   lidOf(id: string): number {
     return this.motion.get(id)?.lid ?? 0;
   }
+  /** The nest box whose roof a hand moves just now. */
+  private led: string | null = null;
+  leadLid(id: string, share: number | null): void {
+    const m = this.motion.get(id);
+    this.led = share === null || !m ? null : id;
+    if (m && share !== null) m.lid = share;
+  }
   /** Angle of the roof now, eased at both ends. */
   lidAngle(p: Placed): number {
     const t = this.lidOf(p.item.id);
@@ -466,7 +522,68 @@ export class WorldModel {
     return true;
   }
 
-  spawn(kind: ItemKind, zone: Where, p: Vector3, state: GameState, variant = 0): PlacedItem {
+  // ─────────────────────────────── in the hand
+  /** What is being carried through the cage, where it is at the moment. */
+  held: Placed | null = null;
+  /** The paper that lies in it, in its own axes. */
+  heldPaper: Placed[] = [];
+  /** Lifts a thing off its place. It keeps that place in the state until it is put down elsewhere, so that nothing is lost on the way. */
+  take(id: string, state: GameState): Placed | null {
+    const p = this.byItem.get(id);
+    if (!p || this.held) return null;
+    const paper = within(p.item, state.items).filter(i => i.kind === 'nesting');
+    this.heldPaper = this.placed
+      .filter(o => paper.includes(o.item))
+      .map(o => ({ ...o, ...along(p, { x: 0, y: 0, z: 0, yaw: 0 }, o), boxes: [], keep: [] }));
+    for (const i of [p.item, ...paper]) i.held = true;
+    this.held = { ...p };
+    this.house = '';
+    this.sync(state);
+    return this.held;
+  }
+  /** The thing somebody was asked to get off, and what was offered at it until then. */
+  private cleared: { id: string; room: Map<Affordance, number> } | null = null;
+  /** Nobody new goes to a thing that is about to be taken up. */
+  private clear(id: string | null): void {
+    if (this.cleared?.id === id) return;
+    for (const [a, n] of this.cleared?.room ?? []) a.capacity = n;
+    this.cleared = null;
+    if (!id) return;
+    const room = new Map<Affordance, number>();
+    for (const a of this.affordances('cage'))
+      if (a.itemId === id) {
+        room.set(a, a.capacity);
+        a.capacity = 0;
+      }
+    this.cleared = { id, room };
+  }
+  /** See `WorldExtras.ask`. */
+  ask(p: Placed, state: GameState, { goes, who }: { goes?: Placed; who?: RatId }): void {
+    this.clear(p.item.id);
+    const all = who ? [state.rats[who]!] : aboard(p, state);
+    this.t.set(p.x, topOf(p), p.z);
+    this.sound('tap', this.t, 0.4, 1);
+    const pos: [number, number, number] = [this.t.x, this.t.y, this.t.z];
+    for (const r of all) {
+      const [x, z] = wayDown(p, this.placed, r.pos[0], r.pos[2], goes);
+      const y = p.item.zone === 'cage' && p.y < CAGE.y + CAGE.storey ? this.floorAt('cage', x, z) : p.y;
+      this.bus.emit('disturb', { what: 'thing', itemId: p.item.id, open: false, pos, asked: { rat: r.id, to: [x, y, z] } });
+    }
+  }
+  /** Out of the hand: it stands where the state says. */
+  letGo(state: GameState): void {
+    this.clear(null);
+    if (!this.held) return;
+    for (const o of [this.held, ...this.heldPaper]) delete o.item.held;
+    this.held = null;
+    this.heldPaper = [];
+    this.house = '';
+    this.sync(state);
+  }
+
+  /** Treats on their way down, by id: from where they lie to where they were let go of, the share of that way still to go, and their speed, m/s. */
+  readonly falls = new Map<string, { way: Vector3; left: number; speed: number }>();
+  spawn(kind: ItemKind, zone: Where, p: Vector3, state: GameState, variant = 0, share = 1, from = p): PlacedItem {
     if (!ZONES[kind].includes(zone)) zone = 'cage';
     if (kind === 'nesting') {
       const pile = state.items.find(i => i.kind === 'nesting' && i.zone === zone && Math.hypot(i.x - p.x, i.z - p.z) < 0.07);
@@ -475,12 +592,16 @@ export class WorldModel {
         return pile;
       }
     }
-    const amount = kind === 'nesting' ? 1.5 : (CAPACITY[kind] ?? 0),
+    const amount = kind === 'nesting' ? 1.5 : (CAPACITY[kind] ?? 0) * share,
       it: PlacedItem = { id: `i${state.next++}`, kind, zone, x: p.x, y: p.y, z: p.z, yaw: this.rng() * 6.283, wear: 0, amount, variant };
     if (kind === 'mazeWall') it.yaw = 0;
     state.items.push(it);
     this.sync(state);
-    if (kind === 'treat') this.sound('treat', p, 0.7, 1);
+    if (kind === 'treat') {
+      if (from.y > p.y + 0.002) this.falls.set(it.id, { way: from.clone().sub(p), left: 1, speed: 0 });
+      else this.sound('treat', p, 0.7, 1);
+    }
+    if (kind === 'ball') this.motion.get(it.id)!.up = Math.max(0, p.y - it.y);
     this.bus.emit('changed', { what: 'items' });
     return it;
   }
@@ -491,6 +612,10 @@ export class WorldModel {
       this.sync(state);
       this.bus.emit('changed', { what: 'items' });
     }
+  }
+
+  turnOf(id: string): Quaternion | null {
+    return this.motion.get(id)?.turn ?? null;
   }
 
   // ─────────────────────────────── moving parts
@@ -519,8 +644,17 @@ export class WorldModel {
 
   update(dt: number, state: GameState): void {
     this.clock += dt;
-    for (const p of this.placed) {
-      const m = this.motion.get(p.item.id);
+    for (const [id, f] of this.falls) {
+      f.speed += 9.81 * dt;
+      f.left -= (f.speed * dt) / f.way.y;
+      if (f.left > 0) continue;
+      this.falls.delete(id);
+      const it = state.items.find(i => i.id === id);
+      if (it) this.sound('treat', this.t.set(it.x, it.y, it.z), 0.7, 1);
+    }
+    for (let i = this.held ? -1 : 0; i < this.placed.length; i++) {
+      const p = i < 0 ? this.held! : this.placed[i]!,
+        m = this.motion.get(p.item.id);
       if (!m) continue;
       switch (p.kind) {
         case 'wheel': {
@@ -565,18 +699,32 @@ export class WorldModel {
         }
         case 'nestBox': {
           const want = p.item.lid ? 1 : 0;
-          if (m.lid !== want) m.lid = want ? Math.min(1, m.lid + dt * 1.1) : Math.max(0, m.lid - dt * 1.4);
+          if (m.lid !== want && p.item.id !== this.led) {
+            m.lid = want ? Math.min(1, m.lid + dt * 1.1) : Math.max(0, m.lid - dt * 1.4);
+            // It is heard to shut when it lies on the walls again.
+            if (!m.lid) this.sound('lidShut', this.t.set(p.x, p.y + D.nest.h, p.z), 0.4, 1);
+          }
           if (m.tapped > 0) {
             m.tapped -= dt;
-            if (!onLid(p, state)) this.setLid(p.item.id, true, state);
+            // (A hand that is there lifts it itself.)
+            if (p.item.id !== this.led && !onLid(p, state)) this.setLid(p.item.id, true, state);
             else if (m.tapped <= 0) this.offerRoof(p.item.id, 2);
           }
           break;
         }
+        case 'foodBowl':
+          if (m.load > 0) this.rain(p, m, dt);
+          break;
         case 'digBox':
           if (m.load > 0) m.load = Math.max(0, m.load - dt * 0.002);
           break;
         case 'ball':
+          if (m.up > 0) {
+            m.fall += 9.81 * dt;
+            m.up -= m.fall * dt;
+            if (m.up <= 0) m.up = m.fall = 0;
+          }
+          if (p === this.held) break;
           this.shove(p, m, state);
           if (m.vx || m.vz) this.roll(p, m, dt, state);
           break;
@@ -584,12 +732,46 @@ export class WorldModel {
           break;
       }
     }
+    this.bedding.slump(dt);
     if (this.clock - this.slump > 5) {
       this.slump = this.clock;
       this.bedding.settle(0.004);
     }
   }
   private slump = 0;
+
+  // Food comes into a bowl by the rules at once, and to the eye as it falls there from the hand.
+  readonly falling: Crumb[] = [];
+  /** The bowl that a hand holds food over. */
+  private poured: string | null = null;
+  /** So much of what is in the bowl by the rules is still in a hand; null: that hand is empty, or has gone. */
+  pour(id: string, grams: number | null): void {
+    this.poured = grams === null ? null : id;
+    const m = this.motion.get(id);
+    if (m && grams) m.load = grams;
+  }
+  spill(id: string, from: Vector3, grams: number): void {
+    this.falling.push({ id, x: from.x, y: from.y, z: from.z, fall: 0.15, turn: this.rng() * 6.283, grams });
+  }
+  private rain(p: Placed, m: Motion, dt: number): void {
+    const { falling } = this,
+      { id, amount } = p.item,
+      top = p.y + D.bowl.h - D.bowl.depth * (1 - 0.8 * Math.min(1, (amount - m.load) / CAPACITY.foodBowl!));
+    let none = true;
+    for (let i = falling.length - 1; i >= 0; i--) {
+      const c = falling[i]!;
+      if (c.id !== id) continue;
+      none = false;
+      c.fall += 9.81 * dt;
+      c.y -= c.fall * dt;
+      c.turn += 7 * dt;
+      if (c.y > top) continue;
+      m.load = Math.max(0, m.load - c.grams);
+      falling[i] = falling[falling.length - 1]!;
+      falling.length--;
+    }
+    if (none && this.poured !== id) m.load = 0;
+  }
 
   /** A ball gives way to whoever walks into it: chest and flanks push it off, so that it is never inside a rat. */
   private shove(p: Placed, m: Motion, state: GameState): void {
@@ -627,8 +809,8 @@ export class WorldModel {
     if (free(nx, nz)) {
       p.x = nx;
       p.z = nz;
-      m.rx += (m.vz * dt) / r;
-      m.rz -= (m.vx * dt) / r;
+      const v = Math.hypot(m.vx, m.vz);
+      if (v > 0) m.turn!.premultiply(rolled.setFromAxisAngle(axis.set(m.vz / v, 0, -m.vx / v), (v * dt) / r)).normalize();
     } else if (free(p.x, nz)) {
       m.vx *= -0.45;
       p.z = nz;
@@ -699,10 +881,12 @@ export class WorldModel {
   ): Placed | null {
     if (!ZONES[kind].includes(zone)) return null;
     const it: PlacedItem = { id: moving ?? 'preview', kind, zone, x, y, z, yaw, wear: 0, amount: CAPACITY[kind] ?? 0, variant };
+    const own = moving ? this.byItem.get(moving) : undefined,
+      with_ = own ? within(own.item, state.items) : [];
     return this.layout.settle(
       it,
       state.housing,
-      this.placed.filter(p => p.item.id !== moving),
+      this.placed.filter(p => p.item.id !== moving && !with_.includes(p.item)),
     );
   }
 }
@@ -717,8 +901,9 @@ const still = (): Motion => ({
   idle: 0,
   vx: 0,
   vz: 0,
-  rx: 0,
-  rz: 0,
+  turn: null,
+  up: 0,
+  fall: 0,
   lastX: 0,
   lastZ: 0,
   load: 0,

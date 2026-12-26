@@ -26,17 +26,20 @@ import type {
 } from '../core/types';
 import type { StickVisual } from '../ui/ui';
 import type { WorldExtras } from '../world/world';
-import { CAGE, ownsMaze } from '../world/kinds';
+import { together } from '../sim/alerts';
+import { CAGE, isMaze, ownsMaze } from '../world/kinds';
 import { Aim } from './aim';
 import { Carrying } from './carrying';
-import { curtains, door, fill, lamp, lid, sign, sweep } from './chores';
-import { fromEye, say, sound, until, wait, type Ctx, type Task } from './ctx';
+import { curtains, door, fill, lamp, leave, lid, sign, sweep } from './chores';
+import { fromEye, say, sound, until, type Ctx, type Task } from './ctx';
 import type { Limb } from './hand/limb';
-import { Props } from './hand/props';
+import { Props, type PropId } from './hand/props';
 import { Eyes } from './eyes';
 import { Hands } from './hands';
 import { Input } from './input';
 import { Mazing } from './mazing';
+import type { Placed } from '../world/layout';
+import { moveTo, shift } from './shifting';
 import { Placing, standsOn } from './placing';
 import { Prompts, CUES } from './prompts';
 import { CageSpace } from './reach';
@@ -62,7 +65,11 @@ export interface FullPlayer extends Player {
   readonly ready: Promise<void>;
   /** Rats out of the cage right now, and the way to bring them all home. */
   readonly roaming: number;
-  carryHome(): void;
+  carryHome(why?: string): void;
+  /** To the show and home again with these, behind closed eyes. */
+  outing(ids: readonly RatId[]): void;
+  /** Close the eyes for a moment; `what` happens meanwhile. */
+  blink(what: () => void): void;
   /** Whom the close view follows. */
   readonly watched: RatId | null;
   dispose(): void;
@@ -100,11 +107,14 @@ export class Act {
   private overAt = 0;
   /** The rat the pointer was last moved onto. One that merely runs past a resting pointer changes nothing on screen. */
   private overRat: RatId | null = null;
-  /** Stepping back was asked for while the hands were still at work. */
-  private leaving = false;
+  /** Where one goes as soon as the hands are done. */
+  private leaving: PlayerMode | null = null;
   private opened = false;
   private readonly veil: HTMLDivElement;
+  /** What happens once the eyes are closed. */
   private onDark: (() => void) | null = null;
+  /** It happens now. */
+  private unseen = false;
   private taken = false;
   private screen: ScreenFrame;
   private slack = 0;
@@ -157,6 +167,7 @@ export class Act {
       selected: null,
       clock: 0,
       bend: 0,
+      follow: null,
       cover: { right: 0, bottom: 0, keys: 0 },
       watch: new Vector3(),
       enter: m => this.enter(m),
@@ -165,7 +176,9 @@ export class Act {
       get busy() {
         return act.hands.busy;
       },
-      suit: at => this.hands.suit(at),
+      suit: (at, can) => this.hands.suit(at, can),
+      hand: (side, has) => this.hands.take(side, has ?? null),
+      work: null,
     };
     this.touching = new Touching(
       this.c,
@@ -174,7 +187,9 @@ export class Act {
     );
     this.carry = new Carrying(this.c);
     this.placing = new Placing(this.c);
-    this.maze = new Mazing(this.c);
+    this.maze = new Mazing(this.c, what => {
+      if (!this.fading) this.dark(what);
+    });
     this.hands = new Hands(this.c, this.touching, this.carry, this.placing, () => (this.sincePrompt = 9));
     this.eyes = new Eyes(this.c);
     this.screen = new ScreenFrame(stage);
@@ -207,42 +222,66 @@ export class Act {
   }
   private pace: Speed = 1;
   /** Hand work round the rats. `then` follows when it is done. */
-  private start(t: Task, then: (() => void) | null = null): boolean {
+  private start(t: Task, then: (() => void) | null = null, has: PropId | null = null): boolean {
     if (this.hands.busy || !this.hands.there) return false;
     this.wake();
-    return this.hands.start(t, then);
+    this.leaving = null;
+    return this.hands.start(t, then, has);
   }
 
   // ─────────────────────────────── modes
-  enter(m: PlayerMode): void {
+  /**
+   * Asked to go somewhere else: at the cage the hands finish what they are at first, or bring back what they carry; only a hand on its way to a rat
+   * turns back. And nobody walks off from an arm that is still in there. True when it goes there.
+   */
+  go(m: PlayerMode): boolean {
+    const { c, placing, carry, hands } = this;
+    if (c.mode === 'lean' && m !== 'lean' && (m === 'walk' || !carry.holding)) {
+      if (carry.after && !carry.holding) hands.cancel();
+      if (hands.busy || hands.inside) {
+        if (placing.coming) placing.coming.enough = true;
+        this.wake();
+        this.leaving = m;
+        return true;
+      }
+    }
+    return this.enter(m);
+  }
+  /** True when it goes there, now or behind the closing eyes. */
+  enter(m: PlayerMode): boolean {
     const { c } = this,
       { rig, walker } = c,
       was = c.mode,
       S = c.state?.settings;
-    if (m === was && m !== 'sit' && m !== 'intro') return;
+    if (m === was && m !== 'sit' && m !== 'intro') return true;
     if (m === 'laptop' && this.carry.holding) {
       c.ui().toast('Set your rat down first, then both hands are free for the laptop.');
-      return;
+      return false;
     }
     if (m === 'maze' && this.carry.holding) {
       c.ui().toast('Set your rat down first.');
-      return;
+      return false;
     }
     if (m === 'maze' && !ownsMaze(c.state)) {
       c.ui().toast('For that you need the maze kit. The shop on the laptop has one.');
-      return;
+      return false;
     }
-    if (was === 'maze') {
-      // Whoever is still on the board is carried home first, behind closed eyes.
-      if (m === 'walk' && !this.fading && this.maze.occupied) {
+    // Called away from what they were doing, the hands let go of it, and one on its way to a rat turns back: they do not work on in the cage while one
+    // sits at the laptop.
+    this.hands.cancel();
+    // Behind closed eyes whoever is still on the board is carried home, and a board on which nothing stands is laid out and put away.
+    // (While they close somebody may be about to be carried there.)
+    if ((m === 'maze' || was === 'maze') && !this.unseen) {
+      if (this.maze.occupied || this.onDark || !c.state.items.some(i => isMaze(i.kind))) {
         this.dark(() => {
-          this.enter('walk');
-          c.ui().toast('Back home in the cage.', 'info');
+          const carried = this.maze.occupied;
+          this.enter(m);
+          if (carried) c.ui().toast('Back home in the cage.', 'info');
         });
-        return;
+        return true;
       }
-      this.maze.leave();
     }
+    if (was === 'maze') this.maze.leave();
     if (was === 'lean' && !this.carry.holding) {
       this.placing.stop();
       if (this.hands.there) this.touching.stop();
@@ -257,13 +296,15 @@ export class Act {
     }
     c.mode = m;
     this.eyes.regard.begin(null);
-    this.leaving = false;
+    this.leaving = null;
     this.pick = this.under = this.overRat = null;
     this.overX = c.input.px;
     this.overY = c.input.py;
     this.crouched = false;
     this.sincePrompt = 9;
     this.sinceAim = 9;
+    // (Or the feet would run on where they stopped when one gets up again.)
+    if (was === 'walk') walker.stand(walker.pos.x, walker.pos.z);
     if (m === 'walk') {
       // (Back from the laptop one looks where one looked before.)
       if (was === 'maze') walker.pitch = -0.35;
@@ -298,6 +339,14 @@ export class Act {
     if (m === 'walk' || m === 'sit') {
       if (was !== 'intro') c.input.capture();
     } else c.input.free();
+    return true;
+  }
+  /** Up and away; from the cage only when the roof of the nest box is shut again. */
+  stepBack(): void {
+    const { c } = this,
+      up = c.mode === 'lean' && c.state.items.find(i => i.lid);
+    if (up && this.start(lid(c, up, false))) this.leaving = 'walk';
+    else this.go('walk');
   }
   /** Nobody leaves a nest standing open in the draught. */
   private shutLids(): void {
@@ -308,14 +357,14 @@ export class Act {
   }
   /** Seconds since the last look at the lids, away from the cage: one may have waited for a rat to climb off it, and opened only then. */
   private away = 0;
-  /** The view for this moment. It keeps back from the wire while hands are at work, and shows the whole cage for work on the whole cage. */
+  /** The view for this moment. It keeps back from the wire while hands are at work, shows the whole cage for work on the whole cage, and goes in to the place where a hand brushes it. */
   private look(dt: number): void {
     const { c, touching, carry, placing } = this,
       busy = this.hands.bound || touching.lying || c.tool !== 'hand';
     this.eyes.aim(
       dt,
       busy || !!placing.now,
-      !!placing.now || !!carry.holding || c.tool === 'broom',
+      !!placing.now || !!carry.holding || (c.tool === 'broom' && !c.work),
       carry.after ?? touching.company,
       this.hands.bound && this.hands.there ? c.main.side : 0,
       touching.offering,
@@ -420,14 +469,15 @@ export class Act {
         this.sincePrompt = 9;
         return;
       }
-      if (c.tool === 'hand' && a.zone === 'cage') {
+      // (Hands at work are not laid down meanwhile: they may come out of it with a rat.)
+      if (c.tool === 'hand' && a.zone === 'cage' && !this.hands.busy) {
         v.copy(a.spot);
         if (c.state.housing.doorOpen) this.touching.lay(v, true);
         else this.openAndLay(v.clone());
       }
       return;
     }
-    if (c.mode !== 'walk' && c.mode !== 'sit') return;
+    if ((c.mode !== 'walk' && c.mode !== 'sit') || this.hands.busy) return;
     this.prompts.build(this);
     if (!this.carry.holding && c.tool === 'hand' && a.kind !== 'rat' && a.zone && a.zone !== 'cage' && within(c, a.spot) && this.carry.roaming()) {
       this.touching.lay(a.spot, false);
@@ -449,11 +499,14 @@ export class Act {
     if (!c.state) return;
     if (code === 'Escape' || code === 'KeyX') {
       if (code === 'Escape' && c.ui().modal) return;
-      if (this.placing.now) this.placing.stop();
-      else if (this.touching.lying) this.touching.takeBack();
-      else if (this.hands.busy) this.leaving = c.mode !== 'walk';
-      else if (code === 'KeyX' && this.prompts.fire('X')) return;
-      else if (c.mode !== 'walk') this.enter('walk');
+      if (this.placing.coming) this.placing.coming.enough = true;
+      else if (this.placing.now) this.placing.stop();
+      else if (this.touching.lying && code === 'Escape') this.touching.takeBack();
+      else if (this.hands.busy) {
+        this.wake();
+        this.leaving = c.mode !== 'walk' ? 'walk' : null;
+      } else if (code === 'KeyX' && this.prompts.fire('X')) return;
+      else if (c.mode !== 'walk') this.stepBack();
       return;
     }
     if (code === 'KeyQ') {
@@ -488,7 +541,7 @@ export class Act {
   }
   setTool(t: ToolId): void {
     const { c } = this;
-    if (c.tool === t) return;
+    if (c.tool === t || this.placing.coming) return;
     this.touching.endStroke();
     this.touching.takeBack();
     c.tool = t;
@@ -500,11 +553,7 @@ export class Act {
   toggleDoor(): void {
     const { c } = this,
       open = !c.state.housing.doorOpen;
-    if (this.carry.holding) {
-      this.wake();
-      c.world.setDoor(open, c.state);
-      return;
-    }
+    if (this.carry.holding) return void this.start(this.carry.oneHanded(open ? 1 : -1, door(c, open, true)));
     // (Never shut on an arm that is still at work in there.)
     if (!this.start(door(c, open)) && !this.hands.busy) c.world.setDoor(open, c.state);
   }
@@ -512,7 +561,7 @@ export class Act {
     this.start(fill(this.c, i));
   }
   sweep(): void {
-    this.start(sweep(this.c));
+    this.start(sweep(this.c), null, this.c.tool === 'broom' && this.c.state.housing.doorOpen ? 'brush' : null);
   }
   switchLamp(id: LampId): void {
     const { c } = this;
@@ -526,39 +575,66 @@ export class Act {
   }
   drapes(): void {
     const { c } = this;
-    this.hands.start(curtains(c, c.aim.distance < 1.6 && !this.carry.holding));
+    this.hands.start(curtains(c, !this.carry.holding));
   }
   moveItem(i: PlacedItem): void {
+    if (this.hands.busy) return;
     this.pick = this.under = null;
     this.touching.stop();
     this.placing.begin(i);
     this.sincePrompt = 9;
   }
   placeHere(): void {
-    if (say(this.c, this.placing.confirm())) this.sincePrompt = 9;
+    const { c, placing } = this,
+      { now, goal } = placing;
+    if (!now || placing.coming || this.hands.busy) return;
+    if (typeof goal === 'string') {
+      say(c, goal);
+      return;
+    }
+    this.shiftIt(now, goal, () => placing.confirm());
+  }
+  /** The hand does it when one hand can. What takes two, or room that is not there, is done behind closed eyes. */
+  private shiftIt(i: PlacedItem, to: Placed | null, atOnce: () => string | null): void {
+    const { c, placing } = this,
+      job = shift(),
+      then = (): void => {
+        if (!job.awkward) placing.stop();
+        else
+          this.dark(() => {
+            say(c, atOnce());
+            placing.stop();
+          });
+      };
+    this.pick = this.under = null;
+    if (!to) placing.leave();
+    c.suit(v.set(i.x, i.y + 0.05, i.z));
+    if (this.start(moveTo(c, i, to, job), then)) placing.coming = job;
+    else {
+      say(c, atOnce());
+      placing.stop();
+    }
+    this.sincePrompt = 9;
   }
   putAway(id: string): void {
-    this.placing.stop();
-    this.pick = this.under = null;
     const { c } = this,
       i = c.state.items.find(o => o.id === id);
-    if (say(c, c.commands.store(id)) && i) sound(c, 'lift', v.set(i.x, i.y, i.z), 0.6, standsOn(c, i.kind, i.zone, v));
+    if (!i || this.placing.coming || this.hands.busy || !say(c, c.commands.check(id, null))) return;
+    this.shiftIt(i, null, () => {
+      sound(c, 'lift', v.set(i.x, i.y, i.z), 0.6, standsOn(c, i.kind, i.zone, v));
+      return c.commands.store(id);
+    });
   }
   leaveTreat(): void {
-    const { c } = this,
-      s = c.state.economy.stock;
-    if (!(s.treat! >= 1)) return;
-    this.wake();
-    s.treat = s.treat! - 1;
-    c.world.spawn('treat', 'cage', c.aim.spot, c.state);
-    c.bus.emit('sound', { id: 'treat', pos: c.aim.spot.toArray(), gain: 0.5, pitch: 1 });
-    c.bus.emit('changed', { what: 'economy' });
+    if (!this.hands.busy) this.start(leave(this.c, this.touching.leaves(v)), null, 'treat');
   }
   /** Lift the roof of a nest box, or close it again. */
   lid(i: PlacedItem): void {
     const { c } = this,
       open = !i.lid;
     this.wake();
+    // (Pressed once more while a hand is at it: that hand brings it to its end.)
+    if (this.hands.busy) return;
     this.pick = i;
     this.pickFor = 6;
     // One who has a lid lifted wants to see what is under it.
@@ -639,11 +715,8 @@ export class Act {
   private *putDown(zone: Where, spot: Vector3): Task {
     const { c } = this;
     if (zone === 'cage') {
-      if (!c.state.housing.doorOpen) {
-        c.world.setDoor(true, c.state);
-        yield* wait(0.5);
-      }
       yield* until(() => c.rig.arrived > 0.7, 1.5);
+      if (!c.state.housing.doorOpen) return yield* this.carry.oneHanded(1, door(c, true, true), this.carry.down(zone, spot));
     }
     yield* this.carry.down(zone, spot);
   }
@@ -677,9 +750,10 @@ export class Act {
   home(said?: string): void {
     const { carry, maze } = this;
     if (this.fading || (!carry.roaming() && !carry.holding && !carry.shoulder && !maze.occupied)) return;
-    this.hands.cancel();
     this.dark(() => {
+      // (Not before one's eyes, and whoever a hand is just lifting goes home first: it would drop out of it.)
       const n = carry.bringHome();
+      this.hands.cancel();
       if (n) this.c.ui().toast(said ?? (n > 1 ? 'Everyone is back in the cage.' : 'Back home in the cage.'), 'info');
     });
   }
@@ -687,7 +761,34 @@ export class Act {
   private keepHome(speed: Speed): void {
     if (speed > LIVE_SPEED && !this.fading) this.home('At this pace everyone is better off in the cage.');
   }
-  private dark(what: () => void): void {
+  /** From the laptop straight to the board, where somebody is let run. */
+  runMaze(id: RatId): void {
+    this.dark(() => {
+      this.enter('maze');
+      this.maze.begin(id);
+    });
+  }
+  outing(ids: readonly RatId[]): void {
+    const who = together(ids.map(id => this.c.state.rats[id]?.name ?? ''));
+    this.dark(() => {
+      // (Hands that just had one of them are done with it: else they would wait for it for ever.)
+      const had = ids.some(id => /hand|shoulder/.test(this.c.state.rats[id]?.where ?? ''));
+      for (const id of ids) this.carry.sendHome(id);
+      if (had) this.hands.cancel();
+      this.c.ui().toast(`You took ${who} to the show in the village hall, and home again.`, 'info');
+    });
+  }
+  /** Closes the eyes for a moment; `what` happens meanwhile. */
+  dark(what: () => void): void {
+    const first = this.onDark;
+    if (first) {
+      // They close already: one after the other, then.
+      this.onDark = () => {
+        first();
+        what();
+      };
+      return;
+    }
     this.fading = 1.25;
     this.onDark = what;
     this.veil.style.opacity = '1';
@@ -735,8 +836,11 @@ export class Act {
       const was = this.fading;
       this.fading -= dt;
       if (was > 0.7 && this.fading <= 0.7) {
-        this.onDark?.();
+        const what = this.onDark;
         this.onDark = null;
+        this.unseen = true;
+        what?.();
+        this.unseen = false;
         this.veil.style.opacity = '0';
       }
       if (this.fading <= 0) this.fading = 0;
@@ -753,10 +857,11 @@ export class Act {
     else if ((zoom > 0 && c.mode === 'lean') || c.mode === 'walk' || (c.mode === 'maze' && !input.z)) this.leaning = 0;
     if (this.leaning > 0.35 && c.mode !== 'sit') {
       this.leaning = 0;
-      this.enter('walk');
+      this.go('walk');
     }
     if (c.mode === 'walk') {
-      const go = !this.fading && !c.ui().modal && !(this.hands.busy && c.bend);
+      // (Getting up from the laptop the eyes are still on their way to where the feet stand: these wait for them.)
+      const go = !this.hands.far && !this.fading && !c.ui().modal && !(this.hands.busy && (c.bend || !state.time.speed)) && !this.carry.still;
       const g = this.steps;
       g.x = go ? input.x : 0;
       g.z = go ? input.z : 0;
@@ -789,23 +894,28 @@ export class Act {
         ui.openLaptop();
       } else if (this.opened && !ui.laptopOpen) this.enter('walk');
       if (rig.arrived > 0.5) this.screen.send(ui);
-    } else if (ui.laptopOpen && c.mode !== 'intro') {
+    } else if (ui.laptopOpen && c.mode !== 'intro' && !this.fading) {
       if (this.carry.holding) this.dropGently();
       this.enter('laptop');
       this.opened = true;
     }
     this.slack = input.touch ? 0.05 : c.mode === 'lean' ? 0.02 : 0.03;
-    if ((this.sinceAim += dt) > AIM_EVERY && c.mode !== 'laptop' && c.mode !== 'intro') this.cast();
+    // (Whoever one looked at may have died or moved out since.)
+    const gone = !!c.aim.rat && !state.rats[c.aim.rat];
+    if (((this.sinceAim += dt) > AIM_EVERY || gone) && c.mode !== 'laptop' && c.mode !== 'intro') this.cast();
     if (c.mode !== 'lean' && (this.away += dt) > 1) this.shutLids();
     this.pickFor = Math.max(0, this.pickFor - dt);
     if (this.pick && (!this.pickFor || !state.items.includes(this.pick))) this.pick = null;
     if (this.peering && !state.items.includes(this.peering)) this.peering = null;
     if (c.selected && !state.rats[c.selected]) c.selected = null;
-    this.hands.update(dt);
+    const { busy } = this.hands;
+    this.hands.update(dt, !!this.leaving);
     if (c.mode === 'maze') this.maze.update(dt);
-    if (this.leaving && !this.hands.busy) {
-      this.leaving = false;
-      this.enter('walk');
+    if (this.leaving && !busy && !this.hands.inside) {
+      // (Once: with a rat in the hands the laptop has to wait, and that is said one time.)
+      const to = this.leaving;
+      this.leaving = null;
+      this.enter(to);
     }
     this.eyes.depth(dt, this.carry.holding);
     if ((this.sincePrompt += dt) > PROMPT_EVERY) {
@@ -821,11 +931,7 @@ export class Act {
     this.hands.cancel();
     if (this.carry.shoulder || c.state.rats[id]!.trust < 0.66) this.carry.bringHome();
     else {
-      c.minds().stimulus({ kind: 'release', ratId: id, zone: 'shoulder' });
-      this.carry.shoulder = id;
-      this.carry.holding = null;
-      c.main.rest();
-      c.off.rest();
+      this.carry.mount();
     }
   }
 }
@@ -861,7 +967,7 @@ export function createPlayer(o: PlayerOptions): FullPlayer {
     select: id => {
       c.selected = id;
     },
-    enter: m => a.enter(m),
+    enter: m => a.go(m),
     cue: t => a.cue(t),
     click: () => a.click(),
     update: (dt, s) => a.update(dt, s),
@@ -869,7 +975,10 @@ export function createPlayer(o: PlayerOptions): FullPlayer {
       return a.maze.showing;
     },
     showRuns: runs => a.maze.showRuns(runs),
-    carryHome: () => a.home(),
+    runMaze: id => a.runMaze(id),
+    carryHome: why => a.home(why),
+    outing: ids => a.outing(ids),
+    blink: what => a.dark(what),
     get watched() {
       return c.mode === 'lean' ? a.eyes.watching.who : null;
     },

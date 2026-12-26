@@ -2,7 +2,8 @@ import * as THREE from 'three';
 import { swap } from './chunks';
 
 /** Same numbers as tools/room/drape.py (the bake hangs the curtain drawn aside). */
-const SPLIT = 0.12;
+const SPLIT = 0.12,
+  ASIDE = { left: -0.86, right: 1.155 };
 
 const VERT_PARS = /* glsl */ `
 attribute vec2 aSide;    // x: 1 left half, 0 right half
@@ -179,6 +180,10 @@ export class Curtains {
     return d;
   }
 
+  edge(side: 1 | -1, y: number, out: THREE.Vector3): THREE.Vector3 {
+    const o = this.open + (this.hem - this.open) * (1 - y / 3);
+    return out.set(1.5, y, SPLIT + ((side > 0 ? ASIDE.right : ASIDE.left) - SPLIT) * o);
+  }
   /** Returns true while the cloth is moving enough to change the sun's shadow. */
   update(dt: number, target: number, calm: boolean): boolean {
     const u = this.uniforms;

@@ -4,6 +4,7 @@ import type { MazeRun, RatId } from '../core/types';
 import { DETAIL_LAYER } from '../render/quality';
 import { MAZE, MAZE_X0, MAZE_Z0 } from '../world/kinds';
 import { nameOf, say, type Ctx } from './ctx';
+import { Ease } from './ease';
 import { fitBoard, freeSpace } from './mazeframe';
 import { gapAt, gapPose, samePlace, setWall, wallAt, WallPen, type Gap } from './pegs';
 import type { View } from './rig';
@@ -34,9 +35,13 @@ export class Mazing {
   private fresh = true;
   private aspect = 0;
   private readonly want = { x: 0, y: 0, z: 0, fov: 0 };
-  private readonly now = { x: 0, y: 0, z: 0, fov: 0 };
+  private readonly now = { x: new Ease(0), y: new Ease(0), z: new Ease(0), fov: new Ease(0) };
 
-  constructor(private readonly c: Ctx) {
+  constructor(
+    private readonly c: Ctx,
+    /** Does something behind closed eyes: so every rat is carried onto the board, across it and off again. */
+    private readonly unseen: (what: () => void) => void,
+  ) {
     this.pen = new WallPen(
       g => !!wallAt(c.state, g),
       (g, up) => this.wall(g, up),
@@ -84,18 +89,23 @@ export class Mazing {
     for (const id in rats) if (rats[id]!.where === 'maze') return true;
     return false;
   }
-  /** Everyone goes back to the cage, as they came: carried gently, and nobody thinks the worse of you. */
+  /** Everyone goes back to the cage at once, as they came: carried gently, and nobody thinks the worse of you. For when nobody is looking. */
   empty(): boolean {
     if (!this.occupied) return false;
     this.c.minds().stopMaze(this.c.state);
     return true;
   }
-  private carryBack(): void {
+  /** Whoever sits on the board is carried home, and then comes `what`. */
+  private carryBack(what?: () => void): void {
     const { c } = this,
       { rats } = c.state;
-    let id: RatId | null = null;
-    for (const k in rats) if (rats[k]!.where === 'maze') id = k;
-    if (id && this.empty()) c.ui().toast(`${nameOf(c, id)} is back in the cage.`, 'info');
+    this.idle = 0;
+    this.unseen(() => {
+      let id: RatId | null = null;
+      for (const k in rats) if (rats[k]!.where === 'maze') id = k;
+      if (id && this.empty()) c.ui().toast(`${nameOf(c, id)} is back in the cage.`, 'info');
+      what?.();
+    });
   }
   /** Those who may run: they live in the cage, or are here already. */
   private able(id: RatId): boolean {
@@ -122,22 +132,16 @@ export class Mazing {
   }
 
   start(id: RatId): void {
-    const { c } = this,
-      { rats } = c.state;
+    const { c } = this;
     c.wake();
-    // One at a time: whoever ran before goes home first.
-    for (const k in rats)
-      if (k !== id && rats[k]!.where === 'maze') {
-        this.empty();
-        break;
-      }
-    this.idle = 0;
-    this.pen.cancel();
-    if (c.minds().startMaze(id, c.state)) {
-      this.showRuns(null);
-      return;
-    }
-    const name = nameOf(c, id);
+    if (c.minds().mayRun(id, c.state)) {
+      this.pen.cancel();
+      this.unseen(() => this.begin(id));
+    } else this.unwilling(id);
+  }
+  private unwilling(id: RatId): void {
+    const { c } = this,
+      name = nameOf(c, id);
     say(
       c,
       c.state.items.some(i => i.kind === 'mazeWall')
@@ -145,8 +149,23 @@ export class Mazing {
         : `${name} is not up for the maze just now.`,
     );
   }
+  /** Sets it down at the start, with a treat in the bowl at the end. For when nobody is looking. */
+  begin(id: RatId): void {
+    const { c } = this,
+      { rats } = c.state;
+    // One at a time: whoever ran before goes home first.
+    for (const k in rats)
+      if (k !== id && rats[k]!.where === 'maze') {
+        this.empty();
+        break;
+      }
+    this.idle = 0;
+    this.showRuns(null);
+    // (It may have been frightened in this very moment.)
+    if (!c.minds().startMaze(id, c.state)) this.unwilling(id);
+  }
   stop(): void {
-    this.empty();
+    this.unseen(() => void this.empty());
   }
 
   // ─────────────────────────────── the ways they took
@@ -176,7 +195,13 @@ export class Mazing {
       return;
     }
     this.short = false;
-    this.pen.begin(u, w);
+    if (!this.occupied) this.pen.begin(u, w);
+    // Whoever still sits at the goal does not want a wall on the tail.
+    else if (gapAt(u, w))
+      this.carryBack(() => {
+        this.pen.begin(u, w);
+        this.pen.end();
+      });
   }
   lift(): void {
     this.pen.end();
@@ -189,8 +214,6 @@ export class Mazing {
       this.short = true;
       return false;
     }
-    // Whoever still sits at the goal does not want a wall on the tail.
-    this.carryBack();
     if (!say(c, setWall(c.state, c.commands, g, up))) return false;
     this.showRuns(null);
     c.bus.emit('sound', { id: 'land', pos: [x, MAZE.y, z], gain: 0.35, pitch: up ? 1.3 : 1.05, surface: 'wood' });
@@ -232,29 +255,25 @@ export class Mazing {
   /** `v` holds the usual view of the board: the eye moves until the board fits between the buttons, and follows softly when they change. */
   frame(v: View, aspect: number, dt: number): void {
     const { want, now } = this;
-    if ((this.sinceLook += dt) > LOOK_EVERY || this.fresh || aspect !== this.aspect) {
+    // (The board stays where it is under a finger that draws on it.)
+    if (((this.sinceLook += dt) > LOOK_EVERY && !this.pen.drawing) || this.fresh || aspect !== this.aspect) {
       this.sinceLook = 0;
       this.aspect = aspect;
       const el = this.c.stage.renderer.domElement;
       fitBoard(v, aspect, freeSpace(el.clientWidth, el.clientHeight, covering(), GAP));
-      copy(v, want);
-      if (this.fresh) copy(want, now);
+      for (const a of AXES) {
+        want[a] = v[a];
+        if (this.fresh) now[a].set(v[a]);
+      }
       this.fresh = false;
     }
-    const k = 1 - Math.exp(-dt * 3.5);
-    for (const a of AXES) {
-      now[a] += (want[a] - now[a]) * k;
-      v[a] = now[a];
-    }
+    for (const a of AXES) v[a] = now[a].to(want[a], GLIDE, dt);
   }
 }
 const SPOT = { u: 0, w: 0 },
   GAP = 14,
+  /** Seconds the eye takes to a better place over the board. */ GLIDE = 1.6,
   AXES = ['x', 'y', 'z', 'fov'] as const;
-type Place = Record<(typeof AXES)[number], number>;
-const copy = (from: Place, to: Place): void => {
-  for (const a of AXES) to[a] = from[a];
-};
 function covering(): DOMRect[] {
   const by = new Map<string, DOMRect>();
   for (const el of document.querySelectorAll(OVER)) {

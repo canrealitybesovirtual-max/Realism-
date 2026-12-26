@@ -148,9 +148,11 @@ export class Around implements Surroundings {
     };
     const top = cageTop(housing);
     for (const it of items) {
+      if (it.held) continue;
       const s = shape(it, this.world);
       if (s) add(it.zone, it.x, it.y, it.z, it.yaw, s);
-      if (it.kind === 'ramp') add(it.zone, it.x, it.y, it.z, it.yaw, { reach: 0.2, solids: [this.ramp(it)] });
+      if (it.kind === 'ramp')
+        add(it.zone, it.x, it.y, it.z, it.yaw, { reach: 0.2, solids: [slope(D.ramp.w / 2, D.ramp.run, it.rise ?? D.ramp.rise, 0.004)] });
       if (it.kind === 'rope') this.bar(it.zone, [it.x, it.y + 0.034, it.z], [it.x, top, it.z], D.rope.r, false);
     }
     const c = CAGE,
@@ -180,27 +182,15 @@ export class Around implements Surroundings {
       room: new THREE.Box3(new THREE.Vector3(x[0], -Infinity, z[0]), new THREE.Vector3(x[1], top, z[1])),
     });
     if (inner.length) add('cage', 0, 0, 0, 0, { reach: Infinity, solids: inner });
+    // The rim of the maze board.
+    const m = MAZE,
+      e = m.size / 2 - 0.001;
+    add('maze', m.x, m.y, m.z, 0, {
+      reach: Infinity,
+      solids: walls(e + m.wallT, e + m.wallT, m.wallH, m.wallT),
+      room: new THREE.Box3(new THREE.Vector3(m.x - e, -Infinity, m.z - e), new THREE.Vector3(m.x + e, m.y + m.wallH, m.z + e)),
+    });
     for (const p of perches(housing)) this.bar('cage', p.a, p.b, PERCH_R, true);
-  }
-  /** A ramp leans on whatever stands at its high end: its rise shows in how high that is. */
-  private ramp(it: PlacedItem): Field {
-    const r = D.ramp;
-    v.set(it.x + (Math.sin(it.yaw) * r.run) / 2, 0, it.z + (Math.cos(it.yaw) * r.run) / 2);
-    let rise: number = r.rise,
-      best = 0.05;
-    for (const o of this.state.items) {
-      if (o.zone !== it.zone || (o.kind !== 'shelf' && o.kind !== 'nestBox' && o.kind !== 'gap')) continue;
-      const top = o.y - it.y + (o.kind === 'shelf' ? 0 : o.kind === 'gap' ? D.gap.h : D.nest.h),
-        dx = v.x - o.x,
-        dz = v.z - o.z,
-        a = Math.abs(dx * Math.cos(o.yaw) - dz * Math.sin(o.yaw)),
-        b = Math.abs(dx * Math.sin(o.yaw) + dz * Math.cos(o.yaw));
-      const far = Math.min(Math.abs(b - D.shelf.z), Math.abs(b - D.nest.z / 2), Math.abs(a - D.nest.x / 2), Math.abs(a - D.shelf.x / 2));
-      if (top < 0.08 || top > 0.24 || far > best || a > 0.3 || b > 0.3) continue;
-      best = far;
-      rise = top;
-    }
-    return slope(r.w / 2, r.run, rise, 0.004);
   }
   private bar(zone: Where, a: readonly [number, number, number], b: readonly [number, number, number], r: number, perch: boolean): void {
     const from = new THREE.Vector3(...a),

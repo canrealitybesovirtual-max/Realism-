@@ -1,0 +1,83 @@
+<!doctype html><meta charset="utf-8" /><title>Words of the trailer</title>
+<link rel="stylesheet" href="/src/ui/style/tokens.css" />
+<style>
+  /* What is written over the film, in the game's own letters: the page itself is clear, tools/cut.mjs photographs it. All sizes in parts of the height. */
+  html,
+  body {
+    margin: 0;
+    background: transparent;
+    overflow: hidden;
+  }
+  .sh {
+    position: fixed;
+    color: #f6eff2;
+    --u: 1vh;
+  }
+  .line {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: calc(9.5 * var(--u));
+    text-align: center;
+    font: 500 calc(4.7 * var(--u))/1.2 var(--display);
+    letter-spacing: 0.002em;
+    text-shadow:
+      0 0 calc(0.5 * var(--u)) rgb(24 14 20 / 0.55),
+      0 calc(0.15 * var(--u)) calc(2.6 * var(--u)) rgb(24 14 20 / 0.6);
+  }
+  .line.left {
+    text-align: left;
+    left: calc(12 * var(--u));
+  }
+  .line.right {
+    text-align: right;
+    right: calc(12 * var(--u));
+  }
+  .line.top {
+    bottom: auto;
+    top: calc(10 * var(--u));
+  }
+  .title {
+    position: absolute;
+    inset: 0;
+    display: grid;
+    place-content: center;
+    text-align: center;
+  }
+  .title.high {
+    padding-bottom: calc(34 * var(--u));
+  }
+  .title h1 {
+    font: 600 calc(15 * var(--u))/1 var(--display);
+    letter-spacing: -0.015em;
+    text-shadow: 0 0 calc(5 * var(--u)) rgb(20 14 30 / 0.5);
+  }
+  .title p {
+    font: 400 calc(3.3 * var(--u))/1.4 var(--text);
+    color: #e0d3dc;
+    margin-top: calc(2.6 * var(--u));
+    text-shadow: 0 0 calc(2 * var(--u)) rgb(20 14 30 / 0.7);
+  }
+</style>
+<div class="sh"></div>
+<script type="module">
+  /** Draws one text ({ line, place } or { title, line, place }) and waits until its letters are there. */
+  window.words = async t => {
+    const at = document.querySelector('.sh'),
+      of = (tag, text) => Object.assign(document.createElement(tag), { textContent: text });
+    const box = of('div', '');
+    box.className = `${t.title ? 'title' : 'line'} ${t.place ?? ''}`;
+    if (t.title) box.append(of('h1', t.title), ...(t.line ? [of('p', t.line)] : []));
+    else box.textContent = t.line;
+    at.replaceChildren(box);
+    await Promise.all([
+      document.fonts.load('600 40px Vollkorn'),
+      document.fonts.load('500 40px Vollkorn'),
+      document.fonts.load('400 40px Commissioner'),
+    ]);
+    await document.fonts.ready;
+    if (![...document.fonts].some(f => f.family.includes('Vollkorn') && f.status === 'loaded'))
+      throw new Error('the letters of the game are missing');
+  };
+  window.ready = true;
+</script>

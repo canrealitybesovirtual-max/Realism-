@@ -26,6 +26,8 @@ export class Ctx {
   /** For C.fold: a point of the head (head axes, from the head joint) and where it should touch, on the hips or flank (as in the standing rat). */
   readonly tip = new THREE.Vector3(0, -0.0262, 0.0501);
   readonly mark = new THREE.Vector3(0.04, 0.045, -0.03);
+  /** For C.mouth: the middle of what the teeth are to close on or to lay down, from their tips (head axes). Nothing: the tips themselves. */
+  readonly bitten = new THREE.Vector3();
   /** The other rat: its ground point, nose direction, middle of the skull and skin of the back (RatView.headPos, backPos). */
   hasPartner = false;
   readonly pPos = new THREE.Vector3();

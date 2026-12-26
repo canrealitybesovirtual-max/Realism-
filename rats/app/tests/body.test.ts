@@ -100,17 +100,19 @@ describe('mover', () => {
       `${runs} walks: turning at most ${turn.toFixed(1)} rad/s (${swerve.toFixed(1)} at a run), speeding up ${acc.toFixed(1)} m/s2, ${(stray * 1000).toFixed(0)} mm off the way, ${(miss * 1000).toFixed(1)} mm from the goal`,
     );
   });
-  it('leaps on a true throwing curve', () => {
+  it('leaps on a true throwing curve, once its legs have pushed it off', () => {
     const B = body(),
       M = new Mover(B);
     M.hop(0.09, 0.1);
-    const ys: number[] = [];
+    const ys: number[] = [0];
     while (M.busy) {
       M.step(STEP);
       if (B.mode === 'air') ys.push(B.pos.y);
     }
     expect(Math.max(...ys)).toBeCloseTo(0.09, 2);
-    for (let i = 2; i < ys.length; i++) expect((ys[i]! - 2 * ys[i - 1]! + ys[i - 2]!) / STEP ** 2).toBeCloseTo(-9.81, 3);
+    // (It is off the ground after four frames or so; no frame goes from standing to the full speed of the leap.)
+    expect(ys[1]! / STEP).toBeLessThan(0.3);
+    for (let i = 7; i < ys.length; i++) expect((ys[i]! - 2 * ys[i - 1]! + ys[i - 2]!) / STEP ** 2).toBeCloseTo(-9.81, 3);
     expect(B.pos.z).toBeCloseTo(0.1, 5);
     expect(B.pos.y).toBe(0);
     expect(B.mode).toBe('ground');
@@ -250,26 +252,29 @@ describe('bodies in the cage', () => {
     expect(jump).toBeLessThan(0.055);
   });
   it('wheel: the runner stays on the rim and the wheel turns at its speed', () => {
-    const h = house(3);
-    at(h.s, 21);
     const p = new Vector3(),
       f = new Vector3(),
-      u = new Vector3(),
-      w = h.s.items.find(i => i.kind === 'wheel')!;
+      u = new Vector3();
     let on = 0,
       fast = 0,
       worst = 0;
-    h.run(240, () => {
-      for (const id in h.s.rats) {
-        const x = h.minds.runtimes.get(id)!;
-        if (x.body.mode !== 'wheel') continue;
-        on++;
-        h.w.wheelPose(w.id, p, f, u);
-        worst = Math.max(worst, p.distanceTo(x.body.pos));
-        if (x.act.id === 'wheel') fast = Math.max(fast, x.body.speed);
-      }
-    });
-    expect(on).toBeGreaterThan(300);
+    // (Three homes: in one of them nobody may feel like it for four minutes.)
+    for (const seed of [3, 4, 5]) {
+      const h = house(seed);
+      at(h.s, 21);
+      const w = h.s.items.find(i => i.kind === 'wheel')!;
+      h.run(240, () => {
+        for (const id in h.s.rats) {
+          const x = h.minds.runtimes.get(id)!;
+          if (x.body.mode !== 'wheel') continue;
+          on++;
+          h.w.wheelPose(w.id, p, f, u);
+          worst = Math.max(worst, p.distanceTo(x.body.pos));
+          if (x.act.id === 'wheel') fast = Math.max(fast, x.body.speed);
+        }
+      });
+    }
+    expect(on).toBeGreaterThan(900);
     expect(worst).toBeLessThan(0.02);
     expect(fast).toBeGreaterThan(0.45);
     expect(fast).toBeLessThan(1.5);

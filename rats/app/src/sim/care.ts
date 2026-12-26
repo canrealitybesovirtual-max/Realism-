@@ -10,8 +10,9 @@ import { burden, catchMites, dailyRisk, fallIll, illnessHour, words } from './he
 import { crowding, fittings, residents, sideOf, soiling, type Fittings } from './housing';
 import { ageDays, clamp, idealWeight, lifeFraction, litterWeight, ramp, WEANED_DAY, WEEK } from './lifecycle';
 import { AWAY, FAST, LIVE, slow, type Mode } from './mode';
-import { bond } from './rats';
 import { neighbour } from './neighbour';
+import { bornNow, endsNow, FADING } from './nest';
+import { bond } from './rats';
 import { visits } from './visits';
 import { place, watch } from './watch';
 
@@ -53,27 +54,33 @@ export function timeAway(state: GameState, nowMs: number, rng: Rng, bus: Bus): A
     return { seconds: 0, lines: still ? ['You had stopped the clock, so nothing has changed for them.'] : [], ratId: null, moved: false };
   }
   const moved = seconds > TO_BED;
-  if (moved) toBed(state);
+  const out = moved ? toBed(state) : [];
   const seen = state.alerts.length ? state.alerts[state.alerts.length - 1]!.id : 0;
   run(state, seconds, rng, bus, AWAY);
   const lines = state.alerts
     .filter(a => a.id > seen && (a.kind === 'birth' || a.kind === 'money'))
     .map(a => a.text)
     .slice(-2);
+  // Whoever sat in your hands or on the bed is not there any more.
+  if (out.length) lines.push(`${together(out)} ${out.length > 1 ? 'are' : 'is'} back in the cage. Nobody stays out alone for long.`);
   if (gone > AWAY_CAP + DAY) lines.push(`You were away ${Math.round(gone / DAY)} days. For the rats it has only been three.`);
   if (any && seconds > HOUR) lines.push(...greeting(state));
   // Days that flew past when you left should not fly past while you take your coat off.
   if (seconds > HOUR / 4 && time.speed > LIVE_SPEED) time.speed = 10;
   return { seconds, lines: lines.slice(0, 3), ratId: spokesman(state), moved };
 }
-function toBed(s: GameState): void {
+/** Returns the names of those who were out. */
+function toBed(s: GameState): string[] {
+  const out: string[] = [];
   const nest = s.items.find(i => i.kind === 'nestBox' && i.zone === 'cage') ?? s.items.find(i => i.zone === 'cage');
   for (const id in s.rats) {
     const r = s.rats[id]!;
     if (r.where === 'cage') continue;
     r.where = 'cage';
     if (nest) r.pos = [nest.x, nest.y, nest.z];
+    out.push(r.name);
   }
+  return out;
 }
 /** Whoever trusts you most speaks for the rest. */
 function spokesman(s: GameState): RatId | null {
@@ -223,7 +230,7 @@ function ratHour(s: GameState, r: Rat, f: Fittings, rng: Rng, bus: Bus, mode: Mo
   const bio = s.time.bio,
     d = ageDays(r, bio);
   let body = r.weight - litterWeight(r.pregnancy, bio - HOUR); // what is her own of last hour's weight
-  if (r.pregnancy && bio >= r.pregnancy.due) {
+  if (r.pregnancy && bio >= r.pregnancy.due && (mode.safe || bornNow(s, r, bio))) {
     giveBirth(s, r, rng, bus);
     slow(s, bus, mode);
   }
@@ -256,13 +263,13 @@ function ratHour(s: GameState, r: Rat, f: Fittings, rng: Rng, bus: Bus, mode: Mo
   const left = r.health < 0.35 && !!r.illness && !r.illness.treated && bio - r.illness.since > 6 * WEEK;
   if (d >= WEANED_DAY && (r.health < 0.1 || left)) {
     if (firstTime(s, `rescued:${r.id}`, true)) rescue(s, r, f, bus);
-    else if (r.health < 0.03) {
+    else if (r.health < FADING && endsNow(s, r, bio)) {
       die(s, r, r.illness && r.illness.severity > 0.5 ? 'illness' : 'neglect', bus);
       slow(s, bus, mode);
       return;
     }
   }
-  if (bio - r.born >= r.lifespan) {
+  if (bio - r.born >= r.lifespan && endsNow(s, r, bio)) {
     const ill = !!r.illness && !r.illness.treated && r.illness.severity > 0.6;
     die(s, r, ill || bio - r.born < OLD ? 'illness' : 'old age', bus);
     slow(s, bus, mode);

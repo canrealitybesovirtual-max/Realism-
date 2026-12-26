@@ -38,6 +38,7 @@ export function drift(a: Agent, dt: number, bio: number): void {
   // Sleep pressure: up when awake, down when asleep. The two rates set the share of time asleep. How long a round of waking and
   // sleeping lasts is told in seconds of yours, not of theirs: the body moves at its own pace however fast the days go, so a nap
   // is always some minutes and a waking spell long enough to live in.
+  // Only where a day is over in a minute it keeps the hours of the light one sees go by: to bed as it gets day, out at dusk.
   const share = sleepShare(a),
     slower = 60 / hub.pace,
     round = lerp(290 * Math.pow(slower, 0.4), 620 * Math.pow(slower, 0.36), hub.lively),
@@ -51,7 +52,8 @@ export function drift(a: Agent, dt: number, bio: number): void {
       if (o.asleep) down++;
     }
   const pull = mates ? 0.3 * ((2 * down) / mates - 1) : 0;
-  n.sleep = clamp(n.sleep + (awake ? (rate * (1 + pull) * (1 - ramp(n.sleep, 0.7, 0.97))) / (1 - share) : (-rate * (1 - pull)) / share));
+  if (hub.dayInAMinute) n.sleep = ease(n.sleep, hub.lively < 0.62 + 0.14 * (a.rat.personality.bold - 0.5) ? 1 : 0, dt, 2);
+  else n.sleep = clamp(n.sleep + (awake ? (rate * (1 + pull) * (1 - ramp(n.sleep, 0.7, 0.97))) / (1 - share) : (-rate * (1 - pull)) / share));
 
   const nest = a.packed || a.asleep ? 1 : 0,
     cover = a.cover;

@@ -86,17 +86,20 @@ export function paddle(): BufferGeometry {
   return b.build();
 }
 
-/** Hearts of sunflower seed: the treat. */
+/** Hearts of sunflower seed: the treat. One size wherever it is: between fingers, in a mouth, on the bedding. */
+export const SEED = 0.0156;
+/** Its size when a share of it is left: the last crumb goes into the mouth whole. */
+export const bitten = (left: number): number => 0.22 + 0.78 * Math.min(1, left);
 export function treatForm(): BufferGeometry {
   const b = new Bucket();
   b.add(
     shaped(blob(1, 3), p => {
       const t = (p.x + 1) / 2;
-      p.set(p.x * 0.0052, p.y * 0.0017 * (1.1 - 0.35 * t), p.z * 0.0029 * (1.15 - 0.62 * t * t));
-      p.y += 0.00012 * Math.sin(p.z * 5200);
+      p.set(p.x * 0.5 * SEED, p.y * 0.00255 * (1.1 - 0.35 * t), p.z * 0.00435 * (1.15 - 0.62 * t * t));
+      p.y += 0.00018 * Math.sin(p.z * 3500);
     }),
-    at(0, 0.0014, 0),
-    { color: p => lin(0xd8cdb4).multiplyScalar(0.9 + 0.16 * noise3(p.x * 700, p.y * 700, p.z * 700)), rough: 0.55 },
+    at(0, 0.0021, 0),
+    { color: p => lin(0xd8cdb4).multiplyScalar(0.9 + 0.16 * noise3(p.x * 470, p.y * 470, p.z * 470)), rough: 0.55 },
   );
   return b.build();
 }

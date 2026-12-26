@@ -48,6 +48,7 @@ export function MazeCard({ running, since, at, tale, onPick }: Props) {
     run = k === null ? null : runs[k]!,
     top = Math.max(...shown.map(r => r.seconds), running ? since : 0, 1),
     player = app.player(),
+    { length, errors } = app.minds().soFar,
     all = !!player.runsShown && player.runsShown.length > 1;
   const best = runs.reduce((b, r, i) => (r.seconds < runs[b]!.seconds ? i : b), 0);
   return (
@@ -56,7 +57,7 @@ export function MazeCard({ running, since, at, tale, onPick }: Props) {
         <Portrait of={rat.id} size={48} />
         <div>
           <b>{run ? `${rat.name}: ${secs(run.seconds)}` : `${rat.name} is on the way`}</b>
-          <small>{run ? runText(run) : `${since} s, ${way(tale.walked, tale.wrong)}`}</small>
+          <small>{run ? runText(run) : `${since} s, ${way(length, errors)}`}</small>
         </div>
       </header>
       <p role="status">{run ? compare(runs, k!) : tale.line(rat, runs.length)}</p>

@@ -277,7 +277,8 @@ describe('daily life', () => {
               m.slept = t;
               gaps.push(t - m.played);
             } else if (!asleep && m.slept >= 0) {
-              naps.push(t - m.slept);
+              // (One that has to get up for a mate shut in behind it is not counted: that may come at any time.)
+              if (a.goal !== 'makeWay') naps.push(t - m.slept);
               m.slept = -1;
             }
             if (!asleep) {
@@ -711,6 +712,7 @@ describe('training in the cage', () => {
         runs++;
         expect(e.no).toBe(runs);
         expect(e.best).toBeLessThanOrEqual(e.first);
+        expect(e.length).toBeGreaterThanOrEqual(e.shortest);
       });
       while (runs < RUNS) {
         if (runs && runs % 3 === 0) h.s.time.bio += DAY;

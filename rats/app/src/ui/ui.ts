@@ -7,7 +7,7 @@
  */
 import { h, render } from 'preact';
 import { stageOf } from '../sim/lifecycle';
-import type { AlertKind, GameState, LifeStage, Prompt, Rat, RatId, ToolId, Ui } from '../core/types';
+import { LIVE_SPEED, type AlertKind, type GameState, type LifeStage, type Prompt, type Rat, type RatId, type ToolId, type Ui } from '../core/types';
 import './style/tokens.css';
 import './style/hud.css';
 import './style/panel.css';
@@ -64,7 +64,8 @@ const LARGE = 1.18,
   /** Seconds a line stays: the answer to a press goes sooner than news. */ SAID_FOR = 4,
   NOTICE_FOR = 7,
   MAX_NOTICES = 3,
-  PHOTO_EVERY = 3;
+  PHOTO_EVERY = 3,
+  /** So long a birth can be watched before the page about it comes. */ WATCHED_FOR = 20;
 
 /** The way up one level that a page of the laptop itself shows. */
 const UP = '.win > header > .iconbtn[aria-label="Back"]';
@@ -145,8 +146,10 @@ export function createUi(o: UiOptions): GameUi {
     v.notices = v.notices.filter(n => n.id !== id);
     touchUi();
   };
+  /** Who leans in over the cage sees the pups come: nothing is put in front of that for a while (s left). */
+  let watched = 0;
   const nextMoment = () => {
-    if (v.moment || v.ask || !moments.length || !v.started) return;
+    if (watched > 0 || v.moment || v.ask || !moments.length || !v.started) return;
     v.moment = moments.shift()!;
     document.exitPointerLock?.();
     touchUi();
@@ -293,10 +296,8 @@ export function createUi(o: UiOptions): GameUi {
     },
     dropNotice,
     visit(p) {
-      const pl = o.player();
-      pl.enter('laptop');
       // With a rat in both hands one stays where one is.
-      if (pl.mode === 'laptop') v.place = p;
+      if (o.player().enter('laptop')) v.place = p;
       touchUi();
     },
     closeHint: () => guide.close(),
@@ -306,6 +307,7 @@ export function createUi(o: UiOptions): GameUi {
       touchUi();
     },
     closeMoment() {
+      if (v.moment?.kind === 'death') o.bus.emit('goodbye', { id: v.moment.id });
       v.moment = null;
       nextMoment();
       touchUi();
@@ -416,7 +418,7 @@ export function createUi(o: UiOptions): GameUi {
   };
   const offs = [
     o.bus.on('alert', e => {
-      if (e.kind !== 'birth' && e.kind !== 'death') notice(e.text, e.kind, e.ratId);
+      if ((e.kind !== 'birth' || watched > 0) && e.kind !== 'death') notice(e.text, e.kind, e.ratId);
       touchUi();
     }),
     o.bus.on('changed', e => {
@@ -425,6 +427,7 @@ export function createUi(o: UiOptions): GameUi {
     }),
     o.bus.on('born', e => {
       moments.push({ kind: 'birth', motherId: e.motherId, ids: [...e.ids] });
+      if (v.mode === 'lean' && !v.laptop && o.getState().time.speed <= LIVE_SPEED) watched = WATCHED_FOR;
       nextMoment();
     }),
     o.bus.on('died', e => {
@@ -563,7 +566,7 @@ export function createUi(o: UiOptions): GameUi {
       v.rat = null;
       v.place = null;
       v.notices = [];
-      moments.length = 0;
+      moments.length = watched = 0;
       v.moment = null;
       idleMinute = -1;
       settings();
@@ -576,6 +579,7 @@ export function createUi(o: UiOptions): GameUi {
       sincePanel += dt;
       sinceIdle += dt;
       sincePhoto += dt;
+      if (watched > 0 && (watched -= dt) <= 0) nextMoment();
       const m = Math.floor(s.time.bio / 60);
       if (m !== minute && sinceDraw > (v.laptop ? 0.5 : 0.12)) {
         minute = m;
@@ -613,8 +617,7 @@ export function createUi(o: UiOptions): GameUi {
         v.maze.running = running;
         v.maze.since = ran = 0;
         dirty = true;
-        const at = running && o.minds().runtimes.get(running)?.body.pos;
-        if (at) v.maze.tale.begin(at, s);
+        if (running) v.maze.tale.begin(s);
       }
       if (running && s.time.speed) {
         const rt = o.minds().runtimes.get(running);

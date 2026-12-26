@@ -1,5 +1,5 @@
 /** The few things one can do right now, in plain words. Built a few times a second; keys and buttons always run the present list, never an old one. */
-import { DAY, TRICKS, type ItemKind, type Prompt, type RatId, type TrickId } from '../core/types';
+import { DAY, TRICKS, type ItemKind, type PlacedItem, type PlayerMode, type Prompt, type RatId, type TrickId } from '../core/types';
 import type { Act } from './player';
 import { within } from './touching';
 import { EASY, RIDES } from './carrying';
@@ -35,13 +35,17 @@ export class Prompts {
   private list: Prompt[] = [];
   private next: Offer[] = [];
   private back: Offer | null = null;
+  /** For whom, and where, that was made. */
+  private of: Act | null = null;
+  private mode: PlayerMode = 'intro';
+  private moving: PlacedItem | null = null;
   private add(key: string, text: string, act: () => void): void {
     if (key === BACK) this.back ??= { key, text, act };
     else if (!this.next.some(p => p.key === key || p.text === text)) this.next.push({ key, text, act });
   }
-  /** Runs what a key stands for now. */
+  /** Runs what a key stands for now. What was offered elsewhere, or before a thing was taken up, counts no longer, even for the frame in which it is still to be seen. */
   fire(key: string): boolean {
-    const p = this.next.find(x => x.key === key);
+    const p = this.of?.c.mode === this.mode && this.of.placing.now === this.moving ? this.next.find(x => x.key === key) : undefined;
     p?.act();
     return !!p;
   }
@@ -66,14 +70,19 @@ export class Prompts {
     const { c } = a;
     this.next = [];
     this.back = null;
+    this.of = a;
+    this.mode = c.mode;
+    this.moving = a.placing.now;
     if (c.ui().modal || c.mode === 'intro' || c.mode === 'laptop' || a.fading) {
       this.show(a);
       return;
     }
-    if (a.placing.now) this.place(a);
-    else if (c.busy) {
-      /* hands are at work: nothing to offer until they are done */
-    } else if (c.mode === 'maze') this.maze(a);
+    if (c.busy) {
+      // Hands are at work: nothing to offer until they are done, but to give up waiting for a rat.
+      const { coming } = a.placing;
+      if (coming?.waits) this.add(BACK, 'Leave it where it is', () => (coming.enough = true));
+    } else if (a.placing.now) this.place(a);
+    else if (c.mode === 'maze') this.maze(a);
     else {
       if (a.carry.holding) this.held(a);
       else if (c.mode === 'lean') this.lean(a);
@@ -113,8 +122,8 @@ export class Prompts {
     if (c.mode === 'lean') this.add('E', `Set ${n} down in the cage`, () => a.setDown('cage'));
     else if ((t.kind === 'cage' && t.distance < 2.4) || (t.zone === null && a.nearCage()))
       this.add('E', `Put ${n} back in the cage`, () => a.setDown('cage'));
-    else if (t.zone && t.zone !== 'cage' && t.distance < 2.6 && c.aim.spot.distanceTo(c.stage.camera.position) < 2.1)
-      this.add('E', `Set ${n} down on the ${t.zone}`, () => a.setDown(t.zone!));
+    // (As far as one could pick it up again.)
+    else if (t.zone && t.zone !== 'cage' && within(c, t.spot, 0.3)) this.add('E', `Set ${n} down on the ${t.zone}`, () => a.setDown(t.zone!));
     if (!a.carry.shoulder && r.trust >= RIDES - 0.04) this.add('F', `Let ${n} sit on your shoulder`, () => c.start(a.carry.toShoulder()));
     if (c.tool === 'clicker') this.cues(a);
     if (c.mode === 'lean') this.add(BACK, 'Step back', () => c.enter('walk'));
@@ -158,7 +167,7 @@ export class Prompts {
       item = a.chosen(),
       rat = a.about(),
       door = (key: string): void => this.add(key, open ? 'Close the door' : 'Open the door', () => a.toggleDoor());
-    this.add(BACK, 'Step back', () => c.enter('walk'));
+    this.add(BACK, 'Step back', () => a.stepBack());
     if (c.tool === 'clicker') {
       this.click(a);
       this.cues(a);
@@ -221,9 +230,12 @@ export class Prompts {
       out = a.carry.roaming();
     /** Somebody close enough to be trained. */
     let near = !!a.carry.shoulder;
-    if (t.kind === 'rat' && t.rat && c.state.rats[t.rat]?.where !== 'cage') {
-      const id = t.rat,
-        where = c.state.rats[id]!.where;
+    const id = t.kind === 'rat' && t.rat && c.state.rats[t.rat]?.where !== 'cage' ? t.rat : null;
+    if (a.touching.lying) {
+      this.add('E', 'Take your hand back', () => a.touching.takeBack());
+      if (id && within(c, t.point, 0.3)) this.pick(a, id);
+    } else if (id) {
+      const { where } = c.state.rats[id]!;
       if (where === 'floor' && !c.bend && !a.crouched && !sit) this.add('C', `Crouch down to ${nameOf(c, id)}`, () => a.crouch(true));
       if (within(c, t.point, 0.3)) {
         if (c.tool === 'hand' || c.tool === 'broom') this.pick(a, id);

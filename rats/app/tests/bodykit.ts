@@ -3,7 +3,8 @@ import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { ADULT, runtime, STEP, view } from '../lab/anim.drive';
 import rigText from '../public/assets/rat/rig.json?raw';
 import skinUrl from '../public/assets/rat/rat_lod2.glb?url&inline';
-import type { Morph, RatRuntime, RatView } from '../src/core/types';
+import type { GameState, Minds, Morph, RatId, RatRuntime, RatView, World } from '../src/core/types';
+import { Around } from '../src/rig/anim/around';
 import { Animator, type AnimatorOut, type RigInfo } from '../src/rig/animator';
 
 export const info = JSON.parse(rigText) as RigInfo;
@@ -30,13 +31,79 @@ export class Doll {
     this.out = { morphs: { blinkL: 0, blinkR: 0, breath: 0 }, root: this.root };
     this.view = view(this.root, this.bones);
   }
-  tick(partner: RatView | null = null): void {
-    this.anim.update(this.rt, 1, STEP, this.out, partner);
+  tick(partner: RatView | null = null, dt = STEP): void {
+    this.anim.update(this.rt, 1, dt, this.out, partner);
   }
   world(bone: string, at?: [number, number, number]): THREE.Vector3 {
     this.root.updateMatrixWorld(true);
     const j = info.joints.find(k => k.name === bone)!.at;
     return this.bones[bone]!.localToWorld(at ? new THREE.Vector3(at[0] - j[0], at[1] - j[1], at[2] - j[2]) : new THREE.Vector3());
+  }
+}
+
+/** Where a pointer hits a rat: round its bones, metres (as `RatView.raycast` has it). */
+const PICK: [string, number][] = [
+  ['pelvis', 0.036],
+  ['spine1', 0.038],
+  ['spine3', 0.036],
+  ['spine4', 0.03],
+  ['neck', 0.026],
+  ['head', 0.022],
+  ['nose', 0.012],
+  ['tail2', 0.012],
+];
+const v = new THREE.Vector3(),
+  w = new THREE.Vector3();
+function hit(d: Doll, { ray, near, far }: THREE.Raycaster): number | null {
+  let best = Infinity;
+  for (const [n, r] of PICK) {
+    const along = w.copy(v.setFromMatrixPosition(d.bones[n]!.matrixWorld)).sub(ray.origin).dot(ray.direction),
+      rad = Math.max(0.01, r * d.root.scale.x + 0.004) + along * 0.004,
+      off = Math.max(0, w.lengthSq() - along * along);
+    if (along >= near && along <= far && off < rad * rad) best = Math.min(best, along - Math.sqrt(rad * rad - off));
+  }
+  return best === Infinity ? null : Math.max(0, best);
+}
+/** The real bodies of all rats, moved by their minds: they bite, lean and are hit by a ray as in the game. */
+export class Bodies {
+  readonly dolls = new Map<RatId, Doll>();
+  readonly views = new Map<RatId, RatView>();
+  private readonly around: Around;
+  constructor(
+    s: GameState,
+    world: World,
+    private readonly minds: Minds,
+  ) {
+    this.around = new Around(s, world);
+    this.sync();
+  }
+  sync(): void {
+    const all = this.minds.runtimes;
+    for (const id of [...this.dolls.keys()]) if (!all.has(id)) (this.dolls.delete(id), this.views.delete(id));
+    for (const [id, rt] of all) {
+      if (this.dolls.has(id)) continue;
+      rt.around ??= this.around;
+      const d = new Doll(rt.morph, 5, rt);
+      this.dolls.set(id, d);
+      this.views.set(
+        id,
+        Object.assign(d.view as object, {
+          id,
+          paws: d.anim.down,
+          touch: () => undefined,
+          given: (o: THREE.Object3D) => d.anim.given(o, d.root),
+          raycast: (ray: THREE.Raycaster) => hit(d, ray),
+        }) as unknown as RatView,
+      );
+      this.move(d);
+    }
+  }
+  private move(d: Doll, dt?: number): void {
+    d.tick(d.rt.act.partner ? (this.views.get(d.rt.act.partner) ?? null) : null, dt);
+    d.root.updateMatrixWorld(true);
+  }
+  tick(dt = STEP): void {
+    for (const d of this.dolls.values()) this.move(d, dt);
   }
 }
 

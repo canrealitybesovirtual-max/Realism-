@@ -45,6 +45,7 @@ function level(
     surface: SurfaceKind;
     item?: string;
     cover?: number;
+    rim?: number;
     gait?: 'walk' | 'squeeze';
     stand?: boolean;
     thin?: boolean;
@@ -70,6 +71,7 @@ function level(
     stand: o.stand ?? true,
     ...(o.item !== undefined && { item: o.item }),
     ...(o.cover !== undefined && { cover: o.cover }),
+    ...(o.rim !== undefined && { rim: o.rim }),
     ...(o.thin && { thin: true }),
     ...(o.height && { height: o.height }),
     clear: (a, b) => o.clear(origin.x + u.x * a + v.x * b, origin.z + u.z * a + v.z * b, a, b),
@@ -522,6 +524,7 @@ function things(b: Build, p: Placed): void {
             surface: 'bedding',
             item: id,
             cover: 0.3,
+            rim: p.y + d.h,
             clear: (x, z, u, v) => around(round, x, z, Math.min(u, 2 * ix - u, v, 2 * iz - v)),
           }),
         );
@@ -623,11 +626,21 @@ function things(b: Build, p: Placed): void {
       b.later.push(() => {
         const q = { u: 0, v: 0 },
           f = b.floor!;
-        for (const a of [0, 1, -1, 2]) {
-          const w = p.yaw + (a * Math.PI) / 2;
-          f.locate(V(p.x + Math.sin(w) * 0.075, p.y, p.z + Math.cos(w) * 0.075), q);
-          if (g.link(f, q.u, q.v, strip, 0.01, 0.02, 'climb', { climb: true, slack: 0.03 })) break;
-        }
+        // Head first down it a rat gets its hands on the floor well off its foot, and its rump comes after them clear of the rope.
+        const down = (yaw: number, far: number): boolean => {
+          const x = Math.sin(yaw),
+            z = Math.cos(yaw),
+            lean: Via = {
+              pos: V(p.x + 0.66 * far * x, p.y + 0.07, p.z + 0.66 * far * z),
+              normal: V(x, 1, z).normalize(),
+              surface: 'fabric',
+              how: 'climb',
+              back: 'climb',
+            };
+          f.locate(V(p.x + far * x, p.y, p.z + far * z), q);
+          return g.link(f, q.u, q.v, strip, 0.01, 0.02, 'climb', { climb: true, slack: 0.03, via: [lean] });
+        };
+        [BACK, 0.075].some(far => [0, 1, -1, 2].some(a => down(p.yaw + (a * Math.PI) / 2, far)));
         if (b.ceiling && p.top > b.ceiling.o.y - 0.02) {
           b.ceiling.locate(V(p.x + n.x * 0.05, p.top, p.z + n.z * 0.05), q);
           g.link(strip, 0.01, len - 0.01, b.ceiling, q.u, q.v, 'climb', { climb: true, slack: 0.05 });
@@ -639,21 +652,30 @@ function things(b: Build, p: Placed): void {
 }
 
 // ───────────────────────────────────────────── hops between levels
+/** How far off the foot of something high it stands to leap up on it (m): its nose needs the room. */
+const BACK = 0.1;
+/** How far inside a rim it comes down: its hind feet have to be over it too (m). */
+const INSIDE = 0.05;
+/** How far its rump trails behind its middle on the way up (m). */
+const TRAIL = 0.05;
 /** Jumps up, drops down and climbs between raised places, the floor and the wire. */
 function hops(b: Build): void {
   const { g, tops, boxes } = b,
     A = V(0, 0, 0),
     B = V(0, 0, 0),
     q = { u: 0, v: 0 };
-  /** Nothing solid between two spots for a body going up (or down) at `x, z` and then across to the edge. */
+  /** Nothing solid between two spots for a body going up (or down) at `x, z` and then across to the edge, nor in the way of what trails behind it. */
   const open = (x: number, y0: number, z: number, x1: number, y1: number, z1: number, own: string): boolean => {
+    const back = TRAIL / (Math.hypot(x1 - x, z1 - z) || 1);
     for (let i = 0; i <= 8; i++) {
       const t = i / 8,
         y = y0 + 0.03 + (y1 + 0.03 - y0 - 0.03) * Math.min(t * 1.6, 1),
-        s = Math.max(0, (t - 0.4) / 0.6),
-        px = x + (x1 - x) * s,
-        pz = z + (z1 - z) * s;
-      for (const o of boxes) if (nearer(o, px, y, pz, own !== '' && o.id === own ? 0.004 : 0.016)) return false;
+        s = Math.max(0, (t - 0.4) / 0.6);
+      for (const k of [0, back]) {
+        const px = x + (x1 - x) * (s - k),
+          pz = z + (z1 - z) * (s - k);
+        for (const o of boxes) if (nearer(o, px, y, pz, own !== '' && o.id === own ? 0.004 : 0.016)) return false;
+      }
     }
     return true;
   };
@@ -662,8 +684,9 @@ function hops(b: Build): void {
     // Spots along the edge, each with the direction out of it.
     const edge: { u: number; v: number; ou: number; ov: number }[] = [],
       n = (len: number): number => Math.max(1, Math.round(len / 0.06)),
-      inU = Math.min(0.035, t.lenU / 2),
-      inV = Math.min(0.035, t.lenV / 2);
+      inset = t.rim > 0 ? INSIDE : 0.035,
+      inU = Math.min(inset, t.lenU / 2),
+      inV = Math.min(inset, t.lenV / 2);
     if (t.thin) for (let i = 1, k = n(t.lenV); i < k; i++) for (const s of [-1, 1]) edge.push({ u: t.lenU / 2, v: (t.lenV * i) / k, ou: s, ov: 0 });
     else {
       for (let i = 0, k = n(t.lenU); i < k; i++) {
@@ -688,7 +711,7 @@ function hops(b: Build): void {
         bv = 0,
         bx = 0,
         bz = 0;
-      for (const reach of [0.06, 0.09]) {
+      for (const reach of [BACK, 0.06, 0.09]) {
         const x = A.x + dx * (side + reach),
           z = A.z + dz * (side + reach);
         for (const f of lower) {
@@ -696,7 +719,13 @@ function hops(b: Build): void {
           B.set(x, A.y, z);
           f.locate(B, q);
           f.world(q.u, q.v, B);
-          if (Math.hypot(B.x - x, B.z - z) > (f.thin ? 0.03 : 0.004) || B.y > A.y - 0.015 || B.y <= by || f.clear(q.u, q.v) < f.room(0.028)) continue;
+          if (
+            Math.hypot(B.x - x, B.z - z) > (f.thin ? 0.03 : 0.004) ||
+            B.y > A.y - (reach === BACK && !(t.rim > 0) ? 0.07 : 0.015) ||
+            B.y <= by ||
+            f.clear(q.u, q.v) < f.room(0.028)
+          )
+            continue;
           if (!open(B.x, B.y, B.z, A.x, A.y, A.z, t.item)) continue;
           best = f;
           by = B.y;
@@ -707,7 +736,7 @@ function hops(b: Build): void {
         }
         if (best) break;
       }
-      if (best && A.y - by < 0.45) g.link(best, bu, bv, t, e.u, e.v, 'jump', { back: 'drop', slack: 0.012 });
+      if (best && A.y - by < 0.45) g.link(best, bu, bv, t, e.u, e.v, 'jump', { back: 'drop', slack: 0.012, over: t.rim });
       // Across to a neighbour of about the same height.
       for (const f of tops) {
         if (f === t || (f.item === t.item && f.name !== 'platform' && f.item !== '')) continue;
@@ -740,7 +769,7 @@ function hops(b: Build): void {
               break;
             }
         }
-        if (clear) g.link(t, e.u, e.v, f, q.u, q.v, 'jump', { slack: 0.012 });
+        if (clear) g.link(t, e.u, e.v, f, q.u, q.v, 'jump', { slack: 0.012, over: t.rim > 0 ? t.rim : f.rim });
       }
     }
     // Off the wire onto it, and back.

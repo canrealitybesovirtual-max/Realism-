@@ -1,9 +1,9 @@
 import { Vector3 } from 'three';
 import { DAY, type GameState, type MazeNews, type MazeRun, type Rng } from '../core/types';
 import { MAZE, MAZE_GOAL, MAZE_START, MAZE_X0, MAZE_Z0 } from '../world/kinds';
-import type { Agent, Script } from './agent';
-import { fidget } from './daily';
-import { appetite, paid } from './training';
+import { TREAT, type Agent, type Script } from './agent';
+import { fidget, munch } from './daily';
+import { appetite, LIPS, mouth, paid } from './training';
 import { SMELL } from './scent';
 import { clamp, len, lerp, ramp } from './util';
 
@@ -260,14 +260,14 @@ function inSight(map: MazeMap, c: number, d: number): boolean {
   }
   return false;
 }
-/** One run: from the start piece to the food, at the pace of its confidence. */
-export function* runMaze(a: Agent, map: MazeMap, onDone: (run: MazeRun, news: MazeNews) => void): Script {
+const p = new Vector3();
+/** One run: from the start piece to the food, at the pace of its confidence. `so` is kept up to date on the way. */
+export function* runMaze(a: Agent, map: MazeMap, so: { length: number; errors: number }, onDone: (run: MazeRun, news: MazeNews) => void): Script {
   const { hub } = a,
     r = hub.rng,
     L = new MazeLearner(a.maze, a.learner.quick),
     at = new Vector3(),
     from = hub.clock,
-    w0 = a.mover.walked,
     trail: number[] = [],
     dir = { x: 0, z: 0 };
   // Knowing the board, it now and then tries whether there is a better way; and it has a feeling for where the food lies from here,
@@ -281,8 +281,8 @@ export function* runMaze(a: Agent, map: MazeMap, onDone: (run: MazeRun, news: Ma
   const trod = new Uint8Array(N * N);
   let c = map.start,
     came = -1,
-    errors = 0,
     astray = false;
+  so.length = so.errors = 0;
   trod[c] = 1;
   const nerve = 1 + 0.8 * a.fear + 0.4 * (1 - a.rat.personality.calm);
   a.rt.mood.arousal = 0.8;
@@ -327,13 +327,18 @@ export function* runMaze(a: Agent, map: MazeMap, onDone: (run: MazeRun, news: Ma
     }
     const n = step(c, d);
     if (trod[n]) {
-      if (!astray) errors++;
+      if (!astray) so.errors++;
       astray = true;
     } else {
       trod[n] = 1;
       astray = false;
     }
-    a.mover.append(centre(n, at), 'wood');
+    // (Counted along the middle of the lanes, as the shortest way is: corners are cut.)
+    so.length += MAZE.cell;
+    centre(n, at);
+    // The last few steps bring its mouth to the bowl, not its belly.
+    if (n === map.goal) at.addScaledVector(p.set(DX[d]!, 0, DZ[d]!), -LIPS * a.size);
+    a.mover.append(at, 'wood');
     a.setPace('walk', lerp(1.6, 2.6, sure) * r.range(0.9, 1.12));
     c = n;
     came = d;
@@ -350,12 +355,11 @@ export function* runMaze(a: Agent, map: MazeMap, onDone: (run: MazeRun, news: Ma
     return !a.mover.busy;
   };
   const seconds = Math.round((hub.clock - from) * 10) / 10,
-    length = Math.round((a.mover.walked - w0) * 100) / 100,
     value = appetite(a),
     short = map.far[map.start]! * MAZE.cell,
+    length = Math.round(so.length * 100) / 100,
     bio = Math.round(hub.state.time.bio);
   L.replay(value);
-  paid(a, value);
   if (a.maze.runs === 1) a.maze.first = length;
   a.maze.best = a.maze.best ? Math.min(a.maze.best, length) : length;
   a.maze.skill = lerp(a.maze.skill, clamp(short / Math.max(length, 0.01)), a.maze.runs < 2 ? 0.4 : 0.35);
@@ -366,18 +370,28 @@ export function* runMaze(a: Agent, map: MazeMap, onDone: (run: MazeRun, news: Ma
     lastBio: bio,
   };
   onDone(
-    { ratId: a.id, bio, seconds, length, errors, path: thin(trail) },
+    { ratId: a.id, bio, seconds, length, errors: so.errors, path: thin(trail) },
     { no: a.maze.runs, first: a.maze.first, best: a.maze.best, shortest: Math.round(short * 100) / 100 },
   );
-  a.set('eat', { holding: 'treat', power: 0.8, dur: 5 });
-  let beat = 0;
-  yield dt => {
-    if ((beat -= dt) <= 0) {
-      beat = 0.34;
-      hub.sound('chew', a.body.pos, 0.45, 1.15);
-    }
-    return a.act.t > 5;
-  };
+  centre(map.goal, at).y += 0.009;
+  yield* a.turn(at, 5);
+  try {
+    yield* mouth(
+      a,
+      at,
+      null,
+      () => {
+        hub.world.prize = false;
+        paid(a, value);
+        a.take('treat', TREAT);
+        return 'treat';
+      },
+      'treat',
+    );
+    yield* munch(a, 5);
+  } finally {
+    a.letGo();
+  }
   yield* a.pose('groomFace', r.range(2, 4), { power: 0.5 });
   yield* fidget(a);
 }

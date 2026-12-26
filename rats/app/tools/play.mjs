@@ -12,12 +12,11 @@
 //   --init FILE runs that script in the page before anything else
 //   shot(name)             screenshot of the page
 //   film(name, { seconds, fps, cols, w, setup })   contact sheet of simulated time (setup(i) runs in the page before each frame, e.g. to follow a rat)
-import { createRequire } from 'node:module';
 import { mkdirSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import sharp from 'sharp';
-const pw = createRequire('/opt/node-tools/')('playwright');
+import { FLAGS, helpers, pw, sheet } from './drive.mjs';
 const a = process.argv.slice(2),
   opt = (k, d) => {
     const i = a.indexOf('--' + k);
@@ -31,7 +30,7 @@ const W = +opt('w', 1100),
   errs = new Map();
 mkdirSync(out, { recursive: true });
 const b = await pw.chromium.launch({
-  args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist', '--mute-audio', '--js-flags=--expose-gc'],
+  args: FLAGS,
 });
 const c = await b.newContext({
   viewport: { width: W, height: H },
@@ -83,22 +82,17 @@ const film = async (n, { seconds = 4, fps = 4, cols = 4, w = 400, setup = null }
       },
       [1 / fps, i],
     );
-    cells.push({
-      input: await sharp(await p.screenshot({ timeout: 120000 }))
+    cells.push(
+      await sharp(await p.screenshot({ timeout: 120000 }))
         .resize(w, h)
         .png()
         .toBuffer(),
-      left: (i % cols) * w,
-      top: Math.floor(i / cols) * h,
-    });
+    );
   }
   await ev(() => {
     window.__setup = null;
   });
-  await sharp({ create: { width: cols * w, height: Math.ceil(count / cols) * h, channels: 3, background: '#111' } })
-    .composite(cells)
-    .jpeg({ quality: 88 })
-    .toFile(`${out}/${n}.jpg`);
+  await sheet(`${out}/${n}.jpg`, cells, w, h, cols);
   console.log(`film ${n} (${((Date.now() - t0) / 1000).toFixed(0)} s)`);
 };
 try {
@@ -107,9 +101,8 @@ try {
     timeout: 60000,
   });
   await p.waitForFunction(() => document.querySelector('.sc-go') || document.querySelector('.failed'), null, { timeout: 170000, polling: 200 });
+  await p.evaluate(helpers);
   await p.evaluate(q => {
-    const g = (window.g = window.__rats);
-    g.stop();
     g.log = [];
     for (const k of ['sound', 'alert', 'born', 'died', 'skill', 'mazeDone', 'reach', 'changed'])
       g.bus.on(k, e => {
@@ -118,66 +111,6 @@ try {
           if (g.log.length > 400) g.log.shift();
         }
       });
-    let free = null;
-    const cam = g.stage.camera,
-      V = cam.position.constructor,
-      h = new V(),
-      sim = g.simulate.bind(g);
-    const hold = () => {
-      if (free) {
-        cam.position.copy(free.eye);
-        cam.fov = free.fov;
-        cam.updateProjectionMatrix();
-        cam.lookAt(free.at);
-        cam.updateMatrixWorld();
-        g.stage.setFocus(free.focus);
-      }
-    };
-    g.simulate = dt => {
-      sim(dt);
-      hold();
-    };
-    g.run = (s, each) => {
-      for (let i = 0, n = Math.round(s * 60); i < n; i++) {
-        g.simulate(1 / 60);
-        each?.(i / 60);
-      }
-    };
-    g.see = (n = 3) => {
-      hold();
-      for (let i = 0; i < n; i++) {
-        if (free) for (const [id, rt] of g.minds.runtimes) g.views.get(id).update(rt, 1, 0, cam, x => g.views.get(x) ?? null);
-        g.draw(0.1);
-      }
-    };
-    g.look = (eye, at, fov = 45, focus = null) => {
-      free = eye ? { eye: new V(...eye), at: new V(...at), fov, focus } : null;
-      hold();
-    };
-    g.near = (id, dist = 0.3, az = 0.6, el = 0.2, fov = 40) => {
-      const f = g.minds.runtimes.get(id).body.fwd;
-      g.views.get(id).headPos(h);
-      const t = Math.atan2(f.x, f.z) + az;
-      g.look(
-        [h.x + Math.sin(t) * Math.cos(el) * dist, h.y + Math.sin(el) * dist, h.z + Math.cos(t) * Math.cos(el) * dist],
-        [h.x - f.x * 0.05, h.y - 0.01, h.z - f.z * 0.05],
-        fov,
-        dist,
-      );
-    };
-    g.wire = on => {
-      g.world.materials.wire.visible = on;
-    };
-    g.hud = on => {
-      document.getElementById('ui').style.visibility = on ? '' : 'hidden';
-    };
-    g.rat = patch => {
-      const src = Object.values(g.state.rats)[0],
-        r = Object.assign(structuredClone(src), { id: `r${g.state.next++}`, learn: null, bonds: {}, places: [] }, patch);
-      g.state.rats[r.id] = r;
-      g.bus.emit('changed', { what: 'rats' });
-      return r.id;
-    };
     if (q !== 'auto') {
       g.state.settings.quality = q;
       g.stage.frame(16, g.state);

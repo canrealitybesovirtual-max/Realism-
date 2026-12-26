@@ -2,7 +2,7 @@ import { Color, Euler, Matrix4, Vector3, type BufferGeometry } from 'three';
 import { makeRng } from '../../core/rng';
 import { D } from '../kinds';
 import type { Placed } from '../layout';
-import { at } from './bucket';
+import { at, Bucket } from './bucket';
 import { noise3, sheet, steps } from './forms';
 import type { Buckets } from './parts';
 
@@ -28,13 +28,22 @@ export function nesting(B: Buckets, p: Placed, seed: number, light: number, home
   const off = new Vector3(p.x, p.y, p.z).applyMatrix4(M.clone().invert()).multiplyScalar(1 - made);
   const key = [seed, grams, off.x, off.z, !!home, steps(16, 7)].join();
   if (key !== last.key) last = { key, strips: torn(seed, grams, made, H, off, !!home) };
-  for (const { g, white } of last.strips)
-    B.card.add(g, M, {
+  lay(B.card, last.strips, M, H, light);
+}
+function lay(b: Bucket, strips: readonly Strip[], M: Matrix4, H: number, light: number): void {
+  for (const { g, white } of strips)
+    b.add(g, M, {
       color: BLEACH.clone().multiplyScalar(white),
       rough: 0.92,
       uv: 'keep',
       ao: k => light * (0.62 + 0.38 * Math.min(1, Math.max(0, k.y) / (H * 0.7))),
     });
+}
+/** A bunch of them, middle at the origin: what a hand brings along. */
+export function bunch(): BufferGeometry {
+  const b = new Bucket();
+  lay(b, torn(3, 3.2, 0, 0.04, new Vector3(), false), at(0, -0.018, 0), 0.04, 1);
+  return b.build();
 }
 type Strip = { g: BufferGeometry; white: number };
 /** Those of the nest asked for last: when the lid over it goes up or down, only the light on them is another. */

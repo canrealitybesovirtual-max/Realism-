@@ -112,20 +112,26 @@ interface Pose {
 export class Layout {
   constructor(private readonly g: Grounds) {}
 
-  /** Settle every item. Poses that had to move are written back so the save, the minds and the view agree. */
-  all(items: readonly PlacedItem[], h: Housing): Placed[] {
+  /**
+   * Settle every item. What stands where it may stays exactly there; poses that had to move are written back so the save, the minds and
+   * the view agree. `homeless`, when given, gets the things for which there is no room left.
+   */
+  all(items: readonly PlacedItem[], h: Housing, homeless?: PlacedItem[]): Placed[] {
     const out: Placed[] = [],
       fixed = cageParts(h);
-    for (const it of [...items].sort((a, b) => rank(a.kind) - rank(b.kind))) {
-      if (!ZONES[it.kind].includes(it.zone)) continue;
-      const p = this.settle(it, h, out, fixed);
-      if (!p) continue;
+    for (const it of items.filter(i => !i.held).sort((a, b) => rank(a.kind) - rank(b.kind))) {
+      const p = ZONES[it.kind].includes(it.zone) ? this.settle(it, h, out, fixed) : null;
+      if (!p) {
+        homeless?.push(it);
+        continue;
+      }
       if (Math.abs(p.x - it.x) + Math.abs(p.z - it.z) + Math.abs(p.y - it.y) + Math.abs(p.yaw - it.yaw) > 1e-5) {
         it.x = p.x;
         it.y = p.y;
         it.z = p.z;
         it.yaw = p.yaw;
       }
+      if (it.kind === 'ramp') it.rise = p.rise;
       out.push(p);
     }
     return out;
@@ -192,9 +198,10 @@ export class Layout {
     return this.lean(it, { x, y: floor, z, yaw, top: ceiling, rise: D.ramp.rise }, others);
   }
 
-  /** A ramp whose high end comes near a shelf or roof leans on it. */
+  /** A ramp being put down with its high end near a shelf or a roof leans on it. Afterwards it stands as it is, whatever becomes of that. */
   private lean(it: PlacedItem, p: Pose, others: readonly Placed[]): Pose {
     if (it.kind !== 'ramp') return p;
+    if (it.rise !== undefined) return { ...p, rise: it.rise };
     const run = D.ramp.run / 2,
       tx = lx(p.x, p.yaw, 0, run),
       tz = lz(p.z, p.yaw, 0, run);
@@ -239,13 +246,15 @@ export class Layout {
         if (p.x < CAGE.x0 + r || p.x > CAGE.x1 - r || p.z < CAGE.z0 + r || p.z > CAGE.z1 - r) return false;
       } else if (this.g[it.zone as 'floor']!.clear(p.x, p.z) < r) return false;
       // Nesting may lie inside a nest box; nothing loose may lie inside a wall or a bowl.
-      const inNest = (o: Placed): boolean => o.kind === 'nestBox' && distXZ(o.boxes[0]!, p.x, p.z) < -0.045;
+      const inNest = (o: Placed): boolean => o.kind === 'nestBox' && distXZ(o.boxes[0]!, p.x, p.z) < -0.045,
+        // Paper and treats lie on the upper storey as well; a ball would roll off it.
+        up = it.kind === 'ball' ? 0.01 : r + 1e-3;
       return (
         !others.some(o => o.item.zone === it.zone && !inNest(o) && o.boxes.some(b => dist3(b, p.x, p.y + 0.01, p.z) < r)) &&
-        !(it.zone === 'cage' && fixed.some(b => dist3(b, p.x, p.y + 0.01, p.z) < r))
+        !(it.zone === 'cage' && fixed.some(b => dist3(b, p.x, p.y + up, p.z) < r))
       );
     }
-    const reach = it.kind === 'hammock' ? [box(p.x, p.y + 0.02, p.z, D.hammock.x / 2 + 0.012, 0.03, D.hammock.z / 2 + 0.012, p.yaw)] : mine;
+    const reach = it.kind === 'hammock' ? [swing(p)] : mine;
     for (const b of reach) {
       const ex = Math.abs(b.c) * b.hx + Math.abs(b.s) * b.hz,
         ez = Math.abs(b.s) * b.hx + Math.abs(b.c) * b.hz;
@@ -253,6 +262,8 @@ export class Layout {
         const wall = it.kind === 'shelf' || it.kind === 'waterBottle' ? -0.001 : 0.004;
         if (b.x - ex < CAGE.x0 + wall || b.x + ex > CAGE.x1 - wall || b.z - ez < CAGE.z0 + wall || b.z + ez > CAGE.z1 - wall) return false;
         if (b.y + b.hy > p.top + 0.001) return false;
+        // Nothing stands half over the edge of the upper storey.
+        if (p.y === deckTop && it.kind !== 'shelf' && b.z + ez > DECK.z1) return false;
         if (fixed.some(f => overlap(b, f, 0.004))) return false;
       } else {
         const g = this.g[it.zone as 'floor' | 'bed' | 'desk'],
@@ -265,9 +276,15 @@ export class Layout {
           if (g.clear(qx, qz) < 0.004 || Math.abs(g.height(qx, qz) - y) > 0.035) return false;
         }
       }
-      for (const o of others)
-        if (o.item.zone === it.zone && !isLoose(o.kind))
-          for (const c of o.boxes) if (overlap(b, c, it.kind === 'ramp' || o.kind === 'ramp' ? 0 : 0.004)) return false;
+      for (const o of others) {
+        if (o.item.zone !== it.zone) continue;
+        // Paper gives way to what is put on it. A ball or a treat does not.
+        if (isLoose(o.kind)) {
+          if (o.kind !== 'nesting' && dist3(b, o.x, o.y + 0.01, o.z) < 0.02) return false;
+        } else
+          for (const c of o.kind === 'hammock' ? [swing(o)] : o.boxes)
+            if (overlap(b, c, it.kind === 'ramp' || o.kind === 'ramp' ? 0 : 0.004)) return false;
+      }
     }
     const keep = put(it, p, access(it.kind));
     for (const o of others)
@@ -297,6 +314,8 @@ export class Layout {
   }
 }
 
+/** Room a hammock swings in: its cloth and a little more. */
+const swing = (p: Pose): Box => box(p.x, p.y + 0.02, p.z, D.hammock.x / 2 + 0.012, 0.03, D.hammock.z / 2 + 0.012, p.yaw);
 const put = (it: PlacedItem, p: Pose, list: ReturnType<typeof parts>): Box[] =>
   list.map(([x, y, z, hx, hy, hz]) => box(lx(p.x, p.yaw, x, z), p.y + y, lz(p.z, p.yaw, x, z), hx, hy, hz, p.yaw, it.id));
 const solids = (it: PlacedItem, p: Pose): Box[] =>

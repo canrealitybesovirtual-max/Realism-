@@ -1,20 +1,22 @@
 import { DAY, SPEEDS, type Bus, type Commands, type GameState, type ItemKind, type LampId, type PlacedItem, type Rat, type Rng } from '../core/types';
 import { SCREEN } from '../core/tv';
 import { CAGE, CAPACITY, ZONES } from '../world/kinds';
+import { along, within } from '../world/aboard';
 import { halfOf } from '../world/divide';
+import { nestDoor } from '../world/lid';
 import { again, recordAlerts, say } from './alerts';
-import { BEDDING_STOCK, BOWL_G, catalogEntry, VET_CHECKUP, VET_NEUTER, VET_TREAT, type StockKey } from './catalog';
+import { BEDDING_STOCK, BOWL_G, CATALOG, catalogEntry, VET_CHECKUP, VET_NEUTER, VET_TREAT, type StockKey } from './catalog';
 import { fillBottle, fillBowl, supplies, tables } from './feeding';
 import { addReputation, pay, showBar } from './economy';
 import { depart, nursing, trickWord } from './family';
 import { give } from './giving';
 import { signOf, fallIll, words } from './health';
 import { CAGE_LIMIT, fittings, residents, sideOf } from './housing';
-import { ageDays, clamp, frameWeight, MONTH, ownWeight, WEEK } from './lifecycle';
+import { ageDays, clamp, EYES_DAY, frameWeight, MONTH, ownWeight, WEEK } from './lifecycle';
 import { expectNews } from './letters';
 import { cleanName } from './names';
 import { newId } from './rats';
-import { fits, shareHalves } from './shares';
+import { aboardOf, fits, homeless, shareHalves } from './shares';
 
 /** Things that hold something, and come back to the cupboard as pieces. */
 const START_AMOUNT = (kind: ItemKind): number => (kind === 'foodBowl' || kind === 'waterBottle' ? 0 : (CAPACITY[kind] ?? 1));
@@ -25,14 +27,14 @@ const SWITCH_AT: Record<LampId, [number, number, number]> = {
   vanity: [-2.62, 0.93, -1.66],
 };
 const NO_RAT = 'That rat does not live here.';
-/** First word from a good new home. */
-const NEWS: readonly ((them: string) => string)[] = [
-  them => `They sent a photo of ${them} asleep already.`,
-  () => 'They write that the first evening was all noses and whiskers, and nobody hid for long.',
-  them => `The others there have groomed ${them} twice over by now.`,
-  () => 'They rang to say that the hammock is taken and the peas are gone.',
-  them => `They promised to send news, and a picture of ${them} on a shoulder came the same night.`,
-  () => 'They kept a little of your bedding in the nest so that it would smell of home.',
+/** At the door, when they come for it. (Letters come later: `letters.ts`.) */
+const FAREWELL: readonly ((them: string) => string)[] = [
+  () => 'They brought a carrier with a fleece hat in it.',
+  () => 'They took a little of your bedding along, so that the nest will smell of home.',
+  them => `They wrote down everything you told them about ${them}.`,
+  () => 'They promised to send news, and a picture.',
+  () => 'A hammock is waiting there, and a bowl of peas.',
+  them => `They could not take their eyes off ${them}.`,
 ];
 
 /**
@@ -49,6 +51,24 @@ export function createCommands(getState: () => GameState, bus: Bus, rng: Rng, no
   const short = (s: GameState, price: number): string | null =>
     s.economy.money >= price ? null : `That costs $${price} and you have $${Math.floor(s.economy.money)}.`;
   const item = (s: GameState, id: string): PlacedItem | undefined => s.items.find(i => i.id === id);
+  /** Out of the cage and into the cupboard. */
+  const putBack = (s: GameState, it: PlacedItem): void => {
+    s.items = s.items.filter(i => i !== it);
+    if (it.kind === 'foodBowl') {
+      if (it.wear <= 0.6) addStock(s, 'food', it.amount);
+      addStock(s, 'foodBowl', 1);
+    }
+    // Half-eaten treats and chewed paper go in the bin.
+    else if (it.kind === 'treat' || it.kind === 'nesting' ? it.amount >= 0.95 * START_AMOUNT(it.kind) : it.wear < 1) addStock(s, it.kind, 1);
+  };
+  /** The cage was fitted out anew: what has no room in it now goes into the cupboard, and the player is told. */
+  const clearOut = (s: GameState): void => {
+    for (const it of homeless(s)) {
+      const name = CATALOG.find(c => c.gives[it.kind])?.name.toLowerCase();
+      putBack(s, it);
+      if (name) say(bus, 'info', `There is no room left in the cage for the ${name}. It is back in the cupboard.`);
+    }
+  };
 
   const commands: Commands = {
     adopt(listingId) {
@@ -123,15 +143,12 @@ export function createCommands(getState: () => GameState, bus: Bus, rng: Rng, no
     move(itemId, x, y, z, yaw) {
       const s = getState(),
         it = item(s, itemId);
-      if (!it) return 'It is not there any more.';
-      if (![x, y, z, yaw].every(Number.isFinite)) return 'That is not a place.';
-      const trial = { ...it, x, y, z, yaw };
-      if (!fits(s, trial)) return 'It does not fit there.';
-      if (s.housing.divider && halfOf(trial.z) !== halfOf(it.z)) {
-        const lost = lastOne(s, it);
-        if (lost) return lost;
-      }
-      Object.assign(it, trial);
+      if (!it) return GONE;
+      const to = spotFor(s, it, { x, y, z, yaw });
+      if (typeof to === 'string') return to;
+      // What lies in a nest box goes with it.
+      for (const i of within(it, s.items)) Object.assign(i, along(it, to, i));
+      Object.assign(it, { x: to.x, y: to.y, z: to.z, yaw: to.yaw }, to.rise === undefined ? {} : { rise: to.rise });
       changed('items');
       return null;
     },
@@ -139,35 +156,44 @@ export function createCommands(getState: () => GameState, bus: Bus, rng: Rng, no
     store(itemId) {
       const s = getState(),
         it = item(s, itemId);
-      if (!it) return 'It is not there any more.';
-      const lost = lastOne(s, it);
-      if (lost) return lost;
-      s.items = s.items.filter(i => i !== it);
-      if (it.kind === 'foodBowl') {
-        if (it.wear <= 0.6) addStock(s, 'food', it.amount);
-        addStock(s, 'foodBowl', 1);
-      }
-      // Half-eaten treats and chewed paper go in the bin.
-      else if (it.kind === 'treat' || it.kind === 'nesting' ? it.amount >= 0.95 * START_AMOUNT(it.kind) : it.wear < 1) addStock(s, it.kind, 1);
+      if (!it) return GONE;
+      const no = small(s, it) ?? lastOne(s, it);
+      if (no) return no;
+      for (const i of within(it, s.items)) putBack(s, i);
+      putBack(s, it);
       changed('items');
       return null;
     },
 
-    refill(itemId) {
+    check(itemId, to) {
+      const s = getState(),
+        it = item(s, itemId);
+      if (!it) return GONE;
+      if (!to) return small(s, it) ?? lastOne(s, it);
+      const spot = spotFor(s, it, to);
+      return typeof spot === 'string' ? spot : null;
+    },
+
+    refill(itemId, ask = false) {
       const s = getState(),
         it = item(s, itemId);
       if (!it) return 'It is not there any more.';
       if (it.kind === 'waterBottle') {
+        if (ask) return null;
         fillBottle(it);
         bus.emit('sound', { id: 'water', pos: [it.x, it.y, it.z], gain: 0.5, pitch: 1 });
       } else if (it.kind === 'foodBowl') {
         if (it.amount > BOWL_G - 1 && it.wear < 0.6) return 'The bowl is already full.';
         if (stockOf(s, 'food') <= 0) return 'The food bag is empty. Order more pellets on the laptop.';
+        if (ask) return null;
         fillBowl(s, it);
         bus.emit('sound', { id: 'pour', pos: [it.x, it.y, it.z], gain: 0.6, pitch: 1 });
       } else if (it.kind === 'nestBox') {
         if (stockOf(s, 'nesting') < 1) return 'You have no nesting paper left.';
-        return commands.place('nesting', it.zone, it.x, it.y, it.z, it.yaw);
+        if (ask) return null;
+        // From above it falls in the middle, else it is pushed in through the doorway.
+        const at = it.lid ? it : nestDoor(it);
+        return commands.place('nesting', it.zone, (it.x + at.x) / 2, it.y, (it.z + at.z) / 2, it.yaw);
       } else return 'That does not need filling.';
       changed('items');
       return null;
@@ -200,6 +226,7 @@ export function createCommands(getState: () => GameState, bus: Bus, rng: Rng, no
       }
       h.bedding = kind;
       h.beddingClean = 1;
+      clearOut(s);
       bus.emit('sound', { id: 'rustle', pos: [CAGE.x, CAGE.y + 0.05, CAGE.z], gain: 0.6, pitch: 0.9, surface: 'bedding' });
       changed('housing');
       return null;
@@ -212,6 +239,7 @@ export function createCommands(getState: () => GameState, bus: Bus, rng: Rng, no
       const poor = short(s, c.price);
       if (poor) return poor;
       s.housing.cage = 'tall';
+      clearOut(s);
       pay(s, bus, 'supplies', c.name, -c.price);
       changed('housing');
       return null;
@@ -224,6 +252,7 @@ export function createCommands(getState: () => GameState, bus: Bus, rng: Rng, no
       if (lacking) return lacking;
       s.housing.divider = on;
       if (on) {
+        clearOut(s);
         changed('items');
         const sides: Rat[][] = [[], []];
         for (const id in s.rats) sides[sideOf(s, s.rats[id]!)]!.push(s.rats[id]!);
@@ -345,7 +374,7 @@ export function createCommands(getState: () => GameState, bus: Bus, rng: Rng, no
         bus,
         q.good ? 'info' : 'social',
         q.good
-          ? `${names} moved in with ${q.home}. ${rng.pick(NEWS)(them)}`
+          ? `${names} moved in with ${q.home}. ${rng.pick(FAREWELL)(them)}`
           : `${names} left with ${q.home}. Word gets round about where your rats end up, and it does you no credit.`,
       );
       const left = Object.values(s.rats);
@@ -403,6 +432,23 @@ export function createCommands(getState: () => GameState, bus: Bus, rng: Rng, no
     },
   };
   return commands;
+}
+
+const GONE = 'It is not there any more.';
+/** Where a thing ends up that is to go there, or why it may not. */
+function spotFor(s: GameState, it: PlacedItem, to: { x: number; y: number; z: number; yaw: number }): PlacedItem | string {
+  if (![to.x, to.y, to.z, to.yaw].every(Number.isFinite)) return 'That is not a place.';
+  const no = small(s, it);
+  if (no) return no;
+  const { rise: _rise, held: _held, ...rest } = it,
+    trial: PlacedItem = { ...rest, ...to };
+  if (!fits(s, trial, within(it, s.items))) return 'It does not fit there.';
+  return (s.housing.divider && halfOf(trial.z) !== halfOf(it.z) && lastOne(s, it)) || trial;
+}
+/** Pups whose eyes are still shut are not carried about in their nest, nor is it taken from over them. */
+function small(s: GameState, it: PlacedItem): string | null {
+  if (!aboardOf(s, it).some(r => ageDays(r, s.time.bio) < EYES_DAY + 2)) return null;
+  return 'There are pups in there, too small yet to be moved about. Leave it as it is until their eyes are open.';
 }
 
 /** The last bowl or bottle that somebody eats or drinks from stays where it is. Says why, or null when it may go. */

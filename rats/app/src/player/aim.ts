@@ -10,6 +10,11 @@ const ANYWHERE = 6,
   /** What is only touched or picked up has to be within a step or two. */
   NEAR = 2.4;
 const OPEN_ZONES = ['floor', 'bed', 'desk'] as const;
+/** Through the doorway of the cage, or the wire under its sill. */
+const inDoorway = ({ x, y, z }: Vector3): boolean => {
+  const { z0, z1, y1 } = CAGE.door;
+  return x > CAGE.x1 - 1e-3 && z > z0 && z < z1 && y < y1;
+};
 
 export class Aim {
   kind: AimKind = null;
@@ -27,7 +32,7 @@ export class Aim {
   private readonly v = new Vector3();
   private readonly w = new Vector3();
   private readonly things: { o: Object3D; kind: AimKind; lamp: LampId | null; far: number }[] = [];
-  private readonly walls: { min: Vector3; max: Vector3 }[];
+  private readonly walls: { min: Vector3; max: Vector3; soft: boolean }[];
   private readonly hits: { distance: number }[] = [];
 
   constructor(
@@ -48,7 +53,7 @@ export class Aim {
     // Rats behind the bed or under the desk cannot be pointed at through it.
     this.walls = stage.map.boxes
       .filter(b => b.solid && !/cage/i.test(b.name))
-      .map(b => ({ min: new Vector3(...b.min).addScalar(0.03), max: new Vector3(...b.max).addScalar(-0.03) }));
+      .map(b => ({ min: new Vector3(...b.min).addScalar(0.03), max: new Vector3(...b.max).addScalar(-0.03), soft: b.name === 'bed' }));
   }
 
   /** Whether no furniture stands between two points. */
@@ -88,11 +93,19 @@ export class Aim {
     if (hit?.kind === 'door' && state.housing.doorOpen) {
       ray.near = hit.distance + 0.02;
       const behind = this.world.pick(ray);
-      if (behind?.item) hit = behind;
+      // Through the wire of the open leaf one points at what stands behind it, and at the bedding behind the doorway.
+      if (behind?.item || (behind?.kind === 'cage' && inDoorway(behind.point))) hit = behind;
       ray.near = 0;
     }
-    let wall = Infinity;
-    if (!close) for (const b of this.walls) wall = Math.min(wall, enter(o, d, b.min, b.max));
+    // (Whoever lies on the bed lies in a hollow of it: the box round the bed does not hide them.)
+    let wall = Infinity,
+      hard = Infinity;
+    if (!close)
+      for (const b of this.walls) {
+        const to = enter(o, d, b.min, b.max);
+        wall = Math.min(wall, to);
+        if (!b.soft) hard = Math.min(hard, to);
+      }
     if (hit && (close || hit.distance < NEAR || (hit.distance < wall && (hit.kind !== 'item' || hit.item?.zone === 'cage')))) {
       this.kind = hit.kind;
       this.item = hit.item;
@@ -121,16 +134,17 @@ export class Aim {
         }
       }
     // Nobody is seen through the boards of a shut nest box: a press on it means the box, or its lid could not be reached while they are at home.
-    if (boards && close && this.item?.kind === 'nestBox' && !this.item.lid) wall = this.distance;
+    if (boards && close && this.item?.kind === 'nestBox' && !this.item.lid) wall = hard = this.distance;
     // Rats last: they win over whatever they sit on, in or in front of.
     let found: RatId | null = null,
-      away = Math.min(ray.far, wall),
+      away = ray.far,
       miss = slack;
     for (const [id, view] of views) {
       const rt = minds.runtimes.get(id);
       if (!rt || id === skip || id === skip2 || (close && rt.rat.where !== 'cage')) continue;
-      const exact = view.raycast(ray);
-      if (exact !== null && exact < wall) {
+      const stop = rt.rat.where === 'bed' ? hard : wall,
+        exact = view.raycast(ray);
+      if (exact !== null && exact < stop) {
         if (exact < away || miss > 0) {
           found = id;
           away = exact;
@@ -141,7 +155,7 @@ export class Aim {
       if (miss <= 0) continue;
       view.backPos(this.v);
       const along = this.w.copy(this.v).sub(o).dot(d);
-      if (along < 0.05 || along > ray.far || along > wall) continue;
+      if (along < 0.05 || along > ray.far || along > stop) continue;
       const off = Math.sqrt(Math.max(0, this.w.lengthSq() - along * along)) / along;
       if (off < miss) {
         found = id;

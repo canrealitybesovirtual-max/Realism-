@@ -48,7 +48,7 @@ const SURFACES: (SurfaceKind | undefined)[] = [undefined, 'plastic', 'bedding', 
 
 describe('sounds', () => {
   it('every event has recordings, and the short ones have variations', () => {
-    const out: Shot = { takes: [], db: 0, rate: 1, vary: 0, priority: 0, gap: 0, delay: 0 };
+    const out: Shot = { takes: [], db: 0, rate: 1, vary: 0, priority: 0, gap: 0 };
     for (const id of IDS) {
       if (isLoop(id)) {
         expect(loopOf(id).at[1]).toBeGreaterThan(3);
@@ -66,14 +66,14 @@ describe('sounds', () => {
     }
   });
   it('pups have their own voice', () => {
-    const adult = shotFor('squeak', 1, undefined, { takes: [], db: 0, rate: 1, vary: 0, priority: 0, gap: 0, delay: 0 }),
-      pup = shotFor('squeak', 1.5, undefined, { takes: [], db: 0, rate: 1, vary: 0, priority: 0, gap: 0, delay: 0 });
+    const adult = shotFor('squeak', 1, undefined, { takes: [], db: 0, rate: 1, vary: 0, priority: 0, gap: 0 }),
+      pup = shotFor('squeak', 1.5, undefined, { takes: [], db: 0, rate: 1, vary: 0, priority: 0, gap: 0 });
     expect(pup.takes).not.toBe(adult.takes);
     expect(pup.rate).toBeCloseTo(1.03, 1);
   });
-  it('every thing one does has a recording of its own, whatever the pitch, and what falls shut is heard when it gets there', () => {
+  it('every thing one does has a recording of its own, whatever the pitch', () => {
     const take = (id: Parameters<typeof shotFor>[0], surface?: SurfaceKind, pitch = 1) =>
-      shotFor(id, pitch, surface, { takes: [], db: 0, rate: 1, vary: 0, priority: 0, gap: 0, delay: 0 });
+      shotFor(id, pitch, surface, { takes: [], db: 0, rate: 1, vary: 0, priority: 0, gap: 0 });
     for (const [one, other] of [
       ['door', 'lidOpen'],
       ['lidOpen', 'lidShut'],
@@ -85,15 +85,11 @@ describe('sounds', () => {
       expect(take(one, undefined, 0.7).takes).toBe(take(one, undefined, 1.3).takes);
     }
     expect(take('door').takes).toBe(take('doorShut').takes);
-    expect(take('door').delay).toBe(0);
-    expect(take('doorShut').delay).toBeGreaterThan(0.3);
-    expect(take('lidShut').delay).toBeGreaterThan(0.4);
     expect(take('land', 'bedding').takes).not.toBe(take('land', 'fabric').takes);
     expect(loopOf('gnaw')).not.toBe(loopOf('chew'));
   });
   it('a thing set down sounds like what it stands on', () => {
-    const at = (id: 'place' | 'lift', s: SurfaceKind) =>
-      shotFor(id, 1, s, { takes: [], db: 0, rate: 1, vary: 0, priority: 0, gap: 0, delay: 0 }).takes;
+    const at = (id: 'place' | 'lift', s: SurfaceKind) => shotFor(id, 1, s, { takes: [], db: 0, rate: 1, vary: 0, priority: 0, gap: 0 }).takes;
     expect(new Set((['bedding', 'fabric', 'wood', 'wire', 'metal'] as const).map(s => at('place', s))).size).toBe(5);
     expect(at('lift', 'wood')).not.toBe(at('place', 'wood'));
   });

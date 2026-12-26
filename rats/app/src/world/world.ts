@@ -1,4 +1,4 @@
-import { Group, Raycaster, Vector3, type Object3D } from 'three';
+import { Group, Raycaster, Vector3, type Object3D, type Quaternion } from 'three';
 import type {
   Affordance,
   Bus,
@@ -40,11 +40,33 @@ export interface WorldExtras {
   showRuns(runs: readonly MazeRun[] | null): void;
   /** Where an item would come to rest if put down here, or null when it does not fit. `moving` leaves that item out of the check. */
   preview(kind: ItemKind, zone: Where, p: Vector3, yaw: number, state: GameState, variant?: number, moving?: string | null): Placed | null;
+  /** Where a thing stands now, to the millimetre. */
+  standing(itemId: string): Placed | null;
+  /**
+   * Takes a thing of the cage in the hand: where it stood counts as free from then on. What comes back is drawn where its pose says, and that
+   * is the caller's to change until `letGo`; then it stands where the state has it, which until it is moved there is its old place.
+   */
+  take(itemId: string, state: GameState): Placed | null;
+  letGo(state: GameState): void;
+  /**
+   * Asks whoever is on a thing or in it to get off, by a tap on the wood, or `who` to make room where it is to stand. They are sent clear of where
+   * it `goes`, too. Ask again after a while; until `letGo` nobody new settles on it.
+   */
+  ask(p: Placed, state: GameState, o?: { goes?: Placed; who?: RatId }): void;
   setQuality(q: QualityLevel): void;
   /** Work for a level to come, to be done a little at a time before `setQuality`. */
   prepare(q: QualityLevel): Iterator<void>;
-  /** Fresh, level bedding (after cleaning). */
-  rake(): void;
+  /** The brush of whoever cleans the cage is on the bedding there, and so much of the work is done, 0..1; null: it is put away. */
+  brush(at: Vector3 | null, share?: number): void;
+  /** How far the leaf of the cage door stands open just now, radians. */
+  readonly doorAt: number;
+  /** A hand moves the leaf to an angle within `dt` seconds; null: it lets go, and the leaf swings on to where `setDoor` wants it. */
+  leadDoor(angle: number | null, dt?: number): void;
+  /** The same for the roof of a nest box: 0 shut .. 1 open. */
+  leadLid(id: string, share: number | null): void;
+  /** So much (g) of what a food bowl holds by the rules is still in the hand over it, and not seen in the bowl until it has fallen there: `spill` lets some of it go. null: the hand is empty. */
+  pour(id: string, grams: number | null): void;
+  spill(id: string, from: Vector3, grams: number): void;
   readonly materials: Materials;
   /** One small thing of each make that no item in the cage has yet: drawn once behind the loading screen, its shader is ready when one is bought. */
   samples(): Object3D;
@@ -86,12 +108,23 @@ class LiveWorld implements World, WorldExtras {
     this.m.sync(state);
     this.view.sync();
   }
+  get prize(): boolean {
+    return this.m.prize;
+  }
+  set prize(on: boolean) {
+    this.m.prize = on;
+    this.view.scatter();
+  }
+  turnOf(id: string): Quaternion | null {
+    return this.m.turnOf(id);
+  }
   update(dt: number, state: GameState): void {
     const c = state.housing.beddingClean;
     if (c > this.clean + 0.3) this.m.bedding.smooth();
     this.clean = c;
     this.m.update(dt, state);
     this.view.update(dt, state);
+    if (this.view.swingDoor(dt, state.housing.doorOpen)) this.m.doorFell();
   }
   affordances(zone: Where): readonly Affordance[] {
     return this.m.affordances(zone);
@@ -128,14 +161,44 @@ class LiveWorld implements World, WorldExtras {
     this.view.sync();
     return why;
   }
+  get doorAt(): number {
+    return this.view.doorAngle;
+  }
+  leadDoor(angle: number | null, dt = 0): void {
+    this.view.leadDoor(angle, dt);
+  }
   lidOf(id: string): number {
     return this.m.lidOf(id);
+  }
+  leadLid(id: string, share: number | null): void {
+    this.m.leadLid(id, share);
+  }
+  pour(id: string, grams: number | null): void {
+    this.m.pour(id, grams);
+  }
+  spill(id: string, from: Vector3, grams: number): void {
+    this.m.spill(id, from, grams);
   }
   nestView(id: string, at: Vector3, from: Vector3): boolean {
     return this.m.nestView(id, at, from);
   }
-  spawn(kind: ItemKind, zone: Where, p: Vector3, state: GameState, variant?: number): PlacedItem {
-    const it = this.m.spawn(kind, zone, p, state, variant);
+  standing(id: string): Placed | null {
+    return this.m.get(id) ?? null;
+  }
+  take(id: string, state: GameState): Placed | null {
+    const p = this.m.take(id, state);
+    this.view.sync();
+    return p;
+  }
+  letGo(state: GameState): void {
+    this.m.letGo(state);
+    this.view.sync();
+  }
+  ask(p: Placed, state: GameState, o: { goes?: Placed; who?: RatId } = {}): void {
+    this.m.ask(p, state, o);
+  }
+  spawn(kind: ItemKind, zone: Where, p: Vector3, state: GameState, variant?: number, share?: number, from?: Vector3): PlacedItem {
+    const it = this.m.spawn(kind, zone, p, state, variant, share, from);
     this.view.sync();
     return it;
   }
@@ -165,8 +228,9 @@ class LiveWorld implements World, WorldExtras {
   setQuality(q: QualityLevel): void {
     this.view.setQuality(q);
   }
-  rake(): void {
-    this.m.bedding.smooth();
+  brush(at: Vector3 | null, share = 0): void {
+    if (at) this.m.bedding.even(at.x, at.z);
+    this.view.swept = at ? share : 0;
   }
   dispose(): void {
     this.view.dispose();

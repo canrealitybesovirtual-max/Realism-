@@ -258,12 +258,59 @@ export function* ball(a: Agent): Script {
   }
 }
 
+const nestOf = (a: Agent): Affordance | null => best(a, 'sleep', o => a.hub.coverOf(o) + (a.home === o.id ? 0.3 : 0));
 /** Papers lying about that are not in the nest yet. */
 export function nestJob(a: Agent): { paper: Affordance; nest: Affordance } | null {
-  const nest = best(a, 'sleep', o => a.hub.coverOf(o) + (a.home === o.id ? 0.3 : 0));
+  const nest = nestOf(a);
   if (!nest) return null;
   const paper = best(a, 'nesting', (o, d) => (o.value() > 0.02 && o.pos.distanceTo(nest.pos) > 0.16 ? o.value() - d : NO));
   return paper && { paper, nest };
+}
+/** A place in the paper bedding, not far from the nest, to pull a mouthful out of. */
+function tuft(a: Agent, nest: Vector3, out: Vector3): boolean {
+  const { hub } = a;
+  if (hub.state.housing.bedding !== 'paper') return false;
+  for (let i = 0; i < 12; i++) {
+    if (!hub.world.randomPoint(a.zone, hub.rng, hub.hit) || hub.hit.surface !== 'bedding') continue;
+    const d = hub.hit.pos.distanceTo(nest);
+    if (d < 0.2 || d > 0.6 || hub.world.cover(hub.hit.pos, a.zone) > 0.8) continue;
+    out.copy(hub.hit.pos);
+    return true;
+  }
+  return false;
+}
+/** With her pups two days away she does not wait for paper to lie about: she pulls it out of the bedding. */
+export function* readyNest(a: Agent): Script {
+  const { hub } = a,
+    r = hub.rng,
+    from = new Vector3();
+  if (nestJob(a)) {
+    yield* buildNest(a, 3);
+    return;
+  }
+  const nest = nestOf(a)?.pos.clone();
+  if (!nest) return;
+  for (let i = r.int(1, 3); i > 0 && tuft(a, nest, from); i--) {
+    if (!(yield* a.go(from, { gait: 'walk' }))) break;
+    yield* a.pose('dig', r.range(1.2, 2.2), { power: 0.4 });
+    hub.sound('rustle', a.body.pos, 0.6, 1);
+    if (!(yield* bring(a, nest))) return;
+    yield* a.pose('nest', r.range(3, 6), { power: 0.7 });
+  }
+  if (!(yield* a.go(nest, { gait: 'walk' }))) return;
+  yield* a.pose('nest', r.range(5, 10), { power: 0.6 });
+  // It is heavy work for one so round.
+  yield* a.pose('rest', r.range(12, 30), { power: 0.2 });
+}
+/** Paper between its teeth to the nest. Called away, or with no way through, it stays where it dropped it. */
+function* bring(a: Agent, nest: Vector3): Script<boolean> {
+  const { hub } = a;
+  let there = false;
+  try {
+    return (there = yield* a.go(nest, { gait: 'trot', as: 'carry', holding: 'paper' }));
+  } finally {
+    hub.world.spawn('nesting', a.zone, there ? nest : a.body.pos, hub.state);
+  }
 }
 export function* buildNest(a: Agent, trips = 3): Script {
   const { hub } = a,
@@ -277,11 +324,7 @@ export function* buildNest(a: Agent, trips = 3): Script {
       yield* a.pose('sniff', r.range(0.5, 1.2), { look: job.paper.focus });
       if (!hub.world.use(job.paper, a.id, 1, hub.state)) break;
       a.leave();
-      if (!(yield* a.go(nest, { gait: 'trot', as: 'carry', holding: 'paper' }))) {
-        hub.world.spawn('nesting', a.zone, a.body.pos, hub.state);
-        break;
-      }
-      hub.world.spawn('nesting', a.zone, nest, hub.state);
+      if (!(yield* bring(a, nest))) break;
       yield* a.pose('nest', r.range(3, 7), { power: 0.7 });
       a.needs.warmth = clamp(a.needs.warmth - 0.12);
     }
@@ -293,6 +336,23 @@ export function* buildNest(a: Agent, trips = 3): Script {
   } finally {
     a.leave();
   }
+}
+/**
+ * Both hands up on the paddle and down with it, off again when it has clicked. `hard` is how much heart is in it: under a half they only
+ * rest there. The paddle goes when the weight comes on it, four tenths of the way through (see the act).
+ */
+export function* pressLever(a: Agent, w: Affordance, hard: number, pressed?: () => void): Script {
+  const secs = 1.15 / (0.6 + 0.4 * Math.min(1, a.brisk));
+  let done = hard < 0.5;
+  a.set('pressLever', { look: w.focus, power: hard, dur: secs });
+  yield () => {
+    if (!done && a.act.t >= 0.42 * secs) {
+      done = true;
+      a.hub.world.use(w, a.id, 0.1, a.hub.state);
+      pressed?.();
+    }
+    return a.act.t >= secs;
+  };
 }
 /** Pressing the lever because it once paid, or just to see. */
 export function* lever(a: Agent): Script {
@@ -306,15 +366,7 @@ export function* lever(a: Agent): Script {
     yield* a.pose('sniff', r.range(0.6, 1.6), { look: w.focus });
     let x = 0.5;
     if (r.chance(0.5 + a.learner.mem.q.free[5]!)) {
-      a.set('pressLever', { look: w.focus, power: 0.8, dur: 0.7 });
-      let done = false;
-      yield () => {
-        if (!done && a.act.t > 0.3) {
-          done = true;
-          hub.world.use(w, a.id, 0.1, hub.state);
-        }
-        return a.act.t >= 0.7;
-      };
+      yield* pressLever(a, w, 0.8);
       x = 1;
     }
     a.learner.finish(k, x, hub.clock);

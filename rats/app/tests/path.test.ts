@@ -139,7 +139,7 @@ describe('a run in the maze, told', () => {
     const h = house(4),
       [r] = Object.values(h.s.rats) as [Rat],
       tale = new MazeTale();
-    tale.begin(at(0, 0), h.s);
+    tale.begin(h.s);
     expect(tale.line(r, 0)).toContain('never seen this maze');
     const lines: { t: number; s: string }[] = [];
     let t = 0;
@@ -157,28 +157,39 @@ describe('a run in the maze, told', () => {
       [1, 1],
     ] as const)
       go(i, j, 1.5);
-    expect(tale.wrong).toBe(2);
+    // (Once out of the blind alley, once back from the next one.)
+    expect(lines.some(l => /been here before/.test(l.s))).toBe(true);
     expect(lines.length).toBeGreaterThan(2);
     expect(lines.some(l => /own track|been here before/.test(l.s))).toBe(true);
     for (let k = 1; k < lines.length; k++) if (!/food|began/.test(lines[k]!.s)) expect(lines[k]!.t - lines[k - 1]!.t).toBeGreaterThan(1.4);
   });
-  it('counts as the record does', () => {
+  it('the numbers on the card grow into those of the record', () => {
     for (const seed of [5, 8, 10, 14, 18]) {
       const h = house(seed, s => Object.assign(s.economy.stock, { mazeStart: 1, mazeGoal: 1 })),
         [r] = Object.values(h.s.rats) as [Rat],
-        tale = new MazeTale();
-      let run: { errors: number; length: number } | null = null;
+        { soFar, runtimes } = h.minds,
+        was = { length: 0, errors: 0 };
+      let run: { errors: number; length: number; shortest: number } | null = null,
+        walked = 0;
       h.bus.on('mazeDone', e => (run = e));
       h.minds.startMaze(r.id, h.s);
-      const body = h.minds.runtimes.get(r.id)!;
-      tale.begin(body.body.pos, h.s);
+      const { pos } = runtimes.get(r.id)!.body,
+        last = pos.clone();
       for (let k = 0; k < 300 * 60 && !run; k++) {
         h.run(1 / 60);
-        if (!run) tale.follow(1 / 60, body.body.pos, body.act.id);
+        walked += last.distanceTo(pos);
+        last.copy(pos);
+        expect(soFar.length - was.length).toBeLessThan(MAZE.cell * 1.01);
+        expect(soFar.length).toBeGreaterThanOrEqual(was.length);
+        expect(soFar.errors - was.errors).toBeLessThan(2);
+        Object.assign(was, soFar);
+        // (It turns the corners short, and is told the way along the middle.)
+        expect(Math.abs(walked - soFar.length), `seed ${seed}`).toBeLessThan(0.2 * soFar.length + 0.3);
       }
       expect(run).not.toBeNull();
-      expect(tale.wrong, `seed ${seed}`).toBe(run!.errors);
-      expect(Math.abs(tale.walked - run!.length)).toBeLessThan(0.15 * run!.length + 0.1);
+      expect(run!.errors).toBe(soFar.errors);
+      expect(run!.length).toBeCloseTo(soFar.length, 2);
+      expect(run!.length).toBeGreaterThanOrEqual(run!.shortest);
     }
   }, 60000);
 });

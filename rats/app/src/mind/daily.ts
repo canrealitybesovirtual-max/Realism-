@@ -17,11 +17,11 @@ const q = new Vector3();
 
 // ─────────────────────────────── little things in between
 /** What a rat does while it does nothing: scan, sniff, scratch an itch, shift. Never twice the same for long. */
-export function* fidget(a: Agent, holding: 'pellet' | null = null): Script {
+export function* fidget(a: Agent): Script {
   const r = a.hub.rng,
     k = r();
-  if (k < 0.34) yield* a.pose('idle', r.range(2.2, 5.5), { power: 0.35, holding });
-  else if (k < 0.72 || holding) yield* a.pose('sniff', r.range(2.2, 5.5), { power: r.range(0.4, 0.9), holding });
+  if (k < 0.34) yield* a.pose('idle', r.range(2.2, 5.5), { power: 0.35 });
+  else if (k < 0.72) yield* a.pose('sniff', r.range(2.2, 5.5), { power: r.range(0.4, 0.9) });
   else if (k < 0.8) yield* scratch(a);
   else if (k < 0.93 && a.body.up.y > 0.9) yield* a.pose('rearUp', r.range(2, 4.5), { power: r.range(0.4, 0.8) });
   else yield* a.turn(new Vector3(r.range(-1, 1), 0, r.range(-1, 1)).add(a.body.pos), 2.5);
@@ -53,23 +53,39 @@ export function swallow(a: Agent, grams: number): void {
   a.ateAt = a.hub.clock;
 }
 
+/** Eats up what is in its paws in one go. */
+export function* munch(a: Agent, secs: number): Script {
+  const all = a.mouthful;
+  let beat = 0;
+  a.set('eat', { power: 0.8, dur: secs });
+  yield dt => {
+    a.mouthful = Math.max(0, a.mouthful - (all / secs) * dt);
+    if ((beat -= dt) <= 0) {
+      beat = 0.34;
+      a.hub.sound('chew', a.body.pos, 0.45, 1.15);
+    }
+    return a.act.t >= secs;
+  };
+  a.mouthful = 0;
+}
 /** Sit back on the haunches and eat what is in the paws, with pauses to look about. */
-export function* eatHeld(a: Agent, holding: 'pellet' | 'treat' = 'pellet'): Script {
+export function* eatHeld(a: Agent): Script {
   const r = a.hub.rng,
     all = a.mouthful;
   if (all <= 0) return;
   yield* a.faceIn();
   // Real chewing speed at real time; a quick but unhurried nibble when hours run by.
-  const secs = holding === 'treat' ? r.range(5, 9) : Math.max(r.range(5, 8) * Math.max(0.6, a.hub.short), all / GRAMS / a.hub.pace);
+  const treat = a.food === 'treat',
+    secs = treat ? r.range(5, 9) : Math.max(r.range(5, 8) * Math.max(0.6, a.hub.short), all / GRAMS / a.hub.pace);
   let left = secs,
     beat = 0;
   while (left > 0.2 && a.mouthful > 0) {
     const bite = Math.min(left, r.range(9, 22));
-    a.set('eat', { holding, power: r.range(0.5, 0.85), dur: bite });
+    a.set('eat', { power: r.range(0.5, 0.85), dur: bite });
     yield dt => {
       const g = Math.min(a.mouthful, (all / secs) * dt);
       a.mouthful -= g;
-      swallow(a, holding === 'treat' ? g * 0.25 : g);
+      swallow(a, treat ? g * 0.25 : g);
       if ((beat -= dt) <= 0) {
         beat = 0.36;
         a.hub.sound('chew', a.body.pos, 0.45, 1.1);
@@ -77,10 +93,16 @@ export function* eatHeld(a: Agent, holding: 'pellet' | 'treat' = 'pellet'): Scri
       return a.act.t >= bite;
     };
     left -= bite;
-    if (left > 2)
-      yield* r.chance(0.6) ? a.pose('sniff', r.range(2, 3.6), { holding, power: 0.4 }) : a.pose('idle', r.range(2, 3.2), { holding, power: 0.3 });
+    if (left > 2) yield* r.chance(0.6) ? a.pose('sniff', r.range(2, 3.6), { power: 0.4 }) : a.pose('idle', r.range(2, 3.2), { power: 0.3 });
   }
   a.mouthful = 0;
+}
+/** Nose in over the rim and down among the pellets, till one is between its teeth. */
+function* rummage(a: Agent, bowl: Affordance): Script {
+  const at = new Vector3().subVectors(a.body.pos, bowl.focus).setY(0).setLength(0.022).add(bowl.focus);
+  // (The heap goes down as it is eaten.)
+  at.y -= 0.02 * (1 - bowl.value());
+  yield* a.pose('eat', a.hub.rng.range(0.7, 1.4), { look: at, power: 0.6 });
 }
 export function* eat(a: Agent): Script {
   const { hub } = a,
@@ -96,7 +118,8 @@ export function* eat(a: Agent): Script {
     for (let bite = 0; bite < 4 && n.hunger > (bite ? enough : 0); bite++) {
       const bowl = bite ? foodPick(a) : first;
       if (!bowl || !(yield* a.visit(bowl, { gait: n.hunger > 0.6 ? 'trot' : 'walk' }))) break;
-      yield* a.pose('sniff', r.range(0.6, 1.3), { look: bowl.focus, power: 0.7 });
+      yield* a.pose('sniff', r.range(0.4, 0.9), { look: bowl.focus, power: 0.7 });
+      yield* rummage(a, bowl);
       const want = clamp(r.range(0.55, 1.15) * Math.cbrt(a.rat.weight / 0.3), 0.15, 1.6),
         has = hub.live ? hub.world.use(bowl, a.id, want / GRAMS, hub.state) : want;
       if (has < 0.05) {
@@ -106,14 +129,14 @@ export function* eat(a: Agent): Script {
         break;
       }
       remember(a, 'food', bowl.focus, 0.25);
-      a.mouthful = has;
+      a.take('pellet', has);
       got += has;
       // Pellets are often taken somewhere quieter, more so with others about.
       const others = hub.list.some(o => o !== a && o.zone === a.zone && o.body.pos.distanceTo(a.body.pos) < 0.3),
         spot = new Vector3();
       if (r.chance((0.35 + (others ? 0.3 : 0) + 0.25 * a.wary) * k) && quietSpot(a, spot)) {
         a.leave();
-        yield* a.go(spot, { gait: 'trot', as: 'carry', holding: 'pellet' });
+        yield* a.go(spot, { gait: 'trot', as: 'carry' });
         if (nestling(hub.state, a.rat.pos, a.zone) === 'nest box') hub.state.marks['stash'] = hub.state.time.bio;
       }
       yield* eatHeld(a);
@@ -126,7 +149,7 @@ export function* eat(a: Agent): Script {
       if (r.chance(0.3 * k)) yield* a.pose('groomFlank', r.range(4, 8), { side: r.chance(0.5) ? 1 : -1 });
     }
   } finally {
-    a.mouthful = 0;
+    a.letGo();
     a.leave();
   }
 }
@@ -300,6 +323,28 @@ export function* sleep(a: Agent): Script {
     }
     a.asleep = false;
     yield* wakeUp(a);
+  } finally {
+    a.asleep = a.packed = false;
+    delete hub.state.marks[bedOf(a.id)];
+    a.leave();
+  }
+}
+/** Very old, or worn out: it goes slowly to bed, curls up and sleeps on, for as long as nothing changes for the better. */
+export function* lastSleep(a: Agent, better: () => boolean): Script {
+  const { hub } = a,
+    r = hub.rng,
+    // (Out of the light, and not far.)
+    bed = best(a, 'sleep', (o, d) => hub.coverOf(o) - 0.3 * d - 0.5 * Math.max(0, o.pos.y - a.body.pos.y));
+  try {
+    if (bed && !(yield* goToBed(a, bed, new Vector3()))) return;
+    a.packed = true;
+    yield* a.pose('rest', r.range(4, 7), { power: 0.2 });
+    yield* settleIn(a);
+    a.asleep = true;
+    a.sleptAt = hub.clock;
+    hub.state.marks[bedOf(a.id)] = hub.state.time.bio;
+    a.set('sleepCurl', { power: 0.1, side: a.berth?.side ?? (r.chance(0.5) ? 1 : -1) });
+    yield better;
   } finally {
     a.asleep = a.packed = false;
     delete hub.state.marks[bedOf(a.id)];

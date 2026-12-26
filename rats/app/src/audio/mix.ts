@@ -96,7 +96,6 @@ export interface Shot {
   vary: number;
   priority: number;
   gap: number;
-  /** seconds until it is heard */ delay: number;
 }
 
 /** Which recordings, how loud (dB at 1 m to apply to the sprite) and how fast for an event. */
@@ -105,7 +104,6 @@ export function shotFor(id: OneShot, pitch: number, surface: SurfaceKind | undef
   let take: Take,
     db = 0;
   out.rate = pitch;
-  out.delay = 0;
   switch (id) {
     case 'step':
       take = PAW[surface ?? 'plastic'].take;
@@ -122,17 +120,15 @@ export function shotFor(id: OneShot, pitch: number, surface: SurfaceKind | undef
     case 'rustle':
       take = surface === 'fabric' || surface === 'rug' ? 'rustle.cloth' : surface === 'bedding' ? 'rustle.bedding' : 'rustle.paper';
       break;
-    // Something that falls shut is heard when it gets there, not when the hand lets it go.
+    // (Told of when the leaf comes to its frame, and the roof of a nest box to lie on its walls.)
     case 'doorShut':
       take = 'door';
-      out.delay = 0.42;
       break;
     case 'lidOpen':
       take = 'lid.open';
       break;
     case 'lidShut':
       take = 'lid.shut';
-      out.delay = 0.52;
       break;
     case 'place':
     case 'lift': {

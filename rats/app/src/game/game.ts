@@ -28,14 +28,17 @@ import { createPlayer, type FullPlayer } from '../player/player';
 import { createStage } from '../render/stage';
 import { holdTranscoder } from '../render/transcoder';
 import { Around } from '../rig/anim/around';
+import { ballOf } from '../rig/held';
 import { loadRatFactory, ratFiles } from '../rig/model';
 import { advance, timeAway, type Away } from '../sim/care';
 import { createCommands } from '../sim/commands';
 import { morphOf } from '../sim/lifecycle';
+import { homesick } from '../sim/nest';
 import { createUi, type GameUi } from '../ui/ui';
 import { createWorld, worldFiles, type WorldExtras } from '../world/world';
 import { Awake } from './awake';
 import { Footsteps } from './footsteps';
+import { Leaving } from './leaving';
 import { Telly } from './telly';
 import { showAll, withHeld } from './warm';
 
@@ -46,8 +49,6 @@ const SETTLED = 0.8,
   GLIMPSE = 0.2;
 /** Out of sight for less than this is nothing to speak of (milliseconds). */
 const AWHILE = 60_000;
-/** A rat this hungry or thirsty has had enough of the bed and the floor. */
-const ENOUGH = 0.95;
 /** A graphics context that has not come back by then will not. */
 const GIVE_UP = 10_000,
   /** ... and one that has come back has the room in it again by then. */
@@ -72,6 +73,7 @@ export class Game {
   readonly views = new Map<RatId, RatView>();
   private readonly steps: Footsteps;
   private readonly around: Around;
+  private readonly leaving: Leaving;
   private awake: Awake | null = null;
   private readonly rng;
   private audio: Audio | null = null;
@@ -107,6 +109,14 @@ export class Game {
     const { bus, state } = o;
     this.steps = new Footsteps(bus);
     this.around = new Around(state, world);
+    this.leaving = new Leaving({
+      remove: v => {
+        stage.scene.remove(v.root);
+        v.dispose();
+      },
+      seen: () => !!this.awake && !ui.laptopOpen,
+      blink: what => player.blink(what),
+    });
     stage.watch(this.telly);
     this.rng = makeRng(hash32(`day ${state.seed} ${Math.floor(state.time.bio)}`));
   }
@@ -163,6 +173,7 @@ export class Game {
     things = world;
     world.setQuality(stage.quality);
     world.sync(state);
+    ballOf(world.materials.wood);
     stage.scene.add(world.root);
 
     const rng = makeRng(hash32(`mind ${state.seed} ${Math.floor(state.time.bio)}`));
@@ -218,6 +229,11 @@ export class Game {
       if (e.what === 'rats') this.syncRats();
       if (e.what === 'items' || e.what === 'housing') world.sync(state);
     });
+    // While days fly past an afternoon at the village hall is over in no time; otherwise you were there.
+    bus.on('show', e => {
+      if (state.time.speed <= LIVE_SPEED && !ui.laptopOpen) this.player.outing(e.ids);
+    });
+    bus.on('goodbye', e => this.leaving.goodbye(e.id));
     bus.on('born', () => bus.emit('sound', { id: 'birth', pos: null, gain: 0.6, pitch: 1 }));
     stage.on('quality', (q: QualityLevel) => {
       factory.setQuality(q);
@@ -298,9 +314,8 @@ export class Game {
     minds.sync(state);
     for (const [id, v] of views)
       if (!state.rats[id]) {
-        stage.scene.remove(v.root);
-        v.dispose();
         views.delete(id);
+        this.leaving.gone(id, v, state.gone[id]?.how === 'died');
       }
     for (const rt of minds.runtimes.values()) rt.around ??= this.around;
     for (const [id, rt] of minds.runtimes)
@@ -420,14 +435,14 @@ export class Game {
   }
   private hour = 0;
   private heard = false;
-  /** Nobody is left out on the bed to go hungry, whatever you are busy with. */
+  /** Nobody is left out on the bed to go hungry, or to have her pups there, whatever you are busy with. */
   private onHour(): void {
     const { state, player } = this;
     this.hour = Math.floor(state.time.bio / 3600);
     for (const id in state.rats) {
-      const { where, needs } = state.rats[id]!;
-      if (where === 'cage' || Math.max(needs.hunger, needs.thirst) < ENOUGH) continue;
-      player.carryHome();
+      const why = homesick(state.rats[id]!, state.time.bio);
+      if (!why) continue;
+      player.carryHome(why);
       return;
     }
   }

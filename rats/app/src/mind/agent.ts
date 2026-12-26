@@ -1,5 +1,19 @@
 import { Vector3 } from 'three';
-import type { Act, Affordance, Attempt, BehaviourId, Body, Needs, NavOptions, PathJob, Rat, RatId, RatRuntime, Where } from '../core/types';
+import {
+  HOUR,
+  type Act,
+  type Affordance,
+  type Attempt,
+  type BehaviourId,
+  type Body,
+  type Needs,
+  type NavOptions,
+  type PathJob,
+  type Rat,
+  type RatId,
+  type RatRuntime,
+  type Where,
+} from '../core/types';
 import { askRoom, openWay, Trunk } from './crowd';
 import type { Hub } from './hub';
 import { Learner, readMemory, type CueTrick } from './learning';
@@ -7,7 +21,7 @@ import { readMaze, type MazeMemory } from './maze';
 import { Mover } from './mover';
 import { playful } from './needs';
 import { fits, type Berth } from './places';
-import { CAGE } from '../world/kinds';
+import { CAGE, CAPACITY } from '../world/kinds';
 import { clamp, lerp, toward } from './util';
 
 /** Waits for something: called every step until it returns true. */
@@ -46,11 +60,15 @@ export interface GoOpts {
   climb?: boolean;
   look?: Vector3 | null;
   /** Stop early when this becomes true. */ until?: () => boolean;
+  /** Is the way that has been found (`mover`) one it wants to take? */ way?: () => boolean;
 }
 
 const v = new Vector3(),
+  aside = new Vector3(),
   AVOID: { pos: Vector3; r: number }[] = [];
 for (let i = 0; i < 12; i++) AVOID.push({ pos: new Vector3(), r: 0.07 });
+/** From the middle of your open hand to where a rat has room beside it (m). */
+const HAND = 0.1;
 
 /** Things done sitting in one place, for which the whole body wants room; and where nose and rump are from the middle of a grown rat. */
 const SEATED: ReadonlySet<BehaviourId> = new Set(['groomFace', 'groomFlank', 'rest', 'idle', 'rearUp', 'yawn', 'stretch', 'flop']);
@@ -59,6 +77,8 @@ const ENDS = [0.1, -0.085];
 const UPRIGHT: ReadonlySet<BehaviourId> = new Set(['walk', 'idle', 'sniff', 'freeze', 'peek']);
 /** Seconds after which a rat tries again what it could not get at. */
 const RETRY = 60;
+/** Grams of a whole treat. */
+export const TREAT = CAPACITY.treat!;
 /** From this many rats on it is a crowd. */
 const CROWDED = 8;
 
@@ -114,8 +134,10 @@ export class Agent {
   movedAt = -1e9;
   /** When another body last leaned on this one. */
   pressed = -1e9;
-  /** Grams in the mouth or paws. */
+  /** Food in the mouth or paws (g), what it is, and how much there was of it when the piece was whole. */
   mouthful = 0;
+  morsel = 1;
+  food: 'pellet' | 'treat' = 'pellet';
   lastMeal = -1e9;
   ateAt = -1e9;
   awakeSince = 0;
@@ -175,7 +197,7 @@ export class Agent {
         vy: 0,
       });
     this.way = { climb: false, jump: 0, radius: 0.03, avoid: [], job: this.search, work: hub.work };
-    this.act = { id: 'idle', t: 0, dur: 1, power: 0.5, look: null, partner: null, holding: null, side: 0 };
+    this.act = { id: 'idle', t: 0, dur: 1, power: 0.5, look: null, partner: null, holding: null, left: 1, side: 0 };
     this.rt = {
       rat,
       morph: hub.deps.morphOf(rat, hub.state.time.bio),
@@ -236,10 +258,11 @@ export class Agent {
     Object.assign(this.show, this.rat.needs);
   }
 
-  /** Body and pace for its age, a few times an hour of its life. */
+  /** Body and pace for its age, a few times an hour of its life; minute by minute while a litter is born and her belly goes down. */
   reshape(): void {
     const bio = this.hub.state.time.bio,
-      wait = this.days < 40 ? 900 : 7200;
+      { pregnancy, lastLitter } = this.rat,
+      wait = Math.abs(bio - (pregnancy?.due ?? lastLitter)) < 5 * HOUR ? 60 : this.days < 40 ? 900 : 7200;
     if (Math.abs(bio - this.morphAt) < wait) return;
     this.morphAt = bio;
     Object.assign(this.rt.morph, this.hub.deps.morphOf(this.rat, bio));
@@ -267,6 +290,8 @@ export class Agent {
     this.script = null;
     this.tick = null;
     if (s) s.return();
+    // (A story that never came to its first word has nothing to end: what was put in its mouth for it falls all the same.)
+    if (this.mouthful > 0) this.letGo();
     this.goal = '';
     this.hold = 0;
     this.drive = 0;
@@ -276,6 +301,7 @@ export class Agent {
   }
   run(dt: number, bio: number): void {
     this.act.t += dt;
+    if (this.act.holding) this.act.left = this.share;
     if (this.script && (!this.tick || this.tick(dt, bio))) {
       this.tick = null;
       const s = this.script,
@@ -289,6 +315,36 @@ export class Agent {
     }
   }
 
+  // ─────────────────────────────── food in its paws
+  /** Takes a piece of food up in its teeth: it has it, whatever it does, until it is eaten, taken away or let go. */
+  take(food: 'pellet' | 'treat', grams: number, whole = grams): void {
+    this.food = food;
+    this.mouthful = grams;
+    this.morsel = whole;
+  }
+  /** From this moment on that is between its teeth, or nothing any more. */
+  holds(what: Act['holding']): void {
+    this.act.holding = what;
+    this.act.left = what ? this.share : 0;
+  }
+  /** Empty paws: what it has not eaten by now falls, and the rest of a treat lies there for whoever comes for it. (A last crumb goes down.) */
+  letGo(): void {
+    const { hub, body, act, zone } = this;
+    act.left = this.mouthful > 0 && act.holding ? this.share : 0;
+    act.holding = null;
+    this.mouthful = 0;
+    if (this.food !== 'treat' || act.left < 0.12 || !hub.nav(zone) || hub.state.rats[this.id] !== this.rat) return;
+    // (Between its paws.)
+    v.copy(body.pos).addScaledVector(body.fwd, 0.047 * this.size);
+    v.y += 0.012 * this.size;
+    hub.world.spawn('treat', zone, hub.world.project(v, zone, hub.hit, 0.12) ? hub.hit.pos : body.pos, hub.state, 0, act.left, v);
+    act.left = 0;
+  }
+  private get share(): number {
+    const { holding } = this.act;
+    return holding === 'pellet' || holding === 'treat' ? clamp(this.mouthful / this.morsel) : 1;
+  }
+
   // ─────────────────────────────── acting
   set(id: BehaviourId, o: ActOpts = {}): void {
     const a = this.act;
@@ -297,7 +353,8 @@ export class Agent {
     a.dur = o.dur ?? Infinity;
     a.power = clamp(o.power ?? 0.6);
     a.partner = o.partner ?? null;
-    a.holding = o.holding ?? null;
+    a.holding = o.holding ?? (this.mouthful > 0 ? this.food : null);
+    if (a.holding) a.left = this.share;
     a.side = o.side ?? 0;
     if (o.look) {
       this.look.copy(o.look);
@@ -325,7 +382,7 @@ export class Agent {
     if (v.lengthSq() < 1e-8 || v.angleTo(this.body.fwd) < 0.09) return;
     this.mover.face(v, rate * (0.5 + 0.5 * this.brisk));
     // (The feet step round by themselves; standing or sniffing it simply goes on doing so.)
-    if (!UPRIGHT.has(this.act.id)) this.set('walk', { power: 0.3 });
+    if (!UPRIGHT.has(this.act.id)) this.set(this.act.holding ? 'carry' : 'walk', { power: 0.3, holding: this.act.holding });
     const from = this.hub.clock;
     yield () => !this.mover.busy || this.hub.clock - from > 2.5;
     this.mover.stop();
@@ -379,6 +436,21 @@ export class Agent {
       : lerp(0.14, 0.34, clamp((m.coordination - 0.5) * 2.2)) * Math.min(1.05, m.scale) * (1 - 0.6 * m.belly);
   }
 
+  /** Your open hand lies there. */
+  private get handLies(): boolean {
+    const { offer } = this.hub;
+    return offer.active && offer.what === 'hand';
+  }
+  /** A place under your hand is taken: beside it then. */
+  private besideHand(to: Vector3): void {
+    const { offer, world, hit } = this.hub;
+    if (!this.handLies || this.goal === 'hand' || to.distanceToSquared(offer.pos) > HAND * HAND) return;
+    aside.subVectors(to, offer.pos).setY(0);
+    if (aside.lengthSq() < 1e-4) aside.subVectors(this.body.pos, offer.pos).setY(0);
+    aside.setLength(HAND).add(offer.pos).setY(to.y);
+    if (world.project(aside, this.zone, hit, 0.1)) to.copy(hit.pos);
+  }
+
   /** Find a way: floor and furniture before the wire, unless told to climb. Null while the search is still going on. */
   private route(to: Vector3, climb: boolean): boolean | null {
     const o = this.way;
@@ -398,6 +470,14 @@ export class Agent {
           s.r = 0.075 * other.size;
           about.push(s);
         }
+      // Round your open hand as well.
+      const { offer } = this.hub;
+      if (this.handLies && about.length < AVOID.length) {
+        const s = AVOID[about.length]!;
+        s.pos.copy(offer.pos);
+        s.r = HAND;
+        about.push(s);
+      }
       o.climb = climb || this.canClimb;
       o.climbCost = climb ? 1.7 : 3.5;
       o.jump = this.leapLimit;
@@ -421,22 +501,26 @@ export class Agent {
       near = o.near ?? 0,
       // Where many live together nobody stands waiting for long.
       patience = hub.list.length < CROWDED ? 0.9 : 0.5;
-    let waited = 0;
+    let waited = 0,
+      asked = false;
     try {
       if (this.mover.bound) yield () => !this.mover.bound;
       for (let tries = 0; tries < 5; tries++) {
+        this.besideHand(goal);
         if (this.body.pos.distanceTo(goal) < 0.006 || (near > 0 && this.beside(goal, near))) return true;
         const wire = o.climb ?? false;
+        const stuck = this.mover.phase === 'stuck';
         let way = this.route(goal, wire);
         if (way === null) yield () => (way = this.route(goal, wire)) !== null;
-        if (!way) return false;
+        if (!way || o.way?.() === false) return false;
         this.setPace(o.gait ?? 'walk', hub.rng.range(0.86, 1.14));
-        // It has only just got here: before it turns back it looks about.
-        if (!tries && !this.duet && CALM.has(o.gait ?? 'walk') && hub.clock - this.movedAt < 1.5 && this.mover.behind > 1.4)
+        // It has only just got here, or has just given up a leap: before it turns back, or tries from another side, it looks about.
+        if (!this.duet && CALM.has(o.gait ?? 'walk') && (tries ? stuck : hub.clock - this.movedAt < 1.5 && this.mover.behind > 1.4))
           this.mover.wait = hub.rng.range(0.9, 2);
         this.blocked = 0;
         const version = hub.world.version,
-          from = hub.clock;
+          from = hub.clock,
+          hand = this.handLies && hub.offer.since;
         let quit = false,
           rest = -1,
           legs = 0;
@@ -449,7 +533,7 @@ export class Agent {
             quit = true;
             return true;
           }
-          if (free && hub.world.version !== version) return true;
+          if (free && (hub.world.version !== version || (this.handLies && hub.offer.since) !== hand)) return true;
           // Held up: it waits for somebody, or leans against them and gets nowhere.
           if (!free || rest < 0) {
             rest = m.rest;
@@ -465,6 +549,12 @@ export class Agent {
         if (quit) return true;
         // (A very long way is walked in two goes.)
         if (this.mover.phase === 'done' && this.body.pos.distanceTo(goal) < 0.06) return true;
+        // It has waited, gathered to spring, for the place where it would land: whoever sits there is asked, once.
+        if (this.mover.phase === 'stuck') {
+          if (asked) return false;
+          asked = true;
+          askRoom(this);
+        }
         // Somebody will not move: look for another way, and in the end squeeze past, over or under, as rats do.
         if (this.blocked > patience) {
           askRoom(this);
@@ -484,7 +574,8 @@ export class Agent {
     const m = this.mover.motion;
     let id: BehaviourId =
       m === 'still' ? 'sniff' : m === 'climb' ? 'climb' : m === 'squeeze' ? 'squeeze' : m === 'aim' || m === 'air' ? 'jump' : 'walk';
-    if (o.as && id === 'walk') id = o.as;
+    // (With a ball between its teeth there is no sniffing at the ground while it waits.)
+    if (o.as && (id === 'walk' || (m === 'still' && o.holding === 'ball'))) id = o.as;
     if (this.act.id !== id || (m === 'still' && this.act.partner))
       this.set(id, {
         power: clamp(this.mover.pace),

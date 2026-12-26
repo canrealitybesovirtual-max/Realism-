@@ -1,11 +1,14 @@
 import { Vector3 } from 'three';
 import { describe, expect, it } from 'vitest';
+import { ADULT, runtime } from '../lab/anim.drive';
+import { gapPose } from '../src/player/pegs';
 import { Around } from '../src/rig/anim/around';
+import { LAYOUTS } from '../src/ui/layouts';
 import { Doll, Skin } from './bodykit';
-import { CAGE, D } from '../src/world/kinds';
-import { at, house, STEP } from './mindkit';
+import { CAGE, D, MAZE } from '../src/world/kinds';
+import { at, clear, house, STEP } from './mindkit';
 import { Truth } from './truth';
-import { setup } from './worldkit';
+import { item, setup } from './worldkit';
 
 /**
  * Rats living in the real cage, watched for minutes: how much of their skin and bones is inside something it may not be in.
@@ -87,6 +90,119 @@ describe('against the world', () => {
       expect(share(deep), `${k}: % of looks deep inside, last ${where}`).toBeLessThan(k === 'tunnel / legs' ? 0.2 : 0.1);
     }
   }, 420000);
+  it('close past the mouth of the tunnel a body steps round its rim and is not thrown from one side of it to the other', () => {
+    const h = house(5),
+      tunnel = h.s.items.find(i => i.kind === 'tunnel')!,
+      around = new Around(h.s, h.w),
+      along = new Vector3(Math.sin(tunnel.yaw), 0, Math.cos(tunnel.yaw)),
+      across = new Vector3(along.z, 0, -along.x),
+      hips = new Vector3(),
+      was = new Vector3();
+    const pace = 0.3;
+    let far = 0,
+      where = '';
+    for (const end of [1, -1])
+      for (const way of [1, -1])
+        for (const gap of [0.025, 0.035, 0.045])
+          for (const turn of [-0.3, 0, 0.3]) {
+            const rt = runtime(ADULT),
+              d = new Doll(ADULT, 5, rt),
+              B = rt.body;
+            rt.around = around;
+            rt.rat.where = 'cage';
+            rt.act.id = 'walk';
+            B.mode = 'ground';
+            B.speed = pace;
+            B.fwd.copy(across).multiplyScalar(way).applyAxisAngle(B.up, turn);
+            for (let i = 0; i * STEP * pace < 0.36; i++) {
+              B.prevPos.copy(B.pos);
+              B.prevFwd.copy(B.fwd);
+              B.pos
+                .set(tunnel.x, 0, tunnel.z)
+                .addScaledVector(along, end * (D.tunnel.len / 2 + gap))
+                .addScaledVector(across, way * (i * STEP * pace - 0.18));
+              B.pos.y = h.w.floorAt('cage', B.pos.x, B.pos.z);
+              if (!i) B.prevPos.copy(B.pos);
+              d.tick();
+              hips.copy(d.world('pelvis'));
+              const by = hips.distanceTo(was) - pace * STEP;
+              was.copy(hips);
+              if (i < 6 || by < far) continue;
+              far = by;
+              where = `${gap * 1000} mm off, turned ${turn}`;
+            }
+          }
+    // (It was 32 mm.)
+    expect(far, where).toBeLessThan(0.02);
+  }, 60000);
+  it('in the maze it stays within the rim, tail and all, from the moment it is set down', async () => {
+    const skin = await Skin.load();
+    let looks = 0,
+      past = 0;
+    for (const [k, l] of LAYOUTS.entries()) {
+      const h = house(k + 1, clear),
+        r = h.add(k % 2 ? 'm' : 'f', 120, { trust: 0.8 });
+      Object.assign(r.needs, { sleep: 0.1, hunger: 0.5 });
+      for (const g of l.gaps) {
+        const p = gapPose(g);
+        item(h.s, 'mazeWall', 'maze', p.x, 0, p.z, p.yaw);
+      }
+      h.w.sync(h.s);
+      h.run(1);
+      const rt = h.rt(r),
+        truth = new Truth(h.w as unknown as ConstructorParameters<typeof Truth>[0], h.s),
+        d = new Doll(rt.morph, 7, rt);
+      rt.around = new Around(h.s, h.w);
+      h.run(0.2, () => d.tick());
+      expect(h.minds.startMaze(r.id, h.s)).toBe(true);
+      let frame = 0;
+      h.run(30, t => {
+        d.tick();
+        // (The first quarter of a second is behind closed eyes.)
+        if (t < 0.25 || frame++ % 6 || r.where !== 'maze') return;
+        let out = 0;
+        truth.look(d, skin, 'maze', (what, _part, depth) => {
+          if (/rim/.test(what)) out = Math.max(out, depth);
+        });
+        looks++;
+        if (out > DEEP) past++;
+        // While it stands and sniffs nothing sticks out at all.
+        if (t < 1) expect(out, l.name).toBeLessThan(SKIN + 0.003);
+      });
+    }
+    // (In a sharp turn in the corner the tip of a long tail can slip through for a moment.)
+    expect(past / looks).toBeLessThan(0.01);
+  }, 120_000);
+  it('turning on the spot in the maze, no paw goes through the board', async () => {
+    const skin = await Skin.load(),
+      h = house(4, clear),
+      r = h.add('m', 120, { trust: 0.8 });
+    Object.assign(r.needs, { sleep: 0.1, hunger: 0.5 });
+    for (const g of LAYOUTS[0]!.gaps) {
+      const p = gapPose(g);
+      item(h.s, 'mazeWall', 'maze', p.x, 0, p.z, p.yaw);
+    }
+    h.w.sync(h.s);
+    h.run(1);
+    const rt = h.rt(r),
+      d = new Doll(rt.morph, 7, rt);
+    rt.around = new Around(h.s, h.w);
+    h.run(0.2, () => d.tick());
+    expect(h.minds.startMaze(r.id, h.s)).toBe(true);
+    let low = 9,
+      turned = 0;
+    h.run(13, t => {
+      d.tick();
+      if (t < 0.25 || Math.abs(rt.body.turn) < 1.5) return;
+      turned++;
+      skin.pose(d);
+      for (let i = 0; i < skin.count; i++)
+        if (/^(hand|fingers|foot|toes)_/.test(skin.names[skin.bone[i]!]!)) low = Math.min(low, skin.at[i * 3 + 1]!);
+    });
+    expect(turned).toBeGreaterThan(100);
+    // (Toes that peel off the ground press into it by a few millimetres.)
+    expect(MAZE.y - low).toBeLessThan(0.009);
+  }, 60_000);
   it('a paw has ground under it up to the very edge of the bed', () => {
     const h = house(5),
       around = new Around(h.s, h.w),

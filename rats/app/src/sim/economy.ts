@@ -227,7 +227,10 @@ function runShow(s: GameState, rng: Rng, bus: Bus): void {
   }
   show.nextBio += SHOW_EVERY * Math.max(1, Math.ceil((s.time.bio - show.nextBio + 1) / SHOW_EVERY));
   show.entered = [];
-  if (mine.length) judgeRow(s, mine, wins, rng, bus);
+  if (mine.length) {
+    bus.emit('show', { ids: mine.map(m => m.r.id) });
+    judgeRow(s, mine, wins, rng, bus);
+  }
   bus.emit('changed', { what: 'economy' });
 }
 

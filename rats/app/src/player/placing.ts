@@ -6,6 +6,7 @@ import { ballForm, bottleGlass, build, Buckets, hammockCloth, paddle, treatForm,
 import { D } from '../world/kinds';
 import { DETAIL_LAYER } from '../render/quality';
 import { sound, surfaceAt, type Ctx } from './ctx';
+import type { Shift } from './shifting';
 
 export const ITEM_NAME: Record<ItemKind, string> = {
   foodBowl: 'food bowl',
@@ -47,6 +48,8 @@ export class Placing {
   private shape = '';
   private spot: Placed | null = null;
   private wait = 0;
+  /** A hand is bringing it there: the ghost keeps its place until it arrives. */
+  coming: Shift | null = null;
 
   constructor(private readonly c: Ctx) {
     this.skin = new MeshStandardMaterial({ transparent: true, opacity: 0.5, roughness: 0.8, side: DoubleSide, depthWrite: false });
@@ -69,19 +72,25 @@ export class Placing {
     this.wait = 0;
   }
   stop(): void {
-    this.now = null;
+    this.now = this.coming = null;
+    this.ghost.visible = false;
+  }
+  /** It goes back to the cupboard: nothing shows where it would stand. */
+  leave(): void {
+    this.spot = null;
     this.ghost.visible = false;
   }
   turn(steps: number): void {
+    if (this.coming) return;
     this.yaw = (this.yaw + steps * (Math.PI / 4)) % (Math.PI * 2);
     this.wait = 0;
   }
 
   update(dt: number): void {
-    const { c, now } = this;
+    const { c, now, coming } = this;
     if (!now) return;
     const a = c.aim;
-    if (a.zone === now.zone && (!c.input.touch || c.input.pressed)) {
+    if (!coming && a.zone === now.zone && (!c.input.touch || c.input.pressed)) {
       p.copy(a.spot);
       const k = 1 - Math.exp(-dt * 16);
       if (this.at.distanceToSquared(p) > 1e-6) {
@@ -90,7 +99,7 @@ export class Placing {
       }
     }
     // Settling is a search; ten times a second is plenty for the eye.
-    if ((this.wait -= dt) <= 0) {
+    if (!coming && (this.wait -= dt) <= 0) {
       this.wait = 0.4;
       this.spot = c.world.preview(now.kind, now.zone, this.at, this.yaw, c.state, now.variant, now.id);
       this.fits = !!this.spot && Math.hypot(this.spot.x - this.at.x, this.spot.z - this.at.z) < 0.2;
@@ -113,14 +122,20 @@ export class Placing {
       }
     }
     this.skin.color.lerp(this.fits ? FITS : NOT, k);
-    this.skin.opacity = 0.56 + 0.08 * Math.sin(c.clock * 4);
+    this.skin.opacity = (0.56 + 0.08 * Math.sin(c.clock * 4)) * (coming ? Math.min(1, coming.left / 0.12) : 1);
   }
 
-  /** Puts it there; a sentence when that is not possible. */
-  confirm(): string | null {
+  /** Where it is to go, or why it cannot. */
+  get goal(): Placed | string {
     const { c, now, spot } = this;
+    if (!now || !spot || !this.fits) return `The ${now ? ITEM_NAME[now.kind] : 'thing'} does not fit there.`;
+    return c.commands.check(now.id, spot) ?? spot;
+  }
+  /** Puts it there at once; a sentence when that is not possible. */
+  confirm(): string | null {
+    const { c, now, goal: spot } = this;
     if (!now) return null;
-    if (!spot || !this.fits) return `The ${ITEM_NAME[now.kind]} does not fit there.`;
+    if (typeof spot === 'string') return spot;
     // (Asked before it stands there, or it would be heard standing on itself.)
     const under = standsOn(c, now.kind, now.zone, p.set(spot.x, spot.y, spot.z)),
       why = c.commands.move(now.id, spot.x, spot.y, spot.z, spot.yaw);

@@ -223,6 +223,14 @@ describe('new homes', () => {
     expect(k.s.economy.reputation).toBeGreaterThan(rep);
     expect(k.s.economy.requests.some(x => x.id === q)).toBe(false);
   });
+  it('says at the door what happens at the door: how it settled in comes in a letter, days later', () => {
+    for (let seed = 1; seed < 13; seed++) {
+      const k = kit(seed);
+      k.cmd.rehome(k.add('f', 100, { trust: 0.5 }).id, home(k));
+      const said = k.heard.find(a => / moved in with /.test(a.text))!.text;
+      expect(said).not.toMatch(/rang|write that|sent|asleep|by now|the same night/);
+    }
+  });
   it('sends friends together, and a poor home costs your good name', () => {
     const k = kit(7),
       a = k.add('m', 100),
